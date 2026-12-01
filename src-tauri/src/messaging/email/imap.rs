@@ -476,10 +476,15 @@ impl Imap {
         }
     }
 
-    /// Opens INBOX read-only and returns its message count.
-    pub(super) fn examine_inbox(&mut self) -> Result<u32, String> {
+    /// Opens INBOX read-only. Returns its message count and its UIDVALIDITY, if sent.
+    pub(super) fn examine_inbox(&mut self) -> Result<(u32, Option<u32>), String> {
         let mut exists = 0;
+        let mut uid_validity = None;
         let reply = self.command("EXAMINE INBOX", &mut |items| {
+            let code = items.get(2).and_then(Item::atom).unwrap_or_default();
+            if let Some(("[UIDVALIDITY", value)) = code.split_once(' ') {
+                uid_validity = value.trim_end_matches(']').parse().ok();
+            }
             if items
                 .get(2)
                 .and_then(Item::atom)
@@ -499,7 +504,7 @@ impl Imap {
                 server_text(&reply.text)
             ));
         }
-        Ok(exists)
+        Ok((exists, uid_validity))
     }
 
     /// Runs FETCH (or UID FETCH) and collects message data. Never changes flags.

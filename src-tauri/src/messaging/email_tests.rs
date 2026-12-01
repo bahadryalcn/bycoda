@@ -162,7 +162,8 @@ fn full_message_parses_body_and_direction() {
         at: 9_000,
         ..Summary::default()
     };
-    let message = full_message(&config(), "e:t", &summary, &fetched);
+    let messages = full_messages(&config(), "e:t", vec![(&summary, &fetched)], PARSE_TIME);
+    let message = &messages[0];
     assert_eq!(message.body, "Hi there");
     assert!(message.outbound);
     assert_eq!(message.author, "Me");
@@ -172,9 +173,88 @@ fn full_message_parses_body_and_direction() {
         size: Some(MAX_MESSAGE_BYTES + 1),
         ..fetched
     };
-    assert!(full_message(&config(), "e:t", &summary, &large)
-        .body
+    assert!(content(&summary, &large)
+        .0
         .ends_with("only the beginning is shown.]"));
+}
+
+#[test]
+fn a_page_that_takes_too_long_shows_a_note_for_the_rest() {
+    let mail = |uid: u32, text: &str| Fetched {
+        uid,
+        size: Some(1),
+        sections: vec![("BODY[]<0>".into(), format!("\r\n{text}").into_bytes())],
+        ..Fetched::default()
+    };
+    let (summaries, _) = numbered(2);
+    let fetched = [mail(100, "A longer first message"), mail(101, "Second")];
+    let read = |time| -> Vec<String> {
+        full_messages(
+            &config(),
+            "e:t",
+            summaries.iter().zip(&fetched).collect(),
+            time,
+        )
+        .into_iter()
+        .map(|message| message.body)
+        .collect()
+    };
+    // The order stays, although the smaller mail is parsed first.
+    assert_eq!(read(PARSE_TIME), ["A longer first message", "Second"]);
+    let skipped = read(Duration::ZERO);
+    assert_eq!(skipped.len(), 2);
+    assert!(skipped.iter().all(|body| body.contains("takes too long")));
+}
+
+#[test]
+fn finished_previews_are_not_fetched_again() {
+    let (summaries, indexes) = numbered(3);
+    let scan = Scan {
+        summaries,
+        headers: vec![b"Content-Type: text/html\r\n\r\n".to_vec(); 3],
+        uid_validity: Some(1),
+    };
+    // The first mail starts with a long style block, the second has no text.
+    let late = format!("<style>{}</style>Yarın", "p { color: red } ".repeat(2_000));
+    let texts = HashMap::from([(100, late.as_str()), (101, " "), (102, "Merhaba")]);
+    let mut commands: Vec<String> = Vec::new();
+    let mut fetch = |command: &str| {
+        commands.push(command.to_string());
+        let limit = if command.contains(&format!("<0.{PREVIEW_BYTES}>")) {
+            PREVIEW_BYTES
+        } else {
+            LONG_PREVIEW_BYTES
+        };
+        let uids = command.split(' ').nth(2).unwrap_or_default();
+        Ok(uids
+            .split(',')
+            .map(|uid| {
+                let uid: u32 = uid.parse().unwrap();
+                let text = texts[&uid].as_bytes();
+                let text = text[..text.len().min(limit)].to_vec();
+                Fetched {
+                    uid,
+                    sections: vec![("BODY[TEXT]<0>".into(), text)],
+                    ..Fetched::default()
+                }
+            })
+            .collect())
+    };
+    let mut finished = Previews::from([(7, "No longer listed".to_string())]);
+    let shown = load_previews(&mut fetch, &scan, &indexes, &mut finished);
+    assert_eq!(
+        shown,
+        Previews::from([(100, "Yarın".to_string()), (102, "Merhaba".to_string())])
+    );
+    assert_eq!(finished.len(), 3);
+    assert!(!finished.contains_key(&7));
+    let again = load_previews(&mut fetch, &scan, &indexes, &mut finished);
+    assert_eq!(again, shown);
+    load_previews(&mut fetch, &scan, &indexes[..1], &mut finished);
+    assert_eq!(finished.len(), 1);
+    // One short and one long fetch, both from the first load.
+    assert_eq!(commands.len(), 2, "{commands:?}");
+    assert!(commands[1].starts_with("UID FETCH 100 "), "{commands:?}");
 }
 
 #[test]
@@ -198,7 +278,10 @@ fn a_preview_reads_on_when_the_html_text_starts_late() {
     };
     assert_eq!(read(PREVIEW_BYTES), ("View online:".to_string(), true));
     let (preview, needs_more) = read(LONG_PREVIEW_BYTES);
-    assert!(preview.starts_with("Siparişiniz yarın"), "{preview}");
+    assert!(
+        preview.starts_with("View online: Siparişiniz yarın"),
+        "{preview}"
+    );
     assert!(!needs_more);
 
     let fetched = Fetched {
@@ -207,8 +290,9 @@ fn a_preview_reads_on_when_the_html_text_starts_late() {
         sections: vec![("BODY[]<0>".into(), [header, text.as_bytes()].concat())],
         ..Fetched::default()
     };
-    let message = full_message(&config(), "e:t", &Summary::default(), &fetched);
-    assert_eq!(message.body, news.trim());
+    let (body, _) = content(&Summary::default(), &fetched);
+    let both = format!("View online: https://shop.example/mail\n\n{}", news.trim());
+    assert_eq!(body, both);
 }
 
 #[test]

@@ -8,13 +8,28 @@ use mail_parser::parsers::MessageStream;
 use mail_parser::{HeaderName, HeaderValue, Message as Parsed, MessageParser};
 use std::borrow::Cow;
 
-/// Longest `Content-Type` or `Content-Disposition` header that is read; some of the parser's
-/// work on their parameters is quadratic.
+/// The headers that decide how the parser reads a part.
+const NAMES: [&[u8]; 3] = [
+    b"content-type",
+    b"content-disposition",
+    b"content-transfer-encoding",
+];
+/// Longest such header that is read; some of the parser's work on parameters is quadratic.
 const MAX_HEADER: usize = 4 * 1024;
-/// Most of these headers in one mail.
-const MAX_HEADERS: usize = 5_000;
-/// Most multiparts in one mail. The parser may search the rest of the mail for each one.
+/// Most bytes of these headers in one mail. Headers that overlap in crafted text count in
+/// full each time, because each one is read in full.
+const MAX_HEADER_BYTES: usize = 256 * 1024;
+/// Most of these headers in one mail. For each base64 part, the parser reserves memory for
+/// the rest of the mail.
+const MAX_HEADERS: usize = 2_000;
+/// Most multiparts in one mail.
 const MAX_MULTIPARTS: usize = 100;
+/// Most bytes searched for boundaries that may be missing. The parser can search the rest of
+/// the mail for each multipart, so each one counts with everything after it.
+const MAX_SEARCHED: usize = 32 * 1024 * 1024;
+/// Longest boundary that is used (RFC 2046 allows 70). The parser can compare the whole
+/// boundary at every `--`.
+const MAX_BOUNDARY: usize = 128;
 
 /// A message that is safe to parse: no part is a nested message, and the limits above hold.
 pub(super) struct Flat<'a> {
@@ -25,10 +40,10 @@ pub(super) struct Flat<'a> {
 
 impl<'a> Flat<'a> {
     pub(super) fn new(mut raw: Cow<'a, [u8]>, cut: bool) -> Self {
-        let limited = flatten(&mut raw);
+        let work = flatten(&mut raw);
         Flat {
             raw,
-            cut: cut || limited,
+            cut: cut || work.is_over(),
         }
     }
 
@@ -48,25 +63,61 @@ impl<'a> Flat<'a> {
     }
 }
 
-/// Looks at everything the parser could read as one of the two headers, also in body text, so
-/// that no boundary trick can hide one. Returns whether the message had to be cut.
-fn flatten(raw: &mut Cow<'_, [u8]>) -> bool {
-    let (mut headers, mut multiparts, mut start) = (0, 0, 0);
+/// What the parser may have to do for one mail. The mail is cut before the header that goes
+/// over a limit, so neither we nor the parser read that header.
+#[derive(Default)]
+struct Work {
+    headers: usize,
+    header_bytes: usize,
+    multiparts: usize,
+    searched: usize,
+}
+
+impl Work {
+    fn is_over(&self) -> bool {
+        self.headers > MAX_HEADERS
+            || self.header_bytes > MAX_HEADER_BYTES
+            || self.multiparts > MAX_MULTIPARTS
+            || self.searched > MAX_SEARCHED
+    }
+}
+
+#[derive(PartialEq)]
+enum Kind {
+    Part,
+    Multipart,
+    /// The parser would open the part as nested messages.
+    Nested,
+    /// A multipart whose boundary is too long.
+    LongBoundary,
+}
+
+/// Looks at everything the parser could read as one of these headers, also in body text, so
+/// that no boundary trick can hide one. The message was cut if the work is over a limit.
+fn flatten(raw: &mut Cow<'_, [u8]>) -> Work {
+    let mut work = Work::default();
+    let mut start = 0;
     while let Some(colon) = raw[start..].iter().position(|byte| *byte == b':') {
         let colon = start + colon;
         start = colon + 1;
-        let is_type = ends_with_name(&raw[..colon], b"content-type");
-        if !is_type && !ends_with_name(&raw[..colon], b"content-disposition") {
+        let Some(name) = NAMES
+            .iter()
+            .position(|name| ends_with_name(&raw[..colon], name))
+        else {
             continue;
-        }
-        let end = header_end(raw, start);
-        let (nested, multipart) = match end {
-            Some(end) if is_type => kind(&raw[start..end]),
-            _ => (false, false),
         };
-        headers += 1;
-        multiparts += usize::from(multipart);
-        if headers > MAX_HEADERS || multiparts > MAX_MULTIPARTS {
+        let end = header_end(raw, start);
+        work.headers += 1;
+        work.header_bytes += end.map_or(MAX_HEADER, |end| end - start);
+        let kind = match end {
+            Some(end) if name == 0 && !work.is_over() => kind(&raw[start..end]),
+            _ => Kind::Part,
+        };
+        if kind == Kind::Multipart {
+            work.multiparts += 1;
+            work.searched += raw.len() - start;
+        }
+        if work.is_over() {
             match raw {
                 Cow::Borrowed(bytes) => {
                     let whole = *bytes;
@@ -74,20 +125,21 @@ fn flatten(raw: &mut Cow<'_, [u8]>) -> bool {
                 }
                 Cow::Owned(bytes) => bytes.truncate(colon),
             }
-            return true;
+            return work;
         }
-        match end {
-            // Without its colon, the parser no longer sees this header.
-            None => raw.to_mut()[colon] = b'_',
+        match (end, kind) {
+            // Without its colon, the parser no longer sees this header. Removing the slash is
+            // not enough for a long boundary: a plain `multipart` type also uses it.
+            (None, _) | (_, Kind::LongBoundary) => raw.to_mut()[colon] = b'_',
             // Without a slash there is no subtype, so the part is an ordinary file.
-            Some(end) if nested => raw.to_mut()[start..end]
+            (Some(end), Kind::Nested) => raw.to_mut()[start..end]
                 .iter_mut()
                 .filter(|byte| **byte == b'/')
                 .for_each(|byte| *byte = b'-'),
-            Some(_) => {}
+            _ => {}
         }
     }
-    false
+    work
 }
 
 /// The parser ignores white space inside header names, and a name can follow a boundary on
@@ -112,16 +164,18 @@ fn header_end(raw: &[u8], start: usize) -> Option<usize> {
         .or((limit == raw.len()).then_some(limit))
 }
 
-/// Whether the parser would open the part as nested messages, and whether it is a multipart.
-/// Uses the parser's own code, so both always read the type in the same way.
-fn kind(value: &[u8]) -> (bool, bool) {
+/// Uses the parser's own code, so both always read the type and boundary in the same way.
+fn kind(value: &[u8]) -> Kind {
     let HeaderValue::ContentType(kind) = MessageStream::new(value).parse_content_type() else {
-        return (false, false);
+        return Kind::Part;
     };
     match (kind.ctype(), kind.subtype()) {
-        ("message", Some("rfc822" | "global")) => (true, false),
-        ("multipart", subtype) => (subtype == Some("digest"), true),
-        _ => (false, false),
+        ("message", Some("rfc822" | "global")) | ("multipart", Some("digest")) => Kind::Nested,
+        ("multipart", _) => match kind.attribute("boundary") {
+            Some(boundary) if boundary.len() > MAX_BOUNDARY => Kind::LongBoundary,
+            _ => Kind::Multipart,
+        },
+        _ => Kind::Part,
     }
 }
 

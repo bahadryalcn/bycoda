@@ -1,12 +1,18 @@
 //! Header summaries and conversation grouping by References / In-Reply-To roots.
 use super::mime::invisible;
-use mail_parser::{Address, HeaderValue, Message as Parsed, MessageParser};
+use mail_parser::{Address, HeaderName, HeaderValue, Message as Parsed, MessageParser};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 /// Header fields fetched for every scanned message.
 pub(super) const HEADER_FIELDS: &str =
     "MESSAGE-ID IN-REPLY-TO REFERENCES SUBJECT FROM REPLY-TO DATE CONTENT-TYPE CONTENT-TRANSFER-ENCODING";
+
+/// Most bytes kept of one fetched header field, and of all of them. The parser's work on
+/// crafted encoded words grows with the square of the field size. The limit per field keeps a
+/// long `References` from pushing out the other fields.
+const MAX_FIELD: usize = 4 * 1024;
+const MAX_FIELDS: usize = 16 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Mailbox {
@@ -97,8 +103,62 @@ pub(super) fn summarize(parsed: &Parsed, uid: u32, internal_date_secs: Option<i6
     }
 }
 
+/// Reads only the fields that `summarize` uses.
 pub(super) fn parse_headers(raw: &[u8]) -> Option<Parsed<'_>> {
-    MessageParser::default().parse_headers(raw)
+    MessageParser::new()
+        .header_id(HeaderName::MessageId)
+        .header_id(HeaderName::InReplyTo)
+        .header_id(HeaderName::References)
+        .header_text(HeaderName::Subject)
+        .header_address(HeaderName::From)
+        .header_address(HeaderName::ReplyTo)
+        .header_date(HeaderName::Date)
+        .default_header_ignore()
+        .parse_headers(raw)
+}
+
+/// Cuts a fetched header block to the limits above and ends it with a blank line. A long
+/// field keeps its start, so a conversation's first reference stays, and is cut between two
+/// values, so no partial ID or address is left.
+pub(super) fn limit_fields(header: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let (mut field, mut full) = (0, false);
+    for line in header.split_inclusive(|byte| *byte == b'\n') {
+        if !matches!(line.first(), Some(b' ' | b'\t')) {
+            if line.trim_ascii().is_empty() {
+                break;
+            }
+            (field, full) = (out.len(), false);
+        }
+        if full {
+            continue;
+        }
+        let room = (field + MAX_FIELD)
+            .min(MAX_FIELDS)
+            .saturating_sub(out.len());
+        if line.len() <= room {
+            out.extend_from_slice(line);
+            continue;
+        }
+        full = true;
+        let end = line[..room]
+            .iter()
+            .rposition(|byte| byte.is_ascii_whitespace() || matches!(byte, b'>' | b','))
+            .map_or(0, |index| index + 1);
+        out.extend_from_slice(&line[..end]);
+        end_line(&mut out);
+    }
+    end_line(&mut out);
+    out.extend_from_slice(b"\r\n");
+    out
+}
+
+/// Ends the last line without leaving a blank one, which would end the headers.
+fn end_line(out: &mut Vec<u8>) {
+    out.truncate(out.trim_ascii_end().len());
+    if !out.is_empty() {
+        out.extend_from_slice(b"\r\n");
+    }
 }
 
 /// Lower-cased subject without reply/forward prefixes and list tags, for fallback grouping.

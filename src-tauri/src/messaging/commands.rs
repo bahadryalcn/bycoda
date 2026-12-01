@@ -188,6 +188,7 @@ pub async fn messaging_save_account(
         accounts.retain(|stored| stored.id != account.id);
         accounts.push(account.clone());
         store.write_accounts(&accounts)?;
+        email::forget_previews(Some(&account.id));
         if let Some(handle) = &input.auth_handle {
             oauth::forget(handle);
             microsoft::forget_device_flow(handle);
@@ -226,6 +227,7 @@ pub async fn messaging_remove_account(app: AppHandle, account_id: String) -> Res
         let mut accounts = store.accounts()?;
         accounts.retain(|account| account.id != account_id);
         store.write_accounts(&accounts)?;
+        email::forget_previews(Some(&account_id));
         store.delete_secret(&account_id)
     })
     .await

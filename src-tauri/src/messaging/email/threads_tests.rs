@@ -131,6 +131,67 @@ fn decodes_iso_8859_and_quoted_printable_subjects() {
     assert_eq!(summary.from.unwrap().label(), "Bob");
 }
 
+#[test]
+fn long_references_keep_a_conversation_together() {
+    for separator in [" ", "\r\n ", ""] {
+        let read = |uid: u32, count: usize| {
+            let references: Vec<String> =
+                (0..count).map(|n| format!("<r{n}@shop.example>")).collect();
+            let raw = format!(
+                "References: {}\r\nMessage-ID: <m{uid}@shop.example>\r\n\
+                 Subject: Plan {uid}\r\nFrom: Ada <ada@shop.example>\r\n\
+                 Content-Type: text/html\r\n\r\n",
+                references.join(separator)
+            );
+            let header = limit_fields(raw.as_bytes());
+            assert!(header.len() <= MAX_FIELDS + 4);
+            assert!(header.ends_with(b"Content-Type: text/html\r\n\r\n"));
+            assert!(!header[..header.len() - 4]
+                .windows(4)
+                .any(|end| end == b"\r\n\r\n"));
+            summarize(&parse_headers(&header).unwrap(), uid, Some(i64::from(uid)))
+        };
+        // Before the limit per field, 5,000 references pushed out the other fields.
+        let summaries = [read(1, 2), read(2, 300), read(3, 5_000)];
+        for (index, summary) in summaries.iter().enumerate() {
+            assert_eq!(summary.subject, format!("Plan {}", index + 1));
+            assert_eq!(summary.from.as_ref().unwrap().address, "ada@shop.example");
+            for (n, id) in summary.references.iter().enumerate() {
+                assert_eq!(*id, format!("r{n}@shop.example"));
+            }
+        }
+        assert!(summaries[2].references.len() > 100);
+        assert_eq!(group(&summaries).len(), 1, "{separator:?}");
+    }
+}
+
+#[test]
+fn header_fields_are_cut_between_values_and_end_with_a_blank_line() {
+    assert_eq!(
+        limit_fields(b"Subject: A\r\n folded\r\n\r\nBody"),
+        b"Subject: A\r\n folded\r\n\r\n"
+    );
+    assert_eq!(limit_fields(b"Subject: A"), b"Subject: A\r\n\r\n");
+    assert_eq!(limit_fields(b""), b"\r\n");
+
+    let people: Vec<String> = (0..1_000).map(|n| format!("p{n}@shop.example")).collect();
+    let raw = format!("Reply-To: {}\r\n\r\n", people.join(","));
+    let header = limit_fields(raw.as_bytes());
+    let summary = summarize(&parse_headers(&header).unwrap(), 1, None);
+    assert!(summary.reply_to.len() > 100);
+    for (mailbox, address) in summary.reply_to.iter().zip(&people) {
+        assert_eq!(mailbox.address, *address);
+    }
+
+    let field = format!("Subject:{}\r\n", " =?ab?q?x".repeat(10_000));
+    let header = limit_fields(field.repeat(20).as_bytes());
+    assert!(header.len() <= MAX_FIELDS + 4);
+    assert!(header
+        .split(|byte| *byte == b'\n')
+        .all(|line| line.len() <= MAX_FIELD));
+    parse_headers(&header).unwrap();
+}
+
 /// Work that grows with the square of the input takes more than 10^10 steps here.
 #[test]
 fn subject_prefixes_are_read_in_linear_time() {

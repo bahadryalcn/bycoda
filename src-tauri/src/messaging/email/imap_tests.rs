@@ -142,7 +142,7 @@ fn session_signs_in_examines_and_fetches_literals_over_loopback() {
     let (port, server) = serve(vec![
         b"A1 OK signed in\r\n",
         b"* CAPABILITY IMAP4rev1 AUTH=PLAIN SASL-IR\r\nA2 OK\r\n",
-        b"* 2 EXISTS\r\n* OK [UIDVALIDITY 1] \"stray quote\r\nA3 OK [READ-ONLY] done\r\n",
+        b"* 2 EXISTS\r\n* OK [UIDVALIDITY 38] UIDs valid\r\n* OK [UNSEEN 1] \"stray quote\r\nA3 OK [READ-ONLY] done\r\n",
         b"* 1 FETCH (UID 10 FLAGS () BODY[] {12}\r\nSubject: a\r\n)\r\n\
 * 2 FETCH (UID 11 FLAGS (\\Seen) BODY[] {0}\r\n)\r\nA4 OK\r\n",
         b"* BYE bye\r\nA5 OK\r\n",
@@ -153,7 +153,7 @@ fn session_signs_in_examines_and_fetches_literals_over_loopback() {
         password: "pässword".into(),
     };
     imap.login(&credential, "").unwrap();
-    assert_eq!(imap.examine_inbox().unwrap(), 2);
+    assert_eq!(imap.examine_inbox().unwrap(), (2, Some(38)));
     let fetched = imap.fetch("FETCH 1:2 (UID FLAGS BODY.PEEK[])").unwrap();
     assert_eq!(fetched.len(), 2);
     assert_eq!(fetched[0].section("BODY[]"), Some(&b"Subject: a\r\n"[..]));

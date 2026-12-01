@@ -4,14 +4,16 @@ mod flat;
 mod imap;
 mod mime;
 mod net;
+mod previews;
 mod repair;
 mod smtp;
 mod threads;
 
-use super::types::{now_ms, Account, Message, MessagePage, Provider, Secret, Thread};
+use super::types::{now_ms, Account, Attachment, Message, MessagePage, Provider, Secret, Thread};
 use config::{Credential, EmailConfig};
 use imap::{parse_internal_date, Fetched, Imap};
 use mail_parser::PartType;
+use previews::{Folder, Previews};
 use serde_json::Value;
 use smtp::Smtp;
 use std::collections::HashMap;
@@ -31,8 +33,10 @@ const PREVIEW_BYTES: usize = 16 * 1024;
 const LONG_PREVIEW_BYTES: usize = 96 * 1024;
 /// A cut mail whose preview has fewer characters gets the second try.
 const SHORT_PREVIEW_CHARS: usize = 200;
-/// The parser's work on crafted encoded words grows with the square of the header size.
-const MAX_HEADER_BYTES: usize = 64 * 1024;
+/// Once the mails of one page or list have taken this long to parse, the rest are skipped.
+/// This is a second limit: `Flat` already limits the work per mail. It is checked between
+/// mails on the thread that parses them, so nothing keeps running afterwards.
+const PARSE_TIME: Duration = Duration::from_secs(10);
 /// More than a list row shows; the row cuts between graphemes, which this limit does not.
 const PREVIEW_CHARS: usize = 320;
 const MAX_BODY_CHARS: usize = 200_000;
@@ -62,6 +66,7 @@ pub(crate) fn list_threads(
     limit: usize,
 ) -> Result<Vec<Thread>, String> {
     let window = (limit.saturating_mul(4) as u32).clamp(1, SCAN_MAX);
+    let version = previews::cache().version();
     let (config, mut imap) = signed_in(account, secret)?;
     let result = (|| {
         let scan = scan(&mut imap, window)?;
@@ -73,7 +78,20 @@ pub(crate) fn list_threads(
             .iter()
             .filter_map(|group| group.members.last().copied())
             .collect();
-        let previews = previews(&mut imap, &scan, &newest);
+        let folder = scan.uid_validity.map(|uid_validity| Folder {
+            account_id: account.id.clone(),
+            updated_at: account.updated_at,
+            uid_validity,
+        });
+        let mut finished = folder
+            .as_ref()
+            .map(|folder| previews::cache().get(folder))
+            .unwrap_or_default();
+        let mut fetch = |command: &str| imap.fetch(command);
+        let previews = load_previews(&mut fetch, &scan, &newest, &mut finished);
+        if let Some(folder) = folder {
+            previews::cache().put(folder, finished, version);
+        }
         Ok(groups
             .iter()
             .map(|group| thread_view(account, &config, &scan.summaries, group, &previews))
@@ -121,20 +139,15 @@ pub(crate) fn thread_messages(
             .iter()
             .map(|message| (message.uid, message))
             .collect();
-        let mut messages: Vec<(u32, Message)> = members
+        let mails = members
             .iter()
             .filter_map(|index| {
                 let summary = &scan.summaries[*index];
-                let message = by_uid.get(&summary.uid)?;
-                Some((
-                    summary.uid,
-                    full_message(&config, thread_id, summary, message),
-                ))
+                Some((summary, *by_uid.get(&summary.uid)?))
             })
             .collect();
-        messages.sort_by_key(|(uid, message)| (message.at, *uid));
         Ok(MessagePage {
-            messages: messages.into_iter().map(|(_, message)| message).collect(),
+            messages: full_messages(&config, thread_id, mails, PARSE_TIME),
             earlier,
         })
     })();
@@ -160,6 +173,11 @@ fn member_page(
     let start = end.saturating_sub(THREAD_PAGE_SIZE);
     let earlier = (start > 0).then(|| summaries[members[start]].uid.to_string());
     (members[start..end].to_vec(), earlier)
+}
+
+/// Forgets the list previews of one account, or of all accounts.
+pub(crate) fn forget_previews(account_id: Option<&str>) {
+    previews::cache().forget(account_id);
 }
 
 pub(crate) fn reply(
@@ -262,15 +280,17 @@ struct Scan {
     summaries: Vec<Summary>,
     /// Raw fetched header block per summary, reused for previews.
     headers: Vec<Vec<u8>>,
+    uid_validity: Option<u32>,
 }
 
 /// Header scan of the newest `window` messages. EXAMINE + BODY.PEEK never set \Seen.
 fn scan(imap: &mut Imap, window: u32) -> Result<Scan, String> {
-    let exists = imap.examine_inbox()?;
+    let (exists, uid_validity) = imap.examine_inbox()?;
     if exists == 0 {
         return Ok(Scan {
             summaries: Vec::new(),
             headers: Vec::new(),
+            uid_validity,
         });
     }
     let start = exists.saturating_sub(window.saturating_sub(1)).max(1);
@@ -281,8 +301,8 @@ fn scan(imap: &mut Imap, window: u32) -> Result<Scan, String> {
     let mut headers = Vec::with_capacity(fetched.len());
     for message in fetched {
         let header = message.section("BODY[HEADER").unwrap_or_default();
-        let header = &header[..header.len().min(MAX_HEADER_BYTES)];
-        let header = repair::join_encoded_words(header).into_owned();
+        let header = threads::limit_fields(header);
+        let header = repair::join_encoded_words(&header).into_owned();
         let internal = message
             .internal_date
             .as_deref()
@@ -302,22 +322,35 @@ fn scan(imap: &mut Imap, window: u32) -> Result<Scan, String> {
         summaries.push(summary);
         headers.push(header);
     }
-    Ok(Scan { summaries, headers })
+    Ok(Scan {
+        summaries,
+        headers,
+        uid_validity,
+    })
 }
 
 /// Short previews for the given summaries from the first bytes of their text. Best effort.
-fn previews(imap: &mut Imap, scan: &Scan, indexes: &[usize]) -> HashMap<u32, String> {
-    let mut previews = HashMap::new();
+/// `finished` holds previews from earlier loads, which are not fetched again. Afterwards it
+/// holds all finished previews of these summaries and no others, so it cannot keep growing.
+fn load_previews(
+    fetch: &mut dyn FnMut(&str) -> Result<Vec<Fetched>, String>,
+    scan: &Scan,
+    indexes: &[usize],
+    finished: &mut Previews,
+) -> Previews {
     let mut pending: HashMap<u32, &[u8]> = indexes
         .iter()
         .map(|index| (scan.summaries[*index].uid, scan.headers[*index].as_slice()))
         .collect();
-    for limit in [PREVIEW_BYTES, LONG_PREVIEW_BYTES] {
+    finished.retain(|uid, _| pending.remove(uid).is_some());
+    let mut partial = Previews::new();
+    let mut spent = Duration::ZERO;
+    'limits: for limit in [PREVIEW_BYTES, LONG_PREVIEW_BYTES] {
         if pending.is_empty() {
             break;
         }
         let uids: Vec<u32> = pending.keys().copied().collect();
-        let Ok(fetched) = imap.fetch(&format!(
+        let Ok(fetched) = fetch(&format!(
             "UID FETCH {} (UID BODY.PEEK[TEXT]<0.{limit}>)",
             uid_set(&uids)
         )) else {
@@ -330,17 +363,25 @@ fn previews(imap: &mut Imap, scan: &Scan, indexes: &[usize]) -> HashMap<u32, Str
             else {
                 continue;
             };
-            let (preview, needs_more) = preview(header, text, limit);
-            if !preview.is_empty() {
-                previews.insert(message.uid, preview);
+            if spent >= PARSE_TIME {
+                break 'limits;
             }
-            if needs_more {
+            let started = Instant::now();
+            let (preview, needs_more) = preview(header, text, limit);
+            spent += started.elapsed();
+            if needs_more && limit < LONG_PREVIEW_BYTES {
+                partial.insert(message.uid, preview);
                 unfinished.insert(message.uid, *header);
+            } else {
+                finished.insert(message.uid, preview);
             }
         }
         pending = unfinished;
     }
-    previews
+    partial.extend(finished.clone());
+    // Without a preview, the list shows the subject.
+    partial.retain(|_, preview| !preview.is_empty());
+    partial
 }
 
 /// Preview of one message from its header block and the first `limit` bytes of its text, and
@@ -423,12 +464,36 @@ fn thread_view(
     }
 }
 
-fn full_message(
+/// The messages of one page, oldest first. The smallest are parsed first, so that large
+/// crafted mails cannot keep ordinary ones from being shown.
+fn full_messages(
     config: &EmailConfig,
     thread_id: &str,
-    summary: &Summary,
-    fetched: &Fetched,
-) -> Message {
+    mut mails: Vec<(&Summary, &Fetched)>,
+    time: Duration,
+) -> Vec<Message> {
+    mails.sort_by_key(|(_, fetched)| fetched.section("BODY[]").map_or(0, <[u8]>::len));
+    let started = Instant::now();
+    let mut messages: Vec<(u32, Message)> = mails
+        .into_iter()
+        .map(|(summary, fetched)| {
+            let (body, attachments) = if started.elapsed() < time {
+                content(summary, fetched)
+            } else {
+                let note =
+                    "[This message is not shown because this conversation takes too long to read.]";
+                (note.to_string(), Vec::new())
+            };
+            let message = full_message(config, thread_id, summary, body, attachments);
+            (summary.uid, message)
+        })
+        .collect();
+    messages.sort_by_key(|(uid, message)| (message.at, *uid));
+    messages.into_iter().map(|(_, message)| message).collect()
+}
+
+/// The readable text and the attachments of a mail.
+fn content(summary: &Summary, fetched: &Fetched) -> (String, Vec<Attachment>) {
     let raw = fetched.section("BODY[]").unwrap_or_default();
     let complete = fetched
         .size
@@ -451,6 +516,16 @@ fn full_message(
         .as_ref()
         .map(|parsed| mime::attachments(parsed, complete))
         .unwrap_or_default();
+    (body, attachments)
+}
+
+fn full_message(
+    config: &EmailConfig,
+    thread_id: &str,
+    summary: &Summary,
+    body: String,
+    attachments: Vec<Attachment>,
+) -> Message {
     Message {
         id: threads::message_key(summary.message_id.as_deref(), summary.uid),
         thread_id: thread_id.to_string(),

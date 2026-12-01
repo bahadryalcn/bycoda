@@ -9,8 +9,10 @@ use mail_parser::{Message as Parsed, MessagePart, MimeHeaders, PartType};
 const MAX_ENTITY: usize = 34;
 /// Most letters and digits a plain text part that only points to the HTML part has.
 const MAX_STUB: usize = 160;
-/// Fewest letters and digits the HTML text needs to replace such a part.
+/// Fewest letters and digits the HTML text needs to be shown with such a part.
 const MIN_FULL: usize = 200;
+/// Most attachments listed for one mail; a crafted one can have thousands of empty parts.
+const MAX_ATTACHMENTS: usize = 200;
 /// Words of the lines that send the reader to a web page.
 const ONLINE: [&str; 7] = [
     "browser",
@@ -65,7 +67,8 @@ pub(super) fn html_to_text(html: &str) -> String {
             .collect::<String>()
             .to_ascii_lowercase();
         match name.as_str() {
-            "script" | "style" | "head" | "title" | "template" | "noscript" if !closing => {
+            // Not `head`: HTML lets its end tag be left out. Nothing else in it is text.
+            "script" | "style" | "title" | "template" | "noscript" if !closing => {
                 let end_tag = format!("</{name}");
                 rest = find_ci(rest, &end_tag)
                     .map(|index| {
@@ -317,15 +320,12 @@ fn without_cut_markup(html: &str) -> &str {
     }
 }
 
-/// The readable body: text/plain parts, else HTML converted to text. HTML also replaces a
-/// plain text that only points to it. `cut` marks a message fetched only up to a limit.
+/// The readable body: text/plain parts, else HTML converted to text. A plain text that may
+/// only point to the HTML comes with it. `cut` marks a message fetched only up to a limit.
 pub(super) fn body_text(parsed: &Parsed, cut: bool) -> String {
     let mut text = join_texts(parsed.text_bodies(), cut);
     if letters(&text).chars().count() <= MAX_STUB {
-        let html = join_texts(parsed.html_bodies(), cut);
-        if is_stub(&text, &html) {
-            text = html;
-        }
+        text = with_html(text, join_texts(parsed.html_bodies(), cut));
     }
     text.trim_end().to_string()
 }
@@ -349,22 +349,57 @@ fn part_text(part: &MessagePart, cut: bool) -> Option<String> {
     }
 }
 
-/// Whether a short plain text only stands in for a much longer HTML text. A real short
-/// message stays, even when its HTML version adds a long footer: the HTML repeats its longest
-/// line. A "view this online" line may be repeated too, but comes with a link.
-fn is_stub(plain: &str, html: &str) -> bool {
-    let short = letters(plain);
-    let full = letters(html);
-    if short.is_empty() {
-        return !full.is_empty();
+/// Adds a much longer HTML text to a short plain text that may only stand in for it. A real
+/// short message stays alone, even when its HTML version adds a long footer: the HTML repeats
+/// its longest line. A "view this online" line may be repeated too, but comes with a link.
+/// The plain text is left out only if the HTML has all of it, in one piece.
+fn with_html(plain: String, html: String) -> String {
+    let short = letters(&plain);
+    let full = letters(&html);
+    if full.is_empty() {
+        return plain;
     }
-    if full.chars().count() < MIN_FULL.max(short.chars().count() * 4) {
-        return false;
+    if !short.is_empty() {
+        if full.chars().count() < MIN_FULL.max(short.chars().count() * 4) {
+            return plain;
+        }
+        let longest = plain.lines().map(letters).max_by_key(String::len);
+        let repeated = longest.is_some_and(|line| full.contains(&line));
+        let online =
+            plain.split_whitespace().any(is_link) && ONLINE.iter().any(|word| short.contains(word));
+        if repeated && !online {
+            return plain;
+        }
     }
-    let longest = plain.lines().map(letters).max_by_key(String::len);
-    let repeated = longest.is_some_and(|line| full.contains(&line));
-    let has_link = plain.split_whitespace().any(is_link);
-    !repeated || (has_link && ONLINE.iter().any(|word| short.contains(word)))
+    // One search for the whole text: one per line or link would be quadratic.
+    if words(&html).contains(&words(&plain)) {
+        html
+    } else {
+        format!("{}\n\n{html}", plain.trim_end())
+    }
+}
+
+/// Words in lower case without punctuation, between single spaces. Links and emoji stay.
+fn words(text: &str) -> String {
+    let mut out = String::from(" ");
+    for word in text.split_whitespace() {
+        let start = out.len();
+        if is_link(word) {
+            let opening = ['<', '(', '['];
+            let closing = ['>', ')', ']', '.', ','];
+            out.push_str(word.trim_start_matches(opening).trim_end_matches(closing));
+        } else {
+            out.extend(
+                word.chars()
+                    .filter(|c| c.is_alphanumeric() || !(c.is_ascii() || invisible(*c)))
+                    .flat_map(char::to_lowercase),
+            );
+        }
+        if out.len() > start {
+            out.push(' ');
+        }
+    }
+    out
 }
 
 /// Lower-case letters and digits without links, to compare texts with different formatting.
@@ -392,6 +427,7 @@ pub(super) fn attachments(parsed: &Parsed, complete: bool) -> Vec<Attachment> {
     parsed
         .attachments()
         .filter(|part| !is_nested(part) || part.attachment_name().is_some())
+        .take(MAX_ATTACHMENTS)
         .map(|part| Attachment {
             name: part
                 .attachment_name()
