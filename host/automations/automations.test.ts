@@ -16,12 +16,8 @@ import { HostEngine } from "../engine";
 import { HostStore } from "../store";
 import type { WorkOrigin } from "../../src/features/tasks/model/hostTasks";
 import { createWork } from "../tasks/work-request";
-import {
-  EVENT_RUNS_PER_DAY,
-  HostAutomations,
-  MISSED_RUN_SKIP,
-  PREVIOUS_RUN_SKIP,
-} from "./automations";
+import { EVENT_RUNS_PER_DAY } from "../../src/shared/model/host-contracts/automations";
+import { HostAutomations, MISSED_RUN_SKIP, PREVIOUS_RUN_SKIP } from "./automations";
 import { GithubAutomationEvents } from "./github-events";
 if (process.platform === "win32") vi.setConfig({ testTimeout: 60000 });
 const cleanups: Array<() => Promise<void> | void> = [];

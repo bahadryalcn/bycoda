@@ -3,7 +3,7 @@ import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import {
   GRACE_OPTIONS,
-  RUNS_PER_DAY_OPTIONS,
+  runsPerDayOptions,
   type AutomationDraft,
 } from "../../automations/public/repeatDraft";
 import { AutomationTriggerField } from "../../automations/public/RepeatTriggerField";
@@ -66,9 +66,12 @@ export function WorkComposerWhen({
 /** A repeat's daily run limit and how late a missed run may still start; in More options. */
 export function WorkComposerRepeatLimits({
   repeat,
+  newPlan,
   onChange,
 }: {
   repeat: AutomationDraft;
+  /** A new repeat that plans an epic; the Host limits it to one run a day by default. */
+  newPlan?: boolean;
   onChange: (repeat: AutomationDraft) => void;
 }) {
   useLocale();
@@ -97,7 +100,12 @@ export function WorkComposerRepeatLimits({
   );
   return (
     <>
-      {select(t("Runs per day"), repeat.maxRunsPerDay, RUNS_PER_DAY_OPTIONS, "maxRunsPerDay")}
+      {select(
+        t("Runs per day"),
+        repeat.maxRunsPerDay,
+        runsPerDayOptions(repeat, newPlan),
+        "maxRunsPerDay",
+      )}
       {select(
         t("Missed-run grace"),
         repeat.missedRunGraceMinutes,

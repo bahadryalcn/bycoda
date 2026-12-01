@@ -42,6 +42,7 @@ import { randomUUID } from "node:crypto";
 import {
   AUTOMATION_EVENTS,
   AUTOMATION_ONCE_MAX_AHEAD_MS,
+  EVENT_RUNS_PER_DAY,
 } from "../../src/shared/model/host-contracts/automations";
 import { assertExpectedConfiguration } from "../configurationConflict";
 import { automationLimits } from "../../src/features/automations/model/automationLimits";
@@ -112,8 +113,6 @@ const DUE_AT = `COALESCE(CASE WHEN json_valid(value) THEN
   END, -1e999)`;
 /** A run this overdue was missed while the machine was off or asleep. */
 const MISSED_RUN_GRACE_MS = 12 * 60 * 60000;
-/** Event runs are never unlimited: something outside may repeat without end. */
-export const EVENT_RUNS_PER_DAY = 20;
 /** An event is always read after it happened, so "Do not catch up" still allows this delay. */
 const EVENT_DELAY_MS = 15 * 60_000;
 const missedRunGrace = ({ missedRunGraceMinutes: minutes }: HostAutomationInput) =>
