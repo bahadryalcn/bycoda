@@ -96,6 +96,8 @@ export const HandoffCardSchema = z.strictObject({
 export const SecondOpinionSchema = z.strictObject({
   from: SessionProviderSchema,
   to: SessionProviderSchema,
+  /** The model it asks. If named, the Host refuses it in a conversation with another one. */
+  model: z.string().min(1).max(200).optional(),
   request: text.optional(),
   files: SafeCounterSchema.max(40).optional(),
   kind: z.literal("handoff").optional(),
