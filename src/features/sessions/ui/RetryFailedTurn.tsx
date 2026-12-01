@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { writtenByAgent } from "../model/agentText";
-import { joinCitationMessages } from "../model/citationTokens";
+import { joinMessages } from "../model/composerReturn";
 import { lastUserTurnStartIndex, userBlockRecall } from "../model/editLastTurn";
 import type { InboxComposerCard } from "../../inbox/public/inboxCard";
 import { executionUserIndex } from "../model/executionTurn";
@@ -96,14 +96,14 @@ function evaluateFailedTurn(session: Session):
     return { blocked: "unsupported", errorId: error.id };
   const inboxCard = inboxCardOf(user);
   const recalls = sent.flatMap((block) => userBlockRecall(block) ?? []);
-  const attachments = recalls.flatMap((recall) => recall.attachments);
+  const { text, attachments } = joinMessages(recalls);
   if (!recalls.length && !inboxCard) return { blocked: "unsupported", errorId: error.id };
   if (attachments.some((attachment) => attachment.missing)) {
     return { blocked: "attachments-missing", errorId: error.id };
   }
   return {
     retry: {
-      text: joinCitationMessages(recalls.map((recall) => recall.text)),
+      text,
       attachments,
       errorId: error.id,
       intent: user.intent,

@@ -10,6 +10,7 @@ import { sessionIssue } from "../model/sessionIssue";
 import { isNoticeBlock, isActivityBlock } from "../model/transcriptActivity";
 import { extractChatCitations, withChatCitations } from "../model/chatCitation";
 import { terminalResultFixture } from "../model/terminalResult.fixture";
+import { findTokens } from "../model/attachmentTokens";
 
 const blocks: Block[] = [
   {
@@ -444,6 +445,27 @@ it("keeps every message's own terminal result when it retries a turn", () => {
   const { text, citations } = extractChatCitations(failedTurnRetry(session)!.text);
   expect(text).toBe("Fix [quote1]\n\nThen [quote2]");
   expect(citations.map((citation) => citation.id)).toEqual(["run", "second"]);
+});
+
+it("keeps every message's own [image1] when it retries a turn", () => {
+  const [image] = blocks[0].attachments!;
+  const session = {
+    ...chat(),
+    blocks: [
+      { ...blocks[0], text: "Fix [image1]" },
+      {
+        id: "steer",
+        role: "user" as const,
+        text: "Then [image1]",
+        attachments: [{ ...image, id: "second" }],
+        continuationOf: "user",
+      },
+      blocks[1],
+    ],
+  };
+  const { text, attachments } = failedTurnRetry(session)!;
+  expect(attachments.map((file) => file.id)).toEqual(["image", "second"]);
+  expect(findTokens(text, attachments).map((match) => match.index)).toEqual([0, 1]);
 });
 
 it("shows no Retry and no extra sentence when the turn cannot be resent", () => {

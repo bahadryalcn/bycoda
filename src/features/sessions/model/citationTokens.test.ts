@@ -6,7 +6,6 @@ import {
   citationsAfterEdit,
   compactCitations,
   findCitationTokens,
-  joinCitationMessages,
   pastedCitations,
   removeCitation,
   removeCitationFromText,
@@ -38,19 +37,6 @@ describe("readable message text", () => {
   it("keeps only the typed words as prose", () => {
     expect(citationProse(withChatCitations("Fix it", [other]))).toBe("Fix it");
     expect(citationProse(withChatCitations("[quote1]", [other])).trim()).toBe("");
-  });
-
-  it("joins messages so every token still names its own result", () => {
-    const joined = joinCitationMessages([
-      "Look at this.",
-      withChatCitations("Why does [quote1] fail?", [terminalResultFixture]),
-      withChatCitations("", [{ ...terminalResultFixture, id: "alone" }]),
-      withChatCitations("And [quote1]?", [other]),
-    ]);
-    const { text, citations } = extractChatCitations(joined);
-    expect(text).toBe("Look at this.\n\nWhy does [quote1] fail?\n\nAnd [quote3]?");
-    expect(citations.map((citation) => citation.id)).toEqual(["run", "alone", "other"]);
-    expect(joinCitationMessages(["One", "Two"])).toBe("One\n\nTwo");
   });
 
   it("leaves a message without citations alone, even when it spells a token", () => {
