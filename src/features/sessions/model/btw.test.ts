@@ -11,7 +11,6 @@ import {
   btwVisibleBlocks,
   consumeBtwCommand,
   consumeBtwPrefix,
-  replaceBtwThread,
   resolveBtwHarness,
   sessionHasBtwEligibleTurn,
   sessionHasBtwThreads,
@@ -484,26 +483,5 @@ describe("applyBtwHarnessEvent", () => {
       text: "Checking docs",
       streaming: true,
     });
-  });
-});
-
-describe("replaceBtwThread", () => {
-  it("replaces an existing thread without mutating the block", () => {
-    const original = thread();
-    const source = block("user-1", "user", "Question");
-    const withThread = { ...source, btwThreads: [original] };
-    const updated = { ...original, status: "error" as const, error: "Failed" };
-
-    const result = replaceBtwThread(withThread, updated);
-
-    expect(result).not.toBe(withThread);
-    expect(result.btwThreads).toEqual([updated]);
-    expect(withThread.btwThreads).toEqual([original]);
-  });
-
-  it("returns the same block when the thread is not present", () => {
-    const source = { ...block("user-1", "user"), btwThreads: [thread()] };
-
-    expect(replaceBtwThread(source, thread({ id: "missing" }))).toBe(source);
   });
 });

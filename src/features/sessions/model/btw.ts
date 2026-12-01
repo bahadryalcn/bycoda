@@ -443,12 +443,3 @@ export function btwThreadBlocks(input: {
   });
   return blocks;
 }
-
-export function replaceBtwThread(block: Block, thread: BtwThread): Block {
-  const threads = block.btwThreads ?? [];
-  const index = threads.findIndex((entry) => entry.id === thread.id);
-  if (index < 0) return block;
-  const next = threads.slice();
-  next[index] = thread;
-  return { ...block, btwThreads: next };
-}

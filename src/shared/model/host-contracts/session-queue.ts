@@ -43,15 +43,28 @@ export const QueuedMessageSchema = z.strictObject({
   handoffCard: HandoffCardSchema.optional(),
   inboxCard: InboxComposerCardSchema.optional(),
   intent: z.enum(["default", "plan", "build", "orchestrate"]).optional(),
-  /** Stamped by the Host on a subagent notice it queues for the parent; an owner client
-   * can never author a row (the Host refuses it on change). */
+  /** Stamped by the Host on a subagent notice, or on the owner's message for a provider
+   * subagent; an owner client can never author a row (the Host refuses it on change). */
   author: z
-    .strictObject({
-      kind: z.literal("delegation"),
-      runId: text,
-      title: text,
-      reason: z.enum(["completion", "message"]),
-    })
+    .union([
+      z.strictObject({
+        kind: z.literal("delegation"),
+        runId: text,
+        title: text,
+        reason: z.enum(["completion", "message"]),
+      }),
+      z.strictObject({
+        kind: z.literal("subagent"),
+        name: text,
+        blockId: text,
+        address: z.strictObject({
+          harness: SessionProviderSchema,
+          providerSessionId: text,
+          id: text,
+        }),
+        reason: z.literal("message"),
+      }),
+    ])
     .optional(),
 });
 const queue = {

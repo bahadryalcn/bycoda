@@ -40,6 +40,7 @@ const CREW_OWNED_COMMANDS: ReadonlySet<string> = new Set([
   "shell",
   "contextual",
   "rewind",
+  "branch",
 ]);
 
 type Contextual = Extract<SessionCommand, { type: "contextual" }>;
@@ -103,6 +104,11 @@ export interface CommandServicePorts<View> {
     ): Promise<CommandReceipt>;
     clearConversation(command: Extract<SessionCommand, { type: "send" }>): Promise<CommandReceipt>;
     rewind(command: Extract<SessionCommand, { type: "rewind" }>): Promise<CommandReceipt>;
+    /** Makes a new conversation from this one's history, in its own transaction. */
+    branch(
+      command: Extract<SessionCommand, { type: "branch" }>,
+      authorize: () => Promise<void>,
+    ): Promise<CommandReceipt>;
     assertHostMayRun(sessionId: string): Promise<void>;
     isClearCommand(text: string): boolean;
   };
@@ -201,6 +207,13 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
           : undefined;
       if (crewRefusal)
         throw new HostDomainRefusalError("COMMAND_INVALID", "validation", false, crewRefusal);
+      // It never changes this conversation or its queue, so a queue claim does not hold it. Git
+      // prepares its folder before the writer is taken, so no outer transaction may hold it.
+      if (command.type === "branch") {
+        const receipt = await ports.execution.branch(command, () => assertDomainAuthority(context));
+        await assertDomainAuthority(context);
+        return receipt;
+      }
       // Admission: an expired id with no receipt is refused before the command runs.
       const accepted = () => ports.repository.receiptStatus(command.commandId, { admit: true });
 
