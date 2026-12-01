@@ -13,7 +13,10 @@ const backend = vi.hoisted(() => ({
 vi.mock("./localVoiceClient", () => ({ localVoiceBackend: backend }));
 import { LocalVoice } from "./localVoice";
 import { stopMicrophone } from "./microphoneAccess";
-import { VOICE_OUTPUT_NOTICES } from "./voiceOutputDevice";
+import * as systemSpeech from "./systemSpeechRender";
+import { MICROPHONE_KEPT_NOTICE } from "./microphoneSwap";
+import { loadVoiceSettings, saveVoiceSettings } from "./voiceSettings";
+import { VOICE_OUTPUT_NOTICES, VOICE_OUTPUT_SWITCH_MS } from "./voiceOutputDevice";
 /** A voiced (150 Hz) speech-like frame: the VAD requires pitch, not just level. */
 const voicedFrame = () =>
   Int16Array.from({ length: 1024 }, (_, i) =>
@@ -653,8 +656,158 @@ it("smooths normalized microphone RMS without state callbacks and resets on mute
 });
 
 async function settleSpeech() {
-  for (let i = 0; i < 15; i++) await Promise.resolve();
+  for (let i = 0; i < 100; i++) await Promise.resolve();
 }
+
+it("uses the microphone chosen while another one is opening", async () => {
+  const getUserMedia = setup() as unknown as ReturnType<typeof vi.fn>;
+  const granted = Promise.withResolvers<MediaStream>();
+  getUserMedia.mockImplementationOnce(() => granted.promise);
+  const events = { ...callbacks(), microphoneNotice: vi.fn() };
+  const voice = new LocalVoice(events, "en", undefined, undefined, { deviceId: "desk" });
+  const connecting = voice.connect();
+  await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce());
+  void voice.switchMicrophone("usb");
+  granted.resolve(stream);
+  await connecting;
+  expect(getUserMedia.mock.calls.map(([asked]) => asked.audio.deviceId?.exact)).toEqual([
+    "desk",
+    "usb",
+  ]);
+  expect(events.microphoneNotice).toHaveBeenLastCalledWith("");
+  voice.close();
+});
+
+it("connects with the newer microphone when the older one cannot open", async () => {
+  const getUserMedia = setup() as unknown as ReturnType<typeof vi.fn>;
+  const refused = Promise.withResolvers<MediaStream>();
+  getUserMedia.mockImplementationOnce(() => refused.promise);
+  const voice = new LocalVoice(callbacks(), "en", undefined, undefined, { deviceId: "desk" });
+  const connecting = voice.connect();
+  await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce());
+  void voice.switchMicrophone("usb");
+  refused.reject(new DOMException("gone", "NotFoundError"));
+  await connecting;
+  expect(getUserMedia.mock.calls.map(([asked]) => asked.audio.deviceId?.exact)).toEqual([
+    "desk",
+    "usb",
+  ]);
+  voice.close();
+});
+
+it("says that it kept the previous microphone when the chosen one cannot open", async () => {
+  const getUserMedia = setup() as unknown as ReturnType<typeof vi.fn>;
+  const events = { ...callbacks(), microphoneNotice: vi.fn() };
+  const voice = new LocalVoice(events, "en", undefined, undefined, { deviceId: "desk" });
+  await voice.connect();
+  getUserMedia.mockRejectedValueOnce(new DOMException("gone", "NotFoundError"));
+  await voice.switchMicrophone("usb");
+  expect(events.microphoneNotice.mock.calls).toEqual([[MICROPHONE_KEPT_NOTICE]]);
+  expect(events.error).not.toHaveBeenCalled();
+  voice.close();
+});
+
+it("speaks through the system synthesizer when its voice cannot be rendered", async () => {
+  setup();
+  vi.stubGlobal("SpeechSynthesisUtterance", class {});
+  speechSynthesis.getVoices = () =>
+    [{ localService: true, lang: "en-US" }] as SpeechSynthesisVoice[];
+  const supported = vi.spyOn(systemSpeech, "shouldRenderSystemSpeech").mockReturnValue(true);
+  const render = vi
+    .spyOn(systemSpeech, "renderSystemSpeech")
+    .mockRejectedValue(new Error("timed out"));
+  try {
+    const voice = new LocalVoice(callbacks(), "en");
+    voice.speak("Hello");
+    await vi.waitFor(() => expect(speechSynthesis.speak).toHaveBeenCalledOnce());
+    voice.close();
+  } finally {
+    supported.mockRestore();
+    render.mockRestore();
+  }
+});
+
+it("cuts off the reply on a stuck output and plays the next one on its replacement", async () => {
+  setup();
+  vi.useFakeTimers();
+  const Base = AudioContext;
+  vi.stubGlobal(
+    "AudioContext",
+    class extends Base {
+      setSinkId = () => new Promise<void>(() => {});
+    },
+  );
+  const chunk = { audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 };
+  backend.speechNext.mockResolvedValueOnce(chunk);
+  const events = { ...callbacks(), speakerNotice: vi.fn() };
+  const voice = new LocalVoice(events, "en", { natural: true });
+  voice.setOutputMuted(true);
+  await voice.connect();
+  voice.speak("First");
+  await vi.advanceTimersByTimeAsync(10);
+  expect(playback).toHaveLength(1);
+  saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "desk-speaker" });
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
+  expect(playback[0].stop).toHaveBeenCalled();
+  expect(contexts[1].close).toHaveBeenCalled();
+  expect(contexts[2].createGain.mock.results[0].value.gain.value).toBe(0);
+  backend.speechNext.mockResolvedValueOnce(chunk);
+  voice.speak("Second");
+  await vi.advanceTimersByTimeAsync(10);
+  expect(contexts[2].createBufferSource).toHaveBeenCalledOnce();
+  expect(events.error).not.toHaveBeenCalled();
+  voice.close();
+  localStorage.removeItem("bycoda.voice");
+});
+
+it("says when system speech fails, but not when it was stopped", () => {
+  setup();
+  vi.stubGlobal("SpeechSynthesisUtterance", class {});
+  speechSynthesis.getVoices = () =>
+    [{ localService: true, lang: "en-US" }] as SpeechSynthesisVoice[];
+  Reflect.set(speechSynthesis, "paused", true);
+  speechSynthesis.resume = vi.fn();
+  const events = callbacks();
+  const voice = new LocalVoice(events, "en");
+  const fail = (error: string) => {
+    voice.speak("Hello");
+    const spoken = vi.mocked(speechSynthesis.speak).mock.lastCall![0];
+    spoken.onerror!({ error } as SpeechSynthesisErrorEvent);
+  };
+  fail("interrupted");
+  expect(speechSynthesis.resume).toHaveBeenCalled();
+  expect(events.error).not.toHaveBeenCalled();
+  fail("audio-hardware");
+  expect(events.error).toHaveBeenCalledWith("Local voice playback failed.");
+  voice.close();
+});
+
+it("plays a reply that waits for the speaker on the replacement output", async () => {
+  setup();
+  vi.useFakeTimers();
+  localStorage.setItem("bycoda.voice", JSON.stringify({ speakerOutputId: "desk-speaker" }));
+  const Base = AudioContext;
+  vi.stubGlobal(
+    "AudioContext",
+    class extends Base {
+      setSinkId = () => new Promise<void>(() => {});
+    },
+  );
+  backend.speechNext.mockResolvedValueOnce({ audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 });
+  const events = { ...callbacks(), speakerNotice: vi.fn() };
+  const voice = new LocalVoice(events, "en", { natural: true });
+  await voice.connect();
+  voice.speak("Hello");
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS - 1);
+  expect(playback).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(contexts).toHaveLength(3);
+  expect(contexts[2].createBufferSource).toHaveBeenCalledOnce();
+  expect(events.speakerNotice).toHaveBeenCalledWith(VOICE_OUTPUT_NOTICES.selected);
+  expect(events.error).not.toHaveBeenCalled();
+  voice.close();
+  localStorage.removeItem("bycoda.voice");
+});
 
 it("mutes natural playback gain without cancelling speech or disabling input", async () => {
   setup();

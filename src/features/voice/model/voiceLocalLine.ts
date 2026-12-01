@@ -33,6 +33,7 @@ export async function speakLocalLine(
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.voice = voice;
   utterance.lang = voice.lang;
+  if (synthesis.paused) synthesis.resume();
   synthesis.speak(utterance);
   return true;
 }

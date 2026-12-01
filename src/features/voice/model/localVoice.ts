@@ -1,4 +1,4 @@
-import { openVoiceOutput } from "./voiceOutputDevice";
+import { VoiceOutput } from "./voiceOutputDevice";
 import captureUrl from "./voiceCapture.js?url&no-inline";
 import {
   localVoiceBackend,
@@ -15,11 +15,14 @@ import {
 import { errorText } from "../../../shared/lib/errors";
 import { removeSpeechFillers, speechTranscript } from "./voiceTranscript";
 import type { TranscriptUtterance } from "./liveTranscript";
-import { swapMicrophone, voiceMicrophoneConstraints } from "./microphoneSwap";
+import {
+  MICROPHONE_KEPT_NOTICE,
+  swapMicrophone,
+  voiceMicrophoneConstraints,
+} from "./microphoneSwap";
 import { openMicrophone, stopMicrophone } from "./microphoneAccess";
 import { t } from "../../../shared/i18n";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
-import { voiceRuntimeDeadline } from "./voiceRuntimeDeadline";
 import { renderSystemSpeech, shouldRenderSystemSpeech } from "./systemSpeechRender";
 
 export type SpeechBinding = { sessionId?: string; sequence: number };
@@ -37,6 +40,8 @@ type Callbacks = {
   error: (message: string, fatal?: boolean) => void;
   /** Replies play, but not on the chosen speaker; empty once they do. */
   speakerNotice?: (message: string) => void;
+  /** `MICROPHONE_KEPT_NOTICE`, or empty once the chosen microphone is open. */
+  microphoneNotice?: (message: string) => void;
   playback?: (active: boolean) => void;
 };
 
@@ -48,7 +53,9 @@ export class LocalVoice {
   isOutputReady(): boolean {
     if (this.closed || !this.info || this.outputMuted) return false;
     if (this.config?.natural)
-      return this.audio?.state === "running" && (!this.output || this.output.state === "running");
+      return (
+        this.audio?.state === "running" && (!this.output || this.output.context.state === "running")
+      );
     return (
       !!globalThis.speechSynthesis &&
       !speechSynthesis.paused &&
@@ -63,16 +70,19 @@ export class LocalVoice {
   private audio?: AudioContext;
   /** Playback runs at the device rate; the 16 kHz capture context would turn
    * 44–48 kHz speech into telephone quality. */
-  private output?: AudioContext;
-  private outputGain?: GainNode;
+  private output?: VoiceOutput;
   /** What the speaker plays now, for the call artwork. */
-  outputMeter?: AnalyserNode;
+  get outputMeter(): AnalyserNode | undefined {
+    return this.output?.meter;
+  }
   private outputMuted = false;
   private readonly lifetime = new AbortController();
   private utterances = new Set<SpeechSynthesisUtterance>();
   private source?: MediaStreamAudioSourceNode;
   /** Device switches run one after another; each awaits the previous capture's release. */
   private microphoneSwap: Promise<void> = Promise.resolve();
+  /** The open microphone. `conversation.deviceId` is the owner's latest choice. */
+  private openDeviceId?: string;
   private capture?: AudioWorkletNode;
   private vad?: VoiceVad;
   private info?: LocalVoiceInfo;
@@ -132,8 +142,16 @@ export class LocalVoice {
         await localVoiceBackend.release(this.info.lease);
         return;
       }
-      this.stream = await openMicrophone(voiceMicrophoneConstraints(this.conversation.deviceId), {
-        signal: this.lifetime.signal,
+      const open = () => {
+        this.openDeviceId = this.conversation.deviceId;
+        return openMicrophone(voiceMicrophoneConstraints(this.openDeviceId), {
+          signal: this.lifetime.signal,
+        });
+      };
+      this.stream = await open().catch((cause: unknown) => {
+        // The owner may have chosen another one because this one does not work.
+        if (this.closed || this.conversation.deviceId === this.openDeviceId) throw cause;
+        return open();
       });
       if (this.closed) {
         stopMicrophone(this.stream);
@@ -185,6 +203,9 @@ export class LocalVoice {
       };
       this.source.connect(this.capture);
       this.capture.connect(this.audio.destination);
+      // Another one may have been chosen while this one was opening.
+      await this.switchMicrophone(this.conversation.deviceId);
+      if (this.closed) return;
       this.heartbeat = setInterval(() => {
         if (this.info && !this.closed)
           void localVoiceBackend.keepAlive(this.info.lease).catch(() => {
@@ -438,6 +459,7 @@ export class LocalVoice {
 
   private speakUtterance(text: string, voice: SpeechSynthesisVoice, delivered?: () => void) {
     const utterance = new SpeechSynthesisUtterance(text);
+    if (speechSynthesis.paused) speechSynthesis.resume();
     utterance.volume = this.outputMuted ? 0 : 1;
     this.utterances.add(utterance);
     utterance.voice = voice;
@@ -453,9 +475,12 @@ export class LocalVoice {
         delivered?.();
       }
     };
-    utterance.onerror = () => {
+    utterance.onerror = ({ error }) => {
       this.utterances.delete(utterance);
-      if (epoch === this.playbackEpoch) this.setPlayback(false);
+      if (this.closed || epoch !== this.playbackEpoch) return;
+      this.setPlayback(false);
+      if (error !== "canceled" && error !== "interrupted")
+        this.callbacks.error("Local voice playback failed.");
     };
     speechSynthesis.speak(utterance);
   }
@@ -476,8 +501,8 @@ export class LocalVoice {
         return;
       }
       this.speechId = id;
-      const context = this.outputContext();
-      await voiceRuntimeDeadline(() => context.resume(), this.lifetime.signal, 12_000);
+      const output = this.openOutput();
+      await output.start(this.lifetime.signal);
       while (!this.closed && epoch === this.playbackEpoch) {
         const chunk = await localVoiceBackend.speechNext(lease, id);
         if (this.closed || epoch !== this.playbackEpoch) break;
@@ -491,12 +516,12 @@ export class LocalVoice {
         if (!Number.isInteger(rate) || rate < 16000 || rate > 48000 || chunk.audio.length > 262144)
           throw new Error("Invalid local speech audio.");
         const samples = decodePcmBase64(chunk.audio);
-        const buffer = context.createBuffer(1, samples.length, rate);
+        const buffer = output.context.createBuffer(1, samples.length, rate);
         const channel = buffer.getChannelData(0);
         for (let i = 0; i < channel.length; i++) channel[i] = samples[i] / 32768;
         // Only streamed VoxCPM2 audio needs a longer lead: Supertonic delivers each sentence complete.
         completed.push(
-          this.schedule(context, buffer, epoch, this.config?.engine === "voxcpm2" ? 0.35 : 0.05),
+          this.schedule(output, buffer, epoch, this.config?.engine === "voxcpm2" ? 0.35 : 0.05),
         );
       }
       if (successful && completed.length) {
@@ -517,30 +542,28 @@ export class LocalVoice {
     }
   }
 
-  private outputContext() {
-    const context = (this.output ??= new AudioContext());
-    if (!this.outputGain) {
-      ({ gain: this.outputGain, meter: this.outputMeter } = openVoiceOutput(
-        context,
-        this.outputMuted,
-        {
-          problem: (message) => {
-            if (!this.closed) this.callbacks.error(message);
-          },
-          notice: (message) => {
-            if (!this.closed) this.callbacks.speakerNotice?.(message);
-          },
-        },
-      ));
-    }
-    return context;
+  private openOutput() {
+    return (this.output ??= new VoiceOutput(this.outputMuted, {
+      problem: (message) => {
+        if (!this.closed) this.callbacks.error(message);
+      },
+      notice: (message) => {
+        if (!this.closed) this.callbacks.speakerNotice?.(message);
+      },
+      replaced: () => {
+        // A reply that plays is cut off. One that has not started plays on the new output.
+        if (this.playback.size) this.silence();
+        this.nextTime = undefined;
+      },
+    }));
   }
 
   /** Queues `buffer` after earlier audio; resolves when it finished playing or was stopped. */
-  private schedule(context: AudioContext, buffer: AudioBuffer, epoch: number, lead: number) {
+  private schedule(output: VoiceOutput, buffer: AudioBuffer, epoch: number, lead: number) {
+    const { context, gain } = output;
     const source = context.createBufferSource();
     source.buffer = buffer;
-    source.connect(this.outputGain!);
+    source.connect(gain);
     this.playback.add(source);
     const finished = new Promise<void>((resolve) => {
       source.onended = () => {
@@ -576,18 +599,22 @@ export class LocalVoice {
   ) {
     let wav: ArrayBuffer;
     try {
-      wav = await renderSystemSpeech(text, voice.lang.toLowerCase().split("-")[0]);
+      wav = await renderSystemSpeech(
+        text,
+        voice.lang.toLowerCase().split("-")[0],
+        this.lifetime.signal,
+      );
     } catch {
       if (!this.closed && epoch === this.playbackEpoch) this.speakUtterance(text, voice, delivered);
       return;
     }
     if (this.closed || epoch !== this.playbackEpoch) return;
     try {
-      const context = this.outputContext();
-      await voiceRuntimeDeadline(() => context.resume(), this.lifetime.signal, 12_000);
-      const buffer = await context.decodeAudioData(wav);
+      const output = this.openOutput();
+      const buffer = await output.context.decodeAudioData(wav);
+      await output.start(this.lifetime.signal);
       if (this.closed || epoch !== this.playbackEpoch) return;
-      void this.schedule(context, buffer, epoch, 0.05).then(() => {
+      void this.schedule(output, buffer, epoch, 0.05).then(() => {
         if (!this.closed && epoch === this.playbackEpoch) delivered?.();
       });
     } catch (cause) {
@@ -656,11 +683,13 @@ export class LocalVoice {
   }
   /** Moves capture to another microphone without ending the conversation. */
   switchMicrophone(deviceId: string | undefined): Promise<void> {
+    this.conversation.deviceId = deviceId;
     this.microphoneSwap = this.microphoneSwap.then(async () => {
-      const previous = this.conversation.deviceId;
-      if (previous === deviceId) return;
-      this.conversation.deviceId = deviceId;
+      // Before the capture exists, `connect` applies the latest choice itself.
       if (this.closed || !this.audio || !this.stream || !this.source || !this.capture) return;
+      const previous = this.openDeviceId;
+      const wanted = this.conversation.deviceId;
+      if (previous === wanted) return;
       this.vad?.reset();
       this.clearPartial();
       this.level.current = 0;
@@ -670,7 +699,7 @@ export class LocalVoice {
           capture: this.capture,
           stream: this.stream,
           source: this.source,
-          deviceId,
+          deviceId: wanted,
           previousDeviceId: previous,
           muted: () => this.muted,
           signal: this.lifetime.signal,
@@ -682,7 +711,8 @@ export class LocalVoice {
         }
         this.stream = next.stream;
         this.source = next.source;
-        this.conversation.deviceId = next.deviceId;
+        this.openDeviceId = next.deviceId;
+        this.callbacks.microphoneNotice?.(next.deviceId === wanted ? "" : MICROPHONE_KEPT_NOTICE);
       } catch {
         if (this.closed) return;
         this.close();
@@ -693,7 +723,7 @@ export class LocalVoice {
   }
   setOutputMuted(value: boolean) {
     this.outputMuted = value;
-    if (this.outputGain) this.outputGain.gain.value = value ? 0 : 1;
+    this.output?.setMuted(value);
     for (const utterance of this.utterances) utterance.volume = value ? 0 : 1;
   }
   silence() {
@@ -741,7 +771,8 @@ export class LocalVoice {
         check();
       });
     if (
-      [this.audio, this.output].some((context) => context && context.state !== "closed") ||
+      (this.audio && this.audio.state !== "closed") ||
+      (this.output && !this.output.closed) ||
       this.stream?.getTracks().some((track) => track.readyState !== "ended")
     )
       throw new Error("Local voice generation closure is unconfirmed.");
@@ -761,9 +792,8 @@ export class LocalVoice {
     this.capture?.disconnect();
     if (this.capture) this.capture.port.onmessage = null;
     this.resourceClosure = Promise.all([
-      ...[this.audio, this.output].map((context) =>
-        context && context.state !== "closed" ? context.close() : undefined,
-      ),
+      this.audio && this.audio.state !== "closed" ? this.audio.close() : undefined,
+      this.output?.close(),
       ...(this.info ? [localVoiceBackend.release(this.info.lease)] : []),
     ]).then(() => {});
     void this.resourceClosure.catch(() => {});

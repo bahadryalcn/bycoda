@@ -1,4 +1,4 @@
-import { openVoiceOutput, VOICE_OUTPUT_RESUME_MS } from "./voiceOutputDevice";
+import { VOICE_OUTPUT_RESUME_MS, VoiceOutput } from "./voiceOutputDevice";
 import { HOST_FAILURE_CODE } from "./voiceHostFailure";
 import { errorText } from "../../../shared/lib/errors";
 import { boundToolOutput } from "./voiceToolOutput";
@@ -28,7 +28,11 @@ import {
 import { voiceNoticeToolAllowed } from "./voiceNoticeTools";
 import { refusedVoiceCancel } from "./realtimeVoiceErrors";
 import { voiceSeedItems } from "./voiceOpenWork";
-import { swapMicrophone, voiceMicrophoneConstraints } from "./microphoneSwap";
+import {
+  MICROPHONE_KEPT_NOTICE,
+  swapMicrophone,
+  voiceMicrophoneConstraints,
+} from "./microphoneSwap";
 import { openMicrophone, stopMicrophone } from "./microphoneAccess";
 import {
   VOICE_AUDIO_STEP_MS,
@@ -212,6 +216,8 @@ type Callbacks = {
   error: (message: string, fatal: boolean, details?: VoiceFailure) => void;
   /** Replies play, but not on the chosen speaker; empty once they do. */
   speakerNotice?: (message: string) => void;
+  /** `MICROPHONE_KEPT_NOTICE`, or empty once the chosen microphone is open. */
+  microphoneNotice?: (message: string) => void;
   /** Idle transport rotation; the owner decides whether presence allows reconnect. */
   rotate?: () => boolean | void;
   /** Local scheduling measurements; no transcript or audio is included. */
@@ -236,7 +242,7 @@ export class RealtimeVoice {
       !this.closed &&
       this.ready &&
       this.socket?.readyState === WebSocket.OPEN &&
-      this.output?.state === "running" &&
+      this.output?.context.state === "running" &&
       !this.outputMuted
     );
   }
@@ -244,11 +250,12 @@ export class RealtimeVoice {
   /** The pending turn's words so far. They never reach the conversation, tools or history. */
   private partial?: TranscriptUtterance;
   private input?: AudioContext;
-  private output?: AudioContext;
-  private outputGain?: GainNode;
+  private output?: VoiceOutput;
   private outputMuted = false;
   /** What the speaker plays now, for the call artwork. */
-  outputMeter?: AnalyserNode;
+  get outputMeter(): AnalyserNode | undefined {
+    return this.output?.meter;
+  }
   private outputWait?: ReturnType<typeof setTimeout>;
   private readonly lifetime = new AbortController();
   private responseTimer?: ReturnType<typeof setTimeout>;
@@ -381,6 +388,8 @@ export class RealtimeVoice {
   private rotationRequested = false;
   /** The open microphone; a switch replaces it without reconnecting. */
   private deviceId?: string;
+  /** The owner's latest choice. */
+  private wantedDeviceId?: string;
   private microphoneSwap: Promise<void> = Promise.resolve();
   private swappingMicrophone = false;
   private deviceChanged = () => {
@@ -396,11 +405,13 @@ export class RealtimeVoice {
 
   /** Moves capture to another microphone without ending the conversation. */
   switchMicrophone(deviceId: string | undefined): Promise<void> {
+    this.wantedDeviceId = deviceId;
     this.microphoneSwap = this.microphoneSwap.then(async () => {
-      const previous = this.deviceId;
-      if (previous === deviceId) return;
-      this.deviceId = deviceId;
+      // Before the capture exists, `connect` applies the latest choice itself.
       if (this.closed || !this.input || !this.stream || !this.source || !this.capture) return;
+      const previous = this.deviceId;
+      const wanted = this.wantedDeviceId;
+      if (previous === wanted) return;
       // Audio held from the old microphone ends its turn here; it never joins the next one.
       if (this.heldTurn && !this.conversation.experimentalSemanticVad) this.queueCandidate();
       this.activateCandidate = undefined;
@@ -414,7 +425,7 @@ export class RealtimeVoice {
           capture: this.capture,
           stream: this.stream,
           source: this.source,
-          deviceId,
+          deviceId: wanted,
           previousDeviceId: previous,
           muted: () => this.muted,
           signal: this.lifetime.signal,
@@ -430,6 +441,7 @@ export class RealtimeVoice {
         this.stream = next.stream;
         this.source = next.source;
         this.deviceId = next.deviceId;
+        this.callbacks.microphoneNotice?.(next.deviceId === wanted ? "" : MICROPHONE_KEPT_NOTICE);
       } catch {
         if (!this.closed) this.fail("Microphone lost.", "microphone_lost");
       } finally {
@@ -591,23 +603,33 @@ export class RealtimeVoice {
           throw new Error(
             t("Microphone access requires the desktop app or a secure browser context."),
           );
-        this.deviceId = options.deviceId;
-        const opening = openMicrophone(voiceMicrophoneConstraints(options.deviceId), {
-          signal: this.lifetime.signal,
+        this.wantedDeviceId = options.deviceId;
+        const microphoneStalled = t("Voice could not start: microphone did not respond.");
+        const open = async () => {
+          this.deviceId = this.wantedDeviceId;
+          const opening = openMicrophone(voiceMicrophoneConstraints(this.deviceId), {
+            signal: this.lifetime.signal,
+          });
+          try {
+            return await voiceConnectionStep(
+              "microphone",
+              this.provider,
+              opening,
+              VOICE_MICROPHONE_STEP_MS,
+              microphoneStalled,
+            );
+          } catch (cause) {
+            // A stream granted after the deadline must not keep the microphone open.
+            void opening.then(stopMicrophone, () => undefined);
+            throw cause;
+          }
+        };
+        this.stream = await open().catch((cause: unknown) => {
+          // The owner may have chosen another one because this one does not work.
+          if (this.deviceId === this.wantedDeviceId) throw cause;
+          requireDisclosure();
+          return open();
         });
-        try {
-          this.stream = await voiceConnectionStep(
-            "microphone",
-            this.provider,
-            opening,
-            VOICE_MICROPHONE_STEP_MS,
-            t("Voice could not start: microphone did not respond."),
-          );
-        } catch (cause) {
-          // A stream granted after the deadline must not keep the microphone open.
-          void opening.then(stopMicrophone, () => undefined);
-          throw cause;
-        }
         if (this.closed) {
           stopMicrophone(this.stream);
           return;
@@ -622,7 +644,7 @@ export class RealtimeVoice {
         navigator.mediaDevices.addEventListener?.("devicechange", this.deviceChanged);
         // Capture at the provider's PCM rate; play at the device rate.
         this.input = new AudioContext({ sampleRate: 24000 });
-        this.output = new AudioContext();
+        this.openOutput();
         const audioStalled = t("Voice could not start: audio did not initialize.");
         await voiceConnectionStep(
           "audio-resume",
@@ -733,24 +755,17 @@ export class RealtimeVoice {
           )
             this.send({ type: "input_audio_buffer.append", audio: pcmBase64(frame) });
         };
-      } else this.output = new AudioContext();
-      ({ gain: this.outputGain, meter: this.outputMeter } = openVoiceOutput(
-        this.output,
-        this.outputMuted,
-        {
-          problem: (message) => {
-            if (!this.closed) this.callbacks.error(message, false);
-          },
-          notice: (message) => {
-            if (!this.closed) this.callbacks.speakerNotice?.(message);
-          },
-        },
-      ));
-      await voiceRuntimeDeadline(
-        () => this.output!.resume(),
-        this.lifetime.signal,
-        VOICE_AUDIO_STEP_MS,
-      );
+        // Another one may have been chosen while this one was opening.
+        await voiceConnectionStep(
+          "microphone",
+          this.provider,
+          this.switchMicrophone(this.wantedDeviceId),
+          VOICE_MICROPHONE_STEP_MS,
+          microphoneStalled,
+        );
+        requireDisclosure();
+      }
+      await this.openOutput().start(this.lifetime.signal);
       requireDisclosure();
       // The provider credential lives 60 s, and the steps above may have waited on a slow
       // Host or a microphone prompt: renew it rather than open a socket it cannot finish.
@@ -1839,7 +1854,7 @@ export class RealtimeVoice {
   setOutputMuted(value: boolean) {
     if (value && this.narration) this.silence();
     this.outputMuted = value;
-    if (this.outputGain) this.outputGain.gain.value = value ? 0 : 1;
+    this.output?.setMuted(value);
   }
 
   /** Submit image contents as a real user image item; this is not provider acceptance. */
@@ -1897,7 +1912,7 @@ export class RealtimeVoice {
       this.provider !== "openai" ||
       !this.canRotate ||
       this.outputMuted ||
-      this.output?.state !== "running" ||
+      this.output?.context.state !== "running" ||
       this.socket?.readyState !== WebSocket.OPEN
     )
       return Promise.resolve({ status: "unavailable", requestId });
@@ -2029,7 +2044,7 @@ export class RealtimeVoice {
 
   /** A completed response whose scheduled audio has elapsed was played, even if `ended` is late. */
   private settleElapsedPlayback() {
-    const now = this.output?.currentTime ?? 0;
+    const now = this.output?.context.currentTime ?? 0;
     for (const [id, playback] of this.replyPlayback) {
       if (!playback.done || !playback.hasAudio || !playback.pending) continue;
       const entries = [...this.playout.values()].filter((entry) => entry.responseId === id);
@@ -2097,7 +2112,7 @@ export class RealtimeVoice {
     }
     this.replyPlayback.clear();
     if (id) this.responseTiming.delete(id);
-    const now = this.output?.currentTime ?? 0;
+    const now = this.output?.context.currentTime ?? 0;
     for (const entry of this.playout.values()) {
       const played =
         entry.completed +
@@ -2143,9 +2158,31 @@ export class RealtimeVoice {
     this.callbacks.playback(active);
   }
 
+  private openOutput() {
+    return (this.output ??= new VoiceOutput(this.outputMuted, {
+      problem: (message) => {
+        if (!this.closed) this.callbacks.error(message, false);
+      },
+      notice: (message) => {
+        if (!this.closed) this.callbacks.speakerNotice?.(message);
+      },
+      replaced: () => {
+        // A reply that plays is cut off; the model hears how much of it was played.
+        this.settleElapsedPlayback();
+        if (this.players.size) this.silence();
+        // What has ended stays counted, without the times of the old clock.
+        for (const entry of this.playout.values()) {
+          entry.completed += entry.chunks.reduce((sum, chunk) => sum + chunk.duration, 0);
+          entry.chunks = [];
+        }
+        this.nextAudio = 0;
+      },
+    }));
+  }
+
   private play(encoded: string, event: VoiceEvent) {
-    const context = this.output;
-    if (!context || this.closed) return;
+    if (!this.output || this.closed) return;
+    const { context, gain } = this.output;
     let samples: Int16Array;
     try {
       samples = decodePcmBase64(encoded);
@@ -2158,7 +2195,7 @@ export class RealtimeVoice {
     for (let i = 0; i < channel.length; i++) channel[i] = samples[i] / 32768;
     const player = context.createBufferSource();
     player.buffer = buffer;
-    player.connect(this.outputGain!);
+    player.connect(gain);
     this.players.add(player);
     const responseId = typeof event.response_id === "string" ? event.response_id : undefined;
     if (responseId) {
@@ -2226,19 +2263,21 @@ export class RealtimeVoice {
     player.start(start);
     this.nextAudio = start + buffer.duration;
     if (context.state === "running") this.setPlaying(true);
-    else this.resumeOutput(context);
+    else this.resumeOutput();
   }
 
   /**
    * The system stopped the audio clock. Audio scheduled on it waits and plays once it runs again,
    * so the reply is dropped only when the clock does not come back.
    */
-  private resumeOutput(context: AudioContext) {
+  private resumeOutput() {
     if (this.outputWait !== undefined) return;
     const since = monotonicNow();
     const check = () => {
       this.outputWait = undefined;
       if (this.closed || !this.players.size) return;
+      // Read again: a stuck output is replaced while this waits.
+      const { context } = this.output!;
       if (context.state === "running") this.setPlaying(true);
       else if (context.state === "closed" || elapsedSince(since) >= VOICE_OUTPUT_RESUME_MS) {
         this.silence();
@@ -2247,7 +2286,7 @@ export class RealtimeVoice {
     };
     this.outputWait = setTimeout(check, 100);
     // The check above reports a resume that never takes effect.
-    void context.resume().catch(() => {});
+    void this.output!.context.resume().catch(() => {});
   }
 
   private fail(message: string, code?: string, unanswered = false) {
@@ -2286,7 +2325,8 @@ export class RealtimeVoice {
     await Promise.all([transportClosed, this.audioClosure]);
     if (
       (socket && socket.readyState !== 3) ||
-      [this.input, this.output].some((context) => context && context.state !== "closed") ||
+      (this.input && this.input.state !== "closed") ||
+      (this.output && !this.output.closed) ||
       this.stream?.getTracks().some((track) => track.readyState !== "ended")
     )
       throw new Error("Voice generation closure is unconfirmed.");
@@ -2368,11 +2408,10 @@ export class RealtimeVoice {
       this.socket.onerror = null;
       this.socket.close();
     }
-    this.audioClosure = Promise.all(
-      [this.input, this.output].map((context) =>
-        context && context.state !== "closed" ? context.close() : undefined,
-      ),
-    ).then(() => {});
+    this.audioClosure = Promise.all([
+      this.input && this.input.state !== "closed" ? this.input.close() : undefined,
+      this.output?.close(),
+    ]).then(() => {});
     void this.audioClosure.catch(() => {});
   }
 }

@@ -68,7 +68,7 @@ import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { LocalVoice, type SpeechBinding } from "../model/localVoice";
 import type { TranscriptUtterance } from "../model/liveTranscript";
-import { readVoiceOutputLevel } from "../model/voiceOutputDevice";
+import { readVoiceOutputLevel, VOICE_OUTPUT_NOTICES } from "../model/voiceOutputDevice";
 import {
   useVoicePresence,
   useWindowShown,
@@ -450,6 +450,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const [error, setError] = useState("");
   // Not an error: the call works, only on another speaker.
   const [speakerNotice, setSpeakerNotice] = useState({ text: "", device: "" });
+  const [microphoneNotice, setMicrophoneNotice] = useState({ text: "", device: "" });
   /** The speakers this call has already given a notice about, across its reconnects. */
   const noticedSpeakers = useRef(new Set<string>());
   const ownerSpeech = useRef("");
@@ -3443,12 +3444,22 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   function dismissSpeakerNotice() {
     setSpeakerNotice({ text: "", device: "" });
   }
-  /** One notice per speaker and call; an empty text withdraws it. */
+  /** Both device notices share one line, so they are dismissed together. */
+  function dismissDeviceNotices() {
+    dismissSpeakerNotice();
+    setMicrophoneNotice({ text: "", device: "" });
+  }
+  function noteMicrophone(epoch: number, value: string) {
+    if (generation.current !== epoch) return;
+    const device = loadVoiceSettings().microphoneId ?? "";
+    setMicrophoneNotice({ text: value && voiceEngineMessage(value), device });
+  }
+  /** One notice per speaker and call, but each restart has its own; an empty text withdraws it. */
   function noteSpeaker(epoch: number, value: string) {
     if (generation.current !== epoch) return;
     const device = loadVoiceSettings().speakerOutputId ?? "";
     if (!value) dismissSpeakerNotice();
-    else if (device && !noticedSpeakers.current.has(device)) {
+    else if (value === VOICE_OUTPUT_NOTICES.restarted || !noticedSpeakers.current.has(device)) {
       noticedSpeakers.current.add(device);
       setSpeakerNotice({ text: voiceEngineMessage(value), device });
     }
@@ -3650,6 +3661,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           setError(voiceEngineMessage(value));
         },
         speakerNotice: (value) => noteSpeaker(epoch, value),
+        microphoneNotice: (value) => noteMicrophone(epoch, value),
       },
       locale.split("-")[0],
       audioLevel,
@@ -3895,7 +3907,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     droppedTools.current = [];
     setMuted(false);
     noticedSpeakers.current.clear();
-    dismissSpeakerNotice();
+    dismissDeviceNotices();
     const epoch = ++generation.current;
     const manualAway =
       assistantSnapshot?.presence?.state === "away" || assistantSnapshot?.presence?.state === "dnd";
@@ -4062,6 +4074,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           }
         },
         speakerNotice: (value) => noteSpeaker(epoch, value),
+        microphoneNotice: (value) => noteMicrophone(epoch, value),
       },
       voiceLanguageCode(languageLock) ?? locale.split("-")[0],
       voiceRuntimeSettings(loadVoiceSettings()),
@@ -4208,7 +4221,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     else if (command === "cancelPushToTalk") cancelPushToTalk();
     else if (command === "silence") client.current?.silence();
     else if (command === "dismissError") setError("");
-    else if (command === "dismissSpeakerNotice") dismissSpeakerNotice();
+    else if (command === "dismissSpeakerNotice") dismissDeviceNotices();
     else if (command === "disconnect") close();
     else if (command === "dock") dock();
     else if (command === "close") {
@@ -4242,11 +4255,15 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const shownTranscript = bodyVisible ? transcript : "",
     shownMessage = bodyVisible ? message : "",
     shownError = bodyVisible ? error : "";
-  // Only for the speaker that is still chosen, and only during the call.
-  const shownSpeakerNotice =
-    (status === "live" || status === "reconnecting") &&
-    speakerNotice.device === (settings.speakerOutputId ?? "")
-      ? speakerNotice.text
+  // Only for the devices that are still chosen, and only during the call.
+  const shownDeviceNotice =
+    status === "live" || status === "reconnecting"
+      ? [
+          speakerNotice.device === (settings.speakerOutputId ?? "") && speakerNotice.text,
+          microphoneNotice.device === (settings.microphoneId ?? "") && microphoneNotice.text,
+        ]
+          .filter(Boolean)
+          .join(" ")
       : "";
   const chatTurns = useVoiceChatTurns(
     shownTranscript,
@@ -4454,7 +4471,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       message: shownMessage,
       error: shownError,
       notice: historyNotice,
-      speakerNotice: shownSpeakerNotice,
+      speakerNotice: shownDeviceNotice,
       manualTurnEnd: settings.manualTurnEnd === true,
     },
     onCommand: onOverlayCommand,
@@ -4692,8 +4709,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         chatTurns={chatTurns}
         error={shownError}
         onDismissError={() => setError("")}
-        speakerNotice={shownSpeakerNotice}
-        onDismissSpeakerNotice={dismissSpeakerNotice}
+        speakerNotice={shownDeviceNotice}
+        onDismissSpeakerNotice={dismissDeviceNotices}
         liveText={
           compact
             ? `${shownError || statusText}${target?.busy ? ` | ${sessionStatusText}` : ""}`

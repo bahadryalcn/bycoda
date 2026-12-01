@@ -37,9 +37,15 @@ vi.mock("./localVoiceClient", () => ({
 import { previewVoice } from "./voicePreview";
 import { toast } from "../../../shared/ui/ToastRegion";
 import * as systemSpeech from "./systemSpeechRender";
-import { VOICE_OUTPUT_NOTICES, VOICE_OUTPUT_PROBLEMS } from "./voiceOutputDevice";
+import {
+  VOICE_OUTPUT_NOTICES,
+  VOICE_OUTPUT_PROBLEMS,
+  VOICE_OUTPUT_SWITCH_MS,
+} from "./voiceOutputDevice";
+import { loadVoiceSettings, saveVoiceSettings } from "./voiceSettings";
 const settings = { mode: "openai", speakers: DEFAULT_SPEAKERS, natural: true } as VoiceSettings;
 afterEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -75,6 +81,77 @@ it("waits for response completion and actual speaker end, with no microphone or 
   expect(await mock.callbacks.tool("anything", { approved: true })).toEqual({
     error: "Tools are disabled during voice preview.",
   });
+});
+it("reports a speaker that fails while a short cloud sample plays", async () => {
+  const result = previewVoice(settings, "tr-TR", "Arif", new AbortController().signal, vi.fn());
+  await vi.waitFor(() => expect(mock.speak).toHaveBeenCalled());
+  mock.callbacks.playback(true);
+  mock.callbacks.error(VOICE_OUTPUT_PROBLEMS.suspended, false);
+  await expect(result).rejects.toThrow(VOICE_OUTPUT_PROBLEMS.suspended);
+});
+it("starts a paused synthesizer and reports a system sample that fails while it plays", async () => {
+  let utterance: any;
+  const resume = vi.fn();
+  vi.stubGlobal("speechSynthesis", {
+    paused: true,
+    resume,
+    getVoices: () => [{ localService: true, lang: "tr-TR" }],
+    speak: (value: any) => {
+      utterance = value;
+    },
+  });
+  vi.stubGlobal("SpeechSynthesisUtterance", class {});
+  const result = previewVoice(
+    { ...settings, mode: "local", natural: false },
+    "tr-TR",
+    "Arif",
+    new AbortController().signal,
+    vi.fn(),
+  );
+  expect(resume).toHaveBeenCalledOnce();
+  utterance.onstart();
+  utterance.onerror();
+  await expect(result).rejects.toThrow("Voice playback failed.");
+});
+it("fails a natural preview whose output is replaced while it plays", async () => {
+  vi.useFakeTimers();
+  const start = vi.fn();
+  const close = vi.fn(async () => {});
+  vi.stubGlobal(
+    "AudioContext",
+    class {
+      state = "running";
+      currentTime = 0;
+      destination = {};
+      addEventListener = () => {};
+      createGain = () => ({ connect: vi.fn(), gain: { value: 1 } });
+      createAnalyser = () => ({});
+      setSinkId = () => new Promise(() => {});
+      resume = async () => {};
+      close = close;
+      createBuffer = (_channels: number, length: number) => ({
+        duration: 60,
+        getChannelData: () => new Float32Array(length),
+      });
+      createBufferSource = () => ({ connect: vi.fn(), disconnect: vi.fn(), start });
+    },
+  );
+  mock.next.mockResolvedValueOnce({ audio: btoa("\0\0\0\0"), sampleRate: 24000, done: true });
+  const result = previewVoice(
+    { ...loadVoiceSettings(), mode: "local", natural: true },
+    "tr-TR",
+    "Arif",
+    new AbortController().signal,
+    vi.fn(),
+  );
+  const failed = expect(result).rejects.toThrow(VOICE_OUTPUT_NOTICES.restarted);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(start).toHaveBeenCalledOnce();
+  saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "desk-speaker" });
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS + 1_000);
+  await failed;
+  expect(close).toHaveBeenCalledOnce();
+  expect(mock.release).toHaveBeenCalledWith("preview");
 });
 it("refuses unknown Auto briefing language rather than silently choosing English", async () => {
   await expect(
@@ -224,6 +301,8 @@ it("natural completion waits for queued playback to end and releases its existin
       currentTime = 0;
       destination = {};
       addEventListener = () => {};
+      createGain = () => ({ connect: vi.fn(), gain: { value: 1 } });
+      createAnalyser = () => ({});
       resume = async () => {};
       close = close;
       createBuffer = (_channels: number, length: number, _rate: number) => ({
