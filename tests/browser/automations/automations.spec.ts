@@ -111,6 +111,93 @@ for (const width of [800, 1280])
     });
   }
 
+const savedAutomation = async (page: Page) =>
+  (await fixtureCalls(page))
+    .filter(({ args }) => args.method === "automations.save")
+    .map(({ args }) => ({
+      machine: args.machineId,
+      automation: (args.params as { automation: Record<string, unknown> }).automation,
+    }))
+    .at(-1);
+
+for (const theme of ["light", "dark"])
+  test(`a new automation saves its template's event and its worktree in ${theme}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`${PAGE}?empty`);
+    await setTheme(page, theme === "light");
+    await page.getByRole("button", { name: "New automation", exact: true }).click();
+    await page.getByRole("button", { name: /^Template/ }).click();
+    const search = page.getByRole("combobox", { name: "Search templates", exact: true });
+    // No Host reports Linear issues, so their template is not offered.
+    await search.fill("linear");
+    await expect(page.getByRole("option", { name: /linear/i })).toHaveCount(0);
+    await search.fill("pull request");
+    await page.getByRole("option", { name: /^Review pull requests/i }).click();
+    await expect(page.getByText("Pull request opened", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: /^Workspace Automatic workspace/ }).click();
+    await page.getByRole("button", { name: /^Worktree:/ }).click();
+    await page.getByRole("option", { name: "Fresh worktree", exact: true }).click();
+    await expect(page.getByRole("button", { name: /^Workspace Fresh worktree/ })).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}/new-event-workspace-${theme}-1280.png` });
+    await page.keyboard.press("Escape");
+    expect(await fitsWidth(page)).toBe(true);
+    await page.screenshot({ path: `${SHOTS}/new-event-${theme}-1280.png` });
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await expect
+      .poll(async () => (await savedAutomation(page))?.automation)
+      .toMatchObject({
+        projectId: "fixture-project",
+        trigger: { kind: "event", event: "github.pull_request_opened" },
+        isolate: true,
+      });
+  });
+
+test("a connected computer's project chooses its workspace and only its own events", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto(`${PAGE}?empty&connected`);
+  await page.getByRole("button", { name: "New automation", exact: true }).click();
+  await page.getByRole("button", { name: /^Machine/ }).click();
+  await page.getByRole("option", { name: "Workshop PC" }).click();
+  await page.getByRole("button", { name: /^Template/ }).click();
+  const search = page.getByRole("combobox", { name: "Search templates", exact: true });
+  // Its Host is older: it reports blocked tasks, but not pull requests or messages.
+  await search.fill("incoming");
+  await expect(page.getByRole("option", { name: /^Triage incoming messages/ })).toHaveCount(0);
+  await search.fill("blocked");
+  await page.getByRole("option", { name: /^Explain blocked tasks/ }).click();
+  await page.getByRole("button", { name: /^Workspace Automatic workspace/ }).click();
+  await page.getByRole("button", { name: /^Worktree:/ }).click();
+  await page.getByRole("option", { name: "Current", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect
+    .poll(async () => await savedAutomation(page))
+    .toMatchObject({
+      machine: "fixture-connected",
+      automation: {
+        projectId: "connected-project",
+        trigger: { kind: "event", event: "task.blocked" },
+        isolate: false,
+      },
+    });
+});
+
+test("a General automation offers neither steps nor a workspace", async ({ page }) => {
+  await page.goto(`${PAGE}?empty`);
+  await page.getByRole("button", { name: "New automation", exact: true }).click();
+  const steps = page.getByRole("radio", { name: "Steps", exact: true });
+  await expect(steps).toBeVisible();
+  await page.getByRole("button", { name: /^Project/ }).click();
+  await page.getByRole("option", { name: "General", exact: true }).click();
+  await expect(steps).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Workspace / })).toHaveCount(0);
+});
+
 for (const width of [1280, 800]) {
   test(`offline automation Host preserves creation and drafts through recovery at ${width}px`, async ({
     page,
@@ -384,6 +471,9 @@ test("automation templates, trigger list and scoped AI", async ({ page }, testIn
   await expect(page.getByRole("option", { name: /^Generate docs/ })).toHaveCount(0);
   await page.getByRole("option", { name: /^Triage incoming messages/ }).click();
   await expect(name).toHaveValue("Triage incoming messages");
+  // The template's event came along; removing it frees the one trigger.
+  await expect(page.getByText("Message received", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Remove trigger", exact: true }).click();
   await page.getByRole("button", { name: /^Add trigger/ }).click();
   await page.getByRole("combobox", { name: "Search triggers", exact: true }).fill("tasks");
   const option = page.getByRole("option", { name: /^Task blocked/ });
@@ -396,7 +486,7 @@ test("automation templates, trigger list and scoped AI", async ({ page }, testIn
     .toBeGreaterThanOrEqual(36);
   await page.keyboard.press("Enter");
   // The Host runs one schedule or one of its own events.
-  await expect(page.getByText("Task finished", { exact: true })).toBeVisible();
+  await expect(page.getByText("Task created", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "AI assistant", exact: true }).click();
   await page
     .getByRole("textbox", { name: "AI assistant", exact: true })

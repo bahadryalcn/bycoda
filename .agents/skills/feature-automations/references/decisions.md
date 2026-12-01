@@ -35,3 +35,11 @@ Owner decisions K10-K13, 2026-11-29, work hub plan, source: owner chat (translat
 > K10 "Keep it, task only." K11 "Limit to one project." K12 "Not for now." K13 "1."
 
 Recorded decision: a repeat without a project stays allowed only for a task (General/Room). A repeating plan (`action: "plan"`) runs in exactly one project, because an automation holds one `projectId`. A repeat never targets a fixed sprint. A repeating plan without `maxRunsPerDay` runs at most once a day; the Host applies that default.
+
+## Event templates run on the Host
+
+Owner decision, 2026-12-01, release 0.7.41, source: coordinator brief:
+
+> The owner wants these two gaps of this release closed, matching what main offers. [...] Prefer making them work if the Host's event sources exist.
+
+Recorded decision: a template's event becomes a Host event (`hostEvents.ts`). The Host reports task, social and GitHub opened events; a template whose event no Host reports (Linear) is not offered, and neither is one the chosen Host is too old for. Event details reach the run only as marked untrusted data; social events carry identifiers, never message text.

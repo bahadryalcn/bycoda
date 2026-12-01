@@ -9,6 +9,7 @@ import {
 } from "./automations";
 import type { AutomationTemplate } from "./automationTemplates";
 import type { HostAutomationInput } from "./hostAutomations";
+import { templateHostEvent } from "./hostEvents";
 
 /** Where an unset missed-run grace starts: twelve hours. */
 export const DEFAULT_MISSED_RUN_GRACE_MINUTES = 720;
@@ -82,6 +83,23 @@ export function backgroundTriggerReady(
   );
 }
 
+type ProjectFields = Pick<AutomationDraft, "cwd" | "workRecipe" | "hostTrigger" | "hostTemplate">;
+
+/** Steps, an event and Project scan run in one project; a General automation has none. */
+export function projectRequired(draft: ProjectFields): boolean {
+  return (
+    draft.workRecipe !== undefined ||
+    draft.hostTrigger?.kind === "event" ||
+    draft.hostTemplate !== undefined
+  );
+}
+
+/** Steps run as Host tasks of one project, on a schedule. Written ones stay until removed. */
+export function stepsOffered(draft: ProjectFields): boolean {
+  if (draft.workRecipe) return true;
+  return Boolean(draft.cwd) && !draft.hostTemplate && !draft.hostTrigger;
+}
+
 /** Replaces every trigger with one Host trigger. */
 export function withHostTrigger(draft: AutomationDraft, hostTrigger: HostTrigger): AutomationDraft {
   return resolveRunMode(draft, applyTriggers({ ...draft, hostTrigger }, []));
@@ -106,13 +124,14 @@ export function withAddedTrigger(
 
 /**
  * The template's instructions and trigger on top of the draft. The project, model and limits the
- * owner already chose stay; the Host-only Project scan template switches a new draft to background.
+ * owner already chose stay. An event becomes the Host event that reports it.
  */
 export function withTemplate(
   draft: AutomationDraft,
   template: Pick<AutomationTemplate, "id" | "name" | "prompt" | "trigger">,
 ): AutomationDraft {
   const { kind, event, ...schedule } = template.trigger;
+  const hostEvent = templateHostEvent(template.trigger);
   return resolveRunMode(
     draft,
     applyTriggers(
@@ -120,13 +139,13 @@ export function withTemplate(
         ...draft,
         name: template.name,
         prompt: template.prompt,
-        hostTrigger: undefined,
+        hostTrigger: hostEvent ? { kind: "event", event: hostEvent } : undefined,
         hostTemplate:
           template.id === "project-scan"
             ? { kind: "project-scan", sourceStewardId: "new" }
             : undefined,
       },
-      [createAutomationTrigger(kind, event, schedule)],
+      hostEvent ? [] : [createAutomationTrigger(kind, event, schedule)],
     ),
   );
 }

@@ -1,0 +1,160 @@
+import type {
+  HostAutomation,
+  HostAutomationEvent,
+} from "../../src/features/automations/model/hostAutomations";
+import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
+import type { HostStore } from "../store";
+import type { AutomationTransitionEvent } from "./event-outbox";
+
+const POLL_MS = 60_000;
+const MAX_BACKOFF_MS = 60 * 60_000;
+/** Re-read span for items GitHub lists late or a skewed clock; repeats are dropped by event id. */
+const OVERLAP_MS = 10 * 60_000;
+const PAGE = 100;
+
+type Source = "pr" | "issue";
+const SOURCES: Partial<Record<HostAutomationEvent, Source>> = {
+  "github.pull_request_opened": "pr",
+  "github.draft_opened": "pr",
+  "github.issue_opened": "issue",
+};
+
+type Item = { number: number; title: string; url: string; createdAt: number; draft: boolean };
+
+function parseItems(text: string): Item[] {
+  const rows: unknown = JSON.parse(text);
+  if (!Array.isArray(rows)) throw new Error("GitHub returned an unreadable list.");
+  return rows.flatMap((row: unknown) => {
+    const value = (row ?? {}) as Record<string, unknown>;
+    const createdAt = Date.parse(String(value.createdAt));
+    if (
+      !Number.isSafeInteger(value.number) ||
+      typeof value.url !== "string" ||
+      !Number.isFinite(createdAt)
+    )
+      return [];
+    return [
+      {
+        number: Number(value.number),
+        title: truncateGraphemes(String(value.title ?? ""), 300),
+        url: truncateGraphemes(value.url, 300),
+        createdAt,
+        draft: value.isDraft === true,
+      },
+    ];
+  });
+}
+
+/**
+ * Reads the pull requests and issues a project's enabled event automations wait for, with this
+ * computer's `gh`. Its place is saved per project, so a restart neither misses nor repeats one.
+ */
+export class GithubAutomationEvents {
+  private readonly next = new Map<string, { at: number; failures: number }>();
+  private prepared?: Promise<void>;
+  constructor(
+    private readonly store: HostStore,
+    /** Carries the external-command deadline. */
+    private readonly gh: (cwd: string, args: string[]) => Promise<string>,
+    private readonly record: (event: AutomationTransitionEvent) => Promise<void>,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  private prepare(): Promise<void> {
+    this.prepared ??= this.store.db
+      .exec(
+        `CREATE TABLE IF NOT EXISTS automation_github_cursors (project_id TEXT NOT NULL,
+          source TEXT NOT NULL, started_at INTEGER NOT NULL, read_at INTEGER NOT NULL,
+          PRIMARY KEY(project_id,source))`,
+      )
+      .catch((error) => {
+        this.prepared = undefined;
+        throw error;
+      });
+    return this.prepared;
+  }
+
+  async poll(automations: readonly HostAutomation[]): Promise<void> {
+    const wanted = new Map<string, { projectId: string; source: Source }>();
+    for (const { enabled, projectId, trigger } of automations) {
+      const source = trigger?.kind === "event" ? SOURCES[trigger.event] : undefined;
+      if (enabled && projectId && source)
+        wanted.set(`${projectId}:${source}`, { projectId, source });
+    }
+    await this.prepare();
+    // A source nobody waits for starts over, so pausing never builds up a backlog.
+    const cursors = await this.store.db
+      .prepare("SELECT project_id,source FROM automation_github_cursors")
+      .all();
+    for (const row of cursors)
+      if (!wanted.has(`${row.project_id}:${row.source}`))
+        await this.store.db
+          .prepare("DELETE FROM automation_github_cursors WHERE project_id=? AND source=?")
+          .run(row.project_id, row.source);
+    for (const [key, target] of wanted) {
+      const state = this.next.get(key);
+      const now = this.now();
+      if (state && now < state.at) continue;
+      try {
+        await this.read(target.projectId, target.source, now);
+        this.next.set(key, { at: now + POLL_MS, failures: 0 });
+      } catch (error) {
+        const failures = (state?.failures ?? 0) + 1;
+        this.next.set(key, {
+          at: now + Math.min(MAX_BACKOFF_MS, POLL_MS * 2 ** failures),
+          failures,
+        });
+        console.error(
+          "Could not read GitHub for an automation:",
+          truncateGraphemes(error instanceof Error ? error.message : String(error), 300),
+        );
+      }
+    }
+  }
+
+  private async read(projectId: string, source: Source, now: number): Promise<void> {
+    const cursor = await this.store.db
+      .prepare(
+        "SELECT started_at,read_at FROM automation_github_cursors WHERE project_id=? AND source=?",
+      )
+      .get(projectId, source);
+    if (cursor) {
+      const { cwd } = await this.store.project(projectId);
+      const since = Math.max(Number(cursor.started_at), Number(cursor.read_at) - OVERLAP_MS);
+      const items = parseItems(
+        await this.gh(cwd, [
+          source,
+          "list",
+          "--state",
+          "open",
+          "--limit",
+          String(PAGE),
+          "--json",
+          `number,title,url,createdAt${source === "pr" ? ",isDraft" : ""}`,
+        ]),
+      );
+      for (const item of items) {
+        if (item.createdAt < since) continue;
+        const kind =
+          source === "issue"
+            ? "github.issue_opened"
+            : item.draft
+              ? "github.draft_opened"
+              : "github.pull_request_opened";
+        await this.record({
+          id: `${kind}:${item.url}`.slice(0, 300),
+          kind,
+          projectId,
+          at: item.createdAt,
+          data: { number: item.number, title: item.title, url: item.url },
+        });
+      }
+    }
+    await this.store.db
+      .prepare(
+        `INSERT INTO automation_github_cursors VALUES (?,?,?,?)
+          ON CONFLICT(project_id,source) DO UPDATE SET read_at=excluded.read_at`,
+      )
+      .run(projectId, source, now, now);
+  }
+}

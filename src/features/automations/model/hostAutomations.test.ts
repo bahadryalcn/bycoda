@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { parseHostAutomation } from "./hostAutomations";
 import {
+  AUTOMATION_EVENTS,
   AutomationQuickActionSchema,
   AutomationSavePayloadSchema,
 } from "../../../shared/model/host-contracts/automations";
@@ -43,6 +44,17 @@ it.each([{ kind: "unknown" }, { kind: "pool" }, { kind: "fixed", target: {} }])(
 );
 it.each(["", 1, "a".repeat(201)])("rejects malformed accounts %j", (providerAccountId) => {
   expect(() => parseHostAutomation({ ...input, providerAccountId })).toThrow();
+});
+it.each(AUTOMATION_EVENTS)("accepts the event trigger %s from the editor to the Host", (event) => {
+  const trigger = { kind: "event", event };
+  expect(parseHostAutomation({ ...input, trigger }).trigger).toEqual(trigger);
+  expect(AutomationSavePayloadSchema.parse({ ...input, trigger }).trigger).toEqual(trigger);
+});
+it("rejects an event no Host reports", () => {
+  for (const event of ["github.issue_closed", "linear.issue_created"])
+    expect(() => parseHostAutomation({ ...input, trigger: { kind: "event", event } })).toThrow(
+      "Invalid automation trigger",
+    );
 });
 it("rejects an event trigger on an automation without a project", () => {
   const trigger = { kind: "event", event: "task.finished" };

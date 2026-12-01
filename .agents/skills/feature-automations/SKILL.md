@@ -15,6 +15,7 @@ Model order, pools, role bindings and delegation defaults belong to [model routi
 - `src/features/automations/ui/AutomationEditor.tsx`: the editor page for project, recipe and General automations; `model/automationDraftRules.ts` owns the one-trigger rule and the derived name. Every draft runs on the Host (`runInBackground` is always true).
 - Host repeats are created and edited in the shared work form (`src/features/tasks/ui/WorkComposer.tsx`, `when: repeat`) through `work.compose` (`host/work/compose.ts`).
 - `host/automations/automations.ts`: `HostAutomations` owns persisted definitions, the due/recovery tick, occurrence claims, launch admission and run transitions in `host.db`; `host/automations/automations.test.ts` and `automations-once.test.ts` cover them.
+- `src/features/automations/model/hostEvents.ts`: every Host event and the templates it serves. Producers: `host/automations/event-outbox.ts` (SQL triggers, social ingest) and `github-events.ts` (`gh`).
 - `host/automations/recipe-execution.ts` and `src/features/automations/model/automationRecipe.ts`: recipe steps, versions and instance advance; `RecipeStepsEditor`, `RecipeRunSteps` and `RepeatRecipeDialog` in `ui/`.
 
 ## Workflow

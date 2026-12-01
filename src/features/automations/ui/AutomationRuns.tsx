@@ -10,6 +10,7 @@ import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { CircleAlert } from "../../../shared/ui/icons";
 import { findTriggerEvent, triggerName } from "../model/automationTriggerCatalog";
+import { hostEvent } from "../model/hostEvents";
 import {
   automationScheduleLabel,
   formatAutomationRunAt,
@@ -209,7 +210,10 @@ function runTriggerMeta(
     };
   if (draft.hostTrigger?.kind === "continuous")
     return { kind: "time", label: automationScheduleLabel(draft) };
-  if (draft.hostTrigger?.kind === "event") return { kind: "tasks", label: draft.hostTrigger.event };
+  if (draft.hostTrigger?.kind === "event") {
+    const event = hostEvent(draft.hostTrigger.event);
+    return { kind: event.kind, label: event.label() };
+  }
   // A one-time run's time trigger is only a placeholder; its label names the exact time.
   if (draft.hostRunAt !== undefined && run.trigger === "scheduled")
     return {
