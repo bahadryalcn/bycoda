@@ -32,9 +32,9 @@ for (const theme of ["light", "dark"])
       await expect(picker).not.toContainText("remote://");
       await expect(picker.getByRole("option", { name: /archive/ })).toBeDisabled();
       await page.screenshot({
-        path: `temp/verification/release-0741-39/picker-${theme}-${width}.png`,
+        path: `temp/verification/2026-12-01-item39/picker-${theme}-${width}.png`,
       });
-      await picker.getByRole("textbox", { name: "Search projects" }).fill("this computer");
+      await picker.getByRole("combobox", { name: "Search projects" }).fill("this computer");
       await expect(picker.getByRole("option")).toHaveCount(2);
     });
 

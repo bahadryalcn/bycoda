@@ -13,7 +13,7 @@ export default defineConfig({
   use: { ...settings.use, baseURL: "http://127.0.0.1:1497" },
   webServer: {
     command:
-      "pnpm exec vite build --config tests/browser/source-control/vite.worktrees.config.ts && pnpm exec vite preview --config tests/browser/source-control/vite.worktrees.config.ts",
+      "pnpm exec vp build --config tests/browser/source-control/vite.worktrees.config.ts && pnpm exec vp preview --config tests/browser/source-control/vite.worktrees.config.ts",
     cwd: "../../..",
     url: "http://127.0.0.1:1497/tests/browser/source-control/worktrees.html",
     reuseExistingServer: false,

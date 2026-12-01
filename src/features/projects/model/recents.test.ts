@@ -13,6 +13,7 @@ import {
   projectRailItems,
   projectRailSections,
   rememberProject,
+  rememberImportedProjects,
   replaceProjectPath,
   savePinnedProjects,
   saveProjectRailOrder,
@@ -244,6 +245,38 @@ describe("archiveProject", () => {
     forgetProject("/tmp/gone");
     expect(loadArchivedProjects()).toEqual([]);
     expect(loadRecents()).toEqual([]);
+  });
+});
+
+describe("the limit of remembered projects", () => {
+  const remote = (index: number) => `remote://studio-env/srv/p${index}`;
+  const fill = (paths: string[]) =>
+    localStorage.setItem(
+      "bycoda.recentProjects",
+      JSON.stringify(paths.map((path, index) => ({ path, openedAt: 1000 - index }))),
+    );
+  const full = Array.from({ length: 200 }, (_, index) => remote(index));
+  const paths = () => loadRecents().map((item) => item.path);
+  beforeEach(mockLocalStorage);
+
+  it("opening a project drops only its own computer's oldest", async () => {
+    fill([...full, "C:/work/app"]);
+    await rememberProject(remote(200));
+    expect(paths()).toHaveLength(201);
+    expect(paths()[0]).toBe(remote(200));
+    expect(paths()).toContain("C:/work/app");
+    expect(paths()).toContain("remote://studio-env/srv/p198");
+    expect(paths()).not.toContain(remote(199));
+  });
+
+  it("an import adds a local project while another computer's list is full", () => {
+    fill(full);
+    rememberImportedProjects([
+      { path: "C:/work/app", lastUsedAt: 5 },
+      { path: "remote://laptop-env/srv/blog", lastUsedAt: 4 },
+      { path: remote(200), lastUsedAt: 3 },
+    ]);
+    expect(paths()).toEqual([...full, "C:/work/app", "remote://laptop-env/srv/blog"]);
   });
 });
 
