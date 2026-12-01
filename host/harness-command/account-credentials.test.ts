@@ -10,6 +10,7 @@ import {
   type KeychainRemoval,
 } from "../usage/limits-keychain";
 import { removeProviderAccountCredentials } from "./account-credentials";
+import { HarnessCommandService } from "./harness-command-service";
 
 let root: string;
 let dir: string;
@@ -74,6 +75,26 @@ it.each<[KeychainRemoval, string]>([
 it("removes the folder when the Keychain has no such item", async () => {
   await remove(keychain({ kind: "failed", detail: missing }));
   expect(existsSync(dir)).toBe(false);
+});
+
+it("removes nothing when the account's running CLIs cannot be stopped", async () => {
+  const invoke = vi.fn(async () => Promise.reject(new Error("Nothing was removed.")));
+  const service = new HarnessCommandService({
+    backend: { invoke },
+    directory: root,
+    activeBinaries: () => ({}) as never,
+  });
+  await expect(
+    service.execute({
+      command: "account.credentials.remove",
+      args: { provider: "codex", accountId: "account-work" },
+    }),
+  ).rejects.toThrow("Nothing was removed");
+  expect(invoke).toHaveBeenCalledWith("harness_with_account_stopped", {
+    account: { provider: "codex", id: "account-work" },
+    work: expect.any(Function),
+  });
+  expect(existsSync(dir)).toBe(true);
 });
 
 it("removes the Keychain item of a profile whose folder is already gone", async () => {

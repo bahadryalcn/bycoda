@@ -35,7 +35,7 @@ const sourceRow = (page: Page) =>
     .locator("li")
     .filter({ hasText: "notes.txt" })
     // The earlier draft is an hour old; drafts this page writes are new.
-    .filter({ hasText: /\b1\s?h/ });
+    .filter({ has: page.getByText(/^1\s?h/) });
 async function openCatalog(page: Page) {
   // The active file editor takes keyboard focus once its document loads. Let that
   // settle first (or the open error show) so the Enter below reaches the recovery
