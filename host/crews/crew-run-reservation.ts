@@ -9,6 +9,7 @@ import {
 } from "../../src/features/crews/model/crew";
 import type { RuntimeMode } from "../../src/features/sessions/model/session";
 import type { CrewState, Principal } from "./crew-ports";
+import { CrewRequestConflictError } from "./crew-request-conflict";
 
 type TaskOrigin = {
   kind: "task";
@@ -75,7 +76,7 @@ export async function reserveCrewRun({
       )
         throw new Error("Run ID already in use");
       if (duplicate.requestFingerprint !== signature)
-        throw new Error("Run request ID was reused with different input");
+        throw new CrewRequestConflictError("Run request ID was reused with different input");
       return { run: duplicate, created: false };
     }
     if (

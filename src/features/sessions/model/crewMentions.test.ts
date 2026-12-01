@@ -140,6 +140,42 @@ describe("resolveCrewMentions", () => {
     expect(tokens("@dba.com is a host")).toEqual([]);
   });
 
+  it.each([
+    "~~~\n@dba deploy\n~~~",
+    "~~~~\n~~~\n@dba deploy\n~~~~",
+    "```\n@dba deploy",
+    "Run `` @dba `` now",
+    "Run `` a ` @dba `` now",
+  ])("ignores the code in %j", (text) => {
+    expect(resolveCrewMentions(text, targets)).toEqual({ found: [], refused: [] });
+  });
+
+  it("starts nothing for a bare name that is also a file, unless a clear form names it", () => {
+    const isFile = (token: string) => token === "dba" || token === "data-team";
+    const resolve = (text: string) => resolveCrewMentions(text, targets, { isFile });
+    expect(resolve("Look at @DBA and @pixel")).toMatchObject({
+      found: [{ token: "pixel" }],
+      refused: [{ token: "dba", reason: "file", choices: ["dba"] }],
+    });
+    expect(resolve("@crews:data-team reads @data-team")).toMatchObject({
+      found: [{ token: "data-team" }],
+      refused: [],
+    });
+  });
+
+  it("counts the target of /crew toward the limit and names it once", () => {
+    const many = crewMentionTargets(
+      source({
+        agents: [],
+        definitions: ["a1", "b1", "c1", "d1", "e1", "f1"].map((name) => crew(name, name, [dba])),
+      }),
+    );
+    const text = "@b1 @a1 @c1 @d1 @e1 @f1";
+    const { found, refused } = resolveCrewMentions(text, many, { first: many[0] });
+    expect(found.map(({ token }) => token)).toEqual(["a1", "b1", "c1", "d1", "e1"]);
+    expect(refused).toEqual([{ token: "f1", reason: "limit", choices: [] }]);
+  });
+
   it("does not resolve a prefix of a longer token", () => {
     expect(tokens("@db or @dba2")).toEqual([]);
   });

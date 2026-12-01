@@ -2,6 +2,7 @@ import { createCrewTaskRunner } from "./crew-task-runner";
 import { taskNeedsInput } from "../../src/shared/model/host-contracts/task-stop";
 import { taskStopSummary } from "../../src/shared/model/taskStopSummary";
 import { crewTaskCanStart, crewTaskAdmitted } from "./crew-task-admission";
+import { CrewRequestConflictError } from "./crew-request-conflict";
 import { reserveCrewRun } from "./crew-run-reservation";
 import {
   launchCrewCoordinatorTurn,
@@ -657,7 +658,7 @@ export class HostCrews {
         existing.sourceTaskId === sourceTaskId &&
         existing.definition.id === definitionId;
       if (existing.requestFingerprint !== signature && !schedulerReentry)
-        throw new Error("Run request ID was reused with different input");
+        throw new CrewRequestConflictError("Run request ID was reused with different input");
       if (!sourceTaskId && existing.sourceTaskId) {
         const task = (await this.tasks.list(projectId)).find(
           (entry) => entry.id === existing.sourceTaskId,

@@ -35,10 +35,11 @@ export const WORK_COMMANDS = [EPIC_COMMAND, CREW_COMMAND, AUTOMATION_COMMAND];
 
 /**
  * A leading `/crew:name request` or `/crew:"Name with spaces" request`. Without a usable name,
- * `crew` is undefined. `null` when the text does not start with the command.
+ * `crew` is undefined. `null` when the text does not start with the command. A first line with a
+ * tab or four spaces before the command is Markdown code, so it is not a command.
  */
 export function readCrewCommand(text: string): { crew?: string; request: string } | null {
-  if (!/^\s*\/crew(?=[:\s]|$)/i.test(text)) return null;
+  if (!/^(?:[^\S\n]*\n)* {0,3}\/crew(?=[:\s]|$)/i.test(text)) return null;
   const match = text.match(/^\s*\/crew:(?:"([^"\r\n]{1,200})"|([^\s"]{1,200}))(?=\s|$)\s*/i);
   if (!match) return { request: "" };
   return { crew: (match[1] ?? match[2]).trim(), request: text.slice(match[0].length).trim() };

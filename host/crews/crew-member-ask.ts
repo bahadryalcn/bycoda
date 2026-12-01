@@ -11,6 +11,7 @@ import {
 } from "../../src/features/crews/model/crew";
 import type { HostStore } from "../store";
 import type { Principal } from "./crew-ports";
+import { CrewRequestConflictError } from "./crew-request-conflict";
 import { withCrewTools } from "./crew-identity";
 import { readCrewDefinitions } from "./crew-scheduler-projection";
 import type { RuntimeMode } from "../../src/features/sessions/model/session";
@@ -146,7 +147,7 @@ export async function askCrewMember(
   const replay = (task: HostTask) => {
     const stored = decodeCrewMemberChild(task.modelSettings[CREW_MEMBER_KEY]);
     if (!stored || task.projectId !== input.projectId || stored.request !== request)
-      throw new Error("Crew member request ID was reused with different input");
+      throw new CrewRequestConflictError("Crew member request ID was reused with different input");
     return reply(task, stored, true);
   };
   const previous = await existing();

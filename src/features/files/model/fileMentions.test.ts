@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ProjectFile } from "../../../platform/tauri/fs";
 import {
   buildMentionIndex,
+  fileMentionNames,
   fileMentionParts,
   fileMentionsInText,
   fileReferences,
@@ -10,6 +11,7 @@ import {
   mentionTokenAt,
   rankMentionFiles,
   replaceMentionToken,
+  unresolvedFileMentions,
   withMentionDirectories,
 } from "./fileMentions";
 
@@ -418,4 +420,19 @@ it("writes a picked path the Host can resolve, also when it has spaces", () => {
   expect(plain).toBe("src/App.tsx");
   expect(spaced).not.toMatch(/\s/);
   expect(fileReferences(`See @${spaced}`, paths)).toContain("docs/read me.md");
+});
+
+it("reports missing files, but not people or websites", () => {
+  expect(
+    unresolvedFileMentions(
+      "@App.tsx, @readme.MD @src/data.custom @old/ @jane.doe @example.com. @types/node",
+      [],
+    ),
+  ).toEqual(["App.tsx", "readme.MD", "src/data.custom", "old/"]);
+});
+
+it("names every listed file and folder in lower case, also one with spaces", () => {
+  const names = fileMentionNames(["Docs/intro.md", "My Team/plan.md", "tools/Reviewer", "a/b/c"]);
+  for (const name of ["docs", "my-team", "reviewer", "a/b"]) expect(names).toContain(name);
+  expect(names).not.toContain("b");
 });
