@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { userInfo } from "node:os";
 
-/** Claude Code keeps its OAuth blob in the macOS Keychain; this reads it the way the desktop does. */
+/** Claude Code keeps its OAuth blob in the macOS Keychain; this reads and removes it. */
 
 export type KeychainRunner = (args: string[], timeoutMs: number) => Promise<string | null>;
 
@@ -61,4 +61,61 @@ export async function readClaudeKeychain(
     if (secret) return secret;
   }
   return null;
+}
+
+/** How one `security` call ended; unlike a read, a removal must not swallow its failure. */
+export type KeychainRemoval =
+  | { kind: "done" }
+  | { kind: "timeout" }
+  | { kind: "failed"; detail: string };
+export type KeychainRemover = (args: string[], timeoutMs: number) => Promise<KeychainRemoval>;
+
+const runSecurityRemoval: KeychainRemover = (args, timeoutMs) =>
+  new Promise((resolve) => {
+    const child = execFile(
+      "security",
+      args,
+      { timeout: timeoutMs, killSignal: "SIGKILL", maxBuffer: 256 * 1024, windowsHide: true },
+      (error, _stdout, stderr) => {
+        if (!error) resolve({ kind: "done" });
+        else if (error.killed) resolve({ kind: "timeout" });
+        else
+          resolve({
+            kind: "failed",
+            detail:
+              String(stderr).trim() ||
+              (typeof error.code === "number"
+                ? `security exited with ${error.code}`
+                : error.message),
+          });
+      },
+    );
+    // A `security` that could not start has a broken stdin; the callback reports that failure.
+    child.stdin?.on("error", () => undefined);
+    child.stdin?.end();
+  });
+
+/**
+ * Deletes the Keychain credential Claude Code stored for this exact config dir; a missing item is
+ * a success and any other failure throws. The unsuffixed service is the owner's own CLI sign-in
+ * and is never deleted here.
+ */
+export async function deleteClaudeKeychain(
+  configDir: string,
+  options: { platform?: string; run?: KeychainRemover } = {},
+): Promise<void> {
+  if ((options.platform ?? process.platform) !== "darwin") return;
+  if (!configDir) throw new Error("A Claude profile folder is required");
+  const service = claudeKeychainService(configDir);
+  const result = await (options.run ?? runSecurityRemoval)(
+    ["delete-generic-password", "-s", service],
+    KEYCHAIN_MS,
+  );
+  if (result.kind === "done") return;
+  if (result.kind === "failed" && result.detail.includes("could not be found")) return;
+  throw new Error(
+    `Could not remove the Claude credentials from Keychain (${service}): ${
+      result.kind === "timeout" ? "security timed out" : result.detail
+    }`,
+  );
 }
