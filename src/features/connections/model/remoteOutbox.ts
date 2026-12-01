@@ -34,6 +34,48 @@ export {
 const PREFIX = "bycoda.remote-command.v1:";
 const ARCHIVE_PREFIX = "bycoda.remote-command-quarantine.v1:";
 const CHANGE = "bycoda:remote-outbox-change";
+const CREATE_PREFIX = "bycoda.unfinishedCreate:";
+
+/**
+ * Whether a draft may have a saved create whose result is unknown, also after a restart. A move
+ * reads it without waiting. It can be set without a saved create, but a durable create always
+ * has it, and the draft's next read of its saved requests corrects it.
+ */
+export function hasUnfinishedCreate(shellId: string): boolean {
+  return localStorage.getItem(`${CREATE_PREFIX}${shellId}`) !== null;
+}
+
+function markUnfinishedCreate(
+  shellId: string,
+  project: string,
+  environment: string,
+  commandId: string,
+): void {
+  // Each write differs, so a read that began before it can't clear it.
+  const mark = JSON.stringify([project, environment, commandId, crypto.randomUUID()]);
+  try {
+    localStorage.setItem(`${CREATE_PREFIX}${shellId}`, mark);
+  } catch {
+    throw new Error(t("Cannot save your request locally. Free up app storage before sending."));
+  }
+}
+
+/** Clears the mark of this create, or of any create in the place when no id is given. */
+function clearUnfinishedCreate(
+  shellId: string,
+  mark: string | null,
+  project: string,
+  environment: string,
+  commandId?: string,
+): void {
+  const key = `${CREATE_PREFIX}${shellId}`;
+  if (mark === null || localStorage.getItem(key) !== mark) return;
+  const scope = JSON.stringify(
+    commandId === undefined ? [project, environment] : [project, environment, commandId],
+  );
+  if (mark.startsWith(`${scope.slice(0, -1)},`)) localStorage.removeItem(key);
+}
+
 let outboxChannel: BroadcastChannel | undefined;
 function ensureOutboxChannel() {
   if (outboxChannel || typeof BroadcastChannel === "undefined" || typeof window === "undefined")
@@ -566,17 +608,21 @@ export function clearPendingRemoteCommand(project: string, environment: string, 
 }
 
 /** Read durable and legacy evidence against one IDB revision. Unknown data holds sending. */
-export function readDurableRemoteCommand(
+export async function readDurableRemoteCommand(
   project: string,
   environment: string,
   sessionId?: string | null,
   shellId?: string,
   retry?: OutboxRetry,
 ): Promise<{ command?: HostCommand; revision: number }> {
-  return retryOutboxConflict(
+  const draft = sessionId === null ? shellId : undefined;
+  const mark = draft ? localStorage.getItem(`${CREATE_PREFIX}${draft}`) : null;
+  const result = await retryOutboxConflict(
     () => readDurableRemoteCommandOnce(project, environment, sessionId, shellId),
     retry,
   );
+  if (draft && !result.command) clearUnfinishedCreate(draft, mark, project, environment);
+  return result;
 }
 
 async function readDurableRemoteCommandOnce(
@@ -717,6 +763,8 @@ async function admitDurableRemoteCommandOnce(
     throw new Error("Cannot save an invalid or oversized remote request.");
   if ((await readOutboxLegacyValue(key)) !== legacy)
     throw new OutboxConflictError("Pending requests changed; try again.");
+  const draft = command.type === "create" ? entry.shellId : undefined;
+  if (draft) markUnfinishedCreate(draft, project, environment, command.commandId);
   await changeOutboxDatabase(
     key,
     record.entry ?? null,
@@ -724,6 +772,15 @@ async function admitDurableRemoteCommandOnce(
     legacy ?? undefined,
     observed.revision,
   );
+  // A read that began before the save found nothing. The new mark keeps it from clearing this one.
+  if (draft) {
+    try {
+      markUnfinishedCreate(draft, project, environment, command.commandId);
+    } catch (error) {
+      // The request is saved now, so this must not look like a failed save.
+      console.warn("Could not renew the mark of a saved create", error);
+    }
+  }
   changed();
 }
 
@@ -760,6 +817,14 @@ export async function settleDurableRemoteCommand(
       throw new Error("The follow-up request has an existing saved identity.");
   }
   await settleOutboxDatabase(key, record.entry, legacy ?? undefined, next, record.revision);
+  if (command.type === "create" && entry.shellId)
+    clearUnfinishedCreate(
+      entry.shellId,
+      localStorage.getItem(`${CREATE_PREFIX}${entry.shellId}`),
+      project,
+      environment,
+      command.commandId,
+    );
   changed();
 }
 

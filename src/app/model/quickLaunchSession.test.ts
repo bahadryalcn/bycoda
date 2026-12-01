@@ -169,6 +169,56 @@ it("keeps the model or provider the launch chose, and leaves its account open", 
   expect(draftTarget("provider-only")).toMatchObject({ harness: "codex", chosen: "provider" });
 });
 
+it("leaves helpers open unless the launch names them, also as Off", async () => {
+  const open = setup();
+  await acceptQuickLaunch(open.request, "open-helpers", open.workspace);
+  expect(draftTarget("open-helpers")).toMatchObject({ helpersOpen: true });
+  expect(draftTarget("open-helpers")).not.toHaveProperty("helpersChosen");
+  for (const id of ["crossAdvisor", "crossSubagents"])
+    expect(draftTarget("open-helpers")?.settings).not.toHaveProperty(id);
+
+  const off = setup();
+  off.request.modelSettings = { crossAdvisor: "null" };
+  await acceptQuickLaunch(off.request, "advisor-off", off.workspace);
+  expect(draftTarget("advisor-off")).toMatchObject({
+    settings: { crossAdvisor: "null" },
+    helpersOpen: true,
+    helpersChosen: ["crossAdvisor", "advisor"],
+  });
+  expect(draftTarget("advisor-off")?.settings).not.toHaveProperty("crossSubagents");
+});
+
+it("uses this computer's helper accounts only for projects here", async () => {
+  const advisor = { harness: "codex", model: "codex:test" };
+  const start = async (id: string, cwd: string, ...mark: [{ agentText: true }?]) => {
+    const launch = setup();
+    launch.request.cwd = cwd;
+    launch.request.modelSettings = {
+      crossAdvisor: JSON.stringify({ ...advisor, providerAccountId: "work" }),
+    };
+    await acceptQuickLaunch(launch.request, id, launch.workspace, undefined, ...mark);
+    const session = launch.state.sessions.find((entry) => entry.id === id)!;
+    return { target: draftTarget(id)!, session };
+  };
+  const read = (settings?: Record<string, string>) => JSON.parse(settings!.crossAdvisor!);
+
+  const here = await start("here", "/new-project");
+  expect(read(here.target.settings)).toEqual({ ...advisor, providerAccountId: "work" });
+  expect(here.target).not.toHaveProperty("helperAccountsOpen");
+
+  const there = await start("there", "remote://shop/new-project");
+  expect(read(there.target.settings)).toEqual(advisor);
+  expect(read(there.session.modelSettings)).toEqual(advisor);
+  expect(there.target).toMatchObject({
+    helperAccountsOpen: true,
+    helpersChosen: ["crossAdvisor", "advisor"],
+  });
+
+  // An agent's chat is already on that computer, so its accounts are too.
+  const agent = await start("agent", "remote://shop/new-project", { agentText: true });
+  expect(read(agent.target.settings)).toEqual({ ...advisor, providerAccountId: "work" });
+});
+
 it("does not replace a target that was saved before the launch arrived", async () => {
   const { request, workspace } = setup();
   const saved = {
@@ -450,6 +500,90 @@ it("retains a missing project's prompt without automatic retries, then accepts a
   expect(commit).toHaveBeenCalledOnce();
   expect(ack).toHaveBeenCalledOnce();
   expect(workspace.appendTab).toHaveBeenCalledOnce();
+});
+
+it("lets the Host's record decide about an agent's first message", async () => {
+  for (const draft of [false, true]) {
+    const { state, request, workspace } = setup();
+    if (draft) request.draft = true;
+    const accepted = () =>
+      state.sessions.find((session) => session.id === "agent-chat")?.quickLaunchAccepted;
+    const deliver = vi.fn(async (session: Session) => {
+      expect(session.id).toBe("agent-chat");
+      expect(accepted()).toBeFalsy();
+    });
+    const launch = () =>
+      acceptQuickLaunch(request, "agent-chat", workspace, undefined, { agentText: true, deliver });
+    deliver.mockRejectedValueOnce(new Error("The account is signed out."));
+    await expect(launch()).rejects.toThrow("signed out");
+    expect(accepted()).toBeFalsy();
+    // A retry uses the same tab, also when it shows a message that the Host may not have.
+    workspace.updateSessions((sessions) =>
+      sessions.map((session) =>
+        session.id === "agent-chat"
+          ? { ...session, blocks: [{ id: "first", role: "user", text: request.prompt }] }
+          : session,
+      ),
+    );
+    await launch();
+    expect(accepted()).toBe(true);
+    expect(deliver).toHaveBeenCalledTimes(2);
+    expect(workspace.appendTab).toHaveBeenCalledOnce();
+    expect(workspace.submit).not.toHaveBeenCalled();
+    expect(workspace.saveDraft).not.toHaveBeenCalled();
+  }
+});
+
+it("opens no second tab when the Host already has an agent's chat", async () => {
+  const { request, workspace } = setup();
+  const hosted = { ...newSession("codex", "/new-project"), id: "agent-chat" };
+  const deliver = vi.fn(async () => {});
+  await acceptQuickLaunch(
+    request,
+    "agent-chat",
+    { ...workspace, startedChat: async () => hosted },
+    undefined,
+    { agentText: true, deliver },
+  );
+  expect(deliver).toHaveBeenCalledExactlyOnceWith(hosted);
+  expect(workspace.appendTab).not.toHaveBeenCalled();
+});
+
+it("opens, shows and sends nothing once an agent's launch is no longer allowed", async () => {
+  for (const allowedChecks of [0, 1]) {
+    const { request, workspace } = setup(true);
+    const deliver = vi.fn(async () => {});
+    let checks = 0;
+    const requireAllowed = () => {
+      checks += 1;
+      if (checks > allowedChecks) throw new Error("Conversation project is locked.");
+    };
+    await expect(
+      acceptQuickLaunch(request, `locked-${allowedChecks}`, workspace, undefined, {
+        agentText: true,
+        deliver,
+        requireAllowed,
+      }),
+    ).rejects.toThrow("locked");
+    expect(workspace.appendTab).toHaveBeenCalledTimes(allowedChecks);
+    expect(workspace.revealTab).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
+  }
+});
+
+it("passes only the mark on when a pane sends an agent's message", async () => {
+  const mark = { agentText: true as const, requireAllowed: () => {} };
+  const sent = setup();
+  await acceptQuickLaunch(sent.request, "remote-chat", sent.workspace, undefined, mark);
+  expect(sent.workspace.submit).toHaveBeenCalledWith("remote-chat", sent.request.prompt, [], {
+    agentText: true,
+  });
+  const saved = setup();
+  saved.request.draft = true;
+  await acceptQuickLaunch(saved.request, "remote-draft", saved.workspace, undefined, mark);
+  expect(saved.workspace.saveDraft).toHaveBeenCalledWith("remote-draft", saved.request.prompt, [], {
+    agentText: true,
+  });
 });
 
 it("does not submit an accepted prompt again after a lost ACK", async () => {

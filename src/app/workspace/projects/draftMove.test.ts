@@ -206,6 +206,18 @@ it("never moves a draft while a pane is sending its first message", () => {
   expect(canMoveDraft(draft)).toBe(true);
 });
 
+it("never moves a draft whose saved create may still start it", () => {
+  const draft = localDraft();
+  localStorage.setItem(`bycoda.unfinishedCreate:${draft.id}`, "saved before a restart");
+  expect(canMoveDraft(draft)).toBe(false);
+  expect(canMoveDraft(localDraft())).toBe(true);
+});
+
+it("takes no waiting account along", () => {
+  const waiting: Session = { ...localDraft(), nextProviderAccountId: "work" };
+  expect(moveDraft(waiting, "G:/work/blog").nextProviderAccountId).toBeUndefined();
+});
+
 it("clears the picked worktree and replaces a create request the Host refused", () => {
   const draft = localDraft();
   const requestKey = (cwd: string) =>

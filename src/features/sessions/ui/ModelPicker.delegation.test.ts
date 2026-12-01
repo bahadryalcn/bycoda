@@ -309,6 +309,36 @@ describe("cross-provider delegation rows", () => {
       );
     });
 
+    it("says which setting was picked again only when its value stays the same", async () => {
+      const saved = encodeAdvisor({ harness: ref.harness, model: ref.model })!;
+      const { onSettingsChange } = await openWithExhaustedAccount({ crossAdvisor: saved });
+      await act(async () => writeUsage(80, Date.now() + 60_000));
+      const advisors = await choices(await showAgents(), "Advisor");
+      const same = advisors.find((option) => option.getAttribute("aria-selected") === "true")!;
+      await act(async () => same.click());
+      expect(onSettingsChange).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ crossAdvisor: saved }),
+        "crossAdvisor",
+      );
+      onSettingsChange.mockClear();
+      const again = await choices(await showAgents(), "Advisor");
+      const work = again.find((option) => option.textContent?.includes("Work"))!;
+      await act(async () => work.click());
+      // Another value needs no second argument.
+      expect(onSettingsChange.mock.calls).toEqual([
+        [
+          expect.objectContaining({
+            crossAdvisor: encodeAdvisor({
+              harness: ref.harness,
+              model: ref.model,
+              providerAccountId: "work",
+              accountChosen: true,
+            }),
+          }),
+        ],
+      ]);
+    });
+
     it("prevents applying a new subagent that exhausts during editing", async () => {
       const { onSettingsChange } = await openWithExhaustedAccount();
       await act(async () => writeUsage(80, Date.now() + 60_000));

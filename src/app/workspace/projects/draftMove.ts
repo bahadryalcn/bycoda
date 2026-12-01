@@ -14,6 +14,7 @@ import {
   localHostIdentity,
 } from "../../../features/connections/model/localHostState";
 import { openHelperAccounts } from "../../../features/connections/model/helperAccounts";
+import { hasUnfinishedCreate } from "../../../features/connections/model/remoteOutbox";
 import { remoteCreateIntent } from "../../../features/connections/model/remoteCreateIntent";
 import { sendInProgress } from "../../../features/connections/model/sendInProgress";
 import {
@@ -37,8 +38,9 @@ import {
 } from "../../../features/sessions/model/session";
 
 /**
- * Whether a Host has this session, or is creating it. Every local session has an owner, sent or
- * not, so an owner alone never says this.
+ * Whether a Host has this session, or is or may be creating it. After a restart only the saved
+ * create still shows that. Every local session has an owner, sent or not, so an owner alone never
+ * says this.
  */
 export function sessionStarted(session: Session): boolean {
   return (
@@ -46,6 +48,7 @@ export function sessionStarted(session: Session): boolean {
     !!session.providerSessionId ||
     !!remoteSessionFor(session.id) ||
     !!remoteCreateIntent(session.id) ||
+    hasUnfinishedCreate(session.id) ||
     sendInProgress(session.id)
   );
 }
@@ -93,6 +96,10 @@ export function moveDraft(session: Session, cwd: string, environmentId?: string)
         : // This computer's defaults can name its accounts, so none of their helpers move.
           { modelSettings: onlyDecidedHelpers(base.modelSettings ?? {}, []) }),
     providerAccountId,
+    // Each names an account or provider of the old place.
+    nextProviderAccountId: undefined,
+    pendingSwitch: undefined,
+    usageLimit: undefined,
     cwd,
     scratchWorkspace: cwd === "~" ? true : undefined,
     remoteExecutionEnvironmentId: cwd === "~" ? environmentId : undefined,

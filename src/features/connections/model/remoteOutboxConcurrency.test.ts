@@ -1,7 +1,12 @@
 // @vitest-environment happy-dom
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { HostCommand } from "./protocol";
-import { admitDurableRemoteCommand, readDurableRemoteCommand } from "./remoteOutbox";
+import {
+  admitDurableRemoteCommand,
+  hasUnfinishedCreate,
+  readDurableRemoteCommand,
+  settleDurableRemoteCommand,
+} from "./remoteOutbox";
 
 // In-memory stand-in for the durable outbox: one global revision, page cursors and a
 // compare-and-set that fails when the expected bytes or the revision moved.
@@ -9,7 +14,7 @@ const store = vi.hoisted(() => ({
   entries: new Map<string, string>(),
   revision: 0,
   /** Runs once, before the next compare-and-set, as if another window wrote in between. */
-  beforeChange: undefined as undefined | (() => void),
+  beforeChange: undefined as undefined | (() => void | Promise<void>),
   /** Runs once, before the page after the first one, as if a write landed mid-scan. */
   beforePage: undefined as undefined | (() => void),
 }));
@@ -56,7 +61,7 @@ vi.mock("./remoteOutboxDatabase", async (original) => {
     ) => {
       const hook = store.beforeChange;
       store.beforeChange = undefined;
-      hook?.();
+      if (hook) await hook();
       const current = store.entries.get(key) ?? null;
       if (
         current !== expected ||
@@ -65,6 +70,10 @@ vi.mock("./remoteOutboxDatabase", async (original) => {
         throw new actual.OutboxConflictError("The pending request changed.");
       if (next === null) store.entries.delete(key);
       else store.entries.set(key, next);
+      store.revision++;
+    },
+    settleOutboxDatabase: async (key: string) => {
+      store.entries.delete(key);
       store.revision++;
     },
   };
@@ -81,7 +90,7 @@ const send = (commandId: string, sessionId = "session-a"): HostCommand => ({
 const savedAt = Date.now() - 60_000;
 const raw = (command: HostCommand, at = savedAt) => JSON.stringify({ v: 1, savedAt: at, command });
 
-let wait: ReturnType<typeof vi.fn>;
+let wait: Mock<(ms: number) => Promise<void>>;
 /** Deterministic jitter: the shortest delay in each window. */
 const retry = () => ({ wait, random: () => 0 });
 
@@ -91,6 +100,74 @@ beforeEach(() => {
   store.beforeChange = undefined;
   store.beforePage = undefined;
   wait = vi.fn(async () => {});
+});
+
+describe("the mark of an unfinished create", () => {
+  const create: Extract<HostCommand, { type: "create" }> = {
+    type: "create",
+    commandId: "create",
+    projectId: "shop",
+    harness: "codex",
+    model: "codex:test",
+    runtimeMode: "supervised",
+  };
+  const admit = () =>
+    admitDurableRemoteCommand("project", "env", create, "draft", undefined, retry());
+  const read = (project = "project") =>
+    readDurableRemoteCommand(project, "env", null, "draft", retry());
+
+  beforeEach(() => localStorage.clear());
+
+  it("is there before the create is saved, and goes only when it is settled", async () => {
+    let markedFirst = false;
+    store.beforeChange = () => {
+      markedFirst = hasUnfinishedCreate("draft");
+    };
+    await admit();
+    expect(markedFirst).toBe(true);
+    // It survives a restart, and neither this place nor another one may clear it.
+    await read();
+    await read("other");
+    expect(hasUnfinishedCreate("draft")).toBe(true);
+    expect(hasUnfinishedCreate("other-draft")).toBe(false);
+    await settleDurableRemoteCommand("project", "env", create);
+    expect(hasUnfinishedCreate("draft")).toBe(false);
+  });
+
+  it("is back after the save when a read cleared it just before", async () => {
+    let clearedFirst = false;
+    store.beforeChange = async () => {
+      await read();
+      clearedFirst = !hasUnfinishedCreate("draft");
+    };
+    await admit();
+    expect(clearedFirst).toBe(true);
+    expect(hasUnfinishedCreate("draft")).toBe(true);
+  });
+
+  it("goes with the next read when the create was never saved", async () => {
+    store.beforeChange = () => {
+      throw new Error("The database is full");
+    };
+    await expect(admit()).rejects.toThrow("The database is full");
+    expect(hasUnfinishedCreate("draft")).toBe(true);
+    await read("other");
+    expect(hasUnfinishedCreate("draft")).toBe(true);
+    await read();
+    expect(hasUnfinishedCreate("draft")).toBe(false);
+  });
+
+  it("saves no create that could not be marked", async () => {
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("QuotaExceededError");
+    });
+    try {
+      await expect(admit()).rejects.toThrow("Cannot save your request locally");
+    } finally {
+      full.mockRestore();
+    }
+    expect(store.entries.size).toBe(0);
+  });
 });
 
 it("retries a concurrent unrelated write and the send is still admitted", async () => {
