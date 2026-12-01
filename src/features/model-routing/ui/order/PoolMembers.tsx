@@ -21,7 +21,6 @@ import {
   setPoolMemberSettings,
   setPoolMembers,
   type OrderDraft,
-  type PoolTarget,
 } from "../../model/modelRoutingDraft";
 
 type Members = { entryIds: string[]; poolIds: string[] };
@@ -145,8 +144,9 @@ function EntryMember({
 
 /**
  * Opens the full shared model picker (models and settings, as in the composer) from an Add button.
- * A pick adds the model to the group and the picker stays open on it; effort and speed chosen
- * before the pick are applied to the added model.
+ * A pick adds that one model to the group and closes the picker, so a click never adds a second
+ * member; effort and speed chosen before the pick are applied to the added model, later changes
+ * use the member's own picker.
  */
 function AddModel({
   pool,
@@ -161,22 +161,10 @@ function AddModel({
   const source = useModelSource();
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  // Settings edit the picked model, never another member; chosen before a pick they wait for it.
-  const [picked, setPicked] = useState<PoolTarget | null>(null);
+  // Settings chosen before the pick wait for it; a pick adds one model and closes the picker.
   const [pending, setPending] = useState<Record<string, string>>({});
-  const added = picked
-    ? entries.find(
-        (entry) =>
-          pool.entryIds.includes(entry.id) &&
-          entry.harness === picked.harness &&
-          entry.model === picked.model &&
-          (entry.providerAccountId ?? "default") === (picked.providerAccountId ?? "default"),
-      )
-    : undefined;
   const last =
-    added ??
-    entries.find((entry) => entry.id === pool.entryIds[pool.entryIds.length - 1]) ??
-    entries[0];
+    entries.find((entry) => entry.id === pool.entryIds[pool.entryIds.length - 1]) ?? entries[0];
   const harness = last && isRemoteProvider(last.harness) ? last.harness : REMOTE_PROVIDERS[0]!;
   return (
     <>
@@ -188,7 +176,6 @@ function AddModel({
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => {
-          setPicked(null);
           setPending({});
           setOpen((current) => !current);
         }}
@@ -199,13 +186,14 @@ function AddModel({
         <ModelPicker
           harness={harness}
           model={last?.harness === harness ? last.model : source.resolve(harness).id}
-          values={added ? poolMemberValues(pool, added) : { ...last?.modelSettings, ...pending }}
+          values={{ ...last?.modelSettings, ...pending }}
           allowedHarnesses={REMOTE_PROVIDERS}
           presentation="field"
           accountChoices
           accountId={last?.harness === harness ? last.providerAccountId : undefined}
           showExtras
           hideAgentSettings
+          closeOnPick
           openRequest={1}
           externalTrigger={{ anchor, onDismiss: () => setOpen(false) }}
           onChange={(picked, model, providerAccountId) => {
@@ -220,16 +208,9 @@ function AddModel({
               )!.entryIds;
               return setPoolMemberSettings(next, pool.id, ids[ids.length - 1]!, pending);
             });
-            setPicked(target);
             setPending({});
           }}
-          onSettingsChange={(settings) => {
-            if (!added) {
-              setPending((current) => ({ ...current, ...settings }));
-              return;
-            }
-            onEdit((draft) => setPoolMemberSettings(draft, pool.id, added.id, settings));
-          }}
+          onSettingsChange={(settings) => setPending((current) => ({ ...current, ...settings }))}
         />
       ) : null}
     </>
