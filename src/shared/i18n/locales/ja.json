@@ -15072,7 +15072,6 @@
   "Go": "移動",
   "Send personal data only to models on this computer": "個人データはこのコンピューター上のモデルにのみ送信",
   "Send personal data only to models on Host {p1}": "個人データは Host {p1} 上のモデルにのみ送信",
-  "Applies to contact interest scores, message sentiment and choosing who runs a board task. When on and no local model is connected, these decisions are skipped.": "連絡先の関心スコア、メッセージの感情判定、ボードタスクの実行者の選択に適用されます。オンでローカルモデルが接続されていない場合、これらの判定はスキップされます。",
   "Local services and model folders. Nothing connects until you add it.": "ローカルサービスとモデルフォルダー。追加するまで何も接続されません。",
   "The scan always checks the usual ports and model folders. Add others here.": "スキャンは常に通常のポートとモデルフォルダーを確認します。その他はここで追加します。",
   "Your scan settings have not been saved.": "スキャン設定は保存されていません。",
@@ -15406,5 +15405,7 @@
   "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "回答が長すぎます。送信するには {p0} 文字減らしてください。入力した内容は保持されています。",
   "Could not create the account folder on the host computer.": "ホストコンピューターにアカウントのフォルダーを作成できませんでした。",
   "A server starts the first time a session uses one of its tools.": "サーバーは、セッションが初めてそのツールを使うときに起動します。",
-  "All servers start when a session opens.": "セッションを開くと、すべてのサーバーが起動します。"
+  "All servers start when a session opens.": "セッションを開くと、すべてのサーバーが起動します。",
+  "When on, these decisions are skipped if no local model is connected.": "オンにすると、ローカルモデルが接続されていない場合、これらの判断はスキップされます。",
+  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "連絡先の関心スコア、メッセージの感情、ボードタスクを実行する担当の選択に適用されます。"
 }

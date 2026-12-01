@@ -15072,7 +15072,6 @@
   "Go": "Aller",
   "Send personal data only to models on this computer": "N'envoyer les données personnelles qu'aux modèles de cet ordinateur",
   "Send personal data only to models on Host {p1}": "N'envoyer les données personnelles qu'aux modèles du Host {p1}",
-  "Applies to contact interest scores, message sentiment and choosing who runs a board task. When on and no local model is connected, these decisions are skipped.": "S'applique aux scores d'intérêt des contacts, au sentiment des messages et au choix de qui exécute une tâche du tableau. Si l'option est activée sans modèle local connecté, ces décisions sont ignorées.",
   "Local services and model folders. Nothing connects until you add it.": "Services locaux et dossiers de modèles. Rien n'est connecté tant que vous ne l'ajoutez pas.",
   "The scan always checks the usual ports and model folders. Add others here.": "L'analyse vérifie toujours les ports et dossiers de modèles habituels. Ajoutez-en d'autres ici.",
   "Your scan settings have not been saved.": "Vos paramètres d'analyse n'ont pas été enregistrés.",
@@ -15406,5 +15405,7 @@
   "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "Votre réponse est trop longue. Retirez {p0} caractères pour l’envoyer. Votre texte est conservé.",
   "Could not create the account folder on the host computer.": "Impossible de créer le dossier du compte sur l’ordinateur hôte.",
   "A server starts the first time a session uses one of its tools.": "Un serveur démarre la première fois qu’une session utilise l’un de ses outils.",
-  "All servers start when a session opens.": "Tous les serveurs démarrent à l’ouverture d’une session."
+  "All servers start when a session opens.": "Tous les serveurs démarrent à l’ouverture d’une session.",
+  "When on, these decisions are skipped if no local model is connected.": "Si cette option est activée, ces décisions sont ignorées lorsqu’aucun modèle local n’est connecté.",
+  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "S'applique aux scores d'intérêt des contacts, au sentiment des messages et au choix de qui exécute une tâche du tableau."
 }

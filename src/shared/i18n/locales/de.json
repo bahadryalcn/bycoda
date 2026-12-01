@@ -15072,7 +15072,6 @@
   "Go": "Öffnen",
   "Send personal data only to models on this computer": "Persönliche Daten nur an Modelle auf diesem Computer senden",
   "Send personal data only to models on Host {p1}": "Persönliche Daten nur an Modelle auf Host {p1} senden",
-  "Applies to contact interest scores, message sentiment and choosing who runs a board task. When on and no local model is connected, these decisions are skipped.": "Gilt für Interessenwerte von Kontakten, Nachrichtenstimmung und die Wahl, wer eine Board-Aufgabe ausführt. Ist die Option an und kein lokales Modell verbunden, werden diese Entscheidungen übersprungen.",
   "Local services and model folders. Nothing connects until you add it.": "Lokale Dienste und Modellordner. Nichts wird verbunden, bevor Sie es hinzufügen.",
   "The scan always checks the usual ports and model folders. Add others here.": "Der Scan prüft immer die üblichen Ports und Modellordner. Weitere hier hinzufügen.",
   "Your scan settings have not been saved.": "Ihre Scan-Einstellungen wurden nicht gespeichert.",
@@ -15406,5 +15405,7 @@
   "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "Deine Antwort ist zu lang. Entferne {p0} Zeichen, um sie zu senden. Dein Text bleibt erhalten.",
   "Could not create the account folder on the host computer.": "Der Kontoordner konnte auf dem Host-Computer nicht erstellt werden.",
   "A server starts the first time a session uses one of its tools.": "Ein Server startet, wenn eine Sitzung zum ersten Mal eines seiner Tools nutzt.",
-  "All servers start when a session opens.": "Alle Server starten, wenn eine Sitzung geöffnet wird."
+  "All servers start when a session opens.": "Alle Server starten, wenn eine Sitzung geöffnet wird.",
+  "When on, these decisions are skipped if no local model is connected.": "Wenn aktiviert, werden diese Entscheidungen übersprungen, falls kein lokales Modell verbunden ist.",
+  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "Gilt für Interessenwerte von Kontakten, die Stimmung von Nachrichten und die Wahl, wer eine Board-Aufgabe ausführt."
 }

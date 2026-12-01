@@ -15072,7 +15072,6 @@
   "Go": "Ir",
   "Send personal data only to models on this computer": "Enviar datos personales solo a modelos de este equipo",
   "Send personal data only to models on Host {p1}": "Enviar datos personales solo a modelos del Host {p1}",
-  "Applies to contact interest scores, message sentiment and choosing who runs a board task. When on and no local model is connected, these decisions are skipped.": "Se aplica a la puntuación de interés de contactos, el sentimiento de mensajes y la elección de quién ejecuta una tarea del tablero. Si está activado y no hay un modelo local conectado, estas decisiones se omiten.",
   "Local services and model folders. Nothing connects until you add it.": "Servicios locales y carpetas de modelos. Nada se conecta hasta que lo agregues.",
   "The scan always checks the usual ports and model folders. Add others here.": "El escaneo siempre revisa los puertos y carpetas de modelos habituales. Agrega otros aquí.",
   "Your scan settings have not been saved.": "Tu configuración de escaneo no se ha guardado.",
@@ -15406,5 +15405,7 @@
   "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "Tu respuesta es demasiado larga. Quita {p0} caracteres para enviarla. Tu texto se conserva.",
   "Could not create the account folder on the host computer.": "No se pudo crear la carpeta de la cuenta en el equipo host.",
   "A server starts the first time a session uses one of its tools.": "Un servidor se inicia la primera vez que una sesión usa una de sus herramientas.",
-  "All servers start when a session opens.": "Todos los servidores se inician al abrir una sesión."
+  "All servers start when a session opens.": "Todos los servidores se inician al abrir una sesión.",
+  "When on, these decisions are skipped if no local model is connected.": "Si está activado, estas decisiones se omiten cuando no hay ningún modelo local conectado.",
+  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "Se aplica a las puntuaciones de interés de los contactos, el sentimiento de los mensajes y la elección de quién ejecuta una tarea del tablero."
 }

@@ -10,6 +10,7 @@ export default defineConfig({
       input: [
         "tests/browser/settings/external-mcp.html",
         "tests/browser/settings/mcp-servers.html",
+        "tests/browser/settings/decision-models.html",
       ],
     },
   },

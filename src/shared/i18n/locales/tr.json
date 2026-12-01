@@ -15072,7 +15072,6 @@
   "Go": "Git",
   "Send personal data only to models on this computer": "Kişisel verileri yalnızca bu bilgisayardaki modellere gönder",
   "Send personal data only to models on Host {p1}": "Kişisel verileri yalnızca {p1} Host üzerindeki modellere gönder",
-  "Applies to contact interest scores, message sentiment and choosing who runs a board task. When on and no local model is connected, these decisions are skipped.": "Kişi ilgi puanı, mesaj duygu analizi ve pano görevini kimin çalıştıracağının seçimi için geçerlidir. Açıkken yerel model bağlı değilse bu kararlar atlanır.",
   "Local services and model folders. Nothing connects until you add it.": "Yerel servisler ve model klasörleri. Siz eklemeden hiçbiri bağlanmaz.",
   "The scan always checks the usual ports and model folders. Add others here.": "Tarama her zaman bilinen portlara ve model klasörlerine bakar. Diğerlerini buraya ekleyin.",
   "Your scan settings have not been saved.": "Tarama ayarlarınız kaydedilmedi.",
@@ -15406,5 +15405,7 @@
   "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "Yanıtın çok uzun. Göndermek için {p0} karakter sil. Metnin korunuyor.",
   "Could not create the account folder on the host computer.": "Hesap klasörü Host bilgisayarında oluşturulamadı.",
   "A server starts the first time a session uses one of its tools.": "Bir sunucu, bir oturum araçlarından birini ilk kez kullandığında başlar.",
-  "All servers start when a session opens.": "Bir oturum açıldığında tüm sunucular başlar."
+  "All servers start when a session opens.": "Bir oturum açıldığında tüm sunucular başlar.",
+  "When on, these decisions are skipped if no local model is connected.": "Açıkken, bağlı yerel model yoksa bu kararlar atlanır.",
+  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "Kişi ilgi puanlarına, mesaj duygusuna ve pano görevini kimin çalıştıracağı seçimine uygulanır."
 }
