@@ -926,7 +926,21 @@ test("a reader who scrolled up keeps their place and gets a way back to the ques
   const form = chat.locator("[data-question-form]");
   const pill = chat.locator("[data-jump-to-bottom]");
   await expect(pill).toHaveText("Go to question");
-  expect(await scroller.evaluate((node) => node.scrollTop)).toBe(0);
+  // How far the turn the reader stopped at has moved in the window. The offset itself grows with
+  // the earlier turns that mount above it.
+  const moved = () =>
+    scroller.evaluate((node) => {
+      const turn = node.querySelector(`[data-transcript-turn="${node.dataset.readerTurn}"]`);
+      return turn
+        ? Math.abs(
+            turn.getBoundingClientRect().top -
+              node.getBoundingClientRect().top -
+              Number(node.dataset.readerOffset),
+          )
+        : Infinity;
+    });
+  await expect(chat.getByText("Earlier request 20", { exact: true })).toBeAttached();
+  expect(await moved()).toBeLessThanOrEqual(1);
   await expect(form).not.toBeInViewport();
   await page.screenshot({
     animations: "disabled",
@@ -935,7 +949,10 @@ test("a reader who scrolled up keeps their place and gets a way back to the ques
 
   // Delivery moving on while the reader is away does not move the view either.
   await page.getByRole("button", { name: "Simulate not sent", exact: true }).click();
-  expect(await scroller.evaluate((node) => node.scrollTop)).toBe(0);
+  await expect(
+    form.getByText("Answer was not sent. Your answer is kept; try again."),
+  ).toBeAttached();
+  expect(await moved()).toBeLessThanOrEqual(1);
 
   await pill.click();
   await expect(form).toBeInViewport();

@@ -74,11 +74,16 @@ export function QuestionFields({
     if (!noteOpen || !focusNote.current) return;
     focusNote.current = false;
     noteInput.current?.focus({ preventScroll: true });
+    noteInput.current?.scrollIntoView({ block: "nearest" });
   }, [noteOpen]);
 
   useEffect(() => {
     if (!customSelected || locked) return;
+    // The reader picked Other here. Show the whole field: one cut off by the window makes the
+    // browser move the question while they type. A restored draft leaves their place alone.
+    const picked = !!fields.current?.contains(document.activeElement);
     customInput.current?.focus({ preventScroll: true });
+    if (picked) customInput.current?.scrollIntoView({ block: "nearest" });
     // Some engines (Linux WebKit) finish a label click by focusing its radio after the change
     // handlers ran; hand focus back once, but only from this question's own option inputs.
     const timer = window.setTimeout(() => {

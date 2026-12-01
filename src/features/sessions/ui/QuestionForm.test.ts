@@ -228,6 +228,36 @@ describe("QuestionForm keyboard navigation", () => {
   });
 });
 
+it("shows the whole answer field when the reader picks Other, not when a draft is restored", () => {
+  const reveal = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+  const typed = prompt();
+  typed.questions[0].allowCustom = true;
+  const show = () =>
+    act(() =>
+      root.render(
+        createElement(QuestionForm, { prompt: typed, onReply: vi.fn(), draftScope: "reveal" }),
+      ),
+    );
+  show();
+  const other = [...container.querySelectorAll<HTMLInputElement>('input[type="radio"]')].at(-1)!;
+  act(() => {
+    other.focus();
+    other.click();
+  });
+  const field = container.querySelector("textarea");
+  expect(document.activeElement).toBe(field);
+  expect(reveal.mock.contexts).toEqual([field]);
+  expect(reveal).toHaveBeenCalledWith({ block: "nearest" });
+
+  reveal.mockClear();
+  act(() => root.unmount());
+  root = createRoot(container);
+  show();
+  expect(container.querySelector("textarea")).not.toBeNull();
+  expect(reveal).not.toHaveBeenCalled();
+  reveal.mockRestore();
+});
+
 it("a literal Other choice is sent with the real option ID without opening the custom field", () => {
   const onReply = vi.fn();
   const typed = prompt();

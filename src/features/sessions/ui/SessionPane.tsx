@@ -74,7 +74,6 @@ import { isProjectlessCwd } from "../model/recentSessions";
 import { usageLimitFailureId, type UsageLimitRecovery } from "./SessionErrorNotice";
 import { worktreeRecoveryErrorId } from "../model/sessionIssue";
 import { SessionProviderGoal, type SessionProviderGoalCommand } from "./SessionProviderGoal";
-import { PromptOutline } from "./PromptOutline";
 import {
   canCompactHarnessContext,
   canStopHarnessBackgroundWork,
@@ -143,7 +142,6 @@ import { Button } from "../../../shared/ui/Button";
 import { PooledTranscript, type TranscriptPool } from "./TranscriptPool";
 import { branchBlockedReason as branchBlockedReasonOf } from "../model/conversationBranch";
 import type { TranscriptBranch } from "./transcriptBranchContext";
-import { TranscriptFind } from "./TranscriptFind";
 import { syncPaneBackground } from "../../../shared/lib/paneBackground";
 import {
   clearTranscriptJump,
@@ -214,6 +212,7 @@ import {
   LiveSessionBlocks,
   streamingReplyLength,
 } from "./LiveSessionBlocks";
+import { LivePromptOutline, LiveTranscriptFind } from "./LiveTranscriptTools";
 import type { HostSession } from "../../connections";
 import { useAdoptedSteerSupport } from "../../connections/public/remoteCapabilities";
 import { SharedQueueRecoveryNotice } from "../../connections/public/SharedQueueRecoveryNotice";
@@ -1077,6 +1076,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   );
   const hasEarlierHistory = remoteHistoryHasMore;
   const readEarlierHistory = onLoadRemoteHistory;
+  const loadEarlierHistory = useStableCallback(onLoadRemoteHistory);
   useCitedTurnHistory({
     visible,
     jump: jumpRequest,
@@ -2330,59 +2330,43 @@ const LocalSessionPane = memo(function LocalSessionPane({
                 )}
               </LiveSessionBlocks>
               {!session.inboxAsk ? (
-                <LiveSessionBlocks
+                <LiveTranscriptFind
+                  key={session.id}
                   sessionId={session.id}
+                  onTriggerChange={setFindAction}
                   visible={visible}
-                  enabled={findSearching && !remote}
-                  fallback={stableBlocks}
-                >
-                  {(findBlocks) => (
-                    <TranscriptFind
-                      key={session.id}
-                      sessionId={session.id}
-                      onTriggerChange={setFindAction}
-                      blocks={findBlocks}
-                      historyPage={
-                        remoteHistoryHasMore ? `remote:${findBlocks[0]?.id ?? ""}` : undefined
-                      }
-                      historyLoading={
-                        remoteHistoryLoading || (!!session.historyLoading && !remoteHistoryHasMore)
-                      }
-                      historyLoadError={session.historyLoadError}
-                      loadHistory={readEarlierHistory}
-                      loadBlock={onLoadRemoteBlock}
-                      visible={visible}
-                      focused={focused}
-                      onNavigate={navigateBlock}
-                      onSearchingChange={setFindSearching}
-                      side={
-                        session.linkedWorkItemUpdateCard &&
-                        session.linkedWorkItemUpdateCard.status !== "loading"
-                          ? "left"
-                          : "right"
-                      }
-                    />
-                  )}
-                </LiveSessionBlocks>
+                  follow={findSearching && !remote}
+                  // A remote session's live text is in `session`, not in the store.
+                  blocks={findSearching && remote ? session.blocks : stableBlocks}
+                  remoteHistory={remoteHistoryHasMore}
+                  historyLoading={
+                    remoteHistoryLoading || (!!session.historyLoading && !remoteHistoryHasMore)
+                  }
+                  historyLoadError={session.historyLoadError}
+                  loadHistory={loadEarlierHistory}
+                  loadBlock={loadWholeBlock}
+                  focused={focused}
+                  onNavigate={navigateBlock}
+                  onSearchingChange={setFindSearching}
+                  side={
+                    session.linkedWorkItemUpdateCard &&
+                    session.linkedWorkItemUpdateCard.status !== "loading"
+                      ? "left"
+                      : "right"
+                  }
+                />
               ) : null}
-              <LiveSessionBlocks
+              <LivePromptOutline
                 sessionId={session.id}
                 visible={visible}
-                enabled={outlineOpen && !remote}
-                fallback={stableBlocks}
-              >
-                {(outlineBlocks) => (
-                  <PromptOutline
-                    blocks={outlineBlocks}
-                    onOpenChange={setOutlineOpen}
-                    onTriggerChange={setOutlineAction}
-                    scope={transcriptScope}
-                    scroller={transcriptScroller}
-                    visible={visible}
-                    revealBlock={revealBlock}
-                  />
-                )}
-              </LiveSessionBlocks>
+                follow={outlineOpen && !remote}
+                blocks={outlineOpen && remote ? session.blocks : stableBlocks}
+                onOpenChange={setOutlineOpen}
+                onTriggerChange={setOutlineAction}
+                scope={transcriptScope}
+                scroller={transcriptScroller}
+                revealBlock={revealBlock}
+              />
               {showJumpToBottom ? (
                 // z-30: in-pane overlay above the transcript; no in-pane layer scale exists, so the literal stays.
                 <div className="pointer-events-none absolute inset-x-0 bottom-2 z-(--layer-pane-sheet) flex justify-center">
