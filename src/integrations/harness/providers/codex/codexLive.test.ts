@@ -1642,56 +1642,53 @@ describe("codex live turn sequence", () => {
     });
   });
 
-  it("waits for all queued async replies after completion and sends each answer once", async () => {
-    it.each([
-      ["an agent", undefined, true],
-      ["the owner", true, false],
-    ] as const)(
-      "starts a skill from %s's answer only for the owner",
-      async (_name, own, blocked) => {
-        const answer = { kind: "answered" as const, answers: {}, custom: { q1: "Use $deploy" } };
-        const noSkill = expect.objectContaining({ type: "skill", name: "deploy" });
-        const { events, turn } = await startTurn("codex-live");
-        const asked = () => events.filter((event) => event.type === "question.asked");
-        const inputOf = (method: string, index: number) =>
-          parse().filter((message) => message.method === method)[index].params as {
-            input: unknown[];
-          };
-        // Sent into the running turn.
-        notifyAsyncQuestion("now");
-        respondCodexQuestion("codex-live", asked()[0].requestId, answer, own);
-        const { input } = inputOf("turn/steer", 0);
-        expect(input.some((item) => noSkill.asymmetricMatch(item))).toBe(blocked);
-        reply(parse().find((message) => message.method === "turn/steer")!.id as number, {});
-        await waitFor(
-          () => events.some((event) => event.type === "question.resolved"),
-          "answer sent into the turn",
-        );
-        // Queued, and sent as a new turn.
-        notifyAsyncQuestion("later");
-        notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
-        await waitFor(() => asked().length === 2, "second question");
-        respondCodexQuestion("codex-live", asked()[1].requestId, answer, own);
-        const starts = () => parse().filter((message) => message.method === "turn/start");
-        // The owner's `$name` makes Codex list its skills first.
-        const listed = new Set<unknown>();
-        await waitFor(() => {
-          for (const message of parse())
-            if (message.method === "skills/list" && !listed.has(message.id)) {
-              listed.add(message.id);
-              reply(message.id as number, { data: [] });
-            }
-          return starts().length === 2;
-        }, "queued answer");
-        expect(inputOf("turn/start", 1).input.some((item) => noSkill.asymmetricMatch(item))).toBe(
-          blocked,
-        );
-        reply(starts()[1].id as number, { turn: { id: "turn_2" } });
-        notify("turn/completed", { turn: { id: "turn_2", status: "completed" } });
-        await turn;
-      },
+  it.each([
+    ["an agent", undefined, true],
+    ["the owner", true, false],
+  ] as const)("starts a skill from %s's answer only for the owner", async (_name, own, blocked) => {
+    const answer = { kind: "answered" as const, answers: {}, custom: { q1: "Use $deploy" } };
+    const noSkill = expect.objectContaining({ type: "skill", name: "deploy" });
+    const { events, turn } = await startTurn("codex-live");
+    const asked = () => events.filter((event) => event.type === "question.asked");
+    const inputOf = (method: string, index: number) =>
+      parse().filter((message) => message.method === method)[index].params as {
+        input: unknown[];
+      };
+    // Sent into the running turn.
+    notifyAsyncQuestion("now");
+    respondCodexQuestion("codex-live", asked()[0].requestId, answer, own);
+    const { input } = inputOf("turn/steer", 0);
+    expect(input.some((item) => noSkill.asymmetricMatch(item))).toBe(blocked);
+    reply(parse().find((message) => message.method === "turn/steer")!.id as number, {});
+    await waitFor(
+      () => events.some((event) => event.type === "question.resolved"),
+      "answer sent into the turn",
     );
+    // Queued, and sent as a new turn.
+    notifyAsyncQuestion("later");
+    notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
+    await waitFor(() => asked().length === 2, "second question");
+    respondCodexQuestion("codex-live", asked()[1].requestId, answer, own);
+    const starts = () => parse().filter((message) => message.method === "turn/start");
+    // The owner's `$name` makes Codex list its skills first.
+    const listed = new Set<unknown>();
+    await waitFor(() => {
+      for (const message of parse())
+        if (message.method === "skills/list" && !listed.has(message.id)) {
+          listed.add(message.id);
+          reply(message.id as number, { data: [] });
+        }
+      return starts().length === 2;
+    }, "queued answer");
+    expect(inputOf("turn/start", 1).input.some((item) => noSkill.asymmetricMatch(item))).toBe(
+      blocked,
+    );
+    reply(starts()[1].id as number, { turn: { id: "turn_2" } });
+    notify("turn/completed", { turn: { id: "turn_2", status: "completed" } });
+    await turn;
+  });
 
+  it("waits for all queued async replies after completion and sends each answer once", async () => {
     const { events, turn } = await startTurn("codex-live");
     notifyAsyncQuestion("first");
     notifyAsyncQuestion("second");

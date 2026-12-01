@@ -82,6 +82,9 @@ afterEach(() => {
   stopMicrophone(stream);
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  // A test that needs fewer answers must not hand the rest to the next one.
+  for (const mock of [backend.transcribe, backend.cloudTranscribe, backend.processDictation])
+    mock.mockReset();
 });
 
 it("starts recognition only and inserts phrases in spoken order with the app language", async () => {

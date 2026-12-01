@@ -179,6 +179,7 @@ describe("composer draft store", () => {
       },
     ]);
     const flushing = store.flushComposerDrafts();
+    await vi.waitFor(() => expect(finish).toBeTypeOf("function"));
     cache.clearComposerDraft(id);
     finish("/owned/clear.png");
     await flushing;
@@ -712,6 +713,8 @@ describe("actual composer persistence observation", () => {
     currentCache.setComposerDraft("drain-draft", "old image");
     currentCache.setComposerAttachments("drain-draft", [large()]);
     const saving = currentStore.flushComposerDrafts();
+    // The save starts after any message that is leaving this composer.
+    await vi.advanceTimersByTimeAsync(0);
     const attempt = begin();
     currentCache.clearComposerDraft("drain-draft");
     await expect(attempt.observe()).rejects.toMatchObject({ code: "late-producer" });

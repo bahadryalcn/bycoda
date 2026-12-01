@@ -503,7 +503,7 @@ describe("cross-provider delegation rows", () => {
     expect(selected[0].querySelector("[data-model-account-number]")).toBeNull();
     expect(onSettingsChange).not.toHaveBeenCalled();
     await act(async () => selected[0].click());
-    expect(onSettingsChange).toHaveBeenLastCalledWith({ crossAdvisor: saved });
+    expect(onSettingsChange).toHaveBeenLastCalledWith({ crossAdvisor: saved }, "crossAdvisor");
   });
 
   it("shows one unified delegation setting per kind for Claude", async () => {

@@ -44,7 +44,11 @@ const file: Attachment = {
   path: "/fake/selected.txt",
 };
 
+let drawn: unknown;
 async function draw(props: Record<string, unknown> = {}) {
+  // A redraw keeps the draft that the composer opened with.
+  drawn = props.initialDraft ?? drawn ?? "Keep the selected file";
+  const initialDraft = drawn as string;
   await act(async () =>
     root.render(
       createElement(Composer, {
@@ -54,7 +58,7 @@ async function draw(props: Record<string, unknown> = {}) {
         model: "",
         runtimeMode: "supervised",
         executionCwd: "/repo",
-        initialDraft: "Keep the selected file",
+        initialDraft,
         hideTopBar: true,
         onFocus: vi.fn(),
         onCwdChange: vi.fn(),
@@ -88,6 +92,7 @@ async function choose(description: string, menu: "attachments" | "mode" = "attac
 }
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  drawn = undefined;
   picker.read.mockReset();
   submit = vi.fn();
   save = vi.fn();

@@ -177,11 +177,17 @@ it("opens a chat's terminal only in the dock, and never replaces the chat", asyn
   try {
     await act(async () => root.render(createElement(Consumer)));
     act(() => actions.onNewTerminalInSession("scratch"));
-    act(() => actions.onNewTerminalInSession("remote"));
     expect(docks).toEqual([]);
-    expect(toasts.show).toHaveBeenCalledTimes(2);
+    expect(toasts.show).toHaveBeenCalledOnce();
     act(() => actions.onNewTerminalInSession("here"));
     expect(docks[0].pane.files).toEqual([expect.objectContaining({ cwd: "C:/trees/shop-1" })]);
+    // Another computer's folder opens in its own dock, in a shell on that computer.
+    act(() => actions.onNewTerminalInSession("remote"));
+    expect(docks[1].projectPath).toBe("remote://other/work/shop");
+    expect(docks[1].sshShells?.[docks[1].pane.activeFileId]?.project).toEqual({
+      environmentId: "other",
+      cwd: "/work/shop",
+    });
     expect(setSessions).not.toHaveBeenCalled();
     expect(setTabs).not.toHaveBeenCalled();
   } finally {

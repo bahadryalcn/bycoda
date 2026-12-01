@@ -87,6 +87,11 @@ it("retains empty numeric drafts and native token/percentage constraints in the 
     expect(percent.value).toBe("100.5");
     expect(percent.validity.rangeOverflow).toBe(true);
     expect(capacity.value).toBe("");
+    // Cancel drops the retained draft, so the next test opens an empty form.
+    const cancel = [...container.querySelectorAll("button")].find(
+      (node) => node.textContent === "Cancel",
+    )!;
+    await act(async () => cancel.click());
   } finally {
     await act(async () => root.unmount());
     container.remove();

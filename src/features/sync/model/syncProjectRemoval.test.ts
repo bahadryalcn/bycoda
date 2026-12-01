@@ -43,7 +43,7 @@ const filings = (host: string) =>
 /** Fails every save of keys that start with `prefix` until the returned function runs. */
 function failSaves(prefix: string) {
   const write = Storage.prototype.setItem;
-  const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+  const setItem = vi.spyOn(localStorage, "setItem").mockImplementation(function (
     this: Storage,
     key: string,
     value: string,

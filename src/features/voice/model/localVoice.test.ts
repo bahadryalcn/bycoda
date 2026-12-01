@@ -576,7 +576,7 @@ it("plays streamed local PCM and stops scheduled chunks on silence", async () =>
   await voice.connect();
   expect(voice.speak("Merhaba")).toBe(true);
   await vi.waitFor(() => expect(playback).toHaveLength(1));
-  expect(playback[0].start).toHaveBeenCalledWith(0.35);
+  expect(playback[0].start).toHaveBeenCalledWith(0.35, 0);
   expect(speechSynthesis.speak).not.toHaveBeenCalled();
   voice.silence();
   expect(playback[0].stop).toHaveBeenCalledOnce();
@@ -603,7 +603,7 @@ it("queues appended natural sentences back to back and drops the queue on silenc
     "İkinci cümle.",
   ]);
   // 0.1 s chunks at 48 kHz; the second sentence starts where the first ends.
-  expect(playback[0].start).toHaveBeenCalledWith(0.35);
+  expect(playback[0].start).toHaveBeenCalledWith(0.35, 0);
   expect(playback[1].start.mock.calls[0][0]).toBeCloseTo(0.45);
 
   voice.speak("Üçüncü.", true);
@@ -1010,7 +1010,10 @@ it("reports a speaker it cannot switch to as a notice, not an error", async () =
   await voice.connect();
   voice.speak("Hello");
   await vi.waitFor(() =>
-    expect(events.speakerNotice).toHaveBeenCalledWith(VOICE_OUTPUT_NOTICES.unsupported),
+    expect(events.speakerNotice).toHaveBeenCalledWith(
+      VOICE_OUTPUT_NOTICES.unsupported,
+      "desk-speaker",
+    ),
   );
   expect(events.error).not.toHaveBeenCalled();
   voice.close();
@@ -1167,7 +1170,7 @@ it("starts complete Supertonic sentences almost at once and plays its 44.1 kHz a
   await voice.connect();
   expect(voice.speak("Merhaba")).toBe(true);
   await vi.waitFor(() => expect(playback).toHaveLength(1));
-  expect(playback[0].start).toHaveBeenCalledWith(0.05);
+  expect(playback[0].start).toHaveBeenCalledWith(0.05, 0);
   expect(contexts[1].createBuffer).toHaveBeenCalledWith(1, 4410, 44100);
   voice.close();
 });

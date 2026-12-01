@@ -68,6 +68,8 @@ function box(ready = true) {
 
 const event = (type: "keydown" | "keyup", init: KeyboardEventInit) => {
   const sent = new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init });
+  // Happy DOM reports AltGr for every Alt.
+  sent.getModifierState = () => false;
   window.dispatchEvent(sent);
   return sent;
 };

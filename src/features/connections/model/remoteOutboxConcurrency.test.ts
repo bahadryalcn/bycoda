@@ -158,7 +158,7 @@ describe("the mark of an unfinished create", () => {
   });
 
   it("saves no create that could not be marked", async () => {
-    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    const full = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
       throw new Error("QuotaExceededError");
     });
     try {

@@ -302,6 +302,7 @@ vi.mock("../../../shared/i18n", () => ({
   useLocale: () => "tr",
   translateAt: (_locale: string, key: string) => key,
   formatNumber: (value: number) => String(value),
+  useFormat: () => ({ formatNumber: (value: number) => String(value) }),
 }));
 import {
   VoiceCompanion,
@@ -2984,7 +2985,7 @@ it("applies changed turn detection by reconnecting the call and keeps it muted",
   );
   expect(mock.close).toHaveBeenCalled();
   expect(container.textContent).toContain("Reconnecting…");
-  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.querySelector('[role="alert"]')?.textContent ?? "").toBe("");
   // Applying a setting spends no retry delay.
   await act(async () => vi.advanceTimersByTimeAsync(1));
   expect(mock.realtimeSecret).toHaveBeenCalledTimes(2);
@@ -3060,7 +3061,7 @@ it("shows a speaker notice once until the speaker plays, and never as a failure"
   const dock = () => container.querySelector("[data-call-dock]")!.textContent;
   await act(async () => mock.realtime.speakerNotice(notice, "desk-speaker"));
   expect(dock()).toContain(notice);
-  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.querySelector('[role="alert"]')?.textContent ?? "").toBe("");
   expect(container.querySelector('[data-state="error"]')).toBeNull();
   expect(container.textContent).not.toContain("Reconnect");
 
@@ -3133,7 +3134,7 @@ it("says when audio restarted on the default or another microphone is used, not 
   expect(dock().textContent).not.toContain(kept);
   await act(async () => mock.realtime.microphoneNotice(kept, "usb-microphone"));
   expect(dock().textContent).toContain(kept);
-  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.querySelector('[role="alert"]')?.textContent ?? "").toBe("");
   // Both share one line and are dismissed together.
   await act(async () => mock.realtime.speakerNotice(restarted, ""));
   expect(dock().textContent).toContain(`${restarted} ${kept}`);

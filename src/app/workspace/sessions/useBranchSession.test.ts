@@ -47,7 +47,7 @@ afterEach(async () => {
 async function setup(
   branch: () => BranchAttempt = () => ({ run: async () => chat, uncertain: () => false }),
 ) {
-  const source = { ...newSession("claude", "/shop"), title: "Claude · Shop search" };
+  const source = { ...newSession("claude", "/shop"), title: "claude · Shop search" };
   const requests = vi.fn(branch);
   cleanup.push(
     registerRemoteSessionActions(source.id, {
@@ -188,7 +188,7 @@ it("opens a branch on this computer beside its source, under the Host's id", asy
   expect([sourceId, cwd, focus]).toEqual([source.id, "/shop", true]);
   expect(opened).toMatchObject({
     id: "host-branch",
-    title: "Claude · ↳ Shop search",
+    title: "claude · ↳ Shop search",
     blocks: [],
     hostBinding: { sessionId: "host-branch", projectId: "shop", created: true },
   });

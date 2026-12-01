@@ -90,6 +90,19 @@ async function pick() {
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // Happy DOM sets the text through React's value tracker, so React would miss the input event.
+  const write = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+  HTMLTextAreaElement.prototype.setRangeText = function (
+    this: HTMLTextAreaElement,
+    text: string,
+    start?: number,
+    end?: number,
+  ) {
+    const from = start ?? this.selectionStart;
+    const { value } = this;
+    write.call(this, value.slice(0, from) + text + value.slice(end ?? this.selectionEnd));
+    this.setSelectionRange(from + text.length, from + text.length);
+  };
   vi.clearAllMocks();
   mocks.pick.mockResolvedValue([file]);
   mocks.fromFiles.mockResolvedValue([file]);
@@ -235,7 +248,7 @@ describe("question attachments", () => {
 
   describe("pasted text with images", () => {
     const text = "See ![one.png](t3-context://v1/image/a) and ![two.png](t3-context://v1/image/b)";
-    async function pasteText(files: File[] = [], plain = text) {
+    function pasteEvent(files: File[], plain: string) {
       const event = new Event("paste", { bubbles: true, cancelable: true });
       Object.defineProperty(event, "clipboardData", {
         value: {
@@ -244,6 +257,10 @@ describe("question attachments", () => {
           items: [],
         },
       });
+      return event;
+    }
+    async function pasteText(files: File[] = [], plain = text) {
+      const event = pasteEvent(files, plain);
       await act(async () => node.querySelector("textarea")!.dispatchEvent(event));
       return event;
     }
@@ -310,13 +327,15 @@ describe("question attachments", () => {
 
     it("reads no image when its large text was deleted before the markers went in", async () => {
       const onReply = render();
-      await pasteText([two], `${text} ${"Shop notes. ".repeat(22_000)}`);
+      // Nothing is awaited here, so the text is deleted before its read can end.
+      const event = pasteEvent([two], `${text} ${"Shop notes. ".repeat(22_000)}`);
+      act(() => void node.querySelector("textarea")!.dispatchEvent(event));
       type("Another answer");
-      await act(async () =>
-        vi.waitFor(() =>
-          expect(node.textContent).toContain("These images were not attached: one.png, two.png."),
-        ),
-      );
+      // React shows what the read found only when `act` ends.
+      await vi.waitFor(async () => {
+        await act(async () => {});
+        expect(node.textContent).toContain("These images were not attached: one.png, two.png.");
+      });
       expect(mocks.fromFiles).not.toHaveBeenCalled();
       act(() => button("Send answer").click());
       expect(onReply.mock.calls[0][1].custom).toEqual({ answer: "Another answer" });
@@ -358,12 +377,15 @@ describe("question attachments", () => {
       const onReply = render();
       await pasteText([two]);
       type("");
-      // Refused while the first one is read, so its images are only named.
+      // The field takes no text while the first one is read.
       await pasteText([two]);
       const kept = node.querySelector("textarea")!.value;
-      expect(kept).toContain("[Image not attached: two.png (2)]");
+      expect(kept).toBe("");
+      expect(mocks.fromFiles).toHaveBeenCalledOnce();
       await act(async () => read.resolve([{ ...file, id: "two", name: "two.png" }]));
       expect(node.querySelector("textarea")!.value).toBe(kept);
+      expect(node.querySelector("[data-attachment]")).toBeNull();
+      type("Another answer");
       act(() => button("Send answer").click());
       expect(onReply.mock.calls[0][1].attachments?.answer ?? []).toEqual([]);
       expect(pendingPasteCount()).toBe(0);

@@ -12,7 +12,8 @@ export function useGroupLock(): GroupLockView {
  * changes, so reading it does not re-render on unrelated rail edits.
  */
 export function useLockSnapshot(): LockSnapshot {
-  return useSyncExternalStore(subscribeGroupLock, () => getGroupLockView().lock);
+  const read = () => getGroupLockView().lock;
+  return useSyncExternalStore(subscribeGroupLock, read, read);
 }
 
 export function useIsProjectLocked(path: string): boolean {

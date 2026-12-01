@@ -80,6 +80,8 @@ afterEach(() => {
 function reload() {
   act(() => root.unmount());
   root = createRoot(container);
+  // The browser releases the locks of a page that goes away.
+  steps = new Map();
 }
 
 /** Each request waits until the test answers it. */

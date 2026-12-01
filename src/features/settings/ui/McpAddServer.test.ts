@@ -104,12 +104,12 @@ async function choose(label: string, option: string) {
 
 it("keeps global context concise and reveals project identity only for project scope", async () => {
   await render();
-  expect(dialog().textContent).toContain("/selected-project");
+  expect(dialog().textContent).toContain("Selected project: selected-project");
   await choose("Scope", "Global");
-  expect(dialog().textContent).not.toContain("/selected-project");
+  expect(dialog().textContent).not.toContain("selected-project");
   expect(dialog().textContent).not.toContain("Advanced: configuration requirements");
   await choose("Scope", "Project");
-  expect(dialog().textContent).toContain("/selected-project");
+  expect(dialog().textContent).toContain("Selected project: selected-project");
 });
 
 it("retains JSON draft and exact provider/scope identity after a rejected save", async () => {

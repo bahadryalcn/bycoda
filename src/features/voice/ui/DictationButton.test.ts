@@ -153,8 +153,8 @@ it("toggles local dictation and hands recognized phrases to the composer", async
   expect(announced()).toEqual(["Listening", "Merhaba dünya"]);
   // Both calls carry the same utterance, so the partial text is replaced in place.
   expect(onText.mock.calls).toEqual([
-    ["Merhaba", false, "one"],
-    ["Merhaba dünya", true, "one"],
+    ["Merhaba", false, "one", undefined],
+    ["Merhaba dünya", true, "one", undefined],
   ]);
   await act(async () => mock.callbacks.error("Speech recognition failed. Please try again."));
   expect(onError).toHaveBeenCalledWith("Speech recognition failed. Please try again.");

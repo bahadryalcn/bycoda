@@ -290,7 +290,7 @@ it.each([false, true])(
   },
 );
 
-it("preserves drafts across services, offers every provider in the picker, and reveals searched providers", async () => {
+it("preserves drafts across services, lists every provider, and reveals searched providers", async () => {
   vi.mocked(invoke).mockResolvedValue({
     connected: false,
     installed: true,
@@ -298,41 +298,33 @@ it("preserves drafts across services, offers every provider in the picker, and r
   });
   const render = (revealed: string | null) =>
     createElement(RevealedSetting.Provider, { value: revealed }, createElement(IntegrationsPage));
-  const trigger = () =>
-    container.querySelector<HTMLButtonElement>('button[aria-label^="Services:"]')!;
-  const options = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
-  const open = () => act(async () => trigger().click());
-  const choose = (id: string) =>
-    act(async () =>
-      options()
-        .find((option) => option.dataset.value === id)!
-        .click(),
-    );
-  const pick = async (id: string) => {
-    await open();
-    await choose(id);
-  };
+  const rows = () => [...container.querySelectorAll<HTMLElement>("[data-service]")];
+  const toggle = (id: string) =>
+    container.querySelector<HTMLElement>(`[data-service="${id}"] [aria-expanded]`)!;
+  const openRows = () =>
+    rows()
+      .map((row) => row.dataset.service!)
+      .filter((id) => toggle(id).getAttribute("aria-expanded") === "true");
+  const pick = (id: string) => act(async () => toggle(id).click());
   const gitlabToken = () =>
     container.querySelector<HTMLInputElement>('input[aria-label="GitLab access token"]');
   await act(async () => root.render(render(null)));
-  // One choice per offered integration; paused messaging providers have none.
-  await open();
-  expect(options().map((option) => option.dataset.value)).toEqual(
-    INTEGRATIONS.map((item) => item.id),
-  );
-  await choose("gitlab");
+  // One row per offered integration; paused messaging providers have none.
+  expect(rows().map((row) => row.dataset.service)).toEqual(INTEGRATIONS.map((item) => item.id));
+  expect(openRows()).toEqual([]);
+  await pick("gitlab");
   await fill("GitLab access token", "unsaved-draft");
   await pick("jira");
-  // The previous provider keeps its draft but is hidden, so only one service shows.
-  expect(gitlabToken()?.closest("[hidden]")).not.toBeNull();
+  // The previous provider keeps its draft but is closed, so only one service shows.
+  expect(openRows()).toEqual(["jira"]);
   await pick("gitlab");
-  expect(gitlabToken()?.closest("[hidden]")).toBeNull();
+  expect(openRows()).toEqual(["gitlab"]);
   expect(gitlabToken()?.value).toBe("unsaved-draft");
   const lastId = INTEGRATIONS[INTEGRATIONS.length - 1]!;
   await pick(lastId.id);
-  expect(trigger().getAttribute("aria-label")).toContain(lastId.name());
+  expect(openRows()).toEqual([lastId.id]);
   await act(async () => root.render(render("jira")));
-  expect(trigger().getAttribute("aria-label")).toContain("Jira");
+  expect(openRows()).toEqual(["jira"]);
 });
 
 it.each([

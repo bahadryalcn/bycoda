@@ -571,8 +571,8 @@ describe("linked workspace groups", () => {
       (failing) => {
         saveProjectGroups([team, shop]);
         saveProjectGroupAssignments({ "/shop": "team" });
-        const write = Storage.prototype.setItem;
-        const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+        const write = localStorage.setItem;
+        const setItem = vi.spyOn(localStorage, "setItem").mockImplementation(function (
           this: Storage,
           key: string,
           value: string,
@@ -605,7 +605,7 @@ describe("linked workspace groups", () => {
 
   it("files nothing when the automatic filing cannot be remembered", () => {
     saveProjectGroups([{ id: "acme", name: "Acme", collapsed: false }]);
-    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+    const setItem = vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => {
       throw new Error("full");
     });
     expect(fileAutomatically("acme", ["/new"])).toBe(false);

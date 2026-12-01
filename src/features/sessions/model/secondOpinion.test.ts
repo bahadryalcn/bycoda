@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Block, HarnessId } from "./session";
 import { withChatCitations } from "./chatCitation";
+import { CUT_MARKER } from "./quotedData";
 import { terminalResultFixture } from "./terminalResult.fixture";
 import {
   buildSecondOpinionCard,
@@ -298,13 +299,14 @@ describe("buildSecondOpinionCard", () => {
   });
 
   it("does not cut a long request inside a character", () => {
+    const kept = 240 - CUT_MARKER.length - 2;
     const { request } = buildSecondOpinionCard({
       from: "claude",
       to: "codex",
-      userRequest: `${"x".repeat(239)}🚀`,
+      userRequest: `${"x".repeat(kept)}🚀${"x".repeat(240)}`,
       files: [],
     });
-    expect(request).toBe("x".repeat(239));
+    expect(request).toBe(`${"x".repeat(kept)} ${CUT_MARKER}`);
   });
 
   it("omits empty request and file fields", () => {
