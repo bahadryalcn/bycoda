@@ -17,7 +17,7 @@ import { QueuedCommandReferenceSchema } from "../src/shared/model/host-contracts
 import type { SteerQueue } from "./sessions/session-queue";
 import {
   expandOwnerCommand,
-  namedReferences,
+  readOutsideReferences,
   withReferences,
   type MessageReferences,
   type OwnerMessage,
@@ -669,6 +669,15 @@ type ManagedTurnBoundary = {
 
 /** How long a provider that gave its first event may stay unready before waiting steers queue. */
 const STEER_READY_LIMIT_MS = 15_000;
+
+/**
+ * Builds the prepared message again with earlier context that leaves room for `details`, which
+ * are read after the message is accepted. `notice` says that the context no longer fits.
+ */
+type FitHandoff = (details: string) => { prompt: string; notice?: string };
+
+const handoffBlock = (text?: string) =>
+  text ? `<previous_agent_context>\n${text}\n</previous_agent_context>\n\n` : "";
 
 type ActiveHostTurn = {
   runId: string;
@@ -3067,6 +3076,7 @@ export class HostEngine {
               // Read before the turn's own block lands after them.
               let handoffText: string | undefined;
               let handoffFrom: RemoteProvider | undefined;
+              let fitHandoff: FitHandoff | undefined;
               if (command.type === "send" && command.contextReplay) {
                 const context = [
                   ...new Set(
@@ -3224,12 +3234,30 @@ export class HostEngine {
                   ]
                     .filter(Boolean)
                     .join("\n\n");
-                  const packet = buildBudgetedHandoff(value.session, {
-                    contextWindow: modelContextWindow(value.session.model, value.session.harness),
-                    request: budgetRequest,
-                    brief: handoffText,
-                    historyPath: archive?.path,
-                  });
+                  const source = value.session;
+                  const brief = handoffText;
+                  const pack = (request: string) =>
+                    buildBudgetedHandoff(source, {
+                      contextWindow: modelContextWindow(source.model, source.harness),
+                      request,
+                      brief,
+                      historyPath: archive?.path,
+                    });
+                  const packet = pack(budgetRequest);
+                  // Work item details take seconds to read, so never inside this transaction.
+                  // The run reads them once and counts that same text here.
+                  if (!codexGoal) {
+                    const message = turnText;
+                    fitHandoff = (details) => {
+                      const fitted = pack(`${budgetRequest}\n\n${details}`);
+                      return {
+                        prompt: projectChatCitationsForProvider(
+                          `${handoffBlock(fitted.text)}${message}`,
+                        ),
+                        notice: packet.notice ? undefined : fitted.notice,
+                      };
+                    };
+                  }
                   handoffText = packet.text;
                   const consumed = consumeHandoff(value.session);
                   value = {
@@ -3368,9 +3396,7 @@ export class HostEngine {
                     // Naming can commit after acceptance but before this callback.
                     // Seed the same accepted run from its current revision while holding
                     // both owners; nothing may interleave before run installs live state.
-                    const handoffBlock = handoffText
-                      ? `<previous_agent_context>\n${handoffText}\n</previous_agent_context>\n\n`
-                      : "";
+                    const earlier = handoffBlock(handoffText);
                     // Install synchronously while the owners are held, but let the
                     // provider's async lifetime start outside this short SQL scope.
                     this.store.db.outsideScope(() => {
@@ -3384,18 +3410,15 @@ export class HostEngine {
                           : codexGoal
                             ? command.text
                             : handoffPromptPrepared
-                              ? `${handoffBlock}${turnText}`
-                              : withShellContext(shellRuns, `${handoffBlock}${turnText}`),
+                              ? `${earlier}${turnText}`
+                              : withShellContext(shellRuns, `${earlier}${turnText}`),
                         turnIntent,
                         attachments,
                         resumeAtReset,
                         handoffFrom,
                         rewindReplay,
                         codexGoal
-                          ? withShellContext(
-                              shellRuns,
-                              `${handoffBlock}${context.join("\n\n")}`,
-                            ).trim()
+                          ? withShellContext(shellRuns, `${earlier}${context.join("\n\n")}`).trim()
                           : "",
                         command.commandId,
                         handoffPromptPrepared || quoted,
@@ -3403,6 +3426,7 @@ export class HostEngine {
                         owner,
                         codexGoal ? [] : context,
                         skillText,
+                        fitHandoff,
                       );
                       if (firstTurn && command.type === "send") {
                         this.generateFirstTurnNames(
@@ -4294,7 +4318,8 @@ export class HostEngine {
   /**
    * Acts on what the owner's message refers to and adds it as context. Called after skills
    * expand, so a name inside a note never runs one. A provider's own command (`/review …`)
-   * goes out exactly as typed.
+   * goes out exactly as typed. It can wait seconds for other programs, so call it outside every
+   * database scope. `null` when `current` turned false: the message must not be sent.
    */
   private async addReferences(
     prompt: string,
@@ -4303,7 +4328,9 @@ export class HostEngine {
     projectId: string,
     /** How many files the message already has. */
     attached: number,
-  ): Promise<{ prompt: string; images: Attachment[] }> {
+    current: () => boolean,
+    fitHandoff?: FitHandoff,
+  ): Promise<{ prompt: string; images: Attachment[] } | null> {
     const lookup = this.messageReferences;
     if (!owner || !lookup || /^\s*\/[A-Za-z0-9][\w.:-]*(?=\s|$)/.test(prompt))
       return { prompt, images: [] };
@@ -4322,15 +4349,22 @@ export class HostEngine {
       canAttach || !found.files.length
         ? found.note
         : "This provider takes no attachments, so the images of the mentioned notes were not sent. Tell the owner.";
-    const servers = await lookup.servers(owner.text, { id, cwd: folder });
+    const chat = { id, cwd: folder, harness, projectId };
+    const outside = await readOutsideReferences(lookup, owner.text, chat, current);
+    // Stopped during the wait: no crew may start for this message.
+    if (!outside) return null;
+    const { servers, workItems } = outside;
+    const fitted = workItems ? fitHandoff?.(workItems) : undefined;
+    if (fitted?.notice) this.showNotice(id, fitted.notice);
     // Last: crews start work, so nothing after them may stop the message.
     const crews = await optional("crews", lookup.crews(owner, { id, projectId }));
     return {
-      prompt: withReferences(prompt, [
+      prompt: withReferences(fitted?.prompt ?? prompt, [
         files,
         notes,
         imageNote,
-        ...namedReferences(owner.text, servers),
+        servers,
+        workItems,
         crews,
       ]),
       images: canAttach ? found.files : [],
@@ -4428,13 +4462,16 @@ export class HostEngine {
         session.id,
         session.harness,
       );
-      const { prompt: referenced, images } = await this.addReferences(
+      const references = await this.addReferences(
         expanded,
         ownerText ? { id: row.id, text: row.text } : undefined,
         session,
         projectId,
         attachments.length,
+        () => !this.closing && current(),
       );
+      if (!references) return "not_delivered";
+      const { prompt: referenced, images } = references;
       const files = await Promise.all(
         [...attachments, ...images].map(async (file) =>
           isVisionImage(file.mimeType) && file.path && file.size <= 20 * 1024 * 1024
@@ -5029,6 +5066,7 @@ export class HostEngine {
     /** Notes and inbox items. They follow skills and references, so nothing in them runs. */
     context: string[] = [],
     skillText?: string,
+    fitHandoff?: FitHandoff,
   ): void {
     this.store.db.assertWriteAdmission();
     let session = value.session;
@@ -5225,7 +5263,7 @@ export class HostEngine {
                       session.harness,
                     )
                   : projectChatCitationsForProvider(prompt);
-              const { prompt: referencedPrompt, images } =
+              const references =
                 chatOnlyHistory === undefined
                   ? await this.addReferences(
                       expandedPrompt,
@@ -5233,8 +5271,12 @@ export class HostEngine {
                       session,
                       value.projectId,
                       attachments?.length ?? 0,
+                      () => !this.closing && !active.cancelled,
+                      fitHandoff,
                     )
                   : { prompt: expandedPrompt, images: [] };
+              if (!references) throw new Error("Turn cancelled");
+              const { prompt: referencedPrompt, images } = references;
               const preparedPrompt = withInboxAsk(
                 session.inboxAsk,
                 withReferences(referencedPrompt, context),

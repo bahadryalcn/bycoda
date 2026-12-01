@@ -3,6 +3,7 @@ import type { InboxItem } from "./githubTasks";
 
 const mocks = vi.hoisted(() => ({
   search: vi.fn(),
+  peekInboxList: vi.fn(),
   jiraIssueDetails: vi.fn(),
   linearIssueDetails: vi.fn(),
   gitlabRepo: vi.fn(),
@@ -15,6 +16,10 @@ vi.mock("./workItemMentionSearch", async () => ({
   searchWorkItemMentions: mocks.search,
 }));
 vi.mock("./jira", async () => ({ ...(await vi.importActual<object>("./jira")), ...mocks }));
+vi.mock("./githubTasks", async () => ({
+  ...(await vi.importActual<object>("./githubTasks")),
+  peekInboxList: mocks.peekInboxList,
+}));
 vi.mock("./linear", async () => ({ ...(await vi.importActual<object>("./linear")), ...mocks }));
 vi.mock("./gitlab", async () => ({ ...(await vi.importActual<object>("./gitlab")), ...mocks }));
 vi.mock("./azureDevOps", async () => ({
@@ -23,6 +28,7 @@ vi.mock("./azureDevOps", async () => ({
 }));
 
 import { readMentionedWorkItems } from "./workItemMentionDetails";
+import { rememberWorkItemMention } from "./workItemMentionLookup";
 
 const item = (overrides: Partial<InboxItem>): InboxItem => ({
   provider: "jira",
@@ -45,6 +51,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(console, "warn").mockImplementation(() => {});
   mocks.search.mockResolvedValue([]);
+  mocks.peekInboxList.mockReturnValue(null);
   mocks.gitlabRepo.mockResolvedValue("acme/shop");
   mocks.azureDevOpsRepo.mockResolvedValue("shop");
   for (const read of [
@@ -163,4 +170,74 @@ it("keeps finished items when the time is up", async () => {
   await Promise.resolve();
   controller.abort();
   expect(await read).toEqual([{ kind: "issue", body: "Fast" }, null]);
+});
+
+const saved = (...items: InboxItem[]) => mocks.peekInboxList.mockReturnValue({ items, errors: {} });
+
+it("gives the link the search found when the description cannot be read", async () => {
+  mocks.search.mockResolvedValue([item({ identifier: "SHOP-12" })]);
+  mocks.jiraIssueDetails.mockRejectedValue(new Error("offline"));
+  expect(
+    await readMentionedWorkItems([{ provider: "jira", ref: "SHOP-12" }], null, signal()),
+  ).toEqual([{ url: "https://tracker.test/12" }]);
+});
+
+it("uses a saved Inbox row only while the search has not answered", async () => {
+  saved(item({ identifier: "SHOP-12" }));
+  const read = () =>
+    readMentionedWorkItems([{ provider: "jira", ref: "SHOP-12" }], "/shop", signal());
+  mocks.search.mockRejectedValue(new Error("offline"));
+  expect(await read()).toEqual([{ url: "https://tracker.test/12" }]);
+  expect(mocks.peekInboxList.mock.calls.map(([projects]) => projects)).toEqual([
+    [{ path: "/shop" }],
+    [{ path: "/shop" }],
+  ]);
+  // The search leaves out what the account cannot see and hidden projects.
+  mocks.search.mockResolvedValue([]);
+  expect(await read()).toEqual([null]);
+});
+
+it("uses the saved row when the time is up during the search", async () => {
+  saved(item({ identifier: "SHOP-12" }));
+  const controller = new AbortController();
+  mocks.search.mockImplementation(
+    (_cwd: string, _providers: string[], _query: string, stop: AbortSignal) =>
+      new Promise((resolve) => stop.addEventListener("abort", () => resolve([]))),
+  );
+  const read = readMentionedWorkItems(
+    [{ provider: "jira", ref: "SHOP-12" }],
+    "/shop",
+    controller.signal,
+  );
+  await vi.waitFor(() => expect(mocks.search).toHaveBeenCalled());
+  controller.abort();
+  expect(await read).toEqual([{ url: "https://tracker.test/12" }]);
+});
+
+it("gives no saved link of another repository, or when saved rows disagree", async () => {
+  const row = (repo: string, url: string) =>
+    item({ provider: "azuredevops", kind: "issue", number: 5, repo, url });
+  mocks.azureDevOpsWorkItemDetails.mockRejectedValue(new Error("offline"));
+  const read = (ref: string) =>
+    readMentionedWorkItems([{ provider: "azuredevops", ref }], "/shop", signal());
+  saved(row("other", "https://code.test/other/5"));
+  expect(await read("#5")).toEqual([null]);
+  expect(await read("other#5")).toEqual([null]);
+  saved(row("shop", "https://code.test/shop/5"));
+  expect(await read("#5")).toEqual([{ url: "https://code.test/shop/5" }]);
+  saved(row("shop", "https://code.test/shop/5"), row("shop", "https://code.test/shop/pr/5"));
+  expect(await read("#5")).toEqual([null]);
+});
+
+it("never uses a row that was only picked, or a link with a sign-in or another protocol", async () => {
+  const picked = item({ identifier: "SHOP-12" });
+  rememberWorkItemMention(picked);
+  mocks.search.mockRejectedValue(new Error("offline"));
+  const read = () =>
+    readMentionedWorkItems([{ provider: "jira", ref: "SHOP-12" }], "/shop", signal());
+  expect(await read()).toEqual([null]);
+  for (const url of ["https://user:secret@tracker.test/12", "file:///shop/12", ""]) {
+    saved({ ...picked, url });
+    expect(await read()).toEqual([null]);
+  }
 });

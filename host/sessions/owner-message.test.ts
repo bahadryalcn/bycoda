@@ -1,6 +1,10 @@
 import { expect, it, vi } from "vitest";
 import { withChatCitations } from "../../src/features/sessions/model/chatCitation";
-import { createMessageReferences, expandOwnerCommand, namedReferences } from "./owner-message";
+import {
+  createMessageReferences,
+  expandOwnerCommand,
+  readOutsideReferences,
+} from "./owner-message";
 
 const note = (slug: string, body: string) => ({ id: `id-${slug}`, slug, title: slug, body });
 const none = {
@@ -8,7 +12,9 @@ const none = {
   files: async () => [],
   checkServer: async () => "saved" as const,
   noteImage: async () => ({ path: "/data/a.png", mimeType: "image/png", size: 1 }),
+  readWorkItems: async () => [],
 };
+const chat = { id: "chat", cwd: "/shop", harness: "claude" as const, projectId: "shop" };
 
 it("expands a work command, and only /subagents in Plan mode", () => {
   expect(expandOwnerCommand("/epic Rebuild")).toContain("epics.create");
@@ -75,18 +81,6 @@ it("does not list files for a text without a file reference", async () => {
   expect(files).not.toHaveBeenCalled();
 });
 
-it("names the work items and saved servers a text refers to", () => {
-  expect(
-    namedReferences("Compare @jira:SHOP-12 with @gh:acme/shop#7 on @srv:build-1.", "Checked"),
-  ).toEqual([
-    "Referenced work items: @jira:SHOP-12, @gh:acme/shop#7. Read their details with the inbox tools when you need them.",
-    "Checked",
-  ]);
-  expect(namedReferences("Nothing here", "")).toEqual([]);
-  // Only checked servers are named.
-  expect(namedReferences("On @srv:build-1", "")).toEqual([]);
-});
-
 it("ignores references inside quoted content", async () => {
   const noteBySlug = vi.fn(async (slug: string) => note(slug, "secret"));
   const files = vi.fn(async () => ["src/App.tsx"]);
@@ -107,4 +101,68 @@ it("ignores references inside quoted content", async () => {
   expect(await references.files(text, "/p")).toBe("");
   expect(noteBySlug).not.toHaveBeenCalled();
   expect(files).not.toHaveBeenCalled();
+});
+
+it("reads the work items the owner typed, for this chat, and none in quoted content", async () => {
+  const readWorkItems = vi.fn(async () => [{ kind: "issue" as const, body: "Description" }]);
+  const references = createMessageReferences({ ...none, readWorkItems });
+  const stop = new AbortController().signal;
+  const quote = "see @jira:HIDDEN-1";
+  const text = withChatCitations("Fix @jira:SHOP-12", [
+    {
+      version: 1,
+      id: "quote",
+      sessionId: "chat",
+      blockId: "block",
+      text: quote,
+      sourceText: quote,
+      occurrence: 0,
+      comment: "",
+    },
+  ]);
+  const details = await references.workItems(text, chat, stop);
+  expect(details).toContain("Description");
+  expect(details).not.toContain("HIDDEN");
+  expect(readWorkItems).toHaveBeenCalledExactlyOnceWith(
+    [expect.objectContaining({ provider: "jira", ref: "SHOP-12" })],
+    chat,
+    stop,
+  );
+});
+
+it("asks the other programs at the same time", async () => {
+  let answer!: (text: string) => void;
+  const lookup = {
+    servers: vi.fn(() => new Promise<string>((resolve) => (answer = resolve))),
+    workItems: vi.fn(async () => "Details"),
+  };
+  const read = readOutsideReferences(lookup, "Fix it", chat, () => true);
+  expect(lookup.servers).toHaveBeenCalledOnce();
+  expect(lookup.workItems).toHaveBeenCalledOnce();
+  answer("Servers");
+  expect(await read).toEqual({ servers: "Servers", workItems: "Details" });
+});
+
+it("stops waiting soon after the message is not sent any more", async () => {
+  vi.useFakeTimers();
+  try {
+    let current = true;
+    let stop: AbortSignal | undefined;
+    const lookup = {
+      servers: async () => "",
+      workItems: vi.fn((_text: string, _chat: object, signal: AbortSignal) => {
+        stop = signal;
+        return new Promise<string>(() => {});
+      }),
+    };
+    const read = readOutsideReferences(lookup, "Fix it", chat, () => current);
+    current = false;
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await read).toBeNull();
+    expect(stop?.aborted).toBe(true);
+    expect(await readOutsideReferences(lookup, "Fix it", chat, () => current)).toBeNull();
+    expect(lookup.workItems).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
 });
