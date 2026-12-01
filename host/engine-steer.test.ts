@@ -355,12 +355,11 @@ describe("steering a turn that cannot take it yet", () => {
     expect((await t.queues.get(t.id)).steerWhenReady).toEqual({ s1: t.runId });
     t.turns[0].finish();
     await t.engine.waitForRun(t.id, t.runId);
-    await t.engine.rewind({
-      type: "rewind",
-      commandId: "rewind",
-      sessionId: t.id,
-      blockId: "start",
-    });
+    // The owner wrote the waiting message for this conversation, so it may not change under it.
+    await expect(
+      t.engine.rewind({ type: "rewind", commandId: "rewind", sessionId: t.id, blockId: "start" }),
+    ).rejects.toThrow("queue changed");
+    expect(await t.block("start")).toBeDefined();
     const queue = await t.queues.get(t.id);
     expect(queue.messages.map((row) => row.id)).toEqual(["s1"]);
     expect(queue.steerWhenReady).toBeUndefined();

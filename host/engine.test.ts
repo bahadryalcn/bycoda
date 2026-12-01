@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { additionalDirsFor } from "../src/integrations/harness/core/additionalDirs";
 import { join } from "node:path";
 import type { SendTurnInput } from "../src/integrations/harness/core/types";
+import * as accounts from "./providers/provider-accounts";
 import { withMachineSkillPolicy, type HostProvider } from "./providers/providers";
 import { HostEngine, parseCommand } from "./engine";
 import { HostStore } from "./store";
@@ -3987,6 +3988,10 @@ describe("handoff context capacity", () => {
         runtimeMode: "supervised",
         ...(account ? { providerAccountId: account } : {}),
       });
+    const account = vi
+      .spyOn(accounts, "assertHostProviderAccount")
+      .mockImplementation(async (_provider, accountId) => String(accountId));
+    cleanups.push(() => account.mockRestore());
     await configure("account", "codex", "second");
     const changed = (await store.session(id)).session.blocks.filter((block) => block.handoff);
     expect(changed).toMatchObject([{ handoff: { pending: true } }]);
@@ -4696,12 +4701,16 @@ describe("headless session ownership", () => {
     const folder = join(directory, ".agents/skills/remote-review");
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "SKILL.md"), "Use the host review checklist");
-    await engine.command({
-      type: "send",
-      commandId: "remote-skill",
-      sessionId: id,
-      text: "/remote-review inspect",
-    });
+    await engine.command(
+      {
+        type: "send",
+        commandId: "remote-skill",
+        sessionId: id,
+        text: "/remote-review inspect",
+      },
+      undefined,
+      { ownerClient: true },
+    );
     await waitForTurnStart();
     expect(turns).toHaveLength(1);
     expect(turns[0].input.text).toContain("Use the host review checklist");

@@ -95,7 +95,14 @@ it("holds account revocation until exact native relay certifies actual socket an
   Object.assign(voice, {
     socket,
     input: contexts[0],
-    output: contexts[1],
+    // The parts of `VoiceOutput` that closing uses.
+    output: {
+      context: contexts[1],
+      get closed() {
+        return contexts[1].state === "closed";
+      },
+      close: () => contexts[1].close(),
+    },
     stream: { getTracks: () => [track] },
   });
   try {

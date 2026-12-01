@@ -670,8 +670,6 @@ export class HostEpics {
       const current = await this.find(epic.id);
       if (reviewed && !isDeepStrictEqual(current, JSON.parse(JSON.stringify(reviewed))))
         throw new Error("Epic changed after planning admission. Read it again.");
-      // A cancel can land while the scheduler works from an older copy. The cancel always wins.
-      if (current?.status === "cancelled" && epic.status !== "cancelled") return current;
       if (epic.id.startsWith("assistant-")) {
         if (
           (!current && this.retiredAssistantEpics.has(epic.id)) ||
@@ -681,6 +679,8 @@ export class HostEpics {
             "The original assistant epic was deleted or awaits an explicit owner restart.",
           );
       }
+      // A cancel can land while the scheduler works from an older copy. The cancel always wins.
+      if (current?.status === "cancelled" && epic.status !== "cancelled") return current;
       await this.store.db
         .prepare(
           "INSERT INTO goals VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",

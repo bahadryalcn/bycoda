@@ -41,14 +41,16 @@ const CODE = new Set([
   "URL",
 ]);
 
+/** Markdown also ends a line at a single CR, but the readers do not. The length stays the same. */
+const lineFeeds = (text: string) => text.replace(/\r(?!\n)/g, "\n");
+
 /**
  * Marks code and quotes. The shared rule keeps this the same as for notes, files and servers. The
  * parser adds what only the document's structure shows: indented code, and code and quotes
  * inside lists.
  */
 function ignoredText(message: string): Uint8Array {
-  // Markdown also ends a line at a single CR, but neither reader does. The length stays the same.
-  const text = message.replace(/\r(?!\n)/g, "\n");
+  const text = lineFeeds(message);
   const ignored = ignoredMentionMarkdown(text);
   // Markdown reads a command as a paragraph, so indented code right after it would not be code.
   // The text after the command is therefore also read on its own.
@@ -120,9 +122,10 @@ function readMessage(message: string) {
 /** Whether a bare `@name` matches a crew or member, so the project's files must be compared. */
 export function namesBareTarget(message: string, targets: readonly CrewMentionTarget[]): boolean {
   const { text, ignored } = readMessage(message);
-  return resolveCrewMentions(text, targets, { ignored, isFile: () => true }).refused.some(
-    ({ reason }) => reason === "file",
-  );
+  return resolveCrewMentions(lineFeeds(text), targets, {
+    ignored,
+    isFile: () => true,
+  }).refused.some(({ reason }) => reason === "file");
 }
 
 /**
@@ -153,7 +156,7 @@ export function planCrewStarts(
         ),
       );
   }
-  const { found, refused } = resolveCrewMentions(text, targets, {
+  const { found, refused } = resolveCrewMentions(lineFeeds(text), targets, {
     ignored,
     first,
     isFile: (token) => !fileNames || fileNames.has(token),

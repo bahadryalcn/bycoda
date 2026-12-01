@@ -270,12 +270,12 @@ describe("Operator", () => {
 
   it("refuses a saved draft, whose author is not certain", async () => {
     const t = await chat();
-    await t.engine.command({
-      type: "draft",
-      commandId: "draft",
-      sessionId: t.id,
-      text: "/operator sort",
-    });
+    // Without the owner's client it would be an agent's draft, which never starts Operator.
+    await t.engine.command(
+      { type: "draft", commandId: "draft", sessionId: t.id, text: "/operator sort" },
+      undefined,
+      own,
+    );
     await expect(
       t.engine.command(t.send("/operator sort", { draftBlockId: "draft" }), undefined, own),
     ).rejects.toThrow("not from a saved draft");
@@ -409,6 +409,7 @@ describe("Operator", () => {
     await (by ? t.engine.withMessageAuthor(by, run) : run());
     const reply = { kind: "answered" as const, answers: { q1: ["The cart"] } };
     // Only the owner's answer may start skills.
+    await vi.waitFor(() => expect(t.provider.answer).toHaveBeenCalled());
     expect(t.provider.answer).toHaveBeenCalledExactlyOnceWith(
       t.id,
       9,

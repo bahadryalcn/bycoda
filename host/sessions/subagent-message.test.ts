@@ -26,7 +26,11 @@ async function conversation() {
   const change = async (session: Record<string, unknown>) => {
     const current = await host.store.session(host.id);
     await host.store.save(
-      { ...current, session: { ...current.session, ...session } },
+      {
+        ...current,
+        revision: current.revision + 1,
+        session: { ...current.session, ...session },
+      },
       { type: "test" },
     );
   };
