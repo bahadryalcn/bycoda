@@ -457,7 +457,12 @@ afterEach(async () => {
 const a = { id: "a", title: "Alpha", cwd: "/a", blocks: [], busy: true } as unknown as Session;
 const b = { id: "b", title: "Beta", cwd: "/b", blocks: [] } as unknown as Session;
 /** The chat took the work, which does not say that its Host accepted it. */
-const taken = { accepted: true, verification: expect.stringContaining("can still be refused") };
+const taken = {
+  accepted: true,
+  verification:
+    "The chat took the work, but it can still be refused. Read the session before you say that it was sent.",
+};
+const takenReceipt = (handoff: string) => JSON.stringify({ handoff, ...taken });
 async function setup(initial = a, initialSessions = [a, b], start = true) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
@@ -913,9 +918,15 @@ it("delivers the prepared local brief to the onset target while retaining origin
   expect(mock.converse.mock.lastCall![2]).toEqual(
     expect.arrayContaining([
       { role: "user", text: "Bu sorunu düzelt, ayarları da koru" },
-      { role: "assistant", text: JSON.stringify({ handoff: brief, accepted: true }) },
+      { role: "assistant", text: takenReceipt(brief) },
     ]),
   );
+  // It says what is known, with no extra request to the chat's agent.
+  expect(mock.speak).toHaveBeenCalledWith(
+    "Alpha: The chat took the work. You can keep talking.",
+    false,
+  );
+  expect(mock.converse).toHaveBeenCalledTimes(2);
   expect(onSubmit).toHaveBeenCalledTimes(1);
 });
 
@@ -1063,7 +1074,7 @@ it("retains a newer correction when an earlier local submission resolves late", 
     expect.arrayContaining([
       { role: "user", text: "Keep saved settings too" },
       { role: "assistant", text: "I will keep that correction in context." },
-      { role: "assistant", text: JSON.stringify({ handoff: "Fix login.", accepted: true }) },
+      { role: "assistant", text: takenReceipt("Fix login.") },
     ]),
   );
   expect(onSubmit).toHaveBeenCalledTimes(1);

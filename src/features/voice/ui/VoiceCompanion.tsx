@@ -2879,7 +2879,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         let accepted: boolean;
         try {
           // Each local turn is a new owner request, so only the ledger record applies here.
-          ({ accepted } = await recordVoiceWork(
+          const result = await recordVoiceWork(
             ledger,
             voiceWorkCall(
               "submit_work",
@@ -2894,8 +2894,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
                 epoch,
                 () => !controller.signal.aborted && binding.sequence === sequence.current,
               ),
-          ));
-          recordReceipt({ accepted });
+          );
+          ({ accepted } = result);
+          recordReceipt(result);
         } catch (cause) {
           recordReceipt({ status: "uncertain" });
           throw cause;
@@ -2904,7 +2905,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         if (binding.sequence === sequence.current)
           reply(
             accepted
-              ? t("Accepted. You can keep talking while the agent works.")
+              ? t("The chat took the work. You can keep talking.")
               : t("The request was not accepted. Check the session."),
             session,
           );
