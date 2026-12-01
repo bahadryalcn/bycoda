@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import {
   CommandDispatchParamsSchema,
   CommandReceiptSchema,
+  QueuedMessageSchema,
   SessionsListResultSchema,
   SessionsPageResultSchema,
   SessionSyncResponseSchema,
@@ -244,6 +245,26 @@ describe("session wire contracts", () => {
     ).toThrow();
   });
 
+  it("accepts only a complete subagent author on a queued row", () => {
+    const author = {
+      kind: "subagent",
+      name: "Explorer",
+      blockId: "block",
+      address: { harness: "claude", providerSessionId: "provider-session", id: "agent" },
+      reason: "message",
+    };
+    const row = { id: "row", text: "Hello", attachments: [], author };
+    expect(QueuedMessageSchema.parse(row)).toEqual(row);
+    const { address, ...unaddressed } = author;
+    for (const change of [
+      unaddressed,
+      { ...author, reason: "completion" },
+      { ...author, address: { ...address, id: undefined } },
+      { ...author, kind: "owner" },
+      { ...author, extra: true },
+    ])
+      expect(QueuedMessageSchema.safeParse({ ...row, author: change }).success).toBe(false);
+  });
   it("keeps queue reconciliation distinct from replayable reads", () => {
     const params = {
       sessionId: "session-a",

@@ -815,6 +815,11 @@ call (even with narration turned off) or sends a push when no call is open. A pu
 for work waiting on you arrives even when you are away or in quiet hours; a finished
 item respects quiet hours. Say "stop following it" to end that.
 
+Voice can send work to a started chat whose tab is asleep. If the chat is busy or has
+a draft, voice says why it was not sent. If it may have been sent, check the chat
+before you try again. Stop also works without an open tab. It stops only the turn
+shown in the app and says why if it fails.
+
 **Work started by voice** lists only real work, grouped by project with the
 project's icon: each row shows its live state (**Working**, **Waiting on you**,
 **Stalled**, **Failed**, **Finished**) and when it changed. Finished rows older than

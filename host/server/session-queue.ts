@@ -97,7 +97,8 @@ export async function createSessionQueueRuntime(
         const { session } = await dependencies.engine.store.session(id);
         assertSubagentTarget(row.author, session);
         const commands = queueRowCommands(id, row, session);
-        // Only the owner's clients add rows without an author (see `SessionQueues.change`).
+        // A row without an author is not always the owner's. `ownerRow` names the row, and the
+        // engine checks the stored one before its text counts as theirs.
         const sendAll = async () => {
           for (const command of commands)
             await dependencies.engine.command(

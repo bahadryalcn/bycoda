@@ -71,6 +71,7 @@ import { QueuedMessageEditDialog } from "./QueuedMessageEditDialog";
 import { Button } from "../../../shared/ui/Button";
 import { QueueRemovalNotice } from "./QueueRemovalNotice";
 import { QueuedDelegationRow } from "./QueuedDelegationRow";
+import { QueuedSubagentMessageRow } from "./SubagentMessageRow";
 import { queueProblemRows } from "../model/queueProblemRows";
 type QueueActionContext = {
   actionRef: { current: boolean };
@@ -652,6 +653,17 @@ export function MessageQueue({
             </div>
           ) : null}
           {visibleMessages.map((message, index) => {
+            if (message.author?.kind === "subagent")
+              return (
+                <QueuedSubagentMessageRow
+                  key={message.id}
+                  message={message}
+                  itemRef={(node) => sortable.setItemRef(message.id, node)}
+                  disabled={queueClosed || !!pendingAction || pendingDelivery}
+                  disabledReason={busyReason}
+                  onRemove={() => removeMessage(message.id)}
+                />
+              );
             if (message.author?.kind === "delegation")
               return (
                 <QueuedDelegationRow

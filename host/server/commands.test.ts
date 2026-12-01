@@ -110,3 +110,69 @@ it("accepts a steer while the Host is writing the one before it, and delivers bo
   t.turns[0].finish();
   await t.engine.waitForRun(t.id, started.runId);
 });
+
+it("refuses to send a waiting subagent message by hand once its subagent is out of reach", async () => {
+  const t = await setup();
+  const change = async (session: Record<string, unknown>) => {
+    const current = await t.store.session(t.id);
+    await t.store.save(
+      { ...current, session: { ...current.session, ...session } },
+      { type: "test" },
+    );
+  };
+  const address = { harness: "codex" as const, providerSessionId: "thread-1", id: "child-1" };
+  await change({
+    providerSessionId: "thread-1",
+    blocks: [
+      {
+        id: "agent-row",
+        role: "tool",
+        text: "Review",
+        tool: { callId: "spawn", kind: "agent", status: "completed" },
+        agentRun: { name: "Reviewer", steps: [], address },
+      },
+    ],
+  });
+  const text = "Pass this on to the reviewer.";
+  await t.queues.park(t.id, undefined, {
+    id: "row",
+    text,
+    attachments: [],
+    author: {
+      kind: "subagent",
+      name: "Reviewer",
+      blockId: "agent-row",
+      address,
+      reason: "message",
+    },
+  });
+  // The main agent that started the subagent is gone.
+  await change({ providerSessionId: "thread-2" });
+  const runtime = createCommandsRuntime({
+    engine: t.engine,
+    readSessionView: (id: string) => t.store.session(id),
+    featureMeta: async (id: string) => ({ session: (await t.store.session(id)).session }),
+    touchSessionWorkspace: async () => {},
+    questionBinding: async () => undefined,
+    attachmentOwnership: {},
+    sessionQueues: t.queues,
+    queueDrainer: { kick: () => {} },
+    crews: { ownerDirective: async () => {} },
+  } as never);
+  const { revision } = await t.queues.get(t.id);
+  await expect(
+    runtime.commandService.dispatch(
+      {
+        type: "send",
+        commandId: "by-hand",
+        sessionId: t.id,
+        text,
+        queued: { id: "row", clientId: "mobile:a", revision },
+      },
+      { authorized: async () => true, principalId: "owner" },
+    ),
+  ).rejects.toThrow("earlier provider session");
+  expect((await t.queues.get(t.id)).messages.map((row) => row.id)).toEqual(["row"]);
+  expect(t.turns).toHaveLength(0);
+  expect(await t.store.receiptStatus("by-hand")).toBeFalsy();
+});

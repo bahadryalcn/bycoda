@@ -14,6 +14,7 @@ import { agentDefaultsCapabilities } from "../settings-defaults/archive-capabili
 import { WORKSPACE_CAPABILITIES } from "../workspaces/workspace-contracts";
 import type { ServerBindings } from "./bindings";
 import { GROUP_LOCK_REMOTE_CAPABILITY } from "../../src/shared/model/host-contracts/group-lock";
+import { SESSION_BRANCH_CAPABILITY } from "../../src/shared/model/host-contracts/session-branch";
 import { DECISION_INSTALL_CAPABILITY } from "../../src/shared/model/host-contracts/decision-models";
 import { DEVICE_VIEWER_CAPABILITY } from "../../src/shared/model/host-contracts/native-devices";
 import { DELEGATION_MESSAGES_STREAM } from "../../src/shared/model/host-contracts/delegation";
@@ -193,6 +194,7 @@ export function createEnvironmentRuntime(
         "sessions.pages",
         "sessions.clientMessageId.v1",
         "sessions.sideQuestion",
+        "sessions.sideThreads.v1",
         "sessions.subagentMessage.v1",
         "sessions.longPoll",
         "sessions.lazyHistory",
@@ -328,6 +330,7 @@ export function createEnvironmentRuntime(
         "notes.sessionFilter.v1",
         "sessions.noteContext.v1",
         "sessions.handoffCard.v1",
+        SESSION_BRANCH_CAPABILITY,
         "sessions.secondOpinion.v1",
         "sessions.ciContext.v1",
         "history.import.desktop.v1",

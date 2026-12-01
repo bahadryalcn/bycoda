@@ -77,6 +77,11 @@ function setup() {
         events.push("rewind");
         return receipt;
       }),
+      branch: vi.fn(async (_command, authorize) => {
+        await authorize();
+        events.push("branch");
+        return receipt;
+      }),
       assertHostMayRun: vi.fn(async () => {
         events.push("lease");
       }),
@@ -182,6 +187,29 @@ describe("command domain admission", () => {
     expect(ports.execution.command).not.toHaveBeenCalled();
     await service.dispatch(send, { ...auth, principalId: "crew:run" });
     expect(ports.execution.command).toHaveBeenCalledTimes(1);
+  });
+  it("branches outside the outer transaction and the queue, and never a crew-managed session", async () => {
+    const branch: SessionCommand = {
+      type: "branch",
+      commandId: "c",
+      sessionId: "s",
+      blockId: "reply",
+      expectedRevision: 8,
+    };
+    const { service, ports, auth, events, queue, receipt, revoke } = setup();
+    queue.claim = { clientId: "desktop", id: "q", token: "claim" };
+    await expect(service.dispatch(branch, auth)).resolves.toEqual(receipt);
+    expect(events).toEqual(["validate", "branch"]);
+    expect(ports.queue.reapStale).not.toHaveBeenCalled();
+    expect(ports.execution.command).not.toHaveBeenCalled();
+    vi.mocked(ports.crews.managedSessionRefusal).mockResolvedValue("managed by a crew");
+    await expect(service.dispatch(branch, auth)).rejects.toThrow("managed by a crew");
+    vi.mocked(ports.crews.managedSessionRefusal).mockImplementation(async () => {
+      revoke();
+      return undefined;
+    });
+    await expect(service.dispatch(branch, auth)).rejects.toThrow("revoked");
+    expect(events.filter((event) => event === "branch")).toHaveLength(1);
   });
   it("lets verified live control reach the engine when persistence blocks outer transactions", async () => {
     const { service, ports, auth } = setup();

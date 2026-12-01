@@ -7,11 +7,14 @@ import { CREW_MANAGED_SESSION_MESSAGE, crewManagedSession } from "../crews/crew-
 import { createCommandService } from "../domains/commands/service";
 import { HostDomainAuthorizationError } from "../domains/context";
 import { parseCommand } from "../engine";
+import { branchSession } from "../sessions/branch-session";
+import { assertSubagentTarget } from "../sessions/subagent-message";
 import type { ServerBindings } from "./bindings";
 export function createCommandsRuntime(
   dependencies: Pick<
     ServerBindings,
     | "engine"
+    | "managed"
     | "readSessionView"
     | "featureMeta"
     | "touchSessionWorkspace"
@@ -68,7 +71,8 @@ export function createCommandsRuntime(
         !!(await dependencies.engine.store.deviceAuthorityByHash(principalId)),
       persistenceReady: () => dependencies.engine.store.db.persistenceHealth().state === "ready",
       validateCommand: (command) => {
-        parseCommand(command);
+        // `branchSession` runs a branch, not the engine. Its strict schema is its whole check.
+        if ((command as { type?: unknown } | null)?.type !== "branch") parseCommand(command);
       },
       validateQuestionAttachments: commandServiceValidation,
       attachmentRefs: parseRemoteAttachments,
@@ -77,8 +81,14 @@ export function createCommandsRuntime(
         const original = context && { ...context, principalId: context.principalId };
         // Commands of this service count as an owner's client for Stop and late steers. That never
         // says who wrote the text: without proof that the owner did (`agentText`), it is not theirs.
-        const run = () =>
-          dependencies.engine.command(
+        const run = async () => {
+          // Like the drain: a row sent by hand may have waited while its subagent changed.
+          if (source?.author && "sessionId" in command && command.sessionId)
+            assertSubagentTarget(
+              source.author,
+              (await dependencies.engine.store.session(command.sessionId)).session,
+            );
+          return dependencies.engine.command(
             command,
             async () => {
               if (!original) throw new Error("Question attachment identity is unavailable");
@@ -89,6 +99,7 @@ export function createCommandsRuntime(
               ...(source?.agentText === false ? {} : { agentText: true as const }),
             },
           );
+        };
         // Like the drain: an agent's row stays its author's in the transcript. A steer takes the
         // author from its row when the Host writes it.
         return source?.author && command.type !== "steer"
@@ -97,6 +108,13 @@ export function createCommandsRuntime(
       },
       clearConversation: (command) => dependencies.engine.clearConversation(command),
       rewind: (command) => dependencies.engine.rewind(command),
+      branch: (command, authorize) =>
+        branchSession(command, {
+          store: dependencies.engine.store,
+          engine: dependencies.engine,
+          workspaces: dependencies.managed.turnHistory,
+          authorize,
+        }),
       // The Host is the only runner: nothing outside it can hold a conversation.
       assertHostMayRun: async () => {},
       isClearCommand: isClearSessionCommand,

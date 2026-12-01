@@ -11,6 +11,8 @@ import {
   WIRE_CLIENT_MESSAGE_ID_PATTERN,
 } from "./schemas";
 
+import { BranchCommandSchema } from "./session-branch";
+
 /** Provider identifiers on the existing Host wire, independent of UI harness state. */
 export const SessionProviderSchema = z.enum([
   "codex",
@@ -252,6 +254,7 @@ export const CommandDispatchParamsSchema = z.discriminatedUnion("type", [
     blockId: IdentifierSchema,
     expectedRevision: SafeCounterSchema.optional(),
   }),
+  BranchCommandSchema,
   z.strictObject({ ...commandBase, ...queued, type: z.literal("shell"), line: text }),
   z.strictObject({
     ...commandBase,
