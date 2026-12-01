@@ -456,6 +456,7 @@ export class SessionWorkAdapter {
       runtimeMode: spec.runtimeMode,
       title: spec.title,
       prompt: spec.prompt,
+      savedWords: spec.savedWords,
       intent: spec.intent,
       workspaceId: spec.workspaceId,
       workspaceMode: spec.workspaceMode,

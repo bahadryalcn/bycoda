@@ -18,6 +18,7 @@ import type { HostEngine } from "../engine";
 import type { HostStore } from "../store";
 import { confirmedRunElapsed } from "../execution/run-duration";
 import { sendSavedPrompt } from "./saved-prompt";
+import { wordsInPrompt } from "./saved-words";
 import { isSessionNotFound } from "./session-authority";
 import { newRequestId } from "../../src/shared/lib/id/requestId";
 
@@ -49,6 +50,8 @@ export type SessionRunSpec = {
   runtimeMode: RuntimeMode;
   title: string;
   prompt: string;
+  /** The parts of `prompt` that the owner saved. Only they may start skills, commands and files. */
+  savedWords?: string[];
   /** Plan intent asks a harness with plan mode to answer without editing. */
   intent?: "default" | "plan";
   /** The Host derives execution identity from the authoritative registry. */
@@ -120,15 +123,6 @@ export function backgroundOwnerForWork(work: WorkSource | undefined): Background
     default:
       return undefined;
   }
-}
-
-/**
- * Whether the text is what a task, an epic or an automation saved. Reviews quote it next to an
- * agent's report, and a continued planner gets only Host text, so those do not count.
- */
-function hasSavedPrompt({ backgroundOwner: owner, resumeSessionId }: SessionRunSpec): boolean {
-  if (owner?.kind === "goal") return owner.role === "planner" && !resumeSessionId;
-  return (owner?.kind === "task" || owner?.kind === "automation") && owner.role === "worker";
 }
 
 /** Starts the prompt in a new session. A failure is returned, not thrown, with
@@ -203,9 +197,10 @@ export async function launchSessionRun(
       text: spec.prompt,
       ...(spec.intent ? { intent: spec.intent } : {}),
     };
+    const words = wordsInPrompt(spec.prompt, spec.savedWords);
     const send = () =>
-      hasSavedPrompt(spec)
-        ? sendSavedPrompt(commandId, () => engine.command(command))
+      words
+        ? sendSavedPrompt(commandId, words, () => engine.command(command))
         : engine.command(command);
     const receipt =
       spec.author && engine.withMessageAuthor

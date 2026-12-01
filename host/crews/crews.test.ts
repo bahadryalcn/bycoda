@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { HostStore } from "../store";
 import { CrewRequestConflictError } from "./crew-request-conflict";
 import { HostCrews } from "./crews";
-import { isSavedPrompt } from "../sessions/saved-prompt";
+import { savedPromptWords } from "../sessions/saved-prompt";
+import { recordOwnerWords } from "../sessions/saved-words";
 import { readCrewRun } from "./crew-scheduler-projection";
 import type { HostTasks } from "../tasks/tasks";
 import type { HostEngine } from "../engine";
@@ -87,7 +88,7 @@ async function setup() {
   let acceptanceFailure: string | undefined;
   const hiddenReceipts = new Set<string>();
   /** For each new send: whether its text counts as the task's saved prompt. */
-  const savedPrompts: boolean[] = [];
+  const savedPrompts: Array<string | undefined> = [];
   const receiptStatus = store.receiptStatus.bind(store);
   vi.spyOn(store, "receiptStatus").mockImplementation(async (id, options) =>
     hiddenReceipts.has(id) ? undefined : receiptStatus(id, options),
@@ -113,7 +114,7 @@ async function setup() {
         const previous = await store.receiptStatus(commandId);
         if (previous) return previous;
         const sessionId = String(input.sessionId);
-        savedPrompts.push(isSavedPrompt(commandId));
+        savedPrompts.push(savedPromptWords(commandId));
         const runId = `fixture-run-${++nextRun}`;
         const receipt = { commandId, sessionId, runId, revision: nextRun };
         await store.recordReceipt(JSON.stringify(input), receipt);
@@ -877,6 +878,7 @@ describe("host crews", () => {
   });
   it("preserves Stop work and new requests when an in-flight delivery settles", async () => {
     const f = await setup();
+    await recordOwnerWords(f.store.db, "task", "crew-run", ["Build it"]);
     await f.start();
     await f.service.call(
       "crews.request",
@@ -929,7 +931,7 @@ describe("host crews", () => {
     );
     expect(sends.at(-1)![0].text).toContain("New request");
     // Only the first message has the task's prompt. Later ones have the members' texts.
-    expect(f.savedPrompts).toEqual([true, false, false]);
+    expect(f.savedPrompts).toEqual(["Build it", undefined, undefined]);
   });
   it("holds paused work in the existing scheduler and rejects forged tool evidence", async () => {
     const f = await setup();

@@ -1027,13 +1027,13 @@ describe("what may start skills and commands", () => {
       "a saved prompt with its author",
       (t, send) =>
         t.engine.withMessageAuthor({ kind: "task", id: "t", name: "Shop", reason: "kickoff" }, () =>
-          sendSavedPrompt("message", () => t.engine.command(send)),
+          sendSavedPrompt("message", "Use $deploy now", () => t.engine.command(send)),
         ),
       true,
     ],
     [
       "another command in a saved prompt's context",
-      (t, send) => sendSavedPrompt("other", () => t.engine.command(send)),
+      (t, send) => sendSavedPrompt("other", "Use $deploy now", () => t.engine.command(send)),
       false,
     ],
     [
@@ -1142,6 +1142,39 @@ describe("what may start skills and commands", () => {
     expect(content.at(-1)!.text).not.toContain("@.env");
     expect(content.at(-1)!.text).toContain(text);
   };
+
+  it.each(["codex", "claude"] as const)(
+    "starts nothing in %s that only the feedback of a saved prompt names",
+    async (harness) => {
+      const skill = vi
+        .spyOn(skillPrompts, "prepareHostSkillPrompt")
+        .mockImplementation(async (prompt) => prompt);
+      cleanups.push(() => skill.mockRestore());
+      const t = await chat(harness);
+      const words = "Use /lint on the shop";
+      const text = `Work alone.\n\n${words}\n\nFindings: ${outside}, then /deploy`;
+      await sendSavedPrompt("message", words, () => t.engine.command(t.send(text)));
+      await t.waitForTurnStart();
+      const { input } = t.turns[0];
+      expect(input.skillText).toBe(words);
+      // Only these names are looked up, so a disabled one in the findings refuses nothing.
+      expect(skill.mock.calls.map((call) => call[5])).toEqual([words]);
+      expectSafe(input, words);
+      t.turns[0].finish();
+    },
+  );
+
+  it.each([
+    ["the words start with it", "/goal Ship", true],
+    ["only the prompt starts with it", "Ship", false],
+  ])("runs a saved Codex goal only if %s", async (_name, words, runs) => {
+    const t = await chat("codex");
+    await saveSession(t, { pendingContextReplay: "Earlier shop talk" });
+    await sendSavedPrompt("message", words, () => t.engine.command(t.send("/goal Ship")));
+    await t.waitForTurnStart();
+    expect(t.turns[0].input.text.startsWith("/goal")).toBe(runs);
+    t.turns[0].finish();
+  });
 
   it.each([
     ["a card", {}, { inboxCard: itemWith(outside) }],

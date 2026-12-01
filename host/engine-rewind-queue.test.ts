@@ -329,3 +329,106 @@ it("holds nothing when the managed receipt cannot be written", async () => {
   expect(await t.queues.get(t.id)).toEqual(before);
   expect(await t.blockIds()).toEqual(["u1"]);
 });
+
+/** A chat on the default account, whose provider forgets the conversation when it stops. */
+async function boundChat() {
+  const t = await rewindable();
+  const bound = new Map<string, string>();
+  const sentWith: (string | undefined)[] = [];
+  vi.mocked(t.provider.bind).mockImplementation((id, providerId) => void bound.set(id, providerId));
+  const { stop, send } = t.provider;
+  t.provider.stop = vi.fn(async (id) => {
+    bound.delete(id);
+    return stop(id);
+  }) as typeof stop;
+  t.provider.send = vi.fn((input) => {
+    sentWith.push(bound.get(input.sessionId));
+    return send(input);
+  }) as typeof send;
+  const value = await t.store.session(t.id);
+  await t.store.save(
+    {
+      ...value,
+      revision: value.revision + 1,
+      session: { ...value.session, providerSessionId: "conversation" },
+    },
+    { type: "test.seed" },
+  );
+  bound.set(t.id, "conversation");
+  const next = async () => {
+    await t.queues.change(t.id, await t.queues.get(t.id), { messages: [] });
+    await t.engine.command({ type: "send", commandId: "next", sessionId: t.id, text: "Next" });
+    await t.waitForTurnStart();
+    t.turns[0].finish();
+    return sentWith;
+  };
+  const clear = () =>
+    t.engine.clearConversation({
+      type: "send",
+      commandId: "clear",
+      sessionId: t.id,
+      text: "/clear",
+    });
+  return { ...t, next, clear };
+}
+type BoundChat = Awaited<ReturnType<typeof boundChat>>;
+
+it.each<[string, (t: BoundChat) => Promise<unknown>]>([
+  [
+    "a rewind",
+    async (t) => {
+      vi.mocked(t.provider.stop).mockImplementationOnce(async (id) => {
+        t.provider.bind(id, "", "");
+        await t.parkMessage();
+      });
+      await expect(t.rewind()).rejects.toThrow("queue changed");
+    },
+  ],
+  [
+    "a managed rewind",
+    async (t) => {
+      vi.mocked(t.provider.stop).mockImplementationOnce(async (id) => {
+        t.provider.bind(id, "", "");
+        await t.parkMessage();
+      });
+      await expect(settle(t)).rejects.toThrow(QUEUED_REWIND_REFUSAL);
+    },
+  ],
+  [
+    "a clear",
+    async (t) => {
+      vi.mocked(t.provider.stop).mockImplementationOnce(async (id) => {
+        t.provider.bind(id, "", "");
+        await t.store.db.scope(async () => {
+          const value = await t.store.session(id);
+          await t.store.save({ ...value, revision: value.revision + 1 }, { type: "test.change" });
+        });
+      });
+      await t.queues.change(t.id, await t.queues.get(t.id), { messages: [] });
+      await expect(t.clear()).rejects.toThrow("changed while clearing");
+    },
+  ],
+])(
+  "continues the same conversation on the default account after %s was refused",
+  async (_n, refuse) => {
+    const t = await boundChat();
+    await refuse(t);
+    expect(await t.next()).toEqual(["conversation"]);
+  },
+);
+
+it.each<[string, (t: BoundChat) => Promise<unknown>]>([
+  ["a rewind", (t) => t.rewind()],
+  [
+    "a clear",
+    async (t) => {
+      await t.queues.change(t.id, await t.queues.get(t.id), { messages: [] });
+      await t.clear();
+    },
+  ],
+])("starts a new conversation after %s went through", async (_name, change) => {
+  const t = await boundChat();
+  await change(t);
+  expect((await t.store.session(t.id)).session.providerSessionId).toBeUndefined();
+  expect(await t.next()).toEqual([undefined]);
+});

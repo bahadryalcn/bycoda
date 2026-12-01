@@ -1135,3 +1135,65 @@ it.each([
     });
   expect((await queues.get("chat")).messages).toEqual(stored.messages);
 });
+
+it.each([
+  ["active", "active"],
+  ["paused", "paused"],
+] as const)(
+  "keeps the status a client saw when its %s queue was emptied before a row was added",
+  async (status, expected) => {
+    const { queues } = setup();
+    const seen = await queues.change(
+      "chat",
+      { messages: [] },
+      { messages: [message("m")], status },
+    );
+    const emptied = await queues.change("chat", seen, { ...seen, messages: [] });
+    expect(emptied.status).toBeUndefined();
+    const added = await queues.change("chat", seen, {
+      ...seen,
+      messages: [...seen.messages, message("r")],
+    });
+    expect(added.messages.map((row) => row.id)).toEqual(["r"]);
+    expect(added.status).toBe(expected);
+  },
+);
+
+it("sends a row once that was added after the queue's only message was sent", async () => {
+  const { queues } = setup();
+  const seen = await queues.change(
+    "chat",
+    { messages: [] },
+    { messages: [message("m")], status: "active" },
+  );
+  const sending = await queues.claim("chat", "m", "host", seen.revision);
+  await queues.finish("chat", sending.claim!.token, true);
+  const added = await queues.change("chat", seen, {
+    ...seen,
+    messages: [...seen.messages, message("r")],
+  });
+  expect(added).toMatchObject({ status: "active", messages: [{ id: "r" }] });
+  expect(await queues.pending()).toEqual(["chat"]);
+  const claimed = await queues.claim("chat", "r", "host", added.revision);
+  await queues.finish("chat", claimed.claim!.token, true);
+  expect((await queues.get("chat")).messages).toEqual([]);
+});
+
+it("reads and changes a queue without another change in between", async () => {
+  const { queues } = setup();
+  const seen = await queues.change(
+    "chat",
+    { messages: [] },
+    { messages: [message("m")], status: "paused" },
+  );
+  const emptying = queues.change("chat", seen, { ...seen, messages: [] });
+  const added = await queues.update("chat", (queue) => ({
+    ...queue,
+    status: queue.status ?? "active",
+    messages: [...queue.messages, message("r")],
+  }));
+  await emptying;
+  expect(added.messages.map((row) => row.id)).toEqual(["r"]);
+  expect(added.status).toBe("active");
+  expect(await queues.update("chat", () => undefined)).toEqual(added);
+});

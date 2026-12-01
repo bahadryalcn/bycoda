@@ -9,6 +9,7 @@ import { createRoomNativeSourceAdapter } from "../assistant/room/assistant-room-
 import { validateConversationTool } from "../conversation/conversation-tools";
 import { createHostAutomationsService } from "../domains/automations/service";
 import { createAutomationProposer } from "../automations/proposal";
+import { ownerSaves, withOwnerWords } from "./owner-words";
 import { type HostDomainContext } from "../domains/context";
 import { createHostCrewsService } from "../domains/crews/service";
 import { createHostPersistenceService } from "../domains/environment/persistence-service";
@@ -92,7 +93,7 @@ export function createNativeRuntime(
     | "mcpBridgeMetadata"
   >,
 ) {
-  const automationsService = createHostAutomationsService({
+  const automations = createHostAutomationsService({
     automations: dependencies.automations,
     propose: createAutomationProposer({
       store: dependencies.engine.store,
@@ -100,14 +101,32 @@ export function createNativeRuntime(
       preview: (schedule) => dependencies.automations.preview(schedule),
     }),
   });
+  const { store } = dependencies.engine;
+  const automationsService = {
+    ...automations,
+    save: withOwnerWords(
+      store,
+      automations.save,
+      ownerSaves.automation(async (id) =>
+        (await dependencies.automations.list()).find((automation) => automation.id === id),
+      ),
+    ),
+  };
   const stewardsService = createHostStewardsService({
     stewards: dependencies.stewards,
   });
   const crewsService = createHostCrewsService({ crews: dependencies.crews });
+  const startCrew = withOwnerWords(
+    store,
+    (raw: unknown, context: HostDomainContext) => crewsService.call("crews.start", raw, context),
+    ownerSaves.crew,
+  );
   const crewOperation =
     (method: Parameters<typeof crewsService.call>[0]) =>
-    (params: Record<string, unknown>, context: HostDomainContext) =>
-      crewsService.call(method, params, context);
+    async (params: Record<string, unknown>, context: HostDomainContext) =>
+      method === "crews.start"
+        ? startCrew(params, context)
+        : crewsService.call(method, params, context);
   const persistenceService = createHostPersistenceService({
     status: () => dependencies.engine.store.db.persistenceHealth(),
     recover: (authorized) =>

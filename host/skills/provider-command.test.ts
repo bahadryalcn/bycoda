@@ -6,7 +6,7 @@ import {
   forgetSessionCommands,
   reportSessionCommands,
 } from "../../src/integrations/harness/core/reportedCommands";
-import { hostProviderCommand } from "./provider-command";
+import { hostProviderCommand, providerCommandFrom, readSavedCommands } from "./provider-command";
 import * as skills from "./skills";
 
 vi.mock("./skills", async (original) => {
@@ -50,4 +50,19 @@ it("uses the rule of each provider", async () => {
   expect(await check("/goal ship it", "codex")).toBe("yes");
   expect(await check("/src looks wrong", "codex")).toBe("no");
   expect(await check("/src looks wrong", "omp")).toBe("maybe");
+});
+
+it("checks names that were read before, without reading again", async () => {
+  await mkdir(join(cwd, ".claude/commands"), { recursive: true });
+  await writeFile(join(cwd, ".claude/commands/shop-ship.md"), "Ship it");
+  const chat = { id: "chat", cwd, harness: "claude" as const };
+  const saved = await readSavedCommands("/shop-ship", chat);
+  vi.mocked(skills.listHostSkillCandidatesAsync).mockClear();
+  expect(providerCommandFrom("/shop-ship now", chat, saved)).toBe("yes");
+  expect(providerCommandFrom("/src looks wrong", chat, saved)).toBe("no");
+  expect(providerCommandFrom("/shop-ship", { ...chat, cwd: `${cwd}-moved` }, saved)).toBe("maybe");
+  expect(providerCommandFrom("/shop-ship", chat, undefined)).toBe("maybe");
+  expect(providerCommandFrom("Fix it", chat, undefined)).toBe("no");
+  expect(await readSavedCommands("Fix it", chat)).toBeUndefined();
+  expect(skills.listHostSkillCandidatesAsync).not.toHaveBeenCalled();
 });

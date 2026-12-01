@@ -15,10 +15,26 @@ import { listHostSkillCandidatesAsync } from "./skills";
  */
 export async function hostProviderCommand(
   text: string,
-  { id, cwd, worktreeCwd, harness }: Pick<Session, "id" | "cwd" | "worktreeCwd" | "harness">,
+  session: CommandSession,
 ): Promise<"yes" | "no" | "maybe"> {
-  const known = providerCommand(text, harness, undefined);
-  if (known !== "no" || harness !== "claude" || !/^\s*\//.test(text)) return known;
+  return providerCommandFrom(text, session, await readSavedCommands(text, session));
+}
+
+type CommandSession = Pick<Session, "id" | "cwd" | "worktreeCwd" | "harness">;
+/** The saved names that a message may start with, and the folder they were read from. */
+export type SavedCommands = {
+  folder: string;
+  disk: Awaited<ReturnType<typeof listHostClaudeCommands>>;
+  taken: Set<string>;
+};
+
+/** Reads folders, which can be slow: never call it while the database writer is held. */
+export async function readSavedCommands(
+  text: string,
+  { cwd, worktreeCwd, harness }: CommandSession,
+): Promise<SavedCommands | undefined> {
+  if (harness !== "claude" || !/^\s*\//.test(text)) return undefined;
+  if (providerCommand(text, harness, undefined) !== "no") return undefined;
   const folder = worktreeCwd ?? cwd;
   const lists = await Promise.all([
     listHostClaudeCommands(folder),
@@ -27,15 +43,27 @@ export async function hostProviderCommand(
     console.warn("Could not read the commands a message may start with:", error);
     return undefined;
   });
-  // Not known, so it is handled like OMP: with a card or a quote it is refused, and a
-  // discussion keeps its rules.
-  if (!lists) return "maybe";
+  if (!lists) return undefined;
   const [disk, installed] = lists;
+  return { folder, disk, taken: new Set(installed.skills.map((skill) => skill.name)) };
+}
+
+/** The same check with names that were read earlier. It reads no folder. */
+export function providerCommandFrom(
+  text: string,
+  { id, cwd, worktreeCwd, harness }: CommandSession,
+  saved: SavedCommands | undefined,
+): "yes" | "no" | "maybe" {
+  const known = providerCommand(text, harness, undefined);
+  if (known !== "no" || harness !== "claude" || !/^\s*\//.test(text)) return known;
+  // Not known, or the chat moved since. It is handled like OMP: with a card or a quote it is
+  // refused, and a discussion keeps its rules.
+  if (saved?.folder !== (worktreeCwd ?? cwd)) return "maybe";
   const commands = mergeCliCommands({
     harness,
     reported: getReportedCommands(id),
-    disk,
-    taken: new Set(installed.skills.map((skill) => skill.name)),
+    disk: saved.disk,
+    taken: saved.taken,
   });
   return providerCommand(text, harness, new Set(commands.map((command) => command.name)));
 }

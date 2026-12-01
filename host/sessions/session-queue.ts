@@ -739,6 +739,9 @@ export class SessionQueues {
       }
       incoming.messages = accepted;
       const next = mergeQueueChange(current, { before: old, after: incoming }) as StoredQueue;
+      // The queue was emptied meanwhile, so its status is gone, and both sides still name the same
+      // one. A row without a status would never be sent, released or shown.
+      if (next.messages.length && !next.status) next.status = incoming.status;
       // An older client owns the queue by asking, but never takes a live lease from
       // a window that holds it as a lease (that is an explicit takeover).
       const held = this.live(current) ? (current.drain as StoredLease) : undefined;
@@ -772,6 +775,18 @@ export class SessionQueues {
         else next.agentRows = [...agentRows(next), row.id];
       }
       return sameQueueValue(current, next) ? current : await this.save(id, next);
+    });
+  }
+  /** Reads and changes a queue at once, so nothing sends or pauses a row in between. */
+  async update(
+    id: string,
+    next: (queue: SharedQueue) => SharedQueue | undefined,
+  ): Promise<SharedQueue> {
+    return this.db.scope(async () => {
+      await this.ready;
+      const queue = await this.get(id);
+      const after = next(queue);
+      return after ? await this.change(id, queue, after) : queue;
     });
   }
   private assertFits(queue: SharedQueue): void {

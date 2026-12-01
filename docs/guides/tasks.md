@@ -128,6 +128,8 @@ The same phase (pending, running, needs you, review, done, stopped, cancelled) a
 
 ## Retry safely
 
+In a task, epic or automation, only text you saved yourself can start a skill. Skill names in review findings, check output or an agent's text start nothing. Retrying a task's message in its chat starts no skills; retry the task from Work instead. For work saved before this version, edit its text and save it once.
+
 Tasks open across all projects and servers. Use **Server** under **Filter** to narrow tasks, sprint projects and report totals; **All servers** restores the shared view. The sprint list includes records saved on each connected server and identifies their owning server. Opening a sprint keeps actions on that server, even when another server uses the same sprint ID. Unavailable servers keep their last known catalog with an error and disabled actions.
 
 In the sprint form, project choices include server names. **Save on** (shown when more than one server can plan) is where the record is saved; its tasks can run on other servers. Dates and **Capacity** are optional. Capacity is a planning target in points. Two task estimates of 3 and 5 points total 8 points. Points do not represent hours or limit concurrent execution. Leave capacity blank when not estimating work.

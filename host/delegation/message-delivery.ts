@@ -122,9 +122,8 @@ export async function enqueueAgentParentMessage(
   text: string,
   author?: SessionMessageAuthor,
 ) {
-  for (let attempt = 0; ; attempt++) {
-    const before = await queues.get(sessionId);
-    if (before.messages.some((message) => message.id === id)) return;
+  await queues.update(sessionId, (before) => {
+    if (before.messages.some((message) => message.id === id)) return undefined;
     const section = author ? truncateGraphemes(text, NOTICE_SECTION_GRAPHEMES) : text;
     const tail = before.messages.at(-1);
     const mergeable =
@@ -141,18 +140,8 @@ export async function enqueueAgentParentMessage(
           { ...tail, text: `${tail.text}${NOTICE_SEPARATOR}${section}` },
         ]
       : [...before.messages, { id, text: section, attachments: [], ...(author ? { author } : {}) }];
-    try {
-      await queues.change(sessionId, before, {
-        ...before,
-        status: before.status ?? "active",
-        messages: rows,
-      });
-      return;
-    } catch (error) {
-      // The tail was claimed or edited between the read and the write: look again.
-      if (attempt >= 2) throw error;
-    }
-  }
+    return { ...before, status: before.status ?? "active", messages: rows };
+  });
 }
 
 /** How long a queued notice may wait before the Host log names it. */

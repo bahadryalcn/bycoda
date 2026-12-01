@@ -39,7 +39,7 @@ export function describeSessionControlTool(action: string) {
 }
 export type SessionControlPorts = {
   session(id: string): Promise<HostSession>;
-  queues: Pick<SessionQueues, "get" | "change">;
+  queues: Pick<SessionQueues, "get" | "update">;
   owned(id: string): Promise<boolean>;
   cancel(target: HostSession, commandId: string, check: () => Promise<void>): Promise<unknown>;
 };
@@ -123,29 +123,34 @@ export async function dispatchSessionControl(
   if (before.messages.some((row) => row.id === commandId))
     return { state: "queued", sessionId: input.sessionId, messageId: commandId };
   await check();
-  await ports.queues.change(input.sessionId, before, {
-    ...before,
-    status: before.status ?? "active",
-    messages: [
-      ...before.messages,
-      {
-        id: commandId,
-        text,
-        attachments: [],
-        author,
-        ...(target.authorityGeneration !== undefined
-          ? { authorityGeneration: target.authorityGeneration }
-          : {}),
-        modelTarget: {
-          harness: target.session.harness,
-          model: target.session.model,
-          modelSettings: target.session.modelSettings ?? {},
-          ...(target.session.providerAccountId
-            ? { providerAccountId: target.session.providerAccountId }
-            : {}),
+  // The check may wait, so the queue is read again together with the write.
+  await ports.queues.update(input.sessionId, (current) =>
+    current.messages.some((row) => row.id === commandId)
+      ? undefined
+      : {
+          ...current,
+          status: current.status ?? "active",
+          messages: [
+            ...current.messages,
+            {
+              id: commandId,
+              text,
+              attachments: [],
+              author,
+              ...(target.authorityGeneration !== undefined
+                ? { authorityGeneration: target.authorityGeneration }
+                : {}),
+              modelTarget: {
+                harness: target.session.harness,
+                model: target.session.model,
+                modelSettings: target.session.modelSettings ?? {},
+                ...(target.session.providerAccountId
+                  ? { providerAccountId: target.session.providerAccountId }
+                  : {}),
+              },
+            },
+          ],
         },
-      },
-    ],
-  });
+  );
   return { state: "queued", sessionId: input.sessionId, messageId: commandId };
 }

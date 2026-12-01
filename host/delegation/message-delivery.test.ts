@@ -282,3 +282,22 @@ it("warns about a waiting notice only once nothing holds it, with one watch per 
   expect(undelivered).toHaveBeenCalledTimes(3);
   expect(warn).toHaveBeenCalledOnce();
 });
+
+it.each(["active", "paused"] as const)(
+  "never leaves a result without a status when a %s queue is emptied at the same time",
+  async (status) => {
+    const queues = await noticeQueues();
+    const seen = await queues.change(
+      "parent",
+      { messages: [] },
+      { status, messages: [{ id: "owner", text: "Hi", attachments: [] }] },
+    );
+    await Promise.all([
+      queues.change("parent", seen, { ...seen, messages: [] }),
+      enqueueAgentParentMessage(queues, "parent", "agent_message_1", "Done", notice("a")),
+    ]);
+    const queue = await queues.get("parent");
+    expect(queue.messages.map((row) => row.id)).toEqual(["agent_message_1"]);
+    expect(queue.status).toBe("active");
+  },
+);

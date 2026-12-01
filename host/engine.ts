@@ -182,8 +182,13 @@ import { runHostShell } from "./execution/shell";
 import { assertShellOwnershipAvailable, reserveShellOwnership } from "./execution/shell-ownership";
 import { isTaskWorktreeRemoving } from "./tasks/task-worktree-cleanup";
 import { prepareHostSkillPrompt } from "./skills/prompt-skills";
-import { commandWithContextRefusal, hostProviderCommand } from "./skills/provider-command";
-import { isSavedPrompt } from "./sessions/saved-prompt";
+import {
+  commandWithContextRefusal,
+  hostProviderCommand,
+  providerCommandFrom,
+  readSavedCommands,
+} from "./skills/provider-command";
+import { savedPromptWords } from "./sessions/saved-prompt";
 import { DELEGATION_PARENT_KEY } from "../src/shared/model/host-contracts/delegation";
 import {
   delegatedChatOnlyHistory,
@@ -2707,6 +2712,14 @@ export class HostEngine {
                   .then(({ session: s }) => s.worktreeCwd ?? s.cwd),
               )
             : undefined;
+        // Reads folders, so never inside the transaction below. A missing chat is refused there.
+        const savedCommands =
+          command.type === "send" && /^\s*\//.test(command.text)
+            ? await this.store
+                .session(command.sessionId)
+                .then(({ session }) => readSavedCommands(command.text, session))
+                .catch(() => undefined)
+            : undefined;
         if (command.type === "contextual") return await this.contextualCommand(command, signature);
         if (command.type === "regenerateTitle")
           return this.regenerateTitleCommand(command, signature);
@@ -3192,27 +3205,36 @@ export class HostEngine {
                   : "";
               // Only the owner's own message and saved prompts may start anything. An agent wrote
               // the text of a plan, and approving it is not typing it.
+              // Of a saved prompt, only the words the owner saved count: the rest can hold a
+              // reviewer's findings, check output or another agent's summary.
+              const savedWords =
+                command.type === "send" && !fromOwner
+                  ? savedPromptWords(command.commandId)
+                  : undefined;
               const typed =
                 command.type === "send" &&
                 !quoted &&
                 !plan &&
                 !agentText &&
-                (fromOwner || isSavedPrompt(command.commandId));
+                (fromOwner || savedWords !== undefined);
               const skillText =
                 typed && command.type === "send"
-                  ? messageSkillText(operator?.text ?? command.text)
+                  ? messageSkillText(savedWords ?? operator?.text ?? command.text)
                   : "";
+              // A command has to be the first of the saved words too, not only of the prompt.
+              const mayCommand = typed && (savedWords === undefined || /^\s*\//.test(savedWords));
               const codexGoal =
-                typed &&
+                mayCommand &&
                 command.type === "send" &&
                 value.session.harness === "codex" &&
-                /^\s*\/goal(?=\s|$)/.test(command.text);
+                /^\s*\/goal(?=\s|$)/.test(command.text) &&
+                (savedWords === undefined || /^\s*\/goal(?=\s|$)/.test(savedWords));
               // `turnText` is what goes out: without a bycoda command, which is already replaced,
               // and with the plan instructions in front, after which no command runs.
               const nativeCommand = codexGoal
                 ? "yes"
-                : typed
-                  ? await hostProviderCommand(turnText, value.session)
+                : mayCommand
+                  ? providerCommandFrom(turnText, value.session, savedCommands)
                   : "no";
               let handoffPromptPrepared = false;
               let prepareSendPolicy:
@@ -5522,12 +5544,9 @@ export class HostEngine {
                 console.warn("Workspace checkpoint failed", error);
               });
             if (this.closing || active.cancelled) throw new Error("Turn cancelled");
-            // Resume the provider thread from its account's profile. The stop above forgets it.
-            if (
-              !resetConversationFrom &&
-              (session.providerAccountId || operatorRun) &&
-              session.providerSessionId
-            )
+            // A stop forgets the provider's thread, also one for a rewind or clear that was then
+            // refused. Only a committed one removes the saved id, so that id decides.
+            if (!resetConversationFrom && session.providerSessionId)
               provider.bind(
                 session.id,
                 session.providerSessionId,
