@@ -413,7 +413,7 @@ it("finalizes phrases locally after the cloud provider rejects its quota", async
   speak();
   pause();
   await vi.waitFor(() =>
-    expect(events.text.mock.calls.filter(([_, final]) => final)).toHaveLength(2),
+    expect(events.text.mock.calls.filter((call) => call[1])).toHaveLength(2),
   );
   expect(backend.cloudTranscribe).toHaveBeenCalledOnce();
   expect(events.error).not.toHaveBeenCalled();
