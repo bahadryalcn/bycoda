@@ -34,6 +34,7 @@ function cardKey(card: unknown, read: (value: unknown) => unknown): string | und
 /** Commands that act on a conversation; approvals and answers stay with the prompt's owner. */
 const CREW_OWNED_COMMANDS: ReadonlySet<string> = new Set([
   "send",
+  "draft",
   "steer",
   "cancel",
   "stopItem",
@@ -49,6 +50,11 @@ type Contextual = Extract<SessionCommand, { type: "contextual" }>;
 function marksAgentText(command: SessionCommand): boolean {
   if (command.type === "create") return command.firstTurn?.agentText === true;
   return (command.type === "send" || command.type === "draft") && command.agentText === true;
+}
+/** Whether a Room or a `bycoda app` call asked for this, also as a first message. */
+function marksAppRequest(command: SessionCommand): boolean {
+  if (command.type === "create") return command.firstTurn?.appRequest === true;
+  return (command.type === "send" || command.type === "draft") && command.appRequest === true;
 }
 /** Who wrote the text of a command, as the Host knows it. Never read from the command. */
 export interface CommandTextSource {
@@ -96,6 +102,8 @@ export interface CommandServicePorts<View> {
     isOwnerDevice(principalId: string): Promise<boolean>;
     /** Whether `text` is, unchanged, what the Host stored in this draft for another author. */
     isAgentDraft(sessionId: string, blockId: string, text: string): Promise<boolean>;
+    /** Whether other work owns the conversation, or this id before its conversation exists. */
+    ownedByOtherWork(sessionId: string, created: boolean): Promise<boolean>;
     persistenceReady(): boolean;
     /** Existing semantic admission (notes, prompts, accounts, workspace etc.). */
     validateCommand(raw: unknown): void;
@@ -228,6 +236,27 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
       }
       // Admission: an expired id with no receipt is refused before the command runs.
       const accepted = () => ports.repository.receiptStatus(command.commandId, { admit: true });
+      // The mark only adds a refusal. A caller known to be neither the owner's device nor a Crew
+      // cannot avoid the rule by leaving it out. An accepted request keeps its receipt.
+      const refuseOwnedChat = async () => {
+        const marked = marksAppRequest(command);
+        const agent =
+          (command.type === "send" || command.type === "draft") &&
+          !!context.principalId &&
+          !context.principalId.startsWith("crew:") &&
+          !(await fromOwnerDevice());
+        if ((!marked && !agent) || (await accepted())) return;
+        if (
+          (command.type === "create" && command.inboxAsk) ||
+          (await ports.execution.ownedByOtherWork(sessionId, command.type !== "create"))
+        )
+          throw new HostDomainRefusalError(
+            "COMMAND_INVALID",
+            "validation",
+            false,
+            "Other work runs this conversation, so a Room or an agent cannot write to it.",
+          );
+      };
 
       if (command.type === "contextual") {
         if (await accepted()) {
@@ -329,6 +358,17 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
             "validation",
             false,
             "Queued message content changed.",
+          );
+        // An agent's text is only ever sent as text, whoever sends its row.
+        if (
+          command.type === "compact" &&
+          !(await ports.queue.rowSource(sessionId, queued.id))?.owner
+        )
+          throw new HostDomainRefusalError(
+            "COMMAND_INVALID",
+            "validation",
+            false,
+            "Only your own message can compact the conversation.",
           );
         if (
           row.modelTarget &&
@@ -439,11 +479,14 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
             false,
             t("Orchestrator does not take another command. Remove it and send again."),
           );
+        // A Crew or an agent's tool also uses this service. A queued row never clears: the queue
+        // must be empty.
         if (
+          !(await fromOwnerDevice()) ||
+          marksAppRequest(command) ||
           marksAgentText(command) ||
           (command.draftBlockId !== undefined &&
-            (!(await fromOwnerDevice()) ||
-              (await ports.execution.isAgentDraft(sessionId, command.draftBlockId, command.text))))
+            (await ports.execution.isAgentDraft(sessionId, command.draftBlockId, command.text)))
         )
           throw new HostDomainRefusalError(
             "COMMAND_INVALID",
@@ -480,6 +523,8 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
       const dispatch = () =>
         ports.repository.transaction(async () => {
           await assertDomainAuthority(context);
+          // Here, so that nothing can take the conversation over between this check and the write.
+          await refuseOwnedChat();
           // Fence the exact row again inside the receipt transaction so concurrent
           // edits cannot change it.
           const previous =

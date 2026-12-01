@@ -80,6 +80,55 @@ it("saves a quick draft once the new conversation's pane is open", async () => {
   }
 });
 
+it("saves a waiting Orchestrator launch as a draft and starts no turn", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  resetSessionsStore([]);
+  const deps = launchDeps({ submitSession: vi.fn(() => true) });
+  const release = registerRemoteSessionActions("waiting", {
+    buildPlan: vi.fn(),
+    submit: vi.fn(() => true),
+    saveDraft: vi.fn(),
+    stop: vi.fn(),
+    rewind: vi.fn(async () => true),
+    compact: vi.fn(() => true),
+    approve: vi.fn(),
+    answer: vi.fn(),
+  });
+  let launch!: ReturnType<typeof useQuickSessionLaunch>["launchQuickSession"];
+  function Harness() {
+    launch = useQuickSessionLaunch(deps).launchQuickSession;
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Harness)));
+    await act(async () => {
+      await launch(
+        {
+          cwd: "/repo",
+          harness: "codex",
+          prompt: "Rebuild the shop",
+          reveal: false,
+          intent: "orchestrate",
+        },
+        "waiting",
+      );
+    });
+    expect(deps.submitSession).not.toHaveBeenCalled();
+    expect(deps.onSaveDraft).toHaveBeenCalledExactlyOnceWith(
+      "waiting",
+      "/orchestrator Rebuild the shop",
+      [],
+    );
+    expect(getSessions()).toMatchObject([{ id: "waiting", quickLaunchAccepted: true }]);
+  } finally {
+    release();
+    await act(async () => root.unmount());
+    resetSessionsStore([]);
+    vi.unstubAllGlobals();
+  }
+});
+
 it("publishes one quick session before submitting and preserves the accepted turn", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   resetSessionsStore([]);

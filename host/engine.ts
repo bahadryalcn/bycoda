@@ -36,13 +36,10 @@ import {
   type ComposeWork,
 } from "./sessions/owner-task";
 import { assertNoOpenOwnerEpic, runOwnerEpic } from "./orchestration/owner-epic";
-import {
-  assertOperatorLimit,
-  beginOperatorRun,
-  endOperatorRun,
-  isOperatorMessage,
-  readOperatorMessage,
-} from "./operator/operator-access";
+import { isOperatorMessage, readOperatorMessage } from "./operator/operator-access";
+import { assertOperatorMessage, endOperatorForStop } from "./operator/operator-control";
+import { beginOperatorRun, endOperatorRun, isOperatorRun } from "./operator/operator-grant";
+import { assertOperatorLimit } from "./operator/operator-limit";
 import { t } from "../src/shared/i18n/core";
 import { isStoppedConversation } from "./sessions/queue-ready";
 import { executionUserIndex } from "../src/features/sessions/model/executionTurn";
@@ -902,10 +899,12 @@ export class HostEngine {
   private readonly providerActivities = new ProviderActivityRetirements();
   private readonly deletingSessions = new Set<string>();
   /**
-   * Whether messages may start Operator or Orchestrator. Off until the Host announces both
-   * capabilities, so neither works before every client part does.
+   * Whether messages may start Orchestrator. The Host announces its capability exactly while
+   * this is on. Set it before the Host accepts requests, and only once every client part is in.
    */
-  workModes = false;
+  orchestratorOn = false;
+  /** The same for Operator, with its own capability. Each mode needs its own review. */
+  operatorOn = false;
   private readonly activityProviders = new Map<
     ProviderActivityRetirement,
     { id: string; provider: HostProvider }
@@ -2594,6 +2593,8 @@ export class HostEngine {
     } = {},
   ): Promise<CommandReceipt> {
     raw = clientMessageCommand(raw);
+    // Before anything that can wait or fail. Nothing turns it on again for this run.
+    endOperatorForStop(this.store, raw);
     const admission = this.commandAdmissions.getStore();
     await this.ready;
     // Admission precedes workspace preparation and all provider side effects.
@@ -3041,6 +3042,14 @@ export class HostEngine {
                       draft.text.trim() === command.text.trim()))) ||
                 (rowId !== undefined &&
                   !(await this.steerQueue?.rowSource(command.sessionId, rowId))?.owner);
+              // The assistant's own compaction tool has an author, but it is not text.
+              if (command.type === "compact" && agentText)
+                throw new HostDomainRefusalError(
+                  "COMMAND_INVALID",
+                  "validation",
+                  false,
+                  "Only your own message can compact the conversation.",
+                );
               const fromOwner =
                 !agentText &&
                 (options.ownerClient || options.ownerRow !== undefined) &&
@@ -3111,20 +3120,23 @@ export class HostEngine {
                       text: command.text,
                     }
                   : undefined;
-              // Drained and hand-sent rows set the author. This is the access the run will use.
-              await assertOperatorLimit(
-                this.store,
-                command.sessionId,
-                value.session.runtimeMode,
-                this.messageAuthors.getStore(),
-              );
+              // Drained and hand-sent rows set the author. These are the access and folders the
+              // run will use. A prompt that only continues earlier work keeps that work's limits.
+              if (command.type === "send")
+                await assertOperatorLimit(
+                  this.store,
+                  value.session,
+                  command.text,
+                  this.messageAuthors.getStore(),
+                  additionalDirs,
+                );
               const orchestrate = turnIntent === "orchestrate";
-              if (orchestrate && !this.workModes)
+              if (orchestrate && !this.orchestratorOn)
                 throw new HostDomainRefusalError(
                   "COMMAND_INVALID",
                   "validation",
                   false,
-                  "Invalid turn intent",
+                  t("Orchestrator is off. Edit or remove this message."),
                 );
               if (orchestrate && !owner)
                 throw new HostDomainRefusalError(
@@ -3134,7 +3146,7 @@ export class HostEngine {
                   t("Orchestrator takes only your own messages."),
                 );
               const operator =
-                this.workModes && owner && !orchestrate
+                this.operatorOn && owner && !orchestrate
                   ? await readOperatorMessage(this.store, value, owner.text, turnIntent)
                   : undefined;
               // A saved draft has no certain author.
@@ -3145,7 +3157,19 @@ export class HostEngine {
                   false,
                   t("Send Operator requests from the composer, not from a saved draft."),
                 );
-              if (owner && operator) owner.text = operator.text;
+              if (owner && operator && command.type === "send") {
+                await assertOperatorMessage(this.store, value, {
+                  id: owner.id,
+                  text: command.text,
+                  context: !!(
+                    command.noteCard ||
+                    command.handoffCard ||
+                    command.inboxCard ||
+                    command.contextReplay
+                  ),
+                });
+                owner.text = operator.text;
+              }
               const sentText =
                 owner !== undefined
                   ? expandOwnerCommand(owner.text, turnIntent, value.session.harness)
@@ -3800,7 +3824,7 @@ export class HostEngine {
                   (!command.queued ||
                     (await this.steerQueue.rowSource(command.sessionId, command.queued.id))
                       .owner) &&
-                  ((this.workModes && isOperatorMessage(command.text)) ||
+                  ((this.operatorOn && isOperatorMessage(command.text)) ||
                     readOwnerTask(command.text, {
                       plan: false,
                       attachments: !!command.attachments?.length,
@@ -4652,7 +4676,7 @@ export class HostEngine {
       if (
         row.intent === "orchestrate" ||
         (ownerText &&
-          ((this.workModes && isOperatorMessage(row.text)) ||
+          ((this.operatorOn && isOperatorMessage(row.text)) ||
             isHeldCommand(row.text, {
               plan: row.intent === "plan",
               attachments: !!row.attachments?.length,
@@ -4668,7 +4692,7 @@ export class HostEngine {
       // Its own send refuses it with the reason, before anything runs.
       if (nativeCommand !== "no" && extractChatCitations(row.text).citations.length)
         return "own_turn";
-      await assertOperatorLimit(this.store, id, session.runtimeMode, row.author);
+      await assertOperatorLimit(this.store, session, row.text, row.author);
       const attachments = await resolveAttachments(this.store, row.attachments ?? []);
       const owner = session.blocks[executionUserIndex(session.blocks)];
       await this.changeSteerBlocks(id, runId, (blocks) => [
@@ -5471,6 +5495,10 @@ export class HostEngine {
                 await this.provider(resetConversationFrom).stop(session.id);
               await provider.stop(session.id);
             }
+            // Requests count for the run that started the provider's process, so Operator needs
+            // a new one. If the old one cannot be stopped, this run fails before it sends.
+            const operatorRun = isOperatorRun(this.store, session.id, runId!);
+            if (operatorRun && !resetConversationFrom) await provider.stop(session.id);
             if (this.closing || active.cancelled) throw new Error("Turn cancelled");
             // Message file history is independent of experimental whole-tree rewind.
             // Current checkouts and lightweight worktrees share the bounded journal.
@@ -5494,8 +5522,12 @@ export class HostEngine {
                 console.warn("Workspace checkpoint failed", error);
               });
             if (this.closing || active.cancelled) throw new Error("Turn cancelled");
-            // Resume the provider thread from its account's profile.
-            if (!resetConversationFrom && session.providerAccountId && session.providerSessionId)
+            // Resume the provider thread from its account's profile. The stop above forgets it.
+            if (
+              !resetConversationFrom &&
+              (session.providerAccountId || operatorRun) &&
+              session.providerSessionId
+            )
               provider.bind(
                 session.id,
                 session.providerSessionId,
@@ -5667,6 +5699,7 @@ export class HostEngine {
               active.providerEntered = true;
               await provider.send(finalProviderInput);
               markHint();
+              endOperatorRun(this.store, session.id, runId);
               active.ending = true;
               await this.store.db.scope(() => this.operations.run(session.id, acceptReplay));
             }
@@ -5675,6 +5708,7 @@ export class HostEngine {
           failure = reason;
           error = reason instanceof Error ? reason.message : String(reason);
         }
+        endOperatorRun(this.store, session.id, runId);
         active.ending = true;
         ready();
         // Exact after-capture needs process retirement. Lightweight worktrees retain
@@ -6347,6 +6381,7 @@ export class HostEngine {
 
   private async closeOwned(): Promise<void> {
     this.closing = true;
+    for (const id of this.running.keys()) endOperatorRun(this.store, id);
     this.sessionApprovalGrants.clear();
     // Revoke every original scope immediately; process shutdown can stay held.
     this.runWriters.seal();

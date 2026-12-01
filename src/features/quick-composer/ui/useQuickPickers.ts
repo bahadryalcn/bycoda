@@ -1,5 +1,4 @@
 import { useCallback, useMemo, useRef, useState, type SetStateAction } from "react";
-import { ORCHESTRATOR_COMMAND } from "../../sessions/model/orchestratorCommand";
 import { PLAN_COMMAND } from "../../sessions/model/plan";
 import { DRAFT_COMMAND } from "../../sessions/model/draftCommand";
 import {
@@ -12,9 +11,12 @@ import { filterQuickProjects } from "../model/quickComposer";
 import type { QuickComposerOwner } from "../model/quickComposerClosure";
 import type { QuickWorkspace } from "../model/quickWorkspace";
 
-/** Commands the floating composer offers after a leading `/`. */
+/**
+ * Commands the floating composer offers after a leading `/`. It cannot ask the chat's Host, so it
+ * offers neither Operator nor Orchestrator. `quickWorkModeRefusal` refuses them when typed.
+ */
 export function quickModeCommands() {
-  return [PLAN_COMMAND, ORCHESTRATOR_COMMAND, DRAFT_COMMAND];
+  return [PLAN_COMMAND, DRAFT_COMMAND];
 }
 
 export type QuickPicker = "project" | "model" | "permissions" | "attachments" | "commands";

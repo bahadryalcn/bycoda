@@ -32,19 +32,30 @@ boundary; other app CLI operations retain their `/operator` requirement.
 
 ## Operator
 
-Operator is not available yet. The Host has its rules but keeps them off (`workModes` in
-`host/engine.ts`), so `/operator` is ordinary text and every action asks as before. The rules are
-in `host/operator/operator-access.ts`:
+Operator is not available yet. The Host has its rules but keeps them off (`operatorOn` in
+`host/engine.ts`), so `/operator` is ordinary text and every action asks as before. Orchestrator
+has its own switch and capability. The Operator rules are in `host/operator/`:
 
 - The owner's approval belongs to one run and is kept only in the Host's memory. Saved messages,
   branches, imports, handoffs, copies and restarts never carry it.
+- It covers only requests with a tool token of the provider process that this run started. The
+  Host records that run when the request arrives; a caller cannot choose it. An Operator run
+  always starts a new process. Voice, native tools, earlier processes and unknown callers ask.
+  Agents inside that same process use its token, so they count as the run.
 - It covers only session folder changes in `projects.organization.patch`, and `sessions.message`
-  to a conversation in the same project, at the exact `expectedRevision`, whose access is not
-  higher than the caller's. The result then has `approvedBy: "sessionOperator"`.
-- The approval ends before a steer or an answer that the owner did not write reaches the provider.
-  It also covers nothing when a saved message of the run holds an agent's text.
-- The Host saves the target's access as a limit before it queues such a message. The message is
-  held if the access is higher when it would start a turn or join one.
+  to a conversation in the same project, at the exact `expectedRevision`, with no more access and
+  no other folders than the caller's. Text that starts with a command or `$skill` asks. The result
+  then has `approvedBy: "sessionOperator"`. The Host checks again when it carries the action out.
+- The approval ends first when the run is stopped, starts to end, or the owner turns it off
+  (`sessions.operator.end`), and before a steer or an answer that the owner did not write reaches
+  the provider. It also covers nothing when a saved message of the run holds an agent's text.
+- The Host saves the target's access and extra folders as a limit before it queues such a message.
+  The message is held if either grew before it would start a turn, join one, or be continued after
+  a usage limit or a restart.
+- A message can start Operator only if its client registered that exact text first with
+  `sessions.operator.prepare`. Only a client that shows the running approval
+  (`sessions.operator.get`) and can end it may do that. It is refused with cards, replayed
+  context, a waiting handoff or running background work. Files and references may stay.
 - It covers nothing in, and no message to, a conversation that other work owns
   (`host/sessions/session-owner.ts`).
 

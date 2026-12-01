@@ -10,6 +10,7 @@ import { parseCommand } from "../engine";
 import { writtenByAgent } from "../../src/features/sessions/model/agentText";
 import { onlyReportsWait } from "../sessions/rewind-queue";
 import { branchSession } from "../sessions/branch-session";
+import { ownedByOtherWork, ownsSessionId } from "../sessions/session-owner";
 import { assertSubagentTarget } from "../sessions/subagent-message";
 import { refuseRelayResend } from "../sessions/relay-resend";
 import { RELAY_MESSAGE_LEAD } from "../../src/features/sessions/model/subagentRelayText";
@@ -79,6 +80,10 @@ export function createCommandsRuntime(
           (block) =>
             block.id === blockId && writtenByAgent(block) && block.text.trim() === text.trim(),
         ),
+      ownedByOtherWork: async (id, created) =>
+        created
+          ? ownedByOtherWork(dependencies.engine.store, await dependencies.engine.store.session(id))
+          : ownsSessionId(dependencies.engine.store, id),
       persistenceReady: () => dependencies.engine.store.db.persistenceHealth().state === "ready",
       validateCommand: (command) => {
         // `branchSession` runs a branch, not the engine. Its strict schema is its whole check.
@@ -161,7 +166,10 @@ export function createCommandsRuntime(
         const managed = await crewManagedSession(dependencies.engine.store, id);
         // Owner chat uses normal command admission and native approval. Members,
         // destructive controls and configuration remain owned by the Crew service.
-        if (managed?.role === "coordinator" && (commandType === "send" || commandType === "steer"))
+        if (
+          managed?.role === "coordinator" &&
+          (commandType === "send" || commandType === "steer" || commandType === "draft")
+        )
           return undefined;
         return managed ? CREW_MANAGED_SESSION_MESSAGE : undefined;
       },

@@ -56,6 +56,30 @@ function fixture(options?: ConstructorParameters<typeof HostRunWriters>[0]) {
   return { writers, directory, issue, attach };
 }
 
+it("names the run that starts a process, and none for helper work or a copied token", async () => {
+  const f = fixture();
+  const start = async (runId: string, auxiliary: boolean) => {
+    const handle = f.writers.reserve({
+      owner: {},
+      sessionId: "logical",
+      runId,
+      auxiliary,
+      isCurrent: () => true,
+    });
+    await f.writers.setExecutionCwd(handle, f.directory);
+    const token = await f.writers.prepareProcess(handle, {
+      sessionId: "logical#1",
+      cwd: f.directory,
+    });
+    return { token, caller: f.writers.processRun(token) };
+  };
+  const own = await start("run-a", false);
+  expect(own.caller).toEqual({ sessionId: "logical", runId: "run-a" });
+  expect((await start("run-b", false)).caller?.runId).toBe("run-b");
+  expect((await start("helper", true)).caller).toBeUndefined();
+  expect(f.writers.processRun({ ...own.token })).toBeUndefined();
+});
+
 it("retains a sandbox grant until every accepted child has verified retirement", async () => {
   const f = fixture();
   const issueAux = async () => {

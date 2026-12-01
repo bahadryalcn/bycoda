@@ -1,5 +1,6 @@
 import { t } from "../../../shared/i18n/core";
 import { consumeOperatorCommand } from "./operatorCommand";
+import { consumeOrchestratorCommand } from "./orchestratorCommand";
 
 /** The Host creates one epic for each `send` with the `orchestrate` intent. */
 export const HOST_ORCHESTRATE_CAPABILITY = "sessions.orchestrate.v1";
@@ -41,8 +42,19 @@ export function hostWorkModeRefusal(
       return t("Use Operator in a regular message, without Plan or Orchestrator.");
     if (startsWithCommand(operator.text))
       return t("Operator does not take another command. Remove it and send again.");
+    if (message.cards)
+      return t(
+        "Operator does not take cards or context from another chat or agent. Remove them, or send a regular message first.",
+      );
   }
-  if (message.intent !== "orchestrate") return undefined;
+  if (message.intent !== "orchestrate") {
+    // The composer turns a typed command into the intent. Text that still has it comes from a
+    // saved draft or an older launch, and would start a normal turn.
+    if (!consumeOrchestratorCommand(message.text).matched) return undefined;
+    return (
+      off.orchestrator ?? t("Send Orchestrator requests from the composer, not from a saved draft.")
+    );
+  }
   if (off.orchestrator) return off.orchestrator;
   if (message.attachments || message.cards)
     return t("Orchestrator takes only text. Remove the attached files and cards.");

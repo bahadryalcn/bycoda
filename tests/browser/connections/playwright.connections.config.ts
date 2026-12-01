@@ -7,6 +7,7 @@ export default defineConfig({
     "connections.e2e.ts",
     "machine-rows.e2e.ts",
     "phone-lan-unavailable.e2e.ts",
+    "session-operator.e2e.ts",
     "unsent-messages.e2e.ts",
   ],
   outputDir: "../../../temp/test-results/connections",

@@ -45,6 +45,7 @@ function setup() {
     execution: {
       isOwnerDevice: vi.fn(async (id) => id === "principal"),
       isAgentDraft: vi.fn(async () => false),
+      ownedByOtherWork: vi.fn(async () => false),
       persistenceReady: vi.fn(() => true),
       validateCommand: vi.fn(() => {
         events.push("validate");
@@ -183,12 +184,67 @@ describe("command domain admission", () => {
     vi.mocked(ports.crews.managedSessionRefusal).mockResolvedValue("managed by a crew");
     for (const command of [
       send,
+      { ...send, type: "draft" as const },
       { type: "cancel" as const, sessionId: "s", commandId: "c2", runId: "r" },
     ])
       await expect(service.dispatch(command, auth)).rejects.toThrow("managed by a crew");
     expect(ports.execution.command).not.toHaveBeenCalled();
     await service.dispatch(send, { ...auth, principalId: "crew:run" });
     expect(ports.execution.command).toHaveBeenCalledTimes(1);
+  });
+  it("refuses a Room, app or agent message in a chat that other work owns", async () => {
+    const draft: SessionCommand = { ...send, type: "draft" } as SessionCommand;
+    for (const command of [send, draft]) {
+      const { ports, service, auth } = setup();
+      vi.mocked(ports.execution.ownedByOtherWork).mockResolvedValue(true);
+      const refused = { code: "COMMAND_INVALID" };
+      await expect(service.dispatch({ ...command, appRequest: true }, auth)).rejects.toMatchObject(
+        refused,
+      );
+      // A known agent cannot avoid the rule by leaving the mark out.
+      await expect(
+        service.dispatch(command, { ...auth, principalId: "management:chat" }),
+      ).rejects.toMatchObject(refused);
+      expect(ports.execution.command).not.toHaveBeenCalled();
+      // The owner's device and a Crew are not affected, also when the text has `agentText`.
+      await service.dispatch(command, auth);
+      await service.dispatch({ ...command, agentText: true }, { ...auth, principalId: "crew:run" });
+      expect(ports.execution.command).toHaveBeenCalledTimes(2);
+    }
+  });
+  it("checks the owner inside the transaction, and keeps an accepted request's receipt", async () => {
+    const { ports, service, auth, receipt } = setup();
+    const marked = { ...send, appRequest: true };
+    let inside = false;
+    vi.mocked(ports.repository.transaction).mockImplementation(async (operation) => {
+      inside = true;
+      return operation();
+    });
+    // Other work takes the chat over after the app read it.
+    vi.mocked(ports.execution.ownedByOtherWork).mockImplementation(async () => inside);
+    await expect(service.dispatch(marked, auth)).rejects.toMatchObject({ code: "COMMAND_INVALID" });
+    vi.mocked(ports.repository.receiptStatus).mockResolvedValue(receipt);
+    await expect(service.dispatch(marked, auth)).resolves.toEqual(receipt);
+  });
+  it("checks a marked first message by its reserved id and never clears a chat for it", async () => {
+    const { ports, service, auth } = setup();
+    vi.mocked(ports.execution.ownedByOtherWork).mockResolvedValue(true);
+    const create = {
+      type: "create",
+      commandId: "c",
+      sessionId: "s",
+      projectId: "shop",
+      harness: "codex",
+      model: "model",
+      runtimeMode: "supervised",
+      firstTurn: { type: "send", commandId: "first", text: "hello", appRequest: true },
+    };
+    await expect(service.dispatch(create, auth)).rejects.toMatchObject({ code: "COMMAND_INVALID" });
+    expect(ports.execution.ownedByOtherWork).toHaveBeenCalledWith("s", false);
+    await expect(
+      service.dispatch({ ...send, text: "/clear", appRequest: true }, auth),
+    ).rejects.toMatchObject({ code: "COMMAND_INVALID" });
+    expect(ports.execution.clearConversation).not.toHaveBeenCalled();
   });
   it("branches outside the outer transaction and the queue, and never a crew-managed session", async () => {
     const branch: SessionCommand = {
@@ -681,6 +737,16 @@ describe("command domain admission", () => {
       ).rejects.toMatchObject({ code: "COMMAND_INVALID", delivery: "not-sent" });
     expect(ports.execution.clearConversation).not.toHaveBeenCalled();
   });
+  it.each(["management:other", "crew:run", "unknown", undefined])(
+    "never clears the conversation for %s",
+    async (principalId) => {
+      const { service, ports, auth } = setup();
+      await expect(
+        service.dispatch({ ...send, text: "/clear" }, { ...auth, principalId }),
+      ).rejects.toMatchObject({ code: "COMMAND_INVALID", delivery: "not-sent" });
+      expect(ports.execution.clearConversation).not.toHaveBeenCalled();
+    },
+  );
   it("clears the conversation for a draft only when the owner's device changed it", async () => {
     const { service, ports, auth } = setup();
     const clear = { ...send, text: "/clear", draftBlockId: "draft" };
@@ -750,6 +816,22 @@ describe("command domain admission", () => {
       expect(ports.crews.ownerDirective).not.toHaveBeenCalled();
     },
   );
+  it("compacts for the owner's queued /compact and never for an agent's", async () => {
+    const { service, ports, queue, auth } = queuedSetup();
+    queue.messages[0].text = " /Compact ";
+    const compact = {
+      type: "compact",
+      commandId: "compact",
+      sessionId: "s",
+      queued: { id: "q", clientId: "desktop", revision: 4 },
+    };
+    vi.mocked(ports.queue.rowSource).mockResolvedValue({ owner: false });
+    await expect(service.dispatch(compact, auth)).rejects.toThrow(/your own message/);
+    expect(ports.execution.command).not.toHaveBeenCalled();
+    vi.mocked(ports.queue.rowSource).mockResolvedValue({ owner: true });
+    await service.dispatch(compact, auth);
+    expect(ports.execution.command).toHaveBeenCalledOnce();
+  });
   it("takes text for the owner's only from a paired device", async () => {
     const { service, ports, auth } = setup();
     for (const principalId of ["crew:run", "management:chat", "unknown", "", undefined])

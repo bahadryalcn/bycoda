@@ -4,6 +4,12 @@ import { QueueDrainer, queueRowCommands } from "../sessions/queue-drainer";
 import { cleanups, setup } from "../engine-support/engine.test-support";
 import { previewBlock } from "../sessions/transcriptPage";
 import { subagentRelayPrompt } from "../../src/features/sessions/model/subagentRelay";
+import {
+  BACKGROUND_OWNER_KEY,
+  CREW_MEMBER_KEY,
+  CREW_TOOLS_KEY,
+  DELEGATION_PARENT_KEY,
+} from "../../src/shared/model/host-contracts/delegation";
 import { createCommandsRuntime } from "./commands";
 
 afterEach(async () => {
@@ -261,6 +267,138 @@ async function withPausedResult(reason: string) {
     }),
   };
 }
+
+it.each([
+  ["background work", { modelSettings: { [BACKGROUND_OWNER_KEY]: "task" } }, {}, undefined],
+  ["a parent chat", { modelSettings: { [DELEGATION_PARENT_KEY]: "{}" } }, {}, undefined],
+  ["a Crew member", { modelSettings: { [CREW_MEMBER_KEY]: "on" } }, {}, undefined],
+  ["a Crew coordinator", { modelSettings: { [CREW_TOOLS_KEY]: "on" } }, {}, undefined],
+  ["the assistant", {}, { managedBy: { assistant: true } }, undefined],
+  ["a task", {}, {}, ["tasks", (id: string) => ({ sessionId: id })]],
+  ["a task's reviewer", {}, {}, ["tasks", (id: string) => ({ reviewer: { sessionId: id } })]],
+  ["an epic's planner", {}, {}, ["goals", (id: string) => ({ plannerSessionId: id })]],
+  ["a final reviewer", {}, {}, ["goals", (id: string) => ({ finalAcceptance: { sessionId: id } })]],
+] as const)(
+  "refuses Room and app requests, but not the owner, in a chat of %s",
+  async (_name, session, patch, work) => {
+    const t = await setup();
+    const value = await t.store.session(t.id);
+    await t.store.save(
+      {
+        ...value,
+        ...patch,
+        revision: value.revision + 1,
+        session: { ...value.session, ...session },
+      } as typeof value,
+      { type: "test" },
+    );
+    if (work) {
+      const [table, row] = work;
+      await t.store.db.exec(
+        `CREATE TABLE IF NOT EXISTS ${table} (id TEXT PRIMARY KEY, value TEXT NOT NULL)`,
+      );
+      await t.store.db
+        .prepare(`INSERT INTO ${table}(id,value) VALUES('work',?)`)
+        .run(JSON.stringify(row(t.id)));
+    }
+    const { commandService } = createCommandsRuntime({
+      engine: t.engine,
+      readSessionView: (id: string) => t.store.session(id),
+      featureMeta: async (id: string) => ({ session: (await t.store.session(id)).session }),
+      touchSessionWorkspace: async () => {},
+      questionBinding: async () => undefined,
+      attachmentOwnership: {},
+      sessionQueues: t.queues,
+      queueDrainer: { kick: () => {} },
+      crews: { ownerDirective: async () => {} },
+    } as never);
+    const device = createHash("sha256")
+      .update((await t.store.issueDevice("Desktop", "desktop")).token)
+      .digest("hex");
+    const dispatch = (commandId: string, type: "send" | "draft", principalId: string, extra = {}) =>
+      commandService.dispatch(
+        { type, commandId, sessionId: t.id, text: "Check the shop", ...extra },
+        { authorized: async () => true, principalId },
+      );
+    for (const type of ["send", "draft"] as const) {
+      await expect(
+        dispatch(`app-${type}`, type, device, { appRequest: true }),
+      ).rejects.toMatchObject({ code: "COMMAND_INVALID" });
+      await expect(dispatch(`agent-${type}`, type, "management:chat")).rejects.toMatchObject({
+        code: "COMMAND_INVALID",
+      });
+      for (const id of [`app-${type}`, `agent-${type}`])
+        expect(await t.store.receiptStatus(id)).toBeFalsy();
+    }
+    await expect(dispatch("owner-draft", "draft", device)).resolves.toMatchObject({
+      commandId: "owner-draft",
+    });
+    // The Crew service, and work that calls the engine directly, keep their own rules.
+    await expect(dispatch("crew-draft", "draft", "crew:run")).resolves.toMatchObject({
+      commandId: "crew-draft",
+    });
+    await expect(
+      t.engine.command({ type: "draft", commandId: "direct", sessionId: t.id, text: "Check" }),
+    ).resolves.toMatchObject({ commandId: "direct" });
+    if (work?.[0] !== "tasks") return;
+    await expect(dispatch("owner-send", "send", device)).resolves.toMatchObject({
+      commandId: "owner-send",
+    });
+    await t.waitForTurnStart();
+    t.turns[0].finish();
+  },
+);
+
+it("takes the owner's send and draft in a running Crew's coordinator chat, but no member's", async () => {
+  const t = await setup();
+  await t.store.db.exec(
+    "CREATE TABLE IF NOT EXISTS crew_runs_v2 (run_id TEXT, coordinator_session_id TEXT, status TEXT)",
+  );
+  await t.store.db.exec(
+    "CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, value TEXT NOT NULL)",
+  );
+  await t.store.db
+    .prepare(
+      "INSERT INTO crew_runs_v2(run_id,coordinator_session_id,status) VALUES('run',?,'running')",
+    )
+    .run(t.id);
+  const { commandService } = createCommandsRuntime({
+    engine: t.engine,
+    readSessionView: (id: string) => t.store.session(id),
+    featureMeta: async (id: string) => ({ session: (await t.store.session(id)).session }),
+    touchSessionWorkspace: async () => {},
+    questionBinding: async () => undefined,
+    attachmentOwnership: {},
+    sessionQueues: t.queues,
+    queueDrainer: { kick: () => {} },
+    crews: { ownerDirective: async () => {} },
+  } as never);
+  const device = createHash("sha256")
+    .update((await t.store.issueDevice("Desktop", "desktop")).token)
+    .digest("hex");
+  const dispatch = (commandId: string, type: "send" | "draft", extra = {}) =>
+    commandService.dispatch(
+      { type, commandId, sessionId: t.id, text: "Check the shop", ...extra },
+      { authorized: async () => true, principalId: device },
+    );
+  for (const type of ["draft", "send"] as const)
+    await expect(dispatch(`room-${type}`, type, { appRequest: true })).rejects.toMatchObject({
+      code: "COMMAND_INVALID",
+    });
+  await expect(dispatch("mine-draft", "draft")).resolves.toMatchObject({ commandId: "mine-draft" });
+  await expect(dispatch("mine", "send")).resolves.toMatchObject({ commandId: "mine" });
+  await t.waitForTurnStart();
+  t.turns[0].finish();
+  // The same chat as a member: only the Crew service writes there.
+  await t.store.db.prepare("UPDATE crew_runs_v2 SET coordinator_session_id='lead'").run();
+  await t.store.db
+    .prepare("INSERT INTO tasks(id,value) VALUES('work',?)")
+    .run(JSON.stringify({ crewRunId: "run", sessionId: t.id }));
+  for (const type of ["draft", "send"] as const)
+    await expect(dispatch(`member-${type}`, type)).rejects.toMatchObject({
+      code: "COMMAND_INVALID",
+    });
+});
 
 it("lets a stopped result go on after the owner's next message, once", async () => {
   const t = await withPausedResult("stopped");

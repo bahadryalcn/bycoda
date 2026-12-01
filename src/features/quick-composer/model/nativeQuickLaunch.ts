@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { QuickLaunch } from "./quickComposer";
+import { quickWorkModeRefusal } from "./quickWorkModes";
 
 type Scope = { windowEpoch: string; storeInstance: string };
 type Submission = {
@@ -121,6 +122,14 @@ function snapshot(request: QuickLaunch): QuickLaunch {
   return Object.freeze(result);
 }
 
+/** Every request passes here before it is submitted. A refused one leaves the text in the panel. */
+async function prepared(prepare: () => Promise<QuickLaunch>): Promise<QuickLaunch> {
+  const request = snapshot(await prepare());
+  const refusal = quickWorkModeRefusal(request);
+  if (refusal) throw new Error(refusal);
+  return request;
+}
+
 export function createNativeQuickLaunchRuntime(
   nativeInvoke: NativeInvoke = invoke,
   runtime: Runtime = { entries: new Map() },
@@ -144,7 +153,7 @@ export function createNativeQuickLaunchRuntime(
     rawPrompt: string,
     lineage?: { intentId?: string },
   ): Promise<NativeQuickLaunchResult> => {
-    entry.request ??= snapshot(await prepare());
+    entry.request ??= await prepared(prepare);
     if (!entry.submission) {
       if (!explicit) throw unknown();
       entry.submission = Object.freeze({
@@ -164,7 +173,7 @@ export function createNativeQuickLaunchRuntime(
       // The old Failed tuple stays terminal; even unchanged retry gets a NEW
       // UUID/exact Native nextSequence. Closure retry only observes the old one.
       if (result.state === "failed" && explicit) {
-        const corrected = snapshot(await prepare());
+        const corrected = await prepared(prepare);
         const next = await readScope();
         if (
           next.scope.windowEpoch !== entry.submission.scope.windowEpoch ||

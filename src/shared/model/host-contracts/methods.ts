@@ -13,6 +13,14 @@ import {
   SessionApprovalGrantsParamsSchema,
   SessionApprovalGrantsResultSchema,
 } from "./session-approval-grants";
+import {
+  SessionOperatorEndParamsSchema,
+  SessionOperatorEndResultSchema,
+  SessionOperatorGetParamsSchema,
+  SessionOperatorGetResultSchema,
+  SessionOperatorPrepareParamsSchema,
+  SessionOperatorPrepareResultSchema,
+} from "./session-operator";
 import { VOICE_CAPABILITY, VOICE_RPC_SCHEMAS, type VoiceMethod } from "./voice";
 import {
   SecretInputListParamsSchema,
@@ -1094,6 +1102,12 @@ export const HOST_RPC_METHODS = Object.freeze({
     ...control(RevokeSessionApprovalGrantParamsSchema, SessionApprovalGrantsResultSchema),
     requiredCapability: SESSION_APPROVAL_GRANTS_CAPABILITY,
   },
+  "sessions.operator.get": read(SessionOperatorGetParamsSchema, SessionOperatorGetResultSchema),
+  "sessions.operator.end": control(SessionOperatorEndParamsSchema, SessionOperatorEndResultSchema),
+  "sessions.operator.prepare": control(
+    SessionOperatorPrepareParamsSchema,
+    SessionOperatorPrepareResultSchema,
+  ),
   "commands.status": {
     ...sessionRead(CommandsStatusParamsSchema, CommandsStatusResultSchema),
     cost: "control",

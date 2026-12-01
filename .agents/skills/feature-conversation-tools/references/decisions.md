@@ -148,10 +148,23 @@ and Orchestrator options.)
 
 Recorded decision: Operator adds no tools and no access mode, and never gives more than the owner
 gave for that run. The Host keeps the approval in memory for one run, never in a message. It
-covers only the actions in `host/operator/operator-access.ts`, and a new action keeps its
-approval. An approved message has the target's access as its limit. Drafts and
-`workspaces.prepare` are not covered: a draft has no certain origin, and preparing a workspace may
-run setup commands. When in doubt, the owner is asked. The engine checks the limit when a message
-starts a run and before a steer, and ends the approval before text the owner did not write joins
-the run. Both modes stay off (`workModes` in `host/engine.ts`) until their capabilities are
-announced.
+covers only the actions in `host/operator/operator-approval.ts`, and a new action keeps its
+approval. Drafts and `workspaces.prepare` are not covered: a draft has no certain origin, and
+preparing a workspace may run setup commands. When in doubt, the owner is asked.
+
+- **Caller:** only a request from the process that this run started is covered, so each Operator
+  run starts a new one. If the old one cannot be stopped, nothing is sent. Operator is refused
+  while background work runs, because the new process would end it. Agents inside the process
+  cannot be told apart from the run.
+- **End:** Stop, the end of the run, the owner's Turn off and text the owner did not write all end
+  it before anything else. Each approved action is checked again when it is carried out.
+- **Limit:** an approved message keeps the target's access and folders as its limit, also when its
+  work is continued automatically. Text that looks like a command asks.
+- **Visible:** the Host refuses Operator from a client that did not register the exact message.
+  Registering gives no approval. It is not a field of the message, because older clients refuse
+  queue rows with unknown fields.
+- **Agent text:** it never compacts or clears a conversation, with or without Operator.
+
+Operator and Orchestrator have separate switches in `host/engine.ts` (`operatorOn`,
+`orchestratorOn`). The Host announces each capability only while its switch is on. Both are off,
+and each needs its own review.

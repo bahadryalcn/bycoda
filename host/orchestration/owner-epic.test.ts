@@ -9,10 +9,12 @@ import type { WorkDraft } from "../../src/shared/model/host-contracts/work-draft
 import { HostDomainRefusalError } from "../domains/context";
 import { HostEngine } from "../engine";
 import { HostEpics } from "../epics/epics";
+import { EpicInputError } from "../epics/routing-input";
 import { PROJECTLESS_SCOPE } from "../sessions/projectless-scope";
 import { isTransientDrainError } from "../sessions/queue-drainer";
 import { HostStore } from "../store";
 import { HostTasks } from "../tasks/service";
+import { WorkRequestUsedError } from "../tasks/work-request";
 import { composeWork } from "../work/compose";
 import { assertNoOpenOwnerEpic, ownerEpicDraft, runOwnerEpic } from "./owner-epic";
 
@@ -128,6 +130,18 @@ describe("runOwnerEpic", () => {
     const create = compose();
     await expect(runOwnerEpic(create, input(patch))).rejects.toThrow(HostDomainRefusalError);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a used request id", new WorkRequestUsedError("different"), true],
+    ["invalid epic fields", new EpicInputError("Invalid epic"), true],
+    ["a storage error", new Error("disk I/O error"), false],
+  ])("keeps only %s a refusal or unknown, as it is", async (_, failure, refused) => {
+    const create = compose();
+    create.mockRejectedValue(failure);
+    const error = await runOwnerEpic(create, input()).catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ message: failure.message });
+    expect(error instanceof HostDomainRefusalError).toBe(refused);
   });
 
   it("refuses with a reason the queue drain waits on until epics have started", async () => {

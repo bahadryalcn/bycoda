@@ -963,7 +963,7 @@ describe("a chat about an inbox item", () => {
     );
     expect((await t.store.session(sessionId)).session).toMatchObject({ inboxAsk, linkedWorkItem });
     const summary = (await t.store.summaries(t.project.id)).find(({ id }) => id === sessionId);
-    expect(summary?.inboxAsk).toBe(true);
+    expect(summary?.inboxAsk).toBe(inboxAsk.key);
     await expect(
       t.engine.command(
         createChat(t.project.id, {

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { beginOperatorRun } from "../operator/operator-access";
+import { beginOperatorRun } from "../operator/operator-grant";
+import { recordSessionCaller } from "../sessions/session-caller";
 import { createManagementRuntime, sessionFullAccessCoversInbox } from "./management";
 
 type Dependencies = Parameters<typeof createManagementRuntime>[0];
@@ -131,14 +132,25 @@ describe("management approval in a coding session", () => {
     const folder = operation("projects.organization.patch", { change: { kind: "folderCreate" } });
     const operator = runtime("supervised");
     beginOperatorRun(operator.store, "s", "run", true);
-    await expect(operator.approve(folder, session, async () => true)).resolves.toEqual({
+    const own = { ...session };
+    recordSessionCaller(own, { sessionId: "s", runId: "run" });
+    await expect(operator.approve(folder, own, async () => true)).resolves.toEqual({
       ...autoApproved,
       approvedBy: "sessionOperator",
     });
     expect(operator.call).not.toHaveBeenCalled();
-    await expect(operator.approve(folder, session, async () => false)).rejects.toThrow(
+    await expect(operator.approve(folder, own, async () => false)).rejects.toThrow(
       "Conversation authority revoked.",
     );
+    // Voice and unknown callers, a copy of the run's own principal, and an earlier run's process.
+    const earlier = { ...session };
+    recordSessionCaller(earlier, { sessionId: "s", runId: "earlier" });
+    for (const principal of [session, { ...own }, earlier])
+      await expect(operator.approve(folder, principal, async () => true)).resolves.toMatchObject({
+        approved: false,
+      });
+    expect(operator.call).toHaveBeenCalledTimes(3);
+    operator.call.mockClear();
     const other = [
       "desktop.act",
       "git.push",
@@ -148,7 +160,7 @@ describe("management approval in a coding session", () => {
     ];
     for (const action of other)
       await expect(
-        operator.approve(operation(action), session, async () => true),
+        operator.approve(operation(action), own, async () => true),
       ).resolves.toMatchObject({ approved: false });
     expect(operator.call).toHaveBeenCalledTimes(other.length);
 
