@@ -9,7 +9,7 @@ import {
   type RefObject,
 } from "react";
 import { Button } from "../../../../shared/ui/Button";
-import { EmptyState } from "../../../../shared/ui/EmptyState";
+import { InlineMessage } from "../../../../shared/ui/InlineError";
 import { LiveText } from "../../../../shared/ui/LiveText";
 import { motionAttributes } from "../../../../shared/ui/Motion";
 import { useOverlay } from "../../../../shared/ui/overlay";
@@ -27,20 +27,21 @@ import {
   PanelRight,
   PanelRightClose,
   Square,
+  TriangleAlert,
   X,
 } from "../../../../shared/ui/icons";
 import { t } from "../../../../shared/i18n";
 import { truncateGraphemes } from "../../../../shared/lib/text/truncate";
 import type { VoiceToolActivityEntry } from "../../model/voiceToolActivity";
-import { VoiceToolActivityPanel } from "../VoiceToolActivityPanel";
+import { VoiceActionsButton, VoiceToolActivityPanel } from "../VoiceToolActivityPanel";
 import { VoiceVisualizer } from "../VoiceVisualizer";
 import styles from "../VoiceCompanion.module.css";
 import { VoiceCallScene } from "./VoiceCallScene";
-import { VoiceChatTranscript } from "./VoiceChatTranscript";
 import { VoiceCompanionControls } from "./VoiceCompanionControls";
 import { VoiceCompanionMoreMenu } from "./VoiceCompanionMoreMenu";
 import { useVoiceDeviceContextMenu } from "./voiceDeviceMenus";
 import { VoiceCompanionStatus } from "./VoiceCompanionStatus";
+import { VoiceDetailsPanel, type VoiceDetailsTab } from "./VoiceDetailsPanel";
 import {
   canReconnectVoiceError,
   VoiceErrorMark,
@@ -49,6 +50,7 @@ import {
 } from "./VoiceErrorNotice";
 import { VoiceSidePanel } from "./VoiceSidePanel";
 import { VoiceTargetChip } from "./VoiceTargetChip";
+import { VoiceTargetMenu } from "./VoiceTargetMenu";
 import type { VoiceChatTurn, VoiceCompanionStatus as Status } from "./voiceCompanionTypes";
 import parts from "./VoiceCompanionParts.module.css";
 import { callArtworkState, type VoiceCallPhase } from "./voiceCallArtwork";
@@ -73,6 +75,10 @@ export type VoiceCompanionViewProps = {
   visualState: Parameters<typeof VoiceVisualizer>[0]["state"];
   working: boolean;
   audioLevel: { readonly current: number };
+  /** Loudness of what the speaker plays, for the orb while the assistant speaks. */
+  outputLevel?: { readonly current: number };
+  /** Whether the orb shows a face while the assistant speaks. */
+  face?: boolean;
   title: string;
   /** Assistant name and avatar for the stage; the name is empty before setup. */
   name: string;
@@ -96,7 +102,7 @@ export type VoiceCompanionViewProps = {
   toolActivities: VoiceToolActivityEntry[];
   /** Work the voice assistant started; renders nothing while there is none. */
   voiceWork?: ReactNode;
-  /** Whether `voiceWork` lists any rows; an empty list must not shrink the idle orb. */
+  /** Whether `voiceWork` lists any rows. */
   hasWork?: boolean;
   chatTurns: readonly VoiceChatTurn[];
   error: string;
@@ -130,9 +136,9 @@ export type VoiceCompanionViewProps = {
 };
 
 /**
- * The companion's panel content. Expanded: header with actions and options, the live status
- * line, a chat transcript and a footer of icon controls; open questions get a panel beside it. Compact: a pill with the live line,
- * mic, end and an overflow menu.
+ * The companion's panel content. Expanded: a header, the orb with the live words and the call
+ * controls. The conversation and the actions open on request in a side panel, and open questions
+ * get a panel of their own. Compact: a pill with the live line, mic, end and an overflow menu.
  */
 export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompanionViewProps) {
   const live = p.status === "live";
@@ -151,35 +157,71 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
       : p.onToggleFullScreen
         ? t("Full screen")
         : t("Compact voice companion");
-  // Like the phone call screen: a large stage by default, the transcript on request. Kept here,
-  // above the compact switch, so the choice survives collapsing the panel.
-  const [chatRequest, setChatRequest] = useState<{ workPanelRequest?: number }>();
-  const setChatShown = (show: boolean) =>
-    setChatRequest(show ? { workPanelRequest: p.workPanelRequest } : undefined);
-  const canShowDrawers = !p.fullScreen || (!p.choice && !p.jobReview);
-  const chatShown =
-    Boolean(chatRequest) && chatRequest?.workPanelRequest === p.workPanelRequest && canShowDrawers;
+  // Like the phone call screen: only the call by default, the details on request. Kept here,
+  // above the compact switch, so the choice survives collapsing the panel. A newer request for
+  // the live results replaces it, and an open question or review hides it.
+  const [request, setRequest] = useState<{ tab: VoiceDetailsTab; workPanelRequest?: number }>();
+  const canShowDrawers = !p.choice && !p.jobReview;
+  const details =
+    canShowDrawers && request?.workPanelRequest === p.workPanelRequest ? request : undefined;
+  const showDetails = (tab: VoiceDetailsTab) =>
+    setRequest({ tab, workPanelRequest: p.workPanelRequest });
+  const toggleDetails = (tab: VoiceDetailsTab) =>
+    details?.tab === tab ? setRequest(undefined) : showDetails(tab);
   const chatToggle = useRef<HTMLButtonElement>(null);
-  const chatPanel = useRef<HTMLElement>(null);
-  const closeChat = () => {
-    setChatShown(false);
-    chatToggle.current?.focus();
+  const actionsToggle = useRef<HTMLButtonElement>(null);
+  const detailsDrawer = useRef<HTMLElement>(null);
+  const closeDetails = () => {
+    const toggle = details?.tab === "actions" ? actionsToggle.current : null;
+    setRequest(undefined);
+    (toggle ?? chatToggle.current)?.focus();
   };
-  useOverlay(chatPanel, false, closeChat, Boolean(p.fullScreen && chatShown), undefined, false);
-  const chatPanelId = useId();
-  const chatLabelId = useId();
+  useOverlay(
+    detailsDrawer,
+    false,
+    closeDetails,
+    Boolean(p.fullScreen && details),
+    undefined,
+    false,
+  );
+  const detailsId = useId();
   const workPanelId = useId();
   const workPanelShown = p.showWorkPanel ?? Boolean(p.workPanel);
-  const artwork = callArtworkState(p.status, p.visualState, p.phase);
+  const artwork = callArtworkState(
+    p.status,
+    p.visualState,
+    p.phase,
+    p.toolActivities.some((entry) => entry.state === "running"),
+  );
   const drawerMotion = motionAttributes(
     {
-      enter: canShowDrawers && workPanelShown && !chatShown ? "right" : undefined,
+      enter: canShowDrawers && workPanelShown && !details ? "right" : undefined,
       duration: "standard",
     },
     styles.workDrawer,
   );
+  const detailsMotion = motionAttributes(
+    { enter: details ? "left" : undefined, duration: "standard" },
+    styles.detailsDrawer,
+  );
   const caption = p.chatTurns[p.chatTurns.length - 1]?.text ?? "";
-  const dockScope = p.workspace && !p.fullScreen && !chatShown;
+  // A question or review shows itself. Any other action that waits for the owner is announced and
+  // stays on the call screen, whatever is open.
+  const waiting =
+    canShowDrawers && p.toolActivities.some((entry) => entry.state === "waiting-owner");
+  const waitingText = t("An action is waiting for you");
+  const detailsPanel = details ? (
+    <VoiceDetailsPanel
+      tab={details.tab}
+      turns={p.chatTurns}
+      work={p.voiceWork}
+      hasWork={Boolean(p.hasWork)}
+      activities={p.toolActivities}
+      onTabChange={showDetails}
+      onStopWaiting={p.onStopWaiting}
+      onClose={closeDetails}
+    />
+  ) : null;
   const scope = p.workspace ? (
     <SegmentedControl
       label={t("Voice scope")}
@@ -216,6 +258,21 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
         {p.error && p.compact ? (
           <VoiceErrorMark error={p.error} onShow={p.onToggleCompact} />
         ) : null}
+        {waiting && p.compact ? (
+          <Button
+            iconOnly
+            variant="ghost"
+            tone="warning"
+            data-voice-waiting=""
+            label={waitingText}
+            onClick={() => {
+              showDetails("actions");
+              p.onToggleCompact();
+            }}
+          >
+            <TriangleAlert className="icon-sm" />
+          </Button>
+        ) : null}
         {p.compact ? (
           <Text as="div" size="inherit" tone="inherit" leading="snug" className={styles.heading}>
             <Tooltip
@@ -245,11 +302,20 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
             <SectionLabel as="h2" className={styles.title}>
               {p.title}
             </SectionLabel>
-            {p.workspace || p.projectPath ? (
-              <VoiceTargetChip
+            {!p.startDisabled && (scope || p.sessionPicker) ? (
+              <VoiceTargetMenu
                 projectPath={p.projectPath}
                 sessionTitle={p.targetTitle}
                 allProjects={p.workspace && p.globalScope}
+              >
+                {scope}
+                {p.sessionPicker}
+              </VoiceTargetMenu>
+            ) : p.projectPath ? (
+              <VoiceTargetChip
+                projectPath={p.projectPath}
+                sessionTitle={p.targetTitle}
+                allProjects={false}
               />
             ) : null}
           </Text>
@@ -304,11 +370,23 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
           </>
         ) : (
           <>
-            <VoiceToolActivityPanel
-              touchTarget="control"
-              entries={p.toolActivities}
-              onStopWaiting={p.onStopWaiting}
-            />
+            {/* A question or review hides the details, so its action keeps Stop waiting here. */}
+            {!canShowDrawers ? (
+              <VoiceToolActivityPanel
+                touchTarget="control"
+                entries={p.toolActivities}
+                onStopWaiting={p.onStopWaiting}
+              />
+            ) : p.toolActivities.length || p.hasWork ? (
+              <VoiceActionsButton
+                ref={actionsToggle}
+                touchTarget="control"
+                entries={p.toolActivities}
+                aria-expanded={details?.tab === "actions"}
+                aria-controls={p.fullScreen ? detailsId : undefined}
+                onClick={() => toggleDetails("actions")}
+              />
+            ) : null}
             <VoiceCompanionMoreMenu
               compact={false}
               live={live}
@@ -325,14 +403,14 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
                 touchTarget="control"
                 iconOnly
                 label={p.workPanelLabel ?? t("Live results")}
-                aria-expanded={workPanelShown && !chatShown}
+                aria-expanded={workPanelShown && !details}
                 aria-controls={workPanelId}
                 onClick={() => {
-                  setChatShown(false);
-                  if (!chatShown || !workPanelShown) p.onToggleWorkPanel?.();
+                  setRequest(undefined);
+                  if (!details || !workPanelShown) p.onToggleWorkPanel?.();
                 }}
               >
-                {workPanelShown && !chatShown ? (
+                {workPanelShown && !details ? (
                   <PanelRightClose className="icon-sm" />
                 ) : (
                   <PanelRight className="icon-sm" />
@@ -379,31 +457,33 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
         )}
       </header>
       <LiveText {...surfaceAttributes({ frame: "none" }, "sr-only")} text={p.liveText} />
+      {p.compact ? (
+        <LiveText
+          mode="assertive"
+          {...surfaceAttributes({ frame: "none" }, "sr-only")}
+          text={waiting ? waitingText : ""}
+        />
+      ) : null}
       {/* Unmounted when compact so open menus and popovers close with the expanded panel. */}
       {!p.compact && (
         <>
-          <div
-            className={styles.body}
-            data-call-stage={p.fullScreen || !chatShown || undefined}
-            data-call-chat={(!p.fullScreen && chatShown) || undefined}
-            data-call-live={live || undefined}
-          >
+          <div className={styles.body} data-call-stage="" data-call-live={live || undefined}>
             <VoiceCompanionStatus
               artwork={artwork}
               fullScreen={p.fullScreen}
               working={p.working}
               audioLevel={audioLevel}
+              outputLevel={p.outputLevel}
+              face={p.face}
               statusText={p.error ? voiceErrorTitle(p.error) : p.statusText}
               sessionStatusText={p.sessionStatusText}
               privacy={p.privacy}
-              scope={dockScope ? undefined : scope}
-              stage={Boolean(p.fullScreen) || !chatShown}
-              yielding={!p.fullScreen && !live && Boolean(p.error || p.hasWork)}
+              yielding={!p.fullScreen && !live && Boolean(p.error)}
               caption={caption}
               onStopWork={p.onStopWork}
             />
-            {p.sessionPicker}
-            {!p.fullScreen && chatShown ? <VoiceChatTranscript turns={p.chatTurns} /> : null}
+            {/* Voice cannot start before a session is chosen, so the choice comes first here. */}
+            {p.startDisabled ? p.sessionPicker : null}
             {p.error ? <VoiceErrorNotice error={p.error} onDismiss={p.onDismissError} /> : null}
             <LiveText
               mode="assertive"
@@ -411,7 +491,6 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
               text={[...new Set(p.error ? [voiceErrorTitle(p.error), p.error] : [])].join(": ")}
             />
             {p.recovery}
-            {p.voiceWork}
             {p.fullScreen && (p.choice || p.jobReview) ? (
               <div className={styles.decision}>
                 {p.choice}
@@ -424,10 +503,11 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
               </Text>
             ) : null}
           </div>
-          {/* Questions and job review open in their own panel beside the companion, so the
-              conversation stays readable while they are answered. */}
+          {/* Questions, job review and the details open in a panel beside the companion, so the
+              call stays in view. */}
           {!p.fullScreen && (p.choice || p.jobReview) && p.panel ? (
             <VoiceSidePanel
+              key="decision"
               panel={p.panel}
               label={p.choice ? t("Question") : t("Review jobs before starting")}
               openKey={p.sideKey ?? ""}
@@ -435,47 +515,31 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
               {p.choice}
               {p.jobReview}
             </VoiceSidePanel>
+          ) : !p.fullScreen && detailsPanel && p.panel ? (
+            <VoiceSidePanel key="details" panel={p.panel} label={t("Voice details")}>
+              {detailsPanel}
+            </VoiceSidePanel>
           ) : null}
           {p.fullScreen && (
             <section
-              ref={chatPanel}
-              id={chatPanelId}
-              aria-labelledby={chatLabelId}
-              hidden={!chatShown}
+              ref={detailsDrawer}
+              id={detailsId}
+              aria-label={t("Voice details")}
+              hidden={!details}
+              {...detailsMotion}
               {...surfaceAttributes(
-                { variant: "opaque-canvas", frame: "pane", edge: "responsive-start" },
-                styles.chatDrawer,
+                { variant: "opaque-canvas", frame: "pane", edge: "responsive-end" },
+                detailsMotion.className,
               )}
             >
-              {chatShown && (
-                <>
-                  <div className={styles.chatHeader}>
-                    <SectionLabel as="h3" id={chatLabelId}>
-                      {t("Conversation")}
-                    </SectionLabel>
-                    <Button touchTarget="control" iconOnly label={t("Close")} onClick={closeChat}>
-                      <X className="icon-sm" />
-                    </Button>
-                  </div>
-                  {p.chatTurns.length ? (
-                    <VoiceChatTranscript turns={p.chatTurns} />
-                  ) : (
-                    <EmptyState
-                      title={t("No messages yet")}
-                      description={t("Start talking and the transcript appears here.")}
-                      illustration="chat-empty"
-                      context="panel"
-                    />
-                  )}
-                </>
-              )}
+              {detailsPanel}
             </section>
           )}
           {p.fullScreen && (
             <div
               id={workPanelId}
               ref={p.workPanelRef}
-              hidden={!canShowDrawers || !workPanelShown || chatShown}
+              hidden={!canShowDrawers || !workPanelShown || Boolean(details)}
               {...drawerMotion}
               {...surfaceAttributes(
                 { variant: "opaque-canvas", frame: "pane", edge: "responsive-start" },
@@ -486,23 +550,34 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
             </div>
           )}
           <div
-            data-scope-dock={dockScope || undefined}
-            {...surfaceAttributes(
-              { frame: !p.fullScreen && chatShown ? "pane" : "none", edge: "block-start" },
-              styles.actions,
-            )}
+            data-call-dock=""
+            data-waiting={waiting || undefined}
+            {...surfaceAttributes({ frame: "none" }, styles.actions)}
           >
-            {dockScope ? scope : null}
+            {waiting ? (
+              <InlineMessage
+                tone="warning"
+                live="assertive"
+                className="justify-self-center"
+                action={
+                  details?.tab === "actions"
+                    ? undefined
+                    : { label: t("Show actions"), onClick: () => showDetails("actions") }
+                }
+              >
+                {waitingText}
+              </InlineMessage>
+            ) : null}
             <VoiceCompanionControls
               status={p.status}
               startDisabled={p.startDisabled}
               muted={p.muted}
               speakerMuted={p.speakerMuted}
               manual={p.manual}
-              chatShown={chatShown}
+              chatShown={details?.tab === "conversation"}
               chatToggleRef={chatToggle}
-              chatPanelId={p.fullScreen ? chatPanelId : undefined}
-              onToggleChat={() => setChatShown(!chatShown)}
+              chatPanelId={p.fullScreen ? detailsId : undefined}
+              onToggleChat={() => toggleDetails("conversation")}
               chatHidden={!canShowDrawers}
               reconnect={Boolean(p.error) && canReconnectVoiceError(p.error)}
               onStart={() => {

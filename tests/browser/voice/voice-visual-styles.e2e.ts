@@ -170,8 +170,15 @@ for (const [theme, width] of workViewports) {
     const transcript = panel.getByRole("list", { name: "Conversation" });
     await expect(transcript.getByText("What can I do in this project?")).toBeVisible();
     await expect(transcript.getByText("The fixture project is available.")).toBeVisible();
-    const strip = panel.locator('[data-layout="strip"]');
-    await expect(strip.locator('canvas[data-call-art="orb"][data-size="strip"]')).toBeVisible();
+    // The conversation opens beside the call, which keeps its orb and its controls.
+    await expect(panel.locator('canvas[data-call-art="orb"][data-size="stage"]')).toBeVisible();
+    const stageBox = (await panel.locator("[data-call-stage]").boundingBox())!;
+    const detailsBox = (await panel.locator("[data-voice-details]").boundingBox())!;
+    expect(
+      detailsBox.x >= stageBox.x + stageBox.width ||
+        detailsBox.x + detailsBox.width <= stageBox.x ||
+        detailsBox.y + detailsBox.height <= stageBox.y,
+    ).toBe(true);
     await expect(panel.locator('canvas[data-call-art="backdrop"]')).toBeVisible();
     await expect(panel.getByRole("button", { name: "Mute microphone", exact: true })).toBeVisible();
     await panel.screenshot({ path: join(directory, `${theme}-${width}.png`) });
@@ -230,7 +237,7 @@ for (const [theme, width] of workViewports) {
     const panel = page.locator("section[data-voice-state]");
     const orb = panel.locator('canvas[data-call-art="orb"]');
     const chat = panel.getByRole("button", { name: "Conversation", exact: true });
-    const transcript = panel.getByRole("region", { name: "Conversation" });
+    const transcript = panel.getByRole("region", { name: "Voice details" });
     const results = panel.getByRole("region", { name: "Live results", exact: true });
     const resultHeading = results.getByRole("heading", { name: "Test results", exact: true });
     const resultsToggle = panel.getByRole("button", { name: "Live results", exact: true });
@@ -254,6 +261,15 @@ for (const [theme, width] of workViewports) {
     await expect(chat).toHaveAttribute("aria-pressed", "true");
     await expect(transcript.getByText("No messages yet")).toBeVisible();
     await expect(orb).toBeVisible();
+    // The details are at the left of the full screen, the call stays at their right.
+    const drawerBounds = (await transcript.boundingBox())!;
+    expect(drawerBounds.x).toBeLessThan(2);
+    expect((await orb.boundingBox())!.x).toBeGreaterThanOrEqual(
+      drawerBounds.x + drawerBounds.width - 1,
+    );
+    await transcript.getByRole("tab", { name: "Actions" }).click();
+    await expect(transcript.getByText("No actions yet")).toBeVisible();
+    await transcript.getByRole("tab", { name: "Conversation" }).click();
     expect((await start.boundingBox())!.y).toBe(startBounds.y);
     await assertNoClipping();
     await transcript.getByRole("button", { name: "Close", exact: true }).click();
@@ -312,7 +328,7 @@ for (const [theme, width] of workViewports) {
     const panel = page.locator("section[data-voice-state]");
     await panel.getByRole("button", { name: "Full screen", exact: true }).click();
     await panel.getByRole("button", { name: "Start voice", exact: true }).click();
-    const scope = panel.getByRole("radio", { name: "All projects", exact: true });
+    const target = panel.locator("header [data-voice-target]");
     const disconnect = panel.getByRole("button", { name: "Disconnect voice", exact: true });
     await expect(disconnect).toBeVisible();
     const controlsBefore = await disconnect.boundingBox();
@@ -329,7 +345,7 @@ for (const [theme, width] of workViewports) {
     await panel.screenshot({
       path: join(captures, `${theme}-${width}-fullscreen-room-notice.png`),
     });
-    await expect(scope).toBeVisible();
+    await expect(target).toBeVisible();
     // Product defect (open): the dock hides the Conversation button while a question is pending,
     // so the controls re-center and Disconnect moves 24px under the pointer.
     expect(await disconnect.boundingBox()).toEqual(controlsBefore);
@@ -365,7 +381,7 @@ test("fullscreen voice questions stay accessible with the conversation open on a
   const panel = page.locator("section[data-voice-state]");
   await panel.getByRole("button", { name: "Full screen", exact: true }).click();
   await panel.getByRole("button", { name: "Start voice", exact: true }).click();
-  const chat = panel.getByRole("region", { name: "Conversation" });
+  const chat = panel.getByRole("region", { name: "Voice details" });
   await panel.getByRole("button", { name: "Conversation", exact: true }).click();
   await expect(chat).toBeVisible();
   await page.evaluate(() => {
@@ -432,7 +448,8 @@ for (const [theme, width] of workViewports)
     await expect(panel).not.toHaveAttribute("data-voice-state", "assistant");
     await panel.getByRole("button", { name: "Mute microphone", exact: true }).click();
     await expect(panel.getByText("Connected · Microphone off", { exact: true })).toBeVisible();
-    await check("connected", true);
+    // With the microphone off the orb comes to rest and stops painting.
+    await check("connected", false);
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.playback(true));
     await expect(panel.getByText("Assistant speaking", { exact: true })).toBeVisible();
     await expect(orb).toHaveAttribute("data-state", "assistant");
@@ -443,7 +460,7 @@ for (const [theme, width] of workViewports)
     await check("off", true);
   });
 for (const [theme, width] of workViewports)
-  test(`short voice panel keeps scope controls reachable ${theme} ${width}`, async ({ page }) => {
+  test(`short voice panel keeps its target reachable ${theme} ${width}`, async ({ page }) => {
     await mkdir(captures, { recursive: true });
     await page.addInitScript(() => {
       localStorage.setItem("bycoda:voice-size", JSON.stringify({ width: 320, height: 260 }));
@@ -452,8 +469,10 @@ for (const [theme, width] of workViewports)
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global&working`);
     await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
-    const globalScope = panel.getByRole("radio", { name: "All projects", exact: true });
-    const projectScope = panel.getByRole("radio", { name: "This project", exact: true });
+    const target = panel.locator('header button[aria-haspopup="dialog"]').first();
+    const choices = page.getByRole("dialog", { name: "Voice target" });
+    const globalScope = choices.getByRole("radio", { name: "All projects", exact: true });
+    const projectScope = choices.getByRole("radio", { name: "This project", exact: true });
     const start = panel.getByRole("button", { name: "Start voice", exact: true });
     await start.click();
     await page.evaluate(() => {
@@ -465,16 +484,13 @@ for (const [theme, width] of workViewports)
       await panel.screenshot({
         path: join(captures, `${theme}-${width}-short-scope-${state}.png`),
       });
-      for (const control of [
-        globalScope,
-        projectScope,
-        panel.getByRole("button", { name: action }),
-      ])
+      for (const control of [target, panel.getByRole("button", { name: action })])
         await expect(control).toBeInViewport({ ratio: 0.99 });
     };
     await assertControls("live", "Disconnect voice");
     await panel.getByRole("button", { name: "Disconnect voice", exact: true }).click();
     await assertControls("idle", "Start voice");
+    await target.click();
     await projectScope.click();
     await expect(projectScope).toBeChecked();
     await globalScope.click();
@@ -507,10 +523,8 @@ for (const theme of ["light", "dark"])
         await expect(orb).toBeInViewport({ ratio: 0.99 });
         expect((await orb.boundingBox())!.width).toBeGreaterThanOrEqual(height < 300 ? 84 : 220);
         const stageBounds = (await stage.boundingBox())!;
-        const scope = panel.getByRole("radiogroup", { name: "Voice scope" });
-        await expect(scope).toBeInViewport({ ratio: 0.99 });
-        const scopeBounds = (await scope.boundingBox())!;
-        expect(scopeBounds.y - (stageBounds.y + stageBounds.height)).toBeLessThan(32);
+        const buttonBounds = (await button.boundingBox())!;
+        expect(buttonBounds.y - (stageBounds.y + stageBounds.height)).toBeLessThan(40);
         await panel.screenshot({ path: join(captures, `${theme}-${width}-stage-${action}.png`) });
       };
       await assertStage("Start voice");

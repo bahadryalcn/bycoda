@@ -20,6 +20,7 @@ import { Timestamp } from "../../../../shared/ui/Timestamp";
 import {
   groupVoiceWork,
   isOlderVoiceWork,
+  uniqueVoiceWork,
   voiceWorkSessionTitle,
 } from "../../model/voiceWorkGroups";
 import { voiceWorkKind, type VoiceWorkEntry } from "../../model/voiceWorkLedger";
@@ -46,12 +47,13 @@ function entryTitle(entry: VoiceWorkEntry) {
 }
 
 /**
- * Work the voice assistant started, grouped by project, newest first: the work's title, a status
- * and its age. Reads and navigation never appear. A row with a session opens it; finished work
- * from more than six hours ago sits behind "Show older"; the section is absent while the ledger is empty.
+ * Work the voice assistant started, grouped by project, newest first: one row per piece of work
+ * with its title, status and age. Reads and navigation never appear. A row with a session opens
+ * it; finished work from more than six hours ago sits behind "Show older"; the section is absent
+ * while the ledger is empty.
  */
 export function VoiceWorkList({
-  entries,
+  entries: records,
   onOpenSession,
   now = Date.now,
 }: {
@@ -67,7 +69,8 @@ export function VoiceWorkList({
   const colors = useTabGroupColors();
   const customColors = useTabGroupCustomColors();
   const mascots = useTabGroupMascots();
-  if (!entries.length) return null;
+  if (!records.length) return null;
+  const entries = uniqueVoiceWork(records);
   const at = now();
   const recent = entries.filter((entry) => !isOlderVoiceWork(entry, at));
   const older = entries.filter((entry) => isOlderVoiceWork(entry, at));

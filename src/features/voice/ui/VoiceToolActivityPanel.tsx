@@ -1,7 +1,7 @@
 import { Spinner } from "../../../shared/ui/Spinner";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text, type TextTone } from "../../../shared/ui/Text";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type MouseEvent, type Ref } from "react";
 import { Button } from "../../../shared/ui/Button";
 import { Popover } from "../../../shared/ui/Popover";
 import { StatusDot } from "../../../shared/ui/StatusDot";
@@ -34,43 +34,55 @@ export function voiceActionLabel(name: string) {
   return name.replace(/^(?:workspace|app|conversation)[._]/, "").replace(/[._]+/g, " ");
 }
 
-/** Shared action history for the companion and detached window. Status and duration
- * have their own slots so long tool names and uncertain outcomes stay readable. */
-export function VoiceToolActivityPanel({
+const isLive = (entry: VoiceToolActivityEntry) =>
+  entry.state === "running" || entry.state === "waiting-owner";
+
+/**
+ * The rows of the action list: live actions first, then finished ones with the newest first.
+ * Finished calls with the same action, target and result are one row with a count. Live actions
+ * are never merged, because each has its own Stop waiting.
+ */
+function actionRows(entries: readonly VoiceToolActivityEntry[]) {
+  const rows = entries.filter(isLive).map((entry) => ({ entry, count: 1 }));
+  const finished = new Map<string, { entry: VoiceToolActivityEntry; count: number }>();
+  for (const entry of entries.filter((item) => !isLive(item)).reverse()) {
+    const key = JSON.stringify([entry.name, entry.target, entry.projectPath, entry.state]);
+    const row = finished.get(key);
+    if (row) row.count++;
+    else finished.set(key, { entry, count: 1 });
+  }
+  return [...rows, ...finished.values()];
+}
+
+/** Icon button with the number of actions, if any; it opens the list of them. */
+export function VoiceActionsButton({
   entries,
-  onStopWaiting,
   touchTarget,
+  ...button
 }: {
   entries: readonly VoiceToolActivityEntry[];
   touchTarget?: "control";
-  onStopWaiting: (id: string) => void;
+  ref?: Ref<HTMLButtonElement>;
+  "aria-haspopup"?: "dialog";
+  "aria-expanded": boolean;
+  "aria-controls"?: string;
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
 }) {
-  const [, refresh] = useState(0);
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const running = entries.some(
-    (entry) => entry.state === "running" || entry.state === "waiting-owner",
-  );
-  // Keep elapsed time current while an action is running or awaiting its owner.
-  useEffect(() => {
-    if (!running) return;
-    return subscribeVoiceSecond(() => refresh((value) => value + 1));
-  }, [running]);
-  if (!entries.length) return null;
+  const running = entries.some(isLive);
+  const count = entries.length;
   const label = running ? t("Taking action…") : t("Voice actions");
   return (
-    <>
-      <Button
-        touchTarget={touchTarget}
-        iconOnly
-        variant="ghost"
-        className={styles.trigger}
-        data-running={running || undefined}
-        label={`${label} (${entries.length})`}
-        aria-haspopup="dialog"
-        aria-expanded={Boolean(anchor)}
-        onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
-      >
-        {running ? <Spinner size="sm" /> : <Wrench className="icon-sm" />}
+    <Button
+      {...button}
+      touchTarget={touchTarget}
+      iconOnly
+      variant="ghost"
+      className={styles.trigger}
+      data-running={running || undefined}
+      label={count ? `${label} (${count})` : label}
+    >
+      {running ? <Spinner size="sm" /> : <Wrench className="icon-sm" />}
+      {count ? (
         <Text
           as="span"
           size="micro"
@@ -84,9 +96,128 @@ export function VoiceToolActivityPanel({
           )}
           aria-hidden="true"
         >
-          {entries.length > 99 ? "99+" : entries.length}
+          {count > 99 ? "99+" : count}
         </Text>
-      </Button>
+      ) : null}
+    </Button>
+  );
+}
+
+/** The voice actions. Status and duration have their own slots so long tool names and uncertain
+ * outcomes stay readable. A target that every action shares is shown once, above the rows. */
+export function VoiceToolActivityList({
+  entries,
+  onStopWaiting,
+  touchTarget,
+}: {
+  entries: readonly VoiceToolActivityEntry[];
+  touchTarget?: "control";
+  onStopWaiting: (id: string) => void;
+}) {
+  const [, refresh] = useState(0);
+  const running = entries.some(isLive);
+  // Keep elapsed time current while an action is running or awaiting its owner.
+  useEffect(() => {
+    if (!running) return;
+    return subscribeVoiceSecond(() => refresh((value) => value + 1));
+  }, [running]);
+  if (!entries.length) return null;
+  const rows = actionRows(entries);
+  const target = entries[0]!.target;
+  const shared = rows.length > 1 && target && entries.every((entry) => entry.target === target);
+  return (
+    <div className={styles.actions}>
+      {shared ? (
+        <Text as="div" size="caption" tone="muted" wrap="anywhere">
+          {target}
+        </Text>
+      ) : null}
+      <ul className={styles.list}>
+        {rows.map(({ entry, count }) => {
+          // Technical ids stay out of the row; the stop button's name keeps them so each action stays unique.
+          const details = [entry.name, entry.target, entry.requestId].filter(Boolean).join(" · ");
+          return (
+            <li className={styles.row} data-state={entry.state} key={entry.id}>
+              <div className={styles.marker}>
+                {entry.state === "running" ? (
+                  <Spinner size="sm" />
+                ) : (
+                  <StatusDot
+                    tone={
+                      entry.state === "returned"
+                        ? "muted"
+                        : entry.state === "failed"
+                          ? "danger"
+                          : "warning"
+                    }
+                  />
+                )}
+              </div>
+              <div className={styles.details}>
+                <Text as="div" size="secondary" weight="medium" tone="primary" wrap="anywhere">
+                  {voiceActionLabel(entry.name)}
+                </Text>
+                <Text
+                  as="div"
+                  size="caption"
+                  leading="normal"
+                  tone={STATUS_TONE[entry.state]}
+                  wrap="anywhere"
+                >
+                  {statusLabels()[entry.state]}
+                </Text>
+                {entry.target && !shared ? (
+                  <Text as="div" size="caption" tone="muted" wrap="anywhere">
+                    {entry.target}
+                  </Text>
+                ) : null}
+              </div>
+              <Text size="caption" tone="muted" className="tabular-nums">
+                {count > 1
+                  ? t("{p1} times", { p1: count })
+                  : formatDuration(entry.elapsedMs ?? elapsedSince(entry.startedAt))}
+              </Text>
+              {isLive(entry) && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  touchTarget={touchTarget}
+                  className={styles.stop}
+                  label={t("Stop waiting for {p0}", { p0: details })}
+                  onClick={() => onStopWaiting(entry.id)}
+                >
+                  {t("Stop waiting")}
+                </Button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/** The action list behind its button, for the voice window outside the app. */
+export function VoiceToolActivityPanel({
+  entries,
+  onStopWaiting,
+  touchTarget,
+}: {
+  entries: readonly VoiceToolActivityEntry[];
+  touchTarget?: "control";
+  onStopWaiting: (id: string) => void;
+}) {
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  if (!entries.length) return null;
+  return (
+    <>
+      <VoiceActionsButton
+        entries={entries}
+        touchTarget={touchTarget}
+        aria-haspopup="dialog"
+        aria-expanded={Boolean(anchor)}
+        onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
+      />
       {anchor && (
         <Popover
           anchor={anchor}
@@ -98,68 +229,11 @@ export function VoiceToolActivityPanel({
           tabIndex={0}
           onDismiss={() => setAnchor(null)}
         >
-          <ul className={styles.list}>
-            {entries.map((entry) => {
-              const live = entry.state === "running" || entry.state === "waiting-owner";
-              // Technical ids stay out of the row; the stop button's name keeps them so each action stays unique.
-              const details = [entry.name, entry.target, entry.requestId]
-                .filter(Boolean)
-                .join(" · ");
-              return (
-                <li className={styles.row} data-state={entry.state} key={entry.id}>
-                  <div className={styles.marker}>
-                    {entry.state === "running" ? (
-                      <Spinner size="sm" />
-                    ) : (
-                      <StatusDot
-                        tone={
-                          entry.state === "returned"
-                            ? "muted"
-                            : entry.state === "failed"
-                              ? "danger"
-                              : "warning"
-                        }
-                      />
-                    )}
-                  </div>
-                  <div className={styles.details}>
-                    <Text as="div" size="secondary" weight="medium" tone="primary" wrap="anywhere">
-                      {voiceActionLabel(entry.name)}
-                    </Text>
-                    <Text
-                      as="div"
-                      size="caption"
-                      leading="normal"
-                      tone={STATUS_TONE[entry.state]}
-                      wrap="anywhere"
-                    >
-                      {statusLabels()[entry.state]}
-                    </Text>
-                    {entry.target ? (
-                      <Text as="div" size="caption" tone="muted" wrap="anywhere">
-                        {entry.target}
-                      </Text>
-                    ) : null}
-                  </div>
-                  <Text size="caption" tone="muted" className="tabular-nums">
-                    {formatDuration(entry.elapsedMs ?? elapsedSince(entry.startedAt))}
-                  </Text>
-                  {live && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      touchTarget={touchTarget}
-                      className={styles.stop}
-                      label={t("Stop waiting for {p0}", { p0: details })}
-                      onClick={() => onStopWaiting(entry.id)}
-                    >
-                      {t("Stop waiting")}
-                    </Button>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
+          <VoiceToolActivityList
+            entries={entries}
+            touchTarget={touchTarget}
+            onStopWaiting={onStopWaiting}
+          />
         </Popover>
       )}
     </>

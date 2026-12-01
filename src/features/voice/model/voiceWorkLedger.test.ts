@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { isOlderVoiceWork } from "./voiceWorkGroups";
+import { isOlderVoiceWork, uniqueVoiceWork } from "./voiceWorkGroups";
 import {
   VOICE_WORK_DUPLICATE_WINDOW_MS,
   VOICE_WORK_LEDGER_MAX_AGE_MS,
@@ -76,6 +76,74 @@ describe("tracking", () => {
       }),
     ).toBeUndefined();
     expect(ledger.entries()).toHaveLength(0);
+  });
+
+  // Regression: one "show my usage" request listed the owner's sentence once per read and view.
+  it("never records reading, showing or arranging something as work", () => {
+    const { ledger } = setup();
+    for (const action of [
+      "workspace.usage.report",
+      "workspace.live_work.present",
+      "workspace.live_work.catalog",
+      "workspace.search.query",
+      "workspace.views.close",
+    ]) {
+      expect(isTrackedVoiceWork("app_tool_call", action)).toBe(false);
+      ledger.start({ tool: "app_tool_call", action, args: {}, request: "show my usage" });
+    }
+    expect(ledger.entries()).toHaveLength(0);
+  });
+});
+
+describe("unique work", () => {
+  const record = (id: string, overrides: Partial<VoiceWorkEntry> = {}): VoiceWorkEntry => ({
+    id,
+    tool: "app_tool_call",
+    action: "workspace.sessions.submit",
+    request: "fix the shop",
+    startedAt: T0,
+    status: "done",
+    projectPath: "C:/Projects/shop",
+    sessionIds: [],
+    jobIds: [],
+    ...overrides,
+  });
+
+  it("shows several calls about one session once, with its title and every link", () => {
+    const work = uniqueVoiceWork([
+      record("c", { startedAt: T0 + 2, sessionIds: ["s1"], progress: "working" }),
+      record("b", { startedAt: T0 + 1, sessionIds: ["s1"], jobIds: ["j1"], title: "Shop" }),
+      record("a", { jobIds: ["j1"] }),
+    ]);
+    expect(work).toHaveLength(1);
+    expect(work[0]).toMatchObject({
+      id: "c",
+      title: "Shop",
+      progress: "working",
+      sessionIds: ["s1"],
+      jobIds: ["j1"],
+    });
+  });
+
+  it("joins an unlinked call to its request's work and keeps an unknown result visible", () => {
+    const work = uniqueVoiceWork([
+      record("retry", { startedAt: T0 + 1, sessionIds: ["s1"], progress: "working" }),
+      record("first", { status: "uncertain" }),
+    ]);
+    expect(work).toHaveLength(1);
+    expect(work[0]).toMatchObject({ status: "uncertain", sessionIds: ["s1"] });
+  });
+
+  it("keeps separate sessions, projects and unnamed calls apart", () => {
+    expect(
+      uniqueVoiceWork([
+        record("a", { sessionIds: ["s1"] }),
+        record("b", { sessionIds: ["s2"] }),
+        record("c", { projectPath: "C:/Projects/site" }),
+        record("d", { request: "" }),
+        record("e", { request: "" }),
+      ]),
+    ).toHaveLength(5);
   });
 });
 

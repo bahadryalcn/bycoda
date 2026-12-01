@@ -2,7 +2,7 @@ import { projectKey } from "../../../shared/lib/paths";
 import { elapsedSince } from "../../../shared/lib/time/timestamps";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
 import { splitSessionTitle } from "../../usage/public/recordedSessionRows";
-import type { VoiceWorkEntry } from "./voiceWorkLedger";
+import { voiceWorkKind, type VoiceWorkEntry } from "./voiceWorkLedger";
 
 /** Finished work older than this moves behind the list's "Show older" toggle (the ledger keeps 24 h). */
 export const VOICE_WORK_OLDER_MS = 6 * 60 * 60 * 1000;
@@ -13,6 +13,70 @@ export type VoiceWorkGroup = {
   projectPath?: string;
   entries: VoiceWorkEntry[];
 };
+
+/** The state the owner has to act on first; the newest entry wins between equals. */
+function urgency(entry: VoiceWorkEntry) {
+  if (entry.progress === "waiting") return 4;
+  // A later success does not settle an earlier unknown effect, so it stays visible.
+  if (entry.status === "uncertain") return 3;
+  if (entry.progress === "stalled") return 2;
+  if (entry.status === "running" || entry.progress === "working") return 1;
+  return 0;
+}
+
+/**
+ * One entry per piece of work. The ledger records every tool call, so creating a session and then
+ * writing to it, or retrying a call, leaves several records of the same work. Records that share a
+ * session or a job are one. A record with neither joins the work its request started in that
+ * project. The result is newest first.
+ */
+export function uniqueVoiceWork(entries: readonly VoiceWorkEntry[]): VoiceWorkEntry[] {
+  const requestKey = (entry: VoiceWorkEntry) =>
+    `${entry.projectPath ? projectKey(entry.projectPath) : ""}\n${entry.request}`;
+  const isProject = (entry: VoiceWorkEntry) => voiceWorkKind(entry) === "project";
+  const isLinked = (entry: VoiceWorkEntry) =>
+    !isProject(entry) && entry.sessionIds.length + entry.jobIds.length > 0;
+  let groups: VoiceWorkEntry[][] = [];
+  for (const entry of entries.filter(isLinked)) {
+    const matches = groups.filter((group) =>
+      group.some(
+        (other) =>
+          other.sessionIds.some((id) => entry.sessionIds.includes(id)) ||
+          other.jobIds.some((id) => entry.jobIds.includes(id)),
+      ),
+    );
+    // One record can connect two groups that had nothing in common before it.
+    groups = groups.filter((group) => !matches.includes(group));
+    groups.push([...matches.flat(), entry]);
+  }
+  for (const entry of entries.filter((item) => !isLinked(item))) {
+    const group = entry.request
+      ? groups.find((candidate) =>
+          candidate.some(
+            (other) =>
+              isProject(other) === isProject(entry) && requestKey(other) === requestKey(entry),
+          ),
+        )
+      : undefined;
+    if (group) group.push(entry);
+    else groups.push([entry]);
+  }
+  return groups
+    .map((group) => {
+      if (group.length === 1) return group[0]!;
+      const records = [...group].sort((a, b) => b.startedAt - a.startedAt);
+      const lead = records.reduce((best, entry) => (urgency(entry) > urgency(best) ? entry : best));
+      const title = records.find((entry) => entry.title)?.title;
+      return {
+        ...lead,
+        startedAt: records[0]!.startedAt,
+        sessionIds: [...new Set(records.flatMap((entry) => entry.sessionIds))],
+        jobIds: [...new Set(records.flatMap((entry) => entry.jobIds))],
+        ...(title ? { title } : {}),
+      };
+    })
+    .sort((a, b) => b.startedAt - a.startedAt);
+}
 
 /** Entries grouped by project, in the order each project's newest entry appears. */
 export function groupVoiceWork(entries: readonly VoiceWorkEntry[]): VoiceWorkGroup[] {

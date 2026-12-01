@@ -85,6 +85,12 @@ const READ_VERBS = new Set([
   "check",
   "wait",
 ]);
+/**
+ * Desktop actions that only read, show or arrange something, whatever their verb. A question such
+ * as "show my usage" runs several of them, and each one used to become a row of started work.
+ */
+const VIEW_ACTION =
+  /^workspace\.(?:live_work|views|usage|search|today|events|voice|mcp|conversation_tools)\./u;
 /** Results that mean nothing was dispatched, so the call is not started work. */
 const NOT_DISPATCHED = new Set(["refused", "rejected", "cancelled", "awaiting_review"]);
 const TERMINAL_JOB = new Set(["done", "failed", "cancelled"]);
@@ -94,6 +100,7 @@ export function isTrackedVoiceWork(tool: string, action?: string): boolean {
   if (ALWAYS_TRACKED.has(tool)) return true;
   if (tool !== "app_tool_call") return false;
   if (!action) return true;
+  if (VIEW_ACTION.test(action)) return false;
   const verb = action.split(".").pop() ?? action;
   return !READ_VERBS.has(verb);
 }

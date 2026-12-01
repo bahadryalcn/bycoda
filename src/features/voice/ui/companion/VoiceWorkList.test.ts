@@ -27,7 +27,7 @@ const entry = (overrides: Partial<VoiceWorkEntry> = {}): VoiceWorkEntry => ({
   request: "build a game",
   startedAt: Date.now() - 5 * 60_000,
   status: "done",
-  sessionIds: ["s1"],
+  sessionIds: [`session-${overrides.id ?? "w1"}`],
   jobIds: [],
   projectPath: "C:\\Projects\\games",
   title: "Snake game",
@@ -79,6 +79,17 @@ const render = (entries: VoiceWorkEntry[], now?: () => number) =>
   act(async () =>
     root.render(createElement(VoiceWorkList, { entries, onOpenSession: vi.fn(), now })),
   );
+
+it("shows repeated calls about one session as one row", async () => {
+  await render([
+    entry({ id: "c", sessionIds: ["s1"], startedAt: Date.now() }),
+    entry({ id: "b", sessionIds: ["s1"], title: undefined }),
+    entry({ id: "a", sessionIds: ["s1"], title: undefined }),
+  ]);
+  expect(container.querySelectorAll("[data-voice-work-id]")).toHaveLength(1);
+  expect(container.textContent).toContain("Snake game");
+  expect(container.textContent).not.toContain("build a game");
+});
 
 it("groups rows under one header per project", async () => {
   await render([

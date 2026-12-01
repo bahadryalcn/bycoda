@@ -12,9 +12,9 @@ import { placeVoiceSidePanel, type VoiceSidePlacement } from "../../model/voiceS
 import styles from "./VoiceCompanionParts.module.css";
 
 /**
- * Open question or job review beside the expanded companion, so the conversation stays in view.
- * It follows the companion as it moves or resizes, opens on the side with room (above it when
- * neither side fits, inside it in a small window) and scrolls to its actions when it opens.
+ * Open question, job review or details beside the expanded companion, so the call stays in view.
+ * It follows the companion as it moves or resizes and opens on the side with room (above it when
+ * neither side fits, inside it in a small window). A question or review scrolls to its actions.
  */
 export function VoiceSidePanel({
   panel,
@@ -23,10 +23,13 @@ export function VoiceSidePanel({
   children,
 }: {
   panel: RefObject<HTMLElement | null>;
-  /** Names the panel's content (a question or the job review), for its landmark. */
+  /** Names the panel's content (a question, the job review or the details), for its landmark. */
   label: string;
-  /** Changes when a different question or review opens; scrolls the new one to its actions. */
-  openKey: string;
+  /**
+   * Changes when a different question or review opens; scrolls the new one to its actions.
+   * Without it the panel opens at its start.
+   */
+  openKey?: string;
   children: ReactNode;
 }) {
   const [placement, setPlacement] = useState<VoiceSidePlacement | null>(null);
@@ -63,7 +66,7 @@ export function VoiceSidePanel({
   }, [panel]);
   const side = placement?.side;
   useEffect(() => {
-    if (!side) return;
+    if (!side || openKey === undefined) return;
     // After the card focuses its first option, bring the answer actions into view.
     const frame = requestAnimationFrame(() => {
       const node = scroller.current;

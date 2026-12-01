@@ -51,6 +51,8 @@ export type VoiceSettings = {
   allowBargeIn?: boolean;
   /** Opt-in: drop hesitations ("eee", "um") from the owner's recognized speech. */
   removeFillers?: boolean;
+  /** The call orb becomes a face while the assistant speaks. Missing means on. */
+  speakingFace?: boolean;
   /** Opt-in: speak when the owner returns, then listen for a bounded window. Off by default. */
   returnCall?: boolean;
   /** Opt-in: a local listener opens Talk after the wake phrase; the sleep phrase closes it. */
@@ -129,6 +131,10 @@ function wakePhraseField(key: "wakePhrase" | "sleepPhrase", raw: unknown) {
     ? { [key]: text }
     : {};
 }
+/** A saved audio device. The id "default" means the system default, the same as no device. */
+function deviceField(key: "microphoneId" | "speakerOutputId", id: unknown) {
+  return typeof id === "string" && id.length <= 300 && id !== "default" ? { [key]: id } : {};
+}
 function boundedText(value: unknown, max: number): string {
   return typeof value === "string" ? truncateCodeUnits(value, max) : "";
 }
@@ -203,12 +209,8 @@ export function normalizeVoiceSettings(value: VoiceSettings): VoiceSettings {
     value.manualTurnEndRevision >= 0
       ? { manualTurnEndRevision: value.manualTurnEndRevision }
       : {}),
-    ...(typeof value?.microphoneId === "string" && value.microphoneId.length <= 300
-      ? { microphoneId: value.microphoneId }
-      : {}),
-    ...(typeof value?.speakerOutputId === "string" && value.speakerOutputId.length <= 300
-      ? { speakerOutputId: value.speakerOutputId }
-      : {}),
+    ...deviceField("microphoneId", value?.microphoneId),
+    ...deviceField("speakerOutputId", value?.speakerOutputId),
     ...(typeof value?.turnEndSilence === "number" &&
     Number.isFinite(value.turnEndSilence) &&
     value.turnEndSilence >= 0.5 &&
@@ -220,6 +222,7 @@ export function normalizeVoiceSettings(value: VoiceSettings): VoiceSettings {
       : {}),
     ...(typeof value?.allowBargeIn === "boolean" ? { allowBargeIn: value.allowBargeIn } : {}),
     ...(value?.removeFillers === true ? { removeFillers: true } : {}),
+    ...(value?.speakingFace === false ? { speakingFace: false } : {}),
     ...(value?.returnCall === true ? { returnCall: true } : {}),
     ...(value?.wakeEnabled === true ? { wakeEnabled: true } : {}),
     ...wakePhraseField("wakePhrase", value?.wakePhrase),

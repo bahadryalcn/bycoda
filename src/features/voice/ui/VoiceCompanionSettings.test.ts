@@ -2,7 +2,11 @@
 import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { VoiceMemoryRow, VoiceVisualStyleRow } from "./VoiceCompanionSettings";
+import {
+  VoiceMemoryRow,
+  VoiceSpeakingFaceRow,
+  VoiceVisualStyleRow,
+} from "./VoiceCompanionSettings";
 import { loadVoiceSettings } from "../model/voiceSettings";
 import { loadVoiceMemory, saveVoiceMemory } from "../model/voiceMemory";
 vi.mock("./VoiceVisualizer", () => ({ VoiceVisualizer: () => null }));
@@ -26,6 +30,7 @@ it("links to the Room's memory notes, toggles local memory and chooses the visua
           null,
           createElement(VoiceMemoryRow, { assistantMemoryCount: 7 }),
           createElement(VoiceVisualStyleRow, { settings: loadVoiceSettings(), change }),
+          createElement(VoiceSpeakingFaceRow, { settings: loadVoiceSettings(), change }),
         ),
       ),
     );
@@ -44,6 +49,12 @@ it("links to the Room's memory notes, toggles local memory and chooses the visua
     expect(loadVoiceMemory()).toEqual({ ...memory, enabled: false });
     await act(async () => button("Orb").click());
     expect(change).toHaveBeenCalledExactlyOnceWith({ visual: "orb" });
+    const face = host.querySelector<HTMLButtonElement>(
+      '[role="switch"][aria-label="Show a face while speaking"]',
+    )!;
+    expect(face.getAttribute("aria-checked")).toBe("true");
+    await act(async () => face.click());
+    expect(change).toHaveBeenLastCalledWith({ speakingFace: false });
   } finally {
     window.removeEventListener("bycoda:open-assistant", open);
     await act(async () => root.unmount());

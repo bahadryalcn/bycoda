@@ -39,7 +39,7 @@ test("floating window has one way back to the app", async ({ page }) => {
     .toBe(true);
 });
 // Replies are chat bubbles in the companion's "Conversation" list; the newest one is last.
-// The transcript sits behind the call screen's Conversation toggle; it exists once voice is live.
+// The transcript opens beside the call from its Conversation toggle.
 const showConversation = (panel: Locator) =>
   panel.getByRole("button", { name: "Conversation", exact: true }).click();
 const lastReply = (panel: Locator) =>
@@ -270,8 +270,14 @@ for (const theme of ["light", "dark"])
       );
       await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
-      await expect(panel.getByRole("radio", { name: "All projects", exact: true })).toBeChecked();
-      await expect(panel.getByRole("radio", { name: "This project", exact: true })).toBeVisible();
+      const openTarget = () =>
+        panel.locator('header button[aria-haspopup="dialog"]').first().click();
+      const target = page.getByRole("dialog", { name: "Voice target" });
+      await openTarget();
+      await expect(target.getByRole("radio", { name: "All projects", exact: true })).toBeChecked();
+      await expect(target.getByRole("radio", { name: "This project", exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(target).toHaveCount(0);
       await panel.screenshot({ path: join(output, `${theme}-${width}-ready.png`) });
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await expect.poll(() => page.evaluate(() => (window as any).fixtureVoice.connects)).toBe(1);
@@ -299,9 +305,12 @@ for (const theme of ["light", "dark"])
           return Math.max(...tops) - Math.min(...tops);
         })
         .toBeLessThanOrEqual(1);
-      await panel.getByRole("radio", { name: "This project", exact: true }).click();
-      await expect(panel.getByRole("button", { name: /^Voice session/ })).toBeVisible();
+      await openTarget();
+      await target.getByRole("radio", { name: "This project", exact: true }).click();
+      await expect(target.getByRole("button", { name: /^Voice session/ })).toBeVisible();
       await panel.screenshot({ path: join(output, `${theme}-${width}-project.png`) });
+      await page.keyboard.press("Escape");
+      await expect(target).toHaveCount(0);
       await page.evaluate(() => {
         const fixture = (window as any).fixtureVoice;
         (window as any).heldVoiceOnset = fixture.callbacks.start();

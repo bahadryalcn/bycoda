@@ -787,9 +787,7 @@ it("captures the target at local speech onset and follows only the next utteranc
 });
 it("pins the session and closing voice leaves the coding job running", async () => {
   const { render, onSubmit, onStop } = await setup();
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('button[aria-label^="Voice session"]')!.click(),
-  );
+  await openVoicePicker();
   const alpha = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
     (option) =>
       option.textContent?.startsWith("Alpha") &&
@@ -1384,7 +1382,8 @@ it("times out a Host step that never answers and recovers instead of staying con
 it("picks the voice session from the panel and keeps it while the active session changes", async () => {
   const { render, onSubmit } = await setup();
   // The session picker lists sessions with their project; choosing one pins it.
-  const picker = container.querySelector<HTMLButtonElement>('button[aria-label^="Voice session"]');
+  await openTarget();
+  const picker = sessionPicker();
   // Unpinned, the picker follows the active session and names its project and title.
   expect(picker?.textContent).toBe("aAlpha");
   await act(async () => picker!.click());
@@ -1500,7 +1499,8 @@ it.each(["local", "openai", "grok"] as const)(
 );
 it("offers Global for a fresh workspace and keeps both scope choices discoverable", async () => {
   await setupGlobal("a", "openai", null);
-  const choices = [...container.querySelectorAll('[role="radio"]')];
+  await openTarget();
+  const choices = [...document.querySelectorAll('[role="radio"]')];
   expect(
     choices
       .find((choice) => choice.textContent?.includes("All projects"))
@@ -1520,10 +1520,18 @@ const pickerOption = (text: string) =>
   [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) =>
     item.textContent?.includes(text),
   );
-async function openVoicePicker() {
+const sessionPicker = () =>
+  document.querySelector<HTMLButtonElement>('button[aria-label^="Voice session"]');
+/** Opens the scope and session choices behind the header's target, unless they are open. */
+async function openTarget() {
+  if (document.querySelector('[role="dialog"][aria-label="Voice target"]')) return;
   await act(async () =>
-    container.querySelector<HTMLButtonElement>('button[aria-label^="Voice session"]')!.click(),
+    container.querySelector<HTMLButtonElement>('header button[aria-haspopup="dialog"]')!.click(),
   );
+}
+async function openVoicePicker() {
+  await openTarget();
+  await act(async () => sessionPicker()!.click());
 }
 /** The "New session in this project" row of one project's group. */
 function newSessionRow(project: string) {
@@ -1549,7 +1557,8 @@ it("does not treat a project-scope pin as the global new-work destination", asyn
   await setupGlobal("a", "openai", "project");
   await openVoicePicker();
   await act(async () => pickerOption("Beta")!.click());
-  const allProjects = [...container.querySelectorAll<HTMLElement>('[role="radio"]')].find((item) =>
+  await openTarget();
+  const allProjects = [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((item) =>
     item.textContent?.includes("All projects"),
   )!;
   await act(async () => allProjects.click());
@@ -1567,9 +1576,8 @@ it("creates a session in the chosen project without a prompt and pins it", async
     requestId: expect.any(String),
   });
   await render("a", [a, b, created]);
-  expect(container.querySelector('button[aria-label^="Voice session"]')?.textContent).toContain(
-    "Fresh",
-  );
+  await openTarget();
+  expect(sessionPicker()?.textContent).toContain("Fresh");
 });
 
 it.each([
@@ -1638,9 +1646,7 @@ it("keeps saved Project local audio through project/config navigation and binds 
 });
 it("keeps an explicitly pinned Project target while navigating without reconnecting", async () => {
   const { render, onSubmit } = await setupGlobal("a", "local", "project");
-  await act(() =>
-    container.querySelector<HTMLButtonElement>('button[aria-label^="Voice session"]')!.click(),
-  );
+  await openVoicePicker();
   const alpha = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find(
     (option) =>
       option.textContent?.startsWith("Alpha") &&
@@ -1660,7 +1666,8 @@ it("keeps cloud audio/transcript through project and scope changes without widen
   await render("b", [a, b], "/b", "new-project-assistant-config");
   await act(() => accept());
   await act(() => mock.realtime.transcript("Original Alpha speech"));
-  const global = [...container.querySelectorAll<HTMLElement>('[role="radio"]')].find((choice) =>
+  await openTarget();
+  const global = [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((choice) =>
     choice.textContent?.includes("All projects"),
   )!;
   await act(() => global.click());
@@ -2468,7 +2475,7 @@ it("keeps cloud disconnected when runtime registration is not confirmed", async 
 it("starts global cloud voice without an active coding session and exposes workspace discovery", async () => {
   const { workspace, onSubmit } = await setupGlobal(null);
   expect(mock.realtimeConnect.mock.calls, container.textContent ?? "Voice UI").toHaveLength(1);
-  expect(container.textContent).toContain("All projects");
+  expect(targetChip()).toBe("Project will be asked");
   expect(await mock.realtime.tool("app_context", {})).toMatchObject({
     scope: "global",
     projects: [{ path: "/a" }, { path: "/b" }],
@@ -2938,6 +2945,44 @@ it("withholds GLOBAL history when a lock arrives while its messages are loading"
   } finally {
     assistantHost.request.mockImplementation(original);
     locked?.mockRestore();
+  }
+});
+
+it("applies changed turn detection by reconnecting the call and keeps it muted", async () => {
+  localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
+  const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
+  await setup();
+  await click("Mute microphone");
+  vi.useFakeTimers();
+  mock.configureConversation.mockReturnValueOnce(false);
+  await act(async () =>
+    saveVoiceSettings({ ...loadVoiceSettings(), experimentalSemanticVad: true }),
+  );
+  expect(mock.close).toHaveBeenCalled();
+  expect(container.textContent).toContain("Reconnecting…");
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  // Applying a setting spends no retry delay.
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(mock.realtimeSecret).toHaveBeenCalledTimes(2);
+  expect(mock.realtimeConnect).toHaveBeenCalledTimes(2);
+  expect(mock.mute).toHaveBeenLastCalledWith(true);
+});
+
+it("only closes the call when the voice provider changes with turn detection", async () => {
+  localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
+  const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
+  await setup();
+  vi.useFakeTimers();
+  mock.configureConversation.mockReturnValue(false);
+  try {
+    await act(async () =>
+      saveVoiceSettings({ ...loadVoiceSettings(), mode: "grok", experimentalSemanticVad: true }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(mock.realtimeSecret).toHaveBeenCalledOnce();
+    expect(container.textContent).not.toContain("Reconnecting…");
+  } finally {
+    mock.configureConversation.mockReset();
   }
 });
 
@@ -3488,7 +3533,8 @@ it.each([false, true, "changed", "cancelled", "reconnect", "scope"] as const)(
         mock.realtime.error("network", true, { recoverable: true, code: "socket-closed" }),
       );
     } else if (mode === "scope") {
-      const projectScope = [...container.querySelectorAll<HTMLElement>('[role="radio"]')].find(
+      await openTarget();
+      const projectScope = [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(
         (choice) => choice.textContent?.includes("This project"),
       );
       expect(projectScope).toBeDefined();

@@ -1,14 +1,13 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { IS_WIN } from "../../../platform/tauri/platform";
-import { loadVoiceSettings } from "./voiceSettings";
 
 /**
- * `speechSynthesis` always plays on the system default output. When the owner picked another
- * audio output, the desktop app renders the same installed voice to WAV so it can play through
- * the routed output context. Windows only for now.
+ * `speechSynthesis` reports nothing when its output fails and cannot be moved to another device.
+ * The Windows desktop app renders the same installed voice to WAV instead, so every reply, also
+ * one on the system default, plays through the routed output that follows device changes.
  */
 export function shouldRenderSystemSpeech(): boolean {
-  return isTauri() && IS_WIN && Boolean(loadVoiceSettings().speakerOutputId);
+  return isTauri() && IS_WIN;
 }
 
 /** WAV bytes of `text` in an installed voice for `language` (two-letter code). */

@@ -176,9 +176,9 @@ for (const theme of ["light", "dark"])
         panel.getByRole("button", { name: "Mute microphone", exact: true }),
       ).toHaveAttribute("aria-pressed", "true");
       await page.evaluate(() => (window as any).fixtureVoice.speech("List projects"));
-      // Running voice actions collapse into one trigger that opens the activity list.
+      // Running voice actions are one button that opens the details panel on its Actions tab.
       await panel.getByRole("button", { name: /Taking action/ }).click();
-      const actions = page.getByRole("dialog", { name: "Voice actions" });
+      const actions = panel.getByRole("tabpanel", { name: "Actions" });
       await expect(actions.getByText("Running", { exact: true })).toBeVisible();
       await capture("activity-running");
       await actions.getByRole("button", { name: /^Stop waiting for / }).click();

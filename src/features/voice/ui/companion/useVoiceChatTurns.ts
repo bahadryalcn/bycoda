@@ -43,8 +43,21 @@ export function nextVoiceChatTurns(
   if (shown || spoke || seen.transcript !== now.transcript)
     next = appendVoiceChatTurn(next, "owner", now.transcript, spoke && !shown);
   if (shown || seen.message !== now.message)
-    next = appendVoiceChatTurn(next, "assistant", now.message);
+    next =
+      !shown && seen.message?.trim() && now.message.startsWith(seen.message)
+        ? growReply(next, now.message)
+        : appendVoiceChatTurn(next, "assistant", now.message);
   return next;
+}
+
+/**
+ * A reply that is still streaming stays one line, also when the owner spoke in between: it
+ * updates its own entry instead of being added again below the owner's words.
+ */
+function growReply(turns: readonly VoiceChatTurn[], message: string): VoiceChatTurn[] {
+  const index = turns.map((turn) => turn.role).lastIndexOf("assistant");
+  if (index < 0) return appendVoiceChatTurn(turns, "assistant", message);
+  return turns.map((turn, at) => (at === index ? { ...turn, text: message.trim() } : turn));
 }
 
 /** The owner's latest line as state, with a counter that advances on every set: setting

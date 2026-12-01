@@ -52,7 +52,7 @@
 }
 .panel {
   display: grid;
-  /* header, transcript, question dock, controls */
+  /* header, call stage, docked side panel, controls */
   grid-template-rows: auto minmax(0, 1fr) auto auto;
   position: fixed;
   right: 20px;
@@ -83,9 +83,6 @@
   block-size: 100%;
   pointer-events: none;
 }
-.panel:has(> .body[data-call-chat]) > .stageLight {
-  opacity: 0.62;
-}
 @media (forced-colors: active) {
   .stageLight {
     visibility: hidden;
@@ -98,7 +95,7 @@
   grid-row: stage;
   /* Use the panel's height limit without changing how its fixed side panel is positioned. */
   --voice-stage-height: min(var(--voice-panel-height, 100dvh), var(--voice-panel-max-height));
-  --voice-call-chrome-height: 196px;
+  --voice-call-chrome-height: 160px;
   --voice-core-stage-size: clamp(
     48px,
     calc(var(--voice-stage-height) - var(--voice-call-chrome-height)),
@@ -142,7 +139,7 @@
 }
 .body[data-call-stage][data-call-live] {
   /* The live dock also includes the turn-ending control. */
-  --voice-call-chrome-height: 240px;
+  --voice-call-chrome-height: 204px;
 }
 .panel:not([data-full-screen]):has(> .body[data-call-stage]) > section {
   grid-row: question;
@@ -182,8 +179,8 @@
     grid-template-columns: 18rem minmax(0, 1fr);
   }
 }
-.panel[data-full-screen]:has(> .chatDrawer:not([hidden])) {
-  grid-template-columns: minmax(18rem, 1fr) clamp(16rem, 32vw, 28rem);
+.panel[data-full-screen]:has(> .detailsDrawer:not([hidden])) {
+  grid-template-columns: clamp(16rem, 32vw, 28rem) minmax(18rem, 1fr);
 }
 .panel[data-full-screen] > .header {
   grid-column: 1 / -1;
@@ -223,27 +220,29 @@
   min-block-size: calc(2 * var(--ui-control-height-lg) + var(--space-3) + var(--space-6));
   padding-block-end: clamp(var(--space-3), 2.5dvh, var(--space-6));
 }
-.workDrawer,
-.chatDrawer {
+.workDrawer {
   grid-area: 2 / 2 / -1;
+}
+.detailsDrawer {
+  grid-area: 2 / 1 / -1;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+}
+.workDrawer,
+.detailsDrawer {
   display: flex;
   min-block-size: 0;
   min-inline-size: 0;
 }
 .workDrawer[hidden],
-.chatDrawer[hidden] {
+.detailsDrawer[hidden] {
   display: none;
 }
-.chatDrawer {
-  flex-direction: column;
-  padding: var(--space-3) var(--space-4) var(--space-4);
+/* The open details take the left column; the call moves to the right one. */
+.panel[data-full-screen]:has(> .detailsDrawer:not([hidden])) > .body {
+  grid-area: 2 / 2;
 }
-.chatHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  flex: none;
+.panel[data-full-screen]:has(> .detailsDrawer:not([hidden])) > .actions {
+  grid-area: 3 / 2;
 }
 .workDrawer > .liveWorkspace {
   flex: 1;
@@ -259,16 +258,20 @@
   .liveWorkspace .resultsSizeToggle {
     display: none;
   }
-  .panel[data-full-screen]:has(> :is(.workDrawer, .chatDrawer):not([hidden])) {
+  .panel[data-full-screen]:has(> :is(.workDrawer, .detailsDrawer):not([hidden])) {
     grid-template-columns: minmax(0, 1fr);
   }
-  .panel[data-full-screen] > :is(.workDrawer, .chatDrawer) {
+  .panel[data-full-screen] > :is(.workDrawer, .detailsDrawer) {
     grid-area: 2 / 1;
     inline-size: 100%;
     --surface-frame-stacked: 1;
   }
-  .panel[data-full-screen]:has(> :is(.workDrawer, .chatDrawer):not([hidden])) > .body {
+  .panel[data-full-screen]:has(> :is(.workDrawer, .detailsDrawer):not([hidden])) > .body {
+    grid-area: 2 / 1;
     visibility: hidden;
+  }
+  .panel[data-full-screen]:has(> :is(.workDrawer, .detailsDrawer):not([hidden])) > .actions {
+    grid-area: 3 / 1;
   }
   .panel[data-full-screen] > .header {
     padding-inline: var(--space-2);
@@ -305,7 +308,7 @@
   min-height: 0;
   overscroll-behavior: contain;
 }
-/* Only the transcript shrinks when space runs out; everything else keeps its height. */
+/* The body scrolls when space runs out; its parts keep their height. */
 :where(.body > *) {
   flex-shrink: 0;
 }
@@ -320,12 +323,10 @@
   padding: var(--ui-space-2, 0.5rem) var(--ui-space-3, 0.75rem);
   min-width: 0;
 }
-.actions[data-scope-dock] {
+/* The approval notice above the call controls. It never scrolls out of view. */
+.actions[data-waiting] {
   display: grid;
   gap: var(--space-2);
-}
-.actions[data-scope-dock] > :first-child {
-  justify-self: center;
 }
 .actions[hidden] {
   display: none;

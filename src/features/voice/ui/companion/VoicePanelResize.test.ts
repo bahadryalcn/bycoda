@@ -147,7 +147,7 @@ async function renderWithQuestion(rect: DOMRect, overrides: Partial<VoiceCompani
   await act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
 }
 
-it("opens a question in its own panel beside the companion, keeping the transcript", async () => {
+it("opens a question in its own panel beside the companion, keeping the call in view", async () => {
   window.innerWidth = 1280;
   window.innerHeight = 800;
   await renderWithQuestion(new DOMRect(16, 300, 360, 484));
@@ -155,11 +155,39 @@ it("opens a question in its own panel beside the companion, keeping the transcri
   expect(side.dataset.side).toBe("right");
   expect(side.style.getPropertyValue("--voice-side-left")).toBe("384px");
   expect(side.querySelector("#question")).not.toBeNull();
-  await act(async () =>
-    host.querySelector<HTMLButtonElement>('button[aria-label="Conversation"]')!.click(),
-  );
-  expect(host.querySelector('[role="list"]')?.contains(side)).toBe(false);
+  expect(host.querySelector("[data-call-stage]")!.contains(side)).toBe(false);
   expect(host.querySelector("#resize")).not.toBeNull();
+});
+
+it("opens the details in the same place, beside the call and inside a small window", async () => {
+  const frame = () =>
+    act(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
+  const open = async (rect: DOMRect) => {
+    await renderWithQuestion(rect, { choice: null });
+    if (!host.querySelector("[data-voice-details]"))
+      await act(async () =>
+        host.querySelector<HTMLButtonElement>('button[aria-label="Conversation"]')!.click(),
+      );
+    await frame();
+  };
+  window.innerWidth = 1280;
+  window.innerHeight = 800;
+  await open(new DOMRect(16, 300, 360, 484));
+  const side = host.querySelector("aside")!;
+  expect(side.getAttribute("aria-label")).toBe("Voice details");
+  expect(side.dataset.side).toBe("right");
+  expect(side.querySelector('[role="list"]')).not.toBeNull();
+  expect(host.querySelector("[data-call-stage]")).not.toBeNull();
+
+  act(() => root.unmount());
+  root = createRoot(host);
+  window.innerWidth = 400;
+  window.innerHeight = 600;
+  await open(new DOMRect(16, 20, 360, 570));
+  expect(host.querySelector("aside")).toBeNull();
+  expect(
+    host.querySelector('section[aria-label="Voice details"] [data-voice-details]'),
+  ).not.toBeNull();
 });
 
 it("keeps the question inside the companion when the window has no room beside or above it", async () => {

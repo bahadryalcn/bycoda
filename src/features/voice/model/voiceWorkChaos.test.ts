@@ -64,6 +64,8 @@ class Context {
   });
   audioWorklet = { addModule: vi.fn(async () => {}) };
   createMediaStreamSource = vi.fn(node);
+  addEventListener = vi.fn();
+  createAnalyser = vi.fn(node);
   createGain = vi.fn(() => ({ ...node(), gain: { value: 1 } }));
   createBuffer = vi.fn(() => ({ getChannelData: () => new Float32Array(1), duration: 1 / 24000 }));
   createBufferSource = vi.fn(() => ({

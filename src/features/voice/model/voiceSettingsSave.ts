@@ -55,6 +55,7 @@ const rowIds: Partial<Record<keyof VoiceSettings, string>> = {
   microphoneId: "voice-microphone-input",
   speakerOutputId: "voice-speaker-output",
   visual: "voice-visual-style",
+  speakingFace: "voice-speaking-face",
   turnEndSilence: "voice-turn-silence",
   allowBargeIn: "voice-barge-in",
   removeFillers: "voice-remove-fillers",

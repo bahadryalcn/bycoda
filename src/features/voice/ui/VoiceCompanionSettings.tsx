@@ -46,6 +46,30 @@ export function VoiceMemoryRow({ assistantMemoryCount }: { assistantMemoryCount?
   );
 }
 
+/** Whether the orb on the call screen becomes a face while the assistant speaks. */
+export function VoiceSpeakingFaceRow({
+  settings,
+  change,
+}: {
+  settings: Preferences;
+  change: (patch: Partial<Preferences>) => void;
+}) {
+  return (
+    <Row
+      id="voice-speaking-face"
+      label={t("Show a face while speaking")}
+      modified={settings.speakingFace === false}
+      onReset={() => change({ speakingFace: true })}
+    >
+      <Toggle
+        label={t("Show a face while speaking")}
+        on={settings.speakingFace !== false}
+        onChange={(speakingFace) => change({ speakingFace })}
+      />
+    </Row>
+  );
+}
+
 /** How the companion looks while it listens and speaks. */
 export function VoiceVisualStyleRow({
   settings,

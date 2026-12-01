@@ -168,7 +168,7 @@ export function VoiceConversationStyle({
           modified={settings.experimentalSemanticVad === true}
           onReset={() => change({ experimentalSemanticVad: false })}
           description={t(
-            "Sends live microphone audio to OpenAI continuously while listening. Automatic mode only; disconnect and reconnect voice to apply. Push to talk is unavailable in this mode.",
+            "Sends live microphone audio to OpenAI continuously while listening. Automatic mode only. A change during a call reconnects voice. Push to talk is unavailable in this mode.",
           )}
           descriptionVisible
         >

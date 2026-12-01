@@ -198,16 +198,18 @@ function workEntries(count: number): VoiceWorkEntry[] {
   })) as VoiceWorkEntry[];
 }
 
-/** `?surface=view`: the real VoiceCompanionView in its panel; `compact`, `error`, `chat`, `work=N` and `picker` vary it. */
+/** `?surface=view`: the real VoiceCompanionView in its panel; `compact`, `error`, `chat`, `work=N`, `waiting` and `picker` vary it. */
 function ViewFixture() {
   // `?picker=open` opens the target picker after mount, as a click would.
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- fixture only: opens the picker for a screenshot
   useEffect(() => {
     if (params.get("picker") !== "open") return;
-    const timer = setTimeout(
-      () => document.querySelector<HTMLElement>('button[aria-label^="Voice session"]')?.click(),
-      300,
-    );
+    const timer = setTimeout(() => {
+      document.querySelector<HTMLElement>('header button[aria-haspopup="dialog"]')?.click();
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>('button[aria-label^="Voice session"]')?.click(),
+      );
+    }, 300);
     return () => clearTimeout(timer);
   }, []);
   const compact = params.has("compact");
@@ -268,7 +270,21 @@ function ViewFixture() {
         workspace
         globalScope={false}
         canDetach
-        toolActivities={[]}
+        toolActivities={
+          params.has("waiting")
+            ? [
+                {
+                  id: "waiting",
+                  name: "workspace.sessions.update",
+                  target: "shop",
+                  projectPath: "/shop",
+                  startedAt: 0,
+                  elapsedMs: 2000,
+                  state: "waiting-owner",
+                },
+              ]
+            : []
+        }
         chatTurns={
           params.has("chat")
             ? [
