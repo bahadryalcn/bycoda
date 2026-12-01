@@ -127,3 +127,27 @@ Owner decision, 2026-12-01, second opinion, source: owner chat:
 > Bunları yeniden çalışır hale getir, gerekiyorsa Host tarafını da yaz. 28. İkinci görüş.
 
 Recorded decision: the Host that owns the source writes the request (`sessions.contextual.preview`), then a new conversation opens beside the source and its pane sends that text at once, marked with `secondOpinion` (capability `sessions.secondOpinion.v1`). The marked text quotes another reply, so it is never the owner's words: no command, skill or reference in it runs. The reviewer's task comes first. The user's request, the reply, the file names and any CI text follow as one closed JSON block of data. The Host shortens each field before it builds the block and marks the cut, so a long turn is never refused, and a reply of up to 20,000 encoded characters is sent whole. It always starts its own turn and never becomes a steer, a queue row or a composer draft. A message that was certainly not sent is kept in one place only: in a notice with Retry until that notice is dismissed, or saved in its chat with Try again, also when the pane closes first. A message that may have been sent is never sent again. The conversation is titled "Second opinion", and its first row links back (`branchOrigin`, `kind: "secondOpinion"`). As with a handoff, a managed workspace is never shared, so the request tells the reviewer to stop when its checkout does not have the work.
+
+## A new chat from a reply works again
+
+Owner decision, 2026-12-01, branching, source: owner chat:
+
+> Bunları yeniden çalışır hale getir, gerekiyorsa Host tarafını da yaz. 29. Yanıttan yeni sohbet açma.
+
+Recorded decision: the Host that owns the source makes the branch (`commands.dispatch` type `branch`, capability `sessions.branch.v1`, `host/sessions/branch-session.ts`), because a pane holds only part of a long chat. The branch ends at the sent reply, not at the last row of its turn. Only that reply must be unchanged, so an earlier reply can be branched while a later turn runs. The new chat starts from an ordinary `create` and takes only checked blocks and settings, so runs, queues, drafts, questions, approval grants, provider conversations and usage of the source never reach it. Block authors stay, so an agent's text never becomes the owner's. Conversations that other work owns are refused, because a copy would lose their limits. An unmanaged checkout is shared whatever the project policy is, and a missing one is refused, because the history describes its files. A managed workspace is never shared. The app keeps the request id until the outcome is known, also when the reply is clicked again, and checks `commands.status` before it sends that id again; after a refusal it uses a new id.
+
+## A new chat says when it works on other files
+
+Owner decision, 2026-12-01, branching, source: owner chat:
+
+> Bunları yeniden çalışır hale getir, gerekiyorsa Host tarafını da yaz. 29. Yanıttan yeni sohbet açma.
+
+Recorded decision (an engineering choice after a review, not the owner's words): the project's workspace setting chooses where a branch of a managed chat works, also when that is the project folder. This never happens silently: the origin row (`branchOrigin.place`) and the replay name the project folder or a new worktree without uncommitted changes. Handoffs and second opinions compare their folder with the source's and say so in the row and to the model. Work still running in the source is marked as interrupted in the copy. A definite refusal releases the prepared workspace (`host/managed/prepared-workspaces.ts`); an unknown result keeps it for the retry.
+
+## Details of mentioned work items
+
+Owner decision, 2026-12-01, work item mentions:
+
+> İş kaydı anmaları: Şu an yalnızca adı gidiyor, ayrıntıları da otomatik eklenmeli. Önce kısa bir tasarım çıkar, sonra uygula.
+
+Recorded decision: the Host reads the details of up to 5 items when it sends the message, outside database transactions, and adds them only to the text for the model. They are other people's text: reference data, added after typed text expands, never in `skillText`, and nothing in them runs. Only names the owner typed count. GitHub uses the Host's `gh`; the main app window reads the others with its own sign-ins. Code host items must be in the project's own repository, hidden Jira projects and locked projects stay closed, and sign-ins never leave the app. A failed or late read (about 4 seconds) never blocks the message, and Stop ends the wait before any crew starts. A handoff budget counts the text of that one read. A missing item keeps its name, and its link only if it is already known under the same access rules; an address is never guessed.

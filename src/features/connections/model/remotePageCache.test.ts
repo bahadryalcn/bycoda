@@ -59,6 +59,27 @@ it("keeps who wrote a message, so cached text of an agent never looks like the o
   });
   expect(page?.session.blocks[0]).toMatchObject(marks);
 });
+
+it("keeps the link to a chat's source", () => {
+  const origin = {
+    id: "origin",
+    role: "system" as const,
+    text: "",
+    branchOrigin: {
+      sessionId: "source-chat",
+      blockId: "reply",
+      title: "Shop search",
+      kind: "secondOpinion" as const,
+      place: "newWorktree" as const,
+    },
+  };
+  const page = sanitizeRemotePageSnapshot({
+    ...snapshot,
+    session: { ...snapshot.session, blocks: [origin] },
+  });
+  expect(page?.session.blocks[0]).toEqual(origin);
+});
+
 const record = (index: number, bytes = 100, savedAt = index): RemotePageCacheRecord => ({
   schema: REMOTE_PAGE_CACHE_SCHEMA,
   key: JSON.stringify(["env", `s${index}`]),

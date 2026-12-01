@@ -13,8 +13,12 @@ import {
 import * as localHost from "../../../features/connections/model/localHostState";
 import { registerRemoteSessionActions } from "../../../features/connections/model/remoteSessionActions";
 import { newSession, type Block, type Session } from "../../../features/sessions/model/session";
+import {
+  dropTranscriptJump,
+  peekTranscriptJump,
+} from "../../../features/sessions/model/transcriptJump";
 import { toast } from "../../../shared/ui/ToastRegion";
-import { useBranchSession } from "./useBranchSession";
+import { useBranchSession, type BranchSessionDeps } from "./useBranchSession";
 
 const turn: Block[] = [{ id: "reply", role: "assistant", text: "Search works." }];
 const chat: BranchedChat = {
@@ -60,10 +64,11 @@ async function setup(
   );
   const sessionsRef: { current: Session[] } = { current: [source] };
   const openSessionBeside = vi.fn<(id: string, session: Session, ...rest: unknown[]) => void>();
-  const openSession = vi.fn();
+  const openSession = vi.fn<BranchSessionDeps["openSession"]>(async () => true);
+  const openRemoteSession = vi.fn<BranchSessionDeps["openRemoteSession"]>(async () => true);
   let api!: ReturnType<typeof useBranchSession>;
   function Probe() {
-    api = useBranchSession({ sessionsRef, openSessionBeside, openSession });
+    api = useBranchSession({ sessionsRef, openSessionBeside, openSession, openRemoteSession });
     return null;
   }
   const root = createRoot(document.createElement("div"));
@@ -75,21 +80,76 @@ async function setup(
     sessionsRef,
     openSessionBeside,
     openSession,
+    openRemoteSession,
     requests,
     start: () => act(async () => api.onBranchFromReply(source.id, turn)),
   };
 }
 const lastToast = () => show.mock.calls.at(-1)![0];
 
-it("opens the window's own tab for a source that the link names by its Host id", async () => {
-  const { api, source, openSession } = await setup();
+/** The block that the chat will go to. Ends the jump, so no other test sees it. */
+const takeJump = (sessionId: string) => {
+  const jump = peekTranscriptJump(sessionId);
+  if (jump) dropTranscriptJump(jump.token);
+  return jump?.loadedOnly && jump.blockId;
+};
+
+it("opens the window's own tab for a source that the link names by its Host id, at the reply", async () => {
+  const { api, source, openSession, openRemoteSession } = await setup();
   rememberRemoteSession(source.id, "host-chat");
   rememberRemoteSession("closed-tab", "host-closed");
 
-  api.onOpenBranchSource("host-chat");
-  api.onOpenBranchSource("host-closed");
-  api.onOpenBranchSource("host-only");
-  expect(openSession.mock.calls).toEqual([[source.id], ["closed-tab"], ["host-only"]]);
+  for (const id of ["host-chat", "host-closed", "host-only"])
+    await api.onOpenBranchSource(id, `reply-of-${id}`);
+  expect(openSession.mock.calls.map(([id]) => id)).toEqual([source.id, "closed-tab", "host-only"]);
+  expect(openRemoteSession).not.toHaveBeenCalled();
+  expect(takeJump(source.id)).toBe("reply-of-host-chat");
+  expect(takeJump("closed-tab")).toBe("reply-of-host-closed");
+  expect(takeJump("host-only")).toBe("reply-of-host-only");
+  expect(show).not.toHaveBeenCalled();
+});
+
+it("opens a closed source that another computer listed, in its new tab", async () => {
+  const { api, sessionsRef, openSession, openRemoteSession } = await setup();
+  const project = "remote://environment/shop";
+  localStorage.setItem(
+    `bycoda.remote-history.v2:${project}`,
+    JSON.stringify([{ id: "host-closed" }]),
+  );
+  sessionsRef.current = [...sessionsRef.current, newSession("claude", project)];
+  rememberRemoteSession("closed-tab", "host-closed");
+  openRemoteSession.mockImplementation(async () => {
+    rememberRemoteSession("new-tab", "host-closed");
+    return true;
+  });
+
+  await api.onOpenBranchSource("host-closed", "reply");
+  expect(openRemoteSession).toHaveBeenCalledExactlyOnceWith(project, "host-closed");
+  expect(openSession).not.toHaveBeenCalled();
+  expect(takeJump("new-tab")).toBe("reply");
+});
+
+it("says that a source is not available, and nothing when a newer click replaced this one", async () => {
+  const { api, openSession } = await setup();
+  openSession.mockResolvedValueOnce(false);
+  await api.onOpenBranchSource("replaced", "reply");
+  expect(show).not.toHaveBeenCalled();
+
+  openSession.mockImplementationOnce(async (_id, options) => {
+    options?.onUnavailable?.();
+    return false;
+  });
+  await api.onOpenBranchSource("deleted", "reply");
+  expect(show).toHaveBeenCalledOnce();
+  expect(lastToast()).toMatchObject({
+    tone: "warning",
+    message: expect.stringContaining("The source chat isn't available here."),
+  });
+
+  openSession.mockRejectedValueOnce(new Error("The Host stopped."));
+  await api.onOpenBranchSource("failed", "reply");
+  expect(lastToast()).toMatchObject({ tone: "danger", detail: "The Host stopped." });
+  for (const id of ["replaced", "deleted", "failed"]) expect(takeJump(id)).toBeUndefined();
 });
 
 it("opens a branch on this computer beside its source, under the Host's id", async () => {

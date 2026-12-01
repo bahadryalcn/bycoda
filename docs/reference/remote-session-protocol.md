@@ -60,7 +60,11 @@ is missing or that changed after `expectedRevision` before it writes anything
 (`CONTEXT_CHANGED`). Runs, queued and unsent messages, questions, approval grants and
 provider conversations stay with the source. The first message gives the model the
 bounded replay that a rewind uses. The branch never shares a managed workspace; it
-shares any other checkout and is refused when that checkout is gone.
+shares any other checkout and is refused when that checkout or the account is gone.
+`branchOrigin.place` on its first row (`projectFolder`, `newWorktree` or `otherFolder`)
+says that its files can differ from the source's, and so does the replay. Handoffs and
+second opinions set it too, and tell the model with their first message. A changed
+source title or branch name during preparation is also `CONTEXT_CHANGED`.
 
 A side question (`/btw`) belongs to a conversation but changes nothing in it: no turn,
 queue row, provider conversation or status. On a host with `sessions.sideThreads.v1`,

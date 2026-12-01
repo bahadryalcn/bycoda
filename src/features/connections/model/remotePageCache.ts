@@ -109,6 +109,7 @@ function safeBlock(value: unknown): Block | undefined {
     "internal",
     "handoff",
     "secondOpinion",
+    "branchOrigin",
     "btwThreads",
     "noteCard",
     "inboxCard",

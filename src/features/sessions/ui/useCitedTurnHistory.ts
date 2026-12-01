@@ -1,8 +1,11 @@
 import { useEffect, useRef } from "react";
 import type { Block } from "../model/session";
-import type { TranscriptJump } from "../model/transcriptJump";
+import { dropTranscriptJump, type TranscriptJump } from "../model/transcriptJump";
 
-/** An explicit citation can demand older bounded pages; ordinary renders never do. */
+/**
+ * An explicit citation can demand older bounded pages; ordinary renders never do. A jump that is
+ * only for loaded messages never does either, and ends when the first page does not have its block.
+ */
 export function useCitedTurnHistory({
   visible,
   jump,
@@ -22,6 +25,11 @@ export function useCitedTurnHistory({
 }) {
   const attempted = useRef("");
   useEffect(() => {
+    if (jump?.loadedOnly) {
+      if (visible && blocks.length && !blocks.some((block) => block.id === jump.blockId))
+        dropTranscriptJump(jump.token);
+      return;
+    }
     if (
       !visible ||
       !jump ||
