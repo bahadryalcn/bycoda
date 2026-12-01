@@ -8,6 +8,7 @@ import {
 import { persistableQueue, restoreQueuedMessages } from "../../sessions/public/queuePersistence";
 import { createStore } from "../../../shared/lib/store";
 import { localHostRequest } from "./localHost";
+import { agentTextMark } from "./agentText";
 import type { OptimisticTurn } from "./remoteSessionTypes";
 import { dropUnsent, keepUnsent, type UnsentMessage } from "./unsentMessages";
 
@@ -151,6 +152,7 @@ async function persistableUnsent(list: readonly UnsentMessage[]) {
         ...(turn.planBlockId ? { planBlockId: turn.planBlockId } : {}),
         ...(turn.secondOpinion ? { secondOpinion: turn.secondOpinion } : {}),
         ...(turn.ciContext ? { ciContext: turn.ciContext } : {}),
+        ...agentTextMark(turn),
       };
     }),
   );
@@ -197,6 +199,8 @@ function restoreUnsent(raw: unknown): UnsentMessage[] {
           handoffCard: message.handoffCard,
           secondOpinion,
           ciContext: text(entry.ciContext),
+          // Any saved value counts: a damaged mark must not give the text the owner's rights.
+          ...(entry.agentText === undefined ? {} : { agentText: true as const }),
           draftBlockId: text(entry.draftBlockId),
           planBlockId: text(entry.planBlockId),
           draft: entry.draft === true,

@@ -110,6 +110,8 @@ it("routes local Host approvals, questions, drafts and plan builds through owner
     );
     expect(owner.answer).toHaveBeenCalledWith(7, { answers: [] });
     expect(owner.saveDraft).toHaveBeenCalledWith("retain draft", []);
+    expect(draft.onSaveDraft(session.id, "agent draft", [], { agentText: true })).toBe(true);
+    expect(owner.saveDraft).toHaveBeenLastCalledWith("agent draft", [], { agentText: true });
     expect(owner.buildPlan).toHaveBeenCalledWith("plan", undefined);
     session.blocks = [
       ...session.blocks,

@@ -18,6 +18,10 @@ export type LinkedWorkItemPanelState = {
 };
 
 export type SubmitOptions = ComposerTurnOptions & {
+  /** Called with the reason when the message is refused at once. */
+  onRefused?: (reason: string) => void;
+  /** An AI wrote the text. Only the code that receives its request sets this. */
+  agentText?: true;
   sharedQueueClaimed?: boolean;
   followUpBehavior?: FollowUpBehavior;
   noteCard?: NoteComposerCard;

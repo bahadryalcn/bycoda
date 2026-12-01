@@ -1,4 +1,6 @@
 import type { Block } from "../../sessions";
+import { isAppRequestId } from "../../../shared/lib/id/appRequestId";
+import { agentTextMark } from "./agentText";
 import { hasMessageCards, messageCardBlock, messageCards } from "./messageCards";
 import type { HostCommand } from "./protocol";
 import type { OptimisticTurn } from "./remoteSessionTypes";
@@ -66,9 +68,11 @@ export function refusedCommandTurn(
     ...file,
     hostEnvironmentId: environmentId,
   }));
+  const mark = message.type === "steer" ? {} : agentTextMark(message);
   if (message.type !== "send")
     return {
       ...turn,
+      ...mark,
       text: message.text,
       attachments,
       intent: "default",
@@ -76,6 +80,7 @@ export function refusedCommandTurn(
     };
   return {
     ...turn,
+    ...mark,
     text: message.text,
     attachments,
     intent: message.intent ?? "default",
@@ -86,10 +91,15 @@ export function refusedCommandTurn(
   };
 }
 
-/** Whether a message is only text. A composer cannot take back anything else it goes out with. */
+/**
+ * Whether a message is only the owner's text. A composer cannot take back anything else it goes
+ * out with, and text in a composer counts as the owner's.
+ */
 export function isPlainMessage(turn: OptimisticTurn): boolean {
   return (
     !!turn.text &&
+    !turn.agentText &&
+    !isAppRequestId(turn.commandId) &&
     !turn.attachments.length &&
     turn.intent === "default" &&
     !hasMessageCards(messageCards(turn)) &&
@@ -110,6 +120,7 @@ export function unsentBlock(turn: OptimisticTurn): Block {
     attachments: turn.attachments,
     ...messageCardBlock(turn),
     ...(turn.ciContext ? { ciContext: turn.ciContext } : {}),
+    ...agentTextMark(turn),
     startedAt: turn.startedAt,
     turnModel: turn.turnModel,
   };

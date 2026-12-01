@@ -161,6 +161,20 @@ it("starts the first turn in the session named by the delivery", async () => {
   expect(workspace.submit).toHaveBeenCalledWith("app-lead-start-1", request.prompt, [], {});
 });
 
+it("marks an agent's message and draft, but never from the launch itself", async () => {
+  const mark = { agentText: true } as const;
+  const sent = setup();
+  await acceptQuickLaunch(sent.request, "marked", sent.workspace, undefined, mark);
+  expect(sent.workspace.submit).toHaveBeenCalledWith("marked", sent.request.prompt, [], mark);
+  const saved = setup();
+  saved.request.draft = true;
+  await acceptQuickLaunch(saved.request, "draft", saved.workspace, undefined, mark);
+  expect(saved.workspace.saveDraft).toHaveBeenCalledWith("draft", saved.request.prompt, [], mark);
+  const owner = setup();
+  await acceptQuickLaunch({ ...owner.request, ...mark }, "owner", owner.workspace);
+  expect(owner.workspace.submit).toHaveBeenCalledWith("owner", owner.request.prompt, [], {});
+});
+
 it("creates a draft-only session without submitting an agent turn", async () => {
   const { state, request, workspace } = setup();
   request.draft = true;

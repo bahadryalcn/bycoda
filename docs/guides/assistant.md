@@ -80,12 +80,14 @@ submission ID to read its receipt. A missing receipt means unknown, never safe t
 send again. Accepted work belongs to its Host run and can continue after voice
 closes.
 
-From the desktop app, the Room can also send to a started chat on this computer,
-even when the chat is closed. The chat must be idle and have no draft, and your
-Room approvals still apply. The same request is recorded only once, even after a
-reload or a lost reply. `/clear` and `/compact` cannot be sent this way. A new
-chat needs its first message before the Room can send to it, and chats that run
-on connected computers are not included.
+From the desktop app, the Room can also send to a chat on this computer, even
+when the chat is closed. A new chat's tab opens, and its first message uses the
+model and workspace chosen there. The chat must be idle and have no draft, and
+your Room approvals still apply. The same request is recorded only once, even
+after a reload or a lost reply. `/clear` and `/compact` cannot be sent this way.
+Chats that run on connected computers are not included. Text that the Room or an
+agent sends through the app does not count as yours, so it has none of your
+rights in that chat.
 
 Global scope does not grant every account or remote Host. In a social account's
 settings, **Assistant account access** separately permits reading and preparing

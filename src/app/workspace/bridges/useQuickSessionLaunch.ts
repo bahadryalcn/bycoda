@@ -1,5 +1,6 @@
 import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
 import { flushSync } from "react-dom";
+import type { AgentTextMark } from "../../../features/connections/model/agentText";
 import { waitForRemoteSessionActions } from "../../../features/connections/public/remoteSessionActions";
 import { acceptQuickLaunch } from "../../model/quickLaunchSession";
 import { leafIds, splitPane, type WorkspaceTab } from "../../../features/workspace/model/layout";
@@ -16,7 +17,12 @@ import type { SidebarTabId } from "../../../features/settings/model/appearance";
 export interface QuickSessionLaunchDeps {
   appendTab: (tab: WorkspaceTab, cwd: string) => void;
   submitSession: Submit;
-  onSaveDraft: (id: string, prompt: string, attachments: Attachment[]) => boolean;
+  onSaveDraft: (
+    id: string,
+    prompt: string,
+    attachments: Attachment[],
+    ...mark: [AgentTextMark?]
+  ) => boolean;
   tabsRef: MutableRefObject<WorkspaceTab[]>;
   setTabs: (tabs: WorkspaceTab[]) => void;
   setActiveTabId: (id: string) => void;
@@ -50,7 +56,12 @@ export function useQuickSessionLaunch({
   setRecents,
 }: QuickSessionLaunchDeps) {
   const launchQuickSession = useCallback(
-    (launch: QuickLaunch, deliveryId: string, placement?: AppSessionPlacement) =>
+    (
+      launch: QuickLaunch,
+      deliveryId: string,
+      placement?: AppSessionPlacement,
+      ...mark: [AgentTextMark?]
+    ) =>
       acceptQuickLaunch(
         launch,
         deliveryId,
@@ -102,13 +113,14 @@ export function useQuickSessionLaunch({
             setSidebarTab("sessions", cwd);
           },
           submit: submitSession,
-          saveDraft: async (id, prompt, attachments) => {
+          saveDraft: async (id, prompt, attachments, ...draftMark) => {
             // The new conversation's pane saves its draft.
             await waitForRemoteSessionActions(id);
-            return flushSync(() => onSaveDraft(id, prompt, attachments));
+            return flushSync(() => onSaveDraft(id, prompt, attachments, ...draftMark));
           },
         },
         placement,
+        ...mark,
       ),
     [appendTab, submitSession, onSaveDraft],
   );

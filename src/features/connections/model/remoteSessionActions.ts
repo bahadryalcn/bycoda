@@ -1,10 +1,5 @@
-import type {
-  Attachment,
-  Block,
-  ComposerTurnOptions,
-  PlanBuildTarget,
-  Session,
-} from "../../sessions";
+import type { Attachment, Block, PlanBuildTarget, Session } from "../../sessions";
+import type { AgentTextOptions, SaveDraftAction } from "./agentText";
 import type { BranchAttempt } from "./branchRequest";
 import type { HostSession } from "./protocol";
 import type { SubmitFirstRequest } from "./firstRequest";
@@ -18,12 +13,8 @@ import type { ProviderAccountProvider } from "../../providers/model/providerAcco
 
 type RemoteActions = {
   buildPlan: (blockId: string, target?: PlanBuildTarget) => void;
-  submit: (
-    text: string,
-    attachments: Attachment[],
-    options?: ComposerTurnOptions,
-  ) => boolean | void;
-  saveDraft: (text: string, attachments: Attachment[]) => boolean | void;
+  submit: (text: string, attachments: Attachment[], options?: AgentTextOptions) => boolean | void;
+  saveDraft: SaveDraftAction;
   /** Starts an unstarted conversation with the message or draft of a Room or an agent. */
   submitRequest?: SubmitFirstRequest;
   removeDraft?: (draftBlockId: string) => boolean;

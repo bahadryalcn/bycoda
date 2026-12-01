@@ -82,6 +82,9 @@ import { watchKey, watchRun, watchedRun } from "../model/remoteTurnWatch";
 import { clearComposerDraft } from "../../sessions/model/draftCache";
 import { captureApprovalRequest, readApprovalIntent } from "../../sessions/model/approvalIntents";
 import { captureRemoteSessionActions } from "../model/remoteSessionActions";
+import { handOverFirstRequest } from "../model/firstRequest";
+import type { AgentTextOptions } from "../model/agentText";
+import { appRequestCommandId } from "../../../shared/lib/id/appRequestId";
 import { createApprovalOccurrenceId } from "../../../shared/model/approvalOccurrence";
 import type {
   HostCommand,
@@ -322,6 +325,7 @@ let contextReplaySupported = true;
 let noteContextSupported = true;
 let handoffCardSupported = true;
 let ciContextSupported = true;
+let agentTextSupported = true;
 let workspaceDefaultMode: "current" | "worktree" = "current";
 let additionalDirsSupported = false;
 let creationV2Supported = false;
@@ -419,6 +423,7 @@ beforeEach(() => {
   noteContextSupported = true;
   handoffCardSupported = true;
   ciContextSupported = true;
+  agentTextSupported = true;
   createFailure = undefined;
   workspaceDefaultMode = "current";
   additionalDirsSupported = false;
@@ -536,6 +541,7 @@ beforeEach(() => {
           ...(noteContextSupported ? ["sessions.noteContext.v1"] : []),
           ...(handoffCardSupported ? ["sessions.handoffCard.v1"] : []),
           ...(ciContextSupported ? ["sessions.ciContext.v1"] : []),
+          ...(agentTextSupported ? ["sessions.agentText.v1"] : []),
           "workspaces.managed.v1",
           "workspaces.policy.v1",
           ...(creationV2Supported ? ["workspaces.creation.v2"] : []),
@@ -5122,6 +5128,126 @@ describe("CI evidence sent with a message", () => {
   });
 });
 
+describe("a message that an AI wrote", () => {
+  const submitMarked = async (text: string, options: AgentTextOptions = {}) => {
+    const marked: AgentTextOptions = { ...options, agentText: true };
+    let taken: boolean | void = undefined;
+    await act(async () => {
+      taken = captureRemoteSessionActions("shell")!.actions.submit(text, [], marked);
+    });
+    await settle();
+    return taken;
+  };
+
+  it("keeps its mark, and the owner's next message has none", async () => {
+    openExistingChat();
+    await renderRemoteProbe();
+    expect(await submitMarked("Check the shop")).toBe(true);
+    await act(async () => void remoteOverrides.onSubmit!("shell", "The owner's message", []));
+    await settle();
+    expect(sends()).toMatchObject([
+      { text: "Check the shop", agentText: true },
+      { text: "The owner's message" },
+    ]);
+    expect(sends()[1]).not.toHaveProperty("agentText");
+  });
+
+  it("never runs a shell, chat or app command", async () => {
+    shellSupported = true;
+    openExistingChat();
+    await renderRemoteProbe();
+    expect(await submitMarked("/compact")).toBe(false);
+    expect(await submitMarked("/clear")).toBe(false);
+    expect(commands).toHaveLength(0);
+    expect(await submitMarked("!dir")).toBe(true);
+    await vi.waitFor(() => expect(sends()).toMatchObject([{ text: "!dir", agentText: true }]));
+    await vi.waitFor(async () => expect(await submitMarked("/task Fix the shop")).toBe(true));
+    expect(sends()[1]).toMatchObject({ text: "/task Fix the shop", agentText: true });
+    expect(commands.every((command) => command.type === "send")).toBe(true);
+    expect(appWork.createSessionTask).not.toHaveBeenCalled();
+  });
+
+  it("never joins or waits behind a running turn, and says why", async () => {
+    steerSupported = true;
+    sharedQueueSupported = true;
+    openRunningChat();
+    await renderRemoteProbe();
+    for (const followUpBehavior of ["steer", "queue"] as const) {
+      const onRefused = vi.fn();
+      expect(await submitMarked("Check the shop", { followUpBehavior, onRefused })).toBe(false);
+      expect(onRefused).toHaveBeenCalledExactlyOnceWith(
+        "This conversation is busy. Your message is kept.",
+      );
+    }
+    expect(commands).toHaveLength(0);
+    expect(hostQueue.messages).toHaveLength(0);
+  });
+
+  it("is never sent, with or without its mark, to a Host that cannot keep it", async () => {
+    agentTextSupported = false;
+    openExistingChat();
+    await renderRemoteProbe();
+    const onRefused = vi.fn();
+    expect(await submitMarked("Check the shop", { onRefused })).toBe(false);
+    expect(onRefused).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("messages written by an AI"),
+    );
+    expect(commands).toHaveLength(0);
+  });
+
+  it("keeps its mark after a refusal, a restart and Try again, and never reaches a composer", async () => {
+    hostDrafts.rows = new Map();
+    openExistingChat();
+    await renderRemoteProbe();
+    sendFailure = "Host rejected request: try later";
+    const onSendRejected = vi.fn(() => true);
+    await submitMarked("Check the shop", { onSendRejected });
+    expect(onSendRejected).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(unsentButton("Try again", "Check the shop")).toBeDefined());
+    resetUnsentMessagesForTests();
+    await reopenPane();
+    sendFailure = undefined;
+    await vi.waitFor(() =>
+      expect(unsentButton("Try again", "Check the shop")?.disabled).toBe(false),
+    );
+    await act(async () => unsentButton("Try again", "Check the shop")!.click());
+    await vi.waitFor(() =>
+      expect(sends()).toMatchObject([{ text: "Check the shop", agentText: true }]),
+    );
+  }, 15_000);
+
+  it("does not send a saved message after a restart to a Host that cannot keep its mark", async () => {
+    agentTextSupported = false;
+    openExistingChat();
+    await admitDurableRemoteCommand(
+      projectKey,
+      "env",
+      {
+        type: "send",
+        commandId: "saved-agent-text",
+        sessionId: "host-session",
+        text: "Check the shop",
+        agentText: true,
+      },
+      "shell",
+    );
+    await renderRemoteProbe();
+    await settle();
+    expect(sends()).toHaveLength(0);
+    expect(outboxFixture.entries.size).toBe(1);
+  });
+
+  it("marks a saved draft, also in a new chat", async () => {
+    await renderRemoteProbe();
+    const { saveDraft } = captureRemoteSessionActions("shell")!.actions;
+    await act(async () => void saveDraft("Check the shop", [], { agentText: true }));
+    await settle();
+    expect(commands.filter((command) => command.type === "draft")).toMatchObject([
+      { text: "Check the shop", agentText: true },
+    ]);
+  });
+});
+
 describe("a handoff attached to a message", () => {
   const handoffCard = {
     from: "claude" as const,
@@ -6956,6 +7082,143 @@ it("local Host opt-in: Stop fences stale attachment completion and a newer manua
   expect(commands.some((command) => "text" in command && command.text === "Stale upload")).toBe(
     false,
   );
+});
+
+async function handOverRequest(session: Session, admit: () => Promise<void> = async () => {}) {
+  const commandId = await appRequestCommandId(session.id, crypto.randomUUID());
+  let entry: ReturnType<typeof handOverFirstRequest>;
+  await vi.waitFor(async () => {
+    const { submitRequest } = captureRemoteSessionActions(session.id)!.actions;
+    await act(async () => {
+      entry = handOverFirstRequest(
+        { commandId, text: "Check the shop", draft: false, agentText: true, admit },
+        submitRequest!,
+      );
+    });
+    expect(entry).toBeDefined();
+  });
+  return entry!;
+}
+const creates = () => commands.filter((command) => command.type === "create");
+
+it("starts a chat for a request under its fixed id with its mark, and takes no second one", async () => {
+  localExecutionHost();
+  const session = await newLocalHostSession("/home/me/repo");
+  await render(session);
+  const entry = await handOverRequest(session);
+  await vi.waitFor(() => expect(entry.finished).toBe(true));
+  expect(creates()).toMatchObject([
+    {
+      sessionId: session.id,
+      firstTurn: { type: "send", commandId: entry.commandId, agentText: true },
+    },
+  ]);
+  const { submitRequest } = captureRemoteSessionActions(session.id)!.actions;
+  expect(submitRequest!({ ...entry, commandId: "second" })).toBeUndefined();
+});
+
+it.each([
+  ["before", 0],
+  ["after", 1],
+])(
+  "sends nothing and offers no retry when a request loses its authority %s the save",
+  async (_when, allowed) => {
+    hostDrafts.rows = new Map();
+    localExecutionHost();
+    const session = await newLocalHostSession("/home/me/repo");
+    await render(session);
+    let checks = 0;
+    const entry = await handOverRequest(session, async () => {
+      checks += 1;
+      if (checks > allowed) throw new Error("authority lost");
+    });
+    await vi.waitFor(() => expect(entry.finished).toBe(true));
+    await settle();
+    // Before the save it is a refusal. After the save another window may have sent it.
+    expect(entry.refusal).toBe(allowed ? undefined : "authority lost");
+    expect(creates()).toHaveLength(0);
+    expect(outboxFixture.entries.size).toBe(0);
+    expect(hostDrafts.rows.size).toBe(0);
+    expect(document.body.textContent).not.toContain("Try again");
+    // The owner can still start the chat.
+    await sendTransport("The owner's message");
+    await vi.waitFor(() => expect(creates()).toHaveLength(1));
+    expect(creates()[0]).toMatchObject({ firstTurn: { text: "The owner's message" } });
+    expect(creates()[0]).not.toHaveProperty("firstTurn.agentText");
+  },
+);
+
+it("offers no retry when Stop ends a request before its save", async () => {
+  localExecutionHost();
+  const session = await newLocalHostSession("/home/me/repo");
+  await render(session);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const admit = vi.fn(() => held);
+  const entry = await handOverRequest(session, admit);
+  await vi.waitFor(() => expect(admit).toHaveBeenCalledOnce());
+  await act(async () => transportProbe.current!.onStop!(session.id));
+  await act(async () => release());
+  await vi.waitFor(() => expect(entry.finished).toBe(true));
+  await settle();
+  expect(entry.offered).toBe(false);
+  expect(creates()).toHaveLength(0);
+  expect(document.body.textContent).not.toContain("Try again");
+});
+
+it("records a request once, with its mark, when the reply to its create is lost", async () => {
+  localExecutionHost({ loseCreateReceipt: true });
+  const session = await newLocalHostSession("/home/me/repo");
+  await render(session);
+  const entry = await handOverRequest(session);
+  await vi.waitFor(() => expect(entry.finished).toBe(true));
+  await vi.waitFor(() => expect(hostSessionBinding(session)?.created).toBe(true), {
+    timeout: 8_000,
+  });
+  expect(creates()).toMatchObject([{ firstTurn: { agentText: true } }]);
+  expect(entry.refusal).toBeUndefined();
+}, 15_000);
+
+it("takes no marked request when the Host cannot keep the mark", async () => {
+  agentTextSupported = false;
+  localExecutionHost();
+  const session = await newLocalHostSession("/home/me/repo");
+  await render(session);
+  await settle();
+  const { submitRequest } = captureRemoteSessionActions(session.id)!.actions;
+  const request = { commandId: "request", text: "Check", draft: false, admit: async () => {} };
+  expect(submitRequest!({ ...request, agentText: true })).toBeUndefined();
+  expect(creates()).toHaveLength(0);
+});
+
+it("does not send a request's saved create by itself after a reload", async () => {
+  localExecutionHost();
+  const session = await newLocalHostSession("/home/me/repo");
+  const commandId = await appRequestCommandId(session.id, "reload");
+  await admitDurableRemoteCommand(
+    session.cwd,
+    hostSessionBinding(session)!.environmentId,
+    {
+      type: "create",
+      commandId: session.id,
+      sessionId: session.id,
+      projectId: "project",
+      harness: "codex",
+      model: gpt.id,
+      runtimeMode: "supervised",
+      firstTurn: { type: "send", commandId, text: "Check the shop", agentText: true },
+    },
+    session.id,
+  );
+  await render(session);
+  await settle();
+  expect(creates()).toHaveLength(0);
+  const { submitRequest } = captureRemoteSessionActions(session.id)!.actions;
+  expect(
+    submitRequest!({ commandId, text: "Check the shop", draft: false, admit: async () => {} }),
+  ).toBeUndefined();
 });
 
 it("local Host opt-in: named account selection and default clearing configure only the owning Host", async () => {

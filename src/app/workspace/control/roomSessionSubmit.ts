@@ -69,6 +69,8 @@ export async function submitRoomSession(
     session,
     requestId,
     text,
+    // The Room's assistant writes this text, not the owner.
+    agentText: true,
     open,
     allows: (host) => roomMayUse(host, target.projectCwd),
     admit: async () => {

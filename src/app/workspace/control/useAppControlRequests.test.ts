@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   listen: vi.fn(),
   invoke: vi.fn(),
   handle: vi.fn(),
+  app: vi.fn(),
+  send: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: mocks.listen }));
 vi.mock("@tauri-apps/api/webviewWindow", () => ({
@@ -15,10 +17,73 @@ vi.mock("@tauri-apps/api/webviewWindow", () => ({
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke, isTauri: () => false }));
 vi.mock("../../../features/orchestration/model/orchestration", () => ({
-  orchestrator: { handle: mocks.handle },
+  orchestrator: { handle: mocks.handle, run: () => null },
+}));
+vi.mock("../../../features/agent-app/model/agentApp", () => ({ handleAgentApp: mocks.app }));
+vi.mock("./appRequest", async (original) => ({
+  ...(await original<typeof import("./appRequest")>()),
+  readRequestedChat: async () => undefined,
+  sendAppRequest: mocks.send,
 }));
 vi.mock("./useHistorySourceRegistration", () => ({ useHistorySourceRegistration: () => {} }));
 import { useAppControlRequests, type AppControlRequestDeps } from "./useAppControlRequests";
+import { newSession } from "../../../features/sessions/model/session";
+import { resetSessionsStore } from "../../../features/sessions/model/sessionsStore";
+
+it("marks every message, draft and new chat that an agent asks for", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const source = { ...newSession("codex", "/shop"), id: "source" };
+  const target = { ...newSession("codex", "/shop"), id: "target" };
+  resetSessionsStore([source, target]);
+  let deliver!: (event: { payload: unknown }) => void;
+  mocks.label = "main";
+  mocks.listen.mockImplementation(async (_event: string, callback: typeof deliver) => {
+    deliver = callback;
+    return vi.fn();
+  });
+  mocks.invoke.mockResolvedValue(undefined);
+  mocks.send.mockResolvedValue({ alreadyRecorded: false, draft: false });
+  const launch = vi.fn(async () => {});
+  const request = { cwd: "/shop", harness: "codex", prompt: "Check", reveal: false };
+  mocks.app.mockImplementation(async (_source, _id, _action, _input, actions) => {
+    await actions.send("target", "Check", "send-1");
+    await actions.draft("target", "Check", "draft-1");
+    await actions.start(request, "new-chat");
+  });
+  const deps = {
+    launchQuickSessionRef: { current: launch },
+    openChatRef: { current: vi.fn() },
+  } as unknown as AppControlRequestDeps;
+  function Harness() {
+    useAppControlRequests(deps);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Harness)));
+    deliver({
+      payload: {
+        id: "x",
+        namespace: "app",
+        sessionId: "source",
+        requestId: "r",
+        action: "send",
+        // The request cannot choose the mark.
+        input: { agentText: false },
+      },
+    });
+    await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
+    expect(launch).toHaveBeenCalledWith(request, "new-chat", undefined, { agentText: true });
+    expect(mocks.send.mock.calls.map(([input]) => [input.draft, input.agentText])).toEqual([
+      [false, true],
+      [true, true],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+    resetSessionsStore([]);
+    vi.unstubAllGlobals();
+  }
+});
 
 it("delivers control to the intended window and disposes a late registration", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

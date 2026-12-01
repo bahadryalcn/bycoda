@@ -84,6 +84,21 @@ it("brings messages back after a restart with their reason, context and files", 
   expect(restored.attachments.some((file) => file.missing)).toBe(false);
 });
 
+it("keeps the mark of an AI's text after a restart, also when the saved mark is damaged", async () => {
+  await keep(turn("marked", { agentText: true }));
+  await keep(turn("owner"));
+  const restored = async () => {
+    resetUnsentMessagesForTests();
+    await syncUnsentMessages(row);
+    return unsentMessages(row).map((item) => item.turn.agentText);
+  };
+  expect(await restored()).toEqual([true, undefined]);
+  const saved = structuredClone(host.rows.get(row)) as { messages: { agentText?: unknown }[] };
+  saved.messages[0].agentText = "yes";
+  host.rows.set(row, saved);
+  expect(await restored()).toEqual([true, undefined]);
+});
+
 it("never brings back a message that another window already sent", async () => {
   await keep(turn("one"));
   const other = structuredClone(host.rows.get(row));

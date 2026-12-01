@@ -9,7 +9,8 @@ import {
 import { newSession } from "../../../../features/sessions/model/session";
 import { resetSessionsStore } from "../../../../features/sessions/model/sessionsStore";
 import { useSubmitSession } from "./useSubmitSession";
-import type { SubmitDeps, SubmitOptionsWithReason } from "./submitTypes";
+import type { SubmitOptions } from "../../helpers/types";
+import type { SubmitDeps } from "./submitTypes";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -125,7 +126,7 @@ it("gives the caller the reason when the message is refused before a pane", asyn
   const { api, id, close } = await setup();
   startChat(id);
   const onRefused = vi.fn();
-  const options: SubmitOptionsWithReason = { onRefused };
+  const options: SubmitOptions = { onRefused };
   expect(api.onSubmit(id, "Start here", [], options)).toBe(false);
   expect(onRefused).toHaveBeenCalledExactlyOnceWith(expect.any(String));
   await close();

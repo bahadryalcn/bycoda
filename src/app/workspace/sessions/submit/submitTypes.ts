@@ -18,12 +18,9 @@ export interface SubmitDeps {
   workspaceNavigation: ReturnType<typeof useWorkspaceNavigation>;
 }
 
-/** For a sender outside the pane, which shows the reason itself when its message is refused. */
-export type SubmitOptionsWithReason = SubmitOptions & { onRefused?: (reason: string) => void };
-
 export interface SubmitInput {
   sessionId: string;
   text: string;
   attachments: Attachment[];
-  options: SubmitOptionsWithReason | undefined;
+  options: SubmitOptions | undefined;
 }

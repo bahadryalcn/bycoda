@@ -1,3 +1,4 @@
+import type { AgentTextMark } from "../../features/connections/model/agentText";
 import { rememberProject, type RecentProject } from "../../features/projects/model/recents";
 import type { QuickLaunch } from "../../features/quick-composer/model/quickComposer";
 import { applyQuickWorkspace } from "../../features/quick-composer/model/quickWorkspace";
@@ -29,15 +30,18 @@ export async function acceptQuickLaunch(
       sessionId: string,
       text: string,
       attachments: Attachment[],
-      options?: { intent?: "plan" | "orchestrate" },
+      options?: { intent?: "plan" | "orchestrate" } & AgentTextMark,
     ) => SubmissionAcceptance;
     saveDraft?: (
       sessionId: string,
       text: string,
       attachments: Attachment[],
+      ...mark: [AgentTextMark?]
     ) => SubmissionAcceptance;
   },
   placement?: { direction: SplitDir; besideSessionId: string },
+  // Not part of the launch, because an agent's request fills that.
+  ...mark: [AgentTextMark?]
 ): Promise<void> {
   // Rehydrate image previews in this webview; the floating panel sends paths.
   const attachments = await prepareAttachments(launch.attachments ?? []);
@@ -88,13 +92,14 @@ export async function acceptQuickLaunch(
   if (launch.draft) {
     if (
       !workspace.saveDraft ||
-      !(await workspace.saveDraft(session.id, launch.prompt, attachments))
+      !(await workspace.saveDraft(session.id, launch.prompt, attachments, ...mark))
     ) {
       throw new Error("The workspace could not save the session draft yet.");
     }
   } else if (
     !(await workspace.submit(session.id, launch.prompt, attachments, {
       ...(launch.intent ? { intent: launch.intent } : {}),
+      ...mark[0],
     }))
   ) {
     throw new Error("The workspace could not accept the queued session yet.");
