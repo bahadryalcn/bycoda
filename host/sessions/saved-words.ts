@@ -66,14 +66,20 @@ const saved = (prompt: string, words: readonly string[]): string | undefined =>
     .filter((text) => prompt.trim() === text || prompt.trimStart().startsWith(`${text}\n\n`))
     .sort((left, right) => right.length - left.length)[0];
 
+/** Only the owner's own form sets these origins. Agents' tools set another one or none. */
+const ownForm = ({ origin }: Pick<HostTask, "origin">): boolean =>
+  origin?.kind === "board" || origin?.kind === "mobile";
+
 /** The parts of a task's prompt that the owner saved and its run may act on. */
 export async function taskWords(
   db: Db,
-  task: Pick<HostTask, "id" | "prompt" | "automationId">,
+  task: Pick<HostTask, "id" | "prompt" | "automationId" | "origin" | "request">,
 ): Promise<string[]> {
   const words = saved(task.prompt, [
     ...(await ownerWords(db, "task", task.id)),
     ...(task.automationId ? await ownerWords(db, "automation", task.automationId) : []),
+    // `request` stays the form's text when an agent changes the prompt, so it then does not match.
+    ...(ownForm(task) && task.request?.trim() ? [task.request.trim()] : []),
   ]);
   if (words === undefined) return [];
   const brief = readTaskInstructions(words);
@@ -91,11 +97,13 @@ export async function taskWords(
 /** The parts of a new planner's prompt that the owner saved. */
 export async function epicWords(
   db: Db,
-  epic: Pick<HostEpic, "id" | "prompt" | "feedback" | "automationId">,
+  epic: Pick<HostEpic, "id" | "prompt" | "feedback" | "automationId" | "origin">,
 ): Promise<string[]> {
   const words = saved(epic.prompt, [
     ...(await ownerWords(db, "goal", epic.id)),
     ...(epic.automationId ? await ownerWords(db, "automation", epic.automationId) : []),
+    // Nothing changes an epic's prompt after it is made.
+    ...(ownForm(epic) && epic.prompt.trim() ? [epic.prompt.trim()] : []),
   ]);
   const feedback = epic.feedback?.trim();
   return [

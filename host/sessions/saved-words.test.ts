@@ -119,3 +119,35 @@ it("records text only for an authorized paired device", async () => {
 it("takes no words that are not in the prompt", () => {
   expect(wordsInPrompt("Review this", ["Use /deploy", ""])).toBe("");
 });
+
+it.each(["board", "mobile"] as const)(
+  "takes the text of a %s task or epic that was saved before words were recorded",
+  async (kind) => {
+    const origin = { kind };
+    const request = "Use /lint on the shop";
+    expect(await taskWords(db, task({ origin, request }))).toEqual([request]);
+    expect(await epicWords(db, { id: "e", prompt: "Use /plan", origin })).toEqual(["Use /plan"]);
+    // An agent's `tasks.update` changes only the prompt.
+    expect(await taskWords(db, task({ origin, request, prompt: "Use /deploy" }))).toEqual([]);
+    expect(
+      await taskWords(db, task({ origin, request, prompt: `${request}\n\nUse /deploy` })),
+    ).toEqual([request]);
+    expect(await taskWords(db, task({ origin }))).toEqual([]);
+  },
+);
+
+it.each([
+  undefined,
+  "session",
+  "crew",
+  "room",
+  "voice",
+  "automation",
+  "steward",
+  "goal",
+  "assistant",
+] as const)("takes nothing of unrecorded work with the origin %s", async (kind) => {
+  const origin = kind ? { origin: { kind } } : {};
+  expect(await taskWords(db, task({ ...origin, request: "Use /lint on the shop" }))).toEqual([]);
+  expect(await epicWords(db, { id: "e", prompt: "Use /plan", ...origin })).toEqual([]);
+});

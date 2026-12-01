@@ -1,6 +1,6 @@
 import { ConversationWorkspaceTools } from "../conversation/conversation-workspace-tools";
 import { dirname } from "node:path";
-import type { askCrewMember } from "../crews/crew-member-ask";
+import { memberAskTaskId, type askCrewMember } from "../crews/crew-member-ask";
 import { HostNotes } from "../notes/host-notes";
 import { noteImageFile } from "../notes/note-assets";
 import { hostInbox } from "../notes/host-inbox";
@@ -8,6 +8,8 @@ import { ProviderInboxBridge } from "../providers/provider-inbox";
 import { createOwnerCrews } from "../sessions/owner-crews";
 import { REFERENCE_LIMITS } from "../sessions/message-references";
 import { createMessageReferences } from "../sessions/owner-message";
+import { messageSkillText } from "../sessions/message-context";
+import { recordOwnerWords } from "../sessions/saved-words";
 import { isProjectlessScope } from "../sessions/projectless-scope";
 import { readGithubWorkItems } from "../work-items/github";
 import { readMentionDetails } from "../work-items/mention-details";
@@ -51,6 +53,13 @@ export function createConversationRuntime(
       return paths;
     },
     delegate: async (target, { projectId, sessionId, prompt, requestId }) => {
+      // Only the owner's message gets here. Recorded first, because the call can start the run.
+      await recordOwnerWords(
+        dependencies.engine.store.db,
+        "task",
+        target.kind === "member" ? memberAskTaskId(projectId, requestId) : `crew-${requestId}`,
+        [messageSkillText(prompt)],
+      );
       if (target.kind === "member") {
         const input = { requestId, memberId: target.id, prompt, parentSessionId: sessionId };
         const asked = (await dependencies.crews.call(

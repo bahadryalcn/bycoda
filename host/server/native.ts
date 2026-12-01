@@ -121,12 +121,18 @@ export function createNativeRuntime(
     (raw: unknown, context: HostDomainContext) => crewsService.call("crews.start", raw, context),
     ownerSaves.crew,
   );
-  const crewOperation =
-    (method: Parameters<typeof crewsService.call>[0]) =>
-    async (params: Record<string, unknown>, context: HostDomainContext) =>
-      method === "crews.start"
-        ? startCrew(params, context)
-        : crewsService.call(method, params, context);
+  const askMember = withOwnerWords(
+    store,
+    (raw: unknown, context: HostDomainContext) =>
+      crewsService.call("crews.member.ask", raw, context),
+    ownerSaves.member,
+  );
+  const crewOperation = (method: Parameters<typeof crewsService.call>[0]) => {
+    if (method === "crews.start") return startCrew;
+    if (method === "crews.member.ask") return askMember;
+    return (params: Record<string, unknown>, context: HostDomainContext) =>
+      crewsService.call(method, params, context);
+  };
   const persistenceService = createHostPersistenceService({
     status: () => dependencies.engine.store.db.persistenceHealth(),
     recover: (authorized) =>
