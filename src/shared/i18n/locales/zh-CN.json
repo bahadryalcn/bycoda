@@ -11645,10 +11645,6 @@
   "Round {p0}": "第 {p0} 轮",
   "Result from {p0}": "来自 {p0} 的结果",
   "Message from {p0}": "来自 {p0} 的消息",
-  "1 subagent result waiting": "1 条子代理结果等待中",
-  "{p0} subagent results waiting": "{p0} 条子代理结果等待中",
-  "1 subagent message waiting": "1 条子代理消息等待中",
-  "{p0} subagent messages waiting": "{p0} 条子代理消息等待中",
   "Retry the same task.": "请重试同一任务。",
   "Result received by the main agent": "主代理已收到结果",
   "Retrying…": "正在重试…",
@@ -15407,5 +15403,8 @@
   "A server starts the first time a session uses one of its tools.": "服务器会在会话首次使用其工具时启动。",
   "All servers start when a session opens.": "打开会话时，所有服务器都会启动。",
   "When on, these decisions are skipped if no local model is connected.": "开启后，如果没有连接本地模型，将跳过这些决策。",
-  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "适用于联系人兴趣评分、消息情感，以及选择由谁执行看板任务。"
+  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "适用于联系人兴趣评分、消息情感，以及选择由谁执行看板任务。",
+  "Subagent result delivery is not confirmed": "子代理结果的送达未确认",
+  "Subagent result could not be delivered": "无法送达子代理结果",
+  "Subagent result": "子代理结果"
 }

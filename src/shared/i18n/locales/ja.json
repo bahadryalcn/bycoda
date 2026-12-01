@@ -11645,10 +11645,6 @@
   "Round {p0}": "ラウンド {p0}",
   "Result from {p0}": "{p0} からの結果",
   "Message from {p0}": "{p0} からのメッセージ",
-  "1 subagent result waiting": "サブエージェントの結果 1 件が待機中",
-  "{p0} subagent results waiting": "サブエージェントの結果 {p0} 件が待機中",
-  "1 subagent message waiting": "サブエージェントのメッセージ 1 件が待機中",
-  "{p0} subagent messages waiting": "サブエージェントのメッセージ {p0} 件が待機中",
   "Retry the same task.": "同じタスクをもう一度実行してください。",
   "Result received by the main agent": "メインエージェントが結果を受け取りました",
   "Retrying…": "再試行中…",
@@ -15407,5 +15403,8 @@
   "A server starts the first time a session uses one of its tools.": "サーバーは、セッションが初めてそのツールを使うときに起動します。",
   "All servers start when a session opens.": "セッションを開くと、すべてのサーバーが起動します。",
   "When on, these decisions are skipped if no local model is connected.": "オンにすると、ローカルモデルが接続されていない場合、これらの判断はスキップされます。",
-  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "連絡先の関心スコア、メッセージの感情、ボードタスクを実行する担当の選択に適用されます。"
+  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "連絡先の関心スコア、メッセージの感情、ボードタスクを実行する担当の選択に適用されます。",
+  "Subagent result delivery is not confirmed": "サブエージェントの結果の配信が確認できていません",
+  "Subagent result could not be delivered": "サブエージェントの結果を配信できませんでした",
+  "Subagent result": "サブエージェントの結果"
 }

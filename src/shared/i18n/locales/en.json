@@ -11652,10 +11652,6 @@
   "Round {p0}": "Round {p0}",
   "Result from {p0}": "Result from {p0}",
   "Message from {p0}": "Message from {p0}",
-  "1 subagent result waiting": "1 subagent result waiting",
-  "{p0} subagent results waiting": "{p0} subagent results waiting",
-  "1 subagent message waiting": "1 subagent message waiting",
-  "{p0} subagent messages waiting": "{p0} subagent messages waiting",
   "Retry the same task.": "Retry the same task.",
   "Result received by the main agent": "Result received by the main agent",
   "Retrying…": "Retrying…",
@@ -15407,5 +15403,8 @@
   "A server starts the first time a session uses one of its tools.": "A server starts the first time a session uses one of its tools.",
   "All servers start when a session opens.": "All servers start when a session opens.",
   "When on, these decisions are skipped if no local model is connected.": "When on, these decisions are skipped if no local model is connected.",
-  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "Applies to contact interest scores, message sentiment and choosing who runs a board task."
+  "Applies to contact interest scores, message sentiment and choosing who runs a board task.": "Applies to contact interest scores, message sentiment and choosing who runs a board task.",
+  "Subagent result delivery is not confirmed": "Subagent result delivery is not confirmed",
+  "Subagent result could not be delivered": "Subagent result could not be delivered",
+  "Subagent result": "Subagent result"
 }

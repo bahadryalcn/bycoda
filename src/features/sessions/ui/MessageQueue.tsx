@@ -60,7 +60,7 @@ import {
 } from "../../providers/public/providerAccounts";
 import { hasMissingAttachment } from "../model/queuePersistence";
 import { useQueuedSteerRoute, useQueuedTargetSummary } from "../model/reactiveReads";
-import { moveQueuedMessage, ownerQueueRows, runningTargetOf } from "../model/messageQueue";
+import { moveQueuedMessage, runningTargetOf } from "../model/messageQueue";
 import { HarnessIcon } from "./HarnessIcon";
 import { useModelSource } from "./modelSource";
 import { useAnimatedReorder } from "../../../shared/hooks/useAnimatedReorder";
@@ -69,6 +69,7 @@ import { QueuedMessageEditDialog } from "./QueuedMessageEditDialog";
 import { Button } from "../../../shared/ui/Button";
 import { QueueRemovalNotice } from "./QueueRemovalNotice";
 import { QueuedDelegationRow } from "./QueuedDelegationRow";
+import { queueProblemRows } from "../model/queueProblemRows";
 type QueueActionContext = {
   actionRef: { current: boolean };
   setPendingAction: (id: string | undefined) => void;
@@ -150,9 +151,10 @@ export function MessageQueue({
   const heldByOtherWindow = useSharedQueueLeaseHeld(sessionId ?? "");
   const holdReason = useQueueHoldReason(sessionId ?? "");
   const holdDetail = holdReason && holdReason !== "stopped" ? holdReason : undefined;
-  const messages = ownerQueueRows(queued, {
-    status,
-    held: heldByOtherWindow || !!holdDetail,
+  // A subagent result waiting for the parent is not the owner's message and is never listed,
+  // unless its own delivery needs the owner.
+  const messages = queueProblemRows(queued, {
+    holdDetail,
     deliveryProblem:
       delivery?.stage === "rejected" || delivery?.stage === "unknown"
         ? delivery.messageId
@@ -654,6 +656,14 @@ export function MessageQueue({
                   key={message.id}
                   message={message}
                   itemRef={(node) => sortable.setItemRef(message.id, node)}
+                  problem={
+                    message.deliveryUnknown ||
+                    (delivery?.messageId === message.id && delivery.stage === "unknown")
+                      ? "unconfirmed"
+                      : delivery?.messageId === message.id && delivery.stage === "rejected"
+                        ? "rejected"
+                        : "held"
+                  }
                   disabled={queueClosed || !!pendingAction || pendingDelivery}
                   disabledReason={busyReason}
                   onRemove={() => removeMessage(message.id)}

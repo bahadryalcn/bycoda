@@ -8,20 +8,27 @@ import { delegationNoticeSections } from "../model/delegationNotice";
 import type { QueuedMessage } from "../model/session";
 
 /**
- * A subagent notice waiting in the queue. The Host wrote it, not the owner, so it has no
- * reorder handle and no edit; it can only be removed.
+ * A subagent result whose delivery needs the owner (see `queueProblemRows`). The Host wrote it,
+ * not the owner, so it has no reorder handle and no edit; it can only be removed. A result that
+ * is merely waiting is never listed.
  */
 export function QueuedDelegationRow({
   message,
   itemRef,
+  problem,
   disabled,
   disabledReason,
   onRemove,
 }: {
   message: QueuedMessage;
   itemRef: Ref<HTMLDivElement>;
+  /**
+   * `unconfirmed`: the Host cannot say whether it was delivered. `rejected`: it was not accepted.
+   * `held`: it is first in a held queue, whose header names the reason.
+   */
+  problem: "unconfirmed" | "rejected" | "held";
   disabled: boolean;
-  /** Shown while `disabled`, naming why the notice cannot be removed. */
+  /** Shown while `disabled`, naming why the result cannot be removed. */
   disabledReason?: string;
   onRemove: () => void;
 }) {
@@ -29,15 +36,12 @@ export function QueuedDelegationRow({
   if (message.author?.kind !== "delegation") return null;
   const sections = delegationNoticeSections(message.text, message.author);
   const titles = [...new Set(sections.map((section) => section.title).filter(Boolean))].join(", ");
-  const count = sections.length;
-  const completions = sections.every((section) => section.reason === "completion");
-  const label = completions
-    ? count === 1
-      ? t("1 subagent result waiting")
-      : t("{p0} subagent results waiting", { p0: count })
-    : count === 1
-      ? t("1 subagent message waiting")
-      : t("{p0} subagent messages waiting", { p0: count });
+  const label =
+    problem === "unconfirmed"
+      ? t("Subagent result delivery is not confirmed")
+      : problem === "rejected"
+        ? t("Subagent result could not be delivered")
+        : t("Subagent result");
   return (
     <Text
       ref={itemRef}
@@ -48,7 +52,7 @@ export function QueuedDelegationRow({
       className="grid min-h-7 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 ps-1"
     >
       <Bot className="icon-sm shrink-0" aria-hidden />
-      <OverflowTooltip label={titles || label}>
+      <OverflowTooltip label={titles ? `${label} · ${titles}` : label}>
         <Text as="div" size="inherit" tone="secondary" truncate>
           {label}
           {titles ? (
