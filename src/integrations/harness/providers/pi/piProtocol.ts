@@ -137,7 +137,11 @@ export function buildPiSpawnArgs(
     noExtensions?: boolean;
     /** Titles and other one-shot prompts: no tools, skills, or project context. */
     isolated?: boolean;
-    /** With `isolated`, on Pi: also turns off MCP by name (see `supportsPiReadOnlyText`). */
+    /**
+     * With `isolated`, on Pi: also turns off MCP by name and ignores the project's own Pi
+     * settings and packages (see `supportsPiReadOnlyText`). Pi's docs place saved sign-in in
+     * its agent directory, not in the project.
+     */
     readOnly?: boolean;
     /** Delegated scratch session: no model tools or ambient resources. */
     chatOnlyCwd?: string;
@@ -165,7 +169,7 @@ export function buildPiSpawnArgs(
   if (!input.chatOnlyCwd && (input.isolated || input.noExtensions)) args.push("--no-extensions");
   if (input.isolated) {
     args.push(...flavor.isolateFlags);
-    if (input.readOnly && flavor.id === "pi") args.push("--no-mcp");
+    if (input.readOnly && flavor.id === "pi") args.push("--no-mcp", "--no-approve");
   } else if (input.plan && !input.chatOnlyCwd) {
     args.push("--tools", flavor.planTools.join(","));
   }
@@ -195,9 +199,9 @@ export function supportsPiChatOnly(help: string): boolean {
   return helpLists(help, [...PI_CHAT_ONLY_FLAGS, "--system-prompt", "--session-dir", "--session"]);
 }
 
-/** Each of these switches off one source of tools: built-in ones, extensions, MCP and skills. */
+/** Switches off built-in tools, extensions, MCP, skills, and the project's own Pi resources. */
 export const supportsPiReadOnlyText = (help: string): boolean =>
-  helpLists(help, ["--no-tools", "--no-extensions", "--no-mcp", "--no-skills"]);
+  helpLists(help, ["--no-tools", "--no-extensions", "--no-mcp", "--no-skills", "--no-approve"]);
 
 export function parsePiModelRef(nativeId: string | undefined): PiModelRef | null {
   if (!nativeId) return null;

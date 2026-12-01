@@ -64,16 +64,16 @@ describe("buildPiSpawnArgs", () => {
     expect(supportsPiChatOnly(flags.filter((value) => value !== "--no-mcp").join(" "))).toBe(false);
   });
   it("turns off every source of tools for a read-only text run and needs each switch", () => {
-    const switches = ["--no-tools", "--no-extensions", "--no-mcp", "--no-skills"];
+    const switches = ["--no-tools", "--no-extensions", "--no-mcp", "--no-skills", "--no-approve"];
     expect(buildPiSpawnArgs(PI_FLAVOR, { isolated: true, readOnly: true })).toEqual(
       expect.arrayContaining(switches),
     );
-    // Older Pi versions and omp do not know this switch.
+    // Other text runs and omp keep their arguments.
     for (const args of [
       buildPiSpawnArgs(PI_FLAVOR, { isolated: true }),
       buildPiSpawnArgs(OMP_FLAVOR, { isolated: true, readOnly: true }),
     ])
-      expect(args).not.toContain("--no-mcp");
+      for (const extra of ["--no-mcp", "--no-approve"]) expect(args).not.toContain(extra);
     expect(supportsPiReadOnlyText(switches.join(" "))).toBe(true);
     for (const missing of switches)
       expect(supportsPiReadOnlyText(switches.filter((flag) => flag !== missing).join(" "))).toBe(

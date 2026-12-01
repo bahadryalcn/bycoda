@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   chunks: [] as string[],
   starts: [] as Record<string, unknown>[],
   threads: [] as Record<string, unknown>[],
+  onRequest: undefined as ((method: string) => void) | undefined,
 }));
 vi.mock("../../../../features/sessions/model/models", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../../features/sessions/model/models")>()),
@@ -48,6 +49,7 @@ vi.mock("../../core/jsonRpc", () => ({
     close() {}
     async notify() {}
     async request(method: string, params: Record<string, unknown>) {
+      state.onRequest?.(method);
       if (method === "config/read")
         return {
           config: {
@@ -91,6 +93,7 @@ afterEach(() => {
   state.chunks.length = 0;
   state.starts.length = 0;
   state.threads.length = 0;
+  state.onRequest = undefined;
 });
 
 it.each(["codex:gpt-6.1-terra", "gpt-6.1-terra"])(
@@ -128,6 +131,22 @@ it("collects a completed message without streaming deltas and selects an adverti
   });
   expect(JSON.parse(output).subject).toBe("Fix commit generation");
   expect(state.starts[0]?.model).toBe("available-model");
+});
+it("starts no turn when it is stopped during the last check before the prompt", async () => {
+  const controller = new AbortController();
+  state.onRequest = (method) => {
+    if (method === "mcpServerStatus/list") controller.abort();
+  };
+  await expect(
+    runCodexTextPrompt({
+      cwd: "/repo",
+      prompt: "Never sent",
+      timeoutMs: 1000,
+      signal: controller.signal,
+    }),
+  ).rejects.toThrow();
+  expect(controller.signal.aborted).toBe(true);
+  expect(state.starts).toEqual([]);
 });
 it("does not duplicate a streamed response when the completed snapshot arrives", async () => {
   state.streamed = true;
