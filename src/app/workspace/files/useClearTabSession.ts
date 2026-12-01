@@ -1,4 +1,10 @@
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from "react";
+import {
+  useCallback,
+  useRef,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from "react";
 import { isRemoteProjectPath, sameProjectPath } from "../../../features/projects/model/recents";
 import {
   isFilesystemTab,
@@ -9,8 +15,10 @@ import {
 import { newSession, type Session } from "../../../features/sessions/model/session";
 import { worktreeFocus } from "../../../features/source-control/model/worktreeFocus";
 import { confirmDiscardUnsaved } from "../helpers/appHelpers";
+import { closeUnlessUnsent } from "../helpers/unsentClose";
 import { t } from "../../../shared/i18n";
 import { isBlankWorkspaceTab } from "../helpers/tabHelpers";
+import { sameTabIdentity } from "../tabs/useCloseTabActions";
 
 export interface ClearTabSessionDeps {
   tabs: WorkspaceTab[];
@@ -49,6 +57,8 @@ export function useClearTabSession(deps: ClearTabSessionDeps): {
     setTabs,
     setComposerFocused,
   } = deps;
+  const tabsNow = useRef(tabs);
+  tabsNow.current = tabs;
 
   const onClearTabSession = useCallback(
     (id: string) => {
@@ -56,13 +66,15 @@ export function useClearTabSession(deps: ClearTabSessionDeps): {
       const tab = tabs.find((entry) => entry.id === id);
       if (!tab || isBlankWorkspaceTab(tab, sessionsRef.current)) return;
 
-      const closingFiles = [
-        ...tab.editorPanes.flatMap((pane) => pane.files),
-        ...(tab.terminalPanes ?? []).flatMap((pane) => pane.files),
+      const filesOf = (entry: WorkspaceTab) => [
+        ...entry.editorPanes.flatMap((pane) => pane.files),
+        ...(entry.terminalPanes ?? []).flatMap((pane) => pane.files),
       ];
-      const unsaved = closingFiles.filter(
-        (file) => isFilesystemTab(file) && dirtyFilesRef.current.has(file.id),
-      );
+      const unsavedOf = (entry: WorkspaceTab) =>
+        filesOf(entry).filter(
+          (file) => isFilesystemTab(file) && dirtyFilesRef.current.has(file.id),
+        );
+      const unsaved = unsavedOf(tab);
 
       const oldSessionId = leafIds(tab.layout).find((paneId) =>
         sessionsRef.current.some((session) => session.id === paneId),
@@ -70,7 +82,18 @@ export function useClearTabSession(deps: ClearTabSessionDeps): {
       const oldSession = sessionsRef.current.find((session) => session.id === oldSessionId);
       if (!oldSession) return;
 
-      const finishClear = () => {
+      const finishClear = (): boolean => {
+        // A question may have been open for a while. What it did not name must not be closed.
+        const current = tabsNow.current.find((entry) => entry.id === id);
+        if (
+          !current ||
+          !sameTabIdentity(tab, current) ||
+          windowTransferPendingRef.current ||
+          movingTabIds.current.has(id) ||
+          unsavedOf(current).some((file) => !unsaved.some((asked) => asked.id === file.id))
+        )
+          return false;
+        const closingFiles = filesOf(current);
         for (const shellId of leafIds(tab.layout)) {
           rememberRemoteSession(shellId);
           rememberRemotePendingWorktree(shellId);
@@ -78,7 +101,7 @@ export function useClearTabSession(deps: ClearTabSessionDeps): {
 
         // The blank replacement stays in the tab's worktree, so clearing the
         // last tab there does not switch the workspace back to the project.
-        const workspace = tabWorkspace(tab, sessionsRef.current);
+        const workspace = tabWorkspace(current, sessionsRef.current);
         const focus = worktreeFocus(oldSession.cwd);
         const session = {
           ...newSession(
@@ -126,17 +149,19 @@ export function useClearTabSession(deps: ClearTabSessionDeps): {
         );
         setComposerFocused(true);
         void refreshHistory(sidebarCwd);
+        return true;
       };
 
+      const clear = () => closeUnlessUnsent(leafIds(tab.layout), finishClear);
       if (unsaved.length === 0) {
-        finishClear();
+        clear();
         return;
       }
       void confirmDiscardUnsaved({
         title: t("Close conversation with unsaved files?"),
         confirmLabel: t("Discard and close"),
         files: unsaved,
-      }).then((ok) => ok && finishClear());
+      }).then((ok) => ok && clear());
     },
     [tabs, refreshHistory, sidebarCwd],
   );

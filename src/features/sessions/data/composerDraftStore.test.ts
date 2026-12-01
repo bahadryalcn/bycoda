@@ -18,6 +18,10 @@ vi.mock("../../connections/public/localHost", async (original) => ({
 
 const cache = await import("../model/draftCache");
 const store = await import("./composerDraftStore");
+const clearUnsentChat = vi.fn(async (_chat: string) => {});
+vi.mock("../../connections/public/unsentMessageStore", () => ({
+  clearUnsentChat: (chat: string) => clearUnsentChat(chat),
+}));
 
 const saved = (sessionId: string, draft: unknown) => ({ sessionId, draft });
 
@@ -36,14 +40,17 @@ const writes = () =>
 
 describe("composer draft store", () => {
   it("counts saved unsent messages after startup and removes them with their chat", async () => {
-    const row = "unsent:env:shop-chat";
-    answer([saved(row, { attachments: [], messages: [] })]);
+    const row = "unsent:first:shop-chat";
+    const other = "unsent:third:other-chat";
+    answer([saved(row, { attachments: [] }), saved(other, { attachments: [] })]);
     await store.hydrateComposerDrafts();
     expect(cache.hasUnsentComposerDraft("shop-chat")).toBe(true);
     expect(cache.composerDraftOf(row).text).toBe("");
     cache.clearComposerDraft("shop-chat");
-    await vi.waitFor(() => expect(writes()).toContainEqual({ sessionId: row, draft: null }));
+    // Their owner deletes every row of the chat, also one that only another window has seen.
+    await vi.waitFor(() => expect(clearUnsentChat.mock.calls).toEqual([["shop-chat"]]));
     expect(cache.hasUnsentComposerDraft("shop-chat")).toBe(false);
+    expect(cache.hasUnsentComposerDraft("other-chat")).toBe(true);
   });
 
   it("spills aggregate inline image bytes and round-trips every attachment under the native row cap", async () => {

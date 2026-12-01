@@ -2,6 +2,7 @@ import type { Session } from "../../sessions/public/session";
 import {
   getComposerAttachments,
   getComposerDraft,
+  getComposerMcpTags,
   setComposerAttachments,
   setComposerDraft,
 } from "../../sessions/public/draftCache";
@@ -39,7 +40,12 @@ export function keepUnsentAsDraft(
   turn: Pick<OptimisticTurn, "text" | "attachments" | "draftBlockId" | "planBlockId">,
 ): boolean {
   if (turn.draftBlockId || turn.planBlockId) return true;
-  if (getComposerDraft(sessionId) || getComposerAttachments(sessionId).length) return false;
+  if (
+    getComposerDraft(sessionId) ||
+    getComposerAttachments(sessionId).length ||
+    getComposerMcpTags(sessionId).length
+  )
+    return false;
   setComposerAttachments(sessionId, turn.attachments);
   setComposerDraft(sessionId, turn.text);
   return true;

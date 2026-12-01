@@ -4,6 +4,12 @@ import { Button } from "../../../shared/ui/Button";
 import { Text } from "../../../shared/ui/Text";
 import { Toast } from "../../../shared/ui/ToastRegion";
 import type { UnsentMessage } from "../model/unsentMessages";
+import { unlockUnsentMessage } from "../model/unsentMessageStore";
+
+const unlock = (commandId: string) =>
+  void unlockUnsentMessage(commandId).catch((error: unknown) =>
+    console.warn("The unsent message could not be saved yet", error),
+  );
 
 /**
  * Every message of a chat that was not sent, each with its own reason and actions. Closing the
@@ -15,16 +21,21 @@ export function UnsentMessages({
   disabled,
   onRetry,
   onRemove,
+  onUnlock = unlock,
 }: {
   messages: readonly UnsentMessage[];
   hostLabel: string;
   disabled: boolean;
   onRetry: (commandId: string) => void;
   onRemove: (commandId: string) => void;
+  /** Makes a message that went back to the message box usable here again. */
+  onUnlock?: (commandId: string) => void;
 }) {
   useLocale();
   const [closed, setClosed] = useState("");
-  const key = JSON.stringify(messages.map(({ turn, reason }) => [turn.commandId, reason]));
+  const key = JSON.stringify(
+    messages.map((item) => [item.turn.commandId, item.reason, item.saveError, item.returning]),
+  );
   if (!messages.length || closed === key) return null;
   return (
     <Toast
@@ -38,7 +49,7 @@ export function UnsentMessages({
       onDismiss={() => setClosed(key)}
     >
       <ul className="flex max-h-60 min-w-0 flex-col gap-2 overflow-y-auto">
-        {messages.map(({ turn, reason }) => {
+        {messages.map(({ turn, reason, saveError, returning }) => {
           const name = turn.text || turn.attachments.map((file) => file.name).join(", ");
           return (
             <li key={turn.commandId} className="flex min-w-0 flex-col gap-1">
@@ -48,24 +59,50 @@ export function UnsentMessages({
                   {reason}
                 </Text>
               ) : null}
+              {saveError ? (
+                <Text tone="muted" wrap="anywhere">
+                  {t("Not saved yet. If you quit now, the latest change may be lost. {p0}", {
+                    p0: saveError,
+                  })}
+                </Text>
+              ) : null}
+              {returning ? (
+                <Text tone="muted" wrap="anywhere">
+                  {t(
+                    "This message may be in the message box or the queue, or may already have been sent. Check there and in the chat before you use this copy.",
+                  )}
+                </Text>
+              ) : null}
               <div className="flex flex-wrap gap-1">
-                <Button
-                  size="sm"
-                  disabled={disabled}
-                  disabledReason={t("The host is not connected.")}
-                  aria-description={name}
-                  onClick={() => onRetry(turn.commandId)}
-                >
-                  {t("Try again")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  aria-description={name}
-                  onClick={() => onRemove(turn.commandId)}
-                >
-                  {t("Delete message")}
-                </Button>
+                {returning ? (
+                  <Button
+                    size="sm"
+                    aria-description={name}
+                    onClick={() => onUnlock(turn.commandId)}
+                  >
+                    {t("Use this copy")}
+                  </Button>
+                ) : (
+                  <>
+                    <Button
+                      size="sm"
+                      disabled={disabled}
+                      disabledReason={t("The host is not connected.")}
+                      aria-description={name}
+                      onClick={() => onRetry(turn.commandId)}
+                    >
+                      {t("Try again")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-description={name}
+                      onClick={() => onRemove(turn.commandId)}
+                    >
+                      {t("Delete message")}
+                    </Button>
+                  </>
+                )}
               </div>
             </li>
           );

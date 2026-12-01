@@ -5,29 +5,17 @@ import { hasMessageCards, messageCardBlock, messageCards } from "./messageCards"
 import type { HostCommand } from "./protocol";
 import type { OptimisticTurn } from "./remoteSessionTypes";
 
-/** A message that was not sent and could not go back to the composer, with the reason. */
-export type UnsentMessage = { turn: OptimisticTurn; reason: string };
-
 /**
- * Keeps every message that was not sent, oldest first. A later failure or send never replaces an
- * earlier one, and each keeps its own reason: the pane's error is cleared by the next request.
- * Keeping the same message again without a reason leaves the one it has.
+ * A message that was not sent and could not go back to the composer, with the reason. Each has
+ * its own reason, and its own `saveError` while its latest change is only in this window. A
+ * `returning` one was put into the composer: it may still be there, or sent from there.
  */
-export function keepUnsent(
-  list: readonly UnsentMessage[],
-  turn: OptimisticTurn,
-  reason: string,
-): UnsentMessage[] {
-  return list.some((item) => item.turn.commandId === turn.commandId)
-    ? list.map((item) =>
-        item.turn.commandId === turn.commandId ? { turn, reason: reason || item.reason } : item,
-      )
-    : [...list, { turn, reason }];
-}
-
-export function dropUnsent(list: readonly UnsentMessage[], commandId: string): UnsentMessage[] {
-  return list.filter((item) => item.turn.commandId !== commandId);
-}
+export type UnsentMessage = {
+  turn: OptimisticTurn;
+  reason: string;
+  saveError?: string;
+  returning?: true;
+};
 
 /** The id of the message a request sends, which is also the id of its block. */
 export function commandMessageId(command: HostCommand, followup?: HostCommand): string {

@@ -4,24 +4,21 @@ import { isAppRequestId } from "../../../shared/lib/id/appRequestId";
 import type { OptimisticTurn } from "../model/remoteSessionTypes";
 import {
   cancelUnsentTurn,
-  changeUnsentMessages,
+  keepUnsentMessage,
   moveUnsentMessages,
+  refreshUnsentMessages,
+  removeUnsentMessage,
+  returnUnsentMessage,
   subscribeUnsentMessages,
   syncUnsentMessages,
   unsentMessages,
-  unsentRow,
 } from "../model/unsentMessageStore";
-import {
-  dropUnsent,
-  isPlainMessage,
-  keepUnsent,
-  type UnsentMessage,
-} from "../model/unsentMessages";
-import { flushComposerDrafts } from "../../sessions/public/composerDraftStore";
+import { isPlainMessage, type UnsentMessage } from "../model/unsentMessages";
+import { flushComposerDraft } from "../../sessions/public/composerDraftStore";
 import { returnToComposer } from "../../sessions/public/draftCache";
 
 const notSaved = (error: unknown) =>
-  console.warn("Unsent messages are kept in this window but not saved yet", error);
+  console.warn("Unsent messages are kept in this window but not all saved yet", error);
 
 /** The messages of one chat that were not sent. The store keeps them, not the pane. */
 export function useUnsentMessages(input: {
@@ -31,22 +28,20 @@ export function useUnsentMessages(input: {
   online: boolean;
   /** Sends a message as a new one. Returns whether it was taken. */
   send: (message: UnsentMessage) => boolean;
-  /** The list could not be checked, so nothing was sent. */
+  /** Nothing was sent, or a message could not be deleted. */
   reportError: (reason: unknown) => void;
 }) {
   const { environmentId, chat, online } = input;
-  const row = unsentRow(environmentId, chat);
-  const list = useSyncExternalStore(subscribeUnsentMessages, () => unsentMessages(row));
+  const list = useSyncExternalStore(subscribeUnsentMessages, () =>
+    unsentMessages(environmentId, chat),
+  );
   const send = useStableCallback(input.send);
   const reportError = useStableCallback(input.reportError);
   const retrying = useRef(false);
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- loads the chat's list from the Host, and saves what could not be saved while it was away
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- loads the unsent messages from the Host once, and saves what could not be saved while it was away
   useEffect(() => {
-    void syncUnsentMessages(row).catch(notSaved);
-  }, [row, online]);
-
-  const change = (target: string, next: Parameters<typeof changeUnsentMessages>[1]) =>
-    changeUnsentMessages(unsentRow(environmentId, target), next).catch(notSaved);
+    void syncUnsentMessages().catch(notSaved);
+  }, [chat, online]);
 
   return {
     list,
@@ -56,31 +51,37 @@ export function useUnsentMessages(input: {
      */
     keep: async (target: string, turn: OptimisticTurn, reason: string) => {
       if (!isAppRequestId(turn.commandId))
-        await change(target, (messages) => keepUnsent(messages, turn, reason));
+        await keepUnsentMessage(environmentId, target, turn, reason).catch(notSaved);
     },
     move: (from: string, to: string) =>
-      void moveUnsentMessages(unsentRow(environmentId, from), unsentRow(environmentId, to)).catch(
-        notSaved,
-      ),
-    /**
-     * Moves a kept message into an open, empty composer. The draft is saved before the message
-     * leaves the list, so a crash in between never loses it.
-     */
-    toComposer: async (composer: string, target: string, turn: OptimisticTurn) => {
-      if (!isPlainMessage(turn) || !returnToComposer(composer, turn.text)) return false;
-      await flushComposerDrafts().catch(notSaved);
-      await change(target, (messages) => dropUnsent(messages, turn.commandId));
-      return true;
+      void moveUnsentMessages(environmentId, from, to).catch(notSaved),
+    /** Moves a kept message into an open, empty composer. See `returnUnsentMessage`. */
+    toComposer: async (composer: string, _target: string, turn: OptimisticTurn) => {
+      if (!isPlainMessage(turn)) return false;
+      try {
+        return await returnUnsentMessage(
+          environmentId,
+          turn.commandId,
+          () => returnToComposer(composer, turn.text),
+          () => flushComposerDraft(composer),
+        );
+      } catch (error) {
+        // The message stays in the list.
+        notSaved(error);
+        return false;
+      }
     },
-    /** Reads the list first: another window may have sent or deleted the message. */
+    /** Reads the list first: another window may have sent, returned or deleted the message. */
     retry: async (commandId: string) => {
       if (retrying.current) return;
       retrying.current = true;
       try {
-        await syncUnsentMessages(row);
-        const message = unsentMessages(row).find((item) => item.turn.commandId === commandId);
-        if (message && send(message))
-          await change(chat, (messages) => dropUnsent(messages, commandId));
+        await refreshUnsentMessages();
+        const message = unsentMessages(environmentId, chat).find(
+          (item) => item.turn.commandId === commandId,
+        );
+        if (message && !message.returning && send(message))
+          await removeUnsentMessage(environmentId, commandId).catch(notSaved);
       } catch (error) {
         reportError(error);
       } finally {
@@ -88,8 +89,9 @@ export function useUnsentMessages(input: {
       }
     },
     remove: (commandId: string) => {
-      void change(chat, (messages) => dropUnsent(messages, commandId));
+      if (list.some((item) => item.returning && item.turn.commandId === commandId)) return;
       cancelUnsentTurn(commandId);
+      void removeUnsentMessage(environmentId, commandId).catch(reportError);
     },
   };
 }

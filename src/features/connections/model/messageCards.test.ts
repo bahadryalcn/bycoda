@@ -1,12 +1,14 @@
 import { expect, it } from "vitest";
 import { newSession } from "../../sessions/model/session";
 import {
+  canReturnCards,
   cardsCanQueue,
   cardsWaitForTurn,
   contextCapability,
   hasMessageCards,
   hostTakesCards,
   messageCardBlock,
+  restoreMessageCards,
   submittedCards,
   withReturnedCards,
 } from "./messageCards";
@@ -43,6 +45,14 @@ it("sends an inbox item as its own card and keeps it whole in the message", () =
 });
 
 it("takes cards with a message but not with a draft or a plan", () => {
+  const secondOpinion = { from: "claude", to: "codex" };
+  const saved = { text: "Check the totals", inboxCard, noteCard, handoffCard, secondOpinion };
+  expect(restoreMessageCards(saved)).toEqual({ inboxCard, noteCard, handoffCard, secondOpinion });
+  expect(restoreMessageCards({ text: "Check the totals" })).toEqual({});
+  for (const name of ["inboxCard", "noteCard", "handoffCard", "secondOpinion"]) {
+    expect(() => restoreMessageCards({ [name]: null })).toThrow(name);
+    expect(() => restoreMessageCards({ [name]: { title: 1 } })).toThrow(name);
+  }
   const options = { inboxCard, noteCard, handoffCard };
   expect(submittedCards(options, { asDraft: false })).toEqual(options);
   expect(submittedCards({ handoffCard: undefined }, { asDraft: false })).toEqual({});
@@ -94,6 +104,14 @@ it("marks a second opinion, keeps its link out of the block and never queues it"
     hostTakesCards({ capabilities: [contextCapability("secondOpinion")] }, { secondOpinion }),
   ).toBe(true);
   expect(contextCapability("handoff")).toBe("sessions.handoffCard.v1");
+});
+
+it("returns a card only to a free slot", () => {
+  const session = newSession("codex", "/shop");
+  expect(canReturnCards(session, { inboxCard, noteCard, handoffCard })).toBe(true);
+  expect(canReturnCards({ noteCard }, { inboxCard, noteCard, handoffCard })).toBe(true);
+  for (const card of [{ inboxCard }, { noteCard }, { handoffCard }])
+    expect(canReturnCards(structuredClone(card), card)).toBe(false);
 });
 
 it("returns a copy of each card and keeps a newer one", () => {

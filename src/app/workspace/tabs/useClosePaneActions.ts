@@ -11,6 +11,7 @@ import {
 } from "../../../features/workspace/model/workspaceTabGroups";
 import { type Session } from "../../../features/sessions/model/session";
 import type { useCloseTabActions } from "./useCloseTabActions";
+import { closeUnlessUnsent } from "../helpers/unsentClose";
 
 export interface ClosePaneActionDeps {
   activeTab: WorkspaceTab | undefined;
@@ -83,19 +84,31 @@ export function useClosePaneActions({
         else onCloseTab(closingTab.id);
         return;
       }
-      setTabs((prev) =>
-        prev.map((t) =>
-          t.id === closingTab.id
-            ? { ...t, layout: nextTab.layout, focusedId: nextTab.focusedId }
-            : t,
-        ),
-      );
-      if (closingTab.id === activeTabIdRef.current && closingId === closingTab.focusedId) {
-        setComposerFocused(
-          nextTab && sessionsRef.current.some((session) => session.id === nextTab.focusedId),
+      closeUnlessUnsent([closingId], () => {
+        // The question may have been open for a while, so the layout is read again.
+        const latest = tabsRef.current.find((tab) => tab.id === closingTab.id);
+        const next =
+          latest && leafIds(latest.layout).includes(closingId)
+            ? closeLeaf(latest, closingId)
+            : undefined;
+        if (
+          !latest ||
+          !next ||
+          windowTransferPendingRef.current ||
+          movingTabIds.current.has(latest.id)
+        )
+          return false;
+        setTabs((prev) =>
+          prev.map((t) =>
+            t.id === latest.id ? { ...t, layout: next.layout, focusedId: next.focusedId } : t,
+          ),
         );
-      }
-      void refreshHistory(sidebarCwd);
+        if (latest.id === activeTabIdRef.current && closingId === latest.focusedId) {
+          setComposerFocused(sessionsRef.current.some((session) => session.id === next.focusedId));
+        }
+        void refreshHistory(sidebarCwd);
+        return true;
+      });
     },
     [
       activeTab,

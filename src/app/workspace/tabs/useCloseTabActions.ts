@@ -21,6 +21,7 @@ import { sameProjectPath } from "../../../features/projects/model/recents";
 import { type Session } from "../../../features/sessions/model/session";
 import { confirmWorkspaceClose } from "../../model/closeConfirmation";
 import { confirmDiscardUnsaved } from "../helpers/appHelpers";
+import { clearLostUnsent, confirmLosingUnsent, panesLosingUnsent } from "../helpers/unsentClose";
 import { t } from "../../../shared/i18n";
 import type { useTabActivation } from "./useTabActivation";
 
@@ -68,7 +69,13 @@ export function useCloseTabActions({
   rememberRemoteSession,
   rememberRemotePendingWorktree,
 }: CloseTabActionDeps) {
-  type CloseCommit = { closing: WorkspaceTab[]; next: WorkspaceTab[]; nextActiveTabId?: string };
+  type CloseCommit = {
+    closing: WorkspaceTab[];
+    next: WorkspaceTab[];
+    nextActiveTabId?: string;
+    /** Panes whose unsent messages the owner agreed to lose. */
+    approvedUnsent: ReadonlySet<string>;
+  };
   const pending = useRef<{ checked: boolean; commit?: CloseCommit }[]>([]);
   const closePolicy = useRef({ tabCloseScope, tabWorktreeOf, sidebarCwd });
   closePolicy.current = { tabCloseScope, tabWorktreeOf, sidebarCwd };
@@ -86,6 +93,8 @@ export function useCloseTabActions({
         continue;
       const closingIds = new Set(commit.closing.map((tab) => tab.id));
       const sessionIds = new Set(commit.closing.flatMap((tab) => leafIds(tab.layout)));
+      // Not a message that became unsent after the question.
+      clearLostUnsent([...sessionIds].filter((id) => commit.approvedUnsent.has(id)));
       for (const sessionId of sessionIds) {
         const session = sessionsRef.current.find((value) => value.id === sessionId);
         if (!session) continue;
@@ -131,6 +140,7 @@ export function useCloseTabActions({
     (id: string, opts?: { confirmedTerminalIds?: string[] }) => {
       if (windowTransferPendingRef.current || movingTabIds.current.has(id)) return;
       const approvedDirty = new Set<string>();
+      const approvedUnsent = new Set<string>();
       const confirmed = new Set(opts?.confirmedTerminalIds ?? []);
       const readClose = (current = tabsRef.current) => {
         if (windowTransferPendingRef.current || movingTabIds.current.has(id)) return;
@@ -160,6 +170,9 @@ export function useCloseTabActions({
               !approvedDirty.has(file.id),
           ),
           terminals: files.filter((file) => file.terminal && !confirmed.has(file.id)),
+          losing: panesLosingUnsent(leafIds(closing.layout)).filter(
+            (paneId) => !approvedUnsent.has(paneId),
+          ),
         };
       };
 
@@ -190,16 +203,24 @@ export function useCloseTabActions({
             for (const file of terminals) confirmed.add(file.id);
             continue;
           }
+          if (state.losing.length) {
+            const { losing } = state;
+            if (!(await confirmLosingUnsent())) return;
+            for (const paneId of losing) approvedUnsent.add(paneId);
+            continue;
+          }
           break;
         }
         if (!state) return;
         commitClose((previous) => {
           const latest = readClose(previous);
-          if (!latest || latest.unsaved.length || latest.terminals.length) return;
+          if (!latest || latest.unsaved.length || latest.terminals.length || latest.losing.length)
+            return;
           return {
             closing: [latest.closing],
             next: previous.filter((tab) => tab.id !== id),
             nextActiveTabId: latest.plan.nextActiveTabId,
+            approvedUnsent,
           };
         });
       })();
@@ -236,8 +257,13 @@ export function useCloseTabActions({
         (file) => isFilesystemTab(file) && dirtyFilesRef.current.has(file.id),
       );
       const terminals = closingFiles.filter((file) => file.terminal);
+      const approvedUnsent = new Set<string>();
+      const losingIn = (list: readonly WorkspaceTab[]) =>
+        panesLosingUnsent(list.flatMap((tab) => leafIds(tab.layout))).filter(
+          (paneId) => !approvedUnsent.has(paneId),
+        );
 
-      const finishClose = async () => {
+      const finishClose = async (): Promise<void> => {
         if (opts?.stillClosable) {
           for (const id of ids) {
             try {
@@ -283,6 +309,14 @@ export function useCloseTabActions({
           onCloseTabs(remainingIds, latestFallback.id, opts);
           return;
         }
+        // Also when the caller has already asked: that question was not about messages.
+        const losing = losingIn(latestClosing);
+        if (losing.length) {
+          // An automatic close never asks. It keeps the tabs.
+          if (opts?.stillClosable || !(await confirmLosingUnsent())) return;
+          for (const paneId of losing) approvedUnsent.add(paneId);
+          return finishClose();
+        }
         commitClose((previous) => {
           if (
             previous.some(
@@ -297,6 +331,7 @@ export function useCloseTabActions({
           if (
             !closing.length ||
             !next.length ||
+            losingIn(closing).length ||
             windowTransferPendingRef.current ||
             closing.some((tab) => movingTabIds.current.has(tab.id))
           )
@@ -319,6 +354,7 @@ export function useCloseTabActions({
             closing,
             next,
             nextActiveTabId: next.find((tab) => tab.id === latestFallback.id)?.id ?? next[0].id,
+            approvedUnsent,
           };
         });
       };

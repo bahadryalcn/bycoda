@@ -75,9 +75,11 @@ it("counts a draft edit still waiting in this window as a reference", async () =
 it("keeps the files of unsent messages, of the tab and of its chat", async () => {
   answer(
     [
-      { sessionId: "unsent:host:shell", draft: { attachments: [file("tab")] } },
-      { sessionId: "unsent:host:chat", draft: { attachments: [file("chat")] } },
-      { sessionId: "unsent:host:other", draft: { attachments: [file("elsewhere")] } },
+      { sessionId: "unsent:one:shell", draft: { attachments: [file("tab")] } },
+      { sessionId: "unsent:two:chat", draft: { attachments: [file("chat")] } },
+      { sessionId: "unsent:three:chat", draft: { attachments: [file("second")] } },
+      { sessionId: "unsent:relay-four:chat", draft: { relay: {} } },
+      { sessionId: "unsent:five:other", draft: { attachments: [file("elsewhere")] } },
     ],
     {},
   );
@@ -90,7 +92,7 @@ it("keeps the files of unsent messages, of the tab and of its chat", async () =>
     "queue",
     "chat",
   );
-  expect(draft).toEqual(["tab", "chat"]);
+  expect(draft).toEqual(["tab", "chat", "second"]);
 });
 
 it.each([

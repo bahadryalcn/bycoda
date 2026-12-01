@@ -14,6 +14,16 @@ import { newSession } from "../../../features/sessions/model/session";
 
 const confirms = vi.hoisted(() => ({ dirty: vi.fn(), terminals: vi.fn() }));
 vi.mock("../helpers/appHelpers", () => ({ confirmDiscardUnsaved: confirms.dirty }));
+const unsent = vi.hoisted(() => ({
+  losing: new Set<string>(),
+  confirm: vi.fn(),
+  clear: vi.fn(),
+}));
+vi.mock("../helpers/unsentClose", () => ({
+  panesLosingUnsent: (ids: string[]) => ids.filter((id) => unsent.losing.has(id)),
+  confirmLosingUnsent: unsent.confirm,
+  clearLostUnsent: unsent.clear,
+}));
 vi.mock("../../../features/terminal/model/terminalClose", () => ({
   confirmCloseTerminals: confirms.terminals,
 }));
@@ -50,6 +60,9 @@ beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   deferredUpdates = undefined;
   confirms.dirty.mockReset().mockResolvedValue(true);
+  unsent.losing.clear();
+  unsent.confirm.mockReset().mockResolvedValue(true);
+  unsent.clear.mockReset();
   confirms.terminals.mockReset().mockResolvedValue(true);
   deps = {
     activateTab: vi.fn(),
@@ -178,6 +191,42 @@ it.each(["removed", "last", "moving", "transferring"])(
     expect(deps.dirtyFilesRef.current.has("dirty")).toBe(true);
   },
 );
+
+it("asks before a close loses an unsent message, also when files were already confirmed", async () => {
+  unsent.losing.add("session-a");
+  unsent.confirm.mockResolvedValueOnce(false);
+  await act(async () => actions.onCloseTab("a"));
+  unsent.confirm.mockResolvedValueOnce(false);
+  await act(async () => actions.onCloseTabs(["a"], "b", { confirmed: true }));
+  expect(deps.tabsRef.current.map((value) => value.id)).toEqual(["a", "b"]);
+  expect(unsent.clear).not.toHaveBeenCalledWith(["session-a"]);
+  await act(async () => actions.onCloseTabs(["a"], "b", { confirmed: true }));
+  expect(unsent.confirm).toHaveBeenCalledTimes(3);
+  expect(unsent.clear).toHaveBeenLastCalledWith(["session-a"]);
+  expect(deps.tabsRef.current.map((value) => value.id)).toEqual(["b"]);
+});
+
+it("never asks about unsent messages in an automatic close, and keeps the tabs", async () => {
+  unsent.losing.add("session-a");
+  await act(async () =>
+    actions.onCloseTabs(["a"], "b", { confirmed: true, stillClosable: () => true }),
+  );
+  expect(unsent.confirm).not.toHaveBeenCalled();
+  expect(deps.tabsRef.current.map((value) => value.id)).toEqual(["a", "b"]);
+});
+
+it("keeps a tab whose message became unsent after the close was decided", async () => {
+  deferredUpdates = [];
+  await act(async () => actions.onCloseTab("a"));
+  unsent.losing.add("session-a");
+  await act(async () => deferredUpdates!.forEach((update) => setLiveTabs(update)));
+  expect(deps.tabsRef.current.map((value) => value.id)).toEqual(["a", "b"]);
+});
+
+it("deletes no message that the owner was not asked about", async () => {
+  await act(async () => actions.onCloseTab("a"));
+  expect(unsent.clear.mock.calls).toEqual([[[]]]);
+});
 
 it("keeps the tab and dirty buffers when confirmation is declined", async () => {
   confirms.dirty.mockResolvedValue(false);

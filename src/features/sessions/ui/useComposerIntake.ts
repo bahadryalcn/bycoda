@@ -2,6 +2,7 @@ import { useEffect, type RefObject } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { activeDictations } from "../../voice/public/dictationActivity";
 import { offerComposerIntake } from "../model/composerIntake";
+import { dictatedTextHeld } from "./composerTextareaEdit";
 
 /**
  * Lets the pane put the text of a refused message back into its empty composer. A composer that
@@ -23,7 +24,9 @@ export function useComposerIntake(input: {
       field.current.value ||
       input.occupied() ||
       // Words that are still being recognized would land in the returned text.
-      activeDictations().some((run) => run.sessionId === sessionId)
+      activeDictations().some((run) => run.sessionId === sessionId) ||
+      // So would the last words of a finished dictation, which wait a moment after IME input.
+      dictatedTextHeld(field.current)
     )
       return false;
     input.restore(text);

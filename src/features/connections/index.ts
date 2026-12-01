@@ -43,6 +43,7 @@ export type * as modelSessionExecutionClientApi from "./public/sessionExecutionC
 export type * as uiSettingsHostsApi from "./public/settingsHosts";
 export type * as modelUseSharedLocalQueuesApi from "./public/useSharedLocalQueues";
 export type * as modelWorkspaceUrlsApi from "./public/workspaceUrls";
+export type * as modelUnsentMessageStoreApi from "./public/unsentMessageStore";
 export type * as uiConnectionsSettingsApi from "./public/ConnectionsSettings";
 export type * as uiHostModelSourceApi from "./public/HostModelSource";
 export type * as uiLocalHostDownNoticeApi from "./public/LocalHostDownNotice";

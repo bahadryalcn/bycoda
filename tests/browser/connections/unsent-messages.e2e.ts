@@ -15,6 +15,7 @@ for (const theme of ["light", "dark"])
       });
       await expect(rows).toHaveCount(2);
       await expect(rows.nth(0)).toContainText("This session is already running");
+      await expect(rows.nth(0)).toContainText("This computer's Host is unavailable.");
       await expect(rows.nth(1)).toContainText("The shared queue changed.");
       mkdirSync(evidence, { recursive: true });
       await page.screenshot({ path: `${evidence}/unsent-${theme}-${width}.png` });
@@ -29,4 +30,16 @@ test("cannot try again while the machine is offline, but can delete", async ({ p
   await page.goto(`${URL}?offline=1`);
   await expect(page.getByRole("button", { name: "Try again" }).first()).toBeDisabled();
   await expect(page.getByRole("button", { name: "Delete message" }).first()).toBeEnabled();
+});
+
+test("offers only Use this copy for a message that may already have been sent", async ({
+  page,
+}) => {
+  await page.goto(URL);
+  const row = page.getByRole("listitem").filter({ hasText: "List the open shop orders" });
+  await expect(row.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
+  await expect(row.getByRole("button", { name: "Delete message", exact: true })).toHaveCount(0);
+  await row.getByRole("button", { name: "Use this copy", exact: true }).click();
+  await expect(row.getByRole("button", { name: "Try again", exact: true })).toBeEnabled();
+  await expect(row.getByRole("button", { name: "Delete message", exact: true })).toBeEnabled();
 });
