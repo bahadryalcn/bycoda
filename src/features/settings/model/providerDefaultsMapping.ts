@@ -12,6 +12,15 @@ export type DefaultsProviderSupport = {
 };
 export type DefaultsSkip = { harness: HarnessId; field: string; value: string | null };
 
+/** The provider "All providers" copies: the shown one, unless only the default one was edited. */
+export function defaultsSource(
+  draft: DefaultsDraft,
+  shown: HarnessId,
+  defaultProvider: HarnessId,
+): HarnessId {
+  return !draft.providers[shown] && draft.providers[defaultProvider] ? defaultProvider : shown;
+}
+
 /** Copies portable, explicit edits only. Model/account identities never cross providers. */
 export function mapDefaultsToProviders(
   draft: DefaultsDraft,
@@ -35,6 +44,8 @@ export function mapDefaultsToProviders(
     const copy = (field: "effort" | "runtimeMode", values: readonly string[]) => {
       const value = own[field];
       if (value === undefined) return;
+      // A saved value that only comes along never replaces another provider's pending edit.
+      if (edit[field] === undefined && change[field] !== undefined) return;
       if (values.length && (value === null || values.includes(value))) change[field] = value;
       else skipped.push({ harness: support.harness, field, value });
     };

@@ -151,6 +151,25 @@ it("edits the account's own override when that is what new chats use", () => {
   expect(effectiveDefaultChoice(all, EMPTY_DRAFT).model).toBe("claude:b");
 });
 
+it("uses a project's account over its group's pinned one, before and after Save", () => {
+  setProjectGroupChainReader((project) => (project === "/work/shop" ? ["team"] : []));
+  setProjectDefaultProvider("group:team", "claude", "claude:b", "home");
+  const draft = withDefaultAccount(EMPTY_DRAFT, [shop], "claude", "work");
+  expect(effectiveDefaultChoice(shop, draft).accountId).toBe("work");
+  expect(saveDefaultsDraft(draft, shop).state).toBe("saved");
+  expect(effectiveDefaultChoice(shop, EMPTY_DRAFT).accountId).toBe("work");
+});
+
+it("returns effort to Automatic, not to the provider's level under the account's own", () => {
+  saveGlobalSessionDefaults("claude", { effort: "low" });
+  saveAccountSessionDefaults("claude", "home", { effort: "high" });
+  const choice = effectiveDefaultChoice(all, EMPTY_DRAFT);
+  const draft = withDefaultEffort(EMPTY_DRAFT, [all], choice, null);
+  expect(effectiveDefaultChoice(all, draft).effort).toBeUndefined();
+  expect(saveDefaultsDraft(draft, all).state).toBe("saved");
+  expect(effectiveDefaultChoice(all, EMPTY_DRAFT).effort).toBeUndefined();
+});
+
 it("keeps the accounts of all projects out of a project's draft and store", () => {
   const draft = withDefaultAccount(EMPTY_DRAFT, [shop], "claude", "work");
   expect(draft.defaultAccounts).toBeUndefined();

@@ -157,7 +157,10 @@ function layerSettings(
   return normalize({
     defaultHarness: pick.defaultHarness,
     defaultModel: pick.defaultModel,
-    defaultAccount: pick.defaultAccount,
+    // An account chosen nearer wins over the one pinned with an inherited default provider.
+    defaultAccount:
+      (pick === base && base.defaultHarness ? top.accounts?.[base.defaultHarness] : undefined) ??
+      pick.defaultAccount,
     accounts: { ...base.accounts, ...top.accounts },
     models: { ...base.models, ...top.models },
     defaults,

@@ -65,6 +65,7 @@ import {
 import { saveDefaultsTargetsWithDelegation } from "../../model/providerDefaultsSave";
 import { useDelegationProfile } from "../../../model-routing/public/delegation";
 import { prepareDefaultsDraft } from "../../model/providerDefaultsSupport";
+import { defaultsSource } from "../../model/providerDefaultsMapping";
 import { DefaultChoiceGroup } from "../DefaultChoiceGroup";
 import { ProviderDefaultsPanel } from "../ProviderDefaultsPanel";
 import { ProviderDefaultsScope, defaultsScopeInfo } from "../providerDefaultsTargetsPicker";
@@ -252,7 +253,7 @@ export function ModelsPage({
     const prepared = activeProvider
       ? prepareDefaultsDraft(
           draft,
-          activeProvider,
+          defaultsSource(draft, activeProvider, defaultProvider),
           orderedHarnesses.filter(
             (harness) => isHarnessAvailable(harness) && !hiddenGlobally.includes(harness),
           ),
@@ -424,7 +425,7 @@ export function ModelsPage({
           <ProviderDefaultsSaveBar
             draft={draft}
             onDraftChange={setDraft}
-            activeProvider={activeProvider ?? undefined}
+            activeProvider={defaultsSource(draft, activeProvider, defaultProvider)}
             target={target}
             providers={orderedHarnesses.filter(
               (harness) => isHarnessAvailable(harness) && !hiddenGlobally.includes(harness),
