@@ -309,6 +309,60 @@ describe("QueuedMessageEditDialog", () => {
     },
   );
 
+  it("keeps pasted text with images, marks the missing one and saves the other in place", async () => {
+    const file: Attachment = {
+      id: "two",
+      name: "two.png",
+      mimeType: "image/png",
+      size: 1,
+      kind: "image",
+      path: "/test/two.png",
+    };
+    vi.spyOn(attachmentApi, "attachmentsFromFiles").mockResolvedValue([file]);
+    const { field, button, onSave } = await open({
+      message: { id: "images", text: "Before replace after", attachments: [] },
+    });
+    field.setSelectionRange(7, 14);
+    const prose = "Shop notes. ".repeat(900);
+    const text = `![one.png](t3-context://v1/image/a) ${prose}![two.png](t3-context://v1/image/b)`;
+    const marked = `Before [Image not attached: one.png] ${prose}[Image not attached: two.png] after`;
+    const event = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        getData: (type: string) => (type === "text/plain" ? text : ""),
+        files: [new File(["a"], "two.png", { type: "image/png" })],
+        items: [],
+      },
+    });
+    await act(async () => field.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(true);
+    expect(document.body.textContent).toContain("These images were not attached: one.png.");
+    const placed = field.value;
+    expect(placed).not.toBe(marked);
+    const key = (shiftKey: boolean) =>
+      act(async () =>
+        field.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "z",
+            ctrlKey: true,
+            shiftKey,
+            bubbles: true,
+            cancelable: true,
+          }),
+        ),
+      );
+    // Undo takes the token and its file back together, and the text still names the image.
+    await key(false);
+    expect(field.value).toBe(marked);
+    await key(true);
+    expect(field.value).toBe(placed);
+    await act(async () => button("Save").click());
+    expect(onSave).toHaveBeenCalledWith(
+      `Before [Image not attached: one.png] ${prose}${attachmentTokens([file])[0]} after`,
+      [file],
+    );
+  });
+
   it("replaces a long plain paste with a saved text attachment", async () => {
     const file: Attachment = {
       id: "pasted",
