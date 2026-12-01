@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { withChatCitations } from "./chatCitation";
 import { readableMessageText, shownMessageText } from "./messageText";
 import { buildDeterministicHandoff } from "./handoff";
-import { buildSecondOpinionRequest } from "./secondOpinion";
+import { buildSecondOpinionRequest, shortUserRequest } from "./secondOpinion";
 import { newSession, type Block } from "./session";
 import { terminalResultFixture } from "./terminalResult.fixture";
 import { findTranscriptBlocks } from "./transcriptFind";
@@ -46,6 +46,31 @@ it("uses the original request for a review of a review and for a handoff from a 
   expect(readableMessageText({ text: "Go on", secondOpinion: { ...card, kind: "handoff" } })).toBe(
     "Go on",
   );
+});
+
+it("passes the whole request on to a review of a review and a handoff from it", () => {
+  const request = `Fix the shop filters.\n${"Keep them quick. ".repeat(30)}\nDon't change the API.`;
+  let turn: Block[] = [{ id: "request", role: "user", text: request }];
+  for (let round = 0; round < 3; round++) {
+    const { prompt, options } = buildSecondOpinionRequest({
+      from: "claude",
+      to: "codex",
+      cwd: "/shop",
+      turn,
+    });
+    expect(prompt).toContain("Don't change the API.");
+    expect(options.secondOpinion.request).toHaveLength(240);
+    expect(options.secondOpinion.request).toMatch(/ \[text cut\]$/);
+    turn = [
+      { id: "review", role: "user", text: prompt, secondOpinion: options.secondOpinion },
+      { id: "answer", role: "assistant", text: "The filters work." },
+    ];
+    expect(shortUserRequest(turn)).toBe(request);
+  }
+  // Its summary shortens every user message to the same length, and says so.
+  const handoff = buildDeterministicHandoff({ ...newSession("codex", "/shop"), blocks: turn });
+  expect(handoff).toContain("User: Fix the shop filters. Keep them quick.");
+  expect(handoff).toContain("[truncated]");
 });
 
 it("finds a second opinion by its card, not by its prompt", () => {

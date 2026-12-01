@@ -1,4 +1,5 @@
 import { citationPlainText } from "./citationTokens";
+import { reviewedRequest } from "./secondOpinionPrompt";
 import { quotedMessageText } from "./sentInboxCard";
 import type { Block } from "./session";
 
@@ -6,13 +7,13 @@ import type { Block } from "./session";
  * A sent message as a person reads it, with its inbox item. For text that names or shortens the
  * message: a quote or terminal result is only named, never an encoded marker that a cut could
  * break. Quotes become readable first, because a marker inside the item is not the owner's.
- * A second opinion's text is its hidden prompt, so the request on its card is used instead.
+ * A second opinion's text is its hidden prompt, so only the request it reviews is used.
  */
 export function readableMessageText(
   message: Pick<Block, "text" | "inboxCard" | "author" | "secondOpinion">,
 ): string {
   const card = message.secondOpinion;
-  if (card && card.kind !== "handoff") return (card.request ?? "").trim();
+  if (card && card.kind !== "handoff") return reviewedRequest(card, message.text);
   return quotedMessageText({ ...message, text: citationPlainText(message.text) })
     .replace(/\r\n?/g, "\n")
     .trim();
