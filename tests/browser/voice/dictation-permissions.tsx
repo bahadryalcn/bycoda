@@ -12,6 +12,7 @@ import { VoiceSettings } from "../../../src/features/voice/ui/VoiceSettings";
 import { DictationButton } from "../../../src/features/voice/ui/DictationButton";
 import { ComposerDictationPreview } from "../../../src/features/sessions/ui/ComposerDictationPreview";
 import { insertDictatedText } from "../../../src/features/sessions/ui/composerTextareaEdit";
+import { keepDictation, setDictationNotice } from "../../../src/features/sessions/ui/dictatedText";
 import { reportDictationLanguage } from "../../../src/features/voice/model/dictationActivity";
 import { VoiceRecoveryAction } from "../../../src/features/voice/ui/MicrophoneRecoveryAction";
 import { VoiceCompanion } from "../../../src/features/voice/ui/VoiceCompanion";
@@ -398,7 +399,8 @@ function ViewFixture() {
 
 /**
  * `?surface=live-text`: a message box that shows dictated text as the composer does. `long`
- * makes the draft scroll. `window.dictate(text, final)` sends the next text of one utterance.
+ * makes the draft scroll. `window.dictate(text, final, raw)` sends the next text of one
+ * utterance. `kept` shows final text that was not placed, and why a message was not sent.
  */
 function LiveTextFixture() {
   const field = useRef<HTMLTextAreaElement>(null);
@@ -407,9 +409,17 @@ function LiveTextFixture() {
     const el = field.current!;
     el.setSelectionRange(el.value.length, el.value.length);
     Object.assign(window, {
-      dictate: (text: string, final: boolean) => insertDictatedText(el, text, final, "fixture"),
+      dictate: (text: string, final: boolean, raw?: string) =>
+        insertDictatedText(el, text, final, "fixture", raw),
     });
     insertDictatedText(el, "open the shop and check the orders", false, "fixture");
+    if (params.has("kept")) {
+      keepDictation(el, "kept", "Then check the new orders in the shop.");
+      setDictationNotice(
+        el,
+        "Some dictated text is not in the draft, so the message was not sent. Insert or dismiss it, then send again.",
+      );
+    }
   }, []);
   return (
     <section

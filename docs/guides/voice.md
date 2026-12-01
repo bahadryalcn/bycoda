@@ -69,6 +69,7 @@ hold. Some keys depend on the system:
   is in front and a message box has the cursor or dictation is on. It never stores or
   sends other keys, and needs no extra permission. Keys sent by other programs are
   ignored. If your screen reader uses Caps Lock as its own key, choose another key.
+  If bycoda stops responding, the key works normally again within about 15 seconds.
 - **macOS:** combinations of ⌘, ⌃, ⌥ and ⇧ work without an extra permission. Caps Lock
   cannot be used, because macOS does not report when it is released.
 - **Linux and the browser:** Caps Lock and Win combinations cannot be used.
@@ -77,8 +78,12 @@ The state is shown beside the microphone button: **Getting ready…**, **Listeni
 **Finishing…** or **Dictation stopped**, with the reason above the message box. In a narrow
 message box the words are left out and the button's icon shows the state. Escape in the
 message box or the microphone button stops dictation, and what you already said still
-becomes text. Dictation also stops when the computer is locked or sleeps, when the
-microphone is disconnected, and after two minutes without recognized words. When you
+becomes text. Dictation also stops when the microphone is disconnected and after two
+minutes without recognized words. On Windows and macOS it stops within a few seconds
+after the computer is locked, if the system reports the lock; this needs no extra
+permission. **Linux and the browser** do not report the lock to bycoda, so stop dictation
+before you lock the computer. Windows also reports sleep. On all systems, dictation stops
+after a gap in the sound of more than 10 seconds, which covers most sleep. When you
 quit, bycoda closes the microphone and waits up to three seconds for the last words.
 Words already on screen are kept; a cloud phrase that takes longer may be lost.
 
@@ -168,10 +173,14 @@ or **Talk**. Closing voice never stops coding work.
 The call screen shows the orb, the spoken words and the call controls. The
 words you are saying are faded until they are final; only final words reach the
 assistant, tools and history. **Local** updates them about once a second while
-you speak, less often in long turns. **OpenAI Realtime** normally transcribes only after
-your turn's audio is complete, so its words appear then, piece by piece. With the
-experimental turn detection they may appear sooner. **Grok** has no known live
-transcription, so bycoda shows the status and then the final text. The
+you speak, less often in long turns. With **OpenAI Realtime** or **Grok**, speech
+recognition that is already set up on this computer shows the faded words while you
+speak, and the provider's final text replaces them. They are not shown while the
+assistant is speaking, while an earlier turn waits for its final text, with the
+experimental turn detection, or while that recognition is in use with other settings.
+Without it, OpenAI's words normally appear after you finish, piece by piece, and Grok's
+once they are final. The language for **Dictation** also applies to these local words,
+never to the provider's text. The
 **Conversation** button opens a side panel with two tabs: **Conversation** holds the
 words of this call, and **Actions** holds the work voice started and the actions it ran.
 The actions button in the header opens **Actions** directly. The panel opens beside the
@@ -724,13 +733,29 @@ already said still becomes text.
 Select the button and speak. With **This computer**, the phrase you are saying appears
 where the caret is, about once a second. It is faded while it can still change. When you
 pause, the final text replaces it in the same place. Your caret stays where you put it.
-If you edit, delete or send the faded text, it is not inserted again; only final words
-that were not on screen yet are added at the caret. Screen readers announce only final
-text. Local models, including Nemotron Streaming, recognize the phrase again for each
-update; they do not stream. With a cloud provider, text appears after each pause,
-because each update would send and bill the whole phrase again. Select the button again to stop;
-anything you were still saying is transcribed before the microphone closes.
-Nothing is sent until you press Send, so you can edit the text first.
+While you write with an input method, for example for Japanese or Chinese, dictated text
+waits until you finish the word. If you change or delete the faded text, only final words
+that were not on screen yet are added at the caret. When bycoda cannot tell which words
+are new, or the draft cannot change, the full final text appears at the message box as
+**Not added to the draft**. Select **Insert** to add it at the caret, or **Dismiss**. It
+stays with its chat until you use it or close bycoda. Screen readers announce dictated
+words only when they are final.
+
+Local models, including Nemotron Streaming, recognize the phrase again for each update;
+they do not stream. A cloud provider gets each phrase once, after you pause. If
+recognition is already set up under **This computer**, it shows the faded words while you
+speak, and the provider's text replaces them. The audio for these live words stays on
+this computer, and nothing is installed or downloaded for them. Otherwise, text appears
+after each pause. There are also no live words while an earlier phrase is being finished,
+or while the local recognition is in use with other settings. The text under
+**Recognition** says whether this computer can show live words.
+
+Select the button again to stop; anything you were still saying is transcribed. Nothing
+is sent until you press Send, so you can edit the text first. **Send** during dictation
+closes the microphone, shows **Finishing…**, waits up to 8 seconds for the last words and
+then sends the message once. It is not sent if recognition or cleanup fails, is cancelled
+or takes too long, if some text is not in the draft, or if during the wait you change the
+draft, press Stop or the running turn ends. Your draft stays, and bycoda says why.
 
 **Recognition** chooses who recognizes speech:
 

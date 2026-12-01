@@ -10,10 +10,12 @@ import { DICTATION_COMMAND } from "../model/dictationShortcut";
 import {
   DICTATION_HOLD_TIMES,
   VOICE_SETTINGS_DEFAULTS as DEFAULTS,
+  dictationRuntimeSettings,
   type DictationEngine,
   type VoiceSettings as Preferences,
 } from "../model/voiceSettings";
 import type { VoiceSetup } from "./useVoiceSetup";
+import { useLocalPreviewReady } from "./useLocalPreviewReady";
 import { LocalDictationModels } from "./LocalDictationModels";
 import { CLEANUP_ROW_IDS, DictationCleanupSettings } from "./DictationCleanupSettings";
 import { DictationModelSettings } from "./DictationModelSettings";
@@ -47,6 +49,11 @@ export function DictationSettings({
   const { speechEnabled } = setup;
   const key = useKeybindingShortcut(DICTATION_COMMAND);
   const revealed = useContext(RevealedSetting);
+  const cloud = settings.dictationEngine !== "local";
+  const livePreview = useLocalPreviewReady(
+    dictationRuntimeSettings(settings),
+    settings.dictationEnabled && cloud,
+  );
   // A settings search for a dictation detail shows it even while dictation is off.
   const detailRevealed =
     !!revealed && revealed !== "dictation-enabled" && DETAIL_ROW_IDS.includes(revealed);
@@ -78,7 +85,18 @@ export function DictationSettings({
                   ? t("Text appears while you speak, about once a second.")
                   : `${t("Dictation audio is sent to {p1}.", {
                       p1: DICTATION_PROVIDER_NAMES[settings.dictationEngine],
-                    })} ${t("Text appears after each pause. To see it while you speak, choose This computer.")}`
+                    })} ${
+                      livePreview === undefined
+                        ? ""
+                        : livePreview
+                          ? t(
+                              "While you speak, this computer shows faded text about once a second. {p1} replaces it after each pause.",
+                              { p1: DICTATION_PROVIDER_NAMES[settings.dictationEngine] },
+                            )
+                          : t(
+                              "Text appears after each pause. To see it while you speak, set up recognition under This computer.",
+                            )
+                    }`.trim()
               }
               descriptionVisible
             >

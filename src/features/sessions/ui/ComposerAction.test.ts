@@ -78,6 +78,23 @@ describe("ComposerAction", () => {
     expect(empty).toContain('aria-description="Choose a model"');
   });
 
+  it.each([false, true])("says that dictation is finishing before it sends (busy: %s)", (busy) => {
+    const render = (finishing: boolean) =>
+      renderToStaticMarkup(
+        createElement(ComposerAction, {
+          busy,
+          submitting: "send",
+          finishing,
+          hasValue: true,
+          onSend: vi.fn(),
+          onStop: vi.fn(),
+        }),
+      );
+    expect(render(true)).toContain("Finishing…");
+    expect(render(true)).not.toContain("Sending…");
+    expect(render(false)).toContain("Sending…");
+  });
+
   it("keeps Stop while busy when submitting follow-up text is disabled", () => {
     const typed = renderAction(true, true, false);
     expect(typed).toContain('aria-label="Stop"');

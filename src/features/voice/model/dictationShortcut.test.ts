@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-type Signal = "press" | "hold" | "suspended";
+type Signal = "press" | "hold";
 const native = vi.hoisted(() => ({
   watches: [] as {
     trigger: string;
@@ -10,7 +10,8 @@ const native = vi.hoisted(() => ({
     fail: (error: unknown) => void;
     stop: () => void;
   }[],
-  presence: undefined as ((presence: string) => void) | undefined,
+  sleep: undefined as (() => void) | undefined,
+  locked: vi.fn(async () => false),
 }));
 vi.mock("@tauri-apps/api/core", async (original) => ({
   ...(await original<typeof import("@tauri-apps/api/core")>()),
@@ -32,15 +33,14 @@ vi.mock("../../../platform/tauri/dictationKey", () => ({
     native.watches.push({ trigger, holdMs, signal, fail, stop });
     return stop;
   },
-}));
-vi.mock("./voicePresence", () => ({
-  subscribeVoicePresence: (_minutes: number, listener: (presence: string) => void) => {
-    native.presence = listener;
+  watchSleep: (onSleep: () => void) => {
+    native.sleep = onSleep;
     return () => {
-      native.presence = undefined;
+      native.sleep = undefined;
     };
   },
 }));
+vi.mock("./voicePresence", () => ({ readComputerLocked: native.locked }));
 
 import { saveKeybindingOverride } from "../../settings/model/settings";
 import { reportDictation } from "./dictationActivity";
@@ -266,8 +266,18 @@ it("shows why the listener failed and tries again at the next focus change", () 
   expect(native.watches).toHaveLength(2);
 });
 
-it("closes the microphone on sleep, on a locked computer and after a long gap", () => {
+it("refuses a late listener hold after its window lost the focus", () => {
   saveKeybindingOverride(DICTATION_COMMAND, { shortcut: "CapsLock" });
+  const { start } = box();
+  focusChanged();
+  native.watches[0].signal("press");
+  // The box is still the active element, so `ready` alone would allow it.
+  vi.mocked(document.hasFocus).mockReturnValue(false);
+  native.watches[0].signal("hold");
+  expect(start).not.toHaveBeenCalled();
+});
+
+it("closes the microphone on sleep, on a locked computer and after a long gap", async () => {
   box();
   focusChanged();
   const run = () => {
@@ -275,18 +285,21 @@ it("closes the microphone on sleep, on a locked computer and after a long gap", 
     vi.advanceTimersByTime(1);
   };
   run();
-  native.watches[0].signal("suspended");
+  // The default key has no listener, and the sleep notice works without one.
+  expect(native.watches).toHaveLength(0);
+  native.sleep?.();
   expect(stop).toHaveBeenCalledTimes(1);
-  native.presence?.("idle");
+  await vi.advanceTimersByTimeAsync(5_000);
   expect(stop).toHaveBeenCalledTimes(1);
-  native.presence?.("away");
+  native.locked.mockResolvedValueOnce(true);
+  await vi.advanceTimersByTimeAsync(5_000);
   expect(stop).toHaveBeenCalledTimes(2);
   vi.setSystemTime(Date.now() + 10 * 60_000);
   vi.advanceTimersByTime(5_000);
   expect(stop).toHaveBeenCalledTimes(3);
   reportDictation(owner, undefined);
   vi.advanceTimersByTime(1);
-  expect(native.presence).toBeUndefined();
+  expect(native.sleep).toBeUndefined();
 });
 
 it("counts the rich editor beside the textarea as the focused message box", () => {

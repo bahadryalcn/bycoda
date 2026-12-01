@@ -5,6 +5,8 @@ import { boundToolOutput } from "./voiceToolOutput";
 import captureUrl from "./voiceCapture.js?url&no-inline";
 import type { RealtimeProvider, RealtimeSecret } from "./realtimeVoiceClient";
 import type { TranscriptUtterance } from "./liveTranscript";
+import { LocalPreview } from "./localPreview";
+import type { VoiceRuntimeConfig } from "./localVoiceClient";
 import {
   VoiceVad,
   decodePcmBase64,
@@ -249,6 +251,12 @@ export class RealtimeVoice {
   private socket?: WebSocket;
   /** The pending turn's words so far. They never reach the conversation, tools or history. */
   private partial?: TranscriptUtterance;
+  /** Live words from this computer. The provider still makes the final text. */
+  private preview?: LocalPreview;
+  /** Id of the local words on screen; the provider has no item for them yet. */
+  private localWordsId?: string;
+  /** Local words of the parts of a long turn that the detector already handed over. */
+  private earlierWords = "";
   private input?: AudioContext;
   private output?: VoiceOutput;
   private outputMuted = false;
@@ -417,6 +425,7 @@ export class RealtimeVoice {
       this.activateCandidate = undefined;
       this.speaking = false;
       this.vad?.reset();
+      this.endLocalWords();
       this.level.current = 0;
       this.swappingMicrophone = true;
       try {
@@ -557,6 +566,8 @@ export class RealtimeVoice {
       manualTurnEnd?: boolean;
       removeFillers?: boolean;
       experimentalSemanticVad?: boolean;
+      /** The installed recognizer for live words; omitted shows only the provider's. */
+      localPreview?: VoiceRuntimeConfig;
     } = {},
   ) {}
 
@@ -688,7 +699,10 @@ export class RealtimeVoice {
               const held = (this.heldTurn ??= { parts: [], samples: 0, epoch: this.inputEpoch });
               held.parts.push(audio);
               held.samples += audio.length;
-              if (held.samples < this.input!.sampleRate * MAX_JOINED_SECONDS) return;
+              if (held.samples < this.input!.sampleRate * MAX_JOINED_SECONDS) {
+                this.continueLocalWords();
+                return;
+              }
             }
             this.speaking = false;
             this.queueCandidate(audio);
@@ -697,6 +711,7 @@ export class RealtimeVoice {
             this.speaking = false;
             // A trailing fragment without speech still ends a long turn that was being held.
             if (this.heldTurn && !this.conversation.experimentalSemanticVad) this.queueCandidate();
+            this.endLocalWords();
             if (!this.conversation.experimentalSemanticVad || !this.semanticInput)
               this.activateCandidate = undefined;
             this.flushUpdates();
@@ -713,6 +728,15 @@ export class RealtimeVoice {
           },
         );
         this.capture = new AudioWorkletNode(this.input, "bycoda-voice-capture");
+        if (
+          !this.closed &&
+          this.conversation.localPreview &&
+          !this.conversation.experimentalSemanticVad
+        )
+          this.preview = new LocalPreview(
+            this.conversation.localPreview,
+            voiceLanguageCode(this.languageLock),
+          );
         this.source.connect(this.capture);
         this.capture.connect(this.input.destination);
         this.capture.port.onmessage = ({ data }: MessageEvent<ArrayBuffer>) => {
@@ -748,6 +772,12 @@ export class RealtimeVoice {
             }
           } else this.congestedSince = undefined;
           this.vad?.push(frame);
+          if (this.localWordsAllowed())
+            this.preview?.update(
+              this.input!.sampleRate,
+              (needed) => this.vad?.current(needed),
+              (words) => this.showLocalWords(words),
+            );
           if (
             this.conversation.experimentalSemanticVad &&
             !this.semanticInput?.committed &&
@@ -926,7 +956,13 @@ export class RealtimeVoice {
           }
           const fence = this.clearing;
           this.handle(event);
-          if (this.partial && this.partial.id !== this.pendingInput?.itemId) this.clearPartial();
+          // Local words have no provider item, so an unrelated event must not clear them.
+          if (
+            this.partial &&
+            this.partial.id !== this.localWordsId &&
+            this.partial.id !== this.pendingInput?.itemId
+          )
+            this.clearPartial();
           // Frames about the cleared commit itself still belong to the fence; any other frame
           // that arrives after the clear proves the provider moved on.
           if (
@@ -1278,7 +1314,10 @@ export class RealtimeVoice {
     }
     const activate = this.activateCandidate;
     this.activateCandidate = undefined;
-    if (!audio?.length || epoch !== this.inputEpoch) return;
+    if (!audio?.length || epoch !== this.inputEpoch) {
+      this.endLocalWords();
+      return;
+    }
     // Bounded queue: the oldest unconfirmed candidate (usually room noise
     // while an earlier one awaits ASR) yields to newer speech, and the owner is told.
     if (this.candidates.length >= 2) {
@@ -1287,6 +1326,7 @@ export class RealtimeVoice {
     }
     this.candidates.push({ audio, epoch, activate });
     this.commitCandidate();
+    this.endLocalWords();
   }
 
   private commitCandidate() {
@@ -1494,15 +1534,51 @@ export class RealtimeVoice {
       this.muted
     )
       return;
+    // The whole turn is on screen already. Starting again from its first piece would jump.
+    if (this.partial && this.partial.id === this.localWordsId) return;
     const text = (this.partial?.id === id ? this.partial.text : "") + event.delta;
     this.partial = { id: pending.itemId, source: "microphone", text, final: false };
     if (text.trim()) this.callbacks.partial?.(this.partial);
   }
 
   private clearPartial() {
+    this.earlierWords = "";
+    this.localWordsId = undefined;
     if (!this.partial) return;
     this.partial = undefined;
     this.callbacks.partial?.(undefined);
+  }
+
+  /**
+   * Words on screen may belong to a turn that waits for its final text, and the microphone
+   * can pick up the assistant's own voice. New local words must not mix with either.
+   */
+  private localWordsAllowed() {
+    return (
+      !this.closed && !this.muted && !this.playing && !this.pendingInput && !this.candidates.length
+    );
+  }
+
+  private showLocalWords(words: string) {
+    if (!this.localWordsAllowed()) return;
+    this.localWordsId ??= crypto.randomUUID();
+    const text = `${this.earlierWords} ${words}`.trim();
+    this.partial = { id: this.localWordsId, source: "microphone", text, final: false };
+    this.callbacks.partial?.(this.partial);
+  }
+
+  /** The detector handed over a part of a long turn; its words stay before the next ones. */
+  private continueLocalWords() {
+    this.preview?.next();
+    if (this.localWordsAllowed() && this.partial && this.partial.id === this.localWordsId)
+      this.earlierWords = this.partial.text;
+  }
+
+  /** Speech ended. Its local words stay only while a turn waits for the provider. */
+  private endLocalWords() {
+    this.preview?.next();
+    this.earlierWords = "";
+    if (this.localWordsId && !this.pendingInput && !this.candidates.length) this.clearPartial();
   }
 
   private acceptTranscript(event: VoiceEvent) {
@@ -2011,6 +2087,7 @@ export class RealtimeVoice {
     this.level.current = 0;
     this.inputEpoch++;
     this.vad?.reset();
+    this.preview?.next();
     this.clearPartial();
     this.speaking = false;
     // An accepted turn is already in the conversation; only unconfirmed input is dropped.
@@ -2381,6 +2458,8 @@ export class RealtimeVoice {
     this.discardedInput = undefined;
     this.createdItems.clear();
     this.pendingInput = undefined;
+    this.preview?.close();
+    this.preview = undefined;
     this.clearPartial();
     this.semanticInput = undefined;
     this.candidates = [];

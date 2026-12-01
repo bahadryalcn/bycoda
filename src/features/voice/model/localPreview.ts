@@ -1,0 +1,90 @@
+import { pcmBase64, resamplePcm } from "../../../shared/model/voice-realtime/voiceVad";
+import { localVoiceBackend, type VoiceRuntimeConfig } from "./localVoiceClient";
+
+/** New speech (seconds) before the words so far are recognized again. */
+export const PREVIEW_SECONDS = 0.9;
+const KEEP_ALIVE_MS = 30_000;
+
+/**
+ * Live words from the recognizer that is already installed on this computer, while a cloud
+ * provider makes the final text. The audio for it stays here and costs nothing. The Host
+ * never installs or downloads anything for this; when nothing is installed or the
+ * recognizer is used with other settings, there are simply no live words.
+ */
+export class LocalPreview {
+  private lease?: string;
+  private heartbeat?: ReturnType<typeof setInterval>;
+  private closed = false;
+  private busy = false;
+  /** Length of the current speech (samples) when it was last recognized. */
+  private previewed = 0;
+  /** Changes with each utterance, so late words cannot appear in the next one. */
+  private turn = 0;
+
+  constructor(
+    config: VoiceRuntimeConfig,
+    private language: string | undefined,
+  ) {
+    localVoiceBackend.start(config, true).then(
+      ({ lease }) => {
+        if (this.closed) return this.release(lease);
+        this.lease = lease;
+        this.heartbeat = setInterval(() => {
+          localVoiceBackend.keepAlive(lease).catch(() => this.close());
+        }, KEEP_ALIVE_MS);
+      },
+      () => this.close(),
+    );
+  }
+
+  /**
+   * Recognizes the current speech again once enough of it is new. `speech` copies the audio,
+   * so it is called only when a recognition can start, with the length that is needed.
+   */
+  update(
+    rate: number,
+    speech: (minSamples: number) => Int16Array | undefined,
+    show: (text: string) => void,
+  ) {
+    const { lease, turn } = this;
+    if (!lease || this.busy) return;
+    // Long speech is recognized less often, because each preview covers all of it.
+    const step = Math.max(rate * PREVIEW_SECONDS, this.previewed * 0.1);
+    const audio = speech(this.previewed + step);
+    if (!audio) return;
+    this.previewed = audio.length;
+    this.busy = true;
+    const hint = this.language && /^[a-z]{2}$/.test(this.language) ? this.language : undefined;
+    localVoiceBackend
+      .transcribe(lease, pcmBase64(resamplePcm(audio, rate)), hint)
+      .then(
+        (result) => {
+          const text = result.text.trim();
+          if (text && !this.closed && turn === this.turn) show(text);
+        },
+        // The next step tries again; the final text comes from the provider.
+        () => {},
+      )
+      .finally(() => {
+        this.busy = false;
+      });
+  }
+
+  /** The current speech ended or was dropped. */
+  next() {
+    this.turn++;
+    this.previewed = 0;
+  }
+
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    clearInterval(this.heartbeat);
+    if (this.lease) this.release(this.lease);
+    this.lease = undefined;
+  }
+
+  private release(lease: string) {
+    localVoiceBackend.release(lease).catch(() => {});
+  }
+}

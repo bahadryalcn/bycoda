@@ -14,10 +14,12 @@ import { VoiceConversationStyle } from "./VoiceConversationStyle";
 import { VoiceSpeakingFaceRow, VoiceVisualStyleRow } from "./VoiceCompanionSettings";
 import { VoiceWakeRows } from "./VoiceWakeSettings";
 import { useVoiceSetup, type VoiceSetup } from "./useVoiceSetup";
+import { useLocalPreviewReady } from "./useLocalPreviewReady";
 import { speakerEngine, speakerOptions } from "../model/voiceSpeakers";
 import { voiceProviderLabel, voiceProviderOptions } from "../model/voiceProviders";
 import {
   VOICE_SETTINGS_DEFAULTS as DEFAULTS,
+  dictationRuntimeSettings,
   useVoiceSettings,
   type VoiceMode,
   type VoiceSettings as Preferences,
@@ -81,6 +83,15 @@ function VoiceAssistantGroup({
   const { installing } = setup;
   const revealed = useContext(RevealedSetting);
   const local = settings.mode === "local";
+  // With the experimental turn detection the provider decides when a turn ends.
+  const semantic =
+    settings.mode === "openai" &&
+    settings.manualTurnEnd !== true &&
+    settings.experimentalSemanticVad === true;
+  const livePreview = useLocalPreviewReady(
+    dictationRuntimeSettings(settings),
+    settings.enabled && !local && !semantic,
+  );
   const engine = speakerEngine(settings);
   const elevenLabs = local && settings.natural && settings.engine === "elevenlabs";
   return (
@@ -111,10 +122,19 @@ function VoiceAssistantGroup({
               : `${t("Voice runs on {p1}. Audio is sent to the provider while voice is on.", {
                   p1: voiceProviderLabel(settings.mode),
                 })} ${
-                  settings.mode === "openai"
-                    ? t("Your words usually appear after you finish speaking.")
-                    : t("Your words appear once they are final.")
-                } ${t("To see them while you speak, choose Local.")}`
+                  livePreview
+                    ? t(
+                        "While you speak, this computer shows faded words about once a second. {p1} replaces them after you finish.",
+                        { p1: voiceProviderLabel(settings.mode) },
+                      )
+                    : livePreview === undefined && !semantic
+                      ? ""
+                      : `${
+                          settings.mode === "openai"
+                            ? t("Your words usually appear after you finish speaking.")
+                            : t("Your words appear once they are final.")
+                        } ${t("To see them while you speak, choose Local.")}`
+                }`.trim()
           }
           descriptionVisible={!local}
           disabled={installing}

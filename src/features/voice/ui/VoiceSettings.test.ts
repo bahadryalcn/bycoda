@@ -647,6 +647,41 @@ it("chooses the default cloud dictation model per provider", async () => {
   expect(document.querySelector('[data-setting-id="voice-openrouter-key"]')).not.toBeNull();
 });
 
+it.each([
+  [true, "While you speak, this computer shows faded text"],
+  [false, "Text appears after each pause."],
+])(
+  "says when cloud dictation shows text and only looks for local recognition (installed: %s)",
+  async (ready, text) => {
+    backend.inspect.mockResolvedValue({ ready, missing: [] });
+    saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true, dictationEngine: "xai" });
+    await setup(false);
+    const row = container.querySelector('[data-setting-id="dictation-engine"]')!;
+    // It promises nothing before the check ends.
+    expect(row.textContent).not.toContain("faded text");
+    expect(row.textContent).not.toContain("after each pause");
+    await advance();
+    expect(row.textContent).toContain(text);
+    expect(backend.inspect).toHaveBeenCalledWith(expect.objectContaining({ natural: false }));
+    expect(backend.setup).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  [true, "While you speak, this computer shows faded words"],
+  [false, "Your words appear once they are final."],
+])("says when a cloud voice call shows words (installed: %s)", async (ready, text) => {
+  backend.inspect.mockResolvedValue({ ready, missing: [] });
+  saveVoiceSettings({ ...loadVoiceSettings(), mode: "grok" });
+  await setup();
+  const row = container.querySelector('[data-setting-id="voice-mode"]')!;
+  expect(row.textContent).not.toContain("faded words");
+  expect(row.textContent).not.toContain("once they are final");
+  await advance();
+  expect(row.textContent).toContain(text);
+  expect(backend.setup).not.toHaveBeenCalled();
+});
+
 it("shows core voice choices and every dictation detail without disclosures", async () => {
   saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true, dictationEngine: "openai" });
   await setup();
