@@ -7,7 +7,9 @@ import { SceneStrip } from "./SceneStrip";
 
 const state = vi.hoisted(() => ({ motion: true }));
 vi.mock("../../../model/decorativeMotion", () => ({
-  useDecorativeMotionEnabled: () => state.motion,
+  // The scene itself plays on fast displays, where decorative motion is off by default.
+  useBackgroundPlaybackEnabled: () => state.motion,
+  useDecorativeMotionEnabled: () => false,
 }));
 vi.mock("../../LiveBackgroundCanvas", () => ({
   LiveBackgroundCanvas: ({ still }: { still: boolean }) =>

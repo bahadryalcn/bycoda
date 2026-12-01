@@ -92,6 +92,19 @@ it("follows one job from running to done, and a card click opens its screen", as
   expect(launcher().getAttribute("aria-description")).toBeNull();
 });
 
+it("says that it waits for the Host and why, instead of claiming the job runs", async () => {
+  await show(job({ confirmed: false, waiting: true, startError: "Connection lost." }));
+  expect(card()?.textContent).toContain("Waiting for bycoda Host");
+  expect(card()?.textContent).toContain("Connection lost.");
+  expect(launcher().getAttribute("aria-description")).toBe("Waiting");
+});
+
+it("opens for the app from the Appearance button, even for a project's job", async () => {
+  await show(job({ kind: "image", project: "/shop" }));
+  await act(async () => launcher().click());
+  await vi.waitFor(() => expect(studio()?.dataset.studio).toBe("image:"));
+});
+
 it("shows the reason for a failure and reopens a look drawing on the theme screen", async () => {
   await show(
     job({ jobId: "two" }),

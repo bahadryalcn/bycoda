@@ -2,10 +2,7 @@ import { updateSessionListDisplay } from "../../../../sessions/public/sessionLis
 import type { AppearanceSnapshot } from "../../../model/appearanceSnapshot";
 import { captureAppearanceSnapshot } from "../../../model/appearanceSnapshot";
 import { ensureCurrentLibraryImage, listBackgroundLibrary } from "../../../model/backgroundLibrary";
-import {
-  loadDecorativeMotionEnabled,
-  saveDecorativeMotionEnabled,
-} from "../../../model/decorativeMotion";
+import { saveDecorativeMotionEnabled } from "../../../model/decorativeMotion";
 import { saveInteractionTint } from "../../../model/interactionTint";
 import { saveLiveBackground, saveLiveBackgroundIntensity } from "../../../model/liveBackground";
 import {
@@ -84,10 +81,7 @@ export function applyAppearanceSnapshot(appearance: AppearanceSettings, look: Ap
     saveCrewTheme(motion.crewTheme);
     saveCrewSceneEnabled(motion.showCrew);
     saveCrewGrowthEnabled(motion.crewGrowth);
-    // A look captured on a fast display holds its automatic "off". Writing that back would turn it
-    // into the owner's own choice, which stops their backgrounds too.
-    if (motion.decorative !== loadDecorativeMotionEnabled())
-      saveDecorativeMotionEnabled(motion.decorative);
+    if (motion.motionChoice !== undefined) saveDecorativeMotionEnabled(motion.motionChoice);
     saveTabAnimationsEnabled(motion.tabAnimations);
   }
 }
@@ -144,8 +138,6 @@ export async function applySavedTheme(
   if (theme.creation && theme.creation.kind !== "motion" && !theme.imageId) return "image-missing";
   if (theme.creation?.kind === "motion") {
     applyAppearanceSnapshot(appearance, { motion: theme.look.motion, live: theme.look.live });
-    // In a motion preset the switch is the design itself, so it always becomes the owner's choice.
-    if (theme.look.motion) saveDecorativeMotionEnabled(theme.look.motion.decorative);
     return "applied";
   }
   if (!theme.imageId) {

@@ -91,6 +91,18 @@ export const generatorSession = {
 };
 
 /**
+ * Shows the description of an opened design or result. Text the owner typed and has not used yet
+ * always stays; `replaceablePrompt` is text that was filled in here or already sent with a job.
+ */
+export function fillPrompt(prompt: string) {
+  const current = readGeneratorValue("prompt", "");
+  const replaceable = !current.trim() || current === readGeneratorValue("replaceablePrompt", "");
+  if (!prompt || !replaceable) return;
+  writeGeneratorValue("prompt", prompt, "");
+  writeGeneratorValue("replaceablePrompt", prompt, "");
+}
+
+/**
  * Every string held in the session (drafts, chips, in-flight drawings), found by a bounded walk.
  * Callers use it to learn which stored files the open generator may still point at.
  */

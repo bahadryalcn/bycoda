@@ -1,0 +1,84 @@
+// @vitest-environment happy-dom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { DesignDraft } from "../../../model/designs";
+
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(async () => []),
+  isTauri: () => false,
+  convertFileSrc: (path: string) => path,
+}));
+vi.mock("../../useAppearanceSettings", () => ({ useAppearanceSettings: () => ({}) }));
+vi.mock("./ThemeGenerator", () => ({ ThemeGenerator: () => null }));
+vi.mock("./ThemeGenerationActivity", () => ({ ThemeGenerationActivity: () => null }));
+vi.mock("./DesignEditor", () => ({ DesignEditor: () => null }));
+vi.mock("./AppearanceModelPicker", () => ({ AppearanceModelPicker: () => null }));
+vi.mock("./ImageProviderButton", () => ({ ImageProviderButton: () => null }));
+type Library = { project?: string; openDesign: (draft: DesignDraft) => Promise<void> };
+const library = vi.hoisted(() => ({ props: undefined as unknown }));
+vi.mock("./SavedDesigns", () => ({
+  SavedDesigns: (props: object) => {
+    library.props = props;
+    return createElement("div", { "data-saved-designs": "" });
+  },
+}));
+
+const { DesignStudio } = await import("./DesignStudio");
+const { readDraftSlot } = await import("../../../runtime/designDrafts");
+const { readGeneratorValue, resetGeneratorSession, writeGeneratorValue } =
+  await import("./themeGeneratorSession");
+
+let root: Root;
+const props = () => library.props as Library;
+const render = (kind: "themes" | "image", project?: string) =>
+  act(async () =>
+    root.render(createElement(DesignStudio, { target: { kind, project }, onClose: () => {} })),
+  );
+const design: DesignDraft = {
+  kind: "image",
+  name: "Lake",
+  prompt: "A quiet lake",
+  path: "/owned/lake.png",
+  look: {},
+};
+
+beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
+  resetGeneratorSession();
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+});
+
+it("shows the saved designs on every tab, for the project it was opened for", async () => {
+  await render("themes", "/shop");
+  expect(document.querySelectorAll("[data-saved-designs]")).toHaveLength(1);
+  expect(props().project).toBe("/shop");
+  await render("image", "/shop");
+  expect(document.querySelectorAll("[data-saved-designs]")).toHaveLength(1);
+});
+
+it("fills in the description of an opened design, but keeps typed text", async () => {
+  await render("image");
+  await act(async () => props().openDesign(design));
+  expect(readDraftSlot("image")?.draft.name).toBe("Lake");
+  expect(document.querySelector("textarea")?.value).toBe("A quiet lake");
+  await act(async () => writeGeneratorValue("prompt", "A forest", ""));
+  await act(async () => props().openDesign({ ...design, kind: "scene", prompt: "Waves" }));
+  expect(readGeneratorValue("prompt", "")).toBe("A forest");
+});
+
+it("shows the submit shortcut on the create button", async () => {
+  await render("image");
+  await act(async () => writeGeneratorValue("prompt", "A lake", ""));
+  const create = [...document.querySelectorAll("button")].find((entry) =>
+    entry.textContent?.includes("Create image"),
+  )!;
+  // A text button owns a tooltip only when it has something to add, here the shortcut.
+  expect(create.hasAttribute("data-tooltip-owner")).toBe(true);
+});

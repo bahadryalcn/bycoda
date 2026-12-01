@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { errorText } from "../../../../../shared/lib/errors";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
@@ -20,9 +20,10 @@ import { draftReplaceable, openDraft, readDraftSlot } from "../../../runtime/des
 import { useAppearanceSettings } from "../../useAppearanceSettings";
 import { DesignEditor } from "./DesignEditor";
 import { GenerationComposer } from "./GenerationComposer";
+import { SavedDesigns } from "./SavedDesigns";
 import { ThemeGenerationActivity } from "./ThemeGenerationActivity";
 import { ThemeGenerator, type LookPreview } from "./ThemeGenerator";
-import { useGeneratorState, writeGeneratorValue } from "./themeGeneratorSession";
+import { fillPrompt, useGeneratorState, writeGeneratorValue } from "./themeGeneratorSession";
 import "./ThemeControls.css";
 
 /**
@@ -41,7 +42,27 @@ export function DesignStudio({
   const jobs = useAppearanceJobs();
   const [, setPrompt] = useGeneratorState("prompt", "");
   const [error, setError] = useState<unknown>(null);
+  const [applyTo, setApplyTo] = useState<"global" | "project">(project ? "project" : "global");
+  const [working, setWorking] = useState(false);
+  const operation = useRef(false);
   const { confirm, dialog } = useConfirm();
+
+  /** One action at a time for the editor and the saved designs, also across tabs. */
+  const perform = async (action: () => Promise<unknown>) => {
+    if (operation.current) return;
+    operation.current = true;
+    setWorking(true);
+    setError(null);
+    try {
+      await action();
+    } catch (cause) {
+      setError(cause);
+    } finally {
+      operation.current = false;
+      setWorking(false);
+    }
+  };
+  const actions = { appearance, working, perform, onError: setError, onApplied };
 
   /** Opens a design as the draft of its kind. Unsaved edits are replaced only after a question. */
   const openDesign = async (draft: DesignDraft, jobId?: string) => {
@@ -57,6 +78,7 @@ export function DesignStudio({
     )
       return;
     openDraft(draft, jobId);
+    fillPrompt(draft.prompt);
     setStudioKind(draft.kind);
   };
 
@@ -65,6 +87,7 @@ export function DesignStudio({
     const content = await loadAppearanceResult(job.jobId);
     if (content.suggestions) {
       replaceSuggestions(content.suggestions, job.prompt);
+      fillPrompt(job.prompt);
       setStudioKind("themes");
     } else if (content.image) {
       writeGeneratorValue<LookPreview | null>(
@@ -72,6 +95,7 @@ export function DesignStudio({
         { image: content.image, name: job.name, look: job.look },
         null,
       );
+      fillPrompt(job.prompt);
       setStudioKind("themes");
     } else if (content.draft) await openDesign(content.draft, job.jobId);
   };
@@ -108,6 +132,21 @@ export function DesignStudio({
             setStudioKind(job.kind);
           }}
         />
+        <Divider />
+        {kind === "themes" ? (
+          <ThemeGenerator appearance={appearance} />
+        ) : (
+          <DesignEditor
+            key={kind}
+            {...actions}
+            kind={kind}
+            project={project}
+            target={applyTo}
+            onTarget={setApplyTo}
+            openDesign={openDesign}
+            confirm={confirm}
+          />
+        )}
         {error ? (
           <SettingsFeedback
             state="error"
@@ -122,20 +161,11 @@ export function DesignStudio({
             {t("Could not complete this action.")}
           </SettingsFeedback>
         ) : null}
-        <Divider />
-        {kind === "themes" ? (
-          <ThemeGenerator appearance={appearance} />
-        ) : (
-          <DesignEditor
-            key={kind}
-            kind={kind}
-            appearance={appearance}
-            project={project}
-            onApplied={onApplied}
-            openDesign={openDesign}
-            confirm={confirm}
-          />
-        )}
+        <SavedDesigns
+          {...actions}
+          project={applyTo === "project" ? project : undefined}
+          openDesign={openDesign}
+        />
       </div>
       {dialog}
     </Sheet>

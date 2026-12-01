@@ -6,14 +6,20 @@ import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { chatBackgroundKind } from "../../../../../shared/lib/chatBackgroundKind";
 import { CrewScene } from "../../../../sessions/public/CrewScene";
 import { ChatBackgroundMedia } from "../../ChatBackgroundMedia";
-import { usePrefersReducedMotion } from "../../../model/decorativeMotion";
+import {
+  loadMotionChoice,
+  useBackgroundPlaybackEnabled,
+  usePrefersReducedMotion,
+} from "../../../model/decorativeMotion";
 import type { DesignDraft } from "../../../model/designs";
 import { LiveBackgroundCanvas } from "../../LiveBackgroundCanvas";
 
 /** The real renderer previews a draft while active preferences remain untouched. */
 export function DesignPreview({ draft }: { draft: DesignDraft | null }) {
   const reduced = usePrefersReducedMotion();
-  const plays = !!draft?.look.motion?.decorative && !reduced;
+  useBackgroundPlaybackEnabled(); // Re-renders when the choice below changes.
+  // A preset without its own switch follows the owner's choice, as it does once applied.
+  const plays = (draft?.look.motion?.motionChoice ?? loadMotionChoice()) && !reduced;
   return (
     <div
       {...surfaceAttributes({ frame: "pane", radius: "preview" }, "design-studio-preview")}

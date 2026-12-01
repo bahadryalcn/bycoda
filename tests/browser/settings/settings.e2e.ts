@@ -652,6 +652,62 @@ for (const theme of ["dark", "light"])
       });
     }
 
+for (const theme of ["dark", "light"])
+  for (const width of [1280, 800]) {
+    test(`appearance start without an answer: ${theme} ${width}`, async ({ page }, info) => {
+      test.slow();
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(
+        `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en&appearanceJob=silent`,
+      );
+      await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
+      const studio = page.getByRole("dialog", { name: "Generate with AI", exact: true });
+      await expect(studio.getByText("Saved designs", { exact: true })).toBeVisible();
+      await studio.getByText("Image", { exact: true }).click();
+      await studio.getByLabel("Describe the result").fill("Pine forest at dawn");
+      await studio.getByLabel("Describe the result").press("Control+Enter");
+      const activity = studio.getByRole("group", { name: "Generation", exact: true });
+      await expect(activity.getByText("Waiting for bycoda Host…", { exact: true })).toBeVisible();
+      await expect(activity.getByText("Connection lost.", { exact: true })).toBeVisible();
+      await page.screenshot({
+        path: info.outputPath(`appearance-studio-waiting-${theme}-${width}.png`),
+        animations: "disabled",
+      });
+      if (theme !== "dark" || width !== 1280) return;
+      await expect(activity.getByRole("button", { name: "Check again", exact: true })).toBeVisible({
+        timeout: 45_000,
+      });
+      await page.screenshot({
+        path: info.outputPath(`appearance-studio-check-again-${theme}-${width}.png`),
+        animations: "disabled",
+      });
+    });
+  }
+
+test("an HTML scene that starts in a 0x0 frame gets its real size", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.route("http://background-preview.test/**", (route) =>
+    route.fulfill({
+      contentType: "text/html",
+      body: offlineBackground(
+        `<style>body{margin:0}canvas{display:block;width:100%;height:100vh}</style><canvas></canvas><script>const canvas=document.querySelector("canvas");const size=()=>{canvas.width=Math.max(1,innerWidth);canvas.height=Math.max(1,innerHeight)};size();addEventListener("resize",size);</script>`,
+      ),
+    }),
+  );
+  await page.setContent(
+    `<div id="box" style="width:0;height:0;overflow:hidden"><iframe src="http://background-preview.test/scene/" sandbox="allow-scripts" style="width:100%;height:100%;border:0"></iframe></div>`,
+  );
+  const canvas = page.frameLocator("iframe").frameLocator("iframe").locator("canvas");
+  await expect(canvas).toHaveAttribute("width", "1");
+  await page.locator("#box").evaluate((box) => {
+    box.style.width = "640px";
+    box.style.height = "400px";
+  });
+  await expect(canvas).toHaveAttribute("width", "640");
+  await expect(canvas).toHaveAttribute("height", "400");
+});
+
 /** Appearance is tabbed; every tab stays mounted but only the selected one is visible. */
 async function openAppearanceTab(page: Page, name: string) {
   await page.getByRole("tab", { name, exact: true }).click();

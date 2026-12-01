@@ -1,8 +1,19 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadSessionListDisplay } from "../../../../sessions/model/sessionListDisplay";
 import { APPEARANCE_DEFAULTS } from "../../../model/appearancePreferences";
-import { captureAppearanceSnapshot } from "../../../model/appearanceSnapshot";
+import {
+  captureAppearanceSnapshot,
+  normalizeAppearanceSnapshot,
+  type AppearanceSnapshot,
+} from "../../../model/appearanceSnapshot";
+import {
+  backgroundPlaybackEnabled,
+  decorativeMotionEnabled,
+  noteDisplayRefreshRate,
+  saveDecorativeMotionEnabled,
+  savedMotionChoice,
+} from "../../../model/decorativeMotion";
 import { loadInteractionTint, saveInteractionTint } from "../../../model/interactionTint";
 import {
   loadLiveBackground,
@@ -44,6 +55,49 @@ function mockAppearance() {
 }
 
 beforeEach(() => localStorage.clear());
+
+describe("motion on a 240 Hz display", () => {
+  beforeEach(() => noteDisplayRefreshRate(240));
+  afterEach(() => noteDisplayRefreshRate(null));
+  /** Saves and loads the look as storage does, then applies it as a preset or a whole look. */
+  const apply = async (look: AppearanceSnapshot, preset = true) =>
+    applySavedTheme(mockAppearance().appearance, {
+      id: "calm",
+      name: "Calm",
+      look: normalizeAppearanceSnapshot(JSON.parse(JSON.stringify(look))),
+      createdAt: 1,
+      updatedAt: 1,
+      ...(preset ? { creation: { kind: "motion" as const, prompt: "" } } : {}),
+    });
+  const captured = () => {
+    const { motion, live } = captureAppearanceSnapshot();
+    return { motion, live };
+  };
+
+  it.each([true, false])("keeps the automatic value automatic (preset: %s)", async (preset) => {
+    await apply(captured(), preset);
+    expect(savedMotionChoice()).toBeUndefined();
+    // Neither frozen backgrounds nor uncapped CSS animations.
+    expect(backgroundPlaybackEnabled()).toBe(true);
+    expect(decorativeMotionEnabled()).toBe(false);
+  });
+
+  it.each([true, false])("restores an explicit choice (%s)", async (choice) => {
+    saveDecorativeMotionEnabled(choice);
+    const look = captured();
+    for (const preset of [true, false]) {
+      saveDecorativeMotionEnabled(!choice);
+      await apply(look, preset);
+      expect(savedMotionChoice()).toBe(choice);
+    }
+  });
+
+  it("ignores the old field, which mixed automatic and chosen values", async () => {
+    const { motion } = captured();
+    await apply({ motion: { ...motion!, decorative: false } } as AppearanceSnapshot);
+    expect(savedMotionChoice()).toBeUndefined();
+  });
+});
 
 describe("applyAppearanceSnapshot", () => {
   it("revokes pending generated image intent before applying a saved look", async () => {

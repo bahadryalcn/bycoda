@@ -76,4 +76,6 @@ The owner left the merge open. Create a design and Generate with AI are one scre
 
 The Host owns each generation as a job instead of holding a request open. The toolbar button and one toast show the same status; the owner asked for both, which is the exception to one message per fact. The toast stays until dismissed and opens the screen.
 
-The automatic decorative motion off on fast displays no longer stops live scenes and video backgrounds the owner chose. An explicit off and reduced motion still do. Applying a saved look does not turn that automatic off into an explicit choice. A motion preset always writes its own motion choice.
+The automatic decorative motion off on fast displays no longer stops live scenes and video backgrounds the owner chose. An explicit off and reduced motion still do. A look or preset stores `motionChoice` only when the owner or the preset explicitly chose it. Without one, applying it leaves the owner's setting alone. The older `decorative` field mixed automatic and chosen values, so it is ignored.
+
+HTML scenes get at most about 30 animation frames a second on every display ("Sahne kalitesi düşmesin": resolution and timing stay the same). Paid results stay on the Host for 24 hours. At the limit the Host refuses new work instead of dropping an unread result.

@@ -26,7 +26,7 @@ import {
 } from "./appearance";
 import { loadAppearancePreferences, normalizeAppearancePreferences } from "./appearancePreferences";
 import type { AppearancePreferences } from "./appearancePreferences";
-import { loadDecorativeMotionEnabled } from "./decorativeMotion";
+import { savedMotionChoice } from "./decorativeMotion";
 import {
   loadInteractionTint,
   normalizeInteractionTint,
@@ -102,13 +102,15 @@ export type AppearanceSnapshot = {
     crewTheme: CrewTheme;
     showCrew: boolean;
     crewGrowth: boolean;
-    decorative: boolean;
+    /** Only an explicit choice. Without one, applying the look leaves the owner's setting alone. */
+    motionChoice?: boolean;
     tabAnimations: boolean;
   };
 };
 
 /** The current Appearance settings, read from their stores. */
 export function captureAppearanceSnapshot(): AppearanceSnapshot {
+  const motionChoice = savedMotionChoice();
   const display = loadSessionListDisplay();
   return {
     scheme: loadThemePreference(),
@@ -150,7 +152,7 @@ export function captureAppearanceSnapshot(): AppearanceSnapshot {
       crewTheme: loadCrewTheme(),
       showCrew: loadCrewSceneEnabled(),
       crewGrowth: loadCrewGrowthEnabled(),
-      decorative: loadDecorativeMotionEnabled(),
+      ...(motionChoice === undefined ? {} : { motionChoice }),
       tabAnimations: loadTabAnimationsEnabled(),
     },
   };
@@ -241,15 +243,16 @@ export function normalizeAppearanceSnapshot(input: unknown): AppearanceSnapshot 
       effect: choice(APPEARANCE_CHOICES.newThreadEffect, image.effect),
     })),
   );
-  put(
-    "motion",
-    whole<NonNullable<AppearanceSnapshot["motion"]>>(raw.motion, (motion) => ({
+  const motion = whole<Omit<NonNullable<AppearanceSnapshot["motion"]>, "motionChoice">>(
+    raw.motion,
+    (motion) => ({
       crewTheme: choice(APPEARANCE_CHOICES.crewTheme, motion.crewTheme),
       showCrew: flag(motion.showCrew),
       crewGrowth: flag(motion.crewGrowth),
-      decorative: flag(motion.decorative),
       tabAnimations: flag(motion.tabAnimations),
-    })),
+    }),
   );
+  const motionChoice = isRecord(raw.motion) ? flag(raw.motion.motionChoice) : undefined;
+  put("motion", motion && motionChoice !== undefined ? { ...motion, motionChoice } : motion);
   return snapshot;
 }

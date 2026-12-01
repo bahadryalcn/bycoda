@@ -201,7 +201,10 @@ const consentFixture = new Map<
   }
 >();
 const imageReviewFixture = new URLSearchParams(location.search).has("appearanceImageReview");
-/** `appearanceJob=running|done|failed` starts with one job that outlived a reload. */
+/**
+ * `appearanceJob=running|done|failed` starts with one job that outlived a reload. With `silent`
+ * there is no job, and the Host answers no job request.
+ */
 const seededJob = new URLSearchParams(location.search).get("appearanceJob");
 const generationFixture =
   imageReviewFixture ||
@@ -220,7 +223,7 @@ type FixtureJob = {
 };
 const appearanceJobs = new Map<string, FixtureJob>();
 const appearanceDrawings = new Map<string, string>();
-if (seededJob)
+if (seededJob && seededJob !== "silent")
   appearanceJobs.set("11111111-1111-4111-8111-111111111111", {
     jobId: "11111111-1111-4111-8111-111111111111",
     kind: "image",
@@ -238,6 +241,7 @@ function appearanceJobRequest(
   method: string,
   params: { jobId: string; kind: string; name: string; prompt: string; imageProvider?: string },
 ) {
+  if (seededJob === "silent") throw new Error("Connection lost.");
   const job = appearanceJobs.get(params.jobId);
   switch (method) {
     case "appearance.jobs.start": {

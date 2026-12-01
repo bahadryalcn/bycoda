@@ -137,13 +137,21 @@ export function audioFeedbackMotionEnabled(): boolean {
   return exposedState().capped;
 }
 
-/** The owner's own choice, without the automatic high-refresh fallback. */
-export function loadMotionChoice(): boolean {
-  return unsaved ?? readFlag(DECORATIVE_MOTION_KEY) ?? DECORATIVE_MOTION_DEFAULT;
+/** What the owner chose, or `undefined` while the app decides. Only this may be stored in a look:
+ * an automatic value would come back as the owner's choice. */
+export function savedMotionChoice(): boolean | undefined {
+  return unsaved ?? readFlag(DECORATIVE_MOTION_KEY) ?? undefined;
 }
 
-/** A background the owner chose paints at a capped rate too, so the same rule as audio applies:
- * a 120 Hz display alone never freezes it. Explicit and accessibility choices still win. */
+/** The owner's own choice, without the automatic high-refresh fallback. */
+export function loadMotionChoice(): boolean {
+  return savedMotionChoice() ?? DECORATIVE_MOTION_DEFAULT;
+}
+
+/** Backgrounds the owner chose follow the same rule as audio: a 120 Hz display alone never
+ * freezes them. Built-in scenes cap their own paint rate, and `background_guard.js` caps frame
+ * callbacks in HTML scenes. Video keeps its own rate, and CSS animations in an HTML scene have no
+ * cap. Explicit and accessibility choices still win. */
 export function backgroundPlaybackEnabled(): boolean {
   return exposedState().capped;
 }

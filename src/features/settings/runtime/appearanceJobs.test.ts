@@ -13,12 +13,13 @@ const host = vi.hoisted(() => ({
   after: (_method: string) => {},
 }));
 const media = vi.hoisted(() => ({ add: vi.fn() }));
+const machines = vi.hoisted(() => ({ list: [] as { id: string; environmentId: string }[] }));
 
 vi.mock("@tauri-apps/api/core", () => ({
   isTauri: () => false,
   convertFileSrc: (path: string) => path,
   invoke: vi.fn(async (command: string) =>
-    command === "remote_machines" ? [{ id: "local", environmentId: "local" }] : "/stored.html",
+    command === "remote_machines" ? machines.list : "/stored.html",
   ),
 }));
 vi.mock("../../connections/public/localSync", () => ({ isLocalSyncMachine: () => true }));
@@ -59,6 +60,11 @@ const start = (kind: "image" | "themes" = "image", placement = {}) =>
 const view = (id: string) => jobs.readAppearanceJobs().find((job) => job.jobId === id);
 const count = (method: string) => host.calls.filter((call) => call === method).length;
 const poll = () => vi.advanceTimersByTimeAsync(2_100);
+/** A job the Host already has, whoever started it. */
+function hold(id: string) {
+  const { name, prompt } = request;
+  host.jobs.set(id, { jobId: id, kind: "image", name, prompt, status: "running", startedAt: 1 });
+}
 function finish(id: string, path = "/drawn.png") {
   Object.assign(host.jobs.get(id)!, { status: "done" });
   host.results.set(id, { design: { kind: "image", name: "Drawn", path } });
@@ -67,6 +73,7 @@ function finish(id: string, path = "/drawn.png") {
 beforeEach(() => {
   vi.useFakeTimers();
   localStorage.clear();
+  machines.list = [{ id: "local", environmentId: "local" }];
   host.jobs.clear();
   host.results.clear();
   host.calls.length = 0;
@@ -134,13 +141,160 @@ it("keeps the last known state while the Host is offline", async () => {
   expect(view(id)?.phase).toBe("done");
 });
 
-it("says so when a Host restart lost a running job", async () => {
+it("fails at once when nothing was sent or the Host does not know the method", async () => {
+  machines.list = [];
+  const unsent = start();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(view(unsent)).toMatchObject({ phase: "failed", detail: "Local host unavailable" });
+  expect(host.calls).toEqual([]);
+
+  machines.list = [{ id: "local", environmentId: "local" }];
+  host.before = () => {
+    throw new Error("Unsupported host method");
+  };
+  const unsupported = start();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(view(unsupported)).toMatchObject({ phase: "failed" });
+  expect(view(unsupported)?.unresolved).toBeUndefined();
+});
+
+it("never shows an unanswered start as running forever, and never starts it twice", async () => {
+  let offline = true;
+  host.before = (method) => {
+    if (offline && method !== "appearance.jobs.start") throw new Error("offline");
+  };
+  host.after = (method) => {
+    if (method === "appearance.jobs.start") throw new Error("connection lost");
+  };
+  const id = start();
+  await poll();
+  expect(view(id)).toMatchObject({
+    phase: "running",
+    waiting: true,
+    startError: "connection lost",
+  });
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(view(id)).toMatchObject({
+    phase: "failed",
+    unresolved: true,
+    detail: "connection lost",
+  });
+  jobs.markAppearanceJobsSeen();
+  // Retry only asks again, because the first start may still be running.
+  expect(jobs.retryAppearanceJob(view(id)!)).toBe(true);
+  expect(count("appearance.jobs.start")).toBe(1);
+
+  offline = false;
+  finish(id);
+  await vi.advanceTimersByTimeAsync(16_000);
+  expect(view(id)).toMatchObject({ phase: "done", draft: { path: "/stored/drawn.png" } });
+  expect(view(id)?.unresolved).toBeUndefined();
+  expect(localStorage.getItem("bycoda.appearanceJobsSeen.v1")).not.toContain(id);
+  expect(count("appearance.jobs.start")).toBe(1);
+});
+
+it("brings back a dismissed unanswered job if the Host has it after all", async () => {
+  let offline = true;
+  host.before = (method) => {
+    if (offline && method !== "appearance.jobs.start") throw new Error("offline");
+  };
+  host.after = (method) => {
+    if (method === "appearance.jobs.start") throw new Error("connection lost");
+  };
+  const id = start();
+  await vi.advanceTimersByTimeAsync(40_000);
+  await jobs.dismissAppearanceJob(id);
+  expect(view(id)).toBeUndefined();
+  offline = false;
+  finish(id);
+  await vi.advanceTimersByTimeAsync(16_000);
+  expect(view(id)).toMatchObject({ phase: "done", hostDone: true });
+});
+
+it("shows a confirmed job as waiting while the Host is silent", async () => {
+  const id = start();
+  await poll();
+  host.before = () => {
+    throw new Error("offline");
+  };
+  await vi.advanceTimersByTimeAsync(40_000);
+  expect(view(id)).toMatchObject({ phase: "running", waiting: true });
+  host.before = () => {};
+  await poll();
+  expect(view(id)?.phase).toBe("running");
+  expect(view(id)?.waiting).toBeUndefined();
+});
+
+it("keeps a result that finished while a missing start was being cancelled", async () => {
+  let id = "";
+  host.before = (method) => {
+    if (method === "appearance.jobs.start") throw new Error("connection lost");
+    if (method !== "appearance.jobs.cancel") return;
+    // The delayed start arrived after the list was read, and it has already finished.
+    hold(id);
+    finish(id);
+  };
+  id = start();
+  await poll();
+  await poll();
+  expect(view(id)).toMatchObject({ phase: "done", draft: { path: "/stored/drawn.png" } });
+  expect(count("appearance.jobs.start")).toBe(1);
+});
+
+it("follows a removal in another window instead of reporting a failure", async () => {
+  const stop = jobs.recoverAppearanceJobs();
+  const id = start();
+  await poll();
+  host.jobs.clear();
+  const key = "bycoda.appearanceJobsDismissed.v1";
+  localStorage.setItem(key, id);
+  await poll();
+  expect(view(id)).toBeUndefined();
+
+  const other = start();
+  await poll();
+  localStorage.setItem(key, other);
+  window.dispatchEvent(new StorageEvent("storage", { key }));
+  expect(view(other)).toBeUndefined();
+  stop();
+});
+
+it("keeps every unread result, even when there are many", async () => {
+  for (let index = 0; index < 60; index++) {
+    const id = crypto.randomUUID();
+    hold(id);
+    finish(id);
+  }
+  jobs.recoverAppearanceJobs()();
+  await poll();
+  expect(jobs.readAppearanceJobs()).toHaveLength(60);
+});
+
+it("lets Retry generate again once the Host no longer has the result", async () => {
+  const id = start();
+  await poll();
+  finish(id);
+  host.before = (method) => {
+    if (method !== "appearance.jobs.result") return;
+    host.jobs.delete(id);
+    throw new Error("This result is no longer available. Generate it again.");
+  };
+  await poll();
+  expect(view(id)).toMatchObject({ phase: "failed", hostDone: false });
+  jobs.retryAppearanceJob(view(id)!);
+  expect(count("appearance.jobs.start")).toBe(1);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(count("appearance.jobs.start")).toBe(2);
+});
+
+it("says so when the Host no longer has a running job", async () => {
   const id = start();
   await poll();
   host.jobs.clear();
   await poll();
   expect(view(id)?.phase).toBe("failed");
-  expect(view(id)?.detail).toContain("restarted");
+  // A restart is only one possible reason, so the message does not claim one.
+  expect(view(id)?.detail).toContain("no longer on bycoda Host");
   expect(count("appearance.jobs.start")).toBe(1);
 });
 

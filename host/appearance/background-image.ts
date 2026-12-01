@@ -15,7 +15,8 @@ type Params = { prompt: string; provider: "codex" | "gemini" };
 const IMAGE_DIRECTORY = join(tmpdir(), "bycoda-appearance-images");
 /** Bounds the provider work itself. It runs in a Host job, so no request waits for it. */
 const TIMEOUT_MS = 600_000;
-const IMAGE_RETENTION_MS = 60 * 60 * 1_000;
+/** An hour longer than `generation-jobs.ts` keeps a result, so a kept result always has its file. */
+const IMAGE_RETENTION_MS = 25 * 60 * 60 * 1_000;
 
 /** The owner's words stay quoted data; the frame keeps the image usable behind chat text. */
 export function backgroundImagePrompt(request: string): string {
