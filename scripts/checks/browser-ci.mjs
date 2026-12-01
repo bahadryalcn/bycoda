@@ -11,7 +11,7 @@ import {
   compareSelections,
 } from "./browser-test-support.mjs";
 
-export const browserShards = { chromium: 6, webkit: 4 };
+export const browserShards = { chromium: 8, webkit: 4 };
 const weights = JSON.parse(
   readFileSync(new URL("../../tests/browser/ci-weights.json", import.meta.url), "utf8"),
 );

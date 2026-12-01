@@ -641,15 +641,17 @@ jobs:
     timeout-minutes: 75
     strategy:
       fail-fast: false
-      max-parallel: 10
+      max-parallel: 12
       matrix:
         include:
-          - { project: chromium, shard: 1, count: 6 }
-          - { project: chromium, shard: 2, count: 6 }
-          - { project: chromium, shard: 3, count: 6 }
-          - { project: chromium, shard: 4, count: 6 }
-          - { project: chromium, shard: 5, count: 6 }
-          - { project: chromium, shard: 6, count: 6 }
+          - { project: chromium, shard: 1, count: 8 }
+          - { project: chromium, shard: 2, count: 8 }
+          - { project: chromium, shard: 3, count: 8 }
+          - { project: chromium, shard: 4, count: 8 }
+          - { project: chromium, shard: 5, count: 8 }
+          - { project: chromium, shard: 6, count: 8 }
+          - { project: chromium, shard: 7, count: 8 }
+          - { project: chromium, shard: 8, count: 8 }
           - { project: webkit, shard: 1, count: 4 }
           - { project: webkit, shard: 2, count: 4 }
           - { project: webkit, shard: 3, count: 4 }
@@ -673,6 +675,15 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: browser-${{ matrix.project }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+      - name: Fetch system packages from the Azure Ubuntu mirror
+        # Runners bound to a regional EC2 mirror took 18 to 20 minutes to download WebKit's
+        # 137 MB of system packages; runners on the Azure mirror took under 30 seconds.
+        run: |
+          for file in /etc/apt/apt-mirrors.txt /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
+            if [ -f "$file" ]; then
+              sudo sed -i -E 's#https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu#http://azure.archive.ubuntu.com/ubuntu#g' "$file"
+            fi
+          done
       - run: pnpm exec playwright install --with-deps ${{ matrix.project }}
       - name: Execute all assigned owners and deliberate alternate fixtures
         run: >-
