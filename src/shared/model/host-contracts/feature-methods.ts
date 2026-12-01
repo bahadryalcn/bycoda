@@ -8,6 +8,7 @@ import type { HostRpcMethodDefinition } from "./methods";
 import { ollamaMethods } from "./ollama";
 import { secretsOwnerMethods } from "./secrets-owner";
 import { sessionLifecycleMethods } from "./session-lifecycle";
+import { sideThreadsMethods } from "./side-threads";
 
 /** Method inventories of feature contracts, composed once so `methods.ts` needs one entry. */
 export function featureMethods(
@@ -27,5 +28,6 @@ export function featureMethods(
     ...ollamaMethods(workflow),
     ...secretsOwnerMethods(workflow),
     ...sessionLifecycleMethods(workflow),
+    ...sideThreadsMethods(workflow),
   };
 }

@@ -142,6 +142,7 @@ export interface ServerBindings {
   sessionSearch: import("../search/session-search").SessionSearch;
   sessionFeed: import("./session-feed").SessionFeed;
   orchestrationRuns: import("../orchestration/run-state").OrchestrationRuns;
+  sideThreads: import("../side-chat/side-threads").SideThreads;
   sessionImport: import("../session-import/session-import").SessionImport;
   harnessCommands: import("../harness-command/harness-command-service").HarnessCommandService;
   automations: Awaited<ReturnType<typeof createTasksRuntime>>["automations"];

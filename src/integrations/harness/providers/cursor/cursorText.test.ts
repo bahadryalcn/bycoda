@@ -591,3 +591,38 @@ it("refuses a Host naming source without its original cleanup pair before proces
   expect(resolveCursorBinary).not.toHaveBeenCalled();
   expect(sent).toEqual([]);
 });
+
+it("sends no read-only prompt when Cursor refuses Ask mode", async () => {
+  const run = runCursorTextPrompt({
+    cwd: "/repo",
+    model: "auto",
+    modelSettings: { nativeTools: "read-only" },
+    intent: "plan",
+    prompt: "Why?",
+  }).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  const answer = async (method: string, index: number, body: Record<string, unknown>) => {
+    const requests = () => messages().filter((message) => message.method === method);
+    await waitFor(() => requests().length > index, `${method} ${index}`);
+    onLine?.(JSON.stringify({ jsonrpc: "2.0", id: requests()[index]!.id, ...body }));
+  };
+  await answer("initialize", 0, { result: {} });
+  await answer("authenticate", 0, { result: {} });
+  await answer("session/new", 0, {
+    result: {
+      sessionId: "cursor-side",
+      configOptions: [{ id: "model", category: "model" }, { id: "nativeTools" }],
+    },
+  });
+  await answer("session/set_mode", 0, { result: {} });
+  await answer("session/set_config_option", 0, { result: {} });
+  // Asked again after the model is set. This time it counts.
+  await answer("session/set_mode", 1, { error: { code: -32000, message: "No Ask mode" } });
+
+  expect(await run).toBeInstanceOf(Error);
+  expect(outbound("session/prompt")).toBeUndefined();
+  // bycoda's own setting never reaches Cursor.
+  expect(messages().filter(({ method }) => method === "session/set_config_option")).toHaveLength(1);
+});

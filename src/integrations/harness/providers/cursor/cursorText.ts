@@ -20,6 +20,7 @@ import {
   type ChildProcessHandle,
 } from "../../core/child";
 import { abortTextPromptRace } from "../../core/abortTextPrompt";
+import { NATIVE_TOOLS_KEY, nativeReadOnly } from "../../core/nativeToolLimits";
 import { mergeStream } from "../../core/streamText";
 import type { HarnessEvent, HarnessOperationContext } from "../../core/types";
 
@@ -355,6 +356,7 @@ async function openSession(
     );
 
   for (const [settingId, value] of Object.entries(modelSettings ?? {})) {
+    if (settingId === NATIVE_TOOLS_KEY) continue;
     const configId = resolveSettingConfigId(setup.configOptions, settingId);
     if (!configId || configId === modelConfigId) continue;
     await writer
@@ -369,6 +371,14 @@ async function openSession(
       )
       .catch(() => undefined);
   }
+
+  // Set last, so no model or option change can undo it. A read-only run needs it to succeed.
+  if (nativeReadOnly(modelSettings))
+    await writer.request(
+      "session/set_mode",
+      { sessionId: acpSessionId, modeId: "ask" },
+      REQUEST_TIMEOUT_MS,
+    );
 
   session.cwd = cwd;
   session.model = model;

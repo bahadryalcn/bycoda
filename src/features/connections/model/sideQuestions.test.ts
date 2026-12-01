@@ -1,0 +1,279 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import {
+  SideThreadsChangeParamsSchema,
+  SideThreadsReadParamsSchema,
+  type SideThread,
+  type SideThreadsChange,
+} from "../../../shared/model/host-contracts/side-threads";
+import { SideQuestions } from "./sideQuestions";
+
+const uuid = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
+const THREAD = uuid(1);
+const MESSAGE = uuid(2);
+const RUN = uuid(3);
+
+const saved = new Map<string, string>();
+const disconnects: (() => void)[] = [];
+beforeEach(() => {
+  saved.clear();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => void saved.set(key, value),
+    removeItem: (key: string) => void saved.delete(key),
+  });
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  for (const disconnect of disconnects.splice(0)) disconnect();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+/** A Host that stores threads and answers when the test says so. */
+function setup(existing: SideThread[] = []) {
+  const host = {
+    threads: new Map(existing.map((thread) => [thread.id, thread])),
+    revision: 1,
+    changes: [] as SideThreadsChange[],
+    fail: undefined as unknown,
+    /** The change reached the Host, but its answer was lost. */
+    loseAnswer: false,
+  };
+  const request = vi.fn(async (method: string, params: unknown): Promise<unknown> => {
+    if (method === "sessions.sideThreads.read") {
+      const { waitMs } = SideThreadsReadParamsSchema.parse(params);
+      if (waitMs) await new Promise((resolve) => setTimeout(resolve, 5));
+      return {
+        epoch: "epoch",
+        revision: host.revision,
+        ids: [...host.threads.keys()],
+        threads: [...host.threads.values()],
+      };
+    }
+    const change = SideThreadsChangeParamsSchema.parse(params);
+    host.changes.push(change);
+    if (host.fail) throw host.fail;
+    host.revision += 1;
+    const current = host.threads.get(change.threadId);
+    if (change.action === "delete") host.threads.delete(change.threadId);
+    if (change.action === "ask" && !current?.messages.some(({ id }) => id === change.messageId))
+      host.threads.set(change.threadId, {
+        id: change.threadId,
+        turnId: change.turnId ?? "u1",
+        sourceEndBlockId: "a1",
+        createdAt: 1,
+        ...current,
+        updatedAt: host.revision,
+        status: "running",
+        runId: RUN,
+        messages: [
+          ...(current?.messages ?? []),
+          { id: change.messageId, role: "user", text: change.text, createdAt: 1 },
+        ],
+      });
+    if (change.action === "stop" && current)
+      host.threads.set(change.threadId, { ...current, status: "ready", runId: undefined });
+    if (host.loseAnswer) throw new Error("The outcome is unknown.");
+    return { status: "running" };
+  });
+  const budgetBlock = vi.fn(async (): Promise<string | undefined> => undefined);
+  const notify = vi.fn();
+  const open = () => {
+    const chat = new SideQuestions("environment", "chat");
+    disconnects.push(chat.connect({ request: request as never, budgetBlock, notify }));
+    return chat;
+  };
+  const finish = () => {
+    const current = host.threads.get(THREAD)!;
+    host.revision += 1;
+    host.threads.set(THREAD, {
+      ...current,
+      status: "ready",
+      runId: undefined,
+      updatedAt: host.revision,
+      messages: [
+        ...current.messages,
+        { id: uuid(9), role: "assistant", text: "Because.", createdAt: 2 },
+      ],
+    });
+  };
+  const requestIds = () =>
+    host.changes.flatMap((change) => ("requestId" in change ? [change.requestId] : []));
+  return { host, open, finish, budgetBlock, notify, requestIds };
+}
+
+const failedThread = (): SideThread => ({
+  id: THREAD,
+  turnId: "u1",
+  sourceEndBlockId: "a1",
+  createdAt: 1,
+  updatedAt: 1,
+  status: "error",
+  messages: [{ id: MESSAGE, role: "user", text: "Why?", createdAt: 1 }],
+});
+
+const shows = (chat: SideQuestions, status: string) =>
+  vi.waitFor(() => expect(chat.getSnapshot()[0]?.status).toBe(status));
+
+it("shows the question at once, follows the answer and leaves nothing saved", async () => {
+  const t = setup();
+  const chat = t.open();
+  expect(chat.ask(THREAD, MESSAGE, " Why? ", { turnId: "u1" })).toBe(true);
+  expect(chat.getSnapshot()).toMatchObject([
+    { id: THREAD, turnId: "u1", status: "running", messages: [{ id: MESSAGE, text: "Why?" }] },
+  ]);
+  expect(chat.ask(THREAD, uuid(5), "Again?", {})).toBe(false);
+  await vi.waitFor(() => expect(t.host.threads.size).toBe(1));
+  t.finish();
+  await shows(chat, "ready");
+  expect(chat.getSnapshot()[0]!.messages).toHaveLength(2);
+  expect(saved.size).toBe(0);
+});
+
+it("keeps the text after an unknown result, also after a restart, and repeats the request", async () => {
+  const t = setup();
+  t.host.fail = new Error("The outcome is unknown.");
+  const chat = t.open();
+  chat.ask(THREAD, MESSAGE, "Why?", {});
+  await shows(chat, "error");
+  disconnects.splice(0).forEach((disconnect) => disconnect());
+
+  const restarted = t.open();
+  expect(restarted.getSnapshot()).toMatchObject([
+    { status: "error", error: "The outcome is unknown.", messages: [{ text: "Why?" }] },
+  ]);
+  t.host.fail = undefined;
+  restarted.retry(THREAD);
+  await vi.waitFor(() => expect(t.host.changes).toHaveLength(2));
+  expect(t.host.changes[1]).toEqual(t.host.changes[0]);
+  t.finish();
+  await shows(restarted, "ready");
+  expect(saved.size).toBe(0);
+});
+
+it("uses a new request id after a refusal and keeps the message id", async () => {
+  const t = setup();
+  t.host.fail = Object.assign(new Error("Refused."), { delivery: "not-sent" });
+  const chat = t.open();
+  chat.ask(THREAD, MESSAGE, "Why?", {});
+  await shows(chat, "error");
+  t.host.fail = undefined;
+  chat.retry(THREAD);
+  await vi.waitFor(() => expect(t.host.changes).toHaveLength(2));
+  expect(new Set(t.requestIds()).size).toBe(2);
+  expect(t.host.changes).toMatchObject([{ messageId: MESSAGE }, { messageId: MESSAGE }]);
+});
+
+it("takes the Host's copy when only the answer to the request was lost", async () => {
+  const t = setup();
+  t.host.loseAnswer = true;
+  const chat = t.open();
+  chat.ask(THREAD, MESSAGE, "Why?", {});
+  await shows(chat, "error");
+  chat.refresh();
+  await shows(chat, "running");
+  expect(chat.getSnapshot()[0]!.messages).toHaveLength(1);
+  expect(saved.size).toBe(0);
+});
+
+it("sends nothing that a usage budget blocks, for a question or a retry", async () => {
+  const t = setup();
+  t.budgetBlock.mockResolvedValue("The shop budget is used up.");
+  const chat = t.open();
+  chat.ask(THREAD, MESSAGE, "Why?", {});
+  await shows(chat, "error");
+  expect(chat.getSnapshot()[0]).toMatchObject({
+    error: "The shop budget is used up.",
+    messages: [{ text: "Why?" }],
+  });
+
+  const failed = setup([failedThread()]);
+  failed.budgetBlock.mockResolvedValue("The shop budget is used up.");
+  const other = new SideQuestions("environment", "other");
+  disconnects.push(
+    other.connect({
+      request: (async (method: string) =>
+        method === "sessions.sideThreads.read"
+          ? { epoch: "epoch", revision: 1, ids: [THREAD], threads: [failedThread()] }
+          : failed.host.changes.push({} as never)) as never,
+      budgetBlock: failed.budgetBlock,
+      notify: failed.notify,
+    }),
+  );
+  await shows(other, "error");
+  other.retry(THREAD);
+  await vi.waitFor(() => expect(failed.notify).toHaveBeenCalledWith("The shop budget is used up."));
+  await shows(other, "error");
+  expect([...t.host.changes, ...failed.host.changes]).toEqual([]);
+});
+
+it("repeats a retry with an unknown result, and uses a new id once the thread changed", async () => {
+  const t = setup([failedThread()]);
+  const chat = t.open();
+  await shows(chat, "error");
+  t.host.fail = new Error("The outcome is unknown.");
+  for (const count of [1, 2]) {
+    chat.retry(THREAD);
+    await vi.waitFor(() => expect(t.notify).toHaveBeenCalledTimes(count));
+  }
+  expect(new Set(t.requestIds()).size).toBe(1);
+
+  // The retry did run, and failed again.
+  t.host.threads.set(THREAD, { ...failedThread(), updatedAt: 50 });
+  chat.refresh();
+  await vi.waitFor(() => expect(chat.getSnapshot()[0]!.updatedAt).toBe(50));
+  chat.retry(THREAD);
+  await vi.waitFor(() => expect(t.requestIds()).toHaveLength(3));
+  expect(new Set(t.requestIds()).size).toBe(2);
+});
+
+it("stops a question that is still on its way by the run the Host gave it", async () => {
+  const t = setup();
+  const chat = t.open();
+  chat.ask(THREAD, MESSAGE, "Why?", {});
+  chat.stop(THREAD);
+  await vi.waitFor(() =>
+    expect(t.host.changes.at(-1)).toMatchObject({ action: "stop", runId: RUN }),
+  );
+  await shows(chat, "ready");
+});
+
+it("tells the Host about a deleted question with an unknown result", async () => {
+  const t = setup();
+  t.host.fail = new Error("The outcome is unknown.");
+  const chat = t.open();
+  chat.ask(THREAD, MESSAGE, "Why?", {});
+  await shows(chat, "error");
+  chat.delete(THREAD);
+  expect(chat.getSnapshot()).toEqual([]);
+  await vi.waitFor(() => expect(t.notify).toHaveBeenCalled());
+  // The delete failed, so the question is still there.
+  expect(chat.getSnapshot()).toMatchObject([{ messages: [{ text: "Why?" }] }]);
+
+  t.host.fail = undefined;
+  chat.delete(THREAD);
+  await vi.waitFor(() => expect(saved.size).toBe(0));
+  expect(chat.getSnapshot()).toEqual([]);
+  expect(t.host.changes.at(-1)).toMatchObject({ action: "delete", threadId: THREAD });
+});
+
+it("keeps working for the other pane when one of two panes closes", async () => {
+  const t = setup();
+  const chat = t.open();
+  const second = chat.connect({
+    request: (async () => {
+      throw new Error("closed pane");
+    }) as never,
+    budgetBlock: async () => undefined,
+    notify: vi.fn(),
+  });
+  second();
+  expect(chat.ask(THREAD, MESSAGE, "Why?", {})).toBe(true);
+  await vi.waitFor(() => expect(t.host.changes).toHaveLength(1));
+});
+
+it("takes nothing while the machine is not connected", () => {
+  const chat = new SideQuestions("environment", "offline");
+  expect(chat.ask(THREAD, MESSAGE, "Why?", {})).toBe(false);
+  expect(chat.getSnapshot()).toEqual([]);
+});

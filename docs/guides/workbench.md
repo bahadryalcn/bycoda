@@ -962,3 +962,19 @@ side by side when space allows. Set the port in the command as well. No flags
 are added automatically. Preview, browser, copy, process details, stop and restart
 share one toolbar. Process controls retain their confirmation and identity checks.
 The details footer groups confirmation and log actions together.
+
+## Side questions
+
+Type `/btw` in a chat to ask something about it without adding to the
+conversation. You can do this while a turn runs. The answer uses the chat up to
+its latest finished turn, and the chat's provider and account. It can only read.
+It never changes files, asks for an approval or joins the queue.
+
+Each side question has its own tab, where you can ask more, stop, retry or delete
+it. The chat's Host stores them, so they survive a restart. If the Host stops
+during an answer, or the answer takes longer than three minutes, the question
+stays with **Retry**. A question that could not be sent also stays, on this
+device. Usage budgets that block new turns also block side questions.
+
+Claude, Codex, Cursor, OpenCode, Pi and OMP can answer side questions. Grok cannot,
+because its command line has no mode that is sure to change nothing.

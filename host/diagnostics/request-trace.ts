@@ -16,6 +16,7 @@ const heldTakeMs = (params: Record<string, unknown>): number =>
 const HELD_POLLS: Record<string, (params: Record<string, unknown>) => number> = {
   "machine.changes": heldPollMs,
   "sessions.sync": heldPollMs,
+  "sessions.sideThreads.read": heldPollMs,
   "conversation.desktop.take": heldTakeMs,
   "native.services.conversation.desktop.take": heldTakeMs,
 };

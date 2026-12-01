@@ -20,6 +20,7 @@ import {
   type ChildProcessHandle,
 } from "../../core/child";
 import { isAgentToolName } from "../../core/preview";
+import { nativeReadOnly } from "../../core/nativeToolLimits";
 import {
   assistantTextBlocks,
   buildClaudeSpawnArgs,
@@ -64,6 +65,8 @@ type TextSettings = {
   promptEffort?: string;
   settings: ClaudeCliSettings;
   permissionMode?: "plan";
+  /** Removes every tool that can change something, whatever the owner's allow rules say. */
+  nativeReadOnly?: boolean;
   allowedTools: string[];
 };
 
@@ -116,6 +119,7 @@ function textSettings(
   const thinking = modelSettings?.thinking === "true";
   const fast = modelSettings?.fast === "true";
   const readOnly = intent === "plan";
+  const nativeLimit = nativeReadOnly(modelSettings);
   const advisor = modelSettings?.advisor;
   const subagentModel = modelSettings?.subagentModel;
   const subagentPolicy = modelSettings?.subagentPolicy;
@@ -132,6 +136,7 @@ function textSettings(
       thinking,
       fast,
       readOnly,
+      nativeLimit,
       advisor,
       subagentModel,
       subagentPolicy,
@@ -147,6 +152,7 @@ function textSettings(
     promptEffort: effort,
     settings,
     ...(readOnly ? { permissionMode: "plan" as const } : {}),
+    ...(nativeLimit ? { nativeReadOnly: true } : {}),
   };
 }
 
@@ -466,6 +472,7 @@ async function startLive(
         effort: settings.effort,
         settings: settings.settings,
         permissionMode: settings.permissionMode,
+        nativeReadOnly: settings.nativeReadOnly,
         allowedTools: settings.allowedTools,
       }),
       cwd,

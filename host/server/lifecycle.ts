@@ -179,6 +179,7 @@ export async function createLifecycleRuntime(
     | "mcpHttp"
     | "observationCoverage"
     | "observationJournal"
+    | "sideThreads"
   >,
   publish: (runtime: Awaited<ReturnType<typeof createLifecycleRuntime>>) => void,
 ) {
@@ -313,6 +314,7 @@ export async function createLifecycleRuntime(
       });
       drain("retention", () => dependencies.managed.retention.stop());
       drain("queueDrainer", async () => await dependencies.queueDrainer.close());
+      drain("sideThreads", () => dependencies.sideThreads.close());
       drain("localVoice", () => dependencies.localVoice.close());
       drain("voiceRelays", () => dependencies.voiceRelays.close());
       drain("decisionModels", () => dependencies.decisionModels.close());

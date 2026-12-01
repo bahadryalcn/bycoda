@@ -30,6 +30,7 @@ export * from "./orchestration-runs";
 export * from "./worktree-sessions";
 export * from "./session-import";
 export * from "./session-search";
+export * from "./side-threads";
 export * from "./projects";
 export * from "./tasks";
 export * from "./task-stop";
