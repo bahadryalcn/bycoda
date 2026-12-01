@@ -57,6 +57,7 @@ it("refuses agent device tools before they reach the device host while the switc
         db: {
           withAuthorization: async (_scope: unknown, run: () => Promise<unknown>) => run(),
           scope: (run: () => Promise<unknown>) => host.db.scope(run),
+          readScope: (run: () => Promise<unknown>) => host.db.readScope(run),
           exec: (sql: string) => host.db.exec(sql),
           prepare: (sql: string) => host.db.prepare(sql),
         },
