@@ -36,8 +36,10 @@ the working directory are separate concepts. Ordinary remote sessions and agents
 are created on the project's host. A local agent using SSH/MCP does not change
 ownership, and unrelated SSH commands do not discover sessions. A conversation shown
 on the desktop is a view of the same host authority, not an independently writable copy.
-An explicitly created independent copy receives a new identity. Agent handoff is
-outside this contract.
+An explicitly created independent copy receives a new identity. A handoff also
+starts a new conversation: the source's host makes the summary
+(`sessions.contextual.preview`), and the new conversation's first `send` carries it
+as `handoffCard` (`sessions.handoffCard.v1`). The source does not change.
 
 Writes are serialized through the owning host's `commands.dispatch` and existing
 provider rules. A second client does not gain permission to start another agent.

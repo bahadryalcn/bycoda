@@ -186,7 +186,9 @@ import {
   type ShellResult,
 } from "../src/features/sessions/model/shellRun";
 import { newRequestId } from "../src/shared/lib/id/requestId";
+import { sentHandoffMeta, withHandoffCard } from "./sessions/handoff-card";
 import { secondOpinionMeta } from "./sessions/second-opinion-meta";
+import { readHandoffCard } from "../src/features/sessions/model/handoffCard";
 import { utilityCompletionProof } from "./sessions/utility-completion-proof";
 
 function assertModelProvider(harness: RemoteProvider, model: string): void {
@@ -251,6 +253,13 @@ function parseCommandBody(input: unknown): HostCommand {
       /^\s*\/(?:clear|compact|new|plan)(?:\s|$)/i.test(v.text))
   )
     throw new Error("Send note context as a new regular message");
+  if (
+    v.handoffCard !== undefined &&
+    (v.type !== "send" ||
+      typeof v.text !== "string" ||
+      /^\s*\/(?:clear|compact|new|plan)(?:\s|$)/i.test(v.text))
+  )
+    throw new Error("Send a handoff summary as a new regular message");
   if (v.type === "create") {
     if (
       v.workspaceMode !== undefined &&
@@ -387,6 +396,16 @@ function parseCommandBody(input: unknown): HostCommand {
       throw new Error("Send note context as a new regular message");
     const noteCard = v.noteCard === undefined ? undefined : readNoteContext(v.noteCard);
     if (
+      v.handoffCard !== undefined &&
+      ((v.intent && v.intent !== "default" && v.intent !== "plan") ||
+        v.planBlockId ||
+        v.draftBlockId ||
+        v.secondOpinion ||
+        v.ciContext)
+    )
+      throw new Error("Send a handoff summary as a new regular message");
+    const handoffCard = v.handoffCard === undefined ? undefined : readHandoffCard(v.handoffCard);
+    if (
       v.ciContext !== undefined &&
       (v.type !== "send" ||
         (v.intent && v.intent !== "default") ||
@@ -405,6 +424,7 @@ function parseCommandBody(input: unknown): HostCommand {
       v.text.includes("\0") ||
       (!v.text.trim() &&
         !noteCard &&
+        !handoffCard &&
         attachments.length === 0 &&
         !(v.type === "send" && v.draftBlockId !== undefined))
     )
@@ -467,6 +487,7 @@ function parseCommandBody(input: unknown): HostCommand {
         ? { secondOpinion: secondOpinionMeta(v.secondOpinion) }
         : {}),
       ...(v.type === "send" && noteCard ? { noteCard } : {}),
+      ...(v.type === "send" && handoffCard ? { handoffCard } : {}),
       ...(v.type === "send" && ciContext ? { ciContext } : {}),
       ...(v.type === "send" && v.additionalDirs !== undefined
         ? {
@@ -2988,14 +3009,25 @@ export class HostEngine {
                   ),
                 };
               }
+              // The rows a handoff card adds do not make this a later turn.
+              const firstTurn =
+                command.type === "send" && !value.session.blocks.some((block) => !block.draft);
+              const handoffCard = command.type === "send" ? command.handoffCard : undefined;
+              if (handoffCard)
+                value = { ...value, session: withHandoffCard(value.session, handoffCard) };
               if (command.type === "send") {
                 const handoff = pendingHandoff(value.session);
                 handoffText = handoff?.text;
                 handoffFrom = handoff?.from as RemoteProvider | undefined;
                 if (handoffText) {
-                  const archive = await new HandoffHistoryStore(
-                    dirname(this.store.attachmentDir),
-                  ).save(handoffHistory(value.session));
+                  // A new conversation has no earlier messages to save or point the model at.
+                  const history = handoffHistory(value.session);
+                  const archive =
+                    history.messages.length || history.retainedContext
+                      ? await new HandoffHistoryStore(dirname(this.store.attachmentDir)).save(
+                          history,
+                        )
+                      : undefined;
                   // Budget the actual outgoing request once. Skill bodies and runtime
                   // hints are model input too, but must not be added to the request twice.
                   const request = codexGoal ? command.text : withShellContext(shellRuns, turnText);
@@ -3059,7 +3091,7 @@ export class HostEngine {
                     contextWindow: modelContextWindow(value.session.model, value.session.harness),
                     request: budgetRequest,
                     brief: handoffText,
-                    historyPath: archive.path,
+                    historyPath: archive?.path,
                   });
                   handoffText = packet.text;
                   const consumed = consumeHandoff(value.session);
@@ -3084,8 +3116,6 @@ export class HostEngine {
               }
               const runId = randomUUID();
               await admitRunDuration(this.store, value.session.id, runId);
-              const firstTurn =
-                command.type === "send" && !value.session.blocks.some((block) => !block.draft);
               const placeholderTitle =
                 !value.session.title ||
                 canReplaceSessionTitle(
@@ -3093,6 +3123,8 @@ export class HostEngine {
                   value.session.harness,
                   HARNESS_LABEL[value.session.harness],
                 );
+              // A handed-off conversation keeps the title of the one it continues.
+              const handoffTitle = handoffCard?.source?.title.trim();
               const model = resolveModel(value.session.harness, value.session.model);
               // A new turn answers the last usage limit, so its notice (and any
               // armed resume) must not outlive it.
@@ -3109,7 +3141,13 @@ export class HostEngine {
                   submittedQuestions: undefined,
                   title:
                     firstTurn && placeholderTitle
-                      ? titleFromPrompt(command.text, value.session.harness, attachments)
+                      ? handoffTitle
+                        ? formatSessionTitle(value.session.harness, handoffTitle)
+                        : titleFromPrompt(
+                            command.text || handoffCard?.request || "",
+                            value.session.harness,
+                            attachments,
+                          )
                       : value.session.title,
                   blocks: [
                     ...value.session.blocks
@@ -3148,6 +3186,9 @@ export class HostEngine {
                       ...(turnIntent === "plan" ? { intent: "plan" as const } : {}),
                       ...(command.type === "send" && command.secondOpinion
                         ? { secondOpinion: command.secondOpinion }
+                        : {}),
+                      ...(handoffCard
+                        ? { secondOpinion: sentHandoffMeta(handoffCard, value.session.harness) }
                         : {}),
                       ...(command.type === "send" && command.noteCard
                         ? { noteCard: noteContextMeta(command.noteCard) }
@@ -3217,7 +3258,11 @@ export class HostEngine {
                         owner,
                       );
                       if (firstTurn && command.type === "send") {
-                        this.generateFirstTurnNames(current, command.text, placeholderTitle);
+                        this.generateFirstTurnNames(
+                          current,
+                          command.text || handoffCard?.request || "",
+                          placeholderTitle && !handoffTitle,
+                        );
                       }
                     });
                   }),

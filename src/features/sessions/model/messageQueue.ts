@@ -108,6 +108,11 @@ export function queuedNoteWaitsForTurn(): string {
   return t("This message has a note attached, so it waits for the turn to end.");
 }
 
+/** The same for a row with a handoff summary. */
+export function queuedHandoffWaitsForTurn(): string {
+  return t("This message has a handoff attached, so it waits for the turn to end.");
+}
+
 /** Model name and effort a queued row was saved for, for its queue label. */
 export function queuedTargetSummary(target: ModelTarget): { model: string; effort?: string } {
   const model = resolveModel(target.harness, target.model);

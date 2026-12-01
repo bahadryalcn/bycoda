@@ -543,6 +543,38 @@ describe("command domain admission", () => {
     ).rejects.toMatchObject({ code: "QUEUE_ROW_CHANGED", delivery: "not-sent" });
     expect(steered.ports.execution.command).not.toHaveBeenCalled();
   });
+  it("sends a queued handoff only as the row holds it, and never as a steer", async () => {
+    const handoffCard = { from: "claude" as const, to: "codex" as const, brief: "Finish search" };
+    const accepted = queuedSetup();
+    const { brief, ...rest } = handoffCard;
+    accepted.queue.messages[0].handoffCard = { brief, ...rest };
+    await accepted.service.dispatch({ ...accepted.command, handoffCard }, accepted.auth);
+    expect(accepted.ports.execution.command).toHaveBeenCalledOnce();
+
+    for (const [held, sent] of [
+      [handoffCard, undefined],
+      [undefined, handoffCard],
+      [handoffCard, { ...handoffCard, brief: "Something else" }],
+    ]) {
+      const { service, ports, queue, command, auth } = queuedSetup();
+      if (held) queue.messages[0].handoffCard = held;
+      await expect(
+        service.dispatch({ ...command, ...(sent ? { handoffCard: sent } : {}) }, auth),
+      ).rejects.toMatchObject({
+        code: "QUEUE_ROW_CHANGED",
+        delivery: "not-sent",
+        message: "Queued message handoff changed.",
+      });
+      expect(ports.execution.command).not.toHaveBeenCalled();
+    }
+
+    const steered = queuedSetup();
+    steered.queue.messages[0].handoffCard = handoffCard;
+    await expect(
+      steered.service.dispatch({ ...steered.command, type: "steer", runId: "r" }, steered.auth),
+    ).rejects.toMatchObject({ code: "QUEUE_ROW_CHANGED", delivery: "not-sent" });
+    expect(steered.ports.execution.command).not.toHaveBeenCalled();
+  });
   it("deduplicated receipt retries bypass stale queue admission", async () => {
     const { service, ports, receipt, command, auth } = queuedSetup();
     vi.mocked(ports.repository.receiptStatus).mockResolvedValue(receipt);

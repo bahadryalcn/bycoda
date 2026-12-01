@@ -74,6 +74,18 @@ export const NoteComposerCardSchema = z.strictObject({
   sourceCwd: text.optional(),
   body: text,
 });
+/** The summary of another conversation that the first message of a new one takes along. */
+export const HandoffCardSchema = z.strictObject({
+  from: SessionProviderSchema,
+  to: SessionProviderSchema,
+  brief: text,
+  request: text.optional(),
+  files: SafeCounterSchema.optional(),
+  /** The Host conversation and reply it was made from; the new conversation links back to it. */
+  source: z
+    .strictObject({ sessionId: IdentifierSchema, blockId: IdentifierSchema, title: text })
+    .optional(),
+});
 export const SecondOpinionSchema = z.strictObject({
   from: SessionProviderSchema,
   to: SessionProviderSchema,
@@ -122,6 +134,7 @@ export const SendCommandSchema = z.strictObject({
   planBlockId: IdentifierSchema.optional(),
   secondOpinion: SecondOpinionSchema.optional(),
   noteCard: NoteComposerCardSchema.optional(),
+  handoffCard: HandoffCardSchema.optional(),
   /** CI repair instructions and evidence: the model reads them instead of the visible text. */
   ciContext: text.optional(),
   expectedPlanText: text.optional(),

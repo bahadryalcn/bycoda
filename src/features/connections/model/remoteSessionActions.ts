@@ -1,5 +1,6 @@
 import type { Attachment, ComposerTurnOptions, PlanBuildTarget, Session } from "../../sessions";
 import type { HostSession } from "./protocol";
+import type { SessionContext, SessionContextRequest } from "./contextPreview";
 import type { ApprovalDecision, UserQuestionReply } from "../../../integrations/harness";
 import type { ProviderAccountProvider } from "../../providers/model/providerAccounts";
 
@@ -16,6 +17,8 @@ type RemoteActions = {
   stop: () => void;
   rewind: (blockId: string) => Promise<boolean>;
   compact: () => boolean;
+  /** Context of one reply for a new conversation, made by the Host that owns this one. */
+  sessionContext?: (request: SessionContextRequest) => Promise<SessionContext>;
   approve: (
     requestId: number,
     decision: ApprovalDecision,

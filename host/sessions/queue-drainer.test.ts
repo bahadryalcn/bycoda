@@ -256,8 +256,19 @@ it("turns a queued row into the host's own commands", () => {
   expect(() =>
     queueRowCommands("s", row("x", { text: "/compact", noteCard }) as never, session),
   ).toThrow(/desktop/);
+  const handoffCard = { from: "claude", to: "codex", brief: "Finish search" };
+  expect(queueRowCommands("s", row("h", { text: "", handoffCard }) as never, session)).toEqual([
+    {
+      type: "send",
+      commandId: "queue-drain:s:h",
+      sessionId: "s",
+      text: "",
+      attachments: [],
+      handoffCard,
+    },
+  ]);
   expect(() =>
-    queueRowCommands("s", row("x", { handoffCard: { brief: "b" } }) as never, session),
+    queueRowCommands("s", row("x", { text: "/compact", handoffCard }) as never, session),
   ).toThrow(/desktop/);
   expect(queueRowCommands("s", row("c", { text: " /Compact " }) as never, session)).toEqual([
     { type: "compact", commandId: "queue-drain:s:c", sessionId: "s" },

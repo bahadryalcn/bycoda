@@ -1,4 +1,8 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from "react";
+import {
+  remoteSessionFor,
+  remoteShellBoundTo,
+} from "../../../features/connections/model/connections";
 import { t } from "../../../shared/i18n";
 import { toast } from "../../../shared/ui/ToastRegion";
 import { branchSessionFromReply } from "../../../features/sessions/model/conversationBranch";
@@ -57,8 +61,14 @@ export function useBranchSession({
     ],
   );
   const onOpenBranchSource = useCallback(
-    (sourceId: string) => openSession(sourceId),
-    [openSession],
+    (sourceId: string) => {
+      // A handoff names the Host's session; a window may show it under its own id.
+      const open = sessionsRef.current.find(
+        (session) => session.id === sourceId || remoteSessionFor(session.id) === sourceId,
+      );
+      openSession(open?.id ?? remoteShellBoundTo(sourceId) ?? sourceId);
+    },
+    [openSession, sessionsRef],
   );
   return { onBranchFromReply, onOpenBranchSource };
 }

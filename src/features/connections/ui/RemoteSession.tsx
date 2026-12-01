@@ -191,12 +191,18 @@ import {
   usageLimitAfterTargetChange,
 } from "../../sessions/public/inFlight";
 import { consumeOperatorCommand } from "../../sessions/public/operatorCommand";
+import { queuedRowWaitsForTurn, sameQueuedModelTarget } from "../../sessions/public/messageQueue";
+import { requestSessionContext, type SessionContextRequest } from "../model/contextPreview";
 import {
-  queuedNoteWaitsForTurn,
-  queuedRowWaitsForTurn,
-  sameQueuedModelTarget,
-} from "../../sessions/public/messageQueue";
-import { noteCardMeta } from "../../notes";
+  cardsWaitForTurn,
+  hasMessageCards,
+  hostTakesCards,
+  messageCardBlock,
+  messageCards,
+  submittedCards,
+  withReturnedCards,
+  type MessageCards,
+} from "../model/messageCards";
 import {
   canEnqueueRemoteMessage,
   nextRemoteQueuedMessage,
@@ -774,6 +780,7 @@ function ConnectedRemoteSession({
       | "attachments"
       | "draftBlockId"
       | "noteCard"
+      | "handoffCard"
       | "ciContext"
       | "authorityGeneration"
     > & {
@@ -1802,7 +1809,7 @@ function ConnectedRemoteSession({
     const contextReplay = sentTurn?.contextReplay;
     if (
       (contextReplay && !descriptor?.capabilities.includes("sessions.contextReplay.v1")) ||
-      (sentTurn?.noteCard && !descriptor?.capabilities.includes("sessions.noteContext.v1")) ||
+      !hostTakesCards(descriptor, sentTurn) ||
       (sentTurn?.ciContext && !descriptor?.capabilities.includes("sessions.ciContext.v1"))
     ) {
       setError(t("Update the Host to preserve this conversation's context before sending."));
@@ -1871,7 +1878,7 @@ function ConnectedRemoteSession({
               startedAt: optimistic?.startedAt ?? Date.now(),
               turnModel: optimistic?.turnModel ?? selectedTurnModel(),
               draftBlockId: command.type === "send" ? command.draftBlockId : undefined,
-              noteCard: command.type === "send" ? command.noteCard : undefined,
+              ...(command.type === "send" ? messageCards(command) : {}),
               ciContext: command.type === "send" ? command.ciContext : undefined,
             },
       );
@@ -2345,7 +2352,7 @@ function ConnectedRemoteSession({
             turn.draftBlockId,
             turn.planBlockId,
             turn.authorityGeneration,
-            turn.noteCard,
+            turn,
             turn.ciContext,
           ),
       turn,
@@ -2439,7 +2446,7 @@ function ConnectedRemoteSession({
             turn.draftBlockId,
             turn.planBlockId,
             turn.authorityGeneration,
-            turn.noteCard,
+            turn,
             turn.ciContext,
           );
       const atomic = descriptor?.capabilities.includes("sessions.createFirstTurn") ?? false;
@@ -2520,13 +2527,13 @@ function ConnectedRemoteSession({
     draftBlockId?: string,
     planBlockId?: string,
     authorityGeneration?: number,
-    noteCard?: OptimisticTurn["noteCard"],
+    cards?: MessageCards,
     ciContext?: string,
   ): Extract<HostCommand, { type: "send" | "compact" }> =>
     text.trim().toLowerCase() === "/compact" &&
     !attachments.length &&
     !draftBlockId &&
-    !noteCard &&
+    !hasMessageCards(cards) &&
     intent === "default"
       ? {
           type: "compact",
@@ -2550,7 +2557,7 @@ function ConnectedRemoteSession({
           intent,
           ...(draftBlockId ? { draftBlockId } : {}),
           ...(planBlockId ? { planBlockId } : {}),
-          ...(noteCard ? { noteCard } : {}),
+          ...messageCards(cards),
           ...(ciContext ? { ciContext } : {}),
           // An older Host rejects unknown fields, so only a Host that advertises it gets the list.
           ...(descriptor?.capabilities.includes(HOST_ADDITIONAL_DIRS_CAPABILITY)
@@ -2598,7 +2605,7 @@ function ConnectedRemoteSession({
         text: turn.text,
         attachments: turn.attachments,
         intent: turn.intent,
-        ...(turn.noteCard ? { noteCard: turn.noteCard } : {}),
+        ...messageCards(turn),
         modelTarget: {
           harness: configuration.harness,
           model: configuration.model,
@@ -2858,18 +2865,22 @@ function ConnectedRemoteSession({
     return true;
   };
 
-  /** Attaches the note of a message that went back to the composer, so it can be sent again. */
-  const returnNoteCard = (noteCard: OptimisticTurn["noteCard"]) => {
-    if (!noteCard) return;
+  /** Attaches the cards of a message that went back to the composer, so it can be sent again. */
+  const returnCards = (cards: MessageCards) => {
+    if (!hasMessageCards(cards)) return;
     setSessions((sessions) =>
       sessions.map((session) =>
-        session.id === shell.id && !session.noteCard
-          ? // A copy: the composer does not send a card object it already handed over.
-            { ...session, noteCard: { ...noteCard } }
-          : session,
+        session.id === shell.id ? withReturnedCards(session, cards) : session,
       ),
     );
   };
+  const sessionContext = (request: SessionContextRequest) =>
+    requestSessionContext(request, {
+      descriptor,
+      snapshot: pageCacheOnly ? undefined : snapshotRef.current,
+      capability: request.mode === "handoff" ? "sessions.handoffCard.v1" : "sessions.contextual",
+      request: ownerRequest,
+    });
 
   // Every refusal keeps the composer's text and says why, so Send is never silent.
   const refused = (reason: string): false => {
@@ -2902,19 +2913,17 @@ function ConnectedRemoteSession({
     const queuedRow = queuedId
       ? queue.current().messages.find((row) => row.id === queuedId)
       : undefined;
-    // A note goes with the message it was sent with, never with a saved draft or a plan.
-    const noteCard = queuedId
-      ? queuedRow?.noteCard
-      : asDraft || planBlockId || submitted?.draftBlockId
-        ? undefined
-        : submitted?.noteCard;
+    const cards = queuedId
+      ? messageCards(queuedRow)
+      : submittedCards(submitted, { asDraft, planBlockId });
+    const hasCards = hasMessageCards(cards);
     const options =
-      noteCard && !queuedId && submitted?.onSendRejected
+      hasCards && !queuedId && submitted?.onSendRejected
         ? {
             ...submitted,
             onSendRejected: () => {
               const restored = !!submitted.onSendRejected?.();
-              if (restored) returnNoteCard(noteCard);
+              if (restored) returnCards(cards);
               return restored;
             },
           }
@@ -2945,7 +2954,7 @@ function ConnectedRemoteSession({
         shell.pendingContextReplay &&
         shell.pendingContextReplay !== consumedContextReplay.current &&
         !descriptor.capabilities.includes("sessions.contextReplay.v1")) ||
-        (noteCard && !descriptor.capabilities.includes("sessions.noteContext.v1")) ||
+        !hostTakesCards(descriptor, cards) ||
         (options?.ciContext && !descriptor.capabilities.includes("sessions.ciContext.v1")))
     )
       return refused(t("Update the Host to preserve this conversation's context before sending."));
@@ -3015,8 +3024,8 @@ function ConnectedRemoteSession({
       !asDraft &&
       !options?.draftBlockId &&
       !planBlockId &&
-      // A running turn cannot take a note: the message waits in the queue below.
-      !noteCard &&
+      // A running turn cannot take a card: the message waits in the queue below.
+      !hasCards &&
       (!options?.intent || options.intent === "default") &&
       !consumeOperatorCommand(text).matched &&
       options?.followUpBehavior !== "queue" &&
@@ -3125,7 +3134,7 @@ function ConnectedRemoteSession({
       return true;
     }
     if (
-      (text.trim() || attachments.length || noteCard) &&
+      (text.trim() || attachments.length || hasCards) &&
       shouldQueueRemoteMessage({
         busy,
         working: sending || preparingRef.current || !!pending,
@@ -3141,7 +3150,7 @@ function ConnectedRemoteSession({
         text,
         attachments,
         intent: options?.intent,
-        ...(noteCard ? { noteCard } : {}),
+        ...cards,
         modelTarget: {
           harness: configuration.harness,
           model: configuration.model,
@@ -3157,7 +3166,7 @@ function ConnectedRemoteSession({
       }
       return queue.enqueue(queued) !== false;
     }
-    if (!text.trim() && !attachments.length && !noteCard) return false;
+    if (!text.trim() && !attachments.length && !hasCards) return false;
     if (sending || preparingRef.current || pending || busy)
       return refused(t("This conversation is busy. Your message is kept."));
     // Budgets set to block stop a new turn (not a saved draft). A send with no matching rule
@@ -3181,7 +3190,7 @@ function ConnectedRemoteSession({
       planBlockId,
     );
     turn.authorityGeneration = authority.authorityGeneration;
-    turn.noteCard = noteCard;
+    Object.assign(turn, cards);
     turn.ciContext = options?.ciContext;
     turn.onTurnEnded = options?.onTurnEnded;
     turn.onSendRejected = options?.onSendRejected;
@@ -3247,7 +3256,7 @@ function ConnectedRemoteSession({
     if (verdict.kind === "stale") {
       if (!alive.current && !queuedId) {
         keepUnsentAsDraft(shell.id, turn);
-        returnNoteCard(turn.noteCard);
+        returnCards(turn);
       }
       onAcceptance?.(false);
       return;
@@ -3403,7 +3412,7 @@ function ConnectedRemoteSession({
           role: "user",
           text: unseenSend.text,
           attachments: unseenSend.attachments,
-          ...(unseenSend.noteCard ? { noteCard: noteCardMeta(unseenSend.noteCard) } : {}),
+          ...messageCardBlock(unseenSend),
           ...(unseenSend.ciContext ? { ciContext: unseenSend.ciContext } : {}),
           startedAt: unseenSend.startedAt,
           turnModel: unseenSend.turnModel,
@@ -3413,9 +3422,7 @@ function ConnectedRemoteSession({
             id: pending.commandId,
             role: "user",
             text: pending.type === "send" ? pending.text : "/compact",
-            ...(pending.type === "send" && pending.noteCard
-              ? { noteCard: noteCardMeta(pending.noteCard) }
-              : {}),
+            ...(pending.type === "send" ? messageCardBlock(pending) : {}),
             ...(pending.type === "send" && pending.ciContext
               ? { ciContext: pending.ciContext }
               : {}),
@@ -3426,7 +3433,7 @@ function ConnectedRemoteSession({
               role: "user",
               text: starting.text,
               attachments: starting.attachments,
-              ...(starting.noteCard ? { noteCard: noteCardMeta(starting.noteCard) } : {}),
+              ...messageCardBlock(starting),
               ...(starting.ciContext ? { ciContext: starting.ciContext } : {}),
               draft: starting.draft,
               startedAt: starting.startedAt,
@@ -3439,11 +3446,11 @@ function ConnectedRemoteSession({
       blocks: [],
     }),
     id: shell.id,
-    // The app attaches these to the conversation here; the Host does not store them. No handoff
-    // card: its summary would not go out with the message.
+    // The app attaches these to the conversation here; the Host does not store them.
     composerSeed: shell.composerSeed,
     inboxCard: shell.inboxCard,
     noteCard: shell.noteCard,
+    handoffCard: shell.handoffCard,
     linkedWorkItemUpdateCard: shell.linkedWorkItemUpdateCard,
     linkedWorkItem: shell.linkedWorkItem ?? hostSession?.linkedWorkItem,
     adoptedAuthorityGeneration: hostSession ? snapshot?.authorityGeneration : undefined,
@@ -4370,6 +4377,7 @@ function ConnectedRemoteSession({
         stop: stopTurn,
         rewind,
         compact,
+        sessionContext,
         approve,
         sessionApprovalGrantsSupported,
         approvalOccurrenceSupported:
@@ -4408,6 +4416,9 @@ function ConnectedRemoteSession({
       rewind: (...args: Parameters<typeof rewind>) =>
         current()?.actions.rewind(...args) ?? Promise.resolve(false),
       compact: () => current()?.actions.compact() ?? false,
+      sessionContext: (request: SessionContextRequest) =>
+        current()?.actions.sessionContext?.(request) ??
+        Promise.reject(new Error(t("Wait for this conversation to load, then try again."))),
       get approvalOccurrenceSupported() {
         return current()?.actions.approvalOccurrenceSupported === true;
       },
@@ -4747,7 +4758,8 @@ function ConnectedRemoteSession({
       // after the turn through the ordinary queue order.
       if (busy && otherModel(retained))
         return { kind: "waiting", message: queuedRowWaitsForTurn() };
-      if (busy && retained?.noteCard) return { kind: "waiting", message: queuedNoteWaitsForTurn() };
+      const cardWait = busy ? cardsWaitForTurn(retained) : undefined;
+      if (cardWait) return { kind: "waiting", message: cardWait };
       if (!(await queue.prepareSend(!busy))) {
         // Name why the queue could not be read (a busy Host says so) rather than a bare failure.
         const reason = queue.currentError();
@@ -4832,7 +4844,7 @@ function ConnectedRemoteSession({
     onOpenPlan: (_, blockId) => onOpenPlan(shell.id, blockId),
     onBuildPlan: (_, blockId, target) => buildPlan(blockId, target),
     onSecondOpinion: undefined,
-    onHandoff: undefined,
+
     onBtwSubmit: undefined,
     onBtwRetry: undefined,
     onBtwDelete: undefined,

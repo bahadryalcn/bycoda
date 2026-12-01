@@ -516,8 +516,9 @@ export type Block = {
   noteCard?: NoteCardMeta;
   /** Provider, account and model switches folded into one row; system blocks only. */
   modelSwitch?: import("./modelSwitchHistory").ModelSwitchMeta;
-  /** First row of a branched session: the source session and reply it was cut at; system blocks only. */
-  branchOrigin?: { sessionId: string; blockId: string; title: string };
+  /** First row of a branched or handed-off session: the source session and reply it was made
+   * from; system blocks only. A handoff names the Host session. */
+  branchOrigin?: { sessionId: string; blockId: string; title: string; kind?: "handoff" };
   /** Exact CI repair instructions and evidence supplied with this user turn. */
   ciContext?: string;
   /** Mid-turn interjection chrome; system blocks only. Body lives in text. */

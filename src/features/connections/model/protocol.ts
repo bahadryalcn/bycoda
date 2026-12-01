@@ -589,6 +589,9 @@ type HostCommandBody =
       secondOpinion?: SecondOpinionMeta;
       /** Explicitly reviewed note snapshot; only metadata appears on the user block. */
       noteCard?: import("../../notes/notes").NoteComposerCard;
+      /** Summary of the conversation this one continues (capability `sessions.handoffCard.v1`).
+       * The model reads it once, with this message. */
+      handoffCard?: import("../../sessions/public/handoffCard").HandoffComposerCard;
       /** CI repair instructions and evidence (capability `sessions.ciContext.v1`): the model reads
        * them instead of the visible text, and nothing named in them runs. */
       ciContext?: string;

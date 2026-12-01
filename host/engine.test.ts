@@ -1265,6 +1265,98 @@ it("previews contextual transfers without execution and creates an idle handoff 
   expect(provider.send).toHaveBeenCalledTimes(1);
 });
 
+describe("handoff card", () => {
+  const handoffCard = {
+    from: "claude" as const,
+    to: "codex" as const,
+    brief: "Search works; the shop filters are left.",
+    request: "Finish the shop filters",
+    files: 2,
+    source: { sessionId: "source-chat", blockId: "source-reply", title: "Shop search" },
+  };
+
+  it("sends the summary once with the first message and links back to its source", async () => {
+    const { engine, store, id, turns, provider, waitForTurnStart } = await setup();
+    const command = {
+      type: "send",
+      commandId: "handoff-first",
+      sessionId: id,
+      text: "Start with the price filter",
+      handoffCard,
+    };
+    const first = await engine.command(command);
+    await waitForTurnStart();
+    expect(turns[0].input.text).toContain(handoffCard.brief);
+    expect(turns[0].input.text.split(handoffCard.brief)).toHaveLength(2);
+    expect(turns[0].input.text).toContain(command.text);
+    // A new conversation has no archive the model could be sent to.
+    expect(turns[0].input.text).not.toContain("Earlier conversation is saved");
+
+    const { session } = await store.session(id);
+    expect(session.title).toContain("Shop search");
+    expect(session.blocks.find((block) => block.branchOrigin)?.branchOrigin).toEqual({
+      ...handoffCard.source,
+      kind: "handoff",
+    });
+    expect(session.blocks.find((block) => block.handoff)?.handoff?.pending).toBe(false);
+    const sent = session.blocks.find((block) => block.id === command.commandId);
+    expect(sent?.text).toBe(command.text);
+    expect(sent?.secondOpinion).toEqual({
+      from: "claude",
+      to: "codex",
+      kind: "handoff",
+      request: handoffCard.request,
+      files: 2,
+    });
+
+    // The same request again is the same message, not a second one.
+    expect(await engine.command(command)).toEqual(first);
+    expect(provider.send).toHaveBeenCalledTimes(1);
+    turns[0].finish();
+    await engine.waitForRun(id, first.runId);
+
+    await engine.command({
+      type: "send",
+      commandId: "handoff-second",
+      sessionId: id,
+      text: "Now the size filter",
+    });
+    await waitForTurnStart(2);
+    expect(turns[1].input.text).not.toContain(handoffCard.brief);
+    turns[1].finish();
+    await engine.waitForRun(id, (await store.session(id)).runId);
+
+    // A card that came back after a restart is not sent again under a new id.
+    await expect(
+      engine.command({ ...command, commandId: "handoff-after-restart" }),
+    ).rejects.toThrow(/already received this handoff summary/);
+    expect(provider.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("takes a summary without text and refuses one it cannot send", async () => {
+    const { engine, id, turns, provider, waitForTurnStart } = await setup();
+    const send = { type: "send", sessionId: id, text: "Continue", handoffCard };
+    for (const [index, refused] of [
+      { ...send, text: "/compact" },
+      { ...send, intent: "build" },
+      { ...send, ciContext: "Build log" },
+      { ...send, handoffCard: { ...handoffCard, brief: " " } },
+      { ...send, handoffCard: { ...handoffCard, brief: "x".repeat(16_001) } },
+      { ...send, handoffCard: { ...handoffCard, extra: true } },
+      { ...send, type: "draft" },
+    ].entries())
+      await expect(
+        engine.command({ ...refused, commandId: `handoff-refused-${index}` }),
+      ).rejects.toThrow(/handoff summary/);
+    expect(provider.send).not.toHaveBeenCalled();
+
+    await engine.command({ ...send, commandId: "handoff-alone", text: "" });
+    await waitForTurnStart();
+    expect(turns[0].input.text).toContain(handoffCard.brief);
+    turns[0].finish();
+  });
+});
+
 it("binds second opinion to the reviewed source and target with one explicit new request", async () => {
   const { engine, store, id, provider, turns, waitForTurnStart } = await setup();
   const runReceipt = await engine.command({

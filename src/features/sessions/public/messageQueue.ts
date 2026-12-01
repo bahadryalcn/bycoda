@@ -2,6 +2,7 @@
 export {
   canDispatchQueuedHead,
   liveTurnHarness,
+  queuedHandoffWaitsForTurn,
   queuedNoteWaitsForTurn,
   queuedRowWaitsForTurn,
   reorderQueuedMessages,

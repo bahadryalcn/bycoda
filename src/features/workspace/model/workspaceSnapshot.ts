@@ -41,6 +41,7 @@ import {
   type ProjectReturnMemory,
 } from "../../projects/model/projectReturn";
 import type { InboxAskContext } from "../../inbox/model/inboxAsk";
+import { savedHandoffCard } from "../../sessions/public/handoffCard";
 import {
   HARNESSES,
   RUNTIME_MODES,
@@ -69,6 +70,8 @@ export type WorkspaceSessionStub = {
   branch?: string;
   worktreeCwd?: string;
   worktreeRemoved?: boolean;
+  /** Not sent yet, and only this window has it. */
+  handoffCard?: Session["handoffCard"];
 };
 
 export type WorkspaceSnapshot = {
@@ -291,7 +294,9 @@ export function hydrateWorkspaceSnapshot(
     if (excludedIds.has(id)) return null;
     const record = loaded.get(id);
     const stub = stubs.get(id);
-    const base = record ?? (stub ? sessionFromStub(stub) : null);
+    const restored = record ?? (stub ? sessionFromStub(stub) : null);
+    const base =
+      restored && stub?.handoffCard ? { ...restored, handoffCard: stub.handoffCard } : restored;
     if (!base || base.inboxAsk) return null;
     if (!isListedConversation(base)) {
       excludedIds.add(id);
@@ -413,6 +418,7 @@ function sessionStub(session: Session): WorkspaceSessionStub | null {
     ...(session.branch ? { branch: session.branch } : {}),
     ...(session.worktreeCwd ? { worktreeCwd: session.worktreeCwd } : {}),
     ...(session.worktreeRemoved ? { worktreeRemoved: true } : {}),
+    ...(session.handoffCard ? { handoffCard: session.handoffCard } : {}),
   };
 }
 
@@ -466,6 +472,7 @@ function sanitizeStub(raw: unknown): WorkspaceSessionStub | null {
           ),
         )
       : {};
+  const handoffCard = savedHandoffCard(value.handoffCard);
   return {
     id: value.id,
     cwd: typeof value.cwd === "string" && value.cwd.trim() ? value.cwd.trim() : "~",
@@ -499,6 +506,7 @@ function sanitizeStub(raw: unknown): WorkspaceSessionStub | null {
       ? { worktreeCwd: value.worktreeCwd.trim() }
       : {}),
     ...(value.worktreeRemoved === true ? { worktreeRemoved: true } : {}),
+    ...(handoffCard ? { handoffCard } : {}),
   };
 }
 

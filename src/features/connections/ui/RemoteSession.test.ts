@@ -296,6 +296,7 @@ let conversationRewindSupported = false;
 let managedCreationSupported = true;
 let contextReplaySupported = true;
 let noteContextSupported = true;
+let handoffCardSupported = true;
 let ciContextSupported = true;
 let workspaceDefaultMode: "current" | "worktree" = "current";
 let additionalDirsSupported = false;
@@ -390,6 +391,7 @@ beforeEach(() => {
   managedCreationSupported = true;
   contextReplaySupported = true;
   noteContextSupported = true;
+  handoffCardSupported = true;
   ciContextSupported = true;
   createFailure = undefined;
   workspaceDefaultMode = "current";
@@ -506,6 +508,7 @@ beforeEach(() => {
           "sessions.draft",
           ...(contextReplaySupported ? ["sessions.contextReplay.v1"] : []),
           ...(noteContextSupported ? ["sessions.noteContext.v1"] : []),
+          ...(handoffCardSupported ? ["sessions.handoffCard.v1"] : []),
           ...(ciContextSupported ? ["sessions.ciContext.v1"] : []),
           "workspaces.managed.v1",
           "workspaces.policy.v1",
@@ -4892,6 +4895,56 @@ describe("CI evidence sent with a message", () => {
     );
     expect(commands.some((command) => command.type === "create")).toBe(false);
     expect(document.body.textContent).toContain("Update the Host");
+  });
+});
+
+describe("a handoff attached to a message", () => {
+  const handoffCard = {
+    from: "claude" as const,
+    to: "codex" as const,
+    brief: "Search works; the shop filters are left.",
+    source: { sessionId: "source-chat", blockId: "reply", title: "Shop search" },
+  };
+  afterEach(() => resetSessionsStore([]));
+
+  it("shows its card and goes out once with the first message", async () => {
+    await renderRemoteProbe(true, { ...shell(), handoffCard });
+    expect(remoteOverrides.session).toMatchObject({ handoffCard });
+    // The app's handler stays in place: the pane does not switch handoff off.
+    expect(remoteOverrides).not.toHaveProperty("onHandoff");
+    await act(async () =>
+      expect(remoteOverrides.onSubmit!("shell", "", [], { handoffCard })).toBe(true),
+    );
+    await settle();
+    expect(sends().filter((send) => "handoffCard" in send)).toHaveLength(1);
+    expect(sends().at(-1)).toMatchObject({ text: "", handoffCard });
+  });
+
+  it("is kept with the draft when the Host cannot take it", async () => {
+    handoffCardSupported = false;
+    await renderRemoteProbe();
+    await act(async () =>
+      expect(remoteOverrides.onSubmit!("shell", "Keep my draft", [], { handoffCard })).toBe(false),
+    );
+    expect(commands.some((command) => command.type === "send" || command.type === "create")).toBe(
+      false,
+    );
+    expect(document.body.textContent).toContain("Update the Host");
+  });
+
+  it("returns as a copy when the composer takes its message back", async () => {
+    openExistingChat();
+    resetSessionsStore([shell()]);
+    await renderRemoteProbe();
+    outboxFixture.failWrites = true;
+    const onSendRejected = vi.fn(() => true);
+    await act(async () => {
+      remoteOverrides.onSubmit!("shell", "Start", [], { handoffCard, onSendRejected });
+    });
+    await vi.waitFor(() => expect(onSendRejected).toHaveBeenCalled(), { timeout: 8_000 });
+    const returned = getSessions().find((session) => session.id === "shell")?.handoffCard;
+    expect(returned).toEqual(handoffCard);
+    expect(returned).not.toBe(handoffCard);
   });
 });
 

@@ -334,6 +334,26 @@ describe("an attached card while its send is still starting", () => {
     expect(onNoteCardDismiss).not.toHaveBeenCalled();
   });
 
+  it("hands a handoff over once and keeps it when refused or for a command", async () => {
+    const handoffCard = { from: "claude" as const, to: "codex" as const, brief: "Finish search" };
+    const onHandoffCardDismiss = vi.fn();
+    const onSubmit = vi.fn(
+      (_text: string, _files: unknown[], _options?: ComposerTurnOptions) => false,
+    );
+    const textarea = await renderComposer({ handoffCard, onHandoffCardDismiss }, onSubmit as never);
+    await pressEnter(textarea);
+    expect(onSubmit.mock.calls[0][2]?.handoffCard).toBe(handoffCard);
+    onSubmit.mockReturnValue(true);
+    await type(textarea, "/task Fix the filters");
+    await pressEnter(textarea);
+    expect(onSubmit.mock.calls.at(-1)![2]).toMatchObject({ handoffCard: undefined });
+    expect(onHandoffCardDismiss).not.toHaveBeenCalled();
+    await type(textarea, "Continue");
+    await pressEnter(textarea);
+    expect(onSubmit.mock.calls.at(-1)![2]?.handoffCard).toBe(handoffCard);
+    expect(onHandoffCardDismiss).toHaveBeenCalledOnce();
+  });
+
   it("sends a typed follow-up without repeating the card", async () => {
     const onSubmit = vi.fn((_text: string) => true);
     const textarea = await renderComposer({ inboxCard: { ...inboxCard } }, onSubmit as never);
