@@ -12,6 +12,7 @@ import { loadFreshRateLimits } from "../../../features/providers/model/rateLimit
 import { RESUME_PROMPT } from "../../../features/sessions/model/inFlight";
 import { modelDisplayName } from "../../../features/sessions/model/modelDisplayName";
 import type { HarnessId, Session, UsageLimit } from "../../../features/sessions/model/session";
+import { lastTurnHasSubagentMessage } from "../../../features/sessions/model/subagentRelayText";
 import {
   LimitedAccounts,
   failoverAccountKey,
@@ -136,6 +137,14 @@ async function runFailover(
     flushHarnessEvents();
   };
   const isLimited = (key: string) => limited.has(key, Date.now());
+  if (lastTurnHasSubagentMessage(session.blocks)) {
+    say(
+      t(
+        "The last turn has a message for a subagent that another account or model cannot reach. Waiting for the usage limit to reset.",
+      ),
+    );
+    return;
+  }
   let target: FailoverTarget | undefined;
   if (mode === "account") {
     const harness = session.harness;

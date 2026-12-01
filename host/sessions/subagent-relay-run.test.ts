@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { Block } from "../../src/features/sessions/model/session";
 import {
   subagentMessageAuthor,
@@ -6,6 +6,7 @@ import {
 } from "../../src/features/sessions/model/subagentRelay";
 import { ProviderSessionChangedError } from "../../src/integrations/harness/core/providerSession";
 import { cleanups, setup } from "../engine-support/engine.test-support";
+import { HostDomainRefusalError } from "../domains/context";
 import { relayProviderSession, requeueUnsentRelay } from "./subagent-relay-run";
 
 afterEach(async () => {
@@ -72,4 +73,29 @@ it("puts nothing back after another failure or for an ordinary message", async (
     { ...run, failure: new ProviderSessionChangedError() },
   );
   expect((await queues.get(id)).messages).toEqual([]);
+});
+
+it("never puts back the message of a run that was stopped", async () => {
+  const { id, queues, value } = await conversation();
+  const run = { runId: "run", userBlockId: "sent", failure: new ProviderSessionChangedError() };
+  expect(await requeueUnsentRelay(queues, value, { ...run, stopped: true })).toBe(value);
+  expect((await queues.get(id)).messages).toEqual([]);
+});
+
+it.each([
+  [new HostDomainRefusalError("QUEUE_FULL", "validation", false, "Full"), "the queue is full"],
+  [new Error("disk error"), "could not be queued again"],
+])("says in the chat that a message was not queued again after %s", async (failure, reason) => {
+  const { value } = await conversation();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const park = async () => Promise.reject(failure);
+  const run = { runId: "run", userBlockId: "sent", failure: new ProviderSessionChangedError() };
+  const { session } = await requeueUnsentRelay({ park }, value, run);
+  expect(session.blocks.slice(0, -1)).toEqual(value.session.blocks);
+  expect(session.blocks.at(-1)).toMatchObject({
+    role: "system",
+    notice: "error",
+    text: expect.stringContaining(reason),
+  });
+  warn.mockRestore();
 });

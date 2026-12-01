@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { useState, useSyncExternalStore } from "react";
 import { Disclosure } from "../../../shared/ui/Disclosure";
@@ -21,10 +22,11 @@ const subscribe = () => () => {};
 export function SharedQueueRecoveryNotice({ sessionId }: { sessionId: string }) {
   useLocale();
   const client = useLocalSharedQueueClient(sessionId);
-  const state = useSyncExternalStore<{ recovery?: string; error?: string }>(
-    client?.subscribe ?? subscribe,
-    client?.snapshot ?? (() => empty),
-  );
+  const state = useSyncExternalStore<{
+    recovery?: string;
+    recoveryAuthor?: ComponentProps<typeof DeliveryReviewChoice>["author"];
+    error?: string;
+  }>(client?.subscribe ?? subscribe, client?.snapshot ?? (() => empty));
   const focusRequest = useDeliveryReviewRequest(sessionId);
   const lateSettlement = useLateSettlementPossible(sessionId);
   const [working, setWorking] = useState(false);
@@ -78,6 +80,7 @@ export function SharedQueueRecoveryNotice({ sessionId }: { sessionId: string }) 
         text={state.recovery}
         working={working}
         lateSettlement={lateSettlement}
+        author={state.recoveryAuthor}
         focusRequest={focusRequest}
         onChoose={(outcome) => void choose(outcome)}
       />

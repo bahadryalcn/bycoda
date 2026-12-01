@@ -6,7 +6,8 @@ import {
   SessionsQueueReleaseParamsSchema,
   SessionsQueueLeaseParamsSchema,
 } from "../../../src/shared/model/host-contracts/session-queue";
-import { assertDomainAuthority, type HostDomainContext } from "../context";
+import { QueueMergeError } from "../../../src/features/connections/model/sharedQueue";
+import { assertDomainAuthority, refuseHost, type HostDomainContext } from "../context";
 
 export type SessionQueueAction = "get" | "change" | "claim" | "finish" | "release" | "lease";
 export type SessionQueueParams = Record<string, unknown>;
@@ -118,11 +119,18 @@ export function createSessionQueueService<
       action === "change"
         ? { before: await normalize(params.before), after: await normalize(params.after) }
         : undefined;
-    const result = await ports.transaction(async () => {
+    const work = async () => {
       // Admission may have waited behind another writer. Recheck at the actual owner.
       await assertDomainAuthority(context);
       if (action === "finish") await validateFinish();
       return ports.queues.serve(action, id, clientId, params, change);
+    };
+    const result = await ports.transaction(work).catch((error: unknown) => {
+      // The merge failed before anything was stored. Without a definite answer, the client
+      // could only send the same change again.
+      throw error instanceof QueueMergeError
+        ? refuseHost(error, "QUEUE_CHANGED", "conflict", false)
+        : error;
     });
     // Even get can renew a legacy drain lease and grant attachment claims. No read cache/retry shim.
     await assertDomainAuthority(context);

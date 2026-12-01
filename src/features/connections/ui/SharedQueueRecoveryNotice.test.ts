@@ -4,11 +4,19 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { SharedQueueRecoveryNotice } from "./SharedQueueRecoveryNotice";
 import { requestDeliveryReview } from "../../sessions/model/deliveryReview";
+import type { SessionMessageAuthor } from "../../sessions/model/session";
+import {
+  subagentRelayPrompt,
+  type SubagentMessageAuthor,
+} from "../../sessions/model/subagentRelay";
 
 const mocks = vi.hoisted(() => ({
   resolve: vi.fn(),
   resume: vi.fn(),
-  state: { recovery: "held request", queue: { messages: [] } },
+  state: {
+    recovery: "held request",
+    queue: { messages: [] },
+  } as { recovery: string; queue: { messages: [] }; recoveryAuthor?: object },
 }));
 vi.mock("../model/useSharedLocalQueues", () => ({
   resumeSharedLocalQueue: mocks.resume,
@@ -108,5 +116,31 @@ it("shows a failed resolution inline and lets the owner choose again", async () 
     expect(mocks.resolve).toHaveBeenCalledTimes(2);
   } finally {
     await view.cleanup();
+  }
+});
+
+it("only offers to take out the Host's request for a subagent, and shows its message", async () => {
+  const author: SessionMessageAuthor = {
+    kind: "subagent",
+    name: "Reviewer",
+    blockId: "agent-row",
+    address: { harness: "claude", providerSessionId: "main-1", id: "agent-7" },
+    reason: "message",
+  };
+  const text = subagentRelayPrompt(author as SubagentMessageAuthor, "Check the shop");
+  const before = mocks.state;
+  mocks.state = { ...before, recovery: text, recoveryAuthor: author };
+  const view = await mount();
+  try {
+    const review = view.container.querySelector("[data-delivery-review]")!;
+    expect(review.textContent).toContain("Check the shop");
+    expect(review.textContent).not.toContain("Pass the user's message");
+    expect([...review.querySelectorAll("button")].map((button) => button.textContent)).toEqual([
+      "Mark as delivered",
+      "Discard",
+    ]);
+  } finally {
+    await view.cleanup();
+    mocks.state = before;
   }
 });

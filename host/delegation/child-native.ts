@@ -59,7 +59,7 @@ export function delegatedChatOnlyHistory(
       .slice(0, index)
       .flatMap((block) =>
         (block.role === "user" || block.role === "assistant") && !block.internal && !block.draft
-          ? [{ id: block.id, role: block.role, text: block.text }]
+          ? [{ id: block.id, role: block.role, text: block.text, author: block.author }]
           : [],
       ),
   );

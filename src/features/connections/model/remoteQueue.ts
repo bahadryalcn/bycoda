@@ -174,19 +174,22 @@ export function releaseRemoteQueue(queue: RemoteQueue): RemoteQueue {
  *  - delivered / discard: the row leaves the queue; what is behind it waits (paused)
  *  - retry: the row is queued to send again and the queue drains
  *  - keep: the row stays queued and the queue pauses
+ * The Host refuses any edit of a row with an author, so that row can only leave the queue.
  */
 export function resolveUnknownRow(
   queue: RemoteQueue,
   messageId: string,
   outcome: DeliveryReviewOutcome,
 ): RemoteQueue {
-  if (!queue.messages.some((row) => row.id === messageId && row.deliveryUnknown)) return queue;
+  const unknown = queue.messages.find((row) => row.id === messageId && row.deliveryUnknown);
+  if (!unknown) return queue;
   if (outcome === "delivered" || outcome === "discard") {
     const next = removeRemoteMessage(queue, messageId);
     return next.messages.length
       ? { ...next, status: nextQueueStatus(next.status, "unknown") }
       : next;
   }
+  if (unknown.author) return queue;
   const messages = queue.messages.map((row) =>
     row.id === messageId ? { ...row, deliveryUnknown: undefined } : row,
   );

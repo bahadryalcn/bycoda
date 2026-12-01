@@ -267,6 +267,11 @@ export function MessageQueue({
             const result = onDelete(id);
             if (result === false) return false;
             if (result && typeof result === "object") {
+              // Undo adds a new row, and only the Host can add one with an author.
+              if (messages.some((message) => message.id === id && message.author)) {
+                result.dispose?.();
+                return true;
+              }
               setRemovals((current) => [
                 ...current,
                 { id: crypto.randomUUID(), undo: result.undo, dispose: result.dispose },
@@ -663,6 +668,15 @@ export function MessageQueue({
                   disabled={queueClosed || !!pendingAction || pendingDelivery}
                   disabledReason={busyReason}
                   onRemove={() => removeMessage(message.id)}
+                  review={
+                    message.id === reviewRow?.id ? (
+                      <DeliveryProgressNotice
+                        sessionId={sessionId}
+                        messages={queued}
+                        inlineRowId={message.id}
+                      />
+                    ) : undefined
+                  }
                 />
               );
             if (message.author?.kind === "delegation")

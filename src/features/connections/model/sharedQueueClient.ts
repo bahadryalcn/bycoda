@@ -25,6 +25,13 @@ import {
   type DurableVersion,
 } from "./durableClientStore";
 import { queuePayloads } from "./sharedQueuePayloads";
+import {
+  keepRefusedRow,
+  nextQueueStep,
+  queueRefusalReason,
+  refusesQueueChange,
+  showQueueRefusal,
+} from "./queueRefusal";
 import type { RemoteQueue } from "./remoteQueue";
 import { finishQueueAcknowledgement, type SendJournal } from "./sharedQueueAcknowledgement";
 
@@ -33,6 +40,10 @@ export const queueClientId = `remote:${crypto.randomUUID()}`;
 /** One identity per desktop window, kept across restarts: a restarted app reclaims its queues. */
 export const desktopQueueClientId = `desktop:${desktopInstanceId()}`;
 
+/** The host's refusal of a change that competes with another computer's. */
+const CHANGE_CONFLICT =
+  /changed on another computer|order changed|state changed|being sent|Queued message ID/;
+const isConflict = (error: unknown): boolean => CHANGE_CONFLICT.test(String(error));
 /** The host's refusal of a claim made against an outdated queue revision. */
 const CLAIM_RACE = /shared queue changed/i;
 /** Another window holds the drain lease, or the lease moved on while asking. */
@@ -82,6 +93,8 @@ export class SharedQueueClient {
     loaded: boolean;
     error?: string;
     recovery?: string;
+    /** The author of the row under recovery. Such a row is never sent again or kept. */
+    recoveryAuthor?: SharedQueue["messages"][number]["author"];
     /** Why this window paused the queue itself (a conflicting edit), for the queue banner. */
     notice?: string;
   } = {
@@ -99,6 +112,7 @@ export class SharedQueueClient {
   private durableChain: Promise<void> = Promise.resolve();
   private durableLoad?: Promise<void>;
   private recovery?: string;
+  private recoveryAuthor?: SharedQueue["messages"][number]["author"];
   private attachmentScope?: AttachmentOwnership;
   private recoveredAttachmentOwners = false;
   private recoveredSources: Record<string, string[]> = {};
@@ -129,6 +143,7 @@ export class SharedQueueClient {
       remoteRequest(machineId, method, params),
     private readonly upload = uploadRemoteAttachments,
     private readonly store: DurableClientStore = durableClientStore("shared-queue.v3"),
+    private readonly refused = { keep: keepRefusedRow, show: showQueueRefusal },
   ) {
     const desktop = clientId.startsWith("desktop:");
     // Every desktop window keeps its own saved queue and send journal: windows share
@@ -166,6 +181,7 @@ export class SharedQueueClient {
       loaded,
       ...(error ? { error } : {}),
       recovery: this.recovery,
+      ...(this.recovery && this.recoveryAuthor ? { recoveryAuthor: this.recoveryAuthor } : {}),
       ...(this.notice && this.desired.status === "paused" ? { notice: this.notice } : {}),
     };
     this.listeners.forEach((listener) => listener());
@@ -506,7 +522,9 @@ export class SharedQueueClient {
       );
     } catch (error) {
       const changed = after.messages.filter(
+        // A row with an author is the Host's, so it takes no new copy of one.
         (row) =>
+          !row.author &&
           !sameQueueValue(
             before.messages.find((entry) => entry.id === row.id),
             row,
@@ -677,14 +695,21 @@ export class SharedQueueClient {
             const ownership = this.takeOwnership;
             const after = await this.wire(sent);
             const takeover = this.takeover;
-            let value =
-              this.leased && sameQueueValue(this.fields(this.base), this.fields(after))
-                ? this.base // only the lease is wanted
-                : await this.call<SharedQueue>("change", {
-                    before: this.fields(this.base),
-                    after,
-                    takeOwnership: ownership,
-                  });
+            let value: SharedQueue;
+            try {
+              value =
+                this.leased && sameQueueValue(this.fields(this.base), this.fields(after))
+                  ? this.base // only the lease is wanted
+                  : await this.call<SharedQueue>("change", {
+                      before: this.fields(this.base),
+                      after,
+                      takeOwnership: ownership,
+                    });
+            } catch (error) {
+              if (!refusesQueueChange(error) || isConflict(error)) throw error;
+              if (!(await this.dropRefusedChange())) throw error;
+              continue;
+            }
             if (ownership && this.leased && this.mayHold())
               value = await this.acquire(value, takeover);
             // Edits made while the request was in flight are applied after its result.
@@ -728,10 +753,7 @@ export class SharedQueueClient {
       } catch (error) {
         if (!current()) return;
         const message = String(error).replace(/^Error: /, "");
-        this.conflict =
-          /changed on another computer|order changed|state changed|being sent|Queued message ID/.test(
-            message,
-          );
+        this.conflict = isConflict(error);
         this.emit(this.state.loaded, message);
         throw error;
       }
@@ -743,6 +765,65 @@ export class SharedQueueClient {
       }
     });
     return this.running;
+  }
+  /**
+   * The Host refused this window's changes as a whole. Sending them again would block everything
+   * after them, also after a restart, so each goes out on its own and only a refused one is
+   * undone. The owner's text in it is saved first. An unclear answer undoes nothing. Returns
+   * false when no single change is left that could explain the refusal.
+   */
+  private async dropRefusedChange(): Promise<boolean> {
+    // This answer also shows that the connection and sign-in work: the change was refused.
+    const fresh = await this.call<SharedQueue>("get");
+    this.desired = mergeQueueChange(fresh, { before: this.base, after: this.desired });
+    this.base = fresh;
+    let progress = false;
+    for (;;) {
+      await this.loadPayloads();
+      await this.saveRecord();
+      const sent = this.desired;
+      const target = await this.wire(sent);
+      const before = this.fields(this.base);
+      const step = nextQueueStep(before, target);
+      if (!step) break;
+      progress = true;
+      let value: SharedQueue;
+      try {
+        value = await this.call<SharedQueue>("change", {
+          before,
+          after: step.after,
+          takeOwnership: false,
+        });
+      } catch (error) {
+        if (!refusesQueueChange(error) || isConflict(error)) throw error;
+        const reason = queueRefusalReason(error);
+        // The local row still has its files. The uploaded copies belong to the refused change.
+        const row = step.ownerRow && sent.messages.find(({ id }) => id === step.ownerRow?.id);
+        if (row) {
+          const edited = before.messages.some(({ id }) => id === row.id);
+          await this.refused.keep(this.environmentId, this.sessionId, row, edited, reason);
+        }
+        // Changed again meanwhile: the newer change is tried first.
+        if (this.desired !== sent) continue;
+        this.desired = step.undo(sent);
+        if (row) this.attachmentScope?.finishJob(`queue-upload:${row.id}`);
+        this.persist();
+        this.emit(true);
+        this.refused.show(this.sessionId, reason, !!row);
+        continue;
+      }
+      const pending = {
+        before: step.after,
+        after: this.desired === sent ? target : await this.wire(this.desired),
+      };
+      this.desired = mergeQueueChange(value, pending);
+      this.base = value;
+      for (const row of step.after.messages)
+        this.attachmentScope?.finishJob(`queue-upload:${row.id}`);
+      this.persist();
+      this.emit(true);
+    }
+    return progress || !this.dirty() || this.leased === true;
   }
   async retry(): Promise<void> {
     if (this.running) {
@@ -786,6 +867,8 @@ export class SharedQueueClient {
     const kept: typeof value.messages = [];
     let duplicated = false;
     for (const row of this.desired.messages) {
+      // The Host's copy of a row with an author always wins. It takes no new one.
+      if (row.author) continue;
       const before = this.base.messages.find((old) => old.id === row.id);
       const remote = value.messages.find((old) => old.id === row.id);
       if (!before && !remote) kept.push(row); // new here, not yet sent
@@ -1051,9 +1134,9 @@ export class SharedQueueClient {
           await this.clearJournal();
           return;
         }
-        this.recovery =
-          value.messages.find((row) => row.id === (pending.id ?? value.claim?.id))?.text ||
-          "Queued message";
+        const row = value.messages.find((entry) => entry.id === (pending.id ?? value.claim?.id));
+        this.recovery = row?.text || "Queued message";
+        this.recoveryAuthor = row?.author;
         throw new Error(
           "Delivery of a queued message is unknown. Review the conversation and resolve the held send.",
         );
@@ -1104,7 +1187,7 @@ export class SharedQueueClient {
       this.update((queue) => ({
         ...queue,
         messages: queue.messages.map((row) =>
-          row.id === pending.id ? { ...row, deliveryUnknown: undefined } : row,
+          row.id === pending.id && !row.author ? { ...row, deliveryUnknown: undefined } : row,
         ),
       }));
     await this.sync();

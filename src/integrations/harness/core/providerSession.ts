@@ -6,10 +6,12 @@ import { TurnNotReadyError } from "./types";
  * Throw it only before the message was written, so the caller may keep the message.
  */
 export class ProviderSessionChangedError extends TurnNotReadyError {
+  /** `detail`: the provider's own words. Notices lead with the first line and fold the rest. */
   constructor(
     message = t("This subagent belongs to an earlier provider session and cannot be reached."),
+    detail?: string,
   ) {
-    super(message);
+    super(detail ? `${message}\n${detail}` : message);
     this.name = "ProviderSessionChangedError";
   }
 }

@@ -697,13 +697,23 @@ reported their id and the conversation still uses the provider session that star
 them. The owner's Host adds one request for the main agent to the conversation: it
 steers the running turn if it can and otherwise waits in the queue, where you can remove
 it. The main agent is told to pass your exact text on to that subagent, and the request
-never counts as your message to the main agent. Delivery is not confirmed. The message
-box says why when a subagent cannot take messages. A refused message keeps your text.
+never counts as your message to the main agent. The main agent passes the message on, so
+bycoda cannot guarantee that it arrives, or that it reaches exactly this subagent. The
+provider can also refuse it. Claude refuses messages for a subagent you stopped, so that
+message box is off. The box says why when a subagent cannot take messages. A refused
+message keeps your text.
 If the connection drops, the text stays locked: **Check again** repeats the same request,
 which is added at most once, and **Discard text** gives up on it. This also works after a
 reload, because the request is saved on this computer before it is sent. If it cannot be
-saved, nothing is sent. If the provider session changes before the request is written, it
-is not sent. The queue pauses with the reason, unless it was already paused.
+saved, nothing is sent. If another window already settled the request, **Check again**
+sends nothing and says so. If the main agent's provider session changes before the
+request is written to it, it is not sent. It returns to the queue, which pauses with the
+reason unless it was already paused. If you stopped that turn, it does not return. If the
+queue cannot take it, the conversation says so.
+A queued request that may have been delivered says so. You can mark it as delivered or
+discard it, but not send it again. Automatic account or model switching never continues
+a turn that carried a request, and says why. A new provider session only gets a short
+record of the message, never the instructions.
 Parent messages can use the existing shared queue, including for desktop Native
 conversations. Existing owner pauses, approvals, drafts and queue leases remain in
 force. Queued or steered means accepted, not that the model has read the message.

@@ -423,6 +423,12 @@ it("real queue owner rejects conflicting row edits and preserves accepted conten
       },
       f.context,
     ),
-  ).rejects.toThrow("changed on another computer");
+  ).rejects.toMatchObject({
+    message: expect.stringContaining("changed on another computer"),
+    code: "QUEUE_CHANGED",
+    category: "conflict",
+    retryable: false,
+    delivery: "not-sent",
+  });
   expect((await f.queues.get("session")).messages).toEqual(edited.messages);
 });

@@ -8,12 +8,15 @@ import {
 import { SubagentAuditFixture, seedSubagentAudit } from "./subagent-audit";
 import { SubagentSheet, useSubagentSheet } from "../../../src/features/sessions/ui/SubagentSheet";
 import { useSubagentRelay } from "../../../src/features/sessions/ui/useSubagentRelay";
-import type { RelayStorage } from "../../../src/features/sessions/model/subagentRelayStore";
+import type { RelayRequests } from "../../../src/features/sessions/model/subagentRelaySaved";
 import {
+  subagentMessageAuthor,
   subagentRelayBlock,
   subagentRelayBlockText,
+  subagentRelayPrompt,
   type SubagentMessageRequest,
 } from "../../../src/features/sessions/model/subagentRelay";
+import { MessageQueue } from "../../../src/features/sessions/ui/MessageQueue";
 import { ActivityDock } from "../../../src/features/sessions/ui/ActivityDock";
 import { SessionSubagentsMenu } from "../../../src/features/sessions/ui/SessionSubagentsMenu";
 import { sessionSubagents } from "../../../src/features/sessions/model/sessionSubagents";
@@ -28,11 +31,13 @@ installInputModality();
 
 const SAVED_REQUEST = "fixture-relay";
 /** Stands in for the Host's saved rows, so a page reload keeps the request. */
-const relayStorage: RelayStorage = {
+const relayStorage: RelayRequests = {
   find: async () => JSON.parse(sessionStorage.getItem(SAVED_REQUEST) ?? "null") ?? undefined,
   save: async (_sessionId, request) =>
     sessionStorage.setItem(SAVED_REQUEST, JSON.stringify(request)),
-  remove: () => sessionStorage.removeItem(SAVED_REQUEST),
+  remove: async () => sessionStorage.removeItem(SAVED_REQUEST),
+  isSaved: async () => sessionStorage.getItem(SAVED_REQUEST) !== null,
+  exclusive: (_messageId, step) => step(),
 };
 
 const agent: Block = {
@@ -246,10 +251,11 @@ function Fixture() {
     true,
   );
   const [submitted, setSubmitted] = useState<SubagentMessageRequest[]>([]);
-  // `?off=unsupported|workflow|noAddress|otherSession` shows why the box is off.
+  // `?off=unsupported|workflow|noAddress|otherSession|stopped` shows why the box is off.
   const off = params.get("off");
   const targetBlock = sheet.block && {
     ...sheet.block,
+    tool: off === "stopped" ? { ...sheet.block.tool!, status: "stopped" } : sheet.block.tool,
     agentRun: sheet.block.agentRun && {
       ...sheet.block.agentRun,
       ...(off === "noAddress" || off === "unsupported" ? { address: undefined } : {}),
@@ -432,16 +438,50 @@ function TimelineFixture() {
   );
 }
 
+/** `?queue-review`: a message for a subagent whose delivery could not be confirmed. */
+function QueueReviewFixture() {
+  const author = subagentMessageAuthor({
+    ...agent,
+    agentRun: {
+      name: "Reviewer",
+      steps: [],
+      address: { harness: "claude", providerSessionId: "fixture-session", id: "fixture-agent" },
+    },
+  })!;
+  return (
+    <main className="flex h-dvh min-w-0 flex-col justify-end bg-background-base p-4 text-content">
+      <div className="mx-auto w-full max-w-4xl">
+        <MessageQueue
+          messages={[
+            {
+              id: "row",
+              text: subagentRelayPrompt(author, "Check the shop"),
+              attachments: [],
+              author,
+              deliveryUnknown: true,
+            },
+          ]}
+          status="paused"
+          canAttach
+        />
+      </div>
+    </main>
+  );
+}
+
 const nested = new URLSearchParams(location.search).has("nested");
 const retention = nested || new URLSearchParams(location.search).has("retention");
 const audit = new URLSearchParams(location.search).has("audit");
 const workflow = new URLSearchParams(location.search).has("workflow");
 const timeline = new URLSearchParams(location.search).has("timeline");
+const queueReview = new URLSearchParams(location.search).has("queue-review");
 if (nested) seedNestedDelegation();
 else if (retention) seedDelegatedRetention();
 if (audit) seedSubagentAudit();
 createRoot(document.getElementById("root")!).render(
-  timeline ? (
+  queueReview ? (
+    <QueueReviewFixture />
+  ) : timeline ? (
     <TimelineFixture />
   ) : workflow ? (
     <WorkflowFixture />

@@ -1,3 +1,4 @@
+import { t } from "../../../../shared/i18n/core";
 import { errorText } from "../../../../shared/lib/errors";
 import { ProviderSessionChangedError } from "../../core/providerSession";
 import type { JsonRpcWriterView } from "../turnWriter";
@@ -39,6 +40,7 @@ export async function resumeCodexThread<T extends { thread?: { id?: string } }>(
   }
   if (result.thread?.id !== threadId) {
     throw new ProviderSessionChangedError(
+      t("Codex opened a different session, so the message was not sent."),
       `Codex returned a different or missing thread identity for ${threadId}`,
     );
   }
