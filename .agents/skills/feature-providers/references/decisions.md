@@ -212,7 +212,10 @@ computer's project account, or its one clear default (`clearDefaultAccountId`). 
 and not signed out or disabled. Otherwise the draft is refused before anything is sent, until the
 owner picks an account or turns the helper off. A filled-in account is never saved as chosen. A
 draft's advisor that followed its Claude chat also stays open when the chat changes provider,
-unless the chat's account was chosen or the Host keeps no defaults.
+unless the chat's account was chosen or the Host keeps no defaults. Quick Composer lists this
+computer's accounts, so its launch into another computer's project opens them like a move. An
+agent's launch keeps them, because it stays in its own chat's project. A draft can't move while a
+saved create may still start it (`hasUnfinishedCreate`, also after a restart).
 
 ## History for Bycoda-managed delegates
 

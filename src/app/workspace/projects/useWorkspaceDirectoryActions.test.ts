@@ -391,6 +391,26 @@ it("opens a new tab instead of moving a draft whose first send is being prepared
   expect(deps.appendTab).toHaveBeenCalledOnce();
 });
 
+it.each(["the picker", "the rail"])(
+  "leaves a draft with a saved create in place after a restart, from %s",
+  async (from) => {
+    // The rail reuses only a draft without a Host binding, such as one for another computer.
+    const source = newSession("codex", "G:/alpha");
+    // After a restart nothing in memory says that the create was sent.
+    localStorage.setItem(`bycoda.unfinishedCreate:${source.id}`, "saved before a restart");
+    await mount(source);
+    await act(async () => {
+      if (from === "the picker") directory.onCwdChange(source.id, "G:/beta");
+      else await projects.openProjects(["G:/beta"]);
+    });
+    expect(cwdChanges).toHaveBeenCalledTimes(from === "the rail" ? 1 : 0);
+    expect(deps.sessionsRef.current[0]).toBe(source);
+    expect(deps.sessionsRef.current.map(({ cwd }) => cwd)).toEqual(["G:/alpha", "G:/beta"]);
+    expect(deps.appendTab).toHaveBeenCalledOnce();
+    expect(effects.keep).not.toHaveBeenCalled();
+  },
+);
+
 it("says that a project locked while its picker was open, without naming it", async () => {
   const show = vi.spyOn(toast, "show").mockReturnValue("locked");
   const locked = vi.spyOn(groupLock, "isProjectLocked").mockReturnValue(true);
