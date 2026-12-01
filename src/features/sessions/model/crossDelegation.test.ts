@@ -12,6 +12,8 @@ import {
 import type { AgentModel } from "./models";
 import { resetDisabledModels, saveModelEnabled } from "./models";
 import {
+  advisorPick,
+  advisorStart,
   crossDelegationSettings,
   crossDelegationSummary,
   delegationNextValue,
@@ -189,7 +191,7 @@ describe("crossDelegationSettings", () => {
     // Nobody chose this saved account, so the advisor is on the chat's, and its value stays.
     expect(selected).toBe("Claude Code · Sonnet 5 · Chat's account");
     const [own, , named] = advisor.options.slice(1).map((option) => decodeAdvisor(option.value));
-    expect(own).toEqual({ ...ref("claude", CLAUDE_OPUS.id), providerAccountId: "home" });
+    expect(own).toEqual(ref("claude", CLAUDE_OPUS.id));
     expect(named).toEqual({
       ...ref("claude", CLAUDE_OPUS.id),
       providerAccountId: "work",
@@ -585,6 +587,107 @@ describe("subagent max effort levels", () => {
     expect(
       levels({ source: { modelsFor: () => [] } as unknown as DelegationInput["source"] }),
     ).toEqual(["", "low", "medium", "high", "xhigh", "max", "ultra"]);
+  });
+});
+
+describe("the account an advisor is saved with", () => {
+  const onAccount = (model: AgentModel, providerAccountId: string): DelegateModelRef => ({
+    ...ref(model.harness, model.id),
+    providerAccountId,
+  });
+  type Account = { id: string; label: string; isDefault?: boolean };
+  const work: Account = { id: "work", label: "Work" };
+  const main: Account = { id: "default", label: "Main" };
+  const menu = (current: AgentModel, claude: Account[], overrides: Partial<DelegationInput> = {}) =>
+    settingsFor({
+      current,
+      harnesses: ["claude", "codex", "cursor"],
+      accountChoices: true,
+      source: { ...source, accounts: { claude, codex: [work, main] } } as DelegationInput["source"],
+      ...overrides,
+    }).advisor;
+
+  it("saves no account for Chat's account, also from an old value or a legacy setting", () => {
+    const old = encodeAdvisor(onAccount(CLAUDE_OPUS, "work"))!;
+    const none = encodeAdvisor(ref("claude", CLAUDE_OPUS.id))!;
+    const overrides = { currentAccountId: "work", values: { [CROSS_ADVISOR_KEY]: old } };
+    const saved = menu(CLAUDE_OPUS, [work, main], overrides);
+    // The saved value stays selected until the owner picks.
+    expect(delegationOptionSelected(saved, overrides.values, old)).toBe(true);
+    expect(advisorPick(saved, old)).toBe(none);
+    expect(delegationNextValue(saved, overrides.values, old)).toBe(none);
+    // Without account choices the same row also means the chat's account.
+    const plain = settingsFor({ values: overrides.values }).advisor;
+    expect(plain.options.some((option) => advisorPick(plain, option.value) === old)).toBe(false);
+    const legacy = menu(CLAUDE_OPUS, [work, main], {
+      currentAccountId: "work",
+      values: { advisor: CLAUDE_OPUS.id },
+    });
+    expect(legacy.value).toBe(none);
+    // A row that names an account is saved unchanged.
+    const named = encodeAdvisor({ ...onAccount(CLAUDE_OPUS, "default"), accountChosen: true })!;
+    expect(saved.options.some((option) => option.value === named)).toBe(true);
+    expect(advisorPick(saved, named)).toBe(named);
+    // A chat with another provider reads the pick as the Host's fixed default profile.
+    const codex = menu(CODEX_A, [work, main], { values: { [CROSS_ADVISOR_KEY]: none } });
+    expect(crossDelegationSummary(codex, { [CROSS_ADVISOR_KEY]: none })).toContain("Main");
+  });
+
+  it("shows no account's status on Chat's account in defaults that many chats share", () => {
+    const overrides = {
+      currentAccountId: "default",
+      signedOutAccounts: new Set(["claude:default"]),
+      values: {},
+    };
+    const labels = (chatAccountKnown?: boolean) =>
+      menu(CLAUDE_OPUS, [work, main], { ...overrides, chatAccountKnown })
+        .options.slice(1, 5)
+        .map((option) => option.label);
+    expect(labels()[0]).toBe("Claude Code · Opus 5.5 · Chat's account · Not signed in");
+    expect(labels(false)).toEqual([
+      "Claude Code · Opus 5.5 · Chat's account",
+      "Claude Code · Sonnet 5 · Chat's account",
+      // The page's account can be chosen too, and comes first.
+      "Claude Code · Opus 5.5 · Main · Not signed in",
+      "Claude Code · Sonnet 5 · Main · Not signed in",
+    ]);
+  });
+
+  it("starts outside Claude on the Host's default account, never the first row's", () => {
+    const start = (claude: Account[], inherited?: string, overrides = {}) =>
+      decodeAdvisor(advisorStart(menu(CODEX_A, claude, overrides), inherited));
+    expect(start([work, main])).toEqual(onAccount(CLAUDE_OPUS, "default"));
+    expect(start([main, { ...work, isDefault: true }])).toEqual(onAccount(CLAUDE_OPUS, "work"));
+    // Missing, signed out, marked twice or unknown: the owner picks, no other model stands in.
+    expect(start([work])).toBeUndefined();
+    expect(
+      start([work, main], undefined, { signedOutAccounts: new Set(["claude:default"]) }),
+    ).toBeUndefined();
+    expect(
+      start([
+        { ...work, isDefault: true },
+        { ...main, isDefault: true },
+      ]),
+    ).toBeUndefined();
+    expect(advisorStart(menu(CODEX_A, [], { accountChoices: false }))).toBeUndefined();
+    // A provider without accounts has nothing to choose.
+    expect(start([], undefined, { harnesses: ["cursor"] })).toEqual(ref("cursor", CURSOR_C.id));
+  });
+
+  it("keeps an inherited account only when the owner chose it or it is settled", () => {
+    const start = (current: AgentModel, inherited: DelegateModelRef) =>
+      decodeAdvisor(advisorStart(menu(current, [work, main]), encodeAdvisor(inherited)));
+    const chosen: DelegateModelRef = { ...onAccount(CLAUDE_SONNET, "work"), accountChosen: true };
+    expect(start(CODEX_A, chosen)).toEqual(chosen);
+    expect(start(CLAUDE_OPUS, chosen)).toEqual(chosen);
+    expect(start(CODEX_A, { ...chosen, providerAccountId: "removed" })).toBeUndefined();
+    // Product defaults write an account too.
+    expect(start(CODEX_A, onAccount(CLAUDE_SONNET, "work"))).toBeUndefined();
+    expect(start(CODEX_A, onAccount(CODEX_B, "work"))).toBeUndefined();
+    expect(start(CODEX_A, onAccount(CODEX_B, "default"))).toEqual(onAccount(CODEX_B, "default"));
+    expect(start(CLAUDE_OPUS, onAccount(CLAUDE_SONNET, "work"))).toEqual(
+      ref("claude", CLAUDE_SONNET.id),
+    );
   });
 });
 

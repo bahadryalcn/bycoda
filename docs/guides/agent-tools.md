@@ -563,9 +563,14 @@ conversation context and starts no separate session. It runs on the conversation
 when you pick a **Chat's account** row, also after you move the conversation to another
 account. The Advisor menu then lists your other Claude accounts. An advisor you choose on one
 of them is a Host advisor on exactly that account, or is refused when the account is missing.
-An advisor saved before this choice existed stays on the conversation's account. In **All
-providers**, a **Chat's account** pick uses the Claude account selected on that page for
-conversations with other providers. The built-in advisor's
+An advisor saved before this choice existed stays on the conversation's account. A
+**Chat's account** pick never saves an account. When it is a default in **All providers**,
+conversations with other providers run that model on the Host's original sign-in, the
+account with the ID `default`, even if you marked another account as the default. To use
+another account there, choose a row that names it. In conversations with other providers,
+the Advisor switch starts with the provider's default account and shows it. If that account
+is missing, signed out or unclear, the switch stays off until you choose a model beside it.
+The built-in advisor's
 consultation shows in the transcript as one step lined up with the activity rows around it:
 the provider icon, "Consulting Fable 5.2…" with the shared working shimmer while it works,
 then "Consulted Fable 5.2" with an Advisor badge and a check. When the advice text arrived,

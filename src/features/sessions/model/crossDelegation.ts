@@ -6,6 +6,7 @@ import { HARNESS_TITLE, type HarnessId } from "./session";
 import { CLAUDE_SUBAGENT_SETTINGS } from "./claudeSubagents";
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
+  providerAccounts,
   supportsProviderAccounts,
 } from "../../providers/public/providerAccounts";
 import {
@@ -59,6 +60,11 @@ export type DelegationInput = {
   };
   accountChoices?: boolean;
   currentAccountId?: string;
+  /**
+   * False for defaults that chats on other accounts also use. `currentAccountId` then only orders
+   * the advisor rows: none of them stands for the chat's account.
+   */
+  chatAccountKnown?: boolean;
   signedOutAccounts?: ReadonlySet<string>;
   signedOutLabel?: string;
   /** Account part of a saved selection whose Host account list has not arrived. */
@@ -138,6 +144,10 @@ export type DelegationOption = ModelSetting["options"][number] & {
   followsChat?: boolean;
   /** The chat's account, when known; a `followsChat` row runs there. */
   chatAccountId?: string;
+  /** An advisor on the chat's account: what picking it saves, whatever account `value` names. */
+  chatValue?: string;
+  /** The account this advisor runs on needs no choice by the owner; see `advisorStart`. */
+  settledAccount?: boolean;
 };
 
 /** What the choice of an advisor account changes in a Claude chat; see `nativeAdvisor`. */
@@ -155,6 +165,25 @@ function advisorKey(ref: DelegateModelRef, input: DelegationInput): string {
   return advisorFollowsChat(input.current.harness, ref)
     ? `chat ${delegateRefKey({ harness: ref.harness, model: ref.model })}`
     : choiceKey(ref);
+}
+
+/**
+ * Whether an advisor row's account is certain before the owner picks one: the chat's own, a
+ * provider without accounts, or the signed-in account that is the Host's default. A row without
+ * an account does not show where it runs, and two default marks name no single account.
+ */
+function settledAccount(choice: DelegationChoice, input: DelegationInput): boolean {
+  const { ref } = choice;
+  if (advisorFollowsChat(input.current.harness, ref) || !supportsProviderAccounts(ref.harness))
+    return true;
+  if (!ref.providerAccountId || choice.detail) return false;
+  const accounts = input.source.accounts
+    ? (input.source.accounts[ref.harness] ?? [])
+    : providerAccounts(ref.harness);
+  const marked = accounts.filter((account) => account.isDefault);
+  return (
+    marked.length < 2 && ref.providerAccountId === (marked[0]?.id ?? DEFAULT_PROVIDER_ACCOUNT_ID)
+  );
 }
 
 /**
@@ -178,16 +207,16 @@ function advisorRows(
   // Without account choices every Claude row already means the chat's account.
   const named = claude.filter((choice) => choice.ref.providerAccountId).map(onNamedAccount);
   if (!named.length) return [...claude, ...others];
-  const own = input.currentAccountId;
+  const own = input.chatAccountKnown === false ? undefined : input.currentAccountId;
   const chat = [...new Set(claude.map((choice) => choice.ref.model))].map((model) => {
     const copies = claude.filter((choice) => choice.ref.model === model);
     const listed = copies.find((choice) => own && choice.ref.providerAccountId === own);
     const { modelLabel } = listed ?? copies[0]!;
     const accountLabel = t("Chat's account");
     return {
-      // Chats with another provider also read an "All providers" default, and there the account
-      // counts. It stays the one this menu is for.
-      ref: listed?.ref ?? { harness: "claude" as const, model },
+      // Never an account: chats with another provider also read an "All providers" default, and
+      // there a saved account would be used.
+      ref: { harness: "claude" as const, model },
       label: [HARNESS_TITLE.claude, modelLabel, accountLabel, listed?.detail]
         .filter(Boolean)
         .join(" · "),
@@ -200,7 +229,8 @@ function advisorRows(
   });
   const savedKey = saved && advisorKey(saved, input);
   const accounts = [...new Set(named.map((choice) => choice.ref.providerAccountId))];
-  const order = (choice: DelegationChoice) => accounts.indexOf(choice.ref.providerAccountId);
+  const order = ({ ref }: DelegationChoice) =>
+    ref.providerAccountId === input.currentAccountId ? -1 : accounts.indexOf(ref.providerAccountId);
   return [
     ...chat,
     ...named
@@ -250,7 +280,7 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
   });
   const savedSubagents = decodeSubagents(input.values[CROSS_SUBAGENTS_KEY]);
   const savedAdvisor = decodeAdvisor(input.values[CROSS_ADVISOR_KEY]);
-  const legacyRef = (key: string): DelegateModelRef | undefined => {
+  const legacyRef = (key: string, accountId?: string): DelegateModelRef | undefined => {
     if (input.current.harness !== "claude") return undefined;
     const value = input.values[key];
     if (!value || value === "default" || value === "off") return undefined;
@@ -265,11 +295,14 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
     return {
       harness: "claude",
       model: model?.id ?? value,
-      ...(input.currentAccountId ? { providerAccountId: input.currentAccountId } : {}),
+      ...(accountId ? { providerAccountId: accountId } : {}),
     };
   };
   const legacySubagent =
-    input.values[CROSS_SUBAGENTS_KEY] === undefined ? legacyRef("subagentModel") : undefined;
+    input.values[CROSS_SUBAGENTS_KEY] === undefined
+      ? legacyRef("subagentModel", input.currentAccountId)
+      : undefined;
+  // Claude Code's older advisor setting always meant the chat's account.
   const legacyAdvisor =
     input.values[CROSS_ADVISOR_KEY] === undefined ? legacyRef("advisor") : undefined;
   const legacyOption = (ref: DelegateModelRef, subagent = false): DelegationOption => {
@@ -279,7 +312,11 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
         : undefined;
     const modelLabel = option?.label ?? modelDisplayName(ref.model, ref.harness);
     // The chat's account is not a listed one, so only the model itself can be unavailable.
-    if (!subagent && ref.providerAccountId && advisorFollowsChat(input.current.harness, ref)) {
+    if (
+      !subagent &&
+      (ref.providerAccountId || input.accountChoices) &&
+      advisorFollowsChat(input.current.harness, ref)
+    ) {
       if (!option && input.source.accountsKnown?.(ref.harness) !== false) return unavailable(ref);
       const accountLabel = t("Chat's account");
       return {
@@ -288,7 +325,7 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
         modelLabel,
         accountLabel,
         followsChat: true,
-        chatAccountId: input.currentAccountId,
+        chatAccountId: input.chatAccountKnown === false ? undefined : input.currentAccountId,
       };
     }
     const compact = subagent ? { modelLabel: subagentModelLabel(ref.harness, modelLabel) } : {};
@@ -367,6 +404,10 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
   const chosenAdvisor = savedAdvisor ?? legacyAdvisor;
   const advisorChoices = advisorRows(choices, input, chosenAdvisor);
   const advisorKeyOf = (ref: DelegateModelRef) => advisorKey(ref, input);
+  const chatValueOf = (ref: DelegateModelRef): Pick<DelegationOption, "chatValue"> =>
+    advisorFollowsChat(input.current.harness, ref)
+      ? { chatValue: refValue({ harness: ref.harness, model: ref.model }) }
+      : {};
   const advisor: ModelSetting = {
     id: CROSS_ADVISOR_KEY,
     label: "Advisor",
@@ -375,12 +416,14 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
     value: encodeAdvisor(legacyAdvisor) ?? "",
     options: [
       OFF,
-      ...advisorChoices.map((choice) =>
-        option(choice, chosenAdvisor ? [chosenAdvisor] : [], advisorKeyOf),
-      ),
+      ...advisorChoices.map((choice) => ({
+        ...option(choice, chosenAdvisor ? [chosenAdvisor] : [], advisorKeyOf),
+        ...chatValueOf(choice.ref),
+        ...(settledAccount(choice, input) ? { settledAccount: true } : {}),
+      })),
       ...(chosenAdvisor &&
       !advisorChoices.some((choice) => advisorKeyOf(choice.ref) === advisorKeyOf(chosenAdvisor))
-        ? [legacyOption(chosenAdvisor)]
+        ? [{ ...legacyOption(chosenAdvisor), ...chatValueOf(chosenAdvisor) }]
         : []),
     ],
   };
@@ -464,8 +507,53 @@ export function delegationOptionSelected(
 }
 
 /**
+ * What picking an advisor row saves. The row of a saved advisor holds its exact value so it
+ * stays selected, but an advisor on the chat's account is always saved without an account.
+ */
+export function advisorPick(setting: ModelSetting, value: string): string {
+  const option: DelegationOption | undefined = setting.options.find((item) => item.value === value);
+  return option?.chatValue ?? value;
+}
+
+/**
+ * The advisor to turn on without a pick by the owner: the inherited one when offered, else the
+ * first model. Only an account the owner chose (`accountChosen`) or a settled one is used.
+ * Product defaults also write an account, so an unmarked inherited account proves no choice.
+ * Undefined when the account is not clear: the owner must pick, no other row stands in.
+ */
+export function advisorStart(setting: ModelSetting, inherited?: string): string | undefined {
+  const rows = setting.options.flatMap((option: DelegationOption) => {
+    const ref = decodeAdvisor(option.value);
+    return ref && !option.unavailable ? [{ option, ref }] : [];
+  });
+  const above = decodeAdvisor(inherited);
+  const chosen = !!(above?.accountChosen && above.providerAccountId);
+  const match =
+    above &&
+    rows.find(({ option, ref }) =>
+      option.chatValue
+        ? !chosen && option.chatValue === refValue({ harness: above.harness, model: above.model })
+        : choiceKey(ref) === choiceKey(above),
+    );
+  if (chosen) return match && inherited;
+  const first = rows[0];
+  const start =
+    match ??
+    rows.find(
+      ({ option, ref }) =>
+        option.settledAccount &&
+        ref.harness === first?.ref.harness &&
+        ref.model === first.ref.model,
+    );
+  if (!start?.option.settledAccount) return undefined;
+  // The marker records a pick by the owner, so the switch never saves one.
+  const { accountChosen: _chosen, ...ref } = start.ref;
+  return start.option.chatValue ?? refValue(ref);
+}
+
+/**
  * The value after picking `value`. Subagents toggle one model in place (capped at
- * the limit); every other setting takes the picked value unchanged.
+ * the limit); the advisor follows `advisorPick`; other settings take the value unchanged.
  */
 export function delegationNextValue(
   setting: ModelSetting,
@@ -479,7 +567,7 @@ export function delegationNextValue(
     // Unpicking the last model returns to Automatic rather than turning images off.
     return next.length ? (encodeImageModels(next) ?? "") : "";
   }
-  if (!isSubagentSetting(setting)) return value;
+  if (!isSubagentSetting(setting)) return advisorPick(setting, value);
   if (value === AUTOMATIC_SUBAGENTS) return value;
   if (!value) return "[]";
   const ref = decodeAdvisor(value);

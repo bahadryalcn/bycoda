@@ -180,6 +180,8 @@ export function ProviderDefaultsForm({
       currentAccountId: supportsProviderAccounts(harness)
         ? (accountId ?? projectAccountId ?? defaultProviderAccountId(harness))
         : undefined,
+      // Only one account's own defaults apply to chats on a single, known account.
+      chatAccountKnown: !!accountId,
       signedOutAccounts: signedOutAccountKeys(delegationUsage),
       signedOutLabel: t("Not signed in"),
       values: {
