@@ -113,7 +113,7 @@ describe("harness registry: reserved delegation keys", () => {
       ).toHaveLength(ready ? 0 : 1);
     },
   );
-  it("runs any Claude advisor as Claude Code's own advisor, and native subagents per account", () => {
+  it("runs only a same-account Claude advisor natively, and native subagents per account", () => {
     const input = {
       harness: "claude",
       providerAccountId: "work",
@@ -126,18 +126,25 @@ describe("harness registry: reserved delegation keys", () => {
         crossAdvisor: JSON.stringify({
           harness: "claude",
           model: "claude:opus-5",
-          providerAccountId: "other",
+          providerAccountId: "work",
         }),
       },
     };
-    // The advisor tool runs inside this turn on this conversation's account, whichever
-    // account label the picker showed; it never starts a Host advisor session.
     expect(providerTurnInput(input, nativeModelId).modelSettings).toEqual({
       subagentModel: "claude-sonnet-5",
       subagentPolicy: "force",
       advisor: "claude-opus-5",
     });
     expect(input.modelSettings.advisor).toBe("old");
+    // Claude Code's advisor cannot use another account, so that pick runs through the Host.
+    const otherAccount = {
+      ...input,
+      modelSettings: {
+        ...input.modelSettings,
+        crossAdvisor: '{"harness":"claude","model":"claude:opus-5","providerAccountId":"other"}',
+      },
+    };
+    expect(providerTurnInput(otherAccount, nativeModelId).modelSettings.advisor).toBe("off");
     const codexAdvisor = {
       ...input,
       modelSettings: {

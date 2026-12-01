@@ -87,6 +87,8 @@ export type DelegationDependencies = {
     provider: RemoteProvider,
     accountId?: string,
   ) => Promise<"signedIn" | "signedOut" | "unknown">;
+  /** Rejects an account this Host does not have, before a run is recorded or started on it. */
+  assertAccount?: (provider: RemoteProvider, accountId: string) => Promise<unknown>;
   /** Provider quota samples. Without them no account counts as at its limit. */
   quota?: DelegationQuota;
   enqueueParent?: (
@@ -401,9 +403,13 @@ export class ConversationDelegation {
       defaultAccounts,
     };
     const allowed = resolveSubagents(session.modelSettings[CROSS_SUBAGENTS_KEY], input);
-    // Claude Code's own advisor answers a Claude conversation's Claude pick inside its turn.
+    // Claude Code's own advisor answers a Claude conversation's same-account pick in its turn.
     // An advisor on a provider turned off stays listed; `resolve` reports it unavailable.
-    const allowedAdvisor = nativeAdvisor(session.harness, session.modelSettings)
+    const allowedAdvisor = nativeAdvisor(
+      session.harness,
+      session.modelSettings,
+      session.providerAccountId,
+    )
       ? undefined
       : decodeAdvisor(session.modelSettings[CROSS_ADVISOR_KEY]);
     // A spent account is not offered; the owner's selection itself stays unchanged.
@@ -518,7 +524,10 @@ export class ConversationDelegation {
     const own = await this.caller(caller, taskRepair);
     if (own.depth === 1 && kind === "advisor")
       throw new Error("A subagent cannot consult an advisor.");
-    if (kind === "advisor" && nativeAdvisor(own.session.harness, own.session.modelSettings))
+    if (
+      kind === "advisor" &&
+      nativeAdvisor(own.session.harness, own.session.modelSettings, own.session.providerAccountId)
+    )
       throw new Error(
         "This conversation's advisor is Claude Code's built-in advisor tool; ask it inside your own turn. agents.consult is not used.",
       );
@@ -622,7 +631,7 @@ export class ConversationDelegation {
       }
       const model = this.resolve(ref, catalog);
       if (!model) throw new Error("The selected model is unavailable. Choose another model.");
-      await this.verifySignIn(ref);
+      await this.verifyAccount(ref);
       if (args.files !== undefined && typeof args.files !== "boolean")
         throw new Error("Field files must be a boolean.");
       const chatOnly = args.files === false;
@@ -785,7 +794,16 @@ export class ConversationDelegation {
     });
   }
 
-  private async verifySignIn(ref: DelegateModelRef) {
+  /** A missing or signed-out account is refused; the run never moves to another account. */
+  private async verifyAccount(ref: DelegateModelRef) {
+    const account = ref.providerAccountId;
+    if (account && account !== "default" && this.deps.assertAccount)
+      await this.deps.assertAccount(ref.harness, account).catch((cause: unknown) => {
+        throw new Error(
+          `The selected ${ref.harness} account (${account}) is not available on this Host. Choose another account.`,
+          { cause },
+        );
+      });
     if (ref.harness === "claude" || ref.harness === "codex") {
       const status = await this.deps.authStatus(ref.harness, ref.providerAccountId);
       if (status === "signedOut")
@@ -873,7 +891,7 @@ export class ConversationDelegation {
       if (status.status === "running") throw new Error("Run is running. Wait or cancel it first.");
       if (status.status === "needsInput")
         throw new Error("Answer the approval in the child's own session first.");
-      await this.verifySignIn(record.model);
+      await this.verifyAccount(record.model);
       if (!brief) {
         const [spent] = await limitedDelegates(this.deps.quota, [record.model]);
         if (spent) throw new Error(usageLimitMessage(spent));

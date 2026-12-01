@@ -88,9 +88,9 @@ export function providerTurnInput<
     }
   }
   if (input.modelSettings[CROSS_ADVISOR_KEY] !== undefined) {
-    // Claude Code's advisor tool runs inside this turn on this conversation's account, so any
-    // Claude advisor pick is native; other providers' advisors run as Host sessions.
-    const native = nativeAdvisor("claude", input.modelSettings);
+    // Claude Code's advisor tool runs inside this turn on this conversation's account. An
+    // advisor on another account or provider runs as a Host session there instead.
+    const native = nativeAdvisor("claude", input.modelSettings, input.providerAccountId);
     settings.advisor = native ? nativeModelId(native.model) : "off";
   }
   return { ...clean, modelSettings: settings };

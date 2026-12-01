@@ -27,6 +27,10 @@ import {
   type SettingGroupId,
 } from "../model/modelPickerData";
 import { catalogText } from "../model/catalogText";
+import { defaultAutoCompactWindow } from "../model/autoCompact";
+import { settingControlKind } from "../model/modelPanelData";
+import { isSegmentedRunSetting, runSetting, runSettingValue } from "../model/runSettingChoices";
+import { AutoCompactWindowSlider, RunChoiceControl } from "./RunSettingControls";
 import { isDelegationSetting, isMultiSetting } from "../model/crossDelegation";
 import { isReservedDelegationKey } from "../../../shared/model/host-contracts/delegation";
 import { isPickerProviderVisible, type AgentModel, type ModelSetting } from "../model/models";
@@ -106,7 +110,9 @@ function useModelExtras(harness: HarnessId, model: string, values: Record<string
   );
   const isInactive = (id: string) => id === "autoCompactWindow" && effective.autoCompact === "off";
   const active = settings.filter(
-    (s) => effective[s.id] !== (isDelegationSetting(s) ? "" : s.value) && !isInactive(s.id),
+    (s) =>
+      runSettingValue(s, effective[s.id]) !== (isDelegationSetting(s) ? "" : s.value) &&
+      !isInactive(s.id),
   );
   const changed = active.length;
   // Same groups and order as the picker menu: delegation, then Context, then Fast and Reasoning.
@@ -158,7 +164,9 @@ export function ModelExtrasPanel({
     const value = effective[setting.id] ?? setting.value;
     const dependent = DEPENDENT.has(setting.id);
     const inactive = isInactive(setting.id);
-    const modified = value !== (isDelegationSetting(setting) ? "" : setting.value) && !inactive;
+    const modified =
+      runSettingValue(setting, value) !== (isDelegationSetting(setting) ? "" : setting.value) &&
+      !inactive;
     const descriptionId = `${id}-${setting.id}-help`;
     const label = catalogText(t, settingLabel(setting));
     const update = (next: string) => {
@@ -216,7 +224,27 @@ export function ModelExtrasPanel({
               </Tooltip>
             )}
           </Text>
-          {setting.kind === "toggle" ? (
+          {isSegmentedRunSetting(setting) ? (
+            <RunChoiceControl
+              setting={setting}
+              label={label}
+              value={value}
+              disabled={disabled || inactive}
+              onChange={update}
+            />
+          ) : settingControlKind(setting) === "slider" ? (
+            <div className="w-[60%] min-w-0 shrink-0">
+              <AutoCompactWindowSlider
+                inline
+                setting={setting}
+                label={label}
+                value={value}
+                defaultWindow={defaultAutoCompactWindow(current, effective)}
+                disabled={disabled || inactive}
+                onChange={(next) => update(next ?? "default")}
+              />
+            </div>
+          ) : setting.kind === "toggle" ? (
             <Switch
               aria-label={label}
               aria-describedby={setting.description ? descriptionId : undefined}
@@ -242,7 +270,7 @@ export function ModelExtrasPanel({
               className="w-[52%] max-w-46 min-w-0 shrink-0"
               truncate
             >
-              {setting.options.map((option) => (
+              {runSetting(setting).options.map((option) => (
                 <option key={option.value} value={option.value}>
                   {catalogText(t, option.label)}
                 </option>

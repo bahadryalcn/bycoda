@@ -14,7 +14,9 @@ import {
   encodeSubagents,
   isListedConversation,
   isReservedDelegationKey,
+  nativeAdvisor,
   sessionBackgroundOwner,
+  withAdvisorOnAccount,
   withoutBackgroundOwner,
   providerModelSettings,
   type DelegateModelRef,
@@ -113,6 +115,37 @@ describe("advisor encode and decode", () => {
     expect(decodeAdvisor("{")).toBeUndefined();
     expect(decodeAdvisor("[]")).toBeUndefined();
     expect(decodeAdvisor(JSON.stringify({ harness: "claude" }))).toBeUndefined();
+  });
+});
+
+describe("a Claude chat's advisor account", () => {
+  const on = (providerAccountId?: string) => ({
+    [CROSS_ADVISOR_KEY]: encodeAdvisor({
+      ...claude,
+      ...(providerAccountId ? { providerAccountId } : {}),
+    })!,
+  });
+
+  it("is built in only on the chat's own account", () => {
+    expect(nativeAdvisor("claude", on(), "work")).toEqual(claude);
+    expect(nativeAdvisor("claude", on("work"), "work")).toMatchObject({
+      providerAccountId: "work",
+    });
+    expect(nativeAdvisor("claude", on("default"), undefined)).toBeDefined();
+    expect(nativeAdvisor("claude", on("home"), "work")).toBeUndefined();
+    expect(nativeAdvisor("claude", on("work"), undefined)).toBeUndefined();
+    expect(nativeAdvisor("codex", on("work"), "work")).toBeUndefined();
+  });
+
+  it("follows the chat to another account only while it is built in", () => {
+    const moved = withAdvisorOnAccount("claude", { effort: "high", ...on("work") }, "work", null);
+    expect(moved).toEqual({ effort: "high", ...on("default") });
+    expect(withAdvisorOnAccount("claude", on("default"), undefined, "work")).toEqual(on("work"));
+    const explicit = on("home");
+    expect(withAdvisorOnAccount("claude", explicit, "work", "default")).toBe(explicit);
+    const bare = on();
+    expect(withAdvisorOnAccount("claude", bare, "work", "default")).toBe(bare);
+    expect(withAdvisorOnAccount("codex", explicit, "home", "work")).toBe(explicit);
   });
 });
 

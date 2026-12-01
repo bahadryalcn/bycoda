@@ -172,14 +172,24 @@ Date: 2026-11-17
 
 Owner: "with Claude the advisor must work like Claude Code's own feature: main agent Opus, advisor Fable, and no separate session ... it must show meaningfully like subagents; if Codex has no advisor, keep how it works now" (translated from Turkish)
 
-`nativeAdvisor` decides: a Claude conversation with a Claude advisor pick passes `--advisor` and
-never runs `agents.consult` (the Host refuses it and the guidance names the built-in tool); the
-account label of the pick is ignored because the tool runs on the conversation's account.
+`nativeAdvisor` decides: a Claude conversation with a Claude advisor pick on its own account passes
+`--advisor` and never runs `agents.consult` (the Host refuses it and the guidance names the
+built-in tool).
 Other providers keep Host advisor sessions; only Claude Code has a built-in advisor today (Codex
 0.169 has none). The advisor's server-tool call renders as its own transcript row (`AdvisorRow`)
-and never folds into the activity trail; see "Advisor display" below for how it reads and opens. In a Claude conversation the Advisor menu lists each
-Claude model once (`builtInAdvisorChoices`). A Host advisor needs the bridge, so an unready
+and never folds into the activity trail; see "Advisor display" below for how it reads and opens. A Host advisor needs the bridge, so an unready
 bridge tells model and owner (`needsHostDelegation`); its notice is headed "Advisor completion".
+
+Update 2026-12-01, owner: "In Claude Code, show the models of the Claude account selected above at
+the top and add a small info note next to it. Using the same account's model may be more
+advantageous, but keep the other options too. Let me also choose my other 2 Claude accounts."
+(translated from Turkish) The Advisor menu lists every account, a Claude chat's own first
+(`advisorChoiceOrder`). Claude Code's advisor tool cannot use another account, so a pick on one
+runs as a read-only Host advisor on exactly that account; a missing account is refused before a
+run is recorded, never replaced. A pick without an account is the conversation's own. When the
+chat changes account, `withAdvisorOnAccount` moves a built-in advisor along and leaves an advisor
+chosen on a different account alone. The note states the context difference only, no cost or
+caching advantage.
 
 ## History for Bycoda-managed delegates
 

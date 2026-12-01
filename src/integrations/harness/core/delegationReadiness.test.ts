@@ -98,11 +98,17 @@ it("enforces a ceiling even without a saved subagent list", () => {
 it("tells model and owner when a Host advisor is unreachable, never for Claude's own advisor", () => {
   const codexAdvisor = { crossAdvisor: '{"harness":"codex","model":"codex:astra"}' };
   const claudeAdvisor = { crossAdvisor: '{"harness":"claude","model":"claude:fable-5-2"}' };
-  expect(needsHostDelegation("claude", codexAdvisor)).toBe(true);
-  expect(needsHostDelegation("claude", claudeAdvisor)).toBe(false);
-  // A Claude advisor is a Host child for any other main harness.
-  expect(needsHostDelegation("codex", claudeAdvisor)).toBe(true);
-  expect(needsHostDelegation("claude", {})).toBe(false);
+  expect(needsHostDelegation("claude", codexAdvisor, undefined)).toBe(true);
+  expect(needsHostDelegation("claude", claudeAdvisor, "work")).toBe(false);
+  // A Claude advisor is a Host child for any other main harness, and on another account.
+  expect(needsHostDelegation("codex", claudeAdvisor, undefined)).toBe(true);
+  const otherAccount = {
+    crossAdvisor: '{"harness":"claude","model":"claude:fable-5-2","providerAccountId":"home"}',
+  };
+  expect(needsHostDelegation("claude", otherAccount, "home")).toBe(false);
+  expect(needsHostDelegation("claude", otherAccount, "work")).toBe(true);
+  expect(delegationFallback(otherAccount, false, "claude", "work")).toContain("agents.consult");
+  expect(needsHostDelegation("claude", {}, undefined)).toBe(false);
   const lost = delegationFallback(codexAdvisor, false, "claude");
   expect(lost).toBe("Your advisor is unavailable this turn; do not call agents.consult.");
   expect(delegationNotice(lost)).toContain("advisor is off");

@@ -54,6 +54,18 @@ describe("delegationGuidance", () => {
     expect(text).toContain("built-in advisor");
     expect(text).toContain("agents.consult is not used");
     expect(text).not.toContain("Advisor model:");
+    // So is a Claude advisor on another account than the conversation's.
+    const other = encodeAdvisor({
+      harness: "claude",
+      model: "claude:opus-5-5",
+      providerAccountId: "home",
+    })!;
+    expect(
+      delegationGuidance(
+        { [CROSS_ADVISOR_KEY]: other },
+        { harness: "claude", providerAccountId: "work" },
+      ),
+    ).toContain("Advisor model:");
     // A Codex conversation has no built-in advisor: its Claude advisor is a Host session.
     expect(delegationGuidance({ [CROSS_ADVISOR_KEY]: advisor }, { harness: "codex" })).toContain(
       "Advisor model:",

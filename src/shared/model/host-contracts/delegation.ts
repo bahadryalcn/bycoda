@@ -263,17 +263,40 @@ export function decodeAdvisor(value: unknown): DelegateModelRef | undefined {
 }
 
 /**
- * The advisor a conversation's own provider runs inside its turn. Owner decision 2026-11-17:
- * a Claude conversation with a Claude advisor uses Claude Code's advisor tool, never a Host
- * advisor session. No other provider has a built-in advisor, so theirs run through the Host.
+ * The advisor a conversation's own provider runs inside its turn. A Claude conversation uses
+ * Claude Code's advisor tool for a Claude model on its own account (owner decision 2026-11-17).
+ * That tool cannot use another account, so a Claude model chosen on one runs through the Host
+ * (owner decision 2026-12-01), like every other provider's advisor. A reference without an
+ * account means the conversation's own; `providerAccountId` is unset for the default account.
  */
 export function nativeAdvisor(
   harness: string | undefined,
   settings: Readonly<Record<string, string>> | undefined,
+  providerAccountId: string | null | undefined,
 ): DelegateModelRef | undefined {
   if (harness !== "claude") return undefined;
   const advisor = decodeAdvisor(settings?.[CROSS_ADVISOR_KEY]);
-  return advisor?.harness === "claude" ? advisor : undefined;
+  if (advisor?.harness !== "claude") return undefined;
+  return !advisor.providerAccountId ||
+    advisor.providerAccountId === (providerAccountId ?? "default")
+    ? advisor
+    : undefined;
+}
+
+/**
+ * Settings of a conversation that moves to another account of the same provider. A built-in
+ * advisor moves along and stays built in; one chosen on a different account keeps its account.
+ */
+export function withAdvisorOnAccount<T extends Readonly<Record<string, string>>>(
+  harness: string,
+  settings: T,
+  from: string | null | undefined,
+  to: string | null | undefined,
+): T {
+  const advisor = nativeAdvisor(harness, settings, from);
+  if (!advisor?.providerAccountId) return settings;
+  const moved = encodeAdvisor({ ...advisor, providerAccountId: to ?? "default" });
+  return moved ? { ...settings, [CROSS_ADVISOR_KEY]: moved } : settings;
 }
 
 export function encodeAdvisor(ref: DelegateModelRef | undefined): string | undefined {

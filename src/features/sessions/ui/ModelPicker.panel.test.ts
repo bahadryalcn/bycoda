@@ -864,14 +864,16 @@ describe("model panel settings column", () => {
     expect(new Set(rows.map((row) => row.closest(".overflow-y-auto"))).size).toBe(1);
   });
 
-  it("toggles Fast with its switch and shows it in the trigger", async () => {
+  it("chooses Standard or Fast and shows Fast in the trigger", async () => {
     const onSettingsChange = vi.fn();
     await openOrdered({}, onSettingsChange);
-    const fast = container.querySelector<HTMLButtonElement>(
-      '[data-setting-id="fast"] [role="switch"][aria-label="Fast"]',
-    )!;
-    expect(fast.getAttribute("aria-checked")).toBe("false");
-    await click(fast);
+    const choices = [
+      ...container.querySelectorAll<HTMLButtonElement>('[data-setting-id="fast"] [role="radio"]'),
+    ];
+    expect(choices.map((node) => node.textContent)).toEqual(["Standard", "Fast"]);
+    const [standard, fast] = choices;
+    expect(standard!.getAttribute("aria-checked")).toBe("true");
+    await click(fast!);
     expect(onSettingsChange).toHaveBeenCalledWith({ fast: "true" });
     expect(panel()).not.toBeNull();
     expect(container.querySelector("[data-model-fast]")).toBeNull();
@@ -928,6 +930,43 @@ describe("model panel settings column", () => {
       if (harness === "codex") expect(slider.getAttribute("aria-valuetext")).toBe("Default: 400K");
     },
   );
+
+  it.each([
+    ["default", "On (Default)"],
+    ["on", "On (Default)"],
+    ["off", "Off"],
+  ])("offers auto-compact as On (Default) or Off with %s saved", async (saved, selected) => {
+    const change = vi.fn();
+    await act(async () =>
+      root.render(
+        createElement(ModelSettingsColumn, {
+          current: {
+            id: "claude:compact",
+            name: "Compact",
+            harness: "claude",
+            settings: CLAUDE_COMPACT_SETTINGS,
+          },
+          settings: CLAUDE_COMPACT_SETTINGS,
+          values: { autoCompact: saved },
+          locked: () => false,
+          onExplain: () => undefined,
+          onChoose: (_setting, value) => change(value),
+        }),
+      ),
+    );
+    const radios = [
+      ...container.querySelectorAll<HTMLButtonElement>(
+        '[data-setting-id="autoCompact"] [role="radio"]',
+      ),
+    ];
+    expect(radios.map((node) => node.textContent)).toEqual(["On (Default)", "Off"]);
+    expect(radios.find((node) => node.getAttribute("aria-checked") === "true")!.textContent).toBe(
+      selected,
+    );
+    expect(change).not.toHaveBeenCalled();
+    await click(radios.find((node) => node.textContent !== selected)!);
+    expect(change).toHaveBeenLastCalledWith(selected === "Off" ? "default" : "off");
+  });
 
   it("shows Claude's Default on the model's context window", async () => {
     const model: AgentModel = {
@@ -1008,7 +1047,7 @@ describe("model panel settings column", () => {
     expect(help()).not.toContain("Help");
     await act(async () => {
       container
-        .querySelector('[data-setting-id="fast"] [role="switch"]')!
+        .querySelector('[data-setting-id="fast"] [role="radio"]')!
         .dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     });
     expect(help()).toContain("Same model, faster output");

@@ -12,24 +12,39 @@ import {
 type Settings = Readonly<Record<string, string>> | undefined;
 
 /** An advisor the Host runs as a child session; Claude Code's own advisor needs no bridge. */
-function hostAdvisor(harness: string | undefined, settings: Settings): boolean {
-  return !!decodeAdvisor(settings?.[CROSS_ADVISOR_KEY]) && !nativeAdvisor(harness, settings);
+function hostAdvisor(
+  harness: string | undefined,
+  settings: Settings,
+  accountId: string | undefined,
+): boolean {
+  return (
+    !!decodeAdvisor(settings?.[CROSS_ADVISOR_KEY]) && !nativeAdvisor(harness, settings, accountId)
+  );
 }
 
 /** Whether the turn relies on the Host bridge: subagent bounds or a Host advisor. */
-export function needsHostDelegation(harness: string | undefined, settings: Settings): boolean {
+export function needsHostDelegation(
+  harness: string | undefined,
+  settings: Settings,
+  accountId: string | undefined,
+): boolean {
   return (
     !!settings?.[CROSS_SUBAGENTS_KEY] ||
     !!settings?.[CROSS_SUBAGENT_MAX_EFFORT_KEY] ||
-    hostAdvisor(harness, settings)
+    hostAdvisor(harness, settings, accountId)
   );
 }
 
 const ADVISOR_LOST = "Your advisor is unavailable this turn; do not call agents.consult.";
 
-export function delegationFallback(settings: Settings, ready: boolean, harness?: string) {
+export function delegationFallback(
+  settings: Settings,
+  ready: boolean,
+  harness?: string,
+  accountId?: string,
+) {
   if (ready) return "";
-  const advisor = hostAdvisor(harness, settings) ? ADVISOR_LOST : "";
+  const advisor = hostAdvisor(harness, settings, accountId) ? ADVISOR_LOST : "";
   const selection = settings?.[CROSS_SUBAGENTS_KEY];
   if (
     selection === "" ||

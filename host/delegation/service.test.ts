@@ -1262,6 +1262,38 @@ describe("recursion and caller checks", () => {
     expect(await consult("adv-host")).toMatchObject({ status: "running" });
   });
 
+  it("runs a Claude advisor on another account as a Host session on exactly that account", async () => {
+    setup({ advisor: { ...claudeSonnet, providerAccountId: "home" } });
+    deps.assertAccount = vi.fn(async () => undefined);
+    Object.assign(host.entries.get("parent")!.session, {
+      harness: "claude",
+      providerAccountId: "home",
+    });
+    await expect(consult("adv-same")).rejects.toThrow("built-in advisor");
+    host.entries.get("parent")!.session.providerAccountId = "work";
+    expect(await consult("adv-other")).toMatchObject({ status: "running" });
+    expect(deps.assertAccount).toHaveBeenCalledWith("claude", "home");
+    expect(host.commandsOf("create")).toMatchObject([
+      { harness: "claude", model: claudeSonnet.model, providerAccountId: "home" },
+    ]);
+  });
+
+  it("refuses an advisor whose account is missing, with no run on any account", async () => {
+    setup({ advisor: { ...claudeSonnet, providerAccountId: "gone" } });
+    Object.assign(host.entries.get("parent")!.session, {
+      harness: "claude",
+      providerAccountId: "work",
+    });
+    deps.assertAccount = async () => {
+      throw new Error("Provider account is not available on this Host");
+    };
+    await expect(consult("adv-gone")).rejects.toThrow(
+      "The selected claude account (gone) is not available on this Host.",
+    );
+    expect(host.commandsOf("create")).toHaveLength(0);
+    expect(await delegation["store"].findByRequestKey("agents:parent:adv-gone")).toBeUndefined();
+  });
+
   it("keeps an advisor from starting agents runs", async () => {
     setup({ subagents: [codexFive], advisor: codexSix });
     const advisor = await consult("adv-1");

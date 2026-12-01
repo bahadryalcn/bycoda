@@ -11,7 +11,10 @@ import {
 } from "../../src/features/sessions/model/usageLimitFailover";
 import { RESUME_PROMPT } from "../../src/features/sessions/model/userPromptText";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
-import { isUserConversation } from "../../src/shared/model/host-contracts/delegation";
+import {
+  isUserConversation,
+  withAdvisorOnAccount,
+} from "../../src/shared/model/host-contracts/delegation";
 import { modelRoutingProjectKey } from "../../src/shared/model/modelRoutingPools";
 import { quotaModelMatches } from "../assistant/models/assistant-quota-reader";
 import type { ModelRoutingService } from "../domains/model-routing/ports";
@@ -160,7 +163,13 @@ function targetSettings(
 ): Record<string, string> | undefined {
   const current = value.session.modelSettings ?? {};
   if (target.harness === value.session.harness && target.model === value.session.model)
-    return current;
+    // A built-in advisor moves with the chat instead of staying on the spent account.
+    return withAdvisorOnAccount(
+      target.harness,
+      current,
+      value.session.providerAccountId,
+      target.providerAccountId,
+    );
   const model = catalog?.models[target.harness as keyof HostModelCatalog["models"]]?.find(
     (entry) => entry.id === target.model,
   );

@@ -141,11 +141,15 @@ export function DelegationChecklist({
     <ul aria-label={label} className="flex w-full min-w-0 flex-col">
       {options.map((option) => (
         <li key={option.value} className="flex min-h-8 min-w-0 items-center">
+          {/* Icon, name and end control line up with the model rows above. */}
           <Checkbox
+            className="w-full min-w-0 flex-row-reverse items-center justify-between"
             label={
-              <span className="inline-flex min-w-0 items-center gap-2">
-                {option.icon}
-                <Text size="inherit" tone="inherit" truncate className="min-w-0">
+              <span className="flex min-w-0 flex-1 items-center gap-2">
+                <span className="grid size-4 shrink-0 place-items-center" aria-hidden>
+                  {option.icon}
+                </span>
+                <Text size="secondary" tone="inherit" truncate className="min-w-0">
                   {option.label}
                 </Text>
               </span>

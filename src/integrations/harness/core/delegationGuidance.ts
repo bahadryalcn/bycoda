@@ -60,7 +60,7 @@ export function delegationGuidance(
   // Code's own advisor runs inside this turn instead (`nativeAdvisor`), with no child session.
   if (advisor)
     lines.push(
-      nativeAdvisor(thread?.harness, settings)
+      nativeAdvisor(thread?.harness, settings, thread?.providerAccountId)
         ? `Your advisor is Claude Code's built-in advisor tool (${advisor.model}); ask it inside your own turn when a second opinion helps. agents.consult is not used.`
         : `Advisor model: ${label(advisor)}. A read-only child session that sees only the question and context you send.`,
     );

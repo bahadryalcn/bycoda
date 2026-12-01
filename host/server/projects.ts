@@ -2,6 +2,7 @@ import {
   readProviderAccountStyles,
   providerDefaultAccounts,
 } from "../providers/provider-account-styles";
+import { assertHostProviderAccount } from "../providers/provider-accounts";
 import { readDisabledModels } from "../providers/disabled-models";
 import { readDisabledProviders } from "../providers/disabled-providers";
 import { applyDisabledModels } from "../domains/models/disabled-models";
@@ -217,6 +218,7 @@ export function createProjectsRuntime(
     }),
     providers: dependencies.providers,
     authStatus: readHarnessAuthStatus,
+    assertAccount: (provider, account) => assertHostProviderAccount(provider, account),
     // The same provider quota samples that skip spent entries in the model order.
     quota: new AssistantQuotaReader({
       readLimits: () =>

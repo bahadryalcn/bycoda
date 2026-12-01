@@ -148,8 +148,8 @@ it("shows saved favorites across provider tabs", () => {
   expect(container.querySelector('[role="listbox"]')?.textContent).toContain("No favorite models");
 });
 
-it("toggles fast mode from the Fast switch", () => {
-  const fast = container.querySelector<HTMLButtonElement>('[aria-label="Fast"]')!;
+it("turns fast mode on from the Standard / Fast choice", () => {
+  const fast = container.querySelector<HTMLButtonElement>('[role="radio"][aria-label="Fast"]')!;
   expect(fast.getAttribute("aria-checked")).toBe("false");
   act(() => fast.click());
   expect(onSettingsChange).toHaveBeenCalledWith({
@@ -173,7 +173,7 @@ it("resets reasoning and fast mode to saved user defaults", () => {
       }),
     ),
   );
-  const fast = container.querySelector<HTMLButtonElement>('[aria-label="Fast"]')!;
+  const fast = container.querySelector<HTMLButtonElement>('[role="radio"][aria-label="Fast"]')!;
   expect(fast.getAttribute("aria-checked")).toBe("true");
   act(() =>
     [...container.querySelectorAll<HTMLButtonElement>("button")]

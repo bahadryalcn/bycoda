@@ -16,10 +16,9 @@ import { InfoPopover, InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Switch } from "../../../shared/ui/Switch";
-import { Slider } from "../../../shared/ui/Slider";
 import { Tab, TabList, Tabs } from "../../../shared/ui/Tabs";
 import { Tooltip } from "../../../shared/ui/Tooltip";
-import { Pencil, Plus, X, Zap } from "../../../shared/ui/icons";
+import { Pencil, Plus, X } from "../../../shared/ui/icons";
 import {
   delegationOptionSelected,
   delegationShortLabel,
@@ -37,6 +36,8 @@ import { catalogText } from "../model/catalogText";
 import { settingLabel, settingValue } from "../model/modelPickerData";
 import type { AgentModel, ModelSetting } from "../model/models";
 import { defaultAutoCompactWindow } from "../model/autoCompact";
+import { isSegmentedRunSetting, runSetting } from "../model/runSettingChoices";
+import { AutoCompactWindowSlider, RunChoiceControl } from "./RunSettingControls";
 import { HARNESS_TITLE } from "../model/session";
 import { DelegationOptionIcon } from "./DelegationSettings";
 import { SubagentModeControl } from "./SubagentModeControl";
@@ -304,7 +305,7 @@ export function ModelSettingsColumn({
 }
 
 function SettingRow({
-  setting,
+  setting: catalogSetting,
   values,
   defaultWindow,
   disabled,
@@ -323,6 +324,7 @@ function SettingRow({
   const t = useT();
   const { formatNumber } = useFormat();
   const [open, setOpen] = useState(false);
+  const setting = runSetting(catalogSetting);
   const labels = setting.options.map((option) => catalogText(t, option.label));
   const kind = settingControlKind(setting, labels);
   const label = catalogText(t, settingLabel(setting));
@@ -364,32 +366,31 @@ function SettingRow({
   );
 
   if (kind === "slider") {
-    const thresholds = setting.options
-      .map((option) => Number(option.value))
-      .filter((tokens) => tokens > 0);
-    const minimum = Math.min(...thresholds);
-    const maximum = Math.max(...thresholds);
-    const clamp = (next: number) =>
-      Math.min(maximum, Math.max(minimum, Math.round(next / 50_000) * 50_000));
-    // Default sits on the provider's own window, so the slider always shows a real value.
-    const fallback = clamp(defaultWindow ?? maximum);
-    const tokens = value === "default" ? fallback : clamp(Number(value) || fallback);
-    const tokenLabel = (next: number) =>
-      setting.options.find((option) => Number(option.value) === next)?.label ?? formatNumber(next);
-    const format = (next: number) =>
-      next === fallback ? t("Default: {p0}", { p0: tokenLabel(next) }) : tokenLabel(next);
     return (
       <div data-setting-id={setting.id} className="px-1.5 py-2">
-        <Slider
+        <AutoCompactWindowSlider
+          setting={setting}
           label={label}
-          value={tokens}
-          min={minimum}
-          max={maximum}
-          step={50_000}
-          largeStep={50_000}
-          format={format}
+          value={value}
+          defaultWindow={defaultWindow}
           disabled={disabled}
-          onValueChange={(next) => onChoose(next === fallback ? "default" : String(next))}
+          onChange={(next) => onChoose(next ?? "default")}
+        />
+        {hiddenHelp}
+      </div>
+    );
+  }
+
+  if (isSegmentedRunSetting(setting)) {
+    return (
+      <div data-setting-id={setting.id} className={row}>
+        {name}
+        <RunChoiceControl
+          setting={setting}
+          label={label}
+          value={value}
+          disabled={disabled}
+          onChange={onChoose}
         />
         {hiddenHelp}
       </div>
@@ -399,12 +400,7 @@ function SettingRow({
   if (kind === "toggle") {
     return (
       <div data-setting-id={setting.id} className={row}>
-        <span className="flex min-w-0 items-center gap-1.5">
-          {setting.id === "fast" ? (
-            <Zap className="icon-xs shrink-0" tone="secondary" strokeWidth={1.75} aria-hidden />
-          ) : null}
-          {name}
-        </span>
+        {name}
         <Switch
           aria-label={label}
           aria-describedby={describedBy}
