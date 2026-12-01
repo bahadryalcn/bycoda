@@ -21,6 +21,8 @@ import { MessageQueue } from "./MessageQueue";
 import { ComposerHighlight } from "./ComposerHighlight";
 import { ComposerAddMenu } from "./ComposerAddMenu";
 import { ComposerInlineEditor } from "./ComposerInlineEditor";
+import { ComposerDictationPreview } from "./ComposerDictationPreview";
+import { useComposerIntake } from "./useComposerIntake";
 import { composerInputFocused } from "./composerInlineInput";
 import { mayHaveComposerMarkdown } from "./ComposerMarkdown";
 import { registerVoiceDraftReader } from "../../voice/model/voiceDraftContext";
@@ -144,15 +146,20 @@ import {
   nativeClipboardAttachments,
 } from "../../../platform/tauri/clipboard";
 import { editDraftText } from "../model/queuedMessageEdit";
-import { pastedImageText, type PastedImageText } from "../model/pastedImages";
-import { pasteComposerImages, type ComposerDraftVersion } from "./composerImagePaste";
+import { pastedImageText } from "../model/pastedImages";
+import {
+  pasteComposerImages,
+  pasteComposerText,
+  type ComposerDraftVersion,
+  type ComposerPasteTarget,
+} from "./composerImagePaste";
 import type { ContextUsage } from "../model/contextUsage";
 import type { Block } from "../model/session";
 import type { SessionUsage } from "../model/sessionUsage";
 import { peekProjectFiles } from "../../files/public/fileIndex";
 import {
-  mentionLabel,
   mentionTokenAt,
+  pickedMentionLabel,
   replaceMentionToken,
   type MentionIndex,
   type MentionToken,
@@ -163,6 +170,7 @@ import type { InboxComposerCard } from "../../inbox/model/githubTasks";
 import type { HandoffComposerCard } from "../model/handoff";
 import {
   isLocalProject,
+  isRemoteProjectPath,
   looksLikeProject,
   type RecentProject,
 } from "../../projects/public/recents";
@@ -197,10 +205,7 @@ import type { UserQuestionPrompt, UserQuestionReply } from "../model/userQuestio
 import { historyKey, type HistoryBrowse } from "../model/composerHistory";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import { captureDraft, dropPastedText, insertRestoredText } from "../../../shared/lib/draftRestore";
-import {
-  capturePastedTextAttachment,
-  insertPastedTextReference,
-} from "../model/pastedTextAttachment";
+import { capturePastedTextAttachment } from "../model/pastedTextAttachment";
 import {
   dollarTokenAt,
   rankSkills,
@@ -405,6 +410,8 @@ type Props = {
   hideOrchestrator?: boolean;
   /** Routes discovery to the host; local-only app modes remain unavailable. */
   remoteSession?: boolean;
+  /** The chat runs on this computer, so its notes, saved servers and MCP servers can be used. */
+  runsHere?: boolean;
   adoptedSteerSupported?: boolean;
   remoteFeatures?: {
     attachments: boolean;
@@ -492,6 +499,8 @@ type Props = {
     options?: ComposerTurnOptions,
     parentAdmission?: ParentAdmission,
   ) => boolean | void;
+  /** Offers `/btw` in the menu. */
+  sideQuestions?: boolean;
   /** `draft` opens the side question with the text unsent, for a typed `/btw `. */
   onBtwCommand?: (
     text: string,
@@ -651,6 +660,7 @@ export const Composer = memo(function Composer({
   hideIdentityControls = false,
   hideOrchestrator = false,
   remoteSession = false,
+  runsHere = !remoteSession,
   adoptedSteerSupported,
   sendBlockedReason,
   sendHeldReason,
@@ -707,6 +717,7 @@ export const Composer = memo(function Composer({
   onQuoteRequestConsumed,
   onInboxCardDismiss,
   onBtwCommand,
+  sideQuestions = false,
   onNoteCardDismiss,
   onHandoffCardDismiss,
   onQuestionReply,
@@ -1078,13 +1089,14 @@ export const Composer = memo(function Composer({
   }
   const [mcpPickerOpen, setMcpPickerOpen] = useState(false);
   // An open MCP picker lists one project's servers for one provider and session.
-  const [mcpScope, setMcpScope] = useState({ executionCwd, harness, sessionId });
+  const [mcpScope, setMcpScope] = useState({ executionCwd, harness, sessionId, runsHere });
   if (
     mcpScope.executionCwd !== executionCwd ||
     mcpScope.harness !== harness ||
-    mcpScope.sessionId !== sessionId
+    mcpScope.sessionId !== sessionId ||
+    mcpScope.runsHere !== runsHere
   ) {
-    setMcpScope({ executionCwd, harness, sessionId });
+    setMcpScope({ executionCwd, harness, sessionId, runsHere });
     setMcpPickerOpen(false);
   }
   const mcpCatalog = useComposerMcpCatalog({
@@ -1195,7 +1207,7 @@ export const Composer = memo(function Composer({
   const mentionOpen =
     mention !== null &&
     (looksLikeProject(executionCwd) ||
-      (!remote &&
+      (runsHere &&
         (notesEnabled ||
           serverMentionAliasHint(mention.query) !== undefined ||
           parseServerMentionQuery(mention.query) !== null)));
@@ -1229,6 +1241,7 @@ export const Composer = memo(function Composer({
     pickerOpen,
     remote,
     remotePlan: !!remoteFeatures?.plan,
+    sideQuestions,
     hideOrchestrator: hideTopBar || hideOrchestrator,
     canStartNewSession: !!onNewSession,
     canSaveDraft: canSaveDraft && !!onSaveDraft,
@@ -1325,6 +1338,7 @@ export const Composer = memo(function Composer({
     projectCwd: cwd,
     indexFiles: indexMentionFiles,
     remote,
+    runsHere,
     notesEnabled,
     mentionOpen,
     mentionQuery: mention?.query ?? "",
@@ -2002,9 +2016,7 @@ export const Composer = memo(function Composer({
         (crew ? `${CREWS_MENTION_SCOPE}${crew.token}` : undefined) ??
         (isNoteMentionPath(file.path)
           ? scopedNoteMentionLabel(file.relative)
-          : remote
-            ? file.relative
-            : mentionLabel(file, mentionIndexRef.current));
+          : pickedMentionLabel(file, mentionIndexRef.current));
       const next = replaceMentionToken(el.value, token, label, !hint);
       el.value = next;
       resizeComposer(el);
@@ -2018,7 +2030,7 @@ export const Composer = memo(function Composer({
       );
       el.focus();
     },
-    [canMutateDraft, syncHasText, remote],
+    [canMutateDraft, syncHasText],
   );
 
   const pickPendingMention = usePendingMentionPick(
@@ -2076,7 +2088,12 @@ export const Composer = memo(function Composer({
     if (!attachmentsSupported) pasteGenerationRef.current += 1;
   }, [attachmentsSupported]);
   const restoreDraft = useCallback(
-    (serialized: string, nextAttachments: Attachment[], borrowedIds?: ReadonlySet<string>) => {
+    (
+      serialized: string,
+      nextAttachments: Attachment[],
+      borrowedIds?: ReadonlySet<string>,
+      focusField = true,
+    ) => {
       const { text, citations: restoredCitations } = extractChatCitations(serialized);
       replaceCitations(restoredCitations);
       const restoredBorrowedIds = borrowedIds ?? borrowedAttachmentIdsRef.current;
@@ -2096,10 +2113,40 @@ export const Composer = memo(function Composer({
       attachmentsRef.current = nextAttachments;
       setAttachments(nextAttachments);
       syncHasText(text);
-      ref.current?.focus();
+      if (focusField) ref.current?.focus();
     },
     [publishDraft, syncHasText],
   );
+
+  useComposerIntake({
+    sessionId: parentSessionId === undefined ? sessionId : undefined,
+    field: ref,
+    occupied: () =>
+      !canMutateDraft() ||
+      disabled ||
+      resendEdited ||
+      composingRef.current ||
+      !!deferredExternalDraftRef.current ||
+      // A waiting Send reads the field when it goes out, and a paste lands in it.
+      !!submitLockRef.current ||
+      !!pasteFlightRef.current ||
+      attachmentsRef.current.length > 0 ||
+      liveCitations(citationsRef.current).length > 0 ||
+      !!(inboxCard || noteCard || handoffCard) ||
+      selectedMcpRef.current.length > 0 ||
+      draftModeRef.current ||
+      planSelected ||
+      operatorSelected ||
+      orchestrationSelected ||
+      sessionFolderSelected ||
+      sessionFolderOpen ||
+      sessionFolderPending ||
+      mcpPickerOpen,
+    restore: (text) => {
+      draftRevisionRef.current += 1;
+      restoreDraft(text, [], undefined, false);
+    },
+  });
 
   const exitEditMode = useCallback(() => {
     if (!canMutateDraft()) return;
@@ -2427,6 +2474,11 @@ export const Composer = memo(function Composer({
       return;
     }
     if (isMcpCommand(value)) {
+      // The picker lists this computer's servers.
+      if (!runsHere) {
+        setPasteError(t("MCP servers can only be added to chats on this computer."));
+        return;
+      }
       mcpInsertAt.current = 0;
       clearComposer();
       setSlash(null);
@@ -3273,11 +3325,7 @@ export const Composer = memo(function Composer({
     if (!event.defaultPrevented) copyCitationSelection(event, cut);
   };
 
-  const pasteImages = (
-    el: HTMLTextAreaElement,
-    landing: { value: string; start: number; end: number },
-    pasted: PastedImageText,
-  ) => {
+  const pasteTarget = (): ComposerPasteTarget => {
     // Recorded like a cut, so undo and redo move the text and its attachments together.
     const record = (
       field: HTMLTextAreaElement,
@@ -3299,7 +3347,7 @@ export const Composer = memo(function Composer({
         applyingAttachmentCut,
       );
     };
-    pasteComposerImages(el, landing, pasted, {
+    return {
       attachmentsSupported,
       field: () => ref.current,
       text: () => draftTextRef.current,
@@ -3320,16 +3368,14 @@ export const Composer = memo(function Composer({
       },
       addAttachments,
       read: rememberAttachmentRead,
+      pendingReads: () => pasteFlightRef.current,
+      identity: () => parentChanged.identity(),
+      // Only Send stops. Other pastes that are still read belong to the same draft.
       stopWaitingSend: () => {
-        if (!submitLockRef.current) return;
-        const generation = pasteGenerationRef.current++;
-        pasteFailuresRef.current += 1;
-        // This is still the same draft, so its undo steps stay valid.
-        for (const entry of attachmentCutHistory.current)
-          if (entry.generation === generation) entry.generation += 1;
+        if (submitLockRef.current) sendIntentRef.current += 1;
       },
       notify: setPasteError,
-    });
+    };
   };
 
   const onPaste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
@@ -3420,7 +3466,7 @@ export const Composer = memo(function Composer({
       );
     if (withImages) {
       e.preventDefault();
-      pasteImages(e.currentTarget, landing, withImages);
+      pasteComposerImages(e.currentTarget, landing, withImages, pasteTarget());
       return;
     }
     const files = filesFromClipboard(e.clipboardData);
@@ -3441,32 +3487,7 @@ export const Composer = memo(function Composer({
           : undefined;
       if (paste) {
         e.preventDefault();
-        rememberAttachmentRead(async (accepted) => {
-          const skips = collectSkippedAttachments();
-          const incoming = await attachmentsFromFiles([paste.file], {
-            onSkipped: skips.onSkipped,
-            capacity: accepted.capacity,
-          });
-          accepted.apply(() => {
-            const el = ref.current;
-            if (!accepted.isCurrent() || !el) {
-              incoming.forEach(revokeAttachment);
-              return;
-            }
-            addAttachments(incoming, skips.notice(accepted.capacity), (attachments) => {
-              const index = attachments.findIndex((file) => file.id === incoming[0]?.id);
-              if (index >= 0 && el === paste.field) {
-                const edit = insertPastedTextReference(
-                  el.value,
-                  paste.range(el.value),
-                  attachmentDraftTokens(attachments)[index],
-                );
-                applyTextareaEdit(el, edit.text, edit.caret);
-              }
-              return true;
-            });
-          });
-        });
+        pasteComposerText(paste, pasteTarget());
         return;
       }
       // Prose and whitespace alike are the webview's to insert.
@@ -3640,7 +3661,7 @@ export const Composer = memo(function Composer({
   // The project picker belongs to the execution context under the writing
   // surface, beside workspace and branch, not inside the box.
   const projectContextPicker =
-    !hideTopBar && !remote && !hideProjectPicker ? (
+    !hideTopBar && !hideProjectPicker ? (
       <div data-composer-context className="flex min-w-0 items-center">
         <CwdPicker
           cwd={cwd}
@@ -3649,6 +3670,11 @@ export const Composer = memo(function Composer({
           enabled={enabled}
           onCwdChange={(...args) => mutateParentInput(parentChanged, () => onCwdChange(...args))}
           onNewTerminal={worktreeRemoved ? undefined : onNewTerminal}
+          onSelectNoProject={
+            hasProject && !isRemoteProjectPath(cwd)
+              ? () => mutateParentInput(parentChanged, () => onCwdChange("~"))
+              : undefined
+          }
           onClose={() => ref.current?.focus()}
         />
       </div>
@@ -3924,8 +3950,10 @@ export const Composer = memo(function Composer({
         suggestions={{
           harness,
           executionCwd,
+          projectCwd: cwd,
           sessionId,
           remote,
+          runsHere,
           remotePlan: !!remoteFeatures?.plan,
           notesEnabled,
         }}
@@ -4135,7 +4163,7 @@ export const Composer = memo(function Composer({
               failed={serversScoped ? serversFailed : filesFailed}
               indexNotice={filesIndexNotice}
               onRetry={serversScoped ? retryServers : retryFiles}
-              includeNotes={notesEnabled}
+              includeNotes={runsHere && notesEnabled}
               onActive={setMentionActive}
               onPick={pickMention}
             />
@@ -4352,6 +4380,7 @@ export const Composer = memo(function Composer({
                   syncTokensFromTextarea(el);
                 }}
               />
+              <ComposerDictationPreview field={ref} />
             </div>
             {draftActions && attachments.length === 0 ? (
               <div className="mt-1.5">{draftActions}</div>

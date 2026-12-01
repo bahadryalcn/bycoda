@@ -863,6 +863,63 @@ describe("pasted text with images", () => {
     await send();
     expect(submit.mock.calls[0][1]).toMatchObject([{ name: "Pasted text.txt" }]);
   });
+
+  it("keeps a long paste that is still saved when another paste fails while Send waits", async () => {
+    const original = invoke.getMockImplementation()!;
+    const text = Promise.withResolvers<string>();
+    const image = Promise.withResolvers<string>();
+    const started = new Set<string>();
+    invoke.mockImplementation((command: string, args?: never) => {
+      if (command !== "write_attachment") return original(command, args);
+      const { name } = args as unknown as { name: string };
+      started.add(name);
+      return name === "two.png" ? image.promise : text.promise;
+    });
+    const field = render();
+    pasteRich(field, "Shop notes. ".repeat(900));
+    pasteRich(field, "See ![two.png](app://2)", { files: [png("two.png")] });
+    await settleUntil(() => started.size === 2, "both writes");
+    await send();
+    await act(async () => image.reject(new Error("disk full")));
+    await act(async () => text.resolve("/attachments/text"));
+    await waitForAttachments(1);
+    await settle();
+    expect(submit).not.toHaveBeenCalled();
+    expect(field.value).toContain("[Image not attached: two.png]");
+    // The other paste's success must not clear this notice.
+    expect(alert()).toContain("These images were not attached: two.png.");
+    expect(alert()).toContain("disk full");
+  });
+
+  it.each([
+    ["with images", `![one.png](app://1) ${"Shop notes. ".repeat(22_000)}`],
+    ["without images", "Shop notes. ".repeat(900)],
+  ])("keeps long text %s and stops Send when its file cannot be saved", async (_case, text) => {
+    const original = invoke.getMockImplementation()!;
+    const write = Promise.withResolvers<string>();
+    let started = false;
+    invoke.mockImplementation((command: string, args?: never) => {
+      if (command !== "write_attachment") return original(command, args);
+      started = true;
+      return write.promise;
+    });
+    const field = render("See ");
+    field.setSelectionRange(4, 4);
+    pasteRich(field, text);
+    await settleUntil(() => started, "the text's write");
+    await send();
+    await act(async () => write.reject(new Error("disk full")));
+    await settleUntil(() => field.value.includes("Shop notes."), "the text");
+    await settle();
+    expect(submit).not.toHaveBeenCalled();
+    expect(field.value).toBe(
+      `See ${text.replace("![one.png](app://1)", "[Image not attached: one.png]")}`,
+    );
+    expect(chipCount()).toBe(0);
+    expect(alert()).toContain("so it stays in the message.");
+    expect(alert()).toContain("disk full");
+    if (text.startsWith("!")) expect(alert()).toContain("one.png");
+  });
 });
 
 it("reports why a clipboard image could not be attached", async () => {
