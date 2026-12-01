@@ -1,6 +1,6 @@
 /** Browser-only PTY transport. The terminal renderer and search addon are real. */
 type FixturePtyCall = {
-  op: "spawn" | "kill" | "resize" | "visible";
+  op: "spawn" | "stop" | "kill" | "resize" | "visible";
   id: string;
   cols?: number;
   rows?: number;
@@ -14,6 +14,9 @@ function record(call: FixturePtyCall) {
 export async function readyPtyBridge() {}
 export async function spawnPty(id: string, _cwd: string, cols: number, rows: number) {
   record({ op: "spawn", id, cols, rows });
+}
+export async function stopPtyCommand(id: string) {
+  record({ op: "stop", id });
 }
 export async function killPty(id: string) {
   record({ op: "kill", id });
