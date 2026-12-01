@@ -14,7 +14,7 @@ const snapshot = {
   session: {
     id: "host-chat",
     harness: "claude",
-    title: "Claude · Shop search",
+    title: "claude · Shop search",
     cwd: "/shop",
     worktreeCwd: "/shop-filters",
     branch: "filters",
