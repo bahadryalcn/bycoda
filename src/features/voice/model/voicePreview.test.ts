@@ -162,6 +162,7 @@ it("natural completion waits for queued playback to end and releases its existin
     class {
       currentTime = 0;
       destination = {};
+      addEventListener = () => {};
       resume = async () => {};
       close = close;
       createBuffer = (_channels: number, length: number, _rate: number) => ({

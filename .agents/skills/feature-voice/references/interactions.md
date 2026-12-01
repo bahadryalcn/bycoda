@@ -31,6 +31,10 @@ example together; the parity tests fail otherwise. Copy uses the shared CopyButt
 completed only when that version is painted in the drawer. A new present replaces the view;
 follow-up turns keep it, and call end clears it.
 
+Conversation, started work and actions live in one `VoiceDetailsPanel`; the call stage holds
+none of them. Questions and reviews replace it. An action in `waiting-owner` without a
+question or review always shows its notice in the dock (a mark when compact).
+
 Compact/full/floating controls retain Stop work, speaker mute, microphone and Finish,
 with turn-ending choice in the expanded dock (compact and floating menus only add Finish turn). Disconnect, speaker mute, silence and Stop work differ.
 Speaker mute cancels/prevents output-only briefings without replay. Opt-in Push to Talk

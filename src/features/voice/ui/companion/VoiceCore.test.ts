@@ -123,7 +123,6 @@ it("states where audio goes only when it leaves this computer", () => {
     privacy: "Audio is sent to the provider while voice is on.",
     name: "Arif",
     avatar: undefined,
-    stage: true,
     caption: "Latest spoken line",
     onStopWork: () => {},
   };
@@ -132,19 +131,11 @@ it("states where audio goes only when it leaves this computer", () => {
   expect(host.querySelector('[data-layout="stage"] [data-size="stage"]')).not.toBeNull();
   expect(host.textContent).toContain("Latest spoken line");
 
-  act(() => root.render(createElement(VoiceCompanionStatus, { ...props, stage: false })));
-  // The strip beside the transcript leaves the spoken line to the transcript.
-  expect(host.querySelector('[data-layout="strip"] [data-size="stage"]')).toBeNull();
-  expect(
-    host.querySelector('[data-layout="strip"] [data-call-art="orb"][data-size="strip"]'),
-  ).not.toBeNull();
-  expect(host.textContent).not.toContain("Latest spoken line");
-
   act(() => root.render(createElement(VoiceCompanionStatus, { ...props, privacy: "" })));
   expect(host.querySelector('[aria-label="Privacy"]')).toBeNull();
 });
 
-it("shrinks the stage orb to the small size while it yields room to notices and work rows", () => {
+it("shrinks the stage orb to the small size while it yields room to an error", () => {
   const props = {
     artwork: "muted" as const,
     working: false,
@@ -154,7 +145,6 @@ it("shrinks the stage orb to the small size while it yields room to notices and 
     privacy: "",
     name: "Arif",
     avatar: undefined,
-    stage: true,
     caption: "",
     onStopWork: () => {},
   };

@@ -1,4 +1,4 @@
-import { routeVoiceOutput } from "./voiceOutputDevice";
+import { openVoiceOutput } from "./voiceOutputDevice";
 import captureUrl from "./voiceCapture.js?url&no-inline";
 import {
   localVoiceBackend,
@@ -57,6 +57,8 @@ export class LocalVoice {
    * 44–48 kHz speech into telephone quality. */
   private output?: AudioContext;
   private outputGain?: GainNode;
+  /** What the speaker plays now, for the call artwork. */
+  outputMeter?: AnalyserNode;
   private outputMuted = false;
   private readonly lifetime = new AbortController();
   private utterances = new Set<SpeechSynthesisUtterance>();
@@ -462,10 +464,13 @@ export class LocalVoice {
   private outputContext() {
     const context = (this.output ??= new AudioContext());
     if (!this.outputGain) {
-      routeVoiceOutput(context);
-      this.outputGain = context.createGain();
-      this.outputGain.gain.value = this.outputMuted ? 0 : 1;
-      this.outputGain.connect(context.destination);
+      ({ gain: this.outputGain, meter: this.outputMeter } = openVoiceOutput(
+        context,
+        this.outputMuted,
+        (problem) => {
+          if (!this.closed) this.callbacks.error(problem);
+        },
+      ));
     }
     return context;
   }
@@ -499,7 +504,7 @@ export class LocalVoice {
   }
 
   /**
-   * The system voice rendered to audio, so it plays on the chosen output. If rendering fails the
+   * The system voice rendered to audio, so it plays on the routed output. If rendering fails the
    * reply still plays through `speechSynthesis` on the default output.
    */
   private async speakRendered(

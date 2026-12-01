@@ -1,4 +1,4 @@
-import { routeVoiceOutput } from "./voiceOutputDevice";
+import { openVoiceOutput, VOICE_OUTPUT_RESUME_MS } from "./voiceOutputDevice";
 import { HOST_FAILURE_CODE } from "./voiceHostFailure";
 import { errorText } from "../../../shared/lib/errors";
 import { boundToolOutput } from "./voiceToolOutput";
@@ -240,6 +240,9 @@ export class RealtimeVoice {
   private output?: AudioContext;
   private outputGain?: GainNode;
   private outputMuted = false;
+  /** What the speaker plays now, for the call artwork. */
+  outputMeter?: AnalyserNode;
+  private outputWait?: ReturnType<typeof setTimeout>;
   private readonly lifetime = new AbortController();
   private responseTimer?: ReturnType<typeof setTimeout>;
   private stream?: MediaStream;
@@ -438,6 +441,7 @@ export class RealtimeVoice {
       !this.discardedInput &&
       !this.clearing &&
       !this.playing &&
+      !this.players.size &&
       !this.pendingInput &&
       !this.candidates.length &&
       !this.pendingCalls &&
@@ -723,10 +727,13 @@ export class RealtimeVoice {
             this.send({ type: "input_audio_buffer.append", audio: pcmBase64(frame) });
         };
       } else this.output = new AudioContext();
-      routeVoiceOutput(this.output);
-      this.outputGain = this.output.createGain();
-      this.outputGain.gain.value = this.outputMuted ? 0 : 1;
-      this.outputGain.connect(this.output.destination);
+      ({ gain: this.outputGain, meter: this.outputMeter } = openVoiceOutput(
+        this.output,
+        this.outputMuted,
+        (problem) => {
+          if (!this.closed) this.callbacks.error(problem, false);
+        },
+      ));
       await voiceRuntimeDeadline(
         () => this.output!.resume(),
         this.lifetime.signal,
@@ -2089,11 +2096,6 @@ export class RealtimeVoice {
   private play(encoded: string, event: VoiceEvent) {
     const context = this.output;
     if (!context || this.closed) return;
-    if (context.state !== "running") {
-      this.silence();
-      this.callbacks.error("Voice playback is suspended. Start voice again.", false);
-      return;
-    }
     let samples: Int16Array;
     try {
       samples = decodePcmBase64(encoded);
@@ -2173,7 +2175,29 @@ export class RealtimeVoice {
     }
     player.start(start);
     this.nextAudio = start + buffer.duration;
-    this.setPlaying(true);
+    if (context.state === "running") this.setPlaying(true);
+    else this.resumeOutput(context);
+  }
+
+  /**
+   * The system stopped the audio clock. Audio scheduled on it waits and plays once it runs again,
+   * so the reply is dropped only when the clock does not come back.
+   */
+  private resumeOutput(context: AudioContext) {
+    if (this.outputWait !== undefined) return;
+    const since = monotonicNow();
+    const check = () => {
+      this.outputWait = undefined;
+      if (this.closed || !this.players.size) return;
+      if (context.state === "running") this.setPlaying(true);
+      else if (context.state === "closed" || elapsedSince(since) >= VOICE_OUTPUT_RESUME_MS) {
+        this.silence();
+        this.callbacks.error("Voice playback is suspended. Start voice again.", false);
+      } else this.outputWait = setTimeout(check, 100);
+    };
+    this.outputWait = setTimeout(check, 100);
+    // The check above reports a resume that never takes effect.
+    void context.resume().catch(() => {});
   }
 
   private fail(message: string, code?: string, unanswered = false) {

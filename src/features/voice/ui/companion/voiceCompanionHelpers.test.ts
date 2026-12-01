@@ -73,6 +73,24 @@ describe("nextVoiceChatTurns", () => {
     ]);
     expect(nextVoiceChatTurns(turns, first, { ...first, visible: false })).toEqual([]);
   });
+
+  it("keeps one line for a reply that goes on after the owner speaks", () => {
+    const asked = { transcript: "Open the shop", message: "", visible: true, ownerTurn: 1 };
+    const started = { ...asked, message: "I opened" };
+    const interrupted = { ...started, transcript: "Thanks", ownerTurn: 2 };
+    const finished = { ...interrupted, message: "I opened the shop." };
+    let turns = nextVoiceChatTurns([], {}, asked);
+    turns = nextVoiceChatTurns(turns, asked, started);
+    turns = nextVoiceChatTurns(turns, started, interrupted);
+    const id = turns[1]!.id;
+    turns = nextVoiceChatTurns(turns, interrupted, finished);
+    expect(lines(turns)).toEqual([
+      ["owner", "Open the shop"],
+      ["assistant", "I opened the shop."],
+      ["owner", "Thanks"],
+    ]);
+    expect(turns[1]!.id).toBe(id);
+  });
 });
 
 describe("voiceJobsNeedReview", () => {

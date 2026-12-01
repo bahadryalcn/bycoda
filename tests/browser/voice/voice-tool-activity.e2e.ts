@@ -27,6 +27,11 @@ for (const theme of ["light", "dark"])
       ])
         await expect(panel.getByText(status, { exact: true })).toBeVisible();
       await expect(panel.getByRole("button", { name: "Stop waiting" })).toHaveCount(2);
+      // Live actions come first, so the ones that need the owner are never below finished ones.
+      const states = await panel
+        .getByRole("listitem")
+        .evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.state));
+      expect(states.slice(0, 2).sort()).toEqual(["running", "waiting-owner"]);
       await expect(panel).toContainText("1m 21s");
       const bounds = await panel.boundingBox();
       expect(bounds!.x).toBeGreaterThanOrEqual(0);

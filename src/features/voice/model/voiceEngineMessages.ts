@@ -40,6 +40,12 @@ export function voiceEngineMessage(message: string): string {
       return t("Voice response timed out. Start voice again.");
     case "Voice playback is suspended. Start voice again.":
       return t("Voice playback is suspended. Start voice again.");
+    case "The selected speaker could not be opened. Replies play on the system default.":
+      return t("The selected speaker could not be opened. Replies play on the system default.");
+    case "This system cannot switch speakers. Replies play on the system default.":
+      return t("This system cannot switch speakers. Replies play on the system default.");
+    case "The system default speaker could not be opened. Check it, then start voice again.":
+      return t("The system default speaker could not be opened. Check it, then start voice again.");
     case "Invalid speech audio.":
       return t("Invalid speech audio.");
     case "Local voice disconnected. Start voice again.":

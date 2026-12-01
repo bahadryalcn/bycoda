@@ -39,13 +39,13 @@ const entries: VoiceToolActivityEntry[] = [
 ];
 
 /** Renders the panel and opens its popover, the same way a user reaches the rows. */
-async function renderOpen(onStopWaiting = vi.fn()) {
+async function renderOpen(onStopWaiting = vi.fn(), shown = entries) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
   await act(async () =>
-    root!.render(createElement(VoiceToolActivityPanel, { entries, onStopWaiting })),
+    root!.render(createElement(VoiceToolActivityPanel, { entries: shown, onStopWaiting })),
   );
   await act(async () => (container.querySelector("button") as HTMLButtonElement).click());
   return onStopWaiting;
@@ -81,4 +81,31 @@ it("stops only the entry whose named button was pressed", async () => {
   );
   await act(async () => second!.click());
   expect(onStopWaiting).toHaveBeenCalledWith("b");
+});
+
+it("shows live actions first, then each finished result once with the newest first", async () => {
+  const finished = (id: string, name: string, state: "returned" | "failed" = "returned") => ({
+    ...entries[0]!,
+    id,
+    name,
+    state,
+    elapsedMs: 200,
+  });
+  await renderOpen(vi.fn(), [
+    finished("1", "workspace.sessions.read"),
+    finished("2", "workspace.usage.report", "failed"),
+    finished("3", "workspace.sessions.read"),
+    { ...entries[0]!, id: "4" },
+  ]);
+  const rows = [...document.querySelectorAll("li")];
+  expect(rows.map((row) => row.dataset.state)).toEqual(["running", "returned", "failed"]);
+  expect(rows[1]!.textContent).toContain("sessions read");
+  expect(rows[1]!.textContent).toMatch(/2 times/);
+  // Every action has the same target, so it is shown once instead of in each row.
+  expect(document.body.textContent!.split("Alpha")).toHaveLength(2);
+});
+
+it("keeps each live action in its own row, also for the same call", async () => {
+  await renderOpen(vi.fn(), [entries[0]!, { ...entries[0]!, id: "c", requestId: "req-3" }]);
+  expect(document.querySelectorAll("li")).toHaveLength(2);
 });

@@ -11,7 +11,7 @@ import { DictationSettings } from "./DictationSettings";
 import { VoiceCloudKey } from "./VoiceCloudKey";
 import { VoiceSetupRow } from "./VoiceSetupRow";
 import { VoiceConversationStyle } from "./VoiceConversationStyle";
-import { VoiceVisualStyleRow } from "./VoiceCompanionSettings";
+import { VoiceSpeakingFaceRow, VoiceVisualStyleRow } from "./VoiceCompanionSettings";
 import { VoiceWakeRows } from "./VoiceWakeSettings";
 import { useVoiceSetup, type VoiceSetup } from "./useVoiceSetup";
 import { speakerEngine, speakerOptions } from "../model/voiceSpeakers";
@@ -221,6 +221,7 @@ function VoiceAssistantGroup({
           ) : null}
           <AudioOutputSettings />
           <VoiceVisualStyleRow settings={settings} change={change} />
+          <VoiceSpeakingFaceRow settings={settings} change={change} />
           <VoiceWakeRows settings={settings} change={change} profile={profile} />
         </>
       ) : (

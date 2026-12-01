@@ -3,8 +3,9 @@
 In **Settings > Voice assistant**, the **Voice assistant** group holds **Enable voice
 companion**, the setup row, **Voice provider**, **Reply voice** (Local only; ElevenLabs
 adds its key), **Microphone** (the input device and **Record test**) and one **More
-options** with **Speaker**, **ElevenLabs voice ID**, **Processing**, **Visual style**
-and **Wake and sleep phrases**. With the companion on, the **Conversation** group holds
+options** with **Speaker**, **ElevenLabs voice ID**, **Processing**, **Visual style**,
+**Show a face while speaking** and **Wake and sleep phrases**. With the companion on, the
+**Conversation** group holds
 **Wait before replying** (it includes **I end my turn**), **Memory** with **Manage**,
 an **Assistant settings** link and one **More options** with **Interrupt replies by speaking**,
 **Remove filler words in replies**, **Hold spoken progress updates**, **Turn voice off
@@ -24,9 +25,13 @@ to ten seconds locally; **Play recording** lets you hear the input. Audio is nev
 transcribed or uploaded by this test. Discarding, changing microphones or leaving
 the screen releases capture and removes the recording.
 
-**Audio output** chooses where spoken replies play; **System default** follows the
-operating system. On Windows the desktop app renders **System voice** replies itself so
-they follow the chosen output too; elsewhere they play on the system default.
+**Audio output** chooses where spoken replies play. **System default** follows the
+operating system, also when its default changes during a call. If the chosen device is
+unplugged, replies play on the system default until it returns. If a speaker cannot be
+opened or the system cannot switch speakers, the companion says so. If the system stops
+audio playback, bycoda starts it again and plays the waiting reply; if that fails, the
+companion shows an error. On Windows the desktop app renders **System voice** replies
+itself so they follow the same rules; elsewhere they play on the system default.
 
 With the message composer focused, use **Voice: Dictate**, initially Ctrl+Shift+M
 on Windows/Linux or Command+Shift+M on macOS. Rebind or disable it in Keybindings.
@@ -117,12 +122,33 @@ skipped either audio test. Existing device settings prefill setup; the assistant
 no default name. The microphone opens only when you choose to talk: **Start voice**
 or **Talk**. Closing voice never stops coding work.
 
+The call screen shows the orb, the spoken words and the call controls. The
+**Conversation** button opens a side panel with two tabs: **Conversation** holds the
+words of this call, and **Actions** holds the work voice started and the actions it ran.
+The actions button in the header opens **Actions** directly. The panel opens beside the
+small companion, or above or inside it when there is no room, and at the left in full
+screen. Running actions come first. Repeated results are one row with a count. When an
+action waits for you, a notice above the call controls says so, also while the panel is
+closed; the mini view shows a warning button that opens it. A question or job review
+takes the panel's place until you answer it. Select the target under the assistant's
+name to change the scope or session.
+
+The orb has its own shape for each state and follows the sound: your microphone while
+you talk, the played reply while the assistant talks. While it speaks it becomes a face;
+turn off **Show a face while speaking** for moving bands instead. It is still while the
+microphone is off and after an error, and with reduced motion. A system voice that the
+app cannot measure gets a gentle default motion.
+
 ## Connection recovery and idle sleep
 
 Cloud voice retries temporary connection failures with fresh credentials: five
 quick attempts (1, 2, 5, 10 and 30 seconds), then once a minute for up to 30
 minutes. It shows **Reconnecting…** with a **Stop** button, and retries at once
 when the network comes back. A stable minute restores the quick attempts.
+A change of **Experimental OpenAI turn detection** during a call also reconnects it at
+once, with the conversation and the mute state kept. **Reconnecting…** shows until the
+new setting is active. Changing the voice provider, reply voice or language ends the
+call.
 If the connection dropped before your last request was answered, the assistant
 says so after reconnecting and asks whether to continue instead of repeating it.
 If what you were saying never reached the provider, it asks you to repeat only
@@ -130,8 +156,9 @@ that sentence. A resumed call keeps recent turns and does not greet you again.
 The app keeps its own record of the work voice started (sessions and jobs with
 their state), also when the connection drops while a tool is still running. A
 resumed call is given that record, so the assistant reports what really happened
-and does not start the same work twice. The expanded companion lists it under
-**Work started by voice**; select an entry to open its session. When a session
+and does not start the same work twice. The **Actions** tab lists it under
+**Work started by voice**, one row for each session or job; select a row to open its
+session. Reading, searching and showing results are not listed as work. When a session
 or job it started finishes or fails, the assistant says so.
 When an action fails or its result is unknown, the assistant tells you what
 blocked it and asks how to continue; for example, a new project whose name is

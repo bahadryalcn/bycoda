@@ -1,6 +1,6 @@
 /* Status line, chat transcript and footer controls of the companion panel. */
-/* The stage: a status row that never wraps, then the scope row. Both keep their place in every
-   state, so connecting or speaking never moves a control. */
+/* The stage: the orb, a status row that never wraps and the words in flight. They keep their
+   place in every state, so connecting or speaking never moves a control. */
 .stage {
   display: grid;
   gap: var(--ui-space-2);
@@ -15,25 +15,13 @@
   padding-block: var(--ui-space-1);
   text-align: center;
 }
-.stage[data-layout="strip"] {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
-  margin-block-end: var(--space-2);
-  padding: var(--space-2) 0;
-}
-.stage[data-layout="strip"] .status {
-  flex: 1 1 12rem;
-}
 .stage[data-layout="stage"] .status {
   flex-direction: column;
   gap: var(--ui-space-2);
   inline-size: 100%;
 }
 .stage[data-layout="stage"]:not([data-full-call]) {
-  /* Keep the scope selector above the call dock in short saved panels. */
+  /* Keep the spoken words above the call dock in short saved panels. */
   --voice-stage-gap: clamp(0px, calc((var(--voice-stage-height) - 286px) / 4), var(--ui-space-2));
   gap: var(--voice-stage-gap);
   padding-block: min(var(--ui-space-1), var(--voice-stage-gap));
@@ -56,9 +44,6 @@
   margin-inline-start: 0;
 }
 .stage[data-layout="stage"] .meta {
-  justify-content: center;
-}
-.stage[data-layout="stage"] .scope {
   justify-content: center;
 }
 .stage[data-full-call] {
@@ -124,13 +109,6 @@
 :global([data-full-screen]) .caption {
   text-align: center;
 }
-.scope {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-  min-inline-size: 0;
-}
-
 .chat {
   display: flex;
   flex: 1 1 auto;
@@ -194,19 +172,59 @@
   flex-shrink: 0;
 }
 
-/* A resized panel gives the transcript all the height it has. */
-[data-sized] .chat {
-  max-block-size: none;
+/* The details panel: its tabs and Close stay in place while the open tab scrolls. */
+.details {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--ui-space-2);
+  min-inline-size: 0;
+  min-block-size: 0;
 }
-[data-full-screen] .chat {
+.detailsHeader {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-2);
+}
+.detailsBody {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-inline-size: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.detailsActions {
+  display: grid;
+  gap: var(--ui-space-3);
+  min-inline-size: 0;
+}
+:is(.side, .dock):has(> .details) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.details .chat {
   min-block-size: 0;
   max-block-size: none;
   padding-block-start: var(--ui-space-3);
   margin-block-end: 0;
 }
+/* The target in the header opens its choices; a long project or session name is cut. */
+.targetTrigger {
+  justify-self: start;
+  max-inline-size: 100%;
+}
+.targetChoices {
+  display: grid;
+  gap: var(--ui-space-3);
+  min-inline-size: 0;
+}
 
-/* Open question or job review in its own panel beside the companion (VoiceSidePanel). Fixed to
-   the viewport, so the companion's clipping does not cut it; it slides in from the companion. */
+/* Open question, job review or details in a panel beside the companion (VoiceSidePanel). Fixed
+   to the viewport, so the companion's clipping does not cut it; it slides in from the companion. */
 .side {
   position: fixed;
   left: var(--voice-side-left);

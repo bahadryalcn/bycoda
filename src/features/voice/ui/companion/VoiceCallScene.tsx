@@ -5,19 +5,33 @@ import {
   usePrefersReducedMotion,
   useMotionWindowVisible,
 } from "../../../settings/public/decorativeMotion";
-import { paintCallBackdrop, paintCallOrb, type VoiceCallArtworkState } from "./voiceCallArtwork";
+import { paintCallBackdrop, type VoiceCallArtworkState } from "./voiceCallArtwork";
+import { createVoiceOrb, type VoiceOrb } from "./voiceOrb";
 import styles from "./VoiceCore.module.css";
 
-/** Each draw is capped independently of monitor refresh rate. */
-const FRAME_INTERVAL = 1000 / 30;
+/**
+ * Shortest time between two orb frames. Every display paints 60 or more frames a second with it,
+ * while a 240 Hz display paints 120 instead of 240.
+ */
+const ORB_FRAME_INTERVAL = 7.5;
+/** The backdrop is a slow blur: 30 frames a second look the same and cost less. */
+const BACKDROP_FRAME_INTERVAL = 1000 / 30 - 1;
 const RESTING_TIME = 2.4;
 const STATE_FADE_SECONDS = 0.28;
+/** A reply still unmeasured after this many seconds is one whose sound the app cannot read. */
+const UNMEASURED_SECONDS = 0.6;
 
-/** Decorative call art driven by the same state and microphone level as the status. */
+/**
+ * Decorative call art. The orb follows the loudness of whoever is speaking: `level` is the
+ * microphone and `outputLevel` is what the speaker really plays. It stops painting while the
+ * window is hidden, while it is out of view and once a still shape has settled.
+ */
 export function VoiceCallScene({
   part,
   state,
   level,
+  outputLevel,
+  face = false,
   className,
   expanded = false,
   size = "stage",
@@ -25,18 +39,21 @@ export function VoiceCallScene({
   part: "orb" | "backdrop";
   state: VoiceCallArtworkState;
   level: { readonly current: number };
+  outputLevel?: { readonly current: number };
+  /** Whether the orb shows a face while the assistant speaks. */
+  face?: boolean;
   className?: string;
   expanded?: boolean;
-  /** "small" is the stage orb yielding room to a notice or work rows; it scales, never reflows. */
-  size?: "stage" | "strip" | "small";
+  /** "small" is the stage orb making room for a notice; it scales, never reflows. */
+  size?: "stage" | "small";
 }) {
   const element = useRef<HTMLCanvasElement>(null);
   const previousState = useRef<VoiceCallArtworkState>(undefined);
+  // Kept across state changes, so each change starts from where the particles are.
+  const orbRef = useRef<VoiceOrb>(undefined);
   const motion = useAudioFeedbackMotionEnabled();
   const reduced = usePrefersReducedMotion();
   const windowVisible = useMotionWindowVisible();
-  // The idle, not-yet-connected scene keeps a slow drift so the panel never looks frozen.
-  const active = state !== "muted" && state !== "error";
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- paints the call canvas and suspends its frame loop while out of view
   useEffect(() => {
@@ -44,78 +61,105 @@ export function VoiceCallScene({
     const context = canvas?.getContext("2d");
     if (!canvas || !context) return;
 
+    const isOrb = part === "orb";
+    const first = !orbRef.current;
+    const orb = (orbRef.current ??= createVoiceOrb());
+    const interval = isOrb ? ORB_FRAME_INTERVAL : BACKDROP_FRAME_INTERVAL;
+    const calm = state === "muted" || state === "connected" || state === "error";
+    const canAnimate = motion && !reduced && windowVisible && (isOrb || !calm);
     let frame: number | undefined;
     let lastPaint = -Infinity;
     let time = RESTING_TIME;
     let visible = true;
     let input = 0;
+    let heard = false;
     let ink = getComputedStyle(canvas).color;
-    const canAnimate = motion && !reduced && windowVisible && active;
     let previous: HTMLCanvasElement | undefined;
-    if (
-      canAnimate &&
-      previousState.current &&
-      previousState.current !== state &&
-      canvas.width &&
-      canvas.height
-    ) {
-      previous = document.createElement("canvas");
-      previous.width = canvas.width;
-      previous.height = canvas.height;
-      previous.getContext("2d")?.drawImage(canvas, 0, 0);
+    if (!isOrb && canAnimate && previousState.current && previousState.current !== state) {
+      if (canvas.width && canvas.height) {
+        previous = document.createElement("canvas");
+        previous.width = canvas.width;
+        previous.height = canvas.height;
+        previous.getContext("2d")?.drawImage(canvas, 0, 0);
+      }
     }
     previousState.current = state;
-    const paint = (animate: boolean) => {
-      if (canvas.width === 0 || canvas.height === 0) return;
-      const measured = level.current;
-      const target =
-        animate && (state === "listening" || state === "user") && Number.isFinite(measured)
-          ? Math.max(0, Math.min(1, measured))
-          : 0;
-      input += (target - input) * 0.23;
-      const seconds = animate ? time : RESTING_TIME;
-      const { width, height } = canvas;
-      context.clearRect(0, 0, width, height);
-      if (part === "orb") paintCallOrb(context, width, state, seconds, input, ink, expanded);
-      else paintCallBackdrop(context, width, height, state, seconds, input, expanded);
-      if (previous) {
-        const remaining = 1 - (time - RESTING_TIME) / STATE_FADE_SECONDS;
-        if (animate && remaining > 0 && previous.width && previous.height) {
-          context.globalAlpha = remaining * remaining;
-          context.drawImage(previous, 0, 0, width, height);
-          context.globalAlpha = 1;
-        } else {
-          previous = undefined;
-        }
+    if (isOrb && (first || !canAnimate)) orb.settle(state, face);
+
+    const loudness = () => {
+      const measured =
+        state === "assistant"
+          ? (outputLevel?.current ?? 0)
+          : state === "listening" || state === "user"
+            ? level.current
+            : 0;
+      if (Number.isFinite(measured) && measured > 0) {
+        heard = true;
+        return Math.min(1, measured);
       }
+      // The browser's own speech has no level to read, so its mouth moves gently instead.
+      return state === "assistant" && !heard && time - RESTING_TIME > UNMEASURED_SECONDS
+        ? 0.02 * (1 + Math.sin(time * 9))
+        : 0;
+    };
+    const draw = () => {
+      const { width, height } = canvas;
+      if (!width || !height) return;
+      context.clearRect(0, 0, width, height);
+      if (isOrb) {
+        orb.paint(context, width, ink);
+        return;
+      }
+      paintCallBackdrop(context, width, height, state, time, input, expanded);
+      if (!previous) return;
+      const remaining = 1 - (time - RESTING_TIME) / STATE_FADE_SECONDS;
+      if (frame !== undefined && remaining > 0) {
+        context.globalAlpha = remaining * remaining;
+        context.drawImage(previous, 0, 0, width, height);
+        context.globalAlpha = 1;
+      } else previous = undefined;
+    };
+    const stop = () => {
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      frame = undefined;
+      canvas.dataset.animating = "false";
     };
     const tick = (now: number) => {
-      if (now - lastPaint >= FRAME_INTERVAL - 1) {
-        time += Number.isFinite(lastPaint) ? Math.min(now - lastPaint, 70) / 1000 : 0;
+      if (now - lastPaint >= interval) {
+        // A long gap continues smoothly instead of jumping ahead.
+        const seconds = Number.isFinite(lastPaint) ? Math.min(now - lastPaint, 70) / 1000 : 0;
         lastPaint = now;
-        paint(true);
+        time += seconds;
+        if (isOrb) orb.step(seconds, state, loudness(), face);
+        else input += (loudness() - input) * 0.23;
+        draw();
+        // Muted and failed calls hold still and cost nothing.
+        if (isOrb && orb.still()) {
+          stop();
+          return;
+        }
       }
       frame = requestAnimationFrame(tick);
     };
     const sync = () => {
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      frame = undefined;
+      stop();
       lastPaint = -Infinity;
-      const animate = canAnimate && !document.hidden && visible;
-      canvas.dataset.animating = String(animate);
-      paint(animate);
-      if (animate) frame = requestAnimationFrame(tick);
+      const animate = canAnimate && !document.hidden && visible && !(isOrb && calm && orb.still());
+      if (animate) {
+        canvas.dataset.animating = "true";
+        frame = requestAnimationFrame(tick);
+      }
+      draw();
     };
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       // The light pools are blurred by design and do not need a high-DPI buffer.
-      const ratio =
-        part === "orb"
-          ? Math.min(devicePixelRatio, 2)
-          : Math.min(1, 480 / Math.max(rect.width, rect.height));
+      const ratio = isOrb
+        ? Math.min(devicePixelRatio, 2)
+        : Math.min(1, 480 / Math.max(rect.width, rect.height));
       canvas.width = Math.round(rect.width * ratio);
       canvas.height = Math.round(rect.height * ratio);
-      paint(canAnimate && !document.hidden && visible);
+      draw();
     };
     const stopResize = observeResize(canvas, resize);
     const intersection = new IntersectionObserver(([entry]) => {
@@ -125,7 +169,7 @@ export function VoiceCallScene({
     intersection.observe(canvas);
     const theme = new MutationObserver(() => {
       ink = getComputedStyle(canvas).color;
-      paint(frame !== undefined);
+      draw();
     });
     theme.observe(document.documentElement, {
       attributes: true,
@@ -141,7 +185,7 @@ export function VoiceCallScene({
       theme.disconnect();
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [part, state, level, motion, reduced, windowVisible, active, expanded]);
+  }, [part, state, level, outputLevel, face, motion, reduced, windowVisible, expanded]);
 
   return (
     <canvas

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
 import { RealtimeVoice, realtimeSession, VOICE_RESPONSE_TIMEOUT_MS } from "./realtimeVoice";
+import { VOICE_OUTPUT_RESUME_MS } from "./voiceOutputDevice";
 import { VOICE_TOOL_TIMEOUT_MS, type VoiceToolWait } from "./voiceRuntimeDeadline";
 import { stopMicrophone } from "./microphoneAccess";
 
@@ -66,6 +67,8 @@ class Context {
     }),
   };
   createMediaStreamSource = vi.fn(node);
+  addEventListener = vi.fn();
+  createAnalyser = vi.fn(node);
   createGain = vi.fn(() => ({ ...node(), gain: { value: 1 } }));
   createBuffer = vi.fn(() => ({ getChannelData: () => new Float32Array(1), duration: 1 / 24000 }));
   createBufferSource = vi.fn(() => ({
@@ -1640,6 +1643,43 @@ it.each([
     voice.close();
   },
 );
+
+it.each([
+  ["plays it once the clock runs again", true],
+  ["reports it when the clock stays stopped", false],
+])("keeps a reply that arrives while the audio clock is stopped and %s", async (_name, back) => {
+  setup();
+  const events = callbacks();
+  const voice = new RealtimeVoice("xai", events, "tr");
+  await voice.connect(secret("xai"));
+  const socket = sockets[0];
+  const output = contexts[1];
+  vi.useFakeTimers();
+  try {
+    output.state = "suspended";
+    voice.speak("Agent finished.");
+    socket.emit({ type: "response.created", response: { id: "r1" } });
+    socket.emit({ type: "response.output_audio.delta", response_id: "r1", delta: "AAA=" });
+    const player = output.createBufferSource.mock.results[0].value;
+    expect(player.start).toHaveBeenCalledOnce();
+    expect(events.playback).not.toHaveBeenCalledWith(true);
+    if (back) output.state = "running";
+    await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_RESUME_MS + 200);
+    if (back) {
+      expect(events.playback).toHaveBeenLastCalledWith(true);
+      expect(events.error).not.toHaveBeenCalled();
+    } else {
+      expect(player.stop).toHaveBeenCalled();
+      expect(events.error).toHaveBeenCalledWith(
+        "Voice playback is suspended. Start voice again.",
+        false,
+      );
+    }
+  } finally {
+    voice.close();
+    vi.useRealTimers();
+  }
+});
 
 it("only confirmed lexical input interrupts playback and discards later audio of that response", async () => {
   setup();

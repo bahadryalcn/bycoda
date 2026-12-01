@@ -93,3 +93,15 @@ Source references identify the original card's provenance; they are not acceptan
   a frame within the last 5 s, the runtime sends `input_audio_buffer.clear`, keeps the
   session and rejects only that candidate with a speech-lost signal; with no recent frame
   the session still fails and recovers. Do not widen this to transcript timeouts.
+
+- 2026-12-01, owner note for release 0.7.41 (translated):
+
+  > I want as simple as possible, an Apple-style, professional design. The same things keep repeating in the section below, fix it. This section should not be on the main screen, it should open only on request. I don't think the "Voice settings changed" section is needed, remove it. The actions could be shown in a panel. Make the ball's animations much better. It can even take the shape of a face while speaking.
+
+  Consequence: the call screen holds the orb, the live words and the call controls,
+  including turn ending. Conversation and actions share one details panel that opens on
+  request, beside the small companion or at the left of the full screen. Scope and session
+  open from the header target. A waiting action always shows a notice on the call screen.
+  Started work has one row per session or job. A setting the open connection cannot take
+  reconnects the call instead of ending it. The orb follows measured sound, its face has a
+  switch (on by default), and muted and failed calls are still.

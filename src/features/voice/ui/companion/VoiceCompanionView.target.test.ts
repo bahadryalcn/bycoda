@@ -104,9 +104,28 @@ it("names where new work goes in the all-projects scope, or says the project wil
 });
 
 it("labels the scope options All projects and This project", async () => {
-  const view = await render({});
-  const labels = [...view.querySelectorAll('[role="radio"]')].map((item) => item.textContent);
+  const view = await render({ sessionPicker: createElement("p", null, "Session choice") });
+  // The call screen itself stays free of these choices.
+  expect(view.querySelector('[role="radio"]')).toBeNull();
+  expect(view.textContent).not.toContain("Session choice");
+  await act(async () =>
+    header(view).querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click(),
+  );
+  const choices = document.querySelector('[role="dialog"][aria-label="Voice target"]')!;
+  const labels = [...choices.querySelectorAll('[role="radio"]')].map((item) => item.textContent);
   expect(labels).toEqual(["All projects", "This project"]);
+  expect(choices.textContent).toContain("Session choice");
+});
+
+it("asks for a session on the call screen only while voice cannot start without one", async () => {
+  const view = await render({
+    workspace: false,
+    globalScope: false,
+    startDisabled: true,
+    sessionPicker: createElement("p", null, "Session choice"),
+  });
+  expect(view.querySelector("[data-call-stage]")!.textContent).toContain("Session choice");
+  expect(header(view).querySelector('button[aria-haspopup="dialog"]')).toBeNull();
 });
 
 it("renders the compact title as two text nodes without a middle-dot join", async () => {

@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { Button } from "../../../../shared/ui/Button";
 import { LiveText } from "../../../../shared/ui/LiveText";
 import { Text } from "../../../../shared/ui/Text";
@@ -10,20 +9,17 @@ import { VoiceCallScene } from "./VoiceCallScene";
 import type { VoiceCallArtworkState } from "./voiceCallArtwork";
 import styles from "./VoiceCompanionParts.module.css";
 
-/**
- * Fullscreen keeps its call stage while the transcript is open. The floating panel can fit its
- * transcript by switching to the status strip.
- */
+/** The call stage: the orb, the status line and the words in flight. */
 export function VoiceCompanionStatus({
   artwork,
   fullScreen,
   working,
   audioLevel,
+  outputLevel,
+  face,
   statusText,
   sessionStatusText,
   privacy,
-  scope,
-  stage,
   yielding,
   caption,
   onStopWork,
@@ -32,38 +28,37 @@ export function VoiceCompanionStatus({
   fullScreen?: boolean;
   working: boolean;
   audioLevel: { readonly current: number };
+  /** Loudness of what the speaker plays. */
+  outputLevel?: { readonly current: number };
+  /** Whether the orb shows a face while the assistant speaks. */
+  face?: boolean;
   statusText: string;
   sessionStatusText: string;
   /** Where audio goes, only when it leaves this computer; empty for local voice. */
   privacy: string;
-  scope?: ReactNode;
-  /** Show the large call stage. */
-  stage: boolean;
-  /** The idle orb makes room for a notice or work rows beneath it. */
+  /** The idle orb makes room for an error notice beneath it. */
   yielding?: boolean;
-  /** The latest spoken line, shown under the status on the large stage. */
+  /** The latest spoken line, shown under the status. */
   caption: string;
   onStopWork: () => void;
 }) {
   const work = working ? sessionStatusText : "";
   return (
-    <div
-      className={styles.stage}
-      data-layout={stage ? "stage" : "strip"}
-      data-full-call={fullScreen || undefined}
-    >
+    <div className={styles.stage} data-layout="stage" data-full-call={fullScreen || undefined}>
       <div className={styles.status}>
         <VoiceCallScene
           part="orb"
           state={artwork}
           level={audioLevel}
+          outputLevel={outputLevel}
+          face={face}
           expanded={fullScreen}
-          size={stage ? (yielding ? "small" : "stage") : "strip"}
+          size={yielding ? "small" : "stage"}
         />
         <div className={styles.statusText}>
           <div className={styles.statusLine}>
             <LiveText
-              size={fullScreen ? "heading" : stage ? "body" : "secondary"}
+              size={fullScreen ? "heading" : "body"}
               weight="medium"
               leading="snug"
               lines={fullScreen ? 2 : undefined}
@@ -99,7 +94,7 @@ export function VoiceCompanionStatus({
           ) : null}
         </div>
       </div>
-      {stage && (fullScreen || caption) ? (
+      {fullScreen || caption ? (
         <div className={styles.captionSlot}>
           {caption && (
             <Text
@@ -115,7 +110,6 @@ export function VoiceCompanionStatus({
           )}
         </div>
       ) : null}
-      {scope && <div className={styles.scope}>{scope}</div>}
     </div>
   );
 }

@@ -46,7 +46,7 @@ export function VoiceCompanionControls({
   muted: boolean;
   speakerMuted: boolean;
   manual: boolean;
-  /** The one transcript toggle, on every size: floating replaces the stage, fullscreen opens a drawer. */
+  /** Whether the conversation is open: beside the small companion or at the left of the full screen. */
   chatShown: boolean;
   chatToggleRef?: Ref<HTMLButtonElement>;
   chatPanelId?: string;

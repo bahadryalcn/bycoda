@@ -39,13 +39,18 @@ export function useAudioDevices(kind: AudioDeviceKind) {
   return { devices, unidentified };
 }
 
-/** "System default", every listed device and, when the saved one is gone, a disabled entry for it. */
+/**
+ * "System default", every listed device and, when the saved one is gone, a disabled entry for it.
+ * Chromium also lists the system default as a device named "default"; that is the same choice, so
+ * it appears once.
+ */
 export function audioDeviceChoices(
   kind: AudioDeviceKind,
-  devices: MediaDeviceInfo[],
+  listed: MediaDeviceInfo[],
   unidentified: boolean,
   selected: string | undefined,
 ): AudioDeviceChoice[] {
+  const devices = listed.filter((device) => device.deviceId !== "default");
   const missing =
     !!selected && !unidentified && !devices.some((device) => device.deviceId === selected);
   return [

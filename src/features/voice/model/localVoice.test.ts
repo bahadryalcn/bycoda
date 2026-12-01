@@ -38,6 +38,8 @@ function setup() {
       sampleRate = 16000;
       state = "running";
       destination = {};
+      addEventListener = vi.fn();
+      createAnalyser = vi.fn(node);
       createGain = vi.fn(() => ({ ...node(), gain: { value: 1 } }));
       currentTime = 0;
       createBuffer = vi.fn((_channels: number, length: number, sampleRate: number) => ({

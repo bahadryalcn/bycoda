@@ -18,7 +18,10 @@ for (const theme of ["light", "dark"])
       );
       await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
-      const scope = panel.getByRole("radiogroup", { name: "Voice scope" });
+      await panel.locator('header button[aria-haspopup="dialog"]').first().click();
+      const scope = page
+        .getByRole("dialog", { name: "Voice target" })
+        .getByRole("radiogroup", { name: "Voice scope" });
       await expect(scope.getByRole("radio")).toHaveCount(2);
       await expect(scope.getByRole("radio", { name: "All projects", exact: true })).toHaveAttribute(
         "aria-checked",
@@ -45,6 +48,8 @@ for (const theme of ["light", "dark"])
       await expect
         .poll(() => page.evaluate(() => localStorage.getItem("bycoda.voice.scope")))
         .toBe("global");
+      await page.keyboard.press("Escape");
+      await expect(scope).toHaveCount(0);
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await expect(panel).toHaveAttribute("data-voice-state", "listening");
       await page.evaluate(() => (window as any).fixtureVoice.speech("read draft"));

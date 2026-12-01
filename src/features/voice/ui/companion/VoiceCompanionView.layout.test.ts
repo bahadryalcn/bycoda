@@ -17,7 +17,7 @@ afterEach(async () => {
 
 const noop = () => {};
 
-async function renderWithWork(rows: number) {
+async function render(overrides: Partial<VoiceCompanionViewProps> = {}) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host = document.createElement("div");
   document.body.append(host);
@@ -53,13 +53,8 @@ async function renderWithWork(rows: number) {
     choice: null,
     jobReview: null,
     recovery: null,
-    voiceWork: createElement(
-      "ul",
-      null,
-      Array.from({ length: rows }, (_, index) =>
-        createElement("li", { key: index }, `Work ${index}`),
-      ),
-    ),
+    voiceWork: createElement("p", null, "Shop checkout"),
+    hasWork: true,
     onScopeChange: noop,
     onFloat: noop,
     onStopWaiting: noop,
@@ -74,19 +69,96 @@ async function renderWithWork(rows: number) {
     onSilence: noop,
     onFinish: noop,
     onManualChange: noop,
+    ...overrides,
   } as VoiceCompanionViewProps;
-  await act(async () => root!.render(createElement(VoiceCompanionView, props)));
-  return host;
+  const update = (next: Partial<VoiceCompanionViewProps> = {}) =>
+    act(async () => root!.render(createElement(VoiceCompanionView, { ...props, ...next })));
+  await update();
+  return Object.assign(host, { update });
 }
+const press = (view: HTMLElement, label: string) =>
+  act(async () => view.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!.click());
+const details = (view: HTMLElement) => view.querySelector("[data-voice-details-tab]");
+const waitingAction: VoiceCompanionViewProps["toolActivities"][number] = {
+  id: "a",
+  name: "workspace.sessions.send",
+  target: "Shop",
+  projectPath: "/shop",
+  startedAt: 0,
+  state: "waiting-owner",
+};
 
 it("keeps the call dock in its own row beside the scrolling body, never inside it", async () => {
-  const view = await renderWithWork(6);
+  const view = await render();
   const body = view.querySelector("[data-call-stage]")!;
-  const dock = view.querySelector("[data-scope-dock]")!;
-  expect(body.querySelectorAll("li")).toHaveLength(6);
+  const dock = view.querySelector("[data-call-dock]")!;
   expect(body.contains(dock)).toBe(false);
   expect(dock.parentElement).toBe(body.parentElement);
   expect(body.compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+it("opens the conversation and the actions only on request, in one panel", async () => {
+  const view = await render({
+    fullScreen: true,
+    chatTurns: [{ id: 1, role: "owner", text: "Open the shop" }],
+  });
+  expect(details(view)).toBeNull();
+  expect(view.textContent).not.toContain("Shop checkout");
+  await press(view, "Conversation");
+  expect(details(view)!.getAttribute("data-voice-details-tab")).toBe("conversation");
+  expect(details(view)!.textContent).toContain("Open the shop");
+  await press(view, "Voice actions");
+  expect(details(view)!.getAttribute("data-voice-details-tab")).toBe("actions");
+  expect(details(view)!.textContent).toContain("Shop checkout");
+  expect(view.querySelectorAll("[data-voice-details]")).toHaveLength(1);
+  await press(view, "Close");
+  expect(details(view)).toBeNull();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Voice actions");
+});
+
+it("always shows and announces an action that waits for the owner", async () => {
+  const view = await render({ fullScreen: true, toolActivities: [waitingAction] });
+  const dock = view.querySelector("[data-call-dock]")!;
+  expect(dock.querySelector('[role="alert"]')!.textContent).toContain(
+    "An action is waiting for you",
+  );
+  const show = [...dock.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("Show actions"),
+  )!;
+  await act(async () => show.click());
+  expect(details(view)!.textContent).toContain("Waiting for you");
+  // The notice stays until the action no longer waits.
+  expect(dock.querySelector('[role="alert"]')).not.toBeNull();
+  await view.update({ toolActivities: [{ ...waitingAction, state: "returned", elapsedMs: 5 }] });
+  expect(dock.querySelector('[role="alert"]')).toBeNull();
+});
+
+it("opens the actions from the compact mark of a waiting action", async () => {
+  const onToggleCompact = vi.fn();
+  const view = await render({
+    compact: true,
+    fullScreen: true,
+    toolActivities: [waitingAction],
+    onToggleCompact,
+  });
+  await press(view, "An action is waiting for you");
+  expect(onToggleCompact).toHaveBeenCalledOnce();
+  await view.update({ compact: false });
+  expect(details(view)!.getAttribute("data-voice-details-tab")).toBe("actions");
+});
+
+it("hides the details while a question is open and keeps the action's Stop waiting", async () => {
+  const view = await render({ fullScreen: true, toolActivities: [waitingAction] });
+  await press(view, "Conversation");
+  await view.update({ choice: createElement("p", null, "Which project?") });
+  expect(details(view)).toBeNull();
+  expect(view.textContent).toContain("Which project?");
+  // The question is the request itself, so there is no second notice for it.
+  expect(view.querySelector('[data-call-dock] [role="alert"]')).toBeNull();
+  await press(view, "Taking action");
+  expect(document.querySelector('button[aria-label^="Stop waiting for"]')).not.toBeNull();
+  await view.update();
+  expect(details(view)).not.toBeNull();
 });
 
 /** The declarations of every rule whose selector list contains `selector`. */

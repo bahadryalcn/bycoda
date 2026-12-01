@@ -49,6 +49,8 @@ class Context {
   close = vi.fn(async () => {});
   audioWorklet = { addModule: vi.fn(async () => {}) };
   createMediaStreamSource = vi.fn(node);
+  addEventListener = vi.fn();
+  createAnalyser = vi.fn(node);
   createGain = vi.fn(() => ({ ...node(), gain: { value: 1 } }));
   constructor(options?: { sampleRate?: number }) {
     this.sampleRate = options?.sampleRate ?? 48000;

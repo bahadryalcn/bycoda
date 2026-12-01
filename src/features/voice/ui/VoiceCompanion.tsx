@@ -67,6 +67,7 @@ import {
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { LocalVoice, type SpeechBinding } from "../model/localVoice";
+import { readVoiceOutputLevel } from "../model/voiceOutputDevice";
 import {
   useVoicePresence,
   useWindowShown,
@@ -325,6 +326,15 @@ const voiceConversationTools = {
     required: ["tab"],
   },
 };
+/** The loudness of what the current call plays. It is measured only when it is read. */
+function playedLevel(client: { readonly current: LocalVoice | RealtimeVoice | null }) {
+  return {
+    get current() {
+      return readVoiceOutputLevel(client.current?.outputMeter);
+    },
+  };
+}
+
 export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: VoiceWakeControls }) {
   const locale = useLocale();
   useSyncExternalStore(subscribeGroupLock, getGroupLockView);
@@ -1045,6 +1055,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   }, [compact]);
   const returnFocus = useRef(false);
   const client = useRef<LocalVoice | RealtimeVoice | null>(null);
+  const [outputLevel] = useState(() => playedLevel(client));
   const ownerKey = JSON.stringify({
     profile: assistantSnapshot?.profile,
     memory: assistantSnapshot?.memory,
@@ -1053,34 +1064,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     if (client.current instanceof RealtimeVoice)
       client.current.updateOwnerInstructions?.(ownerInstructions());
   }, [ownerKey]);
-  useEffect(() => {
-    const options = {
-      turnEndSilence: settings.turnEndSilence,
-      allowBargeIn: settings.allowBargeIn,
-      removeFillers: settings.removeFillers,
-      manualTurnEnd: settings.manualTurnEnd,
-    };
-    if (client.current instanceof RealtimeVoice) {
-      const configured = client.current.configureConversation({
-        ...options,
-        experimentalSemanticVad:
-          settings.mode === "openai" &&
-          settings.manualTurnEnd !== true &&
-          settings.experimentalSemanticVad === true,
-      });
-      if (configured === false) {
-        closeFromEffect();
-        setError(t("Voice settings changed. Reconnect voice to apply."));
-      }
-    } else client.current?.configureConversation(options);
-  }, [
-    settings.turnEndSilence,
-    settings.allowBargeIn,
-    settings.removeFillers,
-    settings.manualTurnEnd,
-    settings.mode,
-    settings.experimentalSemanticVad,
-  ]);
   // Hidden companion with no live conversation has no consumer that needs a native read;
   // live capture (safety stop on away) keeps polling even when the page is not shown.
   const windowShown = useWindowShown();
@@ -2302,6 +2285,37 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     connected.current = connection;
     closeFromEffect();
   }, [connection]);
+  const reconnectForSettings = useEffectEvent(() =>
+    recoverRealtime("openai", "settings", "settings"),
+  );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Applies conversation settings to the open call, after the effect above closed a call that needs a new connection.
+  useEffect(() => {
+    const options = {
+      turnEndSilence: settings.turnEndSilence,
+      allowBargeIn: settings.allowBargeIn,
+      removeFillers: settings.removeFillers,
+      manualTurnEnd: settings.manualTurnEnd,
+    };
+    if (client.current instanceof RealtimeVoice) {
+      const configured = client.current.configureConversation({
+        ...options,
+        experimentalSemanticVad:
+          settings.mode === "openai" &&
+          settings.manualTurnEnd !== true &&
+          settings.experimentalSemanticVad === true,
+      });
+      // OpenAI turn detection is fixed when a connection opens. Reconnecting at once applies it and
+      // also ends the continuous microphone stream as soon as the owner turns it off.
+      if (configured === false) reconnectForSettings();
+    } else client.current?.configureConversation(options);
+  }, [
+    settings.turnEndSilence,
+    settings.allowBargeIn,
+    settings.removeFillers,
+    settings.manualTurnEnd,
+    settings.mode,
+    settings.experimentalSemanticVad,
+  ]);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the live capture on the saved microphone; a switch swaps the stream without ending the call.
   useEffect(() => {
     void client.current?.switchMicrophone(settings.microphoneId).catch(() => {});
@@ -3404,7 +3418,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         .catch(() => {});
     }, LOST_SPEECH_NOTICE_RETRY_MS);
   }
-  function recoverRealtime(provider: RealtimeProvider, rotation = false, code?: string) {
+  /** Opens the call again: after a failure, for the planned rotation or to apply changed settings. */
+  function recoverRealtime(
+    provider: RealtimeProvider,
+    reason: "failed" | "rotation" | "settings",
+    code?: string,
+  ) {
+    const rotation = reason === "rotation";
     // The app log is the only record of why a live voice session dropped. Reason codes and
     // state flags only: provider messages and transcripts may contain private text.
     const dropped = {
@@ -3448,7 +3468,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     };
     recoveryLog.recovering(dropped);
     // Slow retries continue until Stop, sleep, a fatal error or the 30 minute cap.
-    if (!reconnect.schedule(retry, rotation)) {
+    if (!reconnect.schedule(retry, reason !== "failed")) {
       stopCapture("idle");
       setError(t("Couldn’t connect voice. Try again."));
     }
@@ -3483,6 +3503,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       string,
       { text: string; turn: number; binding: VoiceHistoryBinding | undefined }
     >();
+    // A retry can run long after it was scheduled, so it reads the settings as they are now.
+    const saved = loadVoiceSettings();
     const voice = new RealtimeVoice(
       provider,
       {
@@ -3559,7 +3581,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         },
         tool: (name, args, wait) => realtimeTool(name, args, epoch, undefined, wait),
         rotate: () => {
-          if (generation.current === epoch) recoverRealtime(provider, true, "rotation");
+          if (generation.current === epoch) recoverRealtime(provider, "rotation", "rotation");
         },
         diagnostic: (event) => {
           // Connection metadata only: provider reasons may contain private text. Every kind goes
@@ -3579,7 +3601,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           if (generation.current !== epoch) return;
           if (fatal && details?.recoverable) {
             if (details.speechLost) lostSpeech.current = true;
-            recoverRealtime(provider, false, details.code);
+            recoverRealtime(provider, "failed", details.code);
             return;
           }
           if (fatal) close();
@@ -3588,18 +3610,18 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       },
       locale.split("-")[0],
       audioLevel,
-      settings.speakers[settings.mode === "grok" ? "grok" : "openai"],
+      saved.speakers[saved.mode === "grok" ? "grok" : "openai"],
       ownerInstructions(),
       languageLock,
       {
-        turnEndSilence: settings.turnEndSilence,
-        allowBargeIn: settings.allowBargeIn,
-        removeFillers: settings.removeFillers,
-        manualTurnEnd: settings.manualTurnEnd,
+        turnEndSilence: saved.turnEndSilence,
+        allowBargeIn: saved.allowBargeIn,
+        removeFillers: saved.removeFillers,
+        manualTurnEnd: saved.manualTurnEnd,
         experimentalSemanticVad:
           provider === "openai" &&
-          settings.manualTurnEnd !== true &&
-          settings.experimentalSemanticVad === true,
+          saved.manualTurnEnd !== true &&
+          saved.experimentalSemanticVad === true,
       },
     );
     client.current = voice;
@@ -3805,7 +3827,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         close();
         setError(voiceError(cause, t("Voice runtime registration was not confirmed.")));
       } else if (classifyVoiceFailure(cause).recoverable)
-        recoverRealtime(provider, false, "connect-failed");
+        recoverRealtime(provider, "failed", "connect-failed");
       else {
         close();
         setError(voiceError(cause, t("Voice could not connect.")));
@@ -4555,6 +4577,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         visualState={visualState}
         working={Boolean(target?.busy)}
         audioLevel={audioLevel}
+        outputLevel={outputLevel}
+        face={settings.speakingFace !== false}
         title={identity.title}
         name={identity.name}
         scopeTitle={scopeTitle}
