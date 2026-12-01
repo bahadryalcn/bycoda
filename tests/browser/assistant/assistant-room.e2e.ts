@@ -2104,7 +2104,6 @@ for (const theme of ["light", "dark"])
       await page.emulateMedia({ reducedMotion: "reduce" });
       await mkdir("temp/verification/assistant-recovery-visual", { recursive: true });
       for (const [name, text] of [
-        ["draft", "Fixture draft unavailable"],
         ["trash", "Recently deleted"],
         ["folders", "The folder list could not be read."],
       ]) {

@@ -10,11 +10,7 @@ import { AutomationsView } from "../../../src/features/automations/ui/Automation
 import { AutomationProposalDialog } from "../../../src/features/automations/ui/AutomationProposalDialog";
 import { openAutomationProposal } from "../../../src/features/automations/model/automationProposalStore";
 import { newSession } from "../../../src/features/sessions/public/session";
-import {
-  newAutomationDraft,
-  type Automation,
-  type AutomationRun,
-} from "../../../src/features/automations/model/automations";
+import type { AutomationRun } from "../../../src/features/automations/model/automations";
 import { ModelSourceContext } from "../../../src/features/sessions/ui/modelSource";
 import {
   modelsFor,
@@ -26,31 +22,17 @@ import { languageReady, setLanguagePreference } from "../../../src/shared/i18n";
 import "../../../src/styles/index.css";
 
 // Every operation stays in this memory-only fixture. No host/provider is contacted.
-let automation: Automation = {
-  ...newAutomationDraft("C:/fixture/project", "claude", "claude:fixture"),
-  id: "fixture-review",
-  name: "Daily review",
-  prompt: "Review the fixture workspace",
-  nextRunAt: 0,
-  createdAt: 1,
-  updatedAt: 1,
-};
-if (new URLSearchParams(location.search).has("multiTriggers")) {
-  automation.triggers = [
-    createAutomationTrigger("tasks", "task_blocked"),
-    createAutomationTrigger("tasks", "task_completed"),
-  ];
-}
+// The Host stores every automation. By default that is one General automation, which the
+// automation editor edits; ?hostWork is a project automation, edited in the work composer.
 // ?runs=mixed fills the run history with every status, ?runs=error fails the first
 // read (Retry succeeds) and ?runs=slow keeps it loading until releaseRuns() is called.
 const runsMode = new URLSearchParams(location.search).get("runs");
-// ?host=offline starts with an empty local collection and one unavailable Host.
+// ?host=offline has nothing but one unavailable Host.
 const offlineHostMode = new URLSearchParams(location.search).get("host") === "offline";
 // ?empty is first use: nothing saved and nothing unreachable. ?many fills the list past the
 // filter threshold.
 const emptyMode = new URLSearchParams(location.search).has("empty");
 const manyMode = new URLSearchParams(location.search).has("many");
-let hasLocalAutomation = !offlineHostMode && !emptyMode;
 const remoteMachine = {
   id: "fixture-tailm",
   name: "tailm",
@@ -58,7 +40,6 @@ const remoteMachine = {
   environmentId: "fixture-tailm-environment",
 };
 const hostWork = new URLSearchParams(location.search).has("hostWork");
-const roomWork = new URLSearchParams(location.search).has("room");
 const fixtureHost = {
   id: "fixture-work",
   name: "This computer (local sync)",
@@ -72,10 +53,10 @@ const hostProject = {
   name: "Fixture project",
 };
 let hostAutomation: HostAutomation = {
-  id: "fixture-host-review",
-  name: roomWork ? "Room review" : "Project review",
+  id: "fixture-review",
+  name: hostWork ? "Project review" : "Daily review",
   prompt: "Review fixture activity and report findings",
-  projectId: roomWork ? "" : hostProject.id,
+  projectId: hostWork ? hostProject.id : "",
   harness: "claude",
   model: "claude:fixture",
   modelSettings: {},
@@ -190,48 +171,9 @@ Object.assign(window, {
       calls.push({ command, args: structuredClone(args) });
       if (command === "default_cwd") return "C:/fixture/home";
       if (command === "plugin:event|listen") return 1;
-      if (command === "automations_list") {
-        if (hostWork || !hasLocalAutomation) return [];
-        return manyMode
-          ? [
-              structuredClone(automation),
-              ...Array.from({ length: 8 }, (_, index) => ({
-                ...structuredClone(automation),
-                id: `fixture-extra-${index}`,
-                name: `Extra review ${index + 1}`,
-              })),
-            ]
-          : [structuredClone(automation)];
-      }
-      if (command === "automations_upsert") {
-        if (control.holdSave) {
-          await new Promise<void>((resolve, reject) => {
-            control.finishSave = (error) => {
-              control.finishSave = null;
-              if (error) reject(new Error(error));
-              else resolve();
-            };
-          });
-        }
-        automation = {
-          ...(args.automation as Automation),
-          createdAt: 1,
-          updatedAt: 2,
-        };
-        hasLocalAutomation = true;
-        return structuredClone(automation);
-      }
-      if (command === "automations_delete") throw new Error("Fixture must cancel deletion");
-      if (command === "automation_runs_list") {
-        runReads++;
-        if (runsMode === "slow") await runsHeld;
-        if (runsMode === "error" && runReads === 1)
-          throw new Error("Fixture: run history is unavailable right now");
-        return runsMode ? structuredClone(sampleRuns) : [];
-      }
-      if (hostWork && command === "remote_machines") return [fixtureHost];
-      if (hostWork && command === "local_host_connect") return fixtureHost;
-      if (hostWork && command === "remote_request" && args.machineId === fixtureHost.id) {
+      if (!offlineHostMode && command === "remote_machines") return [fixtureHost];
+      if (!offlineHostMode && command === "local_host_connect") return fixtureHost;
+      if (command === "remote_request" && args.machineId === fixtureHost.id) {
         const input = (args.params ?? {}) as Record<string, unknown>;
         switch (args.method) {
           case "environment.describe":
@@ -269,16 +211,27 @@ Object.assign(window, {
           case "modelRouting.status":
             return { entries: [{ entryId: "fixture-model", leftPercent: 80 }] };
           case "automations.list":
-            return [structuredClone(hostAutomation)];
+            if (emptyMode) return [];
+            return [
+              structuredClone(hostAutomation),
+              ...Array.from({ length: manyMode ? 8 : 0 }, (_, index) => ({
+                ...structuredClone(hostAutomation),
+                id: `fixture-extra-${index}`,
+                name: `Extra review ${index + 1}`,
+              })),
+            ];
+          case "automations.delete":
+            throw new Error("Fixture must cancel deletion");
           case "automations.runs":
             runReads++;
             if (runsMode === "slow") await runsHeld;
             if (runsMode === "error" && runReads === 1)
               throw new Error("Fixture: run history is unavailable right now");
+            if (!runsMode && !hostWork) return [];
             return sampleRuns.map((run) => ({
               ...run,
               automationId: hostAutomation.id,
-              ...(roomWork ? {} : { taskId: `task-${run.id}` }),
+              ...(hostWork ? { taskId: `task-${run.id}` } : {}),
             }));
           case "automations.preview":
             return { timeZone: "UTC", nextRunAt: at + 3600000 };
@@ -300,6 +253,15 @@ Object.assign(window, {
               preview: { timeZone: "Europe/Istanbul", nextRunAt: at + 3600000 },
             };
           case "automations.save": {
+            if (control.holdSave) {
+              await new Promise<void>((resolve, reject) => {
+                control.finishSave = (error) => {
+                  control.finishSave = null;
+                  if (error) reject(new Error(error));
+                  else resolve();
+                };
+              });
+            }
             const incoming = input.automation as Record<string, unknown>;
             if (
               incoming.expectedConfiguration &&
@@ -369,9 +331,8 @@ void languageReady
               </div>
             ) : (
               <AutomationsView
-                cwd={roomWork ? undefined : "C:/fixture/project"}
+                cwd="C:/fixture/project"
                 recents={[]}
-                onLaunch={() => {}}
                 onLaunchAssistant={async (launch) => {
                   (window as unknown as { assistantLaunch: unknown }).assistantLaunch = launch;
                 }}

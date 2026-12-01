@@ -214,7 +214,11 @@ for (const theme of ["light", "dark"] as const) {
       await page.screenshot({ path: capture(`crew-menu-${theme}-${width}`) });
       await message.pressSequentially(":rel");
       await message.press("Enter");
-      await expect(message).toHaveValue("/crew:release-team ");
+      // A saved crew's token shows as a chip; the draft's own field keeps its text.
+      await expect(
+        message.getByRole("button", { name: "crew:release-team", exact: true }),
+      ).toBeVisible();
+      await expect(page.locator("textarea.composer-field")).toHaveValue("/crew:release-team ");
       await expect(page.getByTestId("submitted")).toHaveText("");
     });
   }

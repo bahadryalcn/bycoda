@@ -591,7 +591,11 @@ for (const theme of ["light", "dark"])
       await page.setViewportSize({ width, height: 800 });
       await page.goto(`/tests/browser/chat/chat-citations.html?theme=${theme}&inboxCard`);
       const card = page.getByTestId("composer-pane").locator("[data-inbox-card]");
-      await card.getByRole("button", { name: "Remove Issue #42" }).click();
+      // Remove shows while the pointer is over the card.
+      const remove = card.getByRole("button", { name: "Remove Issue #42" });
+      await card.hover();
+      await expect(remove).toBeVisible();
+      await remove.click();
       await expect(card).toHaveCount(0);
       await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(
         "Keep my existing draft.",
