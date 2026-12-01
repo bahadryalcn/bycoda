@@ -1,6 +1,13 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from "vitest";
-import { saveProjectGroupAssignments, saveProjectGroups } from "./projectGroups";
+import { computeLockSnapshot } from "../../group-lock/model/lockState";
+import {
+  importWorkspaceGroup,
+  loadProjectGroupAssignments,
+  loadProjectGroups,
+  saveProjectGroupAssignments,
+  saveProjectGroups,
+} from "./projectGroups";
 import {
   effectiveProjectKinds,
   inheritedGroupKind,
@@ -72,6 +79,60 @@ describe("project kinds", () => {
     });
     setProjectKind("G:/shop/api", "work");
     expect(effectiveProjectKinds()["g:/shop/api"]).toBe("work");
+  });
+
+  it.each([
+    ["the same file", "shop", "G:/shop/shop.code-workspace"],
+    ["another file in the same folder", "other", "G:/shop/other.code-workspace"],
+  ])("keeps filing, tags and locks when %s is imported", (_case, name, file) => {
+    const open = { lockedGroupIds: new Set<string>(), lockedProjectKeys: new Set<string>() };
+    const locked = () =>
+      computeLockSnapshot({
+        groups: loadProjectGroups(),
+        assignments: loadProjectGroupAssignments(),
+        hasPassword: true,
+        unlocked: new Set(),
+      });
+    saveProjectGroups([
+      { ...team, lockable: true },
+      { ...shop, workspaceFolders: ["G:/shop", "G:/shop/api"] },
+      { id: "home", name: "Home", collapsed: false, kind: "personal" },
+    ]);
+    saveProjectGroupAssignments({ ...assignments, "g:/notes": "home" });
+    const kinds = effectiveProjectKinds();
+    const keys = locked().lockedProjectKeys;
+    expect(kinds).toEqual({
+      "g:/shop": "work",
+      "g:/shop/api": "work",
+      "g:/tools": "work",
+      "g:/notes": "personal",
+    });
+    expect([...keys].sort()).toEqual(["g:/shop", "g:/shop/api", "g:/tools"]);
+
+    const folders = ["G:/shop", "G:/shop/api", "G:/notes", "G:/new"];
+    const group = importWorkspaceGroup(name, file, folders, open)!;
+
+    expect(group.id === "shop").toBe(name === "shop");
+    expect(loadProjectGroupAssignments()).toEqual({
+      ...assignments,
+      "g:/notes": "home",
+      "g:/new": group.id,
+    });
+    expect(effectiveProjectKinds()).toEqual({ ...kinds, "g:/new": "work" });
+    expect([...locked().lockedProjectKeys].sort()).toEqual([...keys, "g:/new"].sort());
+    expect(locked().lockedGroupIds.has("shop")).toBe(true);
+  });
+
+  it("gives an unfiled workspace root no tag when a file in its folder is imported", () => {
+    const open = { lockedGroupIds: new Set<string>(), lockedProjectKeys: new Set<string>() };
+    for (const file of ["G:/shop/shop.code-workspace", "G:/shop/other.code-workspace"]) {
+      saveProjectGroups([{ ...shop, kind: "work" }]);
+      saveProjectGroupAssignments({});
+      const group = importWorkspaceGroup("shop", file, ["G:/shop"], open)!;
+      expect(loadProjectGroups().find(({ id }) => id === group.id)?.workspaceFile).toBe(file);
+      expect(loadProjectGroupAssignments()).toEqual({});
+      expect(effectiveProjectKinds()).toEqual({});
+    }
   });
 
   it("gives an unfiled workspace root no tag it did not have", () => {

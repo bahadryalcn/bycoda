@@ -10,6 +10,7 @@ export {
   projectGroupIncludesWorkspaceRoot,
   projectGroupTree,
   projectGroupWorkspaceRoot,
+  projectGroupWorkspaceRootKeys,
   projectOwnerGroupId,
   reorderProjectGroups,
   saveProjectGroupAssignments,

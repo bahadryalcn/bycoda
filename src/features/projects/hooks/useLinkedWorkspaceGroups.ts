@@ -7,6 +7,7 @@ import { toast } from "../../../shared/ui/ToastRegion";
 import { listDir, readTextFile } from "../../../platform/tauri/fs";
 import { pathKey } from "../../../shared/lib/paths";
 import { watchFile } from "../../files/public/fileWatch";
+import { getGroupLockView } from "../../group-lock/public/projectLock";
 import { parseCodeWorkspace } from "../model/codeWorkspace";
 import { saveWorkspaceProjectNames } from "../../workspace/model/tabGroups";
 import { reconcileLinkedWorkspace, setLinkedGroupStatus } from "../model/linkedWorkspace";
@@ -15,6 +16,7 @@ import {
   loadProjectGroupAssignments,
   loadProjectGroups,
   projectGroupMembers,
+  unfiledProjects,
   updateProjectGroup,
 } from "../model/projectGroups";
 import { rememberImportedProjects, subscribeProjectPathsChanged } from "../model/recents";
@@ -35,8 +37,8 @@ const syncing = new Set<string>();
 /**
  * Brings one linked group in line with its `.code-workspace` file. A missing
  * or unparsable file only sets a warning on the group. Folders added to the
- * file join the rail and the group; folders removed from it leave the group
- * but stay projects, since sessions may live there.
+ * file join the rail, and the group unless they are already filed; folders
+ * removed from it leave the group but stay projects, since sessions may live there.
  */
 export async function syncLinkedGroup(groupId: string, onProjectsAdded: () => void): Promise<void> {
   if (syncing.has(groupId)) return;
@@ -97,9 +99,18 @@ export async function syncLinkedGroup(groupId: string, onProjectsAdded: () => vo
         rememberImportedProjects(added.map((path) => ({ path, lastUsedAt: Date.now() })));
         onProjectsAdded();
       }
-      changeProjectGroupMembers(groupId, added, result.toDetach);
+      changeProjectGroupMembers(groupId, unfiledProjects(added), result.toDetach);
       const linked = result.linked.filter((path) => !missing.has(pathKey(path)));
-      saveWorkspaceProjectNames(linked, names);
+      // The first sync follows an import, which leaves projects that another group protects alone.
+      const { lockedProjectKeys } = getGroupLockView().lock;
+      const members = new Set(projectGroupMembers(groupId, loadProjectGroupAssignments()));
+      saveWorkspaceProjectNames(
+        linked.filter((path) => {
+          const key = pathKey(path);
+          return !lockedProjectKeys.has(key) || members.has(key);
+        }),
+        names,
+      );
       updateProjectGroup(groupId, (item) =>
         item.workspaceFile === file ? { ...item, workspaceFolders: linked } : item,
       );

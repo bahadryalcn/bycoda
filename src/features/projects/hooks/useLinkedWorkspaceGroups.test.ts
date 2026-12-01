@@ -8,6 +8,8 @@ import {
   loadProjectGroups,
   projectGroupMembers,
   loadProjectGroupAssignments,
+  saveProjectGroupAssignments,
+  saveProjectGroups,
 } from "../model/projectGroups";
 import { saveWorkspaceProjectNames, saveAutoTabGroupLabel } from "../../workspace/model/tabGroups";
 import { syncLinkedGroup } from "./useLinkedWorkspaceGroups";
@@ -24,12 +26,48 @@ vi.mock("../../../platform/tauri/fs", () => ({
 vi.mock("@tauri-apps/plugin-dialog", () => ({ message: vi.fn(async () => {}) }));
 vi.mock("../../files/model/fileWatch", () => ({ watchFile: vi.fn(() => () => {}) }));
 
+const lock = vi.hoisted(() => ({
+  lockedGroupIds: new Set<string>(),
+  lockedProjectKeys: new Set<string>(),
+}));
+vi.mock("../../group-lock/public/projectLock", () => ({ getGroupLockView: () => ({ lock }) }));
+
 const file = "/work/wallet.code-workspace";
 const a = "/work/pf-account/srv";
 const b = "/work/pf-payment/srv";
 beforeEach(() => {
   localStorage.clear();
+  lock.lockedProjectKeys.clear();
   vi.clearAllMocks();
+});
+
+it("files only unfiled folders, so a sync never moves a project, a root or its workspace", async () => {
+  saveProjectGroups([
+    { id: "team", name: "Team", collapsed: false, kind: "work" },
+    { id: "secret", name: "Secret", collapsed: false },
+    { id: "wallet", name: "wallet", collapsed: false, workspaceFile: file, workspaceFolders: [] },
+  ]);
+  saveProjectGroupAssignments({ "/work": "team", [a]: "team", [b]: "secret" });
+  lock.lockedProjectKeys.add(b);
+  readTextFile.mockResolvedValue(
+    JSON.stringify({
+      folders: [
+        { path: "." },
+        { path: "pf-account/srv" },
+        { name: "renamed", path: "pf-payment/srv" },
+        { path: "new" },
+      ],
+    }),
+  );
+  const name = projectDisplayName(b);
+  await syncLinkedGroup("wallet", vi.fn());
+  expect(loadProjectGroupAssignments()).toEqual({
+    "/work": "team",
+    [a]: "team",
+    [b]: "secret",
+    "/work/new": "wallet",
+  });
+  expect(projectDisplayName(b)).toBe(name);
 });
 
 it("keeps aliases across import, reopen and sync without replacing project/session records", async () => {
