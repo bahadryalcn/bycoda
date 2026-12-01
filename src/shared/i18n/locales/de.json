@@ -15632,5 +15632,14 @@
   "It is not clear which account the advisor or a subagent should use on the computer that runs this conversation. Choose it again with an account, or turn it off.": "Es ist nicht klar, welches Konto der Berater oder ein Subagent auf dem Computer verwenden soll, auf dem diese Unterhaltung läuft. Wähle ihn erneut mit einem Konto aus oder schalte ihn aus.",
   "MCP servers can only be added to chats on this computer.": "MCP-Server können nur zu Chats auf diesem Computer hinzugefügt werden.",
   "Commands and skills in the returned message are now plain text, so they don't run with your draft.": "Befehle und Skills in der zurückgeholten Nachricht sind jetzt normaler Text und werden nicht mit Ihrem Entwurf ausgeführt.",
-  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "Eine Nachricht hier wurde nicht gesendet oder wird noch gesendet. Ihr Chat existiert noch nicht, daher wird eine nicht gesendete Nachricht beim Schließen gelöscht. Eine Nachricht, die schon unterwegs ist, kann trotzdem einen Chat starten oder eine Aufgabe erstellen."
+  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "Eine Nachricht hier wurde nicht gesendet oder wird noch gesendet. Ihr Chat existiert noch nicht, daher wird eine nicht gesendete Nachricht beim Schließen gelöscht. Eine Nachricht, die schon unterwegs ist, kann trotzdem einen Chat starten oder eine Aufgabe erstellen.",
+  "No connected account": "Kein verbundenes Konto",
+  "Use {p0} for {p1}": "{p0} für {p1} verwenden",
+  "New chats start with": "Neue Chats beginnen mit",
+  "Inherited from {p0}": "Übernommen von: {p0}",
+  "Provider and account": "Anbieter und Konto",
+  "Model and effort": "Modell und Aufwand",
+  "Use the inherited value": "Übernommenen Wert verwenden",
+  "Default effort": "Standardaufwand",
+  "The saved account no longer exists, so {p0} is used. Choose an account.": "Das gespeicherte Konto ist nicht mehr vorhanden, daher wird {p0} verwendet. Wählen Sie ein Konto."
 }

@@ -15632,5 +15632,14 @@
   "It is not clear which account the advisor or a subagent should use on the computer that runs this conversation. Choose it again with an account, or turn it off.": "It is not clear which account the advisor or a subagent should use on the computer that runs this conversation. Choose it again with an account, or turn it off.",
   "MCP servers can only be added to chats on this computer.": "MCP servers can only be added to chats on this computer.",
   "Commands and skills in the returned message are now plain text, so they don't run with your draft.": "Commands and skills in the returned message are now plain text, so they don't run with your draft.",
-  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task."
+  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.",
+  "No connected account": "No connected account",
+  "Use {p0} for {p1}": "Use {p0} for {p1}",
+  "New chats start with": "New chats start with",
+  "Inherited from {p0}": "Inherited from {p0}",
+  "Provider and account": "Provider and account",
+  "Model and effort": "Model and effort",
+  "Use the inherited value": "Use the inherited value",
+  "Default effort": "Default effort",
+  "The saved account no longer exists, so {p0} is used. Choose an account.": "The saved account no longer exists, so {p0} is used. Choose an account."
 }

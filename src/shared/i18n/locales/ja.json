@@ -15632,5 +15632,14 @@
   "It is not clear which account the advisor or a subagent should use on the computer that runs this conversation. Choose it again with an account, or turn it off.": "この会話を実行するコンピューターで、アドバイザーまたはサブエージェントが使うアカウントを特定できません。アカウント付きで選び直すか、オフにしてください。",
   "MCP servers can only be added to chats on this computer.": "MCP サーバーは、このコンピューターのチャットにのみ追加できます。",
   "Commands and skills in the returned message are now plain text, so they don't run with your draft.": "戻したメッセージ内のコマンドとスキルは通常のテキストになったため、下書きと一緒には実行されません。",
-  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "ここには、未送信または送信中のメッセージがあります。チャットがまだ作成されていないため、閉じると未送信のメッセージは削除されます。すでに送信が始まっているメッセージによって、チャットの開始やタスクの作成が行われることがあります。"
+  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "ここには、未送信または送信中のメッセージがあります。チャットがまだ作成されていないため、閉じると未送信のメッセージは削除されます。すでに送信が始まっているメッセージによって、チャットの開始やタスクの作成が行われることがあります。",
+  "No connected account": "接続済みのアカウントがありません",
+  "Use {p0} for {p1}": "{p1} に {p0} を使用",
+  "New chats start with": "新しいチャットの初期設定",
+  "Inherited from {p0}": "継承元: {p0}",
+  "Provider and account": "プロバイダーとアカウント",
+  "Model and effort": "モデルと推論の強さ",
+  "Use the inherited value": "継承した値を使用",
+  "Default effort": "デフォルトの推論の強さ",
+  "The saved account no longer exists, so {p0} is used. Choose an account.": "保存されたアカウントは存在しないため、{p0} を使用しています。アカウントを選択してください。"
 }

@@ -15632,5 +15632,14 @@
   "It is not clear which account the advisor or a subagent should use on the computer that runs this conversation. Choose it again with an account, or turn it off.": "Não está claro qual conta o consultor ou um subagente deve usar no computador que executa esta conversa. Escolha-o novamente com uma conta ou desative-o.",
   "MCP servers can only be added to chats on this computer.": "Os servidores MCP só podem ser adicionados a chats neste computador.",
   "Commands and skills in the returned message are now plain text, so they don't run with your draft.": "Os comandos e skills da mensagem recuperada agora são texto simples e não são executados com seu rascunho.",
-  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "Uma mensagem aqui não foi enviada ou ainda está a ser enviada. O chat ainda não existe, por isso fechar elimina uma mensagem por enviar. Uma que já esteja a caminho ainda pode iniciar um chat ou criar uma tarefa."
+  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "Uma mensagem aqui não foi enviada ou ainda está a ser enviada. O chat ainda não existe, por isso fechar elimina uma mensagem por enviar. Uma que já esteja a caminho ainda pode iniciar um chat ou criar uma tarefa.",
+  "No connected account": "Nenhuma conta conectada",
+  "Use {p0} for {p1}": "Usar {p0} para {p1}",
+  "New chats start with": "Novos chats começam com",
+  "Inherited from {p0}": "Herdado de: {p0}",
+  "Provider and account": "Provedor e conta",
+  "Model and effort": "Modelo e esforço",
+  "Use the inherited value": "Usar o valor herdado",
+  "Default effort": "Esforço padrão",
+  "The saved account no longer exists, so {p0} is used. Choose an account.": "A conta salva não existe mais, então {p0} é usada. Escolha uma conta."
 }

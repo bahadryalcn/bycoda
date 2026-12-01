@@ -15632,5 +15632,14 @@
   "It is not clear which account the advisor or a subagent should use on the computer that runs this conversation. Choose it again with an account, or turn it off.": "No está claro qué cuenta debe usar el asesor o un subagente en el ordenador donde se ejecuta esta conversación. Vuelve a elegirlo con una cuenta o desactívalo.",
   "MCP servers can only be added to chats on this computer.": "Solo se pueden añadir servidores MCP a los chats de este equipo.",
   "Commands and skills in the returned message are now plain text, so they don't run with your draft.": "Los comandos y skills del mensaje recuperado ahora son texto normal, así que no se ejecutan con tu borrador.",
-  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "Un mensaje de aquí no se ha enviado o aún se está enviando. Su chat todavía no existe, así que al cerrar se elimina un mensaje sin enviar. Uno que ya esté en camino aún puede iniciar un chat o crear una tarea."
+  "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.": "Un mensaje de aquí no se ha enviado o aún se está enviando. Su chat todavía no existe, así que al cerrar se elimina un mensaje sin enviar. Uno que ya esté en camino aún puede iniciar un chat o crear una tarea.",
+  "No connected account": "Ninguna cuenta conectada",
+  "Use {p0} for {p1}": "Usar {p0} para {p1}",
+  "New chats start with": "Los chats nuevos empiezan con",
+  "Inherited from {p0}": "Heredado de: {p0}",
+  "Provider and account": "Proveedor y cuenta",
+  "Model and effort": "Modelo y esfuerzo",
+  "Use the inherited value": "Usar el valor heredado",
+  "Default effort": "Esfuerzo predeterminado",
+  "The saved account no longer exists, so {p0} is used. Choose an account.": "La cuenta guardada ya no existe, por lo que se usa {p0}. Elija una cuenta."
 }
