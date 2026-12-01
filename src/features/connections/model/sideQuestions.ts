@@ -123,6 +123,16 @@ export class SideQuestions {
     void this.read().then(() => this.follow());
   };
 
+  /** The chat was deleted. A late answer finds nothing left to save. */
+  forget(): void {
+    this.connected = [];
+    this.host.clear();
+    this.unsent.clear();
+    this.retries.clear();
+    this.stops.clear();
+    this.save();
+  }
+
   ask(
     threadId: string,
     messageId: string,
@@ -370,10 +380,19 @@ export class SideQuestions {
 
   private apply(result: SideThreadsReadResult): void {
     const changed = new Map(result.threads.map((thread) => [thread.id, thread] as const));
+    const live = new Map(result.live.map((update) => [update.threadId, update] as const));
     const host = new Map<string, SideThread>();
     for (const id of result.ids) {
       const thread = changed.get(id) ?? this.host.get(id);
-      if (thread) host.set(id, thread);
+      if (!thread) continue;
+      const update = live.get(id);
+      // Only the live answer moved. The messages this client already has stay.
+      host.set(
+        id,
+        update?.runId && update.runId === thread.runId
+          ? { ...thread, pendingBlocks: update.pendingBlocks }
+          : thread,
+      );
     }
     this.host = host;
     this.epoch = result.epoch;
@@ -459,4 +478,24 @@ export function sideQuestionsFor(environmentId: string, sessionId: string): Side
   const chat = chats.get(key) ?? new SideQuestions(environmentId, sessionId);
   chats.set(key, chat);
   return chat;
+}
+
+/** Drops the side questions of a conversation a `sessions.delete` request removed. */
+export function forgetDeletedSideQuestions(
+  environmentId: string | undefined,
+  method: string,
+  params: unknown,
+): void {
+  if (
+    method !== "sessions.delete" ||
+    !environmentId ||
+    !params ||
+    typeof params !== "object" ||
+    !("sessionId" in params) ||
+    typeof params.sessionId !== "string"
+  )
+    return;
+  // Also clears text that was saved earlier, when no pane has opened this chat since the start.
+  sideQuestionsFor(environmentId, params.sessionId).forget();
+  chats.delete(`${environmentId}:${params.sessionId}`);
 }

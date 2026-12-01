@@ -9,6 +9,12 @@ export const CLAUDE_WRITE_TOOLS: readonly string[] = [
 ];
 
 /**
+ * The only built-in tools of an isolated read-only run (`--tools`). Unlike the removal list
+ * above, this also leaves out subagents, skills and any tool a later CLI adds.
+ */
+export const CLAUDE_READ_TOOLS = "Read,Grep,Glob";
+
+/**
  * Tools a Claude turn may not use. `subagentModel: "off"` means the owner's
  * subagent selection has no model Claude's native Agent tool can honor, so the
  * tool is removed instead of letting it pick any Claude model.

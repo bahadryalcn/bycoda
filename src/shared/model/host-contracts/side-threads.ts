@@ -36,7 +36,7 @@ const Target = { sessionId: IdentifierSchema, threadId: Uuid };
 
 export const SideThreadsReadParamsSchema = z.strictObject({
   sessionId: IdentifierSchema,
-  /** The last result's epoch and revision. Only threads that changed since then come back. */
+  /** The last result's epoch and revision. Only what changed since then comes back. */
   epoch: z.string().max(100).optional(),
   afterRevision: z.number().int().nonnegative().optional(),
   /** Holds the read until something changes. Only used with a current epoch and revision. */
@@ -77,7 +77,15 @@ export const SideThreadsReadResultSchema = z.strictObject({
   revision: z.number(),
   /** Every side question that exists. One that is missing here was deleted. */
   ids: z.array(Uuid),
+  /** New, or changed in more than their live answer. Each comes whole. */
   threads: z.array(SideThreadSchema),
+  /**
+   * Threads where only the live answer changed: its whole activity, without the stored messages.
+   * It belongs to this run only, so a client whose thread names another run ignores it.
+   */
+  live: z.array(
+    z.strictObject({ threadId: Uuid, runId: Uuid, pendingBlocks: z.array(JsonObjectSchema) }),
+  ),
 });
 
 export const SideThreadsChangeParamsSchema = z.discriminatedUnion("action", [

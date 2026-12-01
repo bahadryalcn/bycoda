@@ -20,7 +20,8 @@ import {
   type ChildProcessHandle,
 } from "../../core/child";
 import { isAgentToolName } from "../../core/preview";
-import { nativeReadOnly } from "../../core/nativeToolLimits";
+import { pushExitStderrTail } from "../../core/exitDiagnostics";
+import { nativeReadOnly, ReadOnlyUnsupportedError } from "../../core/nativeToolLimits";
 import {
   assistantTextBlocks,
   buildClaudeSpawnArgs,
@@ -65,7 +66,7 @@ type TextSettings = {
   promptEffort?: string;
   settings: ClaudeCliSettings;
   permissionMode?: "plan";
-  /** Removes every tool that can change something, whatever the owner's allow rules say. */
+  /** Leaves only the tools that read. A CLI that refuses this limit exits without an answer. */
   nativeReadOnly?: boolean;
   allowedTools: string[];
 };
@@ -91,6 +92,8 @@ type LiveText = {
   outputLimit?: number;
   reasoningChars?: number;
   closed: boolean;
+  /** The CLI refused the read-only limit. It exited, so it answered nothing. */
+  refused?: Error;
   ready: boolean;
   turnDone: (() => void) | null;
   turnFailed: ((error: Error) => void) | null;
@@ -247,7 +250,7 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
     )();
     input.signal?.throwIfAborted();
   } catch (error) {
-    return preserveProviderFailure(error, dropLive(session), input);
+    return preserveProviderFailure(session.refused ?? error, dropLive(session), input);
   }
   session.output = "";
   session.outputLimit = input.maxOutputChars;
@@ -315,6 +318,8 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
         session.turnFailed = reject;
       });
       turnPromise.catch(() => undefined);
+      // The CLI may have exited before this turn could hear about it.
+      if (session.refused) throw session.refused;
 
       await write(
         JSON.stringify(
@@ -351,7 +356,10 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
       await dropLive(session);
     },
     input,
-  );
+  ).catch((error: unknown) => {
+    // A write to the CLI that just exited fails first, with a less useful reason.
+    throw session.refused ?? error;
+  });
 }
 
 async function ensureLive(
@@ -441,18 +449,25 @@ async function startLive(
     if (session.closed || pendingSetup !== session)
       throw new Error("Claude text generator stopped");
     if (session.threadId) await context?.onThreadId?.(session.threadId);
+    const stderrTail: string[] = [];
     watchChild(
       session.child,
       (line) => handleLine(session, line),
       () => {
         session.closed = true;
         if (live === session) live = null;
-        session.turnFailed?.(new Error("Claude text generator exited"));
+        if (
+          settings.nativeReadOnly &&
+          stderrTail.some((line) => /unknown option.*--tools\b/i.test(line))
+        )
+          session.refused = new ReadOnlyUnsupportedError("Claude Code");
+        session.turnFailed?.(session.refused ?? new Error("Claude text generator exited"));
         session.readyDone?.();
         session.turnDone = null;
         session.turnFailed = null;
         session.readyDone = null;
       },
+      (line) => pushExitStderrTail(stderrTail, line),
     );
     await spawnChild(
       session.child,
@@ -490,7 +505,7 @@ async function startLive(
     return session;
   } catch (error) {
     return preserveProviderFailure(
-      error,
+      session.refused ?? error,
       settleProviderRetirements([stopping, dropLive(session)]),
       context,
     );

@@ -51,9 +51,8 @@ describe("askSideQuestion", () => {
       authorize: async () => {},
       run: run as never,
     });
-    await expect(askSideQuestion(params(), ports({ harness: "fx" }))).rejects.toThrow(
-      /not available/,
-    );
+    for (const harness of ["cursor", "grok", "fx"])
+      await expect(askSideQuestion(params(), ports({ harness }))).rejects.toThrow(/not available/);
     await expect(askSideQuestion(params(), ports({ cwd: "~" }))).rejects.toThrow(
       /working directory/,
     );
@@ -174,6 +173,55 @@ describe("askSideQuestion concurrency", () => {
     gates.get("/work/a")!.resolve("A");
     gates.get("/work/b")!.resolve("B");
     await expect(Promise.all([first, second])).resolves.toEqual([{ answer: "A" }, { answer: "B" }]);
+  });
+
+  it("never starts a question that expires while it waits, and then accepts a new one", async () => {
+    const gate = deferred();
+    const run = vi.fn(async (_request: unknown) => gate.promise);
+    const ports = sessionPorts(run);
+    const read = vi.spyOn(ports, "session");
+    const running = [
+      askSideQuestion(paramsFor("a"), ports),
+      askSideQuestion(paramsFor("b"), ports),
+    ];
+    await flush();
+    await expect(
+      askSideQuestion(paramsFor("c"), { ...ports, deadlineMs: 20 }),
+    ).rejects.toMatchObject({ code: "timedOut" });
+
+    const again = askSideQuestion(paramsFor("c"), ports);
+    gate.resolve("Done.");
+    await expect(Promise.all([...running, again])).resolves.toHaveLength(3);
+    // Two that ran at once, and the new one. The expired one read and started nothing.
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it("starts nothing when the time is up while it prepares the answer", async () => {
+    const run = vi.fn(async () => "Ok.");
+    await expect(
+      askSideQuestion(paramsFor("a"), {
+        ...sessionPorts(run),
+        authorize: () => new Promise<void>((resolve) => setTimeout(resolve, 60)),
+        deadlineMs: 20,
+      }),
+    ).rejects.toMatchObject({ code: "timedOut" });
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it("stops a running answer when the time is up", async () => {
+    const signals: AbortSignal[] = [];
+    const run = vi.fn(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise<string>((_, reject) => {
+          signals.push(signal);
+          signal.addEventListener("abort", () => reject(new Error("cancelled")));
+        }),
+    );
+    await expect(
+      askSideQuestion(paramsFor("a"), { ...sessionPorts(run), deadlineMs: 20 }),
+    ).rejects.toMatchObject({ code: "timedOut" });
+    expect(signals.map(({ aborted }) => aborted)).toEqual([true]);
   });
 
   it("releases the session and Host slot when a question fails", async () => {

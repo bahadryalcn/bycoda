@@ -28,7 +28,7 @@ import {
 import { isAgentToolName, createPreviewFromTool, titleFromToolInput } from "../../core/preview";
 import type { ReportedCommand } from "../../core/reportedCommands";
 import { streamTextDelta } from "../../core/streamText";
-import { claudeDisallowedTools } from "./claudeToolLimits";
+import { CLAUDE_READ_TOOLS, claudeDisallowedTools } from "./claudeToolLimits";
 import type { ClaudeSpawnInput } from "./claudeSpawnInput";
 import { normalizeSearchSources, type SearchSource } from "../../../../shared/model/searchSources";
 import type { ApprovalDecision, HarnessEvent } from "../../core/types";
@@ -257,6 +257,7 @@ export function buildClaudeSpawnArgs(input: ClaudeSpawnInput): string[] {
   const disallowed = claudeDisallowedTools(input);
   if (disallowed.length) args.push("--disallowedTools", ...disallowed);
   if (input.allowedTools?.length) args.push("--allowedTools", ...input.allowedTools);
+  if (input.isolated && input.nativeReadOnly) args.push("--tools", CLAUDE_READ_TOOLS);
   if (!input.isolated) {
     args.push("--permission-prompt-tool", "stdio");
   }

@@ -1015,4 +1015,6 @@ stays with **Retry**. A question that could not be sent also stays, on this
 device. Usage budgets that block new turns also block side questions.
 
 Claude, Codex, OpenCode, Pi and OMP can answer side questions. Cursor and Grok
-cannot, because neither has a mode that is sure to change nothing.
+cannot, because neither has a mode that is sure to change nothing. If your version
+of Claude Code, Pi or OMP cannot be limited to reading, the question is not
+answered, and bycoda asks you to update it. OMP needs version 19.4.0 or newer.

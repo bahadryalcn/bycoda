@@ -1,6 +1,7 @@
 import { processConstructions } from "../processConstruction.testSupport";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { HarnessEvent } from "../../core/types";
+import { ReadOnlyUnsupportedError } from "../../core/nativeToolLimits";
 
 const mocks = vi.hoisted(() => ({
   close: vi.fn(),
@@ -11,11 +12,17 @@ const mocks = vi.hoisted(() => ({
 beforeEach(() => {
   processConstructions.reset();
   resolvePiBinary.mockReset().mockResolvedValue({ path: "/fake/pi" });
+  execChild.mockReset().mockResolvedValue("--no-tools --no-extensions --no-mcp --no-skills");
+  inspectHarnessBinary.mockReset().mockResolvedValue({ version: "omp/19.4.0" });
 });
 const resolvePiBinary = vi.fn(async () => ({ path: "/fake/pi" }));
+const execChild = vi.fn(async () => "");
+const inspectHarnessBinary = vi.fn(async (): Promise<{ version?: string }> => ({}));
 vi.mock("../../core/child", () =>
   processConstructions.mock({
     killChild: async () => undefined,
+    execChild,
+    inspectHarnessBinary,
     resolveOmpBinary: async () => ({ path: "/fake/omp" }),
     resolvePiBinary,
     spawnChild: async () => undefined,
@@ -182,3 +189,52 @@ it.each([
     ]);
   },
 );
+
+const READ_ONLY = { nativeTools: "read-only" };
+const startedProcesses = () =>
+  processConstructions.operations.filter(({ kind }) => kind === "spawn");
+
+it.each([
+  ["Pi", runPiTextPrompt, () => execChild.mockResolvedValue("--no-tools --no-extensions")],
+  [
+    "omp",
+    runOmpTextPrompt,
+    () => inspectHarnessBinary.mockResolvedValue({ version: "omp/19.3.9" }),
+  ],
+  ["omp without a version", runOmpTextPrompt, () => inspectHarnessBinary.mockResolvedValue({})],
+] as const)("starts no process for a read-only run that %s cannot enforce", async (_, run, old) => {
+  old();
+  await expect(
+    run({ cwd: "/repo", prompt: "Why?", modelSettings: READ_ONLY }),
+  ).rejects.toBeInstanceOf(ReadOnlyUnsupportedError);
+  expect(startedProcesses()).toEqual([]);
+  expect(mocks.request).not.toHaveBeenCalled();
+});
+
+it("starts no process when the support check itself fails", async () => {
+  execChild.mockRejectedValue(new Error("CLI probe timed out"));
+  await expect(
+    runPiTextPrompt({ cwd: "/repo", prompt: "Why?", modelSettings: READ_ONLY }),
+  ).rejects.toThrow("CLI probe timed out");
+  expect(startedProcesses()).toEqual([]);
+});
+
+it.each([
+  ["pi", runPiTextPrompt, ["--no-tools", "--no-extensions", "--no-mcp", "--no-skills"]],
+  ["omp", runOmpTextPrompt, ["--no-tools", "--no-extensions", "--no-skills"]],
+] as const)("starts a checked read-only %s run with its limits", async (_, run, limits) => {
+  const result = run({ cwd: "/repo", prompt: "Why?", modelSettings: READ_ONLY });
+  await waitFor(
+    () => mocks.request.mock.calls.some(([request]) => request.type === "prompt"),
+    "prompt",
+  );
+  const frame = mocks.frames.at(-1)!;
+  frame({
+    type: "message_update",
+    assistantMessageEvent: { type: "text_delta", delta: "Because" },
+  });
+  frame({ type: "agent_settled" });
+  await expect(result).resolves.toBe("Because");
+  expect(startedProcesses()).toHaveLength(1);
+  expect(startedProcesses()[0]!.args[1]).toEqual(expect.arrayContaining([...limits]));
+});
