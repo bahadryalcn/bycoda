@@ -405,6 +405,20 @@ function MessageBubblesFixture() {
           },
           { id: "long-reply", role: "assistant", text: "Uzun mesajı aldım." },
           { id: "draft-user", role: "user", text: "Bekleyen taslak", draft: true },
+          {
+            id: "agent-draft",
+            role: "user",
+            text: "Ajanın önerdiği mesaj",
+            draft: true,
+            agentText: true,
+          },
+          {
+            id: "sending-user",
+            role: "user",
+            text: "Gönderilen mesaj",
+            draft: true,
+            followUpDelivery: "pending",
+          },
         ]}
       />
     </div>

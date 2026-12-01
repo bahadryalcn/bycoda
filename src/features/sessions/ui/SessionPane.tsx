@@ -376,6 +376,8 @@ type Props = SessionPaneProps & {
   remoteSessionLoading?: boolean;
   remoteSessionStarted?: boolean;
   remoteSessionRetargetBlocked?: boolean;
+  /** A message is on its way to the Host; the Send button shows progress under this name. */
+  sendingLabel?: string;
   /**
    * Re-points the shell of a blank remote draft at another project of its machine (or "~" for
    * its scratch workspace). `onCwdChange` stays a no-op there: a started remote session keeps its project.
@@ -493,6 +495,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
   managedWorkspaceCreationReady = false,
   interruptedTurn,
   sendBlockedReason,
+  sendingLabel,
   allowedModelHarnesses,
   session,
   workspaceSwitchingSessionId,
@@ -754,32 +757,46 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const [findAction, setFindAction] = useState<ExpandingButtonGroupItem | null>(null);
   const [outlineAction, setOutlineAction] = useState<ExpandingButtonGroupItem | null>(null);
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const crewManaged = useCrewManagedSession(session.id);
+  const showOwnerComposer =
+    !crewManaged || (crewCoordinatorChat && crewManaged.role === "coordinator");
   const draftBlock = useMemo(() => sessionDraftBlock(stableSession), [stableSession]);
+  const [draftEditSignal, setDraftEditSignal] = useState<{
+    sessionId: string;
+    id: string;
+    value: LastTurnRecall;
+    quiet?: boolean;
+  } | null>(null);
+  // A saved draft can be sent from the composer. While it cannot, it only stays where it is.
+  const draftSendable =
+    visible &&
+    showOwnerComposer &&
+    !managed &&
+    !session.busy &&
+    !sendingLabel &&
+    !session.continuingElsewhere &&
+    !session.historyLoading &&
+    !session.worktreePreparing &&
+    workspaceSwitchingSessionId !== session.id &&
+    !windowMovingSessionIds?.has(session.id) &&
+    !session.editingQueuedMessageId &&
+    !session.queuedMessages?.length &&
+    !session.pendingQuestion &&
+    !hasPendingApproval(session.blocks) &&
+    !session.inboxAsk &&
+    !session.worktreeRemoved &&
+    !sendBlockedReason;
   const savedDraftProjection = useSavedDraftProjection(
     session.id,
-    visible &&
-      !remote &&
-      !managed &&
-      !session.busy &&
-      !session.continuingElsewhere &&
-      !session.historyLoading &&
-      !session.worktreePreparing &&
-      workspaceSwitchingSessionId !== session.id &&
-      !windowMovingSessionIds?.has(session.id) &&
-      !session.editingQueuedMessageId &&
-      !session.queuedMessages?.length &&
-      !session.pendingQuestion &&
-      !hasPendingApproval(session.blocks) &&
-      !session.inboxAsk &&
-      !session.worktreeRemoved &&
-      !sendBlockedReason &&
-      draftBlock &&
-      !draftBlock.followUpDelivery &&
-      // An agent's draft stays a card: in the composer its text would look like the owner's.
-      !draftBlock.agentText &&
-      !isAppRequestId(draftBlock.id)
-      ? draftBlock
-      : undefined,
+    // An agent's draft stays a card: in the composer its text would look like the owner's.
+    draftBlock && !draftBlock.agentText && !isAppRequestId(draftBlock.id) ? draftBlock : undefined,
+    !draftSendable,
+    (block) => {
+      const value = userBlockRecall(block);
+      // The owner may be typing somewhere else.
+      if (value)
+        setDraftEditSignal({ sessionId: session.id, id: crypto.randomUUID(), value, quiet: true });
+    },
   );
   const projectedDraft = savedDraftProjection.projected;
   useSyncExternalStore(
@@ -923,11 +940,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
     activeSessionIdRef,
     currentSessionRef,
   });
-  const [draftEditSignal, setDraftEditSignal] = useState<{
-    sessionId: string;
-    id: string;
-    value: LastTurnRecall;
-  } | null>(null);
   // Restore a saved run for this lead; its agents render on the sidebar card.
   useEffect(() => {
     if (!remote && !session.inboxAsk && !session.worktreeRemoved)
@@ -1095,10 +1107,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const workCwd = sessionWorkCwd(session);
   const reviewApplicable = !session.inboxAsk && !session.worktreeRemoved && !draftBlock;
   const showReview = useSessionReviewEligibility(session.cwd, reviewApplicable ? workCwd : "");
+  // Only a blank chat has another place for the composer (the hero). It never depends on a block:
+  // a message being sent or a saved draft must not take the message box away.
   const dockComposer =
-    remoteSessionLoading ||
-    ((!draftBlock || savedDraftProjection.ready) &&
-      (!isEmpty || inSplit || embedded || !!session.inboxAsk));
+    remoteSessionLoading || !isEmpty || inSplit || embedded || !!session.inboxAsk;
   // A blank local draft chooses its project from the hero heading instead of the chip row.
   // A remote draft picks among its machine's projects while nothing has started on the host.
   const remoteDraftRetargetable =
@@ -1250,12 +1262,22 @@ const LocalSessionPane = memo(function LocalSessionPane({
       original?: ParentAdmission,
     ) => {
       if (!dockComposer) captureComposerLaunch();
-      if (projectedDraft && draftBlock && !options?.draftBlockId) {
+      if (
+        projectedDraft &&
+        !session.busy &&
+        !sendingLabel &&
+        draftBlock &&
+        !options?.draftBlockId
+      ) {
         options = { ...options, draftBlockId: draftBlock.id };
       }
-      return original
+      const accepted = original
         ? rootMutation(() => onSubmitProp(session.id, text, attachments, options), original)
         : onSubmit(session.id, text, attachments, options);
+      // The owner's own message is the newest one: a page of older messages must not hide it.
+      // After this event: the composer still has to let go of the text.
+      if (accepted !== false) queueMicrotask(() => jumpToBottomRef.current?.());
+      return accepted;
     },
   );
   const composerBtwCommand = useStableCallback(btw.openWith);
@@ -1465,9 +1487,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
       onCommand={providerGoalCommand}
     />
   ) : undefined;
-  const crewManaged = useCrewManagedSession(session.id);
-  const showOwnerComposer =
-    !crewManaged || (crewCoordinatorChat && crewManaged.role === "coordinator");
   // The open question is the last item of the chat, in the transcript's own scroller. A surface
   // without a transcript (an empty or still loading chat) keeps it in the composer instead.
   const questionInTranscript =
@@ -1603,6 +1622,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       }
       managedWorkspaceCreationReady={managedWorkspaceCreationReady}
       sendBlockedReason={sendBlockedReason}
+      sendingLabel={sendingLabel}
       sendHeldReason={
         windowMovingSessionIds?.has(session.id)
           ? t("Opening new window… Your draft will move with the conversation.")
@@ -1691,12 +1711,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
       sessionUsage={session.usage}
       quoteRequest={quoteRequest}
       initialDraft={
-        savedDraftProjection.initialDraft ??
-        (!composerDraftPresent
+        !composerDraftPresent
           ? session.inboxCard || session.noteCard || session.handoffCard
             ? undefined
             : session.composerSeed
-          : composerDraftSeed)
+          : composerDraftSeed
       }
       onDraftChange={composerDraftChange}
       inboxCard={session.inboxCard}
@@ -1791,7 +1810,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       onRecallLastTurn={rewindLastTurnToDraft}
       recalledMessage={
         draftEditSignal?.sessionId === session.id
-          ? { id: draftEditSignal.id, value: draftEditSignal.value }
+          ? draftEditSignal
           : rewindDraftSignal?.sessionId === session.id
             ? { id: rewindDraftSignal.id, value: rewindDraftSignal.value }
             : undefined
@@ -2201,7 +2220,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
                         onAddToChat={addSelectionToChat}
                         onSaveNote={notesEnabled ? saveNote : undefined}
                         onSendDraft={draftBlock ? sendDraft : undefined}
-                        onEditDraft={draftBlock && !remote ? editDraft : undefined}
+                        onEditDraft={showOwnerComposer ? editDraft : undefined}
                         onRemoveDraft={draftBlock ? removeDraft : undefined}
                         onSaveSelectionNote={notesEnabled ? saveSelectionNote : undefined}
                         onOpenFile={onOpenFile}

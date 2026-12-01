@@ -6,6 +6,7 @@ export function ComposerAction({
   busy,
   submitting = null,
   finishing = false,
+  sendingLabel,
   disabled = false,
   hasValue,
   allowBusySubmit = true,
@@ -24,6 +25,8 @@ export function ComposerAction({
   submitting?: "send" | "queue" | null;
   /** The submission still waits for the last dictated words. */
   finishing?: boolean;
+  /** The last message is on its way to the Host: Send shows progress under this name. */
+  sendingLabel?: string;
   disabled?: boolean;
   hasValue: boolean;
   allowBusySubmit?: boolean;
@@ -46,7 +49,8 @@ export function ComposerAction({
   const submittingLabel = finishing ? t("Finishing…") : t("Sending…");
   const busyLabel =
     followUpAction && (followUpAction === "steer" ? t("Steer") : t("Queue message"));
-  if (disabled && !busy && !submitting) {
+  const sending = !!sendingLabel && !submitting;
+  if (disabled && !busy && !submitting && !sending) {
     return (
       <Button
         variant="primary"
@@ -97,8 +101,9 @@ export function ComposerAction({
               }
               aria-description={queueIsPrimary ? undefined : busyLabel}
               data-usage-guide={queueIsPrimary ? "queue-button" : undefined}
-              loading={queueIsPrimary ? !!submitting : submitting === "send"}
-              loadingLabel={submittingLabel}
+              // A typed message can still be queued while the previous one is sent.
+              loading={queueIsPrimary ? !!submitting : submitting === "send" || sending}
+              loadingLabel={sending ? sendingLabel : submittingLabel}
               disabled={!queueIsPrimary && submitting === "queue"}
               disabledReason={t("Wait for the current action to finish.")}
               startIcon={
@@ -117,6 +122,18 @@ export function ComposerAction({
               )}
             </Button>
           </>
+        ) : sending ? (
+          <Button
+            variant="primary"
+            tone="accent"
+            motion="none"
+            iconOnly
+            label={label}
+            loading
+            loadingLabel={sendingLabel}
+          >
+            <ArrowUp className="icon-sm" strokeWidth={2} />
+          </Button>
         ) : null}
         <Button
           variant="secondary"
@@ -172,8 +189,8 @@ export function ComposerAction({
         shortcut={blockedReason ? null : "Enter"}
         disabled={sendDisabled}
         disabledReason={sendDisabled ? blockedReason : undefined}
-        loading={submitting === "send"}
-        loadingLabel={submittingLabel}
+        loading={submitting === "send" || sending}
+        loadingLabel={sending ? sendingLabel : submittingLabel}
         onClick={onSend}
         aria-description={sendDisabled ? undefined : blockedReason}
       >

@@ -526,12 +526,11 @@ for (const layout of ["chat", "full"] as const) {
   });
 }
 
-test("a saved draft offers edit, remove and send on one row", async ({ page }, info) => {
+test("an agent's draft offers remove and send on one row", async ({ page }, info) => {
   await page.goto("/tests/browser/chat/transcript.html?message-bubbles");
   // The delivery row sits under the bubble, inside the same turn row.
-  const draft = page.locator('[data-prompt-anchor="draft-user"]');
+  const draft = page.locator('[data-prompt-anchor="agent-draft"]');
   const actions = [
-    draft.getByRole("button", { name: "Edit draft", exact: true }),
     draft.getByRole("button", { name: "Remove draft", exact: true }),
     draft.getByRole("button", { name: "Send draft", exact: true }),
   ];
@@ -550,7 +549,6 @@ test("a saved draft offers edit, remove and send on one row", async ({ page }, i
         expect(box.x + box.width).toBeLessThanOrEqual(bubble.x + bubble.width);
       }
       expect(boxes[0].x).toBeLessThan(boxes[1].x);
-      expect(boxes[1].x).toBeLessThan(boxes[2].x);
       await draft.screenshot({ path: info.outputPath(`draft-actions-${width}-${theme}.png`) });
     }
   }
@@ -813,4 +811,21 @@ test("a chat CSV opens an actual worker-backed table and returns focus after Esc
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toBeFocused();
+});
+
+test("a message being sent is a normal bubble without draft controls", async ({ page }, info) => {
+  await page.goto("/tests/browser/chat/transcript.html?message-bubbles");
+  const sending = page.locator('[data-prompt-anchor="sending-user"]');
+  await expect(sending.getByRole("status")).toContainText("Sending…");
+  await expect(sending.locator('[data-draft="true"]')).toHaveCount(0);
+  await expect(sending.getByRole("button", { name: /draft/i })).toHaveCount(0);
+  for (const width of [800, 1280])
+    for (const theme of ["dark", "light"]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      await sending.screenshot({ path: info.outputPath(`sending-${width}-${theme}.png`) });
+    }
 });

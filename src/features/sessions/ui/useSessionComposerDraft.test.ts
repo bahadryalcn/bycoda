@@ -104,6 +104,19 @@ it("offers the latest text again when a blank chat's composer moves from the her
   expect(current.initialDraft).toBeUndefined();
 });
 
+it("keeps text typed while the first message was sent, when that message is taken back", async () => {
+  const sessionId = "parent-draft-blank-again";
+  const view = mount();
+  await view.render(sessionId, "hero");
+  touched.add(sessionId);
+  // The first message leaves the blank state, and the next one is typed in the docked composer.
+  await view.render(sessionId, undefined);
+  await act(async () => current.change("typed while sending"));
+  setComposerDraft(sessionId, "typed while sending");
+  await view.render(sessionId, "hero");
+  expect(current.initialDraft).toBe("typed while sending");
+});
+
 it("reports no draft for a session that never had one, then present after the first edit", async () => {
   const sessionId = "parent-draft-never-had-one";
   const view = mount();

@@ -244,7 +244,7 @@ for (const width of [1280, 800])
   }
 
 for (const history of [false, true]) {
-  test(`Edit takes a saved draft back into the composer${history ? " after earlier turns" : ""}`, async ({
+  test(`a saved draft is in the composer${history ? " after earlier turns" : ""}`, async ({
     page,
   }, info) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -254,20 +254,9 @@ for (const history of [false, true]) {
         await page.goto(
           `/tests/browser/chat/edit-from-here.html?saved-draft${history ? "&history" : ""}${theme === "light" ? "&light" : ""}`,
         );
-        const draft = page.locator('[data-prompt-anchor="saved-draft"]');
-        await expect(draft).toBeVisible();
-        // A saved draft is sent or edited from its card; no second composer competes with it.
-        await expect(page.locator("textarea")).toHaveCount(0);
-        await page.screenshot({
-          path: info.outputPath(
-            `saved-draft-${history ? "history" : "only"}-${width}-${theme}.png`,
-          ),
-        });
-        await draft.getByRole("button", { name: "Edit draft", exact: true }).click();
-        await expect(draft).toHaveCount(0);
         const composer = page.locator("textarea");
         await expect(composer).toHaveValue("[image1] explain this screen");
-        await expect(composer).toBeFocused();
+        await expect(page.locator('[data-prompt-anchor="saved-draft"]')).toHaveCount(0);
         await page
           .locator('[data-composer] [data-attachment-chip][data-attachment-kind="image"]')
           .getByRole("button", { name: "Open image.png full screen", exact: true })
@@ -280,7 +269,7 @@ for (const history of [false, true]) {
         );
         await page.screenshot({
           path: info.outputPath(
-            `edited-draft-${history ? "history" : "only"}-${width}-${theme}.png`,
+            `saved-draft-${history ? "history" : "only"}-${width}-${theme}.png`,
           ),
         });
         expect((await fixture(page)).events.sends).toBe(0);

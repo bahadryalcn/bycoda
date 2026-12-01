@@ -46,6 +46,30 @@ describe("ComposerAction", () => {
     expect(html).not.toContain("data-composer-stop-optional");
   });
 
+  it("shows the send in progress on the Send button and keeps Stop and Queue", () => {
+    const render = (props: object) =>
+      renderToStaticMarkup(
+        createElement(ComposerAction, {
+          busy: false,
+          hasValue: false,
+          sendingLabel: "Sending…",
+          onSend: vi.fn(),
+          onStop: vi.fn(),
+          ...props,
+        }),
+      );
+    for (const html of [render({}), render({ disabled: true }), render({ busy: true })]) {
+      expect(html).toContain('aria-label="Sending…"');
+      expect(html).toContain('aria-busy="true"');
+    }
+    expect(render({ busy: true })).toContain('aria-label="Stop"');
+    // A message typed meanwhile can still be queued.
+    const typed = render({ busy: true, hasValue: true, followUpAction: "steer", onQueue: vi.fn() });
+    expect(typed).toContain('aria-label="Stop"');
+    expect(typed).toContain('aria-label="Queue message"');
+    expect(typed.match(/aria-busy="true"/g)).toHaveLength(1);
+  });
+
   it("keeps a blocked Send focusable and exposes its reason without renaming it", () => {
     const blocked = renderToStaticMarkup(
       createElement(ComposerAction, {

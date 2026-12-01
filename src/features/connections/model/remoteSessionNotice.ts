@@ -31,7 +31,10 @@ export function remoteQueueReadNotice(
   };
 }
 
-/** Saved requests retain their retry action while waiting for host confirmation. */
+/**
+ * What a saved request needs from the owner, or that it waits for the machine. One that is only
+ * waiting for its confirmation has no notice: the Send button and the message show that.
+ */
 export function remotePendingRequestNotice(
   retryStopped: boolean | undefined,
   online: boolean,
@@ -39,14 +42,16 @@ export function remotePendingRequestNotice(
   error: string,
   retry: () => void,
 ) {
+  const confirming = !retryStopped && (online || needsConfirmation);
+  if (confirming && !error) return undefined;
   return {
     // Saved and not yet confirmed: it goes out again by itself once the machine answers.
-    text: retryStopped
-      ? t("Saved requests need review before continuing.")
-      : online || needsConfirmation
-        ? t("Waiting for the host to confirm your request.")
+    text: confirming
+      ? error
+      : retryStopped
+        ? t("Saved requests need review before continuing.")
         : t("Your message is saved and will be sent automatically."),
-    detail: error,
+    detail: confirming ? "" : error,
     action: {
       kind: "retry" as const,
       get label() {

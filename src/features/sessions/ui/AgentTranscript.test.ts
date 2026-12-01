@@ -416,26 +416,40 @@ describe("AgentTranscript collapsed work", () => {
     expect(markup).not.toContain("text-ellipsis");
   });
 
-  it("renders an unsent turn with send and remove controls", () => {
-    const markup = render([{ id: "draft", role: "user", text: "Explore this", draft: true }]);
+  const draftControls = (block: Partial<Block>) =>
+    renderToStaticMarkup(
+      createElement(AgentTranscript, {
+        blocks: [{ id: "draft", role: "user", text: "Explore this", draft: true, ...block }],
+        onSendDraft: () => true,
+        onEditDraft: () => true,
+        onRemoveDraft: () => true,
+      }),
+    );
+
+  it("shows the owner's saved draft without controls: the composer edits and sends it", () => {
+    const markup = draftControls({});
 
     expect(markup).toContain('data-draft="true"');
-    expect(markup).toContain('aria-label="Send draft"');
-    expect(markup).toContain('aria-label="Remove draft"');
     expect(markup).toContain(">Draft</span>");
-    expect(markup).not.toContain('aria-label="Edit draft"');
+    expect(markup).not.toMatch(/Send draft|Remove draft|Put in message box/);
   });
 
-  it("offers editing a saved draft only when the pane can take it back", () => {
-    const blocks: Block[] = [{ id: "draft", role: "user", text: "Explore this", draft: true }];
-    const markup = renderToStaticMarkup(
-      createElement(AgentTranscript, { blocks, onEditDraft: () => true }),
-    );
+  it("lets the owner send or remove a draft an agent wrote", () => {
+    const markup = draftControls({ agentText: true });
 
-    expect(markup).toContain('aria-label="Edit draft"');
-    expect(markup.indexOf('aria-label="Edit draft"')).toBeLessThan(
-      markup.indexOf('aria-label="Remove draft"'),
-    );
+    expect(markup).toContain("Remove draft");
+    expect(markup).toContain("Send draft");
+    expect(markup).not.toContain("Put in message box");
+  });
+
+  it("draws a message being sent as a normal bubble that says so, never as a draft", () => {
+    const markup = draftControls({ followUpDelivery: "pending" });
+
+    expect(markup).toContain("Explore this");
+    expect(markup).toContain("Sending…");
+    expect(markup).not.toContain("data-draft=");
+    expect(markup).toContain('data-chat-message-surface="user"');
+    expect(markup).not.toMatch(/Send draft|Remove draft|Put in message box|>Draft</);
   });
 
   it("shows uncertain delivery guidance from a restored saved draft", () => {

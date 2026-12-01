@@ -156,7 +156,7 @@ it.each([
   expect(composerDraftOf("projection-a").attachments[0].path).toBe("/file.txt");
 });
 
-it("leaves a different source marker as a conflict", async () => {
+it("puts a new saved draft into an empty composer that held an earlier one", async () => {
   setComposerDraftSnapshot("projection-a", {
     text: "",
     mcpTags: [],
@@ -166,6 +166,33 @@ it("leaves a different source marker as a conflict", async () => {
   await act(async () =>
     root.render(createElement(Probe, { sessionId: "projection-a", draft: block })),
   );
-  expect(composerDraftOf("projection-a").sourceDraftId).toBe("other");
-  expect(host.firstElementChild?.getAttribute("data-projected")).toBe("false");
+  expect(composerDraftOf("projection-a")).toMatchObject({
+    text: "saved text",
+    sourceDraftId: "saved",
+  });
+  expect(host.firstElementChild?.getAttribute("data-projected")).toBe("true");
+});
+
+it("follows other text once it is gone, hands the text over once, and waits while held", async () => {
+  const onProject = vi.fn();
+  function Held({ hold }: { hold: boolean }) {
+    const result = useSavedDraftProjection("projection-a", block, hold, onProject);
+    return createElement("div", { "data-projected": String(result.projected) });
+  }
+  const projected = () => host.firstElementChild?.getAttribute("data-projected");
+  const render = (hold: boolean) => act(async () => root.render(createElement(Held, { hold })));
+  const newer = { text: "newer", mcpTags: [], attachments: [] };
+  setComposerDraftSnapshot("projection-a", newer);
+  await render(true);
+  await act(async () => setComposerDraftSnapshot("projection-a", { ...newer, text: "" }));
+  // A turn runs: the saved text stays in its own turn.
+  expect(projected()).toBe("false");
+  expect(composerDraftOf("projection-a").text).toBe("");
+  await render(false);
+  expect(projected()).toBe("true");
+  expect(onProject).toHaveBeenCalledExactlyOnceWith(block);
+  // It is recognized while held, so it never shows twice.
+  await render(true);
+  expect(projected()).toBe("true");
+  expect(onProject).toHaveBeenCalledTimes(1);
 });

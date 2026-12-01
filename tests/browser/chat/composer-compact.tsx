@@ -160,12 +160,25 @@ const initial: Session = {
   ...(params.has("backgroundOnly")
     ? { busy: true, backgroundTasks: ["Wait for test runs to finish"], backgroundAgents: 0 }
     : {}),
-  blocks: params.has("savedDraft")
+  // Without a folder the pane needs no Host, so this state is visible in a fixture.
+  ...(params.has("sendingSteer") ? { busy: true, cwd: "" } : {}),
+  blocks: params.has("sendingSteer")
     ? [
         ...baseBlocks,
-        { id: "saved-draft", role: "user", text: "Saved draft for editing", draft: true },
+        {
+          id: "sending-steer",
+          role: "user",
+          text: "Use the blue theme",
+          draft: true,
+          followUpDelivery: "pending",
+        },
       ]
-    : baseBlocks,
+    : params.has("savedDraft")
+      ? [
+          ...baseBlocks,
+          { id: "saved-draft", role: "user", text: "Saved draft for editing", draft: true },
+        ]
+      : baseBlocks,
   context: { used: 64000, window: 128000 },
 };
 function seedComposer() {
@@ -298,6 +311,7 @@ function Fixture() {
     visible: true,
     focused: true,
     inSplit: params.has("split"),
+    ...(params.has("sendingSteer") ? { sendingLabel: "Sending…" } : {}),
     onPaneDragStart: params.has("pane-grab")
       ? () => {
           events.paneDrags++;

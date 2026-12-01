@@ -2542,6 +2542,8 @@ function UserMessageBlock({
     delivery === "pending"
       ? deliveryDescription
       : t("Wait for the active turn to finish before retrying or removing this follow-up.");
+  // A message being sent looks like any other; only its small status says so.
+  const unsent = !!block.draft && delivery !== "pending";
   const bycoda = isOperatorUserTurn(block);
   const rawText =
     card && card.kind !== "handoff"
@@ -2704,8 +2706,8 @@ function UserMessageBlock({
         ) : null}
         {hasBubble ? (
           <div
-            data-draft={block.draft ? "true" : undefined}
-            data-chat-message-surface={block.draft ? undefined : "user"}
+            data-draft={unsent ? "true" : undefined}
+            data-chat-message-surface={unsent ? undefined : "user"}
             data-follow-up-delivery={delivery}
             data-bycoda={bycoda ? "true" : undefined}
             className={`user-message-bubble relative min-w-0 font-sans text-(--transcript-ink-body) transition-[background-color] duration-200 ${pastedTextOnly ? "" : "px-(--message-bubble-inset-x) py-(--message-bubble-inset-y) [--message-bubble-inset-x:--spacing(3.5)] [--message-bubble-inset-y:--spacing(2.5)]"} ${editing ? "edit-last-turn-bubble" : ""} w-fit ${chat ? "max-w-[min(100%,36rem)]" : "max-w-full"} rounded-(--ui-radius-popup)`}

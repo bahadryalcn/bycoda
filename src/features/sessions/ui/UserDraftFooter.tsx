@@ -5,10 +5,13 @@ import { Button } from "../../../shared/ui/Button";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Text } from "../../../shared/ui/Text";
 import { Tooltip } from "../../../shared/ui/Tooltip";
+import { isAppRequestId } from "../../../shared/lib/id/appRequestId";
 
 /**
- * The row under a queued follow-up bubble: its delivery badge, the draft actions and, when the
- * message did not arrive, the reason. It sits beside the bubble's column, not inside it.
+ * The row under a message that is not settled. A message being sent only says so, and one in doubt
+ * gives the reason and can go back to the composer. The owner's saved draft is edited and sent in
+ * the composer. Only a draft that someone else wrote is sent or removed here, because in the
+ * composer its text would look like the owner's.
  */
 export function UserDraftFooter({
   block,
@@ -36,6 +39,7 @@ export function UserDraftFooter({
     ? (heldActionTitle ?? t("Wait for the current action to finish."))
     : undefined;
   const tone = delivery === "uncertain" ? "warning" : "neutral";
+  const proposed = !delivery && (!!block.agentText || isAppRequestId(block.id));
   return (
     <div className="flex flex-wrap items-center justify-end gap-1.5">
       <Tooltip label={deliveryDescription} asChild>
@@ -51,44 +55,41 @@ export function UserDraftFooter({
         </span>
       </Tooltip>
       <span className="flex items-center gap-1">
-        {onEditDraft ? (
+        {delivery === "uncertain" && onEditDraft ? (
           <Button
             motion="none"
             variant="ghost"
             size="sm"
-            aria-label={t("Edit draft")}
             type="button"
             disabled={deliveryActive}
             disabledReason={heldReason}
             onClick={() => onEditDraft(block)}
           >
-            {t("Edit draft")}
+            {t("Put in message box")}
           </Button>
         ) : null}
-        <Button
-          motion="none"
-          variant="ghost"
-          size="sm"
-          aria-label={t("Remove draft")}
-          type="button"
-          disabled={deliveryActive}
-          disabledReason={heldReason}
-          onClick={() => onRemoveDraft?.(block)}
-        >
-          {t("Remove draft")}
-        </Button>
-        <Button
-          motion="none"
-          variant="secondary"
-          size="sm"
-          aria-label={t("Send draft")}
-          type="button"
-          disabled={deliveryActive}
-          disabledReason={heldReason}
-          onClick={() => onSendDraft?.(block)}
-        >
-          {t("Send draft")}
-        </Button>
+        {proposed && onRemoveDraft ? (
+          <Button
+            motion="none"
+            variant="ghost"
+            size="sm"
+            type="button"
+            onClick={() => onRemoveDraft(block)}
+          >
+            {t("Remove draft")}
+          </Button>
+        ) : null}
+        {proposed && onSendDraft ? (
+          <Button
+            motion="none"
+            variant="secondary"
+            size="sm"
+            type="button"
+            onClick={() => onSendDraft(block)}
+          >
+            {t("Send draft")}
+          </Button>
+        ) : null}
       </span>
       {delivery === "uncertain" ? (
         <Text as="span" size="caption" tone="secondary" className="basis-full text-end font-sans">

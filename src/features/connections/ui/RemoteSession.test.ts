@@ -2656,7 +2656,7 @@ it("transport: keeps a sent message visible until the host sync confirms it", as
   expect(secondMessages()).toHaveLength(1);
 });
 
-it("transport: shows confirmation progress while an ordinary message is in flight", async () => {
+it("transport: shows a message in flight at once, with its progress on the Send button", async () => {
   await render();
   await sendTransport("First");
   let releaseDispatch = () => {};
@@ -2667,7 +2667,9 @@ it("transport: shows confirmation progress while an ordinary message is in fligh
   await type("Second");
   await act(async () => byLabel("Send")!.click());
   expect(document.body.textContent).toContain("Second");
-  expect(document.body.textContent).toContain("Waiting for the host to confirm");
+  expect(document.body.textContent).not.toContain("Waiting for the host to confirm");
+  expect(byLabel("Sending…")?.getAttribute("aria-busy")).toBe("true");
+  expect(byLabel("Stop")).not.toBeNull();
 
   await act(async () => {
     releaseDispatch();
@@ -2675,6 +2677,7 @@ it("transport: shows confirmation progress while an ordinary message is in fligh
   });
   await settle();
   expect(commands.at(-1)).toMatchObject({ type: "send", text: "Second" });
+  expect(byLabel("Sending…")).toBeNull();
 });
 
 it("transport: keeps the first turn active while its accepted message awaits host sync", async () => {
@@ -5670,7 +5673,7 @@ it.each(pendingChoices)(
   },
 );
 
-it("shows follow-up attachment preparation and refuses repeated Send while keeping explicit Queue", async () => {
+it("shows a follow-up being prepared as its message, refuses repeated Send and keeps Queue", async () => {
   steerSupported = true;
   openRunningChat();
   await renderRemoteProbe();
@@ -5692,7 +5695,12 @@ it("shows follow-up attachment preparation and refuses repeated Send while keepi
       ]),
     ).toBe(true);
   });
-  expect(document.body.textContent).toContain("Preparing the message and attachments");
+  expect(document.body.textContent).not.toContain("Preparing the message and attachments");
+  expect(remoteOverrides.sendingLabel).toBe("Sending…");
+  const prompt = remoteOverrides.session!.blocks.find((block) => block.role === "user")!;
+  expect(
+    remoteOverrides.session?.blocks.filter((block) => block.text === "Follow-up with file"),
+  ).toEqual([expect.objectContaining({ followUpDelivery: "pending", continuationOf: prompt.id })]);
   await act(async () => {
     expect(remoteOverrides.onSubmit!("shell", "Follow-up with file", [])).toBe(false);
     expect(
@@ -5729,7 +5737,8 @@ it("shows follow-up attachment preparation and refuses repeated Send while keepi
     release();
   });
   await settle();
-  expect(document.body.textContent).not.toContain("Preparing the message and attachments");
+  expect(remoteOverrides.sendingLabel).toBeUndefined();
+  expect(remoteOverrides.session?.blocks.some((block) => block.followUpDelivery)).toBe(false);
   expect(commands.filter((command) => command.type === "steer")).toHaveLength(1);
   expect(remoteOverrides.session?.queuedMessages?.map((row) => row.text)).toEqual([
     "Explicitly queued",
@@ -6769,7 +6778,8 @@ it("shows a steer once while the Host writes it, then once as the delivered mess
   await steerEarly("Being written");
   await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages).toHaveLength(1));
   const rowId = remoteOverrides.session!.queuedMessages![0].id;
-  // The Host saved the transcript block (pending, then uncertain) while the row still exists.
+  // The Host saved the transcript block (pending, then uncertain) while the row still exists: the
+  // message shows in the chat while it is sent, and as the queue row once that is in doubt.
   for (const followUpDelivery of ["pending", "uncertain"] as const) {
     host = {
       ...host!,
@@ -6787,12 +6797,13 @@ it("shows a steer once while the Host writes it, then once as the delivered mess
     const shown = [
       ...(remoteOverrides.session?.queuedMessages ?? []),
       ...(remoteOverrides.session?.blocks ?? []).filter(
-        (block) => block.role === "user" && block.id === rowId && !block.draft,
+        (block) => block.role === "user" && block.id === rowId,
       ),
     ];
-    expect(shown).toHaveLength(1);
-    expect(remoteOverrides.session?.queuedMessages?.map((row) => row.id)).toEqual([rowId]);
-    expect(remoteOverrides.session?.blocks.filter((block) => block.id === rowId)).toHaveLength(0);
+    expect(shown.map((entry) => entry.id)).toEqual([rowId]);
+    expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(
+      followUpDelivery === "pending" ? 0 : 1,
+    );
   }
   deliverSteer(rowId);
   host = {
@@ -7653,14 +7664,12 @@ describe("Stop on a host turn", () => {
       await type("Stopped before the Host answers");
       await act(async () => byLabel("Send")!.click());
       await whenStopShown();
-      expect(document.body.textContent).toContain("Waiting for the host to confirm your request.");
+      expect(byLabel("Sending…")).not.toBeNull();
       await act(async () => stopButton()!.click());
       await settle();
       // Stop owns the feedback now: the button loads, the waiting line goes.
       expect(stoppingButton()).not.toBeNull();
-      expect(document.body.textContent).not.toContain(
-        "Waiting for the host to confirm your request.",
-      );
+      expect(byLabel("Sending…")).toBeNull();
       await act(async () => {
         dispatchDelay = undefined;
         release();
