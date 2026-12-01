@@ -15,7 +15,9 @@ import type { Session } from "../../../features/sessions/model/session";
 import type { WorkspaceTab } from "../../../features/workspace/model/layout";
 import {
   loadRecents,
+  looksLikeProject,
   newProjectPaths,
+  normalizeProjectPath,
   rememberProject,
   rememberProjectInMutation,
 } from "../../../features/projects/model/recents";
@@ -222,7 +224,8 @@ export function useProjectOpen({
     // the last one selected ends up focused.
     const picked = await pickFolders();
     await openProjects(picked);
-    return picked;
+    // The home folder and drive roots are not projects, so they were not opened.
+    return picked.map(normalizeProjectPath).filter(looksLikeProject);
   }, [openProjects]);
 
   /**

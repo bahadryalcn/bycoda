@@ -21,6 +21,7 @@ import {
   projectGroupTree,
   nextProjectGroupName,
   orderProjectGroupMembers,
+  ProjectGroupRefusal,
   saveProjectGroupMemberOrder,
   rebaseProjectGroupAssignment,
   reorderProjectGroups,
@@ -525,6 +526,81 @@ describe("linked workspace groups", () => {
     file();
     rebaseProjectGroupAssignment("/new", "/renamed");
     expect(keys()).toEqual(["/renamed"]);
+  });
+
+  describe("a renamed workspace root", () => {
+    const shop = {
+      id: "shop",
+      name: "Shop",
+      collapsed: false,
+      workspaceFile: "/shop/shop.code-workspace",
+      workspaceFolders: ["/shop", "/shop/api", "/lib"],
+    };
+    const team = { id: "team", name: "Team", collapsed: false, lockable: true };
+    const lockedKeys = () =>
+      computeLockSnapshot({
+        groups: loadProjectGroups(),
+        assignments: loadProjectGroupAssignments(),
+        hasPassword: true,
+        unlocked: new Set(),
+      }).lockedProjectKeys;
+
+    it("stays in its group, with its other members", () => {
+      saveProjectGroups([team, shop]);
+      saveProjectGroupAssignments({ "/shop": "team", "/shop/api": "shop", "/lib": "shop" });
+      rebaseProjectGroupAssignment("/shop", "/store");
+      const groups = loadProjectGroups();
+      expect(groups[1]).toMatchObject({
+        workspaceFile: "/store/shop.code-workspace",
+        workspaceFolders: ["/store", "/store/api", "/lib"],
+      });
+      const assignments = loadProjectGroupAssignments();
+      expect(assignments).toMatchObject({ "/store": "team", "/store/api": "shop", "/lib": "shop" });
+      expect(projectGroupParentId(groups[1]!, groups, assignments)).toBe("team");
+      for (const key of ["/store", "/store/api", "/lib"]) expect(lockedKeys()).toContain(key);
+    });
+
+    it("protects the new path when only the workspace protects the root", () => {
+      saveProjectGroups([{ ...shop, lockable: true }]);
+      rebaseProjectGroupAssignment("/shop", "/store");
+      expect(lockedKeys()).toContain("/store");
+    });
+
+    it.each(["bycoda.projectGroups", "bycoda.projectGroupAssignments"])(
+      "changes nothing when %s cannot be saved",
+      (failing) => {
+        saveProjectGroups([team, shop]);
+        saveProjectGroupAssignments({ "/shop": "team" });
+        const write = Storage.prototype.setItem;
+        const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+          this: Storage,
+          key: string,
+          value: string,
+        ) {
+          if (key === failing) throw new Error("full");
+          write.call(this, key, value);
+        });
+        expect(() => rebaseProjectGroupAssignment("/shop", "/store")).toThrow();
+        setItem.mockRestore();
+        expect(loadProjectGroups()[1]).toMatchObject({ workspaceFile: shop.workspaceFile });
+        expect(loadProjectGroupAssignments()).toEqual({ "/shop": "team" });
+      },
+    );
+  });
+
+  it("refuses a workspace's own folder as a member of a workspace", () => {
+    saveProjectGroups([
+      { id: "team", name: "Team", collapsed: false },
+      { id: "shop", name: "Shop", collapsed: false, workspaceFile: "/shop/shop.code-workspace" },
+      { id: "docs", name: "Docs", collapsed: false, workspaceFile: "/docs/docs.code-workspace" },
+    ]);
+    saveProjectGroupAssignments({ "/shop": "team" });
+    const open = { lockedGroupIds: noneLocked, lockedProjectKeys: noneLocked };
+    for (const picked of [["/shop"], ["/docs"], ["/new", "/shop"]])
+      expect(() => changeProjectGroupMembers("shop", picked, open)).toThrow(ProjectGroupRefusal);
+    expect(loadProjectGroupAssignments()).toEqual({ "/shop": "team" });
+    changeProjectGroupMembers("team", ["/docs"], open);
+    expect(loadProjectGroupAssignments()).toEqual({ "/shop": "team", "/docs": "team" });
   });
 
   it("files nothing when the automatic filing cannot be remembered", () => {

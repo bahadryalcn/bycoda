@@ -419,6 +419,68 @@ describe("adoptLocalProjects", () => {
   });
 });
 
+describe("the group of a project that sync adds", () => {
+  beforeEach(mockLocalStorage);
+
+  const APP = "/code/app";
+  const cases = [
+    { name: "adopted", key: APP, environment: "env-own" },
+    { name: "auto-added", key: `remote://env-a${APP}`, environment: "env-a" },
+    { name: "clicked", key: `remote://env-a${APP}`, environment: "env-a" },
+  ] as const;
+
+  async function offer(environment: string) {
+    const sync = await load();
+    const groups = await import("../../projects/model/projectGroups");
+    const projects = await import("./syncProjects");
+    const recents = await import("../../projects/model/recents");
+    groups.saveProjectGroups([{ id: "secret", name: "Secret", collapsed: false, lockable: true }]);
+    projects.setLocalHostEnvironmentId("env-own");
+    sync.setRemoteOpenTargets([target("env-a").value]);
+    const projectId = idOf(APP, environment);
+    projects.applyRemoteProjectRecords(PEER, [
+      pathRecord(APP, environment),
+      {
+        table: "assignment",
+        id: projectId,
+        rev: 2,
+        value: { projectId, groupId: "secret" },
+      } as never,
+    ]);
+    const add = {
+      adopted: () => sync.adoptLocalProjects(async () => true),
+      "auto-added": () => sync.autoAddRemoteProjects(),
+      clicked: () => sync.openSyncedProjectRemotely(projectId),
+    };
+    return { groups, recents, add };
+  }
+
+  it.each(cases)("is already set when it is $name", async ({ name, key, environment }) => {
+    const { groups, recents, add } = await offer(environment);
+    await add[name]();
+    expect(recents.loadRecents().map((item) => item.path)).toEqual([key]);
+    const assignments = groups.loadProjectGroupAssignments();
+    expect(assignments).toEqual({ [pathKey(key)]: "secret" });
+    expect([...groups.automaticFilingKeys(assignments)]).toEqual([pathKey(key)]);
+  });
+
+  it.each(cases)(
+    "keeps it off the rail when it is $name and the filing cannot be saved",
+    async ({ name, environment }) => {
+      const { groups, recents, add } = await offer(environment);
+      const write = localStorage.setItem;
+      localStorage.setItem = (key, value) => {
+        if (key === "bycoda.projectGroupAssignments") throw new Error("full");
+        write(key, value);
+      };
+      await add[name]().catch(() => undefined);
+      localStorage.setItem = write;
+      expect(recents.loadRecents()).toEqual([]);
+      expect(groups.loadProjectGroupAssignments()).toEqual({});
+    },
+  );
+});
+
 describe("nameAutoAddedProjects", () => {
   beforeEach(mockLocalStorage);
 

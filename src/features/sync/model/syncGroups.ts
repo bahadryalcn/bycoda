@@ -2,7 +2,7 @@ import {
   automaticFilingKeys,
   loadProjectGroupAssignments,
   loadProjectGroups,
-  markAutomaticFilings,
+  ownerFilingChoices,
   projectGroupIncludesWorkspaceRoot,
   projectGroupWorkspaceRoot,
   reorderProjectGroups,
@@ -12,7 +12,12 @@ import {
 } from "../../projects/public/projectGroups";
 import { knownProjectPaths } from "../../projects/public/recents";
 import { pathKey } from "../../../shared/lib/paths";
-import { localPathKeyForProjectId, localProjectIdsByPath } from "./syncProjects";
+import {
+  localPathKeyForProjectId,
+  localProjectIdsByPath,
+  projectIdForPath,
+  syncStorageError,
+} from "./syncProjects";
 import { isLocationProjectId } from "./syncProjectId";
 import { localMachineId } from "./syncMachineId";
 import { mergeIdOrder } from "./syncOrder";
@@ -20,8 +25,8 @@ import {
   hasPulled,
   knownRecordIds,
   knownRecordValue,
+  pendingLocalChange,
   queueLocalChange,
-  takeOutbox,
 } from "./syncPeerState";
 import type {
   SyncAssignmentValue,
@@ -33,18 +38,34 @@ import type {
 
 type SeenKind = "seenGroups" | "seenAssignments";
 
+// Assignments are keyed by project id, whose scheme changed; group ids did not.
+const SEEN_ASSIGNMENTS_PREFIX = "bycoda.sync.seenAssignments.v2:";
+
 function seenKey(kind: SeenKind, machineId: string): string {
-  // Assignments are keyed by project id, whose scheme changed; group ids did not.
   return kind === "seenAssignments"
-    ? `bycoda.sync.seenAssignments.v2:${machineId}`
+    ? `${SEEN_ASSIGNMENTS_PREFIX}${machineId}`
     : `bycoda.sync.${kind}:${machineId}`;
+}
+
+/** Throws when the value cannot be saved, so the cycle stops before it commits a revision. */
+function saveSyncItem(key: string, value: unknown): void {
+  const json = JSON.stringify(value);
+  try {
+    if (localStorage.getItem(key) !== json) localStorage.setItem(key, json);
+  } catch {
+    throw syncStorageError();
+  }
 }
 
 /** Ids this machine has itself held locally. Only those may be tombstoned:
  * a record merely absent here may be another machine's data. */
 function loadSeen(kind: SeenKind, machineId: string): Set<string> {
+  return readSeen(seenKey(kind, machineId));
+}
+
+function readSeen(key: string): Set<string> {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(seenKey(kind, machineId)) ?? "[]");
+    const parsed: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
     return new Set(
       Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [],
     );
@@ -54,11 +75,78 @@ function loadSeen(kind: SeenKind, machineId: string): Set<string> {
 }
 
 function saveSeen(kind: SeenKind, machineId: string, ids: Set<string>): void {
-  try {
-    localStorage.setItem(seenKey(kind, machineId), JSON.stringify([...ids]));
-  } catch {
-    // ignored; re-learned on the next capture
+  saveSyncItem(seenKey(kind, machineId), [...ids]);
+}
+
+/**
+ * Saves filings with the ids seen here. Ids of removed or waiting filings leave first and new
+ * ones join last, so stopping after any save never reads as the owner taking a project out.
+ */
+function saveFilings(
+  machineId: string,
+  seen: Set<string>,
+  assignments: Record<string, string> | undefined,
+): void {
+  const held = [...loadSeen("seenAssignments", machineId)].filter((id) => seen.has(id));
+  saveSeen("seenAssignments", machineId, new Set(held));
+  if (assignments && !saveProjectGroupAssignments(assignments)) throw syncStorageError();
+  saveSeen("seenAssignments", machineId, seen);
+}
+
+/**
+ * Forgets on every Host that the project at `path` was filed here, so its missing filing never
+ * reads as the owner taking it out. Offline Hosts count too: they may not be read again before a
+ * project is opened at this path. Throws when that cannot be saved.
+ */
+export function forgetSeenProject(path: string): void {
+  const ids = [localProjectIdsByPath()[pathKey(path)], projectIdForPath(path)];
+  const keys: string[] = [];
+  for (let index = 0; index < localStorage.length; index++) {
+    const key = localStorage.key(index);
+    if (key?.startsWith(SEEN_ASSIGNMENTS_PREFIX)) keys.push(key);
   }
+  for (const key of keys)
+    saveSyncItem(
+      key,
+      [...readSeen(key)].filter((id) => !ids.includes(id)),
+    );
+}
+
+type HostFilings = {
+  /** The owner's choices that this Host's last capture read. Newer ones beat a late read. */
+  choices: Readonly<Record<string, number>>;
+  /**
+   * Filings kept here while this Host's group is missing, by project id. Each counts only for
+   * this Host, and only while the group and the owner's last choice are still the same.
+   */
+  waiting: Record<string, { groupId: string; choice: number }>;
+};
+
+/** Undefined before the first save. Unreadable details stop sync: they may hide an owner's move. */
+function loadHostFilings(machineId: string): HostFilings | undefined {
+  const raw = localStorage.getItem(`bycoda.sync.filings:${machineId}`);
+  if (raw === null) return undefined;
+  try {
+    const { choices, waiting } = JSON.parse(raw) as HostFilings;
+    if (choices && waiting && typeof choices === "object" && typeof waiting === "object")
+      return { choices, waiting };
+  } catch {
+    // Reported below without the stored text.
+  }
+  throw new Error("Library sync stopped because saved group details could not be read.");
+}
+
+function saveHostFilings(machineId: string, filings: HostFilings): void {
+  saveSyncItem(`bycoda.sync.filings:${machineId}`, filings);
+}
+
+/**
+ * Before the first pull from a Host, which comes before its first capture: remembers the owner's
+ * choices so far. Kept when an interrupted first pull runs again.
+ */
+export function rememberOwnerChoices(machineId: string): void {
+  if (!loadHostFilings(machineId))
+    saveHostFilings(machineId, { choices: ownerFilingChoices(), waiting: {} });
 }
 
 const GROUP_ORDER_ID = "groups";
@@ -204,7 +292,7 @@ function applyWorkspaceLayouts(machineId: string, records: readonly SyncRecord[]
       syncedWorkspace: { rootProjectId, includesRoot, sourceMachineId, path, parentId },
     };
   });
-  if (changed) saveProjectGroups(groups);
+  if (changed && !saveProjectGroups(groups)) throw syncStorageError();
 }
 
 /** Queues every local group, and every assignment this machine can resolve
@@ -274,41 +362,49 @@ function captureAssignments(
   localGroupIds: ReadonlySet<string>,
 ): void {
   const assignments = loadProjectGroupAssignments();
-  const seen = loadSeen("seenAssignments", machineId);
+  // A project that left this computer was not taken out of its group here.
+  const keyById = new Map(Object.entries(pathToProjectId).map(([key, id]) => [id, key]));
+  const seen = new Set([...loadSeen("seenAssignments", machineId)].filter((id) => keyById.has(id)));
   const assigned = new Set<string>();
-  const automatic = automaticFilingKeys(assignments);
-  const pending = new Map(
-    automatic.size > 0
-      ? takeOutbox(machineId).flatMap(({ table, id, value }) =>
-          table === "assignment" ? [[id, value] as const] : [],
-        )
-      : [],
-  );
+  const imported = automaticFilingKeys(assignments);
+  const choices = ownerFilingChoices();
+  const waiting: HostFilings["waiting"] = {};
+  for (const [projectId, entry] of Object.entries(loadHostFilings(machineId)?.waiting ?? {})) {
+    const key = keyById.get(projectId);
+    if (key && assignments[key] === entry.groupId && (choices[key] ?? 0) === entry.choice)
+      waiting[projectId] = entry;
+  }
   let adopted = false;
   for (const [pathKeyValue, groupId] of Object.entries(assignments)) {
     const projectId = pathToProjectId[pathKeyValue];
     if (!projectId) continue;
     assigned.add(projectId);
-    const hostValue = automatic.has(pathKeyValue)
-      ? hostFiling(machineId, projectId, localGroupIds)
-      : undefined;
-    if (hostValue && hostValue.groupId !== groupId) {
-      // An automatic filing never replaces another computer's, whatever was read or queued
-      // before. An unsent removal is the owner's, so it goes first.
-      if (pending.get(projectId) === null) continue;
-      if (pending.has(projectId)) queueLocalChange(machineId, "assignment", projectId, hostValue);
-      if (localGroupIds.has(hostValue.groupId)) {
-        assignments[pathKeyValue] = hostValue.groupId;
-        seen.add(projectId);
-        adopted = true;
-      } else {
-        // Its group has not arrived: keep this filing here, unsent, until it does.
-        seen.delete(projectId);
+    const automatic = imported.has(pathKeyValue) || projectId in waiting;
+    if (automatic) {
+      const queued = pendingLocalChange(machineId, "assignment", projectId);
+      if (queued && !queued.automatic) {
+        // The owner's unsent move or removal goes first.
+        if (queued.value) seen.add(projectId);
+        continue;
       }
-      continue;
+      const hostValue = hostFiling(machineId, projectId, localGroupIds);
+      if (hostValue && hostValue.groupId !== groupId) {
+        // An automatic filing never replaces another computer's, whatever was read or queued
+        // before.
+        if (queued) queueLocalChange(machineId, "assignment", projectId, hostValue, true);
+        if (localGroupIds.has(hostValue.groupId)) {
+          assignments[pathKeyValue] = hostValue.groupId;
+          seen.add(projectId);
+          adopted = true;
+        } else {
+          // Its group has not arrived: keep this filing here, unsent, until it does.
+          seen.delete(projectId);
+        }
+        continue;
+      }
     }
     const value: SyncAssignmentValue = { projectId, groupId };
-    queueLocalChange(machineId, "assignment", projectId, value);
+    queueLocalChange(machineId, "assignment", projectId, value, automatic);
     seen.add(projectId);
   }
   const known = new Set(knownRecordIds(machineId, "assignment"));
@@ -337,8 +433,8 @@ function captureAssignments(
       adopted = true;
     }
   }
-  if (adopted) saveProjectGroupAssignments(assignments);
-  saveSeen("seenAssignments", machineId, seen);
+  saveFilings(machineId, seen, adopted ? assignments : undefined);
+  saveHostFilings(machineId, { choices, waiting });
 }
 
 /** Applies incoming group and assignment records. A group tombstone
@@ -347,10 +443,18 @@ function captureAssignments(
  * the projectId it is for (see `captureLocalGroupChanges`); it is applied
  * through `localPathKeyForProjectId`, and skipped when this machine has no
  * local path for that projectId, or no such group, yet. A later capture adopts
- * it once both are here. Until then a filing made here stays, but is not sent.
- * `collapsed` is this machine's own UI state and survives every apply. */
+ * it once both are here. Until then a filing made here stays, but is not sent
+ * to this Host. A filing the owner changed since this Host's last capture is
+ * left alone: the record is older than their choice, which the next capture sends.
+ * `collapsed` is this machine's own UI state and survives every apply.
+ * Throws when anything cannot be saved, so the records are read again. */
 export function applyRemoteGroupRecords(machineId: string, records: readonly SyncRecord[]): void {
   const groupRecords = records.filter((record) => record.table === "group");
+  const assignmentRecords = records.filter((record) => record.table === "assignment");
+  // Read before any group changes.
+  const previous = loadProjectGroupAssignments();
+  const choices = assignmentRecords.length > 0 ? ownerFilingChoices() : {};
+  const hostFilings = assignmentRecords.length > 0 ? loadHostFilings(machineId) : undefined;
   if (groupRecords.length > 0) {
     let groups = loadProjectGroups();
     const seen = loadSeen("seenGroups", machineId);
@@ -374,9 +478,9 @@ export function applyRemoteGroupRecords(machineId: string, records: readonly Syn
         seen.add(record.id);
       }
     }
-    saveProjectGroups(groups);
+    if (!saveProjectGroups(groups)) throw syncStorageError();
     saveSeen("seenGroups", machineId, seen);
-    saveProjectGroupAssignments(loadProjectGroupAssignments(loadProjectGroups()));
+    if (!saveProjectGroupAssignments(loadProjectGroupAssignments())) throw syncStorageError();
   }
   const orderValue = records.find((record) => record.table === "groupOrder")?.value as
     | SyncGroupOrderValue
@@ -389,9 +493,9 @@ export function applyRemoteGroupRecords(machineId: string, records: readonly Syn
       (id, i) => local.has(id) && orderValue.order.indexOf(id) === i,
     );
     const included = new Set(remote);
-    reorderProjectGroups([...remote, ...localIds.filter((id) => !included.has(id))]);
+    if (!reorderProjectGroups([...remote, ...localIds.filter((id) => !included.has(id))]))
+      throw syncStorageError();
   }
-  const assignmentRecords = records.filter((record) => record.table === "assignment");
   if (
     groupRecords.length ||
     assignmentRecords.length ||
@@ -402,15 +506,32 @@ export function applyRemoteGroupRecords(machineId: string, records: readonly Syn
   const assignments = loadProjectGroupAssignments();
   const seenAssignments = loadSeen("seenAssignments", machineId);
   const groupIds = new Set(loadProjectGroups().map((group) => group.id));
-  const waiting: Record<string, string> = {};
+  const waiting = { ...hostFilings?.waiting };
+  let nowWaiting = false;
   for (const record of assignmentRecords) {
     const pathKeyValue = localPathKeyForProjectId(record.id);
     const value = record.value as SyncAssignmentValue | null;
+    if (
+      pathKeyValue &&
+      hostFilings &&
+      choices[pathKeyValue] !== hostFilings.choices[pathKeyValue] &&
+      // A choice of a group that this batch removed no longer exists, so it cannot be sent.
+      assignments[pathKeyValue] === previous[pathKeyValue]
+    )
+      continue;
     if (!pathKeyValue || (value?.groupId && !groupIds.has(value.groupId))) {
       // This machine does not hold the new filing, so it must not later read as removed here.
       seenAssignments.delete(record.id);
-      if (pathKeyValue && assignments[pathKeyValue])
-        waiting[pathKeyValue] = assignments[pathKeyValue];
+      const groupId = pathKeyValue && assignments[pathKeyValue];
+      // A group this Host deleted never arrives, so nothing waits for it.
+      const deleted =
+        value != null &&
+        (groupRecords.some((group) => group.id === value.groupId && !group.value) ||
+          knownRecordValue(machineId, "group", value.groupId) === null);
+      if (pathKeyValue && groupId && !deleted) {
+        waiting[record.id] = { groupId, choice: choices[pathKeyValue] ?? 0 };
+        nowWaiting = true;
+      }
       continue;
     }
     if (value?.groupId) {
@@ -421,8 +542,6 @@ export function applyRemoteGroupRecords(machineId: string, records: readonly Syn
       seenAssignments.delete(record.id);
     }
   }
-  if (Object.keys(waiting).length > 0 && !markAutomaticFilings(waiting))
-    throw new Error("Library sync progress could not be saved in this app. Retry sync.");
-  saveProjectGroupAssignments(assignments);
-  saveSeen("seenAssignments", machineId, seenAssignments);
+  if (nowWaiting) saveHostFilings(machineId, { choices: hostFilings?.choices ?? choices, waiting });
+  saveFilings(machineId, seenAssignments, assignments);
 }

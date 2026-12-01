@@ -10,7 +10,6 @@ import {
 } from "../../../features/workspace/model/layout";
 import {
   archiveProject,
-  forgetProject,
   looksLikeProject,
   normalizeProjectPath,
   rememberProject,
@@ -22,6 +21,7 @@ import { loadProjectSidebarTab } from "../../../features/settings/model/projectS
 import type { SidebarTabId } from "../../../features/settings/model/appearance";
 import { t } from "../../../shared/i18n";
 import { removeProjectData } from "../../../features/projects/model/projectData";
+import { purgeProject } from "../../../features/sync/model/syncProjectRemoval";
 import { filterTabsForProject } from "../../../features/workspace/model/workspaceTabGroups";
 import { cancelHarnessTurn, forgetHarnessSession } from "../../../integrations/harness";
 import { sessionChildHarnesses } from "../../../features/sessions/model/handoff";
@@ -159,7 +159,7 @@ export function useProjectRemoval({
       }
       const wasCurrent = sameProjectPath(projectCwdRef.current, normalized);
       const remaining = await withRoomPrivacyMutation(() =>
-        options.purgeData ? forgetProject(normalized) : archiveProject(normalized),
+        options.purgeData ? purgeProject(normalized) : archiveProject(normalized),
       );
       if (options.purgeData) {
         forgetProjectLocation(normalized);

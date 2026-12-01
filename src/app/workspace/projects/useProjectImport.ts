@@ -119,7 +119,8 @@ export function useProjectImport({
         // Missing folders join later when the workspace is synchronized. The lock is read again
         // because a group can be locked while the projects open.
         if (importable().length === 0) return false;
-        importWorkspaceGroup(workspace.name, file, found, getGroupLockView().lock);
+        if (!importWorkspaceGroup(workspace.name, file, found, getGroupLockView().lock))
+          throw new Error(t("Could not save project group membership."));
         return true;
       });
       if (!opened) {

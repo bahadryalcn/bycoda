@@ -1,7 +1,7 @@
 import type { LockSnapshot } from "../../group-lock/public/lockState";
 import { withRoomPrivacyMutation } from "../../group-lock/public/roomPrivacy";
 import { t } from "../../../shared/i18n";
-import { parentPath, pathKey, slash } from "../../../shared/lib/paths";
+import { parentPath, pathKey, rebasePath, slash } from "../../../shared/lib/paths";
 import { moveIdByStep, orderByIds, type MoveStep } from "../../../shared/lib/reorder";
 import { normalizeProjectMascotName } from "./projectMascots";
 import { TAB_GROUP_COLORS, tabGroupColor } from "../../workspace/model/tabGroups";
@@ -15,7 +15,7 @@ import {
 
 const GROUPS_KEY = "bycoda.projectGroups";
 const ASSIGNMENTS_KEY = "bycoda.projectGroupAssignments";
-const AUTOMATIC_FILINGS_KEY = "bycoda.automaticProjectFilings";
+const FILING_STATE_KEY = "bycoda.projectFilingState";
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export type ProjectGroup = {
@@ -449,76 +449,151 @@ export function useProjectGroupAssignments(): Record<string, string> {
   );
 }
 
+/** What this computer alone knows about its filings, by path key. */
+type FilingState = {
+  /** Filings (path key to group id) that the owner did not make here. Every other one is theirs. */
+  automatic: Record<string, string>;
+  /** The number of the owner's last choice for a path, also when they chose no group. */
+  choices: Record<string, number>;
+  lastChoice: number;
+};
+
 /**
- * Saves the whole map. `chosen` names the paths the owner just filed: picking the group an
- * import already used makes that filing the owner's. Any other filing that changes stops being
- * automatic on its own.
+ * Saves the whole map. `chosen` names the paths the owner just filed or unfiled: picking the
+ * group an import already used makes that filing the owner's. The choice is saved first, so a
+ * failed save never leaves an owner's filing marked automatic. Any other filing that changes
+ * stops being automatic on its own.
  */
 export function saveProjectGroupAssignments(
   assignments: Record<string, string>,
   chosen: readonly string[] = [],
 ): boolean {
+  // Unreadable state stops sync, but never the owner: a move into a protected group must work.
+  const state = loadFilingState();
+  let next = state;
+  if (state && chosen.length > 0) {
+    const automatic = { ...state.automatic };
+    const choices = { ...state.choices };
+    const lastChoice = state.lastChoice + 1;
+    for (const key of chosen.map(pathKey)) {
+      delete automatic[key];
+      choices[key] = lastChoice;
+    }
+    next = { automatic, choices, lastChoice };
+    if (!saveFilingState(next)) return false;
+  }
   try {
     localStorage.setItem(ASSIGNMENTS_KEY, JSON.stringify(assignments));
   } catch {
+    if (state && next !== state) saveFilingState(state);
     return false;
   }
-  const filings = loadAutomaticFilings();
-  const chosenKeys = new Set(chosen.map(pathKey));
-  const kept = Object.entries(filings).filter(
-    ([key, groupId]) => assignments[key] === groupId && !chosenKeys.has(key),
-  );
-  if (kept.length < Object.keys(filings).length) saveAutomaticFilings(Object.fromEntries(kept));
+  if (next) {
+    const marks = Object.entries(next.automatic);
+    const kept = marks.filter(([key, groupId]) => assignments[key] === groupId);
+    // Only frees storage: a mark counts only while its group matches the filing.
+    if (kept.length < marks.length)
+      saveFilingState({ ...next, automatic: Object.fromEntries(kept) });
+  }
   notifyProjectPathsChanged();
   return true;
 }
 
-function loadAutomaticFilings(): Record<string, string> {
+function isRecordOf(value: unknown, type: "string" | "number"): boolean {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.values(value).every((entry) => typeof entry === type)
+  );
+}
+
+/** Null when the saved state cannot be read. Nothing saved yet is not an error. */
+function loadFilingState(): FilingState | null {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem(AUTOMATIC_FILINGS_KEY) ?? "{}");
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-    return Object.fromEntries(
-      Object.entries(parsed).filter(
-        (entry): entry is [string, string] => typeof entry[1] === "string",
-      ),
-    );
+    const raw = localStorage.getItem(FILING_STATE_KEY);
+    if (raw === null) return { automatic: {}, choices: {}, lastChoice: 0 };
+    const state = JSON.parse(raw) as FilingState | null;
+    return isRecordOf(state?.automatic, "string") &&
+      isRecordOf(state?.choices, "number") &&
+      Number.isSafeInteger(state?.lastChoice)
+      ? state
+      : null;
   } catch {
-    return {};
+    return null;
   }
 }
 
-function saveAutomaticFilings(filings: Record<string, string>): boolean {
+function saveFilingState(state: FilingState): boolean {
   try {
-    localStorage.setItem(AUTOMATIC_FILINGS_KEY, JSON.stringify(filings));
+    localStorage.setItem(FILING_STATE_KEY, JSON.stringify(state));
     return true;
   } catch {
     return false;
   }
 }
 
-/**
- * Remembers, on this computer only, filings (path key to group id) that the owner did not make
- * here. Sync never sends one over another computer's filing. Every other filing is the owner's.
- * Call it before saving the assignments, so a failed save never makes one look like the owner's.
- */
-export function markAutomaticFilings(filings: Record<string, string>): boolean {
-  return saveAutomaticFilings({ ...loadAutomaticFilings(), ...filings });
+/** For sync, which must stop rather than read an unknown filing as the owner's. */
+function requireFilingState(): FilingState {
+  const state = loadFilingState();
+  if (!state)
+    throw new Error("Library sync stopped because saved group details could not be read.");
+  return state;
 }
 
-/** The path keys in `assignments` whose filing is still automatic. */
+/**
+ * Remembers filings that the owner did not make here. Sync never sends one over another
+ * computer's filing. Call it before saving the assignments, so a failed save never makes one look
+ * like the owner's.
+ */
+function markAutomaticFilings(filings: Record<string, string>): boolean {
+  const state = loadFilingState();
+  return !!state && saveFilingState({ ...state, automatic: { ...state.automatic, ...filings } });
+}
+
+/** The path keys in `assignments` whose filing is still automatic. Throws on unreadable state. */
 export function automaticFilingKeys(assignments: Record<string, string>): Set<string> {
   return new Set(
-    Object.entries(loadAutomaticFilings()).flatMap(([key, groupId]) =>
+    Object.entries(requireFilingState().automatic).flatMap(([key, groupId]) =>
       assignments[key] === groupId ? [key] : [],
     ),
   );
 }
 
-/** Keeps a filing automatic when its project's path changes. Call it before saving the move. */
-export function carryAutomaticFiling(oldKey: string, newKey: string): void {
-  const groupId = loadAutomaticFilings()[oldKey];
-  if (groupId && loadProjectGroupAssignments()[oldKey] === groupId)
-    markAutomaticFilings({ [newKey]: groupId });
+/** Each path key's last owner choice; a changed number is a newer one. Throws on unreadable state. */
+export function ownerFilingChoices(): Readonly<Record<string, number>> {
+  return requireFilingState().choices;
+}
+
+/**
+ * Keeps a filing automatic, or the owner's, when its project's path changes. Call it before
+ * saving the move, and do not save the move when this is false.
+ */
+export function carryFilingState(oldKey: string, newKey: string): boolean {
+  const state = loadFilingState();
+  if (!state) return false;
+  const { [newKey]: _mark, ...automatic } = state.automatic;
+  const { [newKey]: _choice, ...choices } = state.choices;
+  const groupId = state.automatic[oldKey];
+  if (groupId && loadProjectGroupAssignments()[oldKey] === groupId) automatic[newKey] = groupId;
+  if (oldKey in state.choices) choices[newKey] = state.choices[oldKey];
+  if (automatic[newKey] === state.automatic[newKey] && choices[newKey] === state.choices[newKey])
+    return true;
+  return saveFilingState({ ...state, automatic, choices });
+}
+
+/**
+ * Makes a filing that outlives its project's data automatic, so it never replaces a later move
+ * on another computer. Throws when that cannot be saved. Returns an undo.
+ */
+export function releaseProjectFiling(path: string): () => void {
+  const key = pathKey(path);
+  const groupId = loadProjectGroupAssignments()[key];
+  const state = loadFilingState();
+  if (!groupId || state?.automatic[key] === groupId) return () => {};
+  if (!state || !markAutomaticFilings({ [key]: groupId }))
+    throw new Error(t("Could not save project group assignment."));
+  return () => void saveFilingState(state);
 }
 
 export function projectGroupIdForPath(
@@ -544,26 +619,100 @@ export function setProjectGroupAssignment(
 }
 
 /**
- * Unfiles a project whose data was removed. A workspace root stays filed: its filing decides where
- * the whole workspace sits, and so the tag and lock that the workspace's other projects inherit.
+ * Unfiles a project whose data was removed, which is not a choice to send to other computers. A
+ * workspace root stays filed: its filing decides where the whole workspace sits, and so the tag
+ * and lock that the workspace's other projects inherit.
  */
 export function removeProjectGroupAssignment(path: string): void {
-  if (projectGroupWorkspaceRootKeys(loadProjectGroups()).has(pathKey(path))) return;
-  setProjectGroupAssignment(path, null);
+  const key = pathKey(path);
+  if (projectGroupWorkspaceRootKeys(loadProjectGroups()).has(key)) return;
+  const { [key]: filed, ...next } = loadProjectGroupAssignments();
+  if (filed && !saveProjectGroupAssignments(next))
+    throw new Error(t("Could not save project group assignment."));
 }
 
-export function rebaseProjectGroupAssignment(from: string, to: string): void {
-  const next = loadProjectGroupAssignments();
+/** The group with its workspace root moved from `from` to `to`, or the same group. */
+function moveWorkspaceRoot(
+  group: ProjectGroup,
+  from: string,
+  to: string,
+  rootProjectId: string | undefined,
+): ProjectGroup {
+  const root = projectGroupWorkspaceRoot(group);
+  if (!root || pathKey(root) !== pathKey(from)) return group;
+  const { workspaceFile, workspaceFolders = [], syncedWorkspace } = group;
+  return {
+    ...group,
+    ...(workspaceFile
+      ? {
+          workspaceFile: rebasePath(workspaceFile, from, to),
+          workspaceFolders: workspaceFolders.map((path) => rebasePath(path, from, to)),
+        }
+      : {}),
+    ...(syncedWorkspace?.path && pathKey(syncedWorkspace.path) === pathKey(from)
+      ? {
+          syncedWorkspace: {
+            ...syncedWorkspace,
+            path: to,
+            ...(rootProjectId && { rootProjectId }),
+          },
+        }
+      : {}),
+  };
+}
+
+/**
+ * Follows a renamed project folder. A workspace whose root moved is saved first: its members
+ * inherit the lock and tag of the group its root is filed in. `rootProjectId` is the new path's
+ * sync id.
+ */
+export function rebaseProjectGroupAssignment(
+  from: string,
+  to: string,
+  rootProjectId?: string,
+): void {
   const oldKey = pathKey(from);
   const newKey = pathKey(to);
-  if (oldKey === newKey || !(oldKey in next)) return;
-  if (!(newKey in next)) {
-    carryAutomaticFiling(oldKey, newKey);
-    next[newKey] = next[oldKey];
+  if (oldKey === newKey) return;
+  const groups = loadProjectGroups();
+  const movedGroups = groups.map((group) => moveWorkspaceRoot(group, from, to, rootProjectId));
+  const workspaces = groups.filter((group, index) => group !== movedGroups[index]);
+  const before = loadProjectGroupAssignments(groups);
+  const next = { ...before };
+  const moves: [string, string][] = [];
+  if (workspaces.length > 0) {
+    // A leftover filing at the new path must not move the workspace.
+    delete next[newKey];
+    // Listed folders move on disk too. Their old filing stays until their own path is updated.
+    for (const path of workspaces.flatMap((group) => group.workspaceFolders ?? [])) {
+      const key = pathKey(path);
+      const movedKey = pathKey(rebasePath(path, from, to));
+      if (key !== oldKey && key !== movedKey && next[key] && !next[movedKey]) {
+        moves.push([key, movedKey]);
+        next[movedKey] = next[key];
+      }
+    }
+  }
+  if (before[oldKey] && !next[newKey]) {
+    moves.push([oldKey, newKey]);
+    next[newKey] = before[oldKey];
   }
   delete next[oldKey];
-  if (!saveProjectGroupAssignments(next))
+  const filingsChanged = moves.length > 0 || oldKey in before || before[newKey] !== next[newKey];
+  if (workspaces.length === 0 && !filingsChanged) return;
+  if (workspaces.length > 0 && !saveProjectGroups(movedGroups))
     throw new Error(t("Could not save project group assignment."));
+  if (
+    filingsChanged &&
+    !(
+      moves.every(([key, movedKey]) => carryFilingState(key, movedKey)) &&
+      saveProjectGroupAssignments(next)
+    )
+  ) {
+    // With the new root but the old filing, the workspace would leave its group.
+    if (workspaces.length > 0) saveProjectGroups(groups);
+    throw new Error(t("Could not save project group assignment."));
+  }
 }
 
 /** False when the group does not exist or the change could not be saved. */
@@ -779,17 +928,16 @@ export function importWorkspaceGroup(
   const { linked, matches } = workspaceImportMatches(name, file, loadProjectGroups());
   const group = ensureGroup(linked || matches.length === 1 ? matches[0] : undefined, name);
   if (!group || !fileAutomatically(group.id, paths)) return null;
-  linkProjectGroup(group.id, file, folders);
-  return group;
+  return linkProjectGroup(group.id, file, folders) ? group : null;
 }
 
-/** Remembers the workspace file a group mirrors and the folders it listed. */
+/** Remembers the workspace file a group mirrors and the folders it listed. False when not saved. */
 export function linkProjectGroup(
   id: string,
   workspaceFile: string,
   folders: readonly string[],
-): void {
-  updateProjectGroup(id, (group) => ({
+): boolean {
+  return updateProjectGroup(id, (group) => ({
     ...group,
     workspaceFile,
     workspaceFolders: [...folders],
@@ -804,24 +952,36 @@ export function unlinkProjectGroup(id: string): void {
   });
 }
 
+/** Why the owner's change was not allowed. Its text names nothing and says what to do instead. */
+export class ProjectGroupRefusal extends Error {}
+
 /**
- * Moves the projects the owner picked into the group. Changes nothing when the group is gone, or
- * when it or one of the projects is locked or hidden.
+ * Moves the projects the owner picked into the group. Changes nothing when the group is gone,
+ * when it or one of the projects is locked or hidden, or when a workspace would get a workspace's
+ * own folder: no workspace can be a parent, so that root's workspace would leave its group and
+ * lose the lock and tag it inherits.
  */
 export function changeProjectGroupMembers(
   id: string,
   add: readonly string[],
   lock: LockSnapshot,
 ): void {
+  const groups = loadProjectGroups();
+  const target = groups.find((group) => group.id === id);
   if (
-    !loadProjectGroups().some((group) => group.id === id) ||
+    !target ||
     lock.lockedGroupIds.has(id) ||
     add.some((path) => lock.lockedProjectKeys.has(pathKey(path)))
   )
-    throw new Error(
+    throw new ProjectGroupRefusal(
       t(
         "The project could not be added to this group. Check your locked and hidden groups, then try again.",
       ),
+    );
+  const roots = projectGroupWorkspaceRootKeys(groups);
+  if (isWorkspaceProjectGroup(target) && add.some((path) => roots.has(pathKey(path))))
+    throw new ProjectGroupRefusal(
+      t("A workspace's own folder cannot be added to a workspace. Choose another folder."),
     );
   const assignments = loadProjectGroupAssignments();
   for (const path of add) assignments[pathKey(path)] = id;

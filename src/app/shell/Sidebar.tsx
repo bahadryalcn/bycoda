@@ -585,7 +585,7 @@ type Props = {
   onOpenCrewSession?: (target: BackgroundSessionTarget) => void | Promise<void>;
   recentSessions?: RecentSessionsSource;
   onSelectProject?: (path: string) => void;
-  onOpenProject?: () => void;
+  onOpenProject?: () => void | Promise<readonly string[]>;
   onOpenSyncedProject?: (projectId: string, name: string) => void | Promise<void>;
   onRemoveProject?: (path: string, options: { purgeData: boolean }) => void | Promise<void>;
   onRenameProjectFolder?: (path: string, name: string) => Promise<void>;
@@ -5027,7 +5027,7 @@ function SidebarComponent({
                 }}
                 onOpenProject={() => {
                   setProjectNavigationAnchor(null);
-                  onOpenProject();
+                  return onOpenProject();
                 }}
                 onOpenSyncedProject={onOpenSyncedProject}
                 onRemoveProject={onRemoveProject}
@@ -5236,7 +5236,7 @@ function SidebarProjectPicker({
   recents: RecentProject[];
   busy: boolean;
   onSelectProject: (path: string) => void;
-  onOpenProject?: () => void;
+  onOpenProject?: Props["onOpenProject"];
   onRemoveProject?: Props["onRemoveProject"];
   onNew?: () => string | void;
   onChooseNewSessionProject?: () => void;

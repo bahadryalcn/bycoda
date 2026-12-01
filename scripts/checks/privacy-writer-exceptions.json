@@ -75,7 +75,7 @@
       "file": "src/features/projects/model/projectData.ts",
       "owner": "rebaseProjectData",
       "writer": "rebaseProjectGroupAssignment",
-      "expression": "rebaseProjectGroupAssignment(from, to)",
+      "expression": "rebaseProjectGroupAssignment(from, to, rootProjectId)",
       "count": 1
     },
     {
@@ -102,8 +102,8 @@
     {
       "file": "src/features/projects/model/projectGroups.ts",
       "owner": "removeProjectGroupAssignment",
-      "writer": "setProjectGroupAssignment",
-      "expression": "setProjectGroupAssignment(path, null)",
+      "writer": "saveProjectGroupAssignments",
+      "expression": "saveProjectGroupAssignments(next)",
       "count": 1
     },
     {
@@ -248,7 +248,7 @@
     },
     {
       "file": "src/features/sync/model/syncGroups.ts",
-      "owner": "captureAssignments",
+      "owner": "saveFilings",
       "writer": "saveProjectGroupAssignments",
       "expression": "saveProjectGroupAssignments(assignments)",
       "count": 1
@@ -271,14 +271,49 @@
       "file": "src/features/sync/model/syncGroups.ts",
       "owner": "applyRemoteGroupRecords",
       "writer": "saveProjectGroupAssignments",
-      "expression": "saveProjectGroupAssignments(loadProjectGroupAssignments(loadProjectGroups()))",
+      "expression": "saveProjectGroupAssignments(loadProjectGroupAssignments())",
       "count": 1
     },
     {
-      "file": "src/features/sync/model/syncGroups.ts",
-      "owner": "applyRemoteGroupRecords",
-      "writer": "saveProjectGroupAssignments",
-      "expression": "saveProjectGroupAssignments(assignments)",
+      "file": "src/features/sync/model/syncProjectRemoval.ts",
+      "owner": "purgeProject",
+      "writer": "forgetProject",
+      "expression": "forgetProject(path)",
+      "count": 2
+    },
+    {
+      "file": "src/features/sync/model/syncProjectRemoval.ts",
+      "owner": "purgeProject",
+      "writer": "removeProjectGroupAssignment",
+      "expression": "removeProjectGroupAssignment(path)",
+      "count": 1
+    },
+    {
+      "file": "src/features/sync/model/syncRemoteProjects.ts",
+      "owner": "addSyncedProject",
+      "writer": "fileAutomatically",
+      "expression": "fileAutomatically(groupId, [path])",
+      "count": 1
+    },
+    {
+      "file": "src/features/sync/model/syncRemoteProjects.ts",
+      "owner": "addSyncedProject",
+      "writer": "rememberImportedProjects",
+      "expression": "rememberImportedProjects([{ path, lastUsedAt: Date.now() }])",
+      "count": 1
+    },
+    {
+      "file": "src/features/projects/model/projectGroups.ts",
+      "owner": "rebaseProjectGroupAssignment",
+      "writer": "saveProjectGroups",
+      "expression": "saveProjectGroups(movedGroups)",
+      "count": 1
+    },
+    {
+      "file": "src/features/projects/model/projectGroups.ts",
+      "owner": "rebaseProjectGroupAssignment",
+      "writer": "saveProjectGroups",
+      "expression": "saveProjectGroups(groups)",
       "count": 1
     },
     {
