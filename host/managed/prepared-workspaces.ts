@@ -62,8 +62,9 @@ export function createPreparedWorkspaces(deps: {
     },
     /**
      * Releases what was prepared for a conversation that was refused and does not exist. Call it
-     * outside the writer: it checks with Git first and takes the writer only for the marker. A
-     * workspace that holds work, or that retention must keep, stays as it is.
+     * outside the writer: it checks with Git first and takes the writer only for the marker. The
+     * caller need not wait, because the marker's transaction checks again. A workspace that holds
+     * work, or that retention must keep, stays as it is.
      */
     async releasePrepared(sessionId: string) {
       for (const workspace of await store.managedWorkspaces({

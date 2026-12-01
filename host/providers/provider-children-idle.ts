@@ -13,6 +13,7 @@ import {
   DELEGATION_PROVIDER_HISTORY_KEY,
   decodeDelegationParent,
 } from "../../src/shared/model/host-contracts/delegation";
+import { isWorkOpen } from "../sessions/open-work";
 
 export const PROVIDER_CHILD_IDLE_MS = 10 * 60_000;
 export const PROVIDER_CHILD_IDLE_SWEEP_MS = 60_000;
@@ -59,7 +60,7 @@ type StoredSession = {
       approval?: { decided?: unknown };
       followUpDelivery?: string;
       tool?: { status?: string };
-      agentRun?: { endedAt?: unknown };
+      agentRun?: { endedAt?: unknown; unstarted?: boolean };
       shell?: { running?: unknown; terminationFailed?: unknown };
     }[];
   };
@@ -114,9 +115,7 @@ export function createSessionIdleGate(
           (!!block.approval && !block.approval.decided) ||
           block.followUpDelivery === "uncertain" ||
           block.followUpDelivery === "pending" ||
-          (block.tool?.status !== undefined &&
-            ["running", "in_progress", "pending"].includes(block.tool.status)) ||
-          (block.agentRun !== undefined && block.agentRun.endedAt === undefined) ||
+          isWorkOpen(block) ||
           block.shell?.running ||
           block.shell?.terminationFailed,
       );

@@ -292,6 +292,8 @@ describe("createSessionIdleGate", () => {
       { blocks: [{ approval: { decided: undefined } }] },
       { blocks: [{ tool: { status: "running" } }] },
       { blocks: [{ agentRun: {} }] },
+      { blocks: [{ agentRun: {}, tool: { status: "completed" } }] },
+      { blocks: [{ agentRun: {}, tool: { status: "in_progress" } }] },
       { blocks: [{ shell: { running: true } }] },
       { blocks: [{ followUpDelivery: "pending" }] },
     ])
@@ -301,6 +303,16 @@ describe("createSessionIdleGate", () => {
         idle({ blocks: [{ approval: { decided: "allow" }, tool: { status: "completed" } }] }),
       ).canRetire("s"),
     ).toBe(true);
+  });
+
+  it("retires a session whose subagent runs are over without an end time", async () => {
+    for (const block of [
+      { agentRun: {}, tool: { status: "interrupted" } },
+      { agentRun: {}, tool: { status: "cancelled" } },
+      { agentRun: { unstarted: true }, tool: { status: "failed" } },
+      { agentRun: { endedAt: 1 }, tool: { status: "completed" } },
+    ])
+      expect(await gateFor(idle({ blocks: [block] })).canRetire("s")).toBe(true);
   });
 });
 
