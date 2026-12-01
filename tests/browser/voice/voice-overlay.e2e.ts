@@ -342,21 +342,17 @@ for (const theme of ["light", "dark"])
           true,
         ),
       );
-      await expect(panel.getByText("Voice needs attention", { exact: true })).toBeVisible();
       const errorMessage = "Voice input cleanup was not confirmed. Start voice again.";
-      // The failure is one alert: a "Voice needs attention" lead-in, then the reason.
-      await expect(panel.getByRole("alert")).toHaveText(`Voice needs attention: ${errorMessage}`);
+      // The sentence itself is the status line and the alert, with nothing behind Details.
+      await expect(panel.getByRole("alert")).toHaveText(errorMessage);
+      await expect(panel.locator("[data-call-stage]")).toContainText(errorMessage);
+      await expect(panel.getByRole("button", { name: /^Details/ })).toHaveCount(0);
       await expect(panel.getByRole("button", { name: "Reconnect", exact: true })).toBeVisible();
       await panel.screenshot({ path: join(output, `${theme}-${width}-attention.png`) });
       await panel.getByRole("button", { name: "Compact voice companion", exact: true }).click();
-      await panel.getByRole("button", { name: "Voice needs attention", exact: true }).click();
+      await panel.getByRole("button", { name: errorMessage, exact: true }).click();
       await expect(panel.getByRole("alert")).toContainText(errorMessage);
       await expect(panel.getByRole("button", { name: "Dismiss", exact: true })).toBeVisible();
-      const details = "Details: Voice needs attention";
-      await panel.getByRole("button", { name: details, exact: true }).click();
-      await expect(page.getByRole("dialog", { name: details })).toContainText(errorMessage);
-      await page.screenshot({ path: join(output, `${theme}-${width}-error-details.png`) });
-      await page.keyboard.press("Escape");
       await panel.getByRole("button", { name: "Reconnect", exact: true }).click();
       await expect.poll(() => page.evaluate(() => (window as any).fixtureVoice.connects)).toBe(2);
       expect(await page.evaluate(() => (window as any).fixtureVoice.closes)).toBe(1);
@@ -401,16 +397,18 @@ for (const theme of ["light", "dark"])
       await expect(
         mirror.getByRole("alert").getByRole("button", { name: "Dismiss" }),
       ).toBeVisible();
-      // The raw reason sits behind Details, like in the panel.
-      await expect(mirror.getByText("Voice needs attention", { exact: true })).toBeVisible();
-      await mirror
-        .getByRole("button", { name: "Details: Voice needs attention", exact: true })
-        .click();
-      await expect(
-        page.getByRole("dialog", { name: "Details: Voice needs attention" }),
-      ).toContainText("Voice input cleanup was not confirmed. Start voice again.");
-      await page.keyboard.press("Escape");
-      await mirror.screenshot({ path: join(output, `${theme}-${width}-floating-details.png`) });
+      // The sentence is shown directly, like in the panel.
+      await expect(mirror.getByRole("alert")).toContainText(errorMessage);
+      await expect(mirror.getByRole("button", { name: /^Details/ })).toHaveCount(0);
+      const speakerNotice =
+        "The selected speaker could not be opened. Replies play on the system default.";
+      await page.evaluate(
+        (text) => (window as any).fixtureOverlay.emit({ speakerNotice: text }),
+        speakerNotice,
+      );
+      await expect(mirror.getByText(speakerNotice, { exact: true })).toBeVisible();
+      await expect(mirror.getByRole("alert")).toHaveCount(0);
+      await mirror.screenshot({ path: join(output, `${theme}-${width}-floating-notice.png`) });
       expect(await mirror.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true,
       );

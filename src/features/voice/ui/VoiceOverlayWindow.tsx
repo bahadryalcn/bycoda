@@ -6,7 +6,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { emitTo } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Button } from "../../../shared/ui/Button";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { Heading } from "../../../shared/ui/Heading";
 import { isMicrophoneBlocked, microphoneBlockedMessage } from "../model/microphoneAccess";
 import {
@@ -52,14 +51,10 @@ import parts from "./companion/VoiceCompanionParts.module.css";
 import styles from "./VoiceOverlayWindow.module.css";
 import { VoiceChoiceCard } from "./VoiceChoiceCard";
 import { VoiceJobReview } from "./VoiceJobReview";
-import { InlineError } from "../../../shared/ui/InlineError";
+import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { VoiceToolActivityPanel } from "./VoiceToolActivityPanel";
-import {
-  isActionableVoiceError,
-  voiceErrorDetail,
-  voiceErrorTitle,
-} from "./companion/VoiceErrorNotice";
+import { VoiceErrorDetails, voiceErrorReason, voiceErrorTitle } from "./companion/VoiceErrorNotice";
 import { monotonicNow } from "../../../shared/lib/time/timestamps";
 import { useVoicePushToTalk } from "./useVoicePushToTalk";
 
@@ -481,7 +476,7 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
           size="secondary"
           weight="medium"
           leading="normal"
-          text={`${compact && state?.error ? t("Voice needs attention") : statusText}${state?.working ? ` | ${state.workingStatus || t("Session working")}` : ""}`}
+          text={`${compact && state?.error ? voiceErrorTitle(state.error) : statusText}${state?.working ? ` | ${state.workingStatus || t("Session working")}` : ""}${compact && state?.speakerNotice ? ` | ${state.speakerNotice}` : ""}`}
         />
         {!compact && (
           <>
@@ -538,24 +533,31 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
                     text={{ size: "caption", tone: "secondary", leading: "snug" }}
                     action={{ label: t("Dismiss"), onClick: () => send("dismissError") }}
                   >
-                    {voiceErrorTitle(state.error)}
+                    {[voiceErrorTitle(state.error), voiceErrorReason(state.error)]
+                      .filter(Boolean)
+                      .join(": ")}
                   </InlineError>
-                  {!isActionableVoiceError(state.error) && (
+                  {voiceErrorTitle(state.error) !== state.error && (
                     <div className={styles.feedback}>
                       {isMicrophoneBlocked(state.error) ? (
                         <Text as="p" size="inherit" tone="secondary" leading="normal">
                           {microphoneBlockedMessage()}
                         </Text>
                       ) : (
-                        <ErrorDetails
-                          title={voiceErrorTitle(state.error)}
-                          detail={voiceErrorDetail(state.error)}
-                        />
+                        <VoiceErrorDetails error={state.error} />
                       )}
                     </div>
                   )}
                 </>
               )}
+              {state?.speakerNotice ? (
+                <InlineMessage
+                  className={styles.feedback}
+                  action={{ label: t("Dismiss"), onClick: () => send("dismissSpeakerNotice") }}
+                >
+                  {state.speakerNotice}
+                </InlineMessage>
+              ) : null}
               <LiveText
                 size="caption"
                 tone="secondary"

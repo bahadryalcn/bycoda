@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
 import { RealtimeVoice, realtimeSession, VOICE_RESPONSE_TIMEOUT_MS } from "./realtimeVoice";
-import { VOICE_OUTPUT_RESUME_MS } from "./voiceOutputDevice";
+import { VOICE_OUTPUT_NOTICES, VOICE_OUTPUT_RESUME_MS } from "./voiceOutputDevice";
 import { VOICE_TOOL_TIMEOUT_MS, type VoiceToolWait } from "./voiceRuntimeDeadline";
 import { stopMicrophone } from "./microphoneAccess";
 
@@ -240,6 +240,20 @@ it("semantic VAD binds provider commit to acoustic onset and never manually comm
   expect(activated).toHaveBeenCalledExactlyOnceWith("original");
   expect(socket.sent().filter((event) => event.type === "response.create")).toHaveLength(1);
   voice.close();
+});
+
+it("reports a speaker it cannot switch to as a notice, not an error", async () => {
+  setup();
+  localStorage.setItem("bycoda.voice", JSON.stringify({ speakerOutputId: "desk-speaker" }));
+  const events = { ...callbacks(), speakerNotice: vi.fn() };
+  const voice = new RealtimeVoice("openai", events, "tr");
+  await voice.connect(secret("openai"));
+  await vi.waitFor(() =>
+    expect(events.speakerNotice).toHaveBeenCalledWith(VOICE_OUTPUT_NOTICES.unsupported),
+  );
+  expect(events.error).not.toHaveBeenCalled();
+  voice.close();
+  localStorage.removeItem("bycoda.voice");
 });
 
 it("rejects semantic VAD with manual turn mode before opening the microphone", async () => {
@@ -2212,7 +2226,9 @@ it("ends voice when the provider never acknowledges a commit", async () => {
   try {
     const events = callbacks();
     const voice = await connectedWithFakeTimers(events);
+    expect(voice.closingLosesSpeech).toBe(false);
     candidateAudio();
+    expect(voice.closingLosesSpeech).toBe(true);
     await vi.advanceTimersByTimeAsync(15_000);
     expect(events.error).toHaveBeenCalledWith(
       "Voice connection is too slow. Start voice again.",

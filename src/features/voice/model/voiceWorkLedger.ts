@@ -285,10 +285,12 @@ export class VoiceWorkLedger {
   }
   private prune(list: VoiceWorkEntry[]) {
     const now = this.now();
+    // Newer work never pushes a failure out of the list; only its age does.
+    let room = VOICE_WORK_LEDGER_MAX_ENTRIES;
     return list
       .filter((entry) => elapsedSince(entry.startedAt, now) <= VOICE_WORK_LEDGER_MAX_AGE_MS)
       .sort((a, b) => b.startedAt - a.startedAt)
-      .slice(0, VOICE_WORK_LEDGER_MAX_ENTRIES);
+      .filter((entry) => entry.status === "failed" || entry.progress === "failed" || room-- > 0);
   }
   private commit() {
     this.list = this.prune(this.list);

@@ -295,6 +295,8 @@ export type VoiceCompanionProps = {
   sessions: Session[];
   onSubmit: (sessionId: string, text: string) => boolean | Promise<boolean>;
   onStop: (sessionId: string) => void;
+  /** Stops like `onStop`, but fails with the reason instead of showing it, for the voice tool. */
+  onStopResult?: (sessionId: string) => void | Promise<void>;
   workspace?: ReturnType<typeof useVoiceWorkspaceActions>;
   projects?: readonly VoiceWorkspaceProject[];
   projectPath?: string;
@@ -440,10 +442,16 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const generation = useRef(0);
   const pushToTalkHeld = useRef(false);
   const [message, setMessage] = useState("");
+  // Which provider response `message` is, so its line survives a clear in between.
+  const [replyId, setReplyId] = useState<string>();
   const [transcript, setTranscript, transcriptTurn] = useVoiceTranscript();
   // Display only: partial words never reach `transcript`, tools or history.
   const [partialSpeech, setPartialSpeech] = useState<TranscriptUtterance>();
   const [error, setError] = useState("");
+  // Not an error: the call works, only on another speaker.
+  const [speakerNotice, setSpeakerNotice] = useState({ text: "", device: "" });
+  /** The speakers this call has already given a notice about, across its reconnects. */
+  const noticedSpeakers = useRef(new Set<string>());
   const ownerSpeech = useRef("");
   /** Per target session ("" is Global): the accepted utterance whose work intent later turns
    * continue. Kept across turn onset and reconnects (`voiceCarriedWorkSpeech`), cleared when the
@@ -2288,9 +2296,11 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     connected.current = connection;
     closeFromEffect();
   }, [connection]);
-  const reconnectForSettings = useEffectEvent(() =>
-    recoverRealtime("openai", "settings", "settings"),
-  );
+  const reconnectForSettings = useEffectEvent((voice: RealtimeVoice) => {
+    // Closing drops these words, so the owner is asked to repeat them after the reconnect.
+    if (voice.closingLosesSpeech) lostSpeech.current = true;
+    recoverRealtime("openai", "settings", "settings");
+  });
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Applies conversation settings to the open call, after the effect above closed a call that needs a new connection.
   useEffect(() => {
     const options = {
@@ -2309,7 +2319,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       });
       // OpenAI turn detection is fixed when a connection opens. Reconnecting at once applies it and
       // also ends the continuous microphone stream as soon as the owner turns it off.
-      if (configured === false) reconnectForSettings();
+      if (configured === false) reconnectForSettings(client.current);
     } else client.current?.configureConversation(options);
   }, [
     settings.turnEndSilence,
@@ -2447,6 +2457,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       binding = activeHistoryBinding.current;
     const spoken =
       !append && session && currentTarget()?.id !== session.id ? `${session.title}: ${text}` : text;
+    setReplyId(undefined);
     setMessage((current) => (append && current ? `${current} ${spoken}` : spoken));
     const delivered = () => {
       if (
@@ -3365,7 +3376,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         ...(latest.current.workspace ? { app: thisController().context() } : {}),
       };
     if (name === "stop_work")
-      return voiceSessionStopTool(ownerSpeech.current, () => latest.current.onStop(session.id));
+      return voiceSessionStopTool(ownerSpeech.current, () =>
+        (latest.current.onStopResult ?? latest.current.onStop)(session.id),
+      );
     if (name !== "submit_work") return { error: "Unknown tool." };
     let text: string;
     try {
@@ -3413,13 +3426,32 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       }
       voice.cancelNotice();
       const language = voiceLanguageCode(languageLock) ?? locale.split("-")[0];
+      const wanted = () => generation.current === epoch && lostSpeech.current;
       void voiceLostSpeechLine(language)
-        .then((line) => {
-          if (generation.current === epoch && lostSpeech.current && speakLocalLine(line, language))
-            lostSpeech.current = false;
+        .then(async (line) => {
+          if (!wanted()) return;
+          const spoken = await speakLocalLine(line, language, () => wanted() && voice.quiet);
+          if (!wanted()) return;
+          if (spoken) lostSpeech.current = false;
+          // Someone started to talk while the line was prepared.
+          else if (!voice.quiet && rearms < LOST_SPEECH_LINE_REARMS)
+            watchLostSpeechNotice(voice, notice, epoch, attempt, rearms + 1);
         })
         .catch(() => {});
     }, LOST_SPEECH_NOTICE_RETRY_MS);
+  }
+  function dismissSpeakerNotice() {
+    setSpeakerNotice({ text: "", device: "" });
+  }
+  /** One notice per speaker and call; an empty text withdraws it. */
+  function noteSpeaker(epoch: number, value: string) {
+    if (generation.current !== epoch) return;
+    const device = loadVoiceSettings().speakerOutputId ?? "";
+    if (!value) dismissSpeakerNotice();
+    else if (device && !noticedSpeakers.current.has(device)) {
+      noticedSpeakers.current.add(device);
+      setSpeakerNotice({ text: voiceEngineMessage(value), device });
+    }
   }
   /** Opens the call again: after a failure, for the planned rotation or to apply changed settings. */
   function recoverRealtime(
@@ -3518,17 +3550,21 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         },
         reply: (text, append, responseId) => {
           if (generation.current === epoch && voiceDisclosureCurrent()) {
+            let whole: string | undefined;
             if (responseId) {
               const previous = pendingReplies.get(responseId);
+              whole = (append && previous ? previous.text + text : text).slice(0, 16000);
               pendingReplies.set(responseId, {
-                text: (append && previous ? previous.text + text : text).slice(0, 16000),
+                text: whole,
                 turn: previous?.turn ?? sequence.current,
                 binding: previous?.binding ?? activeHistoryBinding.current,
               });
               if (pendingReplies.size > 8)
                 pendingReplies.delete(pendingReplies.keys().next().value!);
             }
-            setMessage((current) => (append ? current + text : text));
+            setReplyId(responseId);
+            // The owner's speech clears `message`, so a known response shows all of its text.
+            setMessage((current) => whole ?? (append ? current + text : text));
           }
         },
         replyPlayed: (responseId) => {
@@ -3613,6 +3649,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           if (fatal) close();
           setError(voiceEngineMessage(value));
         },
+        speakerNotice: (value) => noteSpeaker(epoch, value),
       },
       locale.split("-")[0],
       audioLevel,
@@ -3776,18 +3813,21 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       runtimeRegistrationPending = false;
       // Local and synchronous: the record of started work never waits on a Host snapshot.
       const voiceWork = ledger.seed(voiceWorkVisible);
+      const openWork = await soft(
+        "open-work",
+        assistantControls.current!.openWork(disclosureCurrent),
+        "",
+      );
+      // Read last: the owner can choose another microphone during the steps above.
+      const { microphoneId } = loadVoiceSettings();
       await voice.connect(secret, safeTurns, {
         renewSecret: () => realtimeSecret(provider),
         summary,
         voiceWork,
         droppedTools: voiceDroppedToolsSeed(droppedTools.current),
-        openWork: await soft(
-          "open-work",
-          assistantControls.current!.openWork(disclosureCurrent),
-          "",
-        ),
+        openWork,
         disclosureCurrent,
-        ...(settings.microphoneId ? { deviceId: settings.microphoneId } : {}),
+        ...(microphoneId ? { deviceId: microphoneId } : {}),
       });
       if (generation.current === epoch && !disclosureCurrent()) {
         stopCapture("ready", true);
@@ -3854,6 +3894,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     lostSpeech.current = false;
     droppedTools.current = [];
     setMuted(false);
+    noticedSpeakers.current.clear();
+    dismissSpeakerNotice();
     const epoch = ++generation.current;
     const manualAway =
       assistantSnapshot?.presence?.state === "away" || assistantSnapshot?.presence?.state === "dnd";
@@ -4019,6 +4061,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
             setError(voiceEngineMessage(value));
           }
         },
+        speakerNotice: (value) => noteSpeaker(epoch, value),
       },
       voiceLanguageCode(languageLock) ?? locale.split("-")[0],
       voiceRuntimeSettings(loadVoiceSettings()),
@@ -4029,7 +4072,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         removeFillers: settings.removeFillers,
         manualTurnEnd: settings.manualTurnEnd,
         languageLock: voiceLanguageCode(languageLock),
-        deviceId: settings.microphoneId,
+        deviceId: loadVoiceSettings().microphoneId,
       },
     );
     client.current = voice;
@@ -4165,6 +4208,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     else if (command === "cancelPushToTalk") cancelPushToTalk();
     else if (command === "silence") client.current?.silence();
     else if (command === "dismissError") setError("");
+    else if (command === "dismissSpeakerNotice") dismissSpeakerNotice();
     else if (command === "disconnect") close();
     else if (command === "dock") dock();
     else if (command === "close") {
@@ -4198,12 +4242,19 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const shownTranscript = bodyVisible ? transcript : "",
     shownMessage = bodyVisible ? message : "",
     shownError = bodyVisible ? error : "";
+  // Only for the speaker that is still chosen, and only during the call.
+  const shownSpeakerNotice =
+    (status === "live" || status === "reconnecting") &&
+    speakerNotice.device === (settings.speakerOutputId ?? "")
+      ? speakerNotice.text
+      : "";
   const chatTurns = useVoiceChatTurns(
     shownTranscript,
     shownMessage,
     bodyVisible,
     transcriptTurn,
     bodyVisible && status === "live" && !muted ? partialSpeech : undefined,
+    replyId,
   );
   const scopeTitle =
     props.workspace && globalScope
@@ -4403,6 +4454,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       message: shownMessage,
       error: shownError,
       notice: historyNotice,
+      speakerNotice: shownSpeakerNotice,
       manualTurnEnd: settings.manualTurnEnd === true,
     },
     onCommand: onOverlayCommand,
@@ -4640,6 +4692,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         chatTurns={chatTurns}
         error={shownError}
         onDismissError={() => setError("")}
+        speakerNotice={shownSpeakerNotice}
+        onDismissSpeakerNotice={dismissSpeakerNotice}
         liveText={
           compact
             ? `${shownError || statusText}${target?.busy ? ` | ${sessionStatusText}` : ""}`

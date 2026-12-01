@@ -145,6 +145,48 @@ describe("unique work", () => {
       ]),
     ).toHaveLength(5);
   });
+
+  it("never hides a failed call behind other work of its request or session", () => {
+    const failed = { status: "failed" as const, fingerprint: "same", action: "create" };
+    const work = uniqueVoiceWork([
+      record("working", { startedAt: T0 + 4, sessionIds: ["s1"], progress: "working" }),
+      record("unlinked", { ...failed, startedAt: T0 + 3 }),
+      record("again", { ...failed, startedAt: T0 + 2 }),
+      record("submit", { ...failed, startedAt: T0 + 1, sessionIds: ["s1"] }),
+    ]);
+    expect(work.map((entry) => [entry.id, entry.status])).toEqual([
+      ["working", "done"],
+      ["unlinked", "failed"],
+      ["again", "failed"],
+      ["submit", "failed"],
+    ]);
+  });
+
+  it("shows failed work once and beside running work that shares its session", () => {
+    const work = uniqueVoiceWork([
+      record("both", { startedAt: T0 + 2, sessionIds: ["s1", "s2"], progress: "working" }),
+      record("send", { startedAt: T0 + 1, sessionIds: ["s1"], progress: "failed" }),
+      record("create", { sessionIds: ["s1"], progress: "failed", title: "Shop" }),
+    ]);
+    expect(work.map((entry) => [entry.id, entry.progress, entry.title])).toEqual([
+      ["both", "working", undefined],
+      ["send", "failed", "Shop"],
+    ]);
+  });
+
+  it("merges unlinked records only for the identical call", () => {
+    const call = { action: "create", fingerprint: "one", title: "Shop" };
+    expect(
+      uniqueVoiceWork([
+        record("a", call),
+        record("same", call),
+        record("title", { ...call, title: "Site" }),
+        record("action", { ...call, action: "submit" }),
+        record("input", { ...call, fingerprint: "two" }),
+        record("unknown", { action: "create", title: "Shop" }),
+      ]).map((entry) => entry.id),
+    ).toEqual(["a", "title", "action", "input", "unknown"]);
+  });
 });
 
 describe("start and settle", () => {
@@ -404,6 +446,21 @@ describe("bounds and persistence", () => {
     ledger.start({ tool: "submit_work", args: {}, request: "new", requestId: "fresh" });
     expect(ledger.entries().map((entry) => entry.id)).toEqual(["fresh"]);
     expect(ledger.seed()).not.toContain("req-1");
+  });
+
+  it("never lets newer work push a failure out; only its age does", () => {
+    const { ledger, advance } = setup();
+    ledger.settle(startCreate(ledger, "broken"), { error: "No folder." });
+    const ids = () => ledger.entries().map((entry) => entry.id);
+    for (let index = 0; index < VOICE_WORK_LEDGER_MAX_ENTRIES + 5; index++) {
+      advance(1000);
+      ledger.start({ tool: "submit_work", args: {}, request: "new", requestId: `n${index}` });
+    }
+    expect(ids()).toContain("broken");
+    expect(ids()).toHaveLength(VOICE_WORK_LEDGER_MAX_ENTRIES + 1);
+    advance(VOICE_WORK_LEDGER_MAX_AGE_MS + 1);
+    ledger.start({ tool: "submit_work", args: {}, request: "new", requestId: "fresh" });
+    expect(ids()).toEqual(["fresh"]);
   });
 
   it("truncates long requests and outcomes", () => {

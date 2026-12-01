@@ -35,6 +35,8 @@ type Callbacks = {
   partial?: (utterance: TranscriptUtterance | undefined) => void;
   state: (state: "speaking" | "transcribing" | "listening") => void;
   error: (message: string, fatal?: boolean) => void;
+  /** Replies play, but not on the chosen speaker; empty once they do. */
+  speakerNotice?: (message: string) => void;
   playback?: (active: boolean) => void;
 };
 
@@ -521,8 +523,13 @@ export class LocalVoice {
       ({ gain: this.outputGain, meter: this.outputMeter } = openVoiceOutput(
         context,
         this.outputMuted,
-        (problem) => {
-          if (!this.closed) this.callbacks.error(problem);
+        {
+          problem: (message) => {
+            if (!this.closed) this.callbacks.error(message);
+          },
+          notice: (message) => {
+            if (!this.closed) this.callbacks.speakerNotice?.(message);
+          },
         },
       ));
     }

@@ -23,6 +23,8 @@ export function VoiceCompanionStatus({
   yielding,
   caption,
   captionPartial = false,
+  statusError = false,
+  drawer,
   onStopWork,
 }: {
   artwork: VoiceCallArtworkState;
@@ -43,6 +45,10 @@ export function VoiceCompanionStatus({
   caption: string;
   /** The line is still changing, so it is faded. */
   captionPartial?: boolean;
+  /** The status names a failure, so it wraps and is never cut off. */
+  statusError?: boolean;
+  /** The open full-screen drawer, which can cover the orb. */
+  drawer?: string;
   onStopWork: () => void;
 }) {
   const work = working ? sessionStatusText : "";
@@ -57,6 +63,7 @@ export function VoiceCompanionStatus({
           face={face}
           expanded={fullScreen}
           size={yielding ? "small" : "stage"}
+          drawer={drawer}
         />
         <div className={styles.statusText}>
           <div className={styles.statusLine}>
@@ -64,8 +71,8 @@ export function VoiceCompanionStatus({
               size={fullScreen ? "heading" : "body"}
               weight="medium"
               leading="snug"
-              lines={fullScreen ? 2 : undefined}
-              truncate={!fullScreen}
+              lines={fullScreen && !statusError ? 2 : undefined}
+              truncate={!fullScreen && !statusError}
               text={statusText}
             />
             {working && (

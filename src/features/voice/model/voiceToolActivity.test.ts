@@ -124,6 +124,7 @@ it.each([
   [{ error: "Action rejected" }, "failed", undefined],
   [{ tools: [], hostToolsError: "Host unavailable" }, "failed", undefined],
   [{ result: { state: "completed" } }, "returned", undefined],
+  [{ status: "rejected", accepted: false }, "failed", "rejected"],
 ])(
   "reports receipt state without inventing operation completion from nested data: %j",
   async (result, state, outcome) => {
@@ -138,6 +139,26 @@ it.each([
     expect(entries[0]).toMatchObject({ state, outcome });
   },
 );
+it("keeps every different failure with its reason, whatever succeeds or repeats after it", async () => {
+  let entries: readonly VoiceToolActivityEntry[] = [];
+  const activity = new VoiceToolActivity((value) => {
+    entries = value;
+  });
+  const call = (name: string, result: unknown) =>
+    activity.run({ name, target: "Shop", projectPath: "/shop" }, async () => result);
+  await call("workspace.sessions.stop", { status: "rejected", error: "  The shop is offline.  " });
+  for (let index = 0; index < 30; index++) {
+    await call("tasks.start", { status: "failed", error: "No model." });
+    await call("tasks.list", { status: "completed" });
+  }
+  expect(entries[0]).toMatchObject({
+    name: "workspace.sessions.stop",
+    state: "failed",
+    reason: "The shop is offline.",
+  });
+  expect(entries.filter((entry) => entry.reason === "No model.")).toHaveLength(20);
+  expect(entries.filter((entry) => entry.state === "returned")).toHaveLength(5);
+});
 it("bounds unresolved history while returning every original request identity and releasing observer timers", async () => {
   vi.useFakeTimers();
   try {

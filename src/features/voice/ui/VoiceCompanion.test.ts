@@ -167,6 +167,7 @@ const mock = vi.hoisted(() => ({
   finishTurn: vi.fn(),
   cancelNotice: vi.fn(),
   quiet: true,
+  closingLosesSpeech: false,
   configureConversation: vi.fn(),
   mute: vi.fn(),
   setOutputMuted: vi.fn(),
@@ -209,8 +210,12 @@ vi.mock("../model/realtimeVoice", () => ({
     configureConversation = mock.configureConversation;
     finishTurn = mock.finishTurn;
     cancelNotice = mock.cancelNotice;
+    switchMicrophone = async () => {};
     get quiet() {
       return mock.quiet;
+    }
+    get closingLosesSpeech() {
+      return mock.closingLosesSpeech;
     }
   },
 }));
@@ -298,7 +303,11 @@ vi.mock("../../../shared/i18n", () => ({
   translateAt: (_locale: string, key: string) => key,
   formatNumber: (value: number) => String(value),
 }));
-import { VoiceCompanion, type VoiceWorkspaceOutlet } from "./VoiceCompanion";
+import {
+  VoiceCompanion,
+  type VoiceCompanionProps,
+  type VoiceWorkspaceOutlet,
+} from "./VoiceCompanion";
 import { VOICE_WAKE_EVENT } from "./useVoiceTalkEvent";
 
 it.each(["pointerup", "pointercancel"] as const)(
@@ -414,6 +423,7 @@ beforeEach(() => {
   presence.value = "active";
   mock.delivered = [];
   mock.quiet = true;
+  mock.closingLosesSpeech = false;
   mock.cancelNotice.mockClear();
   mock.autoDeliver = true;
   localStorage.removeItem("bycoda.voice.scope");
@@ -453,7 +463,11 @@ async function setup(initial = a, initialSessions = [a, b], start = true) {
   root = createRoot(container);
   const onSubmit = vi.fn(() => true),
     onStop = vi.fn();
-  const render = async (activeId: string, sessions = [a, b]) =>
+  const render = async (
+    activeId: string,
+    sessions = [a, b],
+    extra: Partial<VoiceCompanionProps> = {},
+  ) =>
     act(async () =>
       root.render(
         createElement(VoiceCompanion, {
@@ -461,6 +475,7 @@ async function setup(initial = a, initialSessions = [a, b], start = true) {
           sessions,
           onSubmit,
           onStop,
+          ...extra,
         }),
       ),
     );
@@ -2986,6 +3001,108 @@ it("only closes the call when the voice provider changes with turn detection", a
   }
 });
 
+it.each([true, false])(
+  "asks for speech that a turn detection reconnect cut off (%s)",
+  async (speaking) => {
+    const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
+    await setupGlobal("a", "openai", "project");
+    mock.speak.mockClear();
+    mock.closingLosesSpeech = speaking;
+    vi.useFakeTimers();
+    mock.configureConversation.mockReturnValueOnce(false);
+    await act(async () =>
+      saveVoiceSettings({ ...loadVoiceSettings(), experimentalSemanticVad: true }),
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(mock.realtimeConnect).toHaveBeenCalledTimes(2);
+    const asked = mock.speak.mock.calls.some(([text]) => text.includes("never received"));
+    expect(asked).toBe(speaking);
+  },
+);
+
+it("reconnects with the microphone chosen while it waited to retry", async () => {
+  localStorage.setItem(
+    "bycoda.voice",
+    JSON.stringify({ mode: "openai", microphoneId: "desk-microphone" }),
+  );
+  const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
+  await setup();
+  expect(mock.realtimeConnect.mock.lastCall?.[2]).toMatchObject({ deviceId: "desk-microphone" });
+  vi.useFakeTimers();
+  await act(async () =>
+    mock.realtime.error("Voice connection closed.", true, { recoverable: true, code: "1006" }),
+  );
+  await act(async () =>
+    saveVoiceSettings({ ...loadVoiceSettings(), microphoneId: "new-microphone" }),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(mock.realtimeConnect).toHaveBeenCalledTimes(2);
+  expect(mock.realtimeConnect.mock.lastCall?.[2]).toMatchObject({ deviceId: "new-microphone" });
+});
+
+it("shows a speaker notice once per call and never as a failure", async () => {
+  localStorage.setItem(
+    "bycoda.voice",
+    JSON.stringify({ mode: "openai", speakerOutputId: "desk-speaker" }),
+  );
+  const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
+  await setup();
+  const notice = "The selected speaker could not be opened. Replies play on the system default.";
+  const dock = () => container.querySelector("[data-call-dock]")!.textContent;
+  await act(async () => mock.realtime.speakerNotice(notice));
+  expect(dock()).toContain(notice);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(container.querySelector('[data-state="error"]')).toBeNull();
+  expect(container.textContent).not.toContain("Reconnect");
+
+  // The speaker plays again, and later fails again in the same call: no second notice.
+  await act(async () => mock.realtime.speakerNotice(""));
+  expect(dock()).not.toContain(notice);
+  vi.useFakeTimers();
+  await act(async () =>
+    mock.realtime.error("Voice connection closed.", true, { recoverable: true, code: "1006" }),
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(mock.realtimeConnect).toHaveBeenCalledTimes(2);
+  await act(async () => mock.realtime.speakerNotice(notice));
+  expect(dock()).not.toContain(notice);
+
+  // Another speaker gets its own notice, which leaves with the choice.
+  await act(async () =>
+    saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "other-speaker" }),
+  );
+  await act(async () => mock.realtime.speakerNotice(notice));
+  expect(dock()).toContain(notice);
+  await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "" }));
+  expect(dock()).not.toContain(notice);
+});
+
+it("keeps one reply together when the engine starts to speak in the middle of it", async () => {
+  localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
+  await setup();
+  await act(async () => {
+    mock.realtime.reply("Hello", false, "r-1");
+    mock.realtime.state("speaking");
+    mock.realtime.reply(" world", true, "r-1");
+  });
+  expect(container.textContent).toContain("Hello world");
+});
+
+it("tells the model why stop_work failed", async () => {
+  localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
+  const { render } = await setup();
+  const onStopResult = vi.fn(async () => {
+    throw new Error("The shop session did not stop.");
+  });
+  await render("a", [a, b], { onStopResult });
+  await act(() => mock.realtime.transcript("işi durdur"));
+  expect(await mock.realtime.tool("stop_work", {})).toMatchObject({
+    status: "failed",
+    error: "The shop session did not stop.",
+  });
+  expect(onStopResult).toHaveBeenCalledExactlyOnceWith("a");
+});
+
 it("cancels a pending reconnect when the owner disconnects", async () => {
   localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
   await setup();
@@ -3054,7 +3171,7 @@ const lostSpeech = () =>
     speechLost: true,
   });
 it("delivers the lost-speech notice with read tools, retries it, then speaks a local line", async () => {
-  const spoken = vi.spyOn(localLine, "speakLocalLine").mockReturnValue(true);
+  const spoken = vi.spyOn(localLine, "speakLocalLine").mockResolvedValue(true);
   await setupGlobal("a", "openai", "project");
   await act(() => mock.realtime.transcript("Open the game tab"));
   mock.speak.mockClear();
@@ -3073,7 +3190,27 @@ it("delivers the lost-speech notice with read tools, retries it, then speaks a l
   expect(spoken).toHaveBeenCalledWith(
     "Bağlantı koptu, son söylediğini kaçırdım, tekrar eder misin?",
     "tr",
+    expect.any(Function),
   );
+  spoken.mockRestore();
+});
+it("tries the local line again when someone starts to talk while it is prepared", async () => {
+  const spoken = vi.spyOn(localLine, "speakLocalLine").mockImplementationOnce(async () => {
+    mock.quiet = false;
+    return false;
+  });
+  spoken.mockResolvedValue(true);
+  await setupGlobal("a", "openai", "project");
+  await act(() => mock.realtime.transcript("Open the game tab"));
+  vi.useFakeTimers();
+  await act(() => lostSpeech());
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await act(async () => vi.advanceTimersByTimeAsync(8000 * 2));
+  await vi.waitFor(() => expect(spoken).toHaveBeenCalledOnce());
+  await act(async () => {});
+  mock.quiet = true;
+  await act(async () => vi.advanceTimersByTimeAsync(8000));
+  await vi.waitFor(() => expect(spoken).toHaveBeenCalledTimes(2));
   spoken.mockRestore();
 });
 it("cancels a queued notice retry when the first notice finished playing", async () => {
@@ -3095,7 +3232,7 @@ it("cancels a queued notice retry when the first notice finished playing", async
   expect(mock.speak).not.toHaveBeenCalled();
 });
 it("clears the lost-speech marker even when the played notice has no pending reply", async () => {
-  const spoken = vi.spyOn(localLine, "speakLocalLine").mockReturnValue(true);
+  const spoken = vi.spyOn(localLine, "speakLocalLine").mockResolvedValue(true);
   await setupGlobal("a", "openai", "project");
   await act(() => mock.realtime.transcript("Open the game tab"));
   vi.useFakeTimers();
@@ -3107,7 +3244,7 @@ it("clears the lost-speech marker even when the played notice has no pending rep
   spoken.mockRestore();
 });
 it("waits for a quiet engine before the local line and gives up after three re-arms", async () => {
-  const spoken = vi.spyOn(localLine, "speakLocalLine").mockReturnValue(true);
+  const spoken = vi.spyOn(localLine, "speakLocalLine").mockResolvedValue(true);
   await setupGlobal("a", "openai", "project");
   await act(() => mock.realtime.transcript("Open the game tab"));
   vi.useFakeTimers();
@@ -3122,7 +3259,7 @@ it("waits for a quiet engine before the local line and gives up after three re-a
   spoken.mockRestore();
 });
 it("speaks the local line when the engine becomes quiet within the re-arms", async () => {
-  const spoken = vi.spyOn(localLine, "speakLocalLine").mockReturnValue(true);
+  const spoken = vi.spyOn(localLine, "speakLocalLine").mockResolvedValue(true);
   await setupGlobal("a", "openai", "project");
   await act(() => mock.realtime.transcript("Open the game tab"));
   vi.useFakeTimers();
@@ -3137,7 +3274,7 @@ it("speaks the local line when the engine becomes quiet within the re-arms", asy
   spoken.mockRestore();
 });
 it("stops retrying the lost-speech notice once its reply played", async () => {
-  const spoken = vi.spyOn(localLine, "speakLocalLine").mockReturnValue(true);
+  const spoken = vi.spyOn(localLine, "speakLocalLine").mockResolvedValue(true);
   await setupGlobal("a", "openai", "project");
   await act(() => mock.realtime.transcript("Open the game tab"));
   mock.speak.mockClear();

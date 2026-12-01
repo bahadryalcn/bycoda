@@ -35,6 +35,9 @@ vi.mock("./localVoiceClient", () => ({
   },
 }));
 import { previewVoice } from "./voicePreview";
+import { toast } from "../../../shared/ui/ToastRegion";
+import * as systemSpeech from "./systemSpeechRender";
+import { VOICE_OUTPUT_NOTICES, VOICE_OUTPUT_PROBLEMS } from "./voiceOutputDevice";
 const settings = { mode: "openai", speakers: DEFAULT_SPEAKERS, natural: true } as VoiceSettings;
 afterEach(() => {
   vi.clearAllMocks();
@@ -87,6 +90,64 @@ it("refuses unknown Auto briefing language rather than silently choosing English
     ),
   ).rejects.toThrow("Speak once or choose a language");
   expect(mock.secret).not.toHaveBeenCalled();
+});
+it("shows a speaker notice and goes on, but fails when it cannot be heard", async () => {
+  const show = vi.spyOn(toast, "show");
+  const result = previewVoice(
+    settings,
+    "tr-TR",
+    "Arif",
+    new AbortController().signal,
+    vi.fn(),
+    "Briefing",
+    undefined,
+    { complete: true },
+  );
+  await vi.waitFor(() => expect(mock.speak).toHaveBeenCalled());
+  mock.callbacks.speakerNotice(VOICE_OUTPUT_NOTICES.selected);
+  expect(show).toHaveBeenCalledWith(
+    expect.objectContaining({ tone: "warning", title: VOICE_OUTPUT_NOTICES.selected }),
+  );
+  expect(mock.close).not.toHaveBeenCalled();
+  mock.callbacks.error(VOICE_OUTPUT_PROBLEMS.default, false);
+  await expect(result).rejects.toThrow(VOICE_OUTPUT_PROBLEMS.default);
+  expect(mock.close).toHaveBeenCalled();
+  mock.callbacks.speakerNotice("");
+  show.mockRestore();
+});
+it("plays a rendered system voice on the routed output and waits for its end", async () => {
+  const speak = vi.fn();
+  vi.stubGlobal("speechSynthesis", {
+    getVoices: () => [{ localService: true, lang: "tr-TR" }],
+    speak,
+  });
+  let end = () => {};
+  const supported = vi.spyOn(systemSpeech, "shouldRenderSystemSpeech").mockReturnValue(true);
+  const render = vi.spyOn(systemSpeech, "playRenderedSpeech").mockResolvedValue({
+    ended: new Promise((resolve) => {
+      end = resolve;
+    }),
+  });
+  const playback = vi.fn();
+  const played = vi.fn();
+  const result = previewVoice(
+    { ...settings, mode: "local", natural: false },
+    "tr-TR",
+    "Arif",
+    new AbortController().signal,
+    played,
+    "Günaydın",
+    playback,
+    { complete: true },
+  );
+  await vi.waitFor(() => expect(playback.mock.calls).toEqual([[true]]));
+  expect(played).toHaveBeenCalledOnce();
+  end();
+  await result;
+  expect(playback.mock.calls).toEqual([[true], [false]]);
+  expect(speak).not.toHaveBeenCalled();
+  supported.mockRestore();
+  render.mockRestore();
 });
 it("accepts exact 6000-character briefing content and rejects silent truncation", async () => {
   const abort = new AbortController();

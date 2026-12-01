@@ -14,8 +14,8 @@ import styles from "./VoiceCore.module.css";
  * while a 240 Hz display paints 120 instead of 240.
  */
 const ORB_FRAME_INTERVAL = 7.5;
-/** The backdrop is a slow blur: 30 frames a second look the same and cost less. */
-const BACKDROP_FRAME_INTERVAL = 1000 / 30 - 1;
+/** The blurred backdrop and the idle orb drift slowly: 30 frames a second are enough for them. */
+const SLOW_FRAME_INTERVAL = 1000 / 30 - 1;
 const RESTING_TIME = 2.4;
 const STATE_FADE_SECONDS = 0.28;
 /** A reply still unmeasured after this many seconds is one whose sound the app cannot read. */
@@ -24,7 +24,7 @@ const UNMEASURED_SECONDS = 0.6;
 /**
  * Decorative call art. The orb follows the loudness of whoever is speaking: `level` is the
  * microphone and `outputLevel` is what the speaker really plays. It stops painting while the
- * window is hidden, while it is out of view and once a still shape has settled.
+ * window is hidden, while it is out of view or covered, and once a still shape has settled.
  */
 export function VoiceCallScene({
   part,
@@ -35,6 +35,7 @@ export function VoiceCallScene({
   className,
   expanded = false,
   size = "stage",
+  drawer,
 }: {
   part: "orb" | "backdrop";
   state: VoiceCallArtworkState;
@@ -46,11 +47,14 @@ export function VoiceCallScene({
   expanded?: boolean;
   /** "small" is the stage orb making room for a notice; it scales, never reflows. */
   size?: "stage" | "small";
+  /** The open full-screen drawer. In a narrow window its styles hide the canvas. */
+  drawer?: string;
 }) {
   const element = useRef<HTMLCanvasElement>(null);
   const previousState = useRef<VoiceCallArtworkState>(undefined);
   // Kept across state changes, so each change starts from where the particles are.
   const orbRef = useRef<VoiceOrb>(undefined);
+  const checkCovered = useRef<() => void>(undefined);
   const motion = useAudioFeedbackMotionEnabled();
   const reduced = usePrefersReducedMotion();
   const windowVisible = useMotionWindowVisible();
@@ -64,13 +68,13 @@ export function VoiceCallScene({
     const isOrb = part === "orb";
     const first = !orbRef.current;
     const orb = (orbRef.current ??= createVoiceOrb());
-    const interval = isOrb ? ORB_FRAME_INTERVAL : BACKDROP_FRAME_INTERVAL;
     const calm = state === "muted" || state === "connected" || state === "error";
     const canAnimate = motion && !reduced && windowVisible && (isOrb || !calm);
     let frame: number | undefined;
     let lastPaint = -Infinity;
     let time = RESTING_TIME;
     let visible = true;
+    let covered = getComputedStyle(canvas).visibility === "hidden";
     let input = 0;
     let heard = false;
     let ink = getComputedStyle(canvas).color;
@@ -125,6 +129,8 @@ export function VoiceCallScene({
       canvas.dataset.animating = "false";
     };
     const tick = (now: number) => {
+      const interval =
+        isOrb && !orb.resting(state, face) ? ORB_FRAME_INTERVAL : SLOW_FRAME_INTERVAL;
       if (now - lastPaint >= interval) {
         // A long gap continues smoothly instead of jumping ahead.
         const seconds = Number.isFinite(lastPaint) ? Math.min(now - lastPaint, 70) / 1000 : 0;
@@ -134,7 +140,7 @@ export function VoiceCallScene({
         else input += (loudness() - input) * 0.23;
         draw();
         // Muted and failed calls hold still and cost nothing.
-        if (isOrb && orb.still()) {
+        if (isOrb && orb.still(state, face)) {
           stop();
           return;
         }
@@ -144,7 +150,8 @@ export function VoiceCallScene({
     const sync = () => {
       stop();
       lastPaint = -Infinity;
-      const animate = canAnimate && !document.hidden && visible && !(isOrb && calm && orb.still());
+      const animate =
+        canAnimate && !document.hidden && visible && !covered && !(isOrb && orb.still(state, face));
       if (animate) {
         canvas.dataset.animating = "true";
         frame = requestAnimationFrame(tick);
@@ -161,6 +168,14 @@ export function VoiceCallScene({
       canvas.height = Math.round(rect.height * ratio);
       draw();
     };
+    // An intersection observer still counts a canvas with `visibility: hidden` as visible.
+    const cover = () => {
+      const hidden = getComputedStyle(canvas).visibility === "hidden";
+      if (hidden === covered) return;
+      covered = hidden;
+      sync();
+    };
+    checkCovered.current = cover;
     const stopResize = observeResize(canvas, resize);
     const intersection = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
@@ -178,14 +193,20 @@ export function VoiceCallScene({
     resize();
     sync();
     document.addEventListener("visibilitychange", sync);
+    window.addEventListener("resize", cover);
     return () => {
       if (frame !== undefined) cancelAnimationFrame(frame);
+      checkCovered.current = undefined;
       stopResize();
       intersection.disconnect();
       theme.disconnect();
       document.removeEventListener("visibilitychange", sync);
+      window.removeEventListener("resize", cover);
     };
   }, [part, state, level, outputLevel, face, motion, reduced, windowVisible, expanded]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- an opened or closed drawer changes whether the canvas is hidden, without any observer event
+  useEffect(() => checkCovered.current?.(), [drawer]);
 
   return (
     <canvas

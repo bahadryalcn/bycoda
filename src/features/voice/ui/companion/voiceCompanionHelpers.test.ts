@@ -122,6 +122,38 @@ describe("nextVoiceChatTurns", () => {
     ]);
     expect(turns[1]!.id).toBe(id);
   });
+
+  it("keeps one line per response when the owner's speech clears it in between", () => {
+    let seen: Parameters<typeof nextVoiceChatTurns>[2] = {
+      transcript: "Open the shop",
+      message: "I opened",
+      visible: true,
+      ownerTurn: 1,
+      replyId: "r1",
+    };
+    let turns = nextVoiceChatTurns([], {}, seen);
+    const id = turns[1]!.id;
+    for (const change of [
+      { message: "" },
+      { partial: { id: "u", source: "microphone" as const, text: "Tha", final: false } },
+      { partial: undefined, transcript: "Thanks", ownerTurn: 2 },
+      { message: "I opened the shop." },
+      // The next response starts with the same letter and is still its own line.
+      { message: "I", replyId: "r2" },
+      { message: "I can help." },
+    ]) {
+      const now = { ...seen, ...change };
+      turns = nextVoiceChatTurns(turns, seen, now);
+      seen = now;
+    }
+    expect(lines(turns)).toEqual([
+      ["owner", "Open the shop"],
+      ["assistant", "I opened the shop."],
+      ["owner", "Thanks"],
+      ["assistant", "I can help."],
+    ]);
+    expect(turns[1]!.id).toBe(id);
+  });
 });
 
 describe("voiceJobsNeedReview", () => {

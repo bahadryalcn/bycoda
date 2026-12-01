@@ -35,6 +35,8 @@ type ChatInput = {
   ownerTurn: number;
   /** The owner's words so far. They stay out of `transcript`, which is accepted speech. */
   partial?: TranscriptUtterance;
+  /** Id of the provider response in `message`, where the provider names one. */
+  replyId?: string;
 };
 
 /** The chat lines after one change of the live inputs. `ownerTurn` advances with every
@@ -54,11 +56,14 @@ export function nextVoiceChatTurns(
     next[draft] = { id: next[draft].id, role: "owner", text: now.transcript.trim() };
   else if (shown || spoke || seen.transcript !== now.transcript)
     next = appendVoiceChatTurn(next, "owner", now.transcript, spoke && !shown);
-  if (shown || seen.message !== now.message)
-    next =
-      !shown && seen.message?.trim() && now.message.startsWith(seen.message)
-        ? growReply(next, now.message)
-        : appendVoiceChatTurn(next, "assistant", now.message);
+  if (shown || seen.message !== now.message || seen.replyId !== now.replyId) {
+    if (now.replyId) next = showReply(next, now.replyId, now.message);
+    else
+      next =
+        !shown && !seen.replyId && seen.message?.trim() && now.message.startsWith(seen.message)
+          ? growReply(next, now.message)
+          : appendVoiceChatTurn(next, "assistant", now.message);
+  }
   return showPartial(next, now.partial);
 }
 
@@ -73,6 +78,21 @@ function showPartial(
   if (kept.some((turn) => turn.utterance))
     return kept.map((turn) => (turn.utterance ? { ...turn, text } : turn));
   return [...kept, { id: ++sequence, role: "owner" as const, text, utterance: partial.id }].slice(
+    -VOICE_CHAT_LIMIT,
+  );
+}
+
+/** A response with an id keeps its line, also after `message` was cleared in between. */
+function showReply(
+  turns: readonly VoiceChatTurn[],
+  reply: string,
+  message: string,
+): VoiceChatTurn[] {
+  const text = message.trim();
+  if (!text) return [...turns];
+  if (turns.some((turn) => turn.reply === reply))
+    return turns.map((turn) => (turn.reply === reply ? { ...turn, text } : turn));
+  return [...turns, { id: ++sequence, role: "assistant" as const, text, reply }].slice(
     -VOICE_CHAT_LIMIT,
   );
 }
@@ -108,6 +128,7 @@ export function useVoiceChatTurns(
   visible: boolean,
   ownerTurn: number,
   partial?: TranscriptUtterance,
+  replyId?: string,
 ): VoiceChatTurn[] {
   const [turns, setTurns] = useState<VoiceChatTurn[]>([]);
   // Adjusted during render: each input change maps to one update of the lines.
@@ -117,9 +138,10 @@ export function useVoiceChatTurns(
     seen.message !== message ||
     seen.visible !== visible ||
     seen.ownerTurn !== ownerTurn ||
-    seen.partial !== partial
+    seen.partial !== partial ||
+    seen.replyId !== replyId
   ) {
-    const now = { transcript, message, visible, ownerTurn, partial };
+    const now = { transcript, message, visible, ownerTurn, partial, replyId };
     setSeen(now);
     setTurns(nextVoiceChatTurns(turns, seen, now));
   }

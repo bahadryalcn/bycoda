@@ -34,6 +34,9 @@ follow-up turns keep it, and call end clears it.
 Conversation, started work and actions live in one `VoiceDetailsPanel`; the call stage holds
 none of them. Questions and reviews replace it. An action in `waiting-owner` without a
 question or review always shows its notice in the dock (a mark when compact).
+Replies on another speaker than the chosen one are a notice outside `error`, once per speaker
+and call. An error shows its sentence directly. Failed work never merges into other work, and
+newer entries never push failures out.
 
 Compact/full/floating controls retain Stop work, speaker mute, microphone and Finish,
 with turn-ending choice in the expanded dock (compact and floating menus only add Finish turn). Disconnect, speaker mute, silence and Stop work differ.
@@ -85,8 +88,9 @@ tools; bridge cannot invent management sessions.
 ## Dictation and microphone permissions
 
 Dictation uses composer draft/selection owner, preserving IME, attachments and cancellation;
-no implicit send. Live previews replace only their own unedited range of the same run and never
-reorder or overwrite final text. Cloud dictation (OpenAI/xAI/OpenRouter) goes through local-only
+no implicit send. Partial text replaces only its own unedited range with the same utterance id,
+keeps the owner's caret and is never announced. Edited, deleted or sent partial text is not
+inserted again. Cloud dictation (OpenAI/xAI/OpenRouter) goes through local-only
 Host `voice.cloud.transcribe`; credentials stay on the Host and errors report status only. Companion/dictation default off independently. Legacy missing dictation
 inherits prior companion choice. Recognition-only setup works with companion off, preserving
 reply voice and Python/model paths; `natural:false` skips Host TTS dependencies. Switches

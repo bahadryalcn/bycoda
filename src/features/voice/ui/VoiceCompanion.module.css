@@ -324,7 +324,7 @@
   min-width: 0;
 }
 /* The approval notice above the call controls. It never scrolls out of view. */
-.actions[data-waiting] {
+.actions:is([data-waiting], [data-notice]) {
   display: grid;
   gap: var(--space-2);
 }

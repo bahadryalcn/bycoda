@@ -108,6 +108,9 @@ export type VoiceCompanionViewProps = {
   error: string;
   /** The owner acknowledged the error: clear it. */
   onDismissError: () => void;
+  /** Replies play, but not on the chosen speaker. It changes no status and no colour. */
+  speakerNotice?: string;
+  onDismissSpeakerNotice?: () => void;
   liveText: string;
   toggleRef: RefObject<HTMLButtonElement | null>;
   sessionPicker: ReactNode;
@@ -205,6 +208,13 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
     styles.detailsDrawer,
   );
   const lastTurn = p.chatTurns[p.chatTurns.length - 1];
+  const drawer = !p.fullScreen
+    ? undefined
+    : details
+      ? "details"
+      : canShowDrawers && workPanelShown
+        ? "work"
+        : undefined;
   const caption = lastTurn?.text ?? "";
   // A question or review shows itself. Any other action that waits for the owner is announced and
   // stays on the call screen, whatever is open.
@@ -459,11 +469,17 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
       </header>
       <LiveText {...surfaceAttributes({ frame: "none" }, "sr-only")} text={p.liveText} />
       {p.compact ? (
-        <LiveText
-          mode="assertive"
-          {...surfaceAttributes({ frame: "none" }, "sr-only")}
-          text={waiting ? waitingText : ""}
-        />
+        <>
+          <LiveText
+            mode="assertive"
+            {...surfaceAttributes({ frame: "none" }, "sr-only")}
+            text={waiting ? waitingText : ""}
+          />
+          <LiveText
+            {...surfaceAttributes({ frame: "none" }, "sr-only")}
+            text={p.speakerNotice ?? ""}
+          />
+        </>
       ) : null}
       {/* Unmounted when compact so open menus and popovers close with the expanded panel. */}
       {!p.compact && (
@@ -477,6 +493,8 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
               outputLevel={p.outputLevel}
               face={p.face}
               statusText={p.error ? voiceErrorTitle(p.error) : p.statusText}
+              statusError={Boolean(p.error)}
+              drawer={drawer}
               sessionStatusText={p.sessionStatusText}
               privacy={p.privacy}
               yielding={!p.fullScreen && !live && Boolean(p.error)}
@@ -554,6 +572,7 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
           <div
             data-call-dock=""
             data-waiting={waiting || undefined}
+            data-notice={p.speakerNotice ? "" : undefined}
             {...surfaceAttributes({ frame: "none" }, styles.actions)}
           >
             {waiting ? (
@@ -568,6 +587,18 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
                 }
               >
                 {waitingText}
+              </InlineMessage>
+            ) : null}
+            {p.speakerNotice ? (
+              <InlineMessage
+                className="justify-self-center"
+                action={
+                  p.onDismissSpeakerNotice
+                    ? { label: t("Dismiss"), onClick: p.onDismissSpeakerNotice }
+                    : undefined
+                }
+              >
+                {p.speakerNotice}
               </InlineMessage>
             ) : null}
             <VoiceCompanionControls

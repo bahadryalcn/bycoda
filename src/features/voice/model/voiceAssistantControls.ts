@@ -138,11 +138,19 @@ export function voiceOwnerRequestedSessionStop(text: string) {
   );
 }
 /** The realtime stop_work tool: stops the bound session only for an explicit spoken request. */
-export function voiceSessionStopTool(text: string, stop: () => void) {
+export async function voiceSessionStopTool(text: string, stop: () => void | Promise<void>) {
   if (!voiceOwnerRequestedSessionStop(text))
     return { error: "Say which work to stop; a bare stop only silences speech." };
-  stop();
-  return { accepted: true, status: "stop_requested" };
+  try {
+    await stop();
+    return { accepted: true, status: "stop_requested" };
+  } catch (cause) {
+    return {
+      status: "failed",
+      error: errorText(cause),
+      next: "Tell the owner that the work may still be running and why. Do not try again unless they ask.",
+    };
+  }
 }
 export function voiceOwnerRequestedStopAll(text: string) {
   if (

@@ -1,66 +1,97 @@
 import { t } from "../../../shared/i18n";
 
+/** The voice engines' own English sentences and their translations. */
+const engineSentences = (): [string, string][] => [
+  ["Microphone lost.", t("Microphone lost.")],
+  [
+    "Voice capture reached its limit. Finish this turn before continuing.",
+    t("Voice capture reached its limit. Finish this turn before continuing."),
+  ],
+  [
+    "Voice connection is too slow. Start voice again.",
+    t("Voice connection is too slow. Start voice again."),
+  ],
+  [
+    "Some of your speech was lost. Please say it again.",
+    t("Some of your speech was lost. Please say it again."),
+  ],
+  ["Voice connection failed. Start voice again.", t("Voice connection failed. Start voice again.")],
+  ["Voice connection permission denied.", t("Voice connection permission denied.")],
+  ["Voice connection closed.", t("Voice connection closed.")],
+  ["The voice request failed.", t("The voice request failed.")],
+  [
+    "Voice narration response identity was not confirmed.",
+    t("Voice narration response identity was not confirmed."),
+  ],
+  [
+    "Semantic voice input identity could not be confirmed.",
+    t("Semantic voice input identity could not be confirmed."),
+  ],
+  ["Semantic voice input timed out.", t("Semantic voice input timed out.")],
+  [
+    "Semantic voice commit identity could not be confirmed.",
+    t("Semantic voice commit identity could not be confirmed."),
+  ],
+  [
+    "Voice input cleanup was not confirmed. Start voice again.",
+    t("Voice input cleanup was not confirmed. Start voice again."),
+  ],
+  [
+    "Semantic voice transcript identity could not be confirmed.",
+    t("Semantic voice transcript identity could not be confirmed."),
+  ],
+  [
+    "Voice tool result delivery failed. Read its status before retrying.",
+    t("Voice tool result delivery failed. Read its status before retrying."),
+  ],
+  [
+    "Voice response timed out. Start voice again.",
+    t("Voice response timed out. Start voice again."),
+  ],
+  [
+    "Voice playback is suspended. Start voice again.",
+    t("Voice playback is suspended. Start voice again."),
+  ],
+  [
+    "The selected speaker could not be opened. Replies play on the system default.",
+    t("The selected speaker could not be opened. Replies play on the system default."),
+  ],
+  [
+    "This system cannot switch speakers. Replies play on the system default.",
+    t("This system cannot switch speakers. Replies play on the system default."),
+  ],
+  [
+    "The system default speaker could not be opened. Check it, then start voice again.",
+    t("The system default speaker could not be opened. Check it, then start voice again."),
+  ],
+  ["Invalid speech audio.", t("Invalid speech audio.")],
+  [
+    "Local voice disconnected. Start voice again.",
+    t("Local voice disconnected. Start voice again."),
+  ],
+  [
+    "Speech recognition is busy. Please speak again.",
+    t("Speech recognition is busy. Please speak again."),
+  ],
+  [
+    "Local speech recognition failed. Please speak again.",
+    t("Local speech recognition failed. Please speak again."),
+  ],
+  ["Local voice playback completion failed.", t("Local voice playback completion failed.")],
+  ["Local voice playback failed.", t("Local voice playback failed.")],
+];
+
 /**
  * The voice engines report failures as English sentences (some are provider text). This maps the
  * engines' own sentences to their translations and passes any other text through unchanged.
  */
 export function voiceEngineMessage(message: string): string {
-  switch (message) {
-    case "Microphone lost.":
-      return t("Microphone lost.");
-    case "Voice capture reached its limit. Finish this turn before continuing.":
-      return t("Voice capture reached its limit. Finish this turn before continuing.");
-    case "Voice connection is too slow. Start voice again.":
-      return t("Voice connection is too slow. Start voice again.");
-    case "Some of your speech was lost. Please say it again.":
-      return t("Some of your speech was lost. Please say it again.");
-    case "Voice connection failed. Start voice again.":
-      return t("Voice connection failed. Start voice again.");
-    case "Voice connection permission denied.":
-      return t("Voice connection permission denied.");
-    case "Voice connection closed.":
-      return t("Voice connection closed.");
-    case "The voice request failed.":
-      return t("The voice request failed.");
-    case "Voice narration response identity was not confirmed.":
-      return t("Voice narration response identity was not confirmed.");
-    case "Semantic voice input identity could not be confirmed.":
-      return t("Semantic voice input identity could not be confirmed.");
-    case "Semantic voice input timed out.":
-      return t("Semantic voice input timed out.");
-    case "Semantic voice commit identity could not be confirmed.":
-      return t("Semantic voice commit identity could not be confirmed.");
-    case "Voice input cleanup was not confirmed. Start voice again.":
-      return t("Voice input cleanup was not confirmed. Start voice again.");
-    case "Semantic voice transcript identity could not be confirmed.":
-      return t("Semantic voice transcript identity could not be confirmed.");
-    case "Voice tool result delivery failed. Read its status before retrying.":
-      return t("Voice tool result delivery failed. Read its status before retrying.");
-    case "Voice response timed out. Start voice again.":
-      return t("Voice response timed out. Start voice again.");
-    case "Voice playback is suspended. Start voice again.":
-      return t("Voice playback is suspended. Start voice again.");
-    case "The selected speaker could not be opened. Replies play on the system default.":
-      return t("The selected speaker could not be opened. Replies play on the system default.");
-    case "This system cannot switch speakers. Replies play on the system default.":
-      return t("This system cannot switch speakers. Replies play on the system default.");
-    case "The system default speaker could not be opened. Check it, then start voice again.":
-      return t("The system default speaker could not be opened. Check it, then start voice again.");
-    case "Invalid speech audio.":
-      return t("Invalid speech audio.");
-    case "Local voice disconnected. Start voice again.":
-      return t("Local voice disconnected. Start voice again.");
-    case "Speech recognition is busy. Please speak again.":
-      return t("Speech recognition is busy. Please speak again.");
-    case "Local speech recognition failed. Please speak again.":
-      return t("Local speech recognition failed. Please speak again.");
-    case "Local voice playback completion failed.":
-      return t("Local voice playback completion failed.");
-    case "Local voice playback failed.":
-      return t("Local voice playback failed.");
-    default:
-      return message;
-  }
+  return engineSentences().find(([english]) => english === message)?.[1] ?? message;
+}
+
+/** Whether `text` is a translated engine sentence, so it is written for the owner. */
+export function isVoiceEngineSentence(text: string): boolean {
+  return engineSentences().some(([, translated]) => translated === text);
 }
 
 /** The local model manager's own sentences, translated; undefined for anything else (raw Host text). */

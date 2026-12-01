@@ -35,6 +35,7 @@
 .stage[data-layout="stage"] .statusText {
   justify-items: center;
   max-inline-size: 100%;
+  text-align: center;
 }
 .stage[data-layout="stage"] .statusLine {
   justify-content: center;

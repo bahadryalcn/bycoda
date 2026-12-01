@@ -210,6 +210,8 @@ type Callbacks = {
   tool: (name: string, args: Record<string, unknown>, wait?: VoiceToolWait) => Promise<unknown>;
   /** `fatal`: the connection ended and voice must start again. */
   error: (message: string, fatal: boolean, details?: VoiceFailure) => void;
+  /** Replies play, but not on the chosen speaker; empty once they do. */
+  speakerNotice?: (message: string) => void;
   /** Idle transport rotation; the owner decides whether presence allows reconnect. */
   rotate?: () => boolean | void;
   /** Local scheduling measurements; no transcript or audio is included. */
@@ -735,8 +737,13 @@ export class RealtimeVoice {
       ({ gain: this.outputGain, meter: this.outputMeter } = openVoiceOutput(
         this.output,
         this.outputMuted,
-        (problem) => {
-          if (!this.closed) this.callbacks.error(problem, false);
+        {
+          problem: (message) => {
+            if (!this.closed) this.callbacks.error(message, false);
+          },
+          notice: (message) => {
+            if (!this.closed) this.callbacks.speakerNotice?.(message);
+          },
         },
       ));
       await voiceRuntimeDeadline(
@@ -2044,6 +2051,11 @@ export class RealtimeVoice {
       this.discardedInput?.awaitingTranscript?.epoch === this.inputEpoch ||
       this.candidates.some((candidate) => candidate.epoch === this.inputEpoch)
     );
+  }
+
+  /** Whether closing now loses words: the owner speaks, or their last words are not accepted yet. */
+  get closingLosesSpeech(): boolean {
+    return this.speaking || this.hasLostSpeech();
   }
 
   /** Explicitly yield the turn, including responses that have not been created yet. */

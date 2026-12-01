@@ -200,7 +200,26 @@ function workEntries(count: number): VoiceWorkEntry[] {
   })) as VoiceWorkEntry[];
 }
 
-/** `?surface=view`: the real VoiceCompanionView in its panel; `compact`, `error`, `chat`, `work=N`, `waiting` and `picker` vary it. */
+/** `?work-failed`: running work and a failed call about the same session. */
+function failedWork(): VoiceWorkEntry[] {
+  const [running, failed] = workEntries(2);
+  return [
+    { ...running!, status: "running" },
+    {
+      ...failed!,
+      ...{ sessionIds: running!.sessionIds, projectPath: running!.projectPath },
+      title: running!.title,
+      status: "failed",
+      progress: undefined,
+      outcome: "The shop session did not stop.",
+    },
+  ];
+}
+
+/**
+ * `?surface=view`: the real VoiceCompanionView in its panel; `compact`, `error`, `speaker`, `chat`,
+ * `work=N`, `work-failed`, `waiting`, `stop-failed` and `picker` vary it.
+ */
 function ViewFixture() {
   // `?picker=open` opens the target picker after mount, as a click would.
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- fixture only: opens the picker for a screenshot
@@ -220,7 +239,7 @@ function ViewFixture() {
   const noop = () => {};
   const live = params.get("state") !== "idle";
   const size = params.get("size")?.split("x").map(Number);
-  const work = Number(params.get("work") ?? 0);
+  const work = params.has("work-failed") ? 2 : Number(params.get("work") ?? 0);
   return (
     <Text
       as="section"
@@ -272,8 +291,22 @@ function ViewFixture() {
         workspace
         globalScope={false}
         canDetach
-        toolActivities={
-          params.has("waiting")
+        toolActivities={[
+          ...(params.has("stop-failed")
+            ? [
+                {
+                  id: "stop",
+                  name: "workspace.sessions.stop",
+                  target: "shop",
+                  projectPath: "/shop",
+                  startedAt: 0,
+                  elapsedMs: 3000,
+                  state: "failed" as const,
+                  reason: "The shop session did not stop.",
+                },
+              ]
+            : []),
+          ...(params.has("waiting")
             ? [
                 {
                   id: "waiting",
@@ -282,11 +315,17 @@ function ViewFixture() {
                   projectPath: "/shop",
                   startedAt: 0,
                   elapsedMs: 2000,
-                  state: "waiting-owner",
+                  state: "waiting-owner" as const,
                 },
               ]
-            : []
+            : []),
+        ]}
+        speakerNotice={
+          params.has("speaker")
+            ? "The selected speaker could not be opened. Replies play on the system default."
+            : ""
         }
+        onDismissSpeakerNotice={noop}
         chatTurns={
           params.has("chat")
             ? [
@@ -312,7 +351,12 @@ function ViewFixture() {
         }
         hasWork={work > 0}
         voiceWork={
-          work ? <VoiceWorkList entries={workEntries(work)} onOpenSession={noop} /> : undefined
+          work ? (
+            <VoiceWorkList
+              entries={params.has("work-failed") ? failedWork() : workEntries(work)}
+              onOpenSession={noop}
+            />
+          ) : undefined
         }
         error={chatError}
         onDismissError={noop}

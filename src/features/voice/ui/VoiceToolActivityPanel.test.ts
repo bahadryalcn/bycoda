@@ -109,3 +109,25 @@ it("keeps each live action in its own row, also for the same call", async () => 
   await renderOpen(vi.fn(), [entries[0]!, { ...entries[0]!, id: "c", requestId: "req-3" }]);
   expect(document.querySelectorAll("li")).toHaveLength(2);
 });
+
+it("shows why an action failed and never merges failures with different reasons", async () => {
+  const stop = (id: string, reason: string): VoiceToolActivityEntry => ({
+    ...entries[0]!,
+    id,
+    name: "workspace.sessions.stop",
+    state: "failed",
+    elapsedMs: 200,
+    reason,
+  });
+  await renderOpen(vi.fn(), [
+    stop("1", "The shop is offline."),
+    stop("2", "[DESKTOP_RELAY_TIMEOUT] No reply within 20s"),
+    stop("3", "The shop is offline."),
+  ]);
+  const rows = [...document.querySelectorAll("li")];
+  expect(rows).toHaveLength(2);
+  expect(rows[0]!.textContent).toContain("sessions stopFailedThe shop is offline.");
+  expect(rows[0]!.textContent).toMatch(/2 times/);
+  expect(rows[1]!.textContent).toContain("The desktop did not respond.");
+  expect(rows[1]!.textContent).not.toContain("DESKTOP_RELAY_TIMEOUT");
+});

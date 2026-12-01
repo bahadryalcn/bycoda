@@ -13,6 +13,7 @@ const backend = vi.hoisted(() => ({
 vi.mock("./localVoiceClient", () => ({ localVoiceBackend: backend }));
 import { LocalVoice } from "./localVoice";
 import { stopMicrophone } from "./microphoneAccess";
+import { VOICE_OUTPUT_NOTICES } from "./voiceOutputDevice";
 /** A voiced (150 Hz) speech-like frame: the VAD requires pitch, not just level. */
 const voicedFrame = () =>
   Int16Array.from({ length: 1024 }, (_, i) =>
@@ -672,6 +673,22 @@ it("mutes natural playback gain without cancelling speech or disabling input", a
   expect(playback[0].stop).not.toHaveBeenCalled();
   expect(track.enabled).toBe(true);
   voice.close();
+});
+
+it("reports a speaker it cannot switch to as a notice, not an error", async () => {
+  setup();
+  localStorage.setItem("bycoda.voice", JSON.stringify({ speakerOutputId: "desk-speaker" }));
+  backend.speechNext.mockResolvedValueOnce({ audio: btoa("\0\0".repeat(1600)), sampleRate: 16000 });
+  const events = { ...callbacks(), speakerNotice: vi.fn() };
+  const voice = new LocalVoice(events, "en", { natural: true });
+  await voice.connect();
+  voice.speak("Hello");
+  await vi.waitFor(() =>
+    expect(events.speakerNotice).toHaveBeenCalledWith(VOICE_OUTPUT_NOTICES.unsupported),
+  );
+  expect(events.error).not.toHaveBeenCalled();
+  voice.close();
+  localStorage.removeItem("bycoda.voice");
 });
 
 it("ends a suspended output wait instead of polling forever", async () => {

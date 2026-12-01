@@ -18,14 +18,12 @@ for (const theme of ["light", "dark"])
       await page.keyboard.press("Enter");
       const panel = page.getByRole("dialog", { name: "Voice actions" });
       await expect(panel).toBeVisible();
-      await expect(panel.getByRole("listitem")).toHaveCount(7);
-      for (const status of [
-        "Running",
-        "Waiting for you",
-        "Failed",
-        "Result unknown. Check before retrying.",
-      ])
+      await expect(panel.getByRole("listitem")).toHaveCount(8);
+      for (const status of ["Running", "Waiting for you", "Result unknown. Check before retrying."])
         await expect(panel.getByText(status, { exact: true })).toBeVisible();
+      await expect(panel.getByText("Failed", { exact: true })).toHaveCount(2);
+      // A failed action says why.
+      await expect(panel.getByText("The shop session did not stop.")).toBeVisible();
       await expect(panel.getByRole("button", { name: "Stop waiting" })).toHaveCount(2);
       // Live actions come first, so the ones that need the owner are never below finished ones.
       const states = await panel
