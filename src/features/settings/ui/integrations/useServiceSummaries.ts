@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "../../../../shared/i18n";
-import { AZUREDEVOPS_CHANGE_EVENT, azureDevOpsConnected } from "../../../inbox/model/azureDevOps";
-import type { GithubStatus } from "../../../inbox/public/githubStatus";
-import { githubStatus } from "../../../inbox/model/githubTasks";
-import { GITLAB_CHANGE_EVENT, gitlabConnected } from "../../../inbox/model/gitlab";
-import { JIRA_CHANGE_EVENT, jiraConnected } from "../../../inbox/model/jira";
-import { LINEAR_CHANGE_EVENT, linearConnected } from "../../../inbox/model/linear";
+import { githubStatus, type GithubStatus } from "../../../inbox/public/githubStatus";
+import {
+  AZUREDEVOPS_CHANGE_EVENT,
+  azureDevOpsConnected,
+  GITLAB_CHANGE_EVENT,
+  gitlabConnected,
+  JIRA_CHANGE_EVENT,
+  jiraConnected,
+  LINEAR_CHANGE_EVENT,
+  linearConnected,
+} from "../../../inbox/public/serviceStatus";
 import {
   listMessagingAccounts,
   MESSAGING_ACCOUNTS_CHANGE_EVENT,
