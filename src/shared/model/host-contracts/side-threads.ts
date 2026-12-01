@@ -29,9 +29,8 @@ const Uuid = z.string().regex(WIRE_UUID_V4_PATTERN);
 /** Version 7 ids carry their time, so the Host can refuse one that is too old to replay. */
 const RequestId = z.string().regex(WIRE_CLIENT_MESSAGE_ID_PATTERN);
 const Model = z.string().min(1).max(500);
-const ModelSettings = z
-  .record(z.string().max(200), z.string().max(8_000))
-  .refine((value) => Object.keys(value).length <= 64, "Too many model settings");
+/** Wire schemas cannot carry a custom refinement: `host/side-chat/rpc.ts` limits the entries. */
+const ModelSettings = z.record(z.string().max(200), z.string().max(8_000));
 const Target = { sessionId: IdentifierSchema, threadId: Uuid };
 
 export const SideThreadsReadParamsSchema = z.strictObject({
