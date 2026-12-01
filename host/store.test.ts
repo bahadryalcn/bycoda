@@ -1038,6 +1038,54 @@ it("accepts a mirrored message author whose keys come back in another order", as
     ),
   ).rejects.toThrow("authorship");
 });
+it.each([{}, { deferred: true }, { journal: true }])(
+  "never loses the mark of an agent's text to a save that omits it (%o)",
+  async (options) => {
+    const path = join(open(), "agent-text.db");
+    const store = new HostStore(path);
+    let closed = false;
+    cleanups.push(async () => {
+      if (!closed) await store.close();
+    });
+    const project = await store.addProject("/agent-text", "Agent text");
+    const plain: Block = { id: "message", role: "user", text: "Check the shop" };
+    const first = session("marked", project.id);
+    await store.save(
+      {
+        ...first,
+        session: {
+          ...first.session,
+          blocks: [
+            { ...plain, agentText: true },
+            { ...plain, id: "own" },
+          ],
+        },
+      },
+      {},
+    );
+    // The second save starts from the index that the first one patched.
+    for (const text of ["once", "twice"]) {
+      const current = await store.session("marked");
+      const changed: Block = { ...plain, text };
+      await store.save(
+        {
+          ...current,
+          revision: current.revision + 1,
+          session: { ...current.session, blocks: [changed, current.session.blocks[1]] },
+        },
+        {},
+        { ...options, blockChanges: new Map([[changed.id, changed]]) },
+      );
+    }
+    await store.close();
+    closed = true;
+    const reopened = new HostStore(path);
+    cleanups.push(() => reopened.close());
+    const { blocks } = (await reopened.session("marked")).session;
+    expect(blocks[0]).toMatchObject({ text: "twice", agentText: true });
+    expect(blocks[1]).not.toHaveProperty("agentText");
+  },
+);
 it("keeps both session ownership indexes consistent when moving projects", async () => {
   const directory = open();
   const store = new HostStore(join(directory, "ownership.db"));

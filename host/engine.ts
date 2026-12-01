@@ -13,7 +13,14 @@ import {
 } from "./sessions/question-reply";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { QueuedMessage, SessionMessageAuthor } from "../src/features/sessions/model/session";
-import { QueuedCommandReferenceSchema } from "../src/shared/model/host-contracts/session-commands";
+import {
+  QueuedCommandReferenceSchema,
+  type CommandReceipt as ContractReceipt,
+} from "../src/shared/model/host-contracts/session-commands";
+import { writtenByAgent } from "../src/features/sessions/model/agentText";
+import { resumePromptKind } from "../src/features/sessions/model/userPromptText";
+import { isWorkOpen } from "./sessions/open-work";
+import { onlyReportsWait, QUEUED_REWIND_REFUSAL, type RewindQueue } from "./sessions/rewind-queue";
 import type { SteerQueue } from "./sessions/session-queue";
 import {
   expandOwnerCommand,
@@ -113,9 +120,12 @@ import {
 import {
   appendReadyHandoff,
   buildDeterministicHandoff,
-  consumeHandoff,
+  finishHandoffDelivery,
+  holdHandoff,
   pendingHandoff,
   planComposerSwitch,
+  settleHandoffDelivery,
+  startHandoffDelivery,
 } from "../src/features/sessions/model/handoff";
 import { isVisionImage } from "../src/features/sessions/model/attachmentPrompt";
 import { usageLimitAfterTargetChange } from "../src/features/sessions/model/usageLimit";
@@ -422,6 +432,8 @@ function parseCommandBody(input: unknown): HostCommand {
     };
   }
   if (v.type === "send" || v.type === "draft" || v.type === "steer") {
+    if (v.agentText !== undefined && (v.agentText !== true || v.type === "steer"))
+      throw new Error("Invalid agent text mark");
     if (
       v.type === "draft" &&
       v.expectedRevision !== undefined &&
@@ -544,6 +556,7 @@ function parseCommandBody(input: unknown): HostCommand {
       ...(v.type === "send" && inboxCard ? { inboxCard } : {}),
       ...(v.type === "send" && handoffCard ? { handoffCard } : {}),
       ...(v.type === "send" && ciContext ? { ciContext } : {}),
+      ...(v.agentText === true ? { agentText: true as const } : {}),
       ...(v.type === "send" && v.additionalDirs !== undefined
         ? {
             additionalDirs: Array.isArray(v.additionalDirs)
@@ -852,7 +865,7 @@ export class HostEngine {
    * Where accepted steers wait: every steer is a queue row the engine promotes into its run.
    * Set by the Host's queue wiring.
    */
-  steerQueue?: SteerQueue;
+  steerQueue?: SteerQueue & RewindQueue;
   /** Acts on what the owner's messages refer to (`@note/…`, `@file`, `@crew`). Set by the Host's wiring. */
   messageReferences?: MessageReferences;
   /** Creates the task of an owner's `/task`. Set by the Host's wiring once tasks have started. */
@@ -1369,6 +1382,12 @@ export class HostEngine {
         await this.store.assertAuthority(sessionId, authorityGeneration);
         const initial = await this.store.session(sessionId);
         await this.store.assertAuthority(sessionId, authorityGeneration);
+        const assertNothingQueued = async () => {
+          if (this.steerQueue && !(await onlyReportsWait(this.steerQueue, sessionId)))
+            throw new Error(QUEUED_REWIND_REFUSAL);
+        };
+        // Before the running turn is stopped, so a refusal changes nothing.
+        await assertNothingQueued();
         const active = this.running.get(sessionId);
         const provider = this.provider(initial.session.harness);
         if (active) {
@@ -1385,6 +1404,8 @@ export class HostEngine {
         await this.store.assertAuthority(sessionId, authorityGeneration);
         await this.flush(sessionId);
         await this.store.assertAuthority(sessionId, authorityGeneration);
+        // A message can be queued while the turn stops. Git is still unchanged.
+        await assertNothingQueued();
         const latest = await this.store.session(sessionId);
         if (
           this.running.has(sessionId) ||
@@ -1536,6 +1557,10 @@ export class HostEngine {
             },
           );
           committedValue = saved;
+          // Git is already restored, so this must not refuse: a message queued since `settle` is
+          // held as well, until the owner resumes.
+          if (this.steerQueue && !(await this.steerQueue.holdReports(request.sessionId)))
+            await this.steerQueue.hold(request.sessionId, "stopped");
           await this.store.db
             .prepare(
               "INSERT INTO managed_rewind_receipts (operation_id, session_id, signature, revision) VALUES (?, ?, ?, ?)",
@@ -2191,9 +2216,7 @@ export class HostEngine {
               (!!block.approval && !block.approval.decided) ||
               block.followUpDelivery === "uncertain" ||
               block.followUpDelivery === "pending" ||
-              (block.tool?.status !== undefined &&
-                ["running", "in_progress", "pending"].includes(block.tool.status)) ||
-              (block.agentRun !== undefined && block.agentRun.endedAt === undefined) ||
+              isWorkOpen(block) ||
               block.shell?.running ||
               block.shell?.terminationFailed,
           )
@@ -2368,6 +2391,8 @@ export class HostEngine {
                       "interrupted",
                       "Session storage failed during this turn. Inspect its work before continuing.",
                       latest.updatedAt,
+                      "interrupt",
+                      !original.providerEntered,
                     ),
                     { type: "interrupted", reason: "persistence failure" },
                   );
@@ -2897,6 +2922,9 @@ export class HostEngine {
                       ...(this.messageAuthors.getStore()
                         ? { author: this.messageAuthors.getStore() }
                         : {}),
+                      ...(command.agentText || options.agentText || !options.ownerClient
+                        ? { agentText: true as const }
+                        : {}),
                       text: command.text,
                       ...(attachments.length ? { attachments } : {}),
                       draft: true,
@@ -2984,12 +3012,37 @@ export class HostEngine {
                   : undefined;
               if (command.type === "send" && command.draftBlockId && !draft)
                 throw new Error("Draft not found");
+              const ciContext = command.type === "send" ? command.ciContext : undefined;
+              const secondOpinion = command.type === "send" ? command.secondOpinion : undefined;
+              // CI logs and quoted replies are not the owner's words: no command, skill or
+              // reference in them runs.
+              const quoted = !!ciContext || !!secondOpinion;
+              // A queued row is the owner's only if the stored row says so, whoever sends it.
+              const rowId =
+                options.ownerRow ?? (command.type === "send" ? command.queued?.id : undefined);
+              const agentText =
+                options.agentText ||
+                (command.type === "send" &&
+                  (command.agentText === true ||
+                    // Text that the owner changed is theirs. Other callers never are the owner.
+                    (!!draft &&
+                      writtenByAgent(draft) &&
+                      draft.text.trim() === command.text.trim()))) ||
+                (rowId !== undefined &&
+                  !(await this.steerQueue?.rowSource(command.sessionId, rowId))?.owner);
+              const fromOwner =
+                !agentText &&
+                (options.ownerClient || options.ownerRow !== undefined) &&
+                !this.messageAuthors.getStore();
+              // Only these are the owner's own words. Nothing else may start Build by its text.
+              const ownerWords = command.type === "send" && !quoted && fromOwner;
               const plan =
                 command.type === "send" && command.planBlockId
                   ? value.session.blocks.find(
                       (block) => block.id === command.planBlockId && block.role === "plan",
                     )
-                  : command.type === "send" &&
+                  : ownerWords &&
+                      command.type === "send" &&
                       (command.intent ?? "default") === "default" &&
                       !command.draftBlockId &&
                       !command.attachments?.length
@@ -3040,25 +3093,8 @@ export class HostEngine {
                 throw new Error("The second opinion target does not match this conversation");
               const shellRuns =
                 command.type === "send" ? pendingShellRuns(value.session.blocks) : [];
-              const ciContext = command.type === "send" ? command.ciContext : undefined;
-              const secondOpinion = command.type === "send" ? command.secondOpinion : undefined;
-              // CI logs and quoted replies are not the owner's words: no command, skill or
-              // reference in them runs.
-              const quoted = !!ciContext || !!secondOpinion;
-              // A queued row is the owner's only if the stored row says so, whoever sends it.
-              const rowId =
-                options.ownerRow ?? (command.type === "send" ? command.queued?.id : undefined);
-              const agentText =
-                options.agentText ||
-                (rowId !== undefined &&
-                  !(await this.steerQueue?.rowSource(command.sessionId, rowId))?.owner);
               const owner: OwnerMessage | undefined =
-                command.type === "send" &&
-                !plan &&
-                !quoted &&
-                !agentText &&
-                (options.ownerClient || options.ownerRow !== undefined) &&
-                !this.messageAuthors.getStore()
+                ownerWords && command.type === "send" && !plan
                   ? {
                       id: rowId ?? command.commandId,
                       text: command.text,
@@ -3204,15 +3240,17 @@ export class HostEngine {
                   },
                   { type: "command", command },
                 );
-                // Without a `runId`: the saved one belongs to an earlier turn.
+                // No `runId`: the saved one belongs to an earlier turn. The mark says that nothing
+                // is left to wait for or stop.
                 const result = {
                   commandId: command.commandId,
                   sessionId: saved.session.id,
                   revision: saved.revision,
+                  turn: "none" as const,
                   ...(saved.authorityGeneration === undefined
                     ? {}
                     : { authorityGeneration: saved.authorityGeneration }),
-                };
+                } satisfies ContractReceipt;
                 if (admission?.onAccepted) await admission.onAccepted(result);
                 await this.store.recordReceipt(signature, result);
                 return { receipt: result, saved };
@@ -3255,6 +3293,7 @@ export class HostEngine {
                 };
                 if (place && !handoffCard) turnText += `\n\n${ORIGIN_PLACE_NOTES[place]}`;
               }
+              const runId = randomUUID();
               if (command.type === "send") {
                 const handoff = pendingHandoff(value.session);
                 handoffText = handoff?.text;
@@ -3349,7 +3388,7 @@ export class HostEngine {
                     };
                   }
                   handoffText = packet.text;
-                  const consumed = consumeHandoff(value.session);
+                  const consumed = holdHandoff(value.session, runId);
                   value = {
                     ...value,
                     session: packet.notice
@@ -3369,7 +3408,6 @@ export class HostEngine {
                   };
                 }
               }
-              const runId = randomUUID();
               await admitRunDuration(this.store, value.session.id, runId);
               const placeholderTitle =
                 !value.session.title ||
@@ -3442,6 +3480,12 @@ export class HostEngine {
                         : {}),
                       ...(owner && owner.id !== command.commandId
                         ? { ownerMessageId: owner.id }
+                        : {}),
+                      // Without other proof, text that the Host quotes for the owner and its own
+                      // fixed resume text are no agent's. Known agent text always keeps the mark.
+                      ...(command.type === "send" &&
+                      (agentText || (!fromOwner && !quoted && !resumePromptKind(command.text)))
+                        ? { agentText: true as const }
                         : {}),
                       text: command.type === "compact" ? "/compact" : command.text,
                       // The mode this turn ran in, so the transcript and a failed-turn Retry
@@ -4250,6 +4294,10 @@ export class HostEngine {
           { ...latest, session: rewound, revision: latest.revision + 1, updatedAt: Date.now() },
           { type: "conversation.rewound", commandId: command.commandId, blockId: command.blockId },
         );
+        // In this commit, so a refused rewind never holds them. A message queued meanwhile stops
+        // it. The provider may have rewound already, so this is not a "nothing happened" refusal.
+        if (this.steerQueue && !(await this.steerQueue.holdReports(command.sessionId)))
+          throw new Error("The queue changed while rewind was preparing");
         const receipt = {
           commandId: command.commandId,
           sessionId: value.session.id,
@@ -4376,7 +4424,8 @@ export class HostEngine {
       const outcome = await this.deliverSteer(id, active, next.row, next.ownerText);
       await queue.settleParked(id, next.token, outcome);
       this.steerAdmissions.delete(next.row.id);
-      if (outcome !== "delivered") {
+      // `own_turn` took only that row out of the batch. The others still steer.
+      if (outcome !== "delivered" && outcome !== "own_turn") {
         this.endSteers(id, active);
         return;
       }
@@ -4505,14 +4554,15 @@ export class HostEngine {
 
   /**
    * Writes one claimed steer into the running turn. `not_delivered`: nothing was written, the
-   * row stays queued. `unknown`: it may have been written, so it is never sent again.
+   * row stays queued. `own_turn`: the same, but only for this row. `unknown`: it may have been
+   * written, so it is never sent again.
    */
   private async deliverSteer(
     id: string,
     active: ActiveHostTurn,
     row: QueuedMessage,
     ownerText: boolean,
-  ): Promise<"delivered" | "not_delivered" | "unknown"> {
+  ): Promise<"delivered" | "not_delivered" | "unknown" | "own_turn"> {
     const progress = { blockAdded: false };
     const outcome = await this.attemptSteer(id, active, row, ownerText, progress);
     // Certainly not written: its transcript block goes too, whatever became of the run. Only a
@@ -4530,14 +4580,14 @@ export class HostEngine {
     row: QueuedMessage,
     ownerText: boolean,
     progress: { blockAdded: boolean },
-  ): Promise<"delivered" | "not_delivered" | "unknown"> {
+  ): Promise<"delivered" | "not_delivered" | "unknown" | "own_turn"> {
     const runId = active.runId;
     const admission = this.steerAdmissions.get(row.id)?.admission;
     const current = () => !active.cancelled && !active.ending && this.running.get(id) === active;
     let written = false;
     try {
       if (!current()) return "not_delivered";
-      // A row marked earlier. It goes back to the queue, whose send runs or refuses the command.
+      // A row marked earlier. Its send runs or refuses the command after this turn.
       if (
         row.intent === "orchestrate" ||
         (ownerText &&
@@ -4547,7 +4597,7 @@ export class HostEngine {
               attachments: !!row.attachments?.length,
             })))
       )
-        return "not_delivered";
+        return "own_turn";
       const { session, projectId } = await this.store.session(id);
       await assertOperatorLimit(this.store, id, session.runtimeMode, row.author);
       const attachments = await resolveAttachments(this.store, row.attachments ?? []);
@@ -4559,6 +4609,7 @@ export class HostEngine {
           role: "user",
           ...(owner ? { continuationOf: owner.id } : {}),
           ...(row.author ? { author: row.author } : {}),
+          ...(ownerText ? {} : { agentText: true as const }),
           text: row.text,
           attachments,
           draft: true,
@@ -5164,6 +5215,33 @@ export class HostEngine {
     );
   }
 
+  /** Saves how far a run's handoff got. False when the run is no longer current. */
+  private async saveHandoffDelivery(
+    id: string,
+    runId: string,
+    change: (session: Session, runId: string) => Session,
+  ): Promise<boolean> {
+    return this.store.db.scope(() =>
+      this.operations.run(id, async () => {
+        const active = this.running.get(id);
+        if (!active || active.runId !== runId) return false;
+        await this.store.assertAuthority(id, active.authorityGeneration);
+        await this.flush(id);
+        const latest = await this.store.session(id);
+        if (latest.runId !== runId || latest.status !== "running") return false;
+        const session = change(latest.session, runId);
+        if (session === latest.session) return true;
+        const saved = await this.save(
+          { ...latest, session },
+          { type: "conversation.handoffDelivery", runId },
+        );
+        const live = this.live.get(id);
+        if (live) live.value = saved;
+        return true;
+      }),
+    );
+  }
+
   private run(
     value: HostSession,
     prompt: string | null,
@@ -5190,9 +5268,10 @@ export class HostEngine {
     const provider = this.provider(session.harness);
     let ready!: () => void;
     let replayConsumed = false;
+    let handoffOpen = session.blocks.some((block) => block.handoff?.delivery?.runId === runId);
     const acceptReplay = async () => {
       // Every later streamed event repeats this; once accepted it has nothing left to do.
-      if (active.accepted && (!rewindReplay || replayConsumed)) {
+      if (active.accepted && !handoffOpen && (!rewindReplay || replayConsumed)) {
         // A steer that waits for the provider asks again on each of its events.
         if (this.parkedRuns.has(session.id)) this.kickSteers(session.id);
         return;
@@ -5202,6 +5281,10 @@ export class HostEngine {
       this.store.changes.notify();
       ready();
       if (this.parkedRuns.has(session.id)) this.kickSteers(session.id);
+      if (handoffOpen) {
+        handoffOpen = false;
+        await this.saveHandoffDelivery(session.id, runId!, finishHandoffDelivery);
+      }
       if (!rewindReplay || replayConsumed) return;
       replayConsumed = true;
       await this.consumeContextReplay(session.id, runId!, rewindReplay);
@@ -5398,6 +5481,8 @@ export class HostEngine {
                       fitHandoff,
                     )
                   : { prompt: expandedPrompt, images: [] };
+              // It holds a copy of the conversation, and this turn can run for hours.
+              fitHandoff = undefined;
               if (!references) throw new Error("Turn cancelled");
               const { prompt: referencedPrompt, images } = references;
               const preparedPrompt = withInboxAsk(
@@ -5466,6 +5551,13 @@ export class HostEngine {
                 providerInput);
               if (this.running.get(session.id) !== active) throw new Error("Turn cancelled");
               if (this.closing || active.cancelled) throw new Error("Turn cancelled");
+              // Saved first: after a crash, the handoff counts as maybe sent. The checks below
+              // still run, and if one fails, `providerEntered` shows that nothing was sent.
+              if (
+                handoffOpen &&
+                !(await this.saveHandoffDelivery(session.id, runId!, startHandoffDelivery))
+              )
+                throw new Error("Turn cancelled");
               if (active.managedTurns[0])
                 await this.managedTurns!.assertWritable(active.managedTurns[0].workspaceId);
               await this.store.assertAuthority(session.id, active.authorityGeneration);
@@ -5633,6 +5725,7 @@ export class HostEngine {
                 message,
                 Date.now(),
                 active.cancelled || this.closing ? "interrupt" : "error",
+                !active.providerEntered,
               );
               await this.save(
                 active.cancelled
@@ -5966,6 +6059,8 @@ export class HostEngine {
     message?: string,
     endedAt = Date.now(),
     notice: "error" | "interrupt" = "interrupt",
+    /** The caller knows that the provider was never called. */
+    unsent = false,
   ): HostSession {
     const stopped = stopStreaming(
       value.session,
@@ -5973,10 +6068,11 @@ export class HostEngine {
       notice === "error" && !!message,
       notice === "error" ? "failed" : "stopped",
     );
+    const handoff = settleHandoffDelivery(stopped, value.runId, unsent);
     const session = {
-      ...stopped,
+      ...handoff.session,
       // A steer that was never written has no place in the transcript: its queue row runs next.
-      blocks: stopped.blocks
+      blocks: handoff.session.blocks
         .filter((block) => block.followUpDelivery !== "pending")
         .map((block) =>
           block.role === "plan" && block.plan?.status === "building"
@@ -5990,6 +6086,13 @@ export class HostEngine {
             : block,
         ),
     };
+    if (handoff.notice)
+      session.blocks.push({
+        id: randomUUID(),
+        role: "system",
+        notice: "info",
+        text: handoff.notice,
+      });
     if (message)
       session.blocks.push({
         id: randomUUID(),
