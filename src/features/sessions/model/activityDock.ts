@@ -68,15 +68,25 @@ export function dockTurnOpen(session: {
  * `stopped` is the user's doing, so it counts as neither done nor failed.
  * `interrupted` is a call still marked in flight after the session went idle:
  * its real outcome was never reported, so it is neither done nor running.
+ * `unanswered` is a built-in advisor call the provider went on without; nobody stopped it.
  */
-export type DockAgentStatus = "running" | "done" | "failed" | "stopped" | "interrupted";
+export type DockAgentStatus =
+  | "running"
+  | "done"
+  | "failed"
+  | "stopped"
+  | "interrupted"
+  | "unanswered";
+
+/** Every state but the advisor's own; commands and delegated runs are never `unanswered`. */
+export type BlockLifecycle = Exclude<DockAgentStatus, "unanswered">;
 
 /**
  * The one lifecycle rule for a delegated run or command, shared by the dock and
  * the details sheet so they cannot disagree. Provider/session state only; it is
  * not an OS process liveness check.
  */
-export function blockLifecycle(block: Block, busy: boolean): DockAgentStatus {
+export function blockLifecycle(block: Block, busy: boolean): BlockLifecycle {
   if (isStoppedBlock(block)) return "stopped";
   if (block.tool?.status?.toLowerCase() === "interrupted") return "interrupted";
   const state = toolCallState(block);
@@ -85,11 +95,19 @@ export function blockLifecycle(block: Block, busy: boolean): DockAgentStatus {
   return "done";
 }
 
-export type AdvisorPhase = "running" | "done" | "failed" | "interrupted";
+export type AdvisorPhase = "running" | "done" | "failed" | "interrupted" | "unanswered";
 
-/** The built-in advisor's state on the same lifecycle rule; nobody can stop it, so a stop reads as interrupted. */
+/**
+ * The built-in advisor's state, for live and stored calls alike. Only the Claude adapter writes
+ * `interrupted` on an advisor call, when Claude went on without an answer. A real stop or restart
+ * leaves the call pending with its stream ended, or cancelled when a quit sealed the turn; both
+ * stay interrupted while a later turn runs.
+ */
 export function advisorPhase(block: Block, busy: boolean): AdvisorPhase {
-  const status = blockLifecycle(block, busy);
+  const stored = block.tool?.status?.toLowerCase();
+  if (stored === "interrupted") return "unanswered";
+  if (stored === "cancelled") return "interrupted";
+  const status = blockLifecycle(block, busy && block.streaming !== false);
   return status === "stopped" ? "interrupted" : status;
 }
 

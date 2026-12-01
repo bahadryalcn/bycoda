@@ -266,6 +266,8 @@ type Live = {
   toolsById: Map<string, InFlightTool>;
   /** Server tools (advisor, web search) started and not yet answered, by call id. */
   openServerTools: Set<string>;
+  /** The open server tools were called by an earlier message than the one now streaming. */
+  serverToolsDeferred: boolean;
   agentTasks: Map<string, LiveAgentTask>;
   /** Answers to the `background_tasks` requests a steer sent, by control request id. */
   moveWaiters: Map<string, (payload: Record<string, unknown> | null) => void>;
@@ -911,6 +913,7 @@ function newLiveState(input: {
     toolsByIndex: new Map(),
     toolsById: new Map(),
     openServerTools: new Set(),
+    serverToolsDeferred: false,
     agentTasks: new Map(),
     moveWaiters: new Map(),
     stopRequested: false,
@@ -1187,6 +1190,8 @@ async function runTurn(live: Live, input: SendTurnInput, writer: ByteTurnWriter)
   live.pendingAssistantBoundary = false;
   live.toolsByIndex.clear();
   live.toolsById.clear();
+  live.openServerTools.clear();
+  live.serverToolsDeferred = false;
   live.agentTasks.clear();
   live.backgroundTasks.clear();
   live.backgroundRows.clear();
@@ -1461,7 +1466,11 @@ function handleLine(sessionId: string, live: Live, line: string): void {
 function handleStreamEvent(live: Live, rec: Record<string, unknown>): void {
   const subagent = isSubagentMessage(rec);
   const event = asRecord(rec.event);
+  if (event?.type === "content_block_start" && !subagent && live.serverToolsDeferred) {
+    if (!serverToolResultFromEvent(rec).length) closeUnansweredServerTools(live);
+  }
   if (event?.type === "message_start" && !subagent) {
+    live.serverToolsDeferred = live.openServerTools.size > 0;
     reportAssistantContext(live, event);
   }
   const delta = streamDeltaFromEvent(rec);
@@ -1667,9 +1676,12 @@ function settleServerTools(
 }
 
 /**
- * A server tool answers inside the API message that called it. Once a user message or the turn's
- * result follows, that message is over: a call still unanswered (Claude may leave an advisor call
- * without a result when the message stops for client tools) will never settle, so it closes here.
+ * Closes server tools (advisor, web search) the provider went on without answering; nobody
+ * stopped them. When a message also calls client tools, the API defers its server tools and their
+ * results open the next message, so a call stays open until that message starts with anything
+ * else or the turn completes. Claude Code can drop a deferred call from the next request, which
+ * then never runs. `advisorPhase` reads this status as unanswered, so a stopped or failed turn
+ * must not set it. A result that still arrives later replaces it.
  */
 function closeUnansweredServerTools(live: Live): void {
   for (const id of live.openServerTools) {
@@ -1684,6 +1696,7 @@ function closeUnansweredServerTools(live: Live): void {
     });
   }
   live.openServerTools.clear();
+  live.serverToolsDeferred = false;
 }
 
 function closePendingAssistantMessage(live: Live): void {
@@ -1697,7 +1710,6 @@ function handleUser(live: Live, rec: Record<string, unknown>): void {
     noteSubagentResults(live, rec);
     return;
   }
-  closeUnansweredServerTools(live);
   const workflow = workflowReference(rec);
   if (
     workflow &&
@@ -1849,7 +1861,9 @@ function handleResult(live: Live, rec: Record<string, unknown>): void {
     live.usageLimit = null;
     return;
   }
-  closeUnansweredServerTools(live);
+  // A turn cut short leaves its open calls pending: its end settles them as failed or interrupted.
+  if (!live.stopRequested && turnStatusFromResult(rec).status === "completed")
+    closeUnansweredServerTools(live);
   // A /compact result reports the summarizer call's usage, not the rebuilt
   // conversation level. The next real turn will provide the fresh reading.
   if (!live.manualCompaction) {

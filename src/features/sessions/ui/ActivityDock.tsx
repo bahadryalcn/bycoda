@@ -496,6 +496,7 @@ const STATUS_TONE = {
   failed: "danger",
   stopped: "warning",
   interrupted: "warning",
+  unanswered: "secondary",
 } as const satisfies Record<DockAgent["status"], TextTone>;
 
 /** Each provider running the listed work, once. */
@@ -550,6 +551,7 @@ function DockAgentRow({
     failed: t("Failed"),
     stopped: t("Stopped by you"),
     interrupted: t("Interrupted"),
+    unanswered: t("No answer"),
   }[agent.status];
   const provider = agent.harness ?? harness;
   // The account list lives in storage; a string snapshot keeps the subscription value-stable.
@@ -597,7 +599,9 @@ function DockAgentRow({
             ? undefined
             : agent.status === "done"
               ? t("Advice not shared by the provider")
-              : t("No advice to show yet")
+              : agent.status === "unanswered"
+                ? t("Claude continued without the advisor's answer")
+                : t("No advice to show yet")
         }
         data-dock-agent={agent.blockId}
         data-dock-agent-kind={agent.kind}

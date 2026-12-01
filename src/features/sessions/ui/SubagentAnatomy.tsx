@@ -42,6 +42,8 @@ export function lifecycleLabel(lifecycle: DockAgentStatus, t: Translate): string
       return t("Running");
     case "interrupted":
       return t("Interrupted");
+    case "unanswered":
+      return t("No answer");
     case "done":
       return t("Done");
   }

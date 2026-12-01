@@ -40,6 +40,10 @@ export function AdvisorStatus({
         <Badge size="xs" appearance="subtle" tone="danger">
           {t("Failed")}
         </Badge>
+      ) : status === "unanswered" ? (
+        <Badge size="xs" appearance="subtle" tone="neutral">
+          {t("No answer")}
+        </Badge>
       ) : status === "interrupted" || status === "stopped" ? (
         <Badge size="xs" appearance="subtle" tone="warning">
           {status === "stopped" ? t("Stopped by you") : t("Interrupted")}
@@ -111,6 +115,7 @@ export function AdvisorLine({
           failed: t("Failed"),
           stopped: t("Stopped by you"),
           interrupted: t("Interrupted"),
+          unanswered: t("No answer"),
         }[status];
   const description = [stateWord, note].filter(Boolean).join(", ");
   const summary = (

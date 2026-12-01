@@ -39,6 +39,7 @@ export function SessionSubagentsMenu({
     failed: t("Failed"),
     stopped: t("Stopped by you"),
     interrupted: t("Interrupted"),
+    unanswered: t("No answer"),
   };
   const row = (agent: DockAgent): DropdownMenuAction => {
     const status = statusWord[agent.status];

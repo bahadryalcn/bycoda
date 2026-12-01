@@ -1,5 +1,5 @@
 import { useLocale } from "../../../shared/i18n";
-import { Check, CircleAlert, Square, X } from "../../../shared/ui/icons";
+import { Check, CircleAlert, Minus, Square, X } from "../../../shared/ui/icons";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
 import type { DockAgentStatus } from "../model/activityDock";
 
@@ -22,6 +22,9 @@ export function AgentStatusDot({
   }
   if (status === "interrupted") {
     return <CircleAlert className={className} tone="warning" strokeWidth={2} />;
+  }
+  if (status === "unanswered") {
+    return <Minus className={className} tone="muted" strokeWidth={2} />;
   }
   return null;
 }
