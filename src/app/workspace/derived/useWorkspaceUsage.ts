@@ -1,15 +1,10 @@
 import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import {
-  DEFAULT_PROVIDER_ACCOUNT_ID,
-  sessionProviderAccountId,
-} from "../../../features/providers/model/providerAccounts";
-import { loadFreshRateLimits } from "../../../features/providers/model/rateLimitsCache";
-import { exhaustedWindowResetAt } from "../../../features/providers/model/rateLimits";
+import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../../features/providers/model/providerAccounts";
 import {
   USAGE_LIMIT_RESUME_GRACE_MS,
   usageLimitResumeDue,
 } from "../../../features/sessions/model/usageLimit";
-import { type Session, type UsageLimit } from "../../../features/sessions/model/session";
+import { type Session } from "../../../features/sessions/model/session";
 import { latestTurnNeedsHarnessLogin } from "../../../integrations/harness";
 import { setSessions } from "../../../features/sessions/model/sessionsStore";
 import { findProjectTerminal } from "../../../features/projects/model/projectTerminal";
@@ -19,14 +14,24 @@ import {
   type FilePaneTab,
   type WorkspaceTab,
 } from "../../../features/workspace/model/layout";
-import { resumeAtReset, type ResumeInPane } from "../control/resumeAtReset";
+import { findResetTime } from "../control/resetTimes";
+import { resumeAtReset, ResumeWaitsError } from "../control/resumeAtReset";
 import { USAGE_PROVIDERS } from "../helpers/appHelpers";
 import { t } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
 import { toast } from "../../../shared/ui/ToastRegion";
 
-/** A resume that failed is tried again after this time. */
-const RESUME_RETRY_MS = 60_000;
+/** Waits after each failed resume or reset time lookup. After the last one, only the owner can resume. */
+const RETRY_MINUTES = [1, 2, 5, 15, 30, 60];
+
+type FailedResume = { resetsAt: number; at: number; count: number; reason: string };
+type FailedLookup = { at: number; count: number; running?: true };
+
+/** The wait after `count` failures, or undefined when there were too many. */
+function retryWait(count: number): number | undefined {
+  const minutes = RETRY_MINUTES[Math.max(0, count - 1)];
+  return minutes && minutes * 60_000;
+}
 
 /** Usage footer inputs derived from the active session. */
 export function useWorkspaceUsage(active: Session | undefined) {
@@ -96,7 +101,8 @@ export interface UsageLimitResumeDeps {
   windowTransferPending: boolean;
   windowTransferPendingRef: MutableRefObject<boolean>;
   movingWindows: Set<string>;
-  onUsageLimitResume: ResumeInPane;
+  /** Not used: automatic resume sends to the Host. `App.tsx` still passes it. */
+  onUsageLimitResume?: unknown;
 }
 
 /** Resumes sessions once their usage limit resets; asks the provider when the stream gave no reset time. */
@@ -107,7 +113,6 @@ export function useUsageLimitResume({
   windowTransferPending,
   windowTransferPendingRef,
   movingWindows,
-  onUsageLimitResume,
 }: UsageLimitResumeDeps): void {
   // Streaming-only replacements reuse the exact subset consumed by these effects.
   const previousLimits = useRef<Session[]>([]);
@@ -131,10 +136,17 @@ export function useUsageLimitResume({
   const usageResumingRef = useRef(new Set<string>());
   // Resumes that are being sent; this outlives the timers, which every change sets again.
   const usageSendingRef = useRef(new Set<string>());
-  const usageFailedRef = useRef(new WeakMap<UsageLimit, { at: number; reason: string }>());
-  const usageResetLookups = useRef(new WeakSet<UsageLimit>());
+  // By chat, because every new copy from the Host replaces the limit object.
+  const usageFailedRef = useRef(new Map<string, FailedResume>());
+  const usageLookupsRef = useRef(new Map<string, FailedLookup>());
   const [usageLimitTick, setUsageLimitTick] = useState(0);
   useEffect(() => {
+    // A chat that has no limit any more, or is armed again, starts over.
+    const armed = new Set(
+      usageSessions.filter((s) => s.usageLimit?.resumeAtReset).map((session) => session.id),
+    );
+    for (const failed of [usageFailedRef.current, usageLookupsRef.current])
+      for (const id of failed.keys()) if (!armed.has(id)) failed.delete(id);
     const now = Date.now();
     const timers: number[] = [];
     const scheduled = new Set<string>();
@@ -147,10 +159,14 @@ export function useUsageLimitResume({
         nextCheck = Math.min(nextCheck, limit.resetsAt + USAGE_LIMIT_RESUME_GRACE_MS - now);
         continue;
       }
-      const failed = usageFailedRef.current.get(limit);
-      if (failed && now < failed.at + RESUME_RETRY_MS) {
-        nextCheck = Math.min(nextCheck, failed.at + RESUME_RETRY_MS - now);
-        continue;
+      const failed = usageFailedRef.current.get(session.id);
+      if (failed?.resetsAt === limit.resetsAt) {
+        const wait = retryWait(failed.count);
+        if (wait === undefined) continue;
+        if (now < failed.at + wait) {
+          nextCheck = Math.min(nextCheck, failed.at + wait - now);
+          continue;
+        }
       }
       if (usageResumingRef.current.has(session.id) || usageSendingRef.current.has(session.id))
         continue;
@@ -168,19 +184,36 @@ export function useUsageLimitResume({
             usageLimitResumeDue(latest, Date.now())
           ) {
             usageSendingRef.current.add(session.id);
-            void resumeAtReset(latest, onUsageLimitResume)
+            void resumeAtReset(latest)
               .catch((error: unknown) => {
+                const resetsAt = latest.usageLimit!.resetsAt!;
+                const last = usageFailedRef.current.get(session.id);
+                const before =
+                  last?.resetsAt === resetsAt ? last : { resetsAt, count: 0, reason: "" };
+                if (error instanceof ResumeWaitsError) {
+                  usageFailedRef.current.set(session.id, { ...before, at: Date.now() });
+                  return;
+                }
                 const reason = errorText(error);
-                const current = latest.usageLimit!;
+                const count = before.count + 1;
+                const stopped = retryWait(count) === undefined;
                 // The same reason is shown once, not on every retry.
-                if (usageFailedRef.current.get(current)?.reason !== reason)
+                if (stopped || before.reason !== reason)
                   toast.show({
                     id: `resume-at-reset:${session.id}`,
                     tone: "warning",
                     title: t("Could not resume {p0} after its usage limit", { p0: latest.title }),
-                    message: reason,
+                    message: stopped
+                      ? t("Automatic resume has stopped. Check the chat, then choose Resume.")
+                      : reason,
+                    ...(stopped ? { detail: reason, durationMs: null } : {}),
                   });
-                usageFailedRef.current.set(current, { at: Date.now(), reason });
+                usageFailedRef.current.set(session.id, {
+                  resetsAt,
+                  count,
+                  reason,
+                  at: Date.now(),
+                });
               })
               .finally(() => {
                 usageSendingRef.current.delete(session.id);
@@ -203,32 +236,62 @@ export function useUsageLimitResume({
       for (const timer of timers) window.clearTimeout(timer);
       for (const id of scheduled) usageResumingRef.current.delete(id);
     };
-  }, [onUsageLimitResume, usageSessions, usageLimitTick, movingWindows, windowTransferPending]);
+  }, [usageSessions, usageLimitTick, movingWindows, windowTransferPending]);
 
-  // The stream does not always say when the limit resets; ask the provider.
+  // The stream does not always say when the limit resets. Without that time nothing is sent.
   useEffect(() => {
+    const now = Date.now();
+    const timers: number[] = [];
+    const lookups = usageLookupsRef.current;
     for (const session of usageSessions) {
       const limit = session.usageLimit;
-      if (!limit || limit.recoveryFrom || limit.resetsAt != null) continue;
-      if (usageResetLookups.current.has(limit)) continue;
-      const provider = session.harness;
-      if (provider !== "claude" && provider !== "codex") continue;
-      usageResetLookups.current.add(limit);
-      // Through the shared cache: several sessions hitting the limit at once
-      // must not each ask the provider, which rate-limits this request.
-      void loadFreshRateLimits(provider, sessionProviderAccountId(provider, session), 60_000).then(
-        (limits) => {
-          const resetsAt = exhaustedWindowResetAt(limits);
-          if (resetsAt == null) return;
-          setSessions((prev) =>
-            prev.map((entry) =>
-              entry.id === session.id && entry.usageLimit === limit
-                ? { ...entry, usageLimit: { ...limit, resetsAt } }
-                : entry,
-            ),
-          );
-        },
-      );
+      if (!limit?.resumeAtReset || limit.recoveryFrom || limit.resetsAt != null) continue;
+      const before = lookups.get(session.id) ?? { at: 0, count: 0 };
+      if (before.running) continue;
+      const wait = before.count ? retryWait(before.count) : 0;
+      if (wait === undefined) continue;
+      if (now < before.at + wait) {
+        timers.push(
+          window.setTimeout(() => setUsageLimitTick((tick) => tick + 1), before.at + wait - now),
+        );
+        continue;
+      }
+      lookups.set(session.id, { ...before, running: true });
+      void findResetTime(session)
+        .catch((error: unknown) => {
+          console.warn("The usage limit's reset time could not be read", error);
+          return undefined;
+        })
+        .then((resetsAt) => {
+          if (resetsAt !== undefined) {
+            lookups.delete(session.id);
+            setSessions((prev) =>
+              prev.map((entry) =>
+                entry.id === session.id && entry.usageLimit === limit
+                  ? { ...entry, usageLimit: { ...limit, resetsAt } }
+                  : entry,
+              ),
+            );
+          } else {
+            const count = before.count + 1;
+            lookups.set(session.id, { at: Date.now(), count });
+            // The first answer is often only a reading from before the limit.
+            if (count === 2)
+              toast.show({
+                id: `resume-at-reset:${session.id}`,
+                tone: "warning",
+                title: t("Could not resume {p0} after its usage limit", { p0: session.title }),
+                message: t(
+                  "Its reset time is unknown. Open the chat and try again when the limit has reset.",
+                ),
+                durationMs: null,
+              });
+          }
+          setUsageLimitTick((tick) => tick + 1);
+        });
     }
-  }, [usageSessions]);
+    return () => {
+      for (const timer of timers) window.clearTimeout(timer);
+    };
+  }, [usageSessions, usageLimitTick]);
 }

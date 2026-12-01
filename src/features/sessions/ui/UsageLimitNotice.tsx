@@ -55,11 +55,20 @@ export function UsageLimitNotice({
   const now = Math.max(minuteNow, deadlineNow);
   const waiting = resetsAt != null && resetsAt > now;
 
-  // An unknown reset cannot be armed, so the only recovery is a direct retry.
+  // An unknown reset cannot be armed, so the only recovery is a direct retry. The app may still
+  // find the time of a limit that was armed when it came.
+  const unknownText = !limit.resumeAtReset
+    ? (providerSummary ?? t("Reset time unknown"))
+    : providerSummary
+      ? // The provider's own text can name a time, so this does not call it unknown.
+        `${providerSummary} ${t("If this chat does not resume by itself, try again when the limit has reset.")}`
+      : t(
+          "The reset time is unknown. If this chat does not resume by itself, try again when the limit has reset.",
+        );
   const resetText = ready
     ? undefined
     : resetsAt == null
-      ? (providerSummary ?? t("Reset time unknown"))
+      ? unknownText
       : waiting
         ? t("Resets {p0}", { p0: formatUsageLimitResetWith(resetsAt, now, t, format) })
         : t("Limit has reset");

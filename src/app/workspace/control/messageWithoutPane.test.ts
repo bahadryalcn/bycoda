@@ -19,7 +19,7 @@ import { AppRequestUnknownError } from "./appRequest";
 import { goesWithoutPane, sendWithoutPane } from "./messageWithoutPane";
 
 let chat: Session;
-const message = () => ({ session: chat, text: "Check the shop" });
+const message = () => ({ session: chat, text: "Check the shop", occasion: "request" });
 const ids = () => host.send.mock.calls.map(([input]) => input.requestId);
 
 beforeEach(() => {
@@ -72,9 +72,29 @@ it("sends one request for the same message asked for twice at once", async () =>
   expect(host.send).toHaveBeenCalledOnce();
 });
 
-it("does not mix up the same text for two occasions", async () => {
+it("sends a new request with the same text, and never sends a retry again", async () => {
   host.send.mockRejectedValueOnce(new AppRequestUnknownError());
   await sendWithoutPane({ ...message(), occasion: "first" }).catch(() => undefined);
-  await sendWithoutPane({ ...message(), occasion: "second" });
-  expect(new Set(ids()).size).toBe(2);
+  // The Host has the first message, so its retry only finds it.
+  host.send.mockResolvedValueOnce({ alreadyRecorded: true, draft: false });
+  expect(await sendWithoutPane({ ...message(), occasion: "first" })).toMatchObject({
+    earlier: true,
+  });
+  expect(await sendWithoutPane({ ...message(), occasion: "second" })).toMatchObject({
+    earlier: false,
+  });
+  const [first, retry, second] = ids();
+  expect(retry).toBe(first);
+  expect(second).not.toBe(first);
+});
+
+it("does not count a lost reply to its own first attempt as an earlier message", async () => {
+  host.send.mockResolvedValueOnce({ alreadyRecorded: true, draft: false });
+  expect(await sendWithoutPane(message())).toMatchObject({ earlier: false });
+});
+
+it("passes on whether the app sends it by itself", async () => {
+  await sendWithoutPane({ ...message(), automatic: true });
+  await sendWithoutPane({ ...message(), occasion: "owner" });
+  expect(host.send.mock.calls.map(([input]) => input.automatic)).toEqual([true, undefined]);
 });

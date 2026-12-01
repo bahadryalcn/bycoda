@@ -20,6 +20,8 @@ type RemoteActions = {
   removeDraft?: (draftBlockId: string) => boolean;
   selectAccount?: (provider: ProviderAccountProvider, accountId: string) => boolean;
   stop: () => void;
+  /** The owner's message, change or rewind in this pane is not settled, so nothing goes before it. */
+  ownerActing?: () => boolean;
   rewind: (blockId: string) => Promise<boolean>;
   compact: () => boolean;
   /** Context of one reply for a new conversation, made by the Host that owns this one. */

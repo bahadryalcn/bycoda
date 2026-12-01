@@ -28,8 +28,6 @@ import {
 } from "../../../integrations/harness";
 import { RESUME_PROMPT } from "../../../features/sessions/model/inFlight";
 import { usageLimitAfterTargetChange } from "../../../features/sessions/model/usageLimit";
-import type { ResumeInPane } from "../control/resumeAtReset";
-import type { SubmitOptions } from "../helpers/types";
 import type { useSubmitSession } from "../sessions/submit/useSubmitSession";
 
 export interface UsageLimitAccountActionDeps {
@@ -58,7 +56,7 @@ export function useUsageLimitAccountActions(deps: UsageLimitAccountActionDeps): 
   ) => Promise<boolean>;
   onSelectProviderAccount: (provider: ProviderAccountProvider, accountId: string) => void;
   onUsageLimitResumeAtReset: (sessionId: string, enabled: boolean) => void;
-  onUsageLimitResume: ResumeInPane;
+  onUsageLimitResume: (sessionId: string) => void;
 } {
   const {
     active,
@@ -228,31 +226,14 @@ export function useUsageLimitAccountActions(deps: UsageLimitAccountActionDeps): 
   );
 
   const onUsageLimitResume = useCallback(
-    (sessionId: string, onRefused?: (reason: string) => void, automatic?: true) => {
+    (sessionId: string) => {
       const session = sessionsRef.current.find((entry) => entry.id === sessionId);
-      const limit = session?.usageLimit;
-      if (!limit || session.busy) return false;
-      const options: SubmitOptions = {
-        ...(onRefused ? { onRefused } : {}),
-        ...(automatic ? { automatic } : {}),
-      };
-      const accepted =
-        onRefused || automatic
-          ? onSubmit(sessionId, RESUME_PROMPT, [], options)
-          : onSubmit(sessionId, RESUME_PROMPT);
-      // A refused send keeps the limit, so it can be tried again. Submission clears a switched
-      // limit once a turn starts.
-      if (accepted && !limit.recoveryFrom)
-        setSessions((prev) =>
-          prev.map((entry) =>
-            entry.id === sessionId && entry.usageLimit === limit
-              ? { ...entry, usageLimit: undefined }
-              : entry,
-          ),
-        );
-      return accepted;
+      if (!session?.usageLimit || session.busy) return;
+      // The pane takes the message before the Host does, so only the Host's next copy of the
+      // chat ends the limit. A refused message keeps its notice and automatic resume.
+      onSubmit(sessionId, RESUME_PROMPT);
     },
-    [onSubmit, setSessions, sessionsRef],
+    [onSubmit, sessionsRef],
   );
 
   return {

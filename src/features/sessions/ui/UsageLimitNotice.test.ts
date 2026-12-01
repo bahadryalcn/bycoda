@@ -147,6 +147,19 @@ it("says an unknown reset is unknown and never offers to arm it", async () => {
   expect(button("Resume at reset")).toBeUndefined();
 });
 
+it("says what to do when an armed limit has no reset time", async () => {
+  const onResume = vi.fn();
+  const limit = { resumeAtReset: true };
+  await render({ limit, onResume });
+  expect(container.textContent).toContain("The reset time is unknown. If this chat");
+  // The provider's text may name the time, so only the advice is added to it.
+  await render({ limit, onResume, providerSummary: "Weekly limit reached." });
+  expect(container.textContent).toContain("Weekly limit reached. If this chat");
+  expect(container.textContent).not.toContain("unknown");
+  await act(async () => button("Try again")!.click());
+  expect(onResume).toHaveBeenCalledOnce();
+});
+
 it("names the auto-resume toggle by the action it performs", async () => {
   const onResumeAtReset = vi.fn();
   const resetsAt = Date.now() + 3_600_000;
