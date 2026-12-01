@@ -373,10 +373,11 @@ it("does not remove a message the owner took back while its draft was being save
   expect(first().returning).toBeUndefined();
 });
 
-it.each(["default", "plan", "build"] as const)("keeps the %s intent", async (intent) => {
+const intents = ["default", "plan", "build", "orchestrate"] as const;
+it.each(intents)("keeps the %s intent", async (intent) => {
   await keep(turn("one", { intent }));
   await restart();
-  expect(first().turn.intent).toBe(intent);
+  expect(first().turn).toMatchObject({ commandId: "one", intent });
 });
 
 it("never sends a message with an unknown intent as a normal turn", async () => {

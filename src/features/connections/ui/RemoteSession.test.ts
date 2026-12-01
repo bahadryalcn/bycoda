@@ -50,6 +50,7 @@ import {
   adoptRemoteMachineInventory,
   recordRemoteCapabilities,
   rememberRemoteSession,
+  remoteRequest,
   remoteSessionFor,
   resetRemoteSessionReadsForTests,
 } from "../model/connections";
@@ -86,6 +87,7 @@ import { captureApprovalRequest, readApprovalIntent } from "../../sessions/model
 import { captureRemoteSessionActions } from "../model/remoteSessionActions";
 import { saveDraftTarget } from "../model/draftTarget";
 import { handedOverRequest, handOverFirstRequest } from "../model/firstRequest";
+import { receiptKey, saveReceipt } from "../../tasks/model/sessionTaskReceipts";
 import { beginResume } from "../model/resumeAttempts";
 import { forgetMachineProviderDefaults } from "../model/machineDraftDefaults";
 import { sendInProgress } from "../model/sendInProgress";
@@ -160,6 +162,10 @@ vi.mock("../../tasks/public/sessionTaskReceipts", async (original) => {
     copySessionTaskRecords: (from: string, to: string) => {
       appWork.copySessionTaskRecords(from, to);
       real.copySessionTaskRecords(from, to);
+    },
+    keepRecordsOnDiscard: (from: string, to: string) => {
+      appWork.copySessionTaskRecords(from, to);
+      return real.keepRecordsOnDiscard(from, to);
     },
   };
 });
@@ -1762,6 +1768,17 @@ describe("a saved request that was stopped before its reply", () => {
     expect(await entry(first.commandId)).toMatchObject({ stopRequested: true });
     expect(document.body.textContent).not.toContain(already);
     expect(commands).toHaveLength(0);
+  });
+
+  it("names the epic when the stopped message was one for Orchestrator", async () => {
+    openExistingChat();
+    const epic = { ...first, text: "Plan the shop", intent: "orchestrate" as const };
+    await recover({ ...epic, sessionId: "host-session" }, { turn: "none" });
+    await vi.waitFor(() =>
+      expect(document.body.textContent).toContain("The epic was already created before Stop."),
+    );
+    expect(document.body.textContent).not.toContain(already);
+    expect(await entry(first.commandId)).toBeUndefined();
   });
 
   it("cancels exactly the run the Host names", async () => {
@@ -9097,6 +9114,58 @@ it("local Host opt-in: named account selection and default clearing configure on
     ),
   ).toBe(true);
 });
+
+it("never sends or queues an Orchestrator message as a normal one", async () => {
+  openExistingChat();
+  await renderRemoteProbe();
+  for (const followUpBehavior of [undefined, "queue"] as const)
+    await act(async () =>
+      expect(
+        remoteOverrides.onSubmit!("shell", "Plan the shop", [], {
+          intent: "orchestrate",
+          followUpBehavior,
+        }),
+      ).toBe(false),
+    );
+  await settle();
+  expect(commands).toHaveLength(0);
+  expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0);
+  expect(document.body.textContent).toContain("Orchestrator is off.");
+});
+
+it.each([false, true])(
+  "keeps the /task record of a discarded chat that has its tab's id (delete fails: %s)",
+  async (fails) => {
+    localExecutionHost();
+    const session = await newLocalHostSession("/home/me/repo");
+    await render(session);
+    await act(async () => void transportProbe.current!.onSaveDraft!(session.id, "Later", []));
+    await settle();
+    const key = await receiptKey(session.id, "Fix the label");
+    saveReceipt(key, { id: "request", target: "shop", environmentId: "env" });
+    const draft = host!.session.blocks[0]!;
+    let deletes = 0;
+    const original = vi.mocked(invoke).getMockImplementation()!;
+    vi.mocked(invoke).mockImplementation(async (command, input) => {
+      if ((input as { method?: string } | undefined)?.method === "sessions.delete") {
+        deletes += 1;
+        if (fails && deletes === 1) throw new Error("Host rejected request: The disk is full");
+      }
+      return original(command, input);
+    });
+    await act(async () => {
+      expect(captureRemoteSessionActions(session.id)!.actions.removeDraft!(draft.id)).toBe(true);
+    });
+    await vi.waitFor(() => expect(deletes).toBe(1));
+    await settle();
+    expect(localStorage.getItem(key)).not.toBeNull();
+    if (!fails) return;
+    // The record is no longer held after the failed delete.
+    const { projectId } = hostSessionBinding(session)!;
+    await remoteRequest(machine.id, "sessions.delete", { sessionId: session.id, projectId });
+    expect(localStorage.getItem(key)).toBeNull();
+  },
+);
 
 describe("a new chat about an item", () => {
   const capability = "sessions.inboxAsk.v1";

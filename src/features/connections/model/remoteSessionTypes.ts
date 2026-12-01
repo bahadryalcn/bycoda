@@ -24,7 +24,7 @@ export type OptimisticTurn = {
   commandId: string;
   text: string;
   attachments: Attachment[];
-  intent: "default" | "plan" | "build";
+  intent: "default" | "plan" | "build" | "orchestrate";
   draft?: boolean;
   draftBlockId?: string;
   planBlockId?: string;
