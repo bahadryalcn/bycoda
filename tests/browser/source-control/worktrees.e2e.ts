@@ -13,6 +13,33 @@ async function expectInfo(page: Page, scope: Locator, name: string, text: string
 
 for (const theme of ["light", "dark"])
   for (const width of [800, 1280])
+    test(`project picker groups computers ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(
+        `/tests/browser/source-control/worktrees.html?populated&remote&computers&theme=${theme}`,
+      );
+      await page.getByRole("button", { name: /^Switch project/ }).click();
+      const picker = page.getByRole("dialog", { name: "Project picker", exact: true });
+      await expect(picker.getByRole("group")).toHaveCount(4);
+      for (const name of [
+        "Current project",
+        "This computer",
+        "Fixture Host",
+        "Laptop · Unavailable",
+      ])
+        await expect(picker.getByRole("group", { name, exact: true })).toBeVisible();
+      await expect(picker).not.toContainText("remote://");
+      await expect(picker.getByRole("option", { name: /archive/ })).toBeDisabled();
+      await page.screenshot({
+        path: `temp/verification/release-0741-39/picker-${theme}-${width}.png`,
+      });
+      await picker.getByRole("textbox", { name: "Search projects" }).fill("this computer");
+      await expect(picker.getByRole("option")).toHaveCount(2);
+    });
+
+for (const theme of ["light", "dark"])
+  for (const width of [800, 1280])
     test(`worktree loading row ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });

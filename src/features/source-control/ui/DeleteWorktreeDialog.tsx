@@ -1,6 +1,6 @@
 import { Text } from "../../../shared/ui/Text";
 import { t, useLocale } from "../../../shared/i18n/git";
-import { prettyCwd } from "../../../shared/lib/paths";
+import { readablePath } from "../../../shared/lib/paths";
 import { branchDeleteBlock, type Worktree } from "../model/worktrees";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import {
@@ -65,7 +65,7 @@ export function DeleteWorktreeDialog({
         >
           <Folder className="icon-sm" />
         </Text>
-        <span className="min-w-0 flex-1 break-all font-mono">{prettyCwd(tree.path)}</span>
+        <span className="min-w-0 flex-1 break-all font-mono">{readablePath(tree.path)}</span>
       </Text>
     ),
     confirmLabel: ({ acknowledged }: ConfirmState) =>

@@ -25,6 +25,21 @@ const query = new URLSearchParams(location.search);
 // `?remote` opens the same data as a project on a connected machine.
 const populated = query.has("populated");
 const remote = query.has("remote");
+// `?computers` fills the project picker with two computers' projects and one that is turned off.
+const computers = query.has("computers");
+const computerProject = (environmentId: string, name: string) =>
+  `remote://${environmentId}/srv/${name}`;
+const recents = computers
+  ? [
+      ...["shop", "blog", "docs"].map((name) => computerProject("workspace-fixture-env", name)),
+      ...["archive", "prototype"].map((name) => computerProject("workspace-off-env", name)),
+      "C:/work/app",
+      "C:/work/website",
+    ].map((path, index) => ({ path, openedAt: 100 - index }))
+  : [];
+if (computers)
+  localStorage.setItem("bycoda.disabledMachines", JSON.stringify(["workspace-off-env"]));
+else localStorage.removeItem("bycoda.disabledMachines");
 const managed = query.has("managed") || populated;
 let storageMode: WorkspaceStorageStatus["materialization"] = query.has("unknownStorage")
   ? "unknown"
@@ -247,7 +262,14 @@ mockIPC((command, args = {}) => {
   if (command.startsWith("plugin:event|")) return null;
   if (command === "git_worktrees") return { worktrees: trees, defaultRoot: "/fixture/worktrees" };
   if (command === "local_host_connect") return machine;
-  if (command === "remote_machines") return [machine];
+  if (command === "remote_machines")
+    return computers
+      ? [
+          machine,
+          { ...machine, id: "off-machine", environmentId: "workspace-off-env", name: "Laptop" },
+        ]
+      : [machine];
+  if (command === "remote_set_disabled_machines") return null;
   if (command === "git_branches") return [];
   if (command === "remote_request") {
     const { method, params = {} } = args as {
@@ -445,6 +467,7 @@ void Promise.all([
                   <WorktreesPage
                     boundary
                     cwd={fixtureCwd}
+                    recents={recents}
                     liveSessions={liveSessions}
                     onRemove={removeDisabled}
                   />
@@ -459,6 +482,7 @@ void Promise.all([
             <div className="bycoda-settings-workbench">
               <WorktreesPage
                 cwd={fixtureCwd}
+                recents={recents}
                 liveSessions={liveSessions}
                 onRemove={removeDisabled}
               />

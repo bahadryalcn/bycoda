@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
-import { resolveDocumentImage } from "./paths";
+import { prettyParent, readablePath, resolveDocumentImage } from "./paths";
+
+it("shows a connected machine's path as that machine does, never its remote:// address", () => {
+  expect(readablePath("remote://env-1/C:/work/shop")).toBe("C:/work/shop");
+  expect(readablePath("remote://env-1/Users/me/shop")).toBe("~/shop");
+  expect(readablePath("remote://env-1/srv/shop")).toBe("/srv/shop");
+  expect(readablePath("remote://env-1//server/share")).toBe("//server/share");
+  expect(readablePath("remote://env-1/~")).toBe("~");
+  expect(readablePath("/srv/shop")).toBe("/srv/shop");
+  expect(prettyParent("remote://env-1/C:/work/shop")).toBe("C:/work");
+});
 
 it("contains and rebases Unix root descendants", () => {
   expect(isEqualOrInside("/tmp/document.md", "/")).toBe(true);

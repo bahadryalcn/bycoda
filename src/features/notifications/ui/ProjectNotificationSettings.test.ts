@@ -22,6 +22,30 @@ vi.mock("../../settings/model/bycodaSoundEngine", () => ({
 
 let root: Root;
 let container: HTMLDivElement;
+const machinesMock = vi.hoisted(() => ({
+  machines: [] as { id: string; name: string; environmentId: string; endpoint: string }[],
+}));
+vi.mock("../../connections/model/connections", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../connections/model/connections")>()),
+  useRemoteMachines: () => ({ machines: machinesMock.machines }),
+}));
+
+it("names a connected project's computer, found by its environment", async () => {
+  machinesMock.machines = [
+    { id: "saved-1", name: "Studio", environmentId: "studio-env", endpoint: "http://s.invalid" },
+  ];
+  await act(async () =>
+    root.render(
+      createElement(ProjectNotificationSettings, {
+        cwd: "/work/app",
+        recents: [{ path: "remote://studio-env/srv/shop", openedAt: 1 }],
+      }),
+    ),
+  );
+  expect(container.textContent).toContain("Studio / srv/shop");
+  expect(container.textContent).not.toContain("remote://");
+  machinesMock.machines = [];
+});
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();

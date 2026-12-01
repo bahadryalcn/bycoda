@@ -391,8 +391,19 @@ export function isEmailAddress(value: string): boolean {
   return /^[^\s@/\\:]+@[^\s@/\\:]+\.[^\s@/\\:]+$/u.test(value.trim());
 }
 
+/**
+ * A path as its own computer shows it. `remote://` is this app's address for a connected machine's
+ * folder and is never shown.
+ */
+export function readablePath(path: string): string {
+  const remote = /^remote:\/\/[^/]+\/(.*)$/.exec(slash(path));
+  if (!remote) return prettyCwd(path);
+  const rest = remote[1];
+  return prettyCwd(rest === "~" || windowsPath(rest) ? rest : `/${rest}`);
+}
+
 export function prettyParent(path: string): string {
-  return prettyCwd(parentPath(path));
+  return readablePath(parentPath(path));
 }
 
 /** Path relative to cwd when it lives under the project, otherwise unchanged. */

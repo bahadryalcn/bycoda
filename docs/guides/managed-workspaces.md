@@ -112,6 +112,10 @@ For remote projects, creating and deleting managed directories is unavailable;
 listing and reveal still work.
 
 The Worktrees view keeps the selected project and create/refresh actions together.
+Its project picker lists the projects of this computer and of every connected computer,
+grouped by computer, and searches all of them by name, path or computer. Worktrees,
+storage, **Create worktree** and the settings below always belong to the chosen project's
+own computer. Projects of a computer that does not answer stay listed as unavailable.
 For worktree rows on connected machines, **Delete worktree** opens a fresh review
 from the owning Host when it supports remote removal. The Host checks the same
 checkout again before deleting. Close active agents and terminals before retrying.

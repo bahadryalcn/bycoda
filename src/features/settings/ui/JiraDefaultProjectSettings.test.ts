@@ -10,24 +10,37 @@ import {
 } from "../../inbox/public/jiraDefaultProjects";
 
 vi.mock("../../projects/public/recents", () => ({
-  useRecents: () => [{ path: "/work/app", openedAt: 1 }],
+  useRecents: () =>
+    ["remote://studio-env/srv/shop", "/work/private", "/work/app"].map((path) => ({
+      path,
+      openedAt: 1,
+    })),
+}));
+vi.mock("../../group-lock/public/useGroupLock", () => ({
+  useLockSnapshot: () => ({
+    lockedGroupIds: new Set(["private"]),
+    lockedProjectKeys: new Set(["/work/private"]),
+  }),
 }));
 vi.mock("../../../shared/ui/SearchableSelect", () => ({
   SearchableSelect: ({
     label,
     value,
     disabled,
+    options,
     onChange,
   }: {
     label: string;
     value: string;
     disabled: boolean;
+    options: { value: string; label: string; meta?: string; group?: string }[];
     onChange: (path: string) => void;
   }) =>
     createElement(
       "button",
       {
         "data-picker": "true",
+        "data-options": JSON.stringify(options.slice(1)),
         "aria-label": label,
         disabled,
         onClick: () => onChange("/work/app"),
@@ -71,6 +84,26 @@ it("persists global, project and board settings and renders them after reopening
   ).toEqual(["/work/app", "/work/app", "/work/app"]);
   await act(async () => saveJiraDefaultProject("global", "", "/sibling"));
   expect(container.querySelector("button[data-picker]")?.textContent).toBe("/sibling");
+});
+
+it("groups folders by computer with readable paths and never names a locked one", async () => {
+  saveJiraDefaultProject("boards", "7", "/work/private");
+  await act(async () => root.render(createElement(JiraDefaultProjectSettings, props)));
+  const options = (index: number) =>
+    JSON.parse(
+      container.querySelectorAll<HTMLElement>("button[data-picker]")[index]!.dataset.options!,
+    );
+  expect(options(0)).toEqual([
+    { value: "/work/app", label: "app", meta: "/work", group: "This computer" },
+    expect.objectContaining({
+      value: "remote://studio-env/srv/shop",
+      label: "shop",
+      meta: "/srv",
+      group: expect.stringContaining("Remote computer"),
+    }),
+  ]);
+  expect(options(2)).toContainEqual({ value: "/work/private", label: "Unavailable" });
+  expect(JSON.stringify(options(2))).not.toContain('"label":"private"');
 });
 
 it("blocks edits when settings are unreadable and recovers after sibling repair", async () => {

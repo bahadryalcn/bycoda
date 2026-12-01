@@ -5,6 +5,17 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
+
+const unlocked = { lockedGroupIds: new Set<string>(), lockedProjectKeys: new Set<string>() };
+vi.mock("../../group-lock/public/useGroupLock", async (original) => ({
+  ...(await original<typeof import("../../group-lock/public/useGroupLock")>()),
+  useLockSnapshot: vi.fn(),
+}));
+beforeEach(() => {
+  vi.mocked(useLockSnapshot).mockReturnValue(unlocked);
+});
+
 vi.mock("../../workspaces/model/workspaceClient", async (original) => ({
   ...(await original<typeof import("../../workspaces/model/workspaceClient")>()),
   resolveWorkspaceContext: async (cwd: string) => ({
@@ -1336,6 +1347,105 @@ it("creates on the owning Host but keeps delete off for a project on a connected
   expect(
     container.querySelector<HTMLButtonElement>('[aria-label="Reveal feature"]')!.disabled,
   ).toBe(false);
+});
+
+it("loads, shows and creates for the chosen project's own computer, with readable paths", async () => {
+  vi.mocked(getWorkspaceCapabilities).mockResolvedValue([
+    "workspaces.managed.v1",
+    "workspaces.policy.v1",
+    "workspaces.lifecycle.v1",
+  ]);
+  vi.mocked(listWorktrees).mockImplementation(async (path) => ({
+    ...result(),
+    defaultRoot: `${path}-worktrees`,
+  }));
+  // Policy and storage reads fail after they were asked; only where they were asked matters here.
+  vi.mocked(workspaceRequest).mockImplementation(async (method) => {
+    if (method === "workspaces.list") return [] as never;
+    throw new Error("Not read in this test");
+  });
+  await act(async () =>
+    root.render(
+      createElement(WorktreesPage, {
+        cwd: "/places/app",
+        recents: [
+          { path: "remote://places-env/srv/shop", openedAt: 2 },
+          { path: "/places/app", openedAt: 1 },
+        ],
+        onRemove: vi.fn(),
+      }),
+    ),
+  );
+  const choose = async (name: string) => {
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label^="Switch project"]')!.click(),
+    );
+    await act(async () =>
+      [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')]
+        .find((row) => row.textContent?.includes(name))!
+        .click(),
+    );
+  };
+  const asked = (path: string) =>
+    vi
+      .mocked(workspaceRequest)
+      .mock.calls.filter(([, , context]) => context?.cwd === path)
+      .map(([method]) => method);
+  const methods = ["workspaces.list", "projects.workspacePolicy.get", "workspaces.storage.status"];
+  vi.mocked(workspaceRequest).mockClear();
+  await choose("shop");
+  expect(vi.mocked(listWorktrees).mock.lastCall?.[0]).toBe("remote://places-env/srv/shop");
+  expect(asked("remote://places-env/srv/shop")).toEqual(methods);
+  expect(asked("/places/app")).toEqual([]);
+  expect(container.textContent).toContain("New worktrees are created in /srv/shop-worktrees");
+  expect(container.textContent).not.toContain("remote://");
+  await act(async () => button("Create worktree").click());
+  expect(vi.mocked(useProjectBranchesState).mock.lastCall?.[0]).toBe(
+    "remote://places-env/srv/shop",
+  );
+  await act(async () => button("Cancel").click());
+  vi.mocked(workspaceRequest).mockClear();
+  await choose("app");
+  expect(asked("/places/app")).toEqual(methods);
+});
+
+it("keeps archived projects of a locked group out of the picker", async () => {
+  localStorage.setItem(
+    "bycoda.archivedProjects",
+    JSON.stringify([
+      { path: "/work/secret", archivedAt: 1 },
+      { path: "/work/old", archivedAt: 1 },
+    ]),
+  );
+  const lock = { lockedGroupIds: new Set(["g"]), lockedProjectKeys: new Set(["/work/secret"]) };
+  vi.mocked(useLockSnapshot).mockReturnValue(lock);
+  await act(async () =>
+    root.render(createElement(WorktreesPage, { cwd: "/work/app", onRemove: vi.fn() })),
+  );
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[aria-label^="Switch project"]')!.click(),
+  );
+  const rows = [...document.querySelectorAll('[role="option"]')].map((row) => row.textContent);
+  expect(rows.some((row) => row?.includes("old"))).toBe(true);
+  expect(rows.some((row) => row?.includes("secret"))).toBe(false);
+  vi.mocked(useLockSnapshot).mockReturnValue({
+    lockedGroupIds: new Set(),
+    lockedProjectKeys: new Set(),
+  });
+});
+
+it("shows the shared notice instead of loading forever for a computer that is turned off", async () => {
+  localStorage.setItem("bycoda.disabledMachines", JSON.stringify(["off-env"]));
+  vi.mocked(listWorktrees).mockClear();
+  await act(async () =>
+    root.render(
+      createElement(WorktreesPage, { cwd: "remote://off-env/srv/shop", onRemove: vi.fn() }),
+    ),
+  );
+  expect(listWorktrees).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain("Loading");
+  expect(container.querySelector('[aria-label^="Switch project"]')).not.toBeNull();
+  expect(container.querySelector('[data-testid="workspace-policy-settings"]')).toBeNull();
 });
 
 it("lists worktrees as the sidebar picker does: changes first, then main and clean, missing hidden", async () => {

@@ -17,8 +17,15 @@ import { Heading } from "../../../shared/ui/Heading";
 import { Plus, RefreshCw } from "../../../shared/ui/icons";
 import { revealPath } from "../../../platform/tauri/fs";
 import { useProjectWorktrees } from "../hooks/useProjectWorktrees";
-import { isEqualOrInside, pathKey, prettyCwd, projectName } from "../../../shared/lib/paths";
+import { isEqualOrInside, pathKey, projectName, readablePath } from "../../../shared/lib/paths";
 import { REMOTE_PATH_PREFIX } from "../../../shared/lib/remotePaths";
+import { MachineUnavailable } from "../../connections/public/MachineUnavailable";
+import {
+  machineHidesView,
+  useMachineAvailability,
+} from "../../connections/public/machineAvailability";
+import { isProjectLockedIn } from "../../group-lock/public/lockState";
+import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
 import { loadArchivedProjects, type RecentProject } from "../../projects/public/recents";
 
 import type { Session } from "../../sessions";
@@ -62,6 +69,7 @@ export function WorktreesPage({
   onDeleteSessions?: (sessionIds: readonly string[]) => Promise<boolean>;
 }) {
   useLocale();
+  const lock = useLockSnapshot();
   const projects = useMemo(() => {
     const choices: RecentProject[] = [];
     const seen = new Set<string>();
@@ -75,14 +83,23 @@ export function WorktreesPage({
     add({ path: cwd, openedAt: Number.MAX_SAFE_INTEGER });
     recents.forEach(add);
     loadArchivedProjects().forEach((item) => add({ path: item.path, openedAt: item.archivedAt }));
-    return choices;
-  }, [cwd, recents]);
+    // Locked and hidden groups keep their projects out of every list, archived ones too.
+    return choices.filter((choice) => !isProjectLockedIn(lock, choice.path));
+  }, [cwd, recents, lock]);
   const [project, setProject] = useState(cwd === "~" ? (projects[0]?.path ?? "") : cwd);
   const { data, error: loadError, refresh } = useProjectWorktrees(project);
+  const availability = useMachineAvailability(project);
+  const machineHidden = machineHidesView(availability, !!data);
   const rawWorktrees = data?.worktrees.filter((tree) => !tree.isMain) ?? [];
   const [error, setError] = useState<{ title: string; details: string }>();
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState<Worktree>();
+  // A project locked or hidden while it is shown leaves the page with everything open for it.
+  if (project && isProjectLockedIn(lock, project)) {
+    setProject(projects[0]?.path ?? "");
+    setCreating(false);
+    setDeleting(undefined);
+  }
   const [remoteReview, setRemoteReview] = useState<{
     project: string;
     tree: Worktree;
@@ -109,254 +126,271 @@ export function WorktreesPage({
     setRevealFailure(undefined);
     void revealPath(path).catch((failure) => setRevealFailure({ path, message: String(failure) }));
   };
+  const renderHeader = (
+    refreshManaged: () => Promise<void>,
+    managedBusy: boolean,
+    managedDisabled: boolean,
+  ) => (
+    <header className={styles.header}>
+      {boundary && <Heading size="section">{t("Worktrees")}</Heading>}
+      <div className={styles.toolbar}>
+        <SearchableProjectPicker
+          cwd={project || "~"}
+          recents={projects}
+          needsMachine
+          className="w-fit max-w-full shrink-0"
+          buttonClassName="max-w-full gap-2"
+          onSelectProject={(path) => {
+            setProject(path);
+            setError(undefined);
+            setDeleting(undefined);
+            setRemoteReview(undefined);
+            reviewRequest.current = undefined;
+            setReviewingPath(undefined);
+            setRevealFailure(undefined);
+            setManagedWorkspaces(null);
+            setManagedStatus("loading");
+          }}
+        />
+        <div className={styles.actions}>
+          {!machineHidden && (
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                motion="none"
+                type="button"
+                disabled={!data}
+                disabledReason={data ? undefined : t("Loading worktrees…")}
+                onClick={() => setCreating(true)}
+                startIcon={<Plus className="icon-xs" />}
+              >
+                {t("Create worktree")}
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                motion="none"
+                type="button"
+                iconOnly
+                label={t("Refresh worktrees")}
+                tooltip={
+                  loadError
+                    ? t("Refresh failed: {p0}. Click to retry.", {
+                        p0: loadError,
+                      })
+                    : undefined
+                }
+                disabled={!project || managedDisabled}
+                disabledReason={
+                  !project
+                    ? t("Open a project first.")
+                    : managedDisabled
+                      ? t("Wait for the current operation to finish")
+                      : undefined
+                }
+                loading={refreshing || managedBusy || (!!project && !data && !loadError)}
+                loadingLabel={t("Refreshing…")}
+                onClick={async () => {
+                  setRefreshing(true);
+                  try {
+                    await Promise.all([refresh(), refreshManaged()]);
+                  } finally {
+                    setRefreshing(false);
+                  }
+                }}
+              >
+                <RefreshCw className="icon-sm" />
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+      {data && !machineHidden && (
+        <Text
+          as="p"
+          size="caption"
+          tone="secondary"
+          leading="inherit"
+          id="setting-worktree-location"
+          data-setting-id="worktree-location"
+          className={styles.location}
+        >
+          {t("New worktrees are created in {p0}", { p0: readablePath(data.defaultRoot) })}
+        </Text>
+      )}
+      {remoteProject && !remoteRemovalAvailable && !machineHidden && (
+        <Text as="p" size="inherit" tone="secondary">
+          {remoteLifecycleNotice}
+        </Text>
+      )}
+    </header>
+  );
   return (
     <div
       data-setting-id="project-worktrees"
       id="setting-project-worktrees"
       className={`${styles.page} settings-topics`}
     >
-      <WorkspacePolicySettings
-        key={project}
-        cwd={project}
-        onInventory={(inventory) => {
-          setManagedStatus(inventory.status);
-          if (inventory.status === "ready") setManagedWorkspaces(inventory.workspaces);
-        }}
-        renderHeader={(refreshManaged, managedBusy, managedDisabled) => (
-          <header className={styles.header}>
-            {boundary && <Heading size="section">{t("Worktrees")}</Heading>}
-            <div className={styles.toolbar}>
-              <SearchableProjectPicker
-                cwd={project || "~"}
-                recents={projects}
-                className="w-fit max-w-full shrink-0"
-                buttonClassName="max-w-full gap-2"
-                onSelectProject={(path) => {
-                  setProject(path);
-                  setError(undefined);
-                  setDeleting(undefined);
-                  setRemoteReview(undefined);
-                  reviewRequest.current = undefined;
-                  setReviewingPath(undefined);
-                  setRevealFailure(undefined);
-                  setManagedWorkspaces(null);
-                  setManagedStatus("loading");
-                }}
-              />
-              <div className={styles.actions}>
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  motion="none"
-                  type="button"
-                  disabled={!data}
-                  disabledReason={data ? undefined : t("Loading worktrees…")}
-                  onClick={() => setCreating(true)}
-                  startIcon={<Plus className="icon-xs" />}
-                >
-                  {t("Create worktree")}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  motion="none"
-                  type="button"
-                  iconOnly
-                  label={t("Refresh worktrees")}
-                  tooltip={
-                    loadError
-                      ? t("Refresh failed: {p0}. Click to retry.", {
-                          p0: loadError,
-                        })
-                      : undefined
-                  }
-                  disabled={!project || managedDisabled}
-                  disabledReason={
-                    !project
-                      ? t("Open a project first.")
-                      : managedDisabled
-                        ? t("Wait for the current operation to finish")
-                        : undefined
-                  }
-                  loading={refreshing || managedBusy || (!!project && !data && !loadError)}
-                  loadingLabel={t("Refreshing…")}
-                  onClick={async () => {
-                    setRefreshing(true);
-                    try {
-                      await Promise.all([refresh(), refreshManaged()]);
-                    } finally {
-                      setRefreshing(false);
-                    }
-                  }}
-                >
-                  <RefreshCw className="icon-sm" />
-                </Button>
-              </div>
-            </div>
-            {data && (
-              <Text
-                as="p"
-                size="caption"
-                tone="secondary"
-                leading="inherit"
-                id="setting-worktree-location"
-                data-setting-id="worktree-location"
-                className={styles.location}
-              >
-                {t("New worktrees are created in {p0}", { p0: prettyCwd(data.defaultRoot) })}
-              </Text>
-            )}
-            {remoteProject && !remoteRemovalAvailable && (
-              <Text as="p" size="inherit" tone="secondary">
-                {remoteLifecycleNotice}
-              </Text>
-            )}
-          </header>
-        )}
-        liveSessions={liveSessions}
-        policyCollapsed={!boundary}
-        hasWorktreeMatches={(query) =>
-          !data ||
-          managedStatus !== "ready" ||
-          !!error ||
-          !!loadError ||
-          worktrees.some((tree) =>
-            `${tree.path} ${tree.branch ?? tree.head}`
-              .toLocaleLowerCase()
-              .includes(query.trim().toLocaleLowerCase()),
-          ) ||
-          !query.trim()
-        }
-        renderWorktrees={(query) => (
-          <>
-            {error && (
-              <SettingsFeedback state="error" extra={<ErrorDetails detail={error.details} />}>
-                {error.title}
-              </SettingsFeedback>
-            )}
-            {loadError && (
-              <SettingsFeedback state="error" extra={<ErrorDetails detail={loadError} />}>
-                {t("Couldn’t load worktrees")}
-              </SettingsFeedback>
-            )}
-            {!data && !loadError && (
-              <LoadingText delay={false} inset="row">
-                {t("Loading worktrees…")}
-              </LoadingText>
-            )}
-            {managedStatus === "loading" && (
-              <LoadingText delay={false} inset="row">
-                {t("Loading managed workspaces…")}
-              </LoadingText>
-            )}
-            {data &&
-              managedStatus === "ready" &&
-              !worktrees.length &&
-              !managedWorkspaces?.length && (
-                <EmptyState
-                  size="inline"
-                  inset="row"
-                  description={t(
-                    "Create a worktree to work on another branch in a separate folder.",
-                  )}
-                />
+      {machineHidden ? (
+        <>
+          {renderHeader(async () => {}, false, true)}
+          <MachineUnavailable key={project} cwd={project} size="panel" />
+        </>
+      ) : (
+        <WorkspacePolicySettings
+          key={project}
+          cwd={project}
+          onInventory={(inventory) => {
+            setManagedStatus(inventory.status);
+            if (inventory.status === "ready") setManagedWorkspaces(inventory.workspaces);
+          }}
+          renderHeader={renderHeader}
+          liveSessions={liveSessions}
+          policyCollapsed={!boundary}
+          hasWorktreeMatches={(query) =>
+            !data ||
+            managedStatus !== "ready" ||
+            !!error ||
+            !!loadError ||
+            worktrees.some((tree) =>
+              `${tree.path} ${tree.branch ?? tree.head}`
+                .toLocaleLowerCase()
+                .includes(query.trim().toLocaleLowerCase()),
+            ) ||
+            !query.trim()
+          }
+          renderWorktrees={(query) => (
+            <>
+              {error && (
+                <SettingsFeedback state="error" extra={<ErrorDetails detail={error.details} />}>
+                  {error.title}
+                </SettingsFeedback>
               )}
-            {worktrees
-              .filter((tree) =>
-                `${tree.path} ${tree.branch ?? tree.head}`
-                  .toLocaleLowerCase()
-                  .includes(query.trim().toLocaleLowerCase()),
-              )
-              .map((tree) => {
-                const count = worktreeSessionIds(tree, liveSessions).length;
-                const folderName = projectName(tree.path);
-                const identityHint =
-                  liveSessions.find((session) =>
-                    worktreeSessionIds(tree, liveSessions).includes(session.id),
-                  )?.title ||
-                  tree.branch ||
-                  folderName;
-                const blocked = tree.locked
-                  ? t("Unlock this worktree in Git first")
-                  : !tree.branch
-                    ? t("Create a branch before deleting this detached worktree")
-                    : undefined;
-                const warning =
-                  blocked ??
-                  (loadError ? t("Deletion is unavailable until Refresh succeeds.") : undefined);
-                const deleteDisabledReason =
-                  warning ??
-                  (remoteProject
-                    ? !remoteRemovalAvailable
-                      ? remoteLifecycleNotice
-                      : reviewingPath === tree.path
-                        ? t("Checking worktree removal…")
-                        : undefined
-                    : managedStatus === "loading"
-                      ? t("Wait for managed workspaces to load.")
-                      : managedStatus === "failed"
-                        ? t("Deletion is unavailable until Refresh succeeds.")
-                        : undefined);
-                return (
-                  <WorktreeRow
-                    key={tree.path}
-                    tree={tree}
-                    selected={pathKey(tree.path) === pathKey(project)}
-                    sessionCount={count}
-                    identityHint={identityHint}
-                    warning={warning}
-                    revealError={
-                      revealFailure?.path === tree.path
-                        ? t("Couldn't reveal this folder: {p0}", { p0: revealFailure.message })
-                        : undefined
-                    }
-                    deleteDisabledReason={deleteDisabledReason}
-                    removing={isBackgroundRemoval(removals, tree.path)}
-                    onReveal={() => revealWorktree(tree.path)}
-                    onDelete={() => {
-                      setError(undefined);
-                      if (!remoteProject) {
-                        if (managedStatus !== "ready") return;
-                        setDeleting(tree);
-                        return;
-                      }
-                      const request = {};
-                      reviewRequest.current = request;
-                      setReviewingPath(tree.path);
-                      void reviewRemoteWorktreeRemoval(project, tree.path)
-                        .then(
-                          (review) => {
-                            if (reviewRequest.current !== request) return;
-                            setRemoteReview({
-                              project,
-                              review,
-                              tree: {
-                                ...tree,
-                                branch: review.branch,
-                                head: review.head,
-                                dirty: !!review.status,
-                                unpushed: review.unpushed,
-                              },
-                            });
-                          },
-                          (failure) => {
-                            if (reviewRequest.current === request)
-                              setError({
-                                title: t("Couldn’t review the worktree for removal"),
-                                details: presentRemoteError(failure, { explicit: true }),
-                              });
-                          },
-                        )
-                        .finally(() => {
-                          if (reviewRequest.current === request) setReviewingPath(undefined);
-                        });
-                    }}
+              {loadError && (
+                <SettingsFeedback state="error" extra={<ErrorDetails detail={loadError} />}>
+                  {t("Couldn’t load worktrees")}
+                </SettingsFeedback>
+              )}
+              {!data && !loadError && (
+                <LoadingText delay={false} inset="row">
+                  {t("Loading worktrees…")}
+                </LoadingText>
+              )}
+              {managedStatus === "loading" && (
+                <LoadingText delay={false} inset="row">
+                  {t("Loading managed workspaces…")}
+                </LoadingText>
+              )}
+              {data &&
+                managedStatus === "ready" &&
+                !worktrees.length &&
+                !managedWorkspaces?.length && (
+                  <EmptyState
+                    size="inline"
+                    inset="row"
+                    description={t(
+                      "Create a worktree to work on another branch in a separate folder.",
+                    )}
                   />
-                );
-              })}
-          </>
-        )}
-      />
+                )}
+              {worktrees
+                .filter((tree) =>
+                  `${tree.path} ${tree.branch ?? tree.head}`
+                    .toLocaleLowerCase()
+                    .includes(query.trim().toLocaleLowerCase()),
+                )
+                .map((tree) => {
+                  const count = worktreeSessionIds(tree, liveSessions).length;
+                  const folderName = projectName(tree.path);
+                  const identityHint =
+                    liveSessions.find((session) =>
+                      worktreeSessionIds(tree, liveSessions).includes(session.id),
+                    )?.title ||
+                    tree.branch ||
+                    folderName;
+                  const blocked = tree.locked
+                    ? t("Unlock this worktree in Git first")
+                    : !tree.branch
+                      ? t("Create a branch before deleting this detached worktree")
+                      : undefined;
+                  const warning =
+                    blocked ??
+                    (loadError ? t("Deletion is unavailable until Refresh succeeds.") : undefined);
+                  const deleteDisabledReason =
+                    warning ??
+                    (remoteProject
+                      ? !remoteRemovalAvailable
+                        ? remoteLifecycleNotice
+                        : reviewingPath === tree.path
+                          ? t("Checking worktree removal…")
+                          : undefined
+                      : managedStatus === "loading"
+                        ? t("Wait for managed workspaces to load.")
+                        : managedStatus === "failed"
+                          ? t("Deletion is unavailable until Refresh succeeds.")
+                          : undefined);
+                  return (
+                    <WorktreeRow
+                      key={tree.path}
+                      tree={tree}
+                      selected={pathKey(tree.path) === pathKey(project)}
+                      sessionCount={count}
+                      identityHint={identityHint}
+                      warning={warning}
+                      revealError={
+                        revealFailure?.path === tree.path
+                          ? t("Couldn't reveal this folder: {p0}", { p0: revealFailure.message })
+                          : undefined
+                      }
+                      deleteDisabledReason={deleteDisabledReason}
+                      removing={isBackgroundRemoval(removals, tree.path)}
+                      onReveal={() => revealWorktree(tree.path)}
+                      onDelete={() => {
+                        setError(undefined);
+                        if (!remoteProject) {
+                          if (managedStatus !== "ready") return;
+                          setDeleting(tree);
+                          return;
+                        }
+                        const request = {};
+                        reviewRequest.current = request;
+                        setReviewingPath(tree.path);
+                        void reviewRemoteWorktreeRemoval(project, tree.path)
+                          .then(
+                            (review) => {
+                              if (reviewRequest.current !== request) return;
+                              setRemoteReview({
+                                project,
+                                review,
+                                tree: {
+                                  ...tree,
+                                  branch: review.branch,
+                                  head: review.head,
+                                  dirty: !!review.status,
+                                  unpushed: review.unpushed,
+                                },
+                              });
+                            },
+                            (failure) => {
+                              if (reviewRequest.current === request)
+                                setError({
+                                  title: t("Couldn’t review the worktree for removal"),
+                                  details: presentRemoteError(failure, { explicit: true }),
+                                });
+                            },
+                          )
+                          .finally(() => {
+                            if (reviewRequest.current === request) setReviewingPath(undefined);
+                          });
+                      }}
+                    />
+                  );
+                })}
+            </>
+          )}
+        />
+      )}
       {creating && (
         <CreateWorktreeDialog
           cwd={project}

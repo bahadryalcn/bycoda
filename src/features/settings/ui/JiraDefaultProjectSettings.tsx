@@ -1,9 +1,12 @@
 import { useState, useSyncExternalStore } from "react";
 import { useT } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
-import { projectName } from "../../../shared/lib/paths";
+import { prettyParent, projectName } from "../../../shared/lib/paths";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
+import { isProjectLockedIn } from "../../group-lock/public/lockState";
+import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
+import { useProjectPlaces } from "../../projects/public/projectPlaces";
 import { useRecents } from "../../projects/public/recents";
 import {
   JIRA_DEFAULT_PROJECTS_KEY,
@@ -35,13 +38,24 @@ export function JiraDefaultProjectSettings({
 }) {
   const t = useT();
   const raw = useSyncExternalStore(subscribeJiraDefaultProjects, snapshot, () => null);
-  const recents = useRecents();
+  const lock = useLockSnapshot();
+  const recents = useRecents().filter((project) => !isProjectLockedIn(lock, project.path));
   const [error, setError] = useState<string | null>(null);
   const [, retry] = useState(0);
   let defaults;
   try {
     defaults = parseJiraDefaultProjects(raw);
   } catch {
+    defaults = undefined;
+  }
+  const saved = defaults
+    ? [defaults.global, ...Object.values(defaults.projects), ...Object.values(defaults.boards)]
+    : [];
+  const known = new Set(recents.map((project) => project.path));
+  const { ordered, placeOf, grouped } = useProjectPlaces([
+    ...new Set([...known, ...saved.filter((path) => path !== undefined && path !== "")]),
+  ] as string[]);
+  if (!defaults) {
     return (
       <SettingsFeedback
         state="error"
@@ -85,12 +99,7 @@ export function JiraDefaultProjectSettings({
     >
       <div className="flex flex-col gap-3">
         {fields.map((field) => {
-          const paths = [
-            ...new Set([
-              ...recents.map((project) => project.path),
-              ...(field.value ? [field.value] : []),
-            ]),
-          ];
+          const paths = ordered.filter((path) => known.has(path) || path === field.value);
           return (
             <SearchableSelect
               key={`${field.scope}:${field.id}`}
@@ -99,7 +108,17 @@ export function JiraDefaultProjectSettings({
               disabled={disabled}
               options={[
                 { value: "", label: field.inherit },
-                ...paths.map((path) => ({ value: path, label: projectName(path), meta: path })),
+                ...paths.map((path) =>
+                  // A saved folder that is locked or hidden keeps its value and never its name.
+                  isProjectLockedIn(lock, path)
+                    ? { value: path, label: t("Unavailable") }
+                    : {
+                        value: path,
+                        label: projectName(path),
+                        meta: prettyParent(path),
+                        ...(grouped ? { group: placeOf(path).heading } : {}),
+                      },
+                ),
               ]}
               onChange={(path) => {
                 try {
