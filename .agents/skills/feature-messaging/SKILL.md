@@ -55,8 +55,11 @@ messaging surface yet.
   decoded in the native parsers, never cleaned up in the UI: `email/repair.rs` makes cut or
   malformed mail decodable, and `slack/text.rs` renders blocks, mrkdwn, emoji and names.
 - Parse mail bodies only through `repair` and its `Flat` result (`email/flat.rs`): it keeps
-  nested messages closed and limits headers and multiparts, or one mail can end the app.
-  Text conversion must stay linear in the size of the message.
+  nested messages closed and limits the parser's total work, or one mail can end the app.
+  Text conversion must stay linear in the size of the message. Never hide plain text that
+  the HTML may not have.
+- `email/previews.rs` keeps list previews per account, UIDVALIDITY and UID, for the last
+  load only. Clear it whenever the renderer caches are cleared.
 - `useMessageThreads` gets every account plus the shown provider; a partial account list
   would drop the other services' caches. Each account loads on its own. Search, filter and selection are kept per service.
 - Thread ids are validated before they reach URLs or IMAP commands.

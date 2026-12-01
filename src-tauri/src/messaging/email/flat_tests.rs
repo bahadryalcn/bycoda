@@ -2,7 +2,7 @@ use super::super::mime::{attachments, body_text};
 use super::super::repair::repair;
 use super::*;
 use base64::Engine as _;
-use mail_parser::PartType;
+use mail_parser::{MimeHeaders, PartType};
 
 const FULL: usize = 2 * 1024 * 1024;
 
@@ -89,6 +89,100 @@ fn a_mail_with_too_many_multiparts_is_cut() {
     assert!(cut);
 }
 
+/// Counts the work instead of measuring time. The header that goes over a limit is counted
+/// but not read.
+fn limited_work(raw: &str) -> Work {
+    let work = flatten(&mut Cow::Borrowed(raw.as_bytes()));
+    assert!(work.headers <= MAX_HEADERS + 1);
+    assert!(work.header_bytes <= MAX_HEADER_BYTES + MAX_HEADER);
+    assert!(work.multiparts <= MAX_MULTIPARTS + 1);
+    assert!(work.searched <= MAX_SEARCHED + raw.len());
+    read(raw.as_bytes());
+    work
+}
+
+/// The parser would compare a boundary of 4,000 bytes at every dash, once per multipart.
+#[test]
+fn long_boundaries_are_not_searched() {
+    let boundary = format!("{}z", "-".repeat(4_000));
+    for kind in ["multipart/x", "multipart"] {
+        let mut raw = String::from("Content-Type: multipart/mixed; boundary=b\n\n--b\n");
+        for _ in 0..99 {
+            raw.push_str(&format!(
+                "Content-Type: {kind}; boundary={boundary}\n\n--b\n"
+            ));
+        }
+        raw.push_str(&"-".repeat(FULL - raw.len()));
+        assert_eq!(limited_work(&raw).multiparts, 1, "{kind}");
+        let flat = Flat::new(Cow::Borrowed(raw.as_bytes()), false);
+        let parsed = flat.parse().unwrap();
+        assert!(parsed.parts.iter().all(|part| {
+            part.content_type()
+                .and_then(|kind| kind.attribute("boundary"))
+                .is_none_or(|boundary| boundary.len() <= MAX_BOUNDARY)
+        }));
+    }
+}
+
+/// Each name starts a header that has the rest of the line in its value, so without the limit
+/// the same unfinished encoded words are read 100 times per line.
+#[test]
+fn overlapping_headers_count_in_full() {
+    let line = format!(
+        "{}{}\n\n",
+        "content-type:".repeat(100),
+        " =?ab?q?".repeat(340)
+    );
+    assert!(line.len() < MAX_HEADER);
+    let work = limited_work(&line.repeat(FULL / line.len()));
+    assert!(work.header_bytes > MAX_HEADER_BYTES);
+    assert!(work.headers < 200, "{}", work.headers);
+}
+
+#[test]
+fn searches_for_missing_boundaries_share_one_limit() {
+    let mut raw = String::from("Content-Type: multipart/mixed; boundary=b\n\n--b\n");
+    for _ in 0..99 {
+        raw.push_str("Content-Type: multipart/x; boundary=q\n\n--b\n");
+    }
+    raw.push_str(&"-".repeat(FULL - raw.len()));
+    let work = limited_work(&raw);
+    assert!(work.searched > MAX_SEARCHED);
+    assert!(work.multiparts < 20, "{}", work.multiparts);
+}
+
+/// For each base64 part, the parser reserves memory for the rest of the mail.
+#[test]
+fn a_mail_with_too_many_encoded_parts_is_cut() {
+    let mut raw = String::from("Content-Type: multipart/mixed; boundary=b\n\n");
+    while raw.len() < FULL {
+        raw.push_str("--b\nContent-Transfer-Encoding:base64\n\n");
+    }
+    assert!(limited_work(&raw).headers > MAX_HEADERS);
+    let (_, attachments, cut) = read(raw.as_bytes());
+    assert!(attachments <= 200);
+    assert!(cut);
+}
+
+#[test]
+fn a_large_mail_with_ordinary_multiparts_is_not_cut() {
+    let mut raw = String::from("Content-Type: multipart/mixed; boundary=b0\n\n");
+    for level in 1..8 {
+        raw.push_str(&format!(
+            "--b{}\nContent-Type: multipart/mixed; boundary=b{level}\n\n",
+            level - 1
+        ));
+    }
+    raw.push_str("--b7\n\nMerhaba\n");
+    for level in (0..8).rev() {
+        raw.push_str(&format!("--b{level}--\n"));
+    }
+    raw.push_str(&"x".repeat(FULL - raw.len()));
+    let (text, _, cut) = read(raw.as_bytes());
+    assert_eq!(text, "Merhaba");
+    assert!(!cut);
+}
+
 #[test]
 fn an_oversized_header_is_not_read() {
     let raw = format!(
@@ -96,7 +190,7 @@ fn an_oversized_header_is_not_read() {
         "x\n ".repeat(MAX_HEADER)
     );
     let mut flat = Cow::Borrowed(raw.as_bytes());
-    assert!(!flatten(&mut flat));
+    assert!(!flatten(&mut flat).is_over());
     assert!(flat.starts_with(b"Content-Type_ x"));
     read(raw.as_bytes());
 }

@@ -80,22 +80,62 @@ fn alternative(plain: &str, html: &str) -> String {
 }
 
 #[test]
-fn html_replaces_a_plain_text_that_only_points_to_it() {
+fn html_comes_with_a_plain_text_that_may_only_point_to_it() {
     let news = "Siparişiniz hazırlandı ve yarın kargoya veriliyor. ".repeat(8);
     for stub in [
         "View this online: https://shop.example/mail",
         "Bu e-postayı tarayıcıda görüntüleyin\r\nhttps://shop.example/mail",
         "https://shop.example/mail",
     ] {
-        // The HTML may repeat the line.
-        for intro in [stub, ""] {
-            let text = alternative(stub, &format!("<p>{intro}</p><p>{news}</p>"));
-            assert!(text.contains(news.trim()), "{stub}: {text}");
-        }
+        // The plain text is left out only if the HTML repeats all of it, with its link.
+        let text = alternative(stub, &format!("<p>{stub}</p><p>{news}</p>"));
+        assert!(text.ends_with(news.trim()), "{text}");
+        assert_eq!(text.matches("https://").count(), 1, "{text}");
+        let text = alternative(stub, &format!("<p>{news}</p>"));
+        let both = format!("{stub}\n\n{}", news.trim());
+        assert_eq!(text, both.replace("\r\n", "\n"));
     }
-    let no_link = "Your mail program cannot show this message.";
-    let text = alternative(no_link, &format!("<p>{news}</p>"));
-    assert_eq!(text, news.trim());
+}
+
+#[test]
+fn real_plain_text_is_never_hidden() {
+    let news = "Siparişiniz hazırlandı ve yarın kargoya veriliyor. ".repeat(8);
+    for plain in [
+        "Room changed to 4, start 15:00",
+        "Room 4. View online: https://shop.example/a",
+        // The words are in the HTML, but not together.
+        "Yarın\nView online: https://shop.example/mail",
+        "https://shop.example/invoice",
+        "👍",
+    ] {
+        let html = format!("<p>View online: https://shop.example/mail</p><p>{news}</p>");
+        let text = alternative(plain, &html);
+        assert!(text.starts_with(plain), "{plain}: {text}");
+        assert!(text.ends_with(news.trim()), "{plain}: {text}");
+    }
+}
+
+/// One search per link would take more than 10^10 steps.
+#[test]
+fn many_links_are_compared_in_one_search() {
+    let news = "Siparişiniz yarın kargoya veriliyor. ".repeat(20_000);
+    let links = "https://shop.example/a\r\n".repeat(30_000);
+    let text = alternative(&links, &format!("<p>{news}</p>"));
+    assert!(text.starts_with("https://shop.example/a\n"));
+    assert!(text.ends_with(news.trim()));
+}
+
+#[test]
+fn html_without_optional_tags_keeps_its_text() {
+    assert_eq!(html_to_text("<head><title>x</title><body>Hello"), "Hello");
+    assert_eq!(
+        html_to_text(
+            "<html><head><meta charset=utf-8><style>p{}</style><p>Merhaba<p>Yarın\
+             <ul><li>Bir<li>İki</ul><dl><dt>A<dd>B</dl>\
+             <table><tr><td>1<td>2<tr><td>3</table>Son"
+        ),
+        "Merhaba\nYarın\n- Bir\n- İki\nA\nB\n1 2\n3\nSon"
+    );
 }
 
 #[test]
