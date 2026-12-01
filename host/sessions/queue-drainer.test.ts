@@ -254,7 +254,7 @@ it("turns a queued row into the host's own commands", () => {
   ]);
   // A command takes no note, so the row is held instead of losing it.
   expect(() =>
-    queueRowCommands("s", row("x", { text: "/compact", noteCard }) as never, session),
+    queueRowCommands("s", row("x", { text: "/compact", noteCard }) as never, session, true),
   ).toThrow(/desktop/);
   const handoffCard = { from: "claude", to: "codex", brief: "Finish search" };
   expect(queueRowCommands("s", row("h", { text: "", handoffCard }) as never, session)).toEqual([
@@ -268,7 +268,7 @@ it("turns a queued row into the host's own commands", () => {
     },
   ]);
   expect(() =>
-    queueRowCommands("s", row("x", { text: "/compact", handoffCard }) as never, session),
+    queueRowCommands("s", row("x", { text: "/compact", handoffCard }) as never, session, true),
   ).toThrow(/desktop/);
   const inboxCard = { identifier: "#42", title: "Shop filters", prompt: "Fix the filters" };
   expect(queueRowCommands("s", row("i", { text: "", inboxCard }) as never, session)).toEqual([
@@ -282,11 +282,16 @@ it("turns a queued row into the host's own commands", () => {
     },
   ]);
   expect(() =>
-    queueRowCommands("s", row("x", { text: "/compact", inboxCard }) as never, session),
+    queueRowCommands("s", row("x", { text: "/compact", inboxCard }) as never, session, true),
   ).toThrow(/desktop/);
-  expect(queueRowCommands("s", row("c", { text: " /Compact " }) as never, session)).toEqual([
+  expect(queueRowCommands("s", row("c", { text: " /Compact " }) as never, session, true)).toEqual([
     { type: "compact", commandId: "queue-drain:s:c", sessionId: "s" },
   ]);
+  // An agent's text is only sent, so it never compacts the conversation.
+  for (const text of ["/compact", "  /Compact "])
+    expect(queueRowCommands("s", row("a", { text }) as never, session, false)).toEqual([
+      { type: "send", commandId: "queue-drain:s:a", sessionId: "s", text, attachments: [] },
+    ]);
   const retargeted = queueRowCommands(
     "s",
     row("r", {
@@ -305,7 +310,7 @@ it("turns a queued row into the host's own commands", () => {
   ]);
   for (const text of ["/clear", "/compact"])
     expect(() =>
-      queueRowCommands("s", row("x", { text, ...orchestrate }) as never, session),
+      queueRowCommands("s", row("x", { text, ...orchestrate }) as never, session, true),
     ).toThrow(/desktop/);
 });
 

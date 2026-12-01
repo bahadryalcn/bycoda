@@ -5,6 +5,7 @@ import { QueueDrainer, queueRowCommands } from "../sessions/queue-drainer";
 import { createStoppedProbe, waitsForOwner } from "../sessions/queue-ready";
 import { reconcileSteerClaims, steerBlockReader } from "../sessions/steer-reconcile";
 import { assertSubagentTarget } from "../sessions/subagent-message";
+import { refuseRelayResend } from "../sessions/relay-resend";
 import { createUsageLimitFailover } from "../sessions/usage-limit-failover";
 import { readUsageLimits } from "../usage/limits-report";
 import type { ServerBindings } from "./bindings";
@@ -96,7 +97,11 @@ export async function createSessionQueueRuntime(
       send: async (id, row) => {
         const { session } = await dependencies.engine.store.session(id);
         assertSubagentTarget(row.author, session);
-        const commands = queueRowCommands(id, row, session);
+        // Its author is gone, so it would reach the main agent as someone else's message.
+        if (!row.author) refuseRelayResend(row.text, session);
+        const ownerText =
+          !row.author && !!(await dependencies.sessionQueues.rowSource(id, row.id))?.owner;
+        const commands = queueRowCommands(id, row, session, ownerText);
         // A row without an author is not always the owner's. `ownerRow` names the row, and the
         // engine checks the stored one before its text counts as theirs.
         const sendAll = async () => {

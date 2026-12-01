@@ -10,6 +10,7 @@ import {
   type SessionToolCapability,
 } from "./sessions/session-tools-relay";
 import { withBundledBykit } from "./bykit/bykit-path";
+import type { SessionCaller } from "./sessions/session-caller";
 import { authorizeSocialAcpFrame } from "./social/social-tools";
 import { authorizeRuntimeLogsAcpFrame, type RuntimeLogAccess } from "./execution/runtime-log-tools";
 import { authorizeConversationAcpFrame } from "./conversation/conversation-tools";
@@ -100,6 +101,8 @@ type TextWorkspaceSlot = {
   preparing: boolean;
 };
 type ToolPreparation = {
+  /** The run that starts the process these tools are for. It never changes when a run reuses it. */
+  caller?: SessionCaller;
   conversationSpawn?: Promise<PreparedTool | undefined>;
   live: boolean;
   owner?: object;
@@ -852,6 +855,8 @@ export class HostChildBackend implements ChildBackend {
       check();
       if (beforeSpawn || runPreparation) await restrict();
       tools = this.preparation(id, attempt);
+      // No process has seen these tokens yet, so nothing older can count as this run.
+      tools.caller = runPreparation && runWriters?.processRun(runPreparation);
       const account = await providerAccountEnvironment(
         args.account as { provider?: string; id?: string } | undefined,
       );
@@ -1222,7 +1227,17 @@ export class HostChildBackend implements ChildBackend {
           check();
         }
         this.startGrantPruning();
-        const grant = await access.service.issueSessionGrant(sessionId);
+        const issue = (scope?: unknown) =>
+          group === "social"
+            ? access.service.issueSessionGrant(sessionId, undefined, scope)
+            : (access.service as RuntimeLogAccess).issueSessionGrant(
+                sessionId,
+                undefined,
+                scope,
+                undefined,
+                () => (tools.live ? tools.caller : undefined),
+              );
+        const grant = await issue();
         const issued = [grant.token];
         tools.revokers.add(() => {
           for (const token of issued) access.service.revokeSessionGrant?.(token);
@@ -1243,7 +1258,7 @@ export class HostChildBackend implements ChildBackend {
                 throw new Error("Social execution authority moved; reconnect explicitly.");
             };
             await localSocial();
-            const fresh = await access.service.issueSessionGrant(sessionId, undefined, scope);
+            const fresh = await issue(scope);
             issued.push(fresh.token);
             await localSocial();
             if (this.closing || !tools.live) throw new Error("Session tool capability retired.");

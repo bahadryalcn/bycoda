@@ -257,7 +257,11 @@ export class QueueDrainer {
   }
 }
 
-/** The commands that deliver a queued row: settings first when it was queued for other ones. */
+/**
+ * The commands that deliver a queued row: settings first when it was queued for other ones.
+ * `ownerText` is what the stored row says. Any other text is only sent, so `/compact` in it does
+ * not compact the conversation.
+ */
 export function queueRowCommands(
   sessionId: string,
   row: QueuedMessage,
@@ -268,6 +272,7 @@ export function queueRowCommands(
     providerAccountId?: string;
     runtimeMode: string;
   },
+  ownerText = false,
 ): Record<string, unknown>[] {
   const commandId = `queue-drain:${sessionId}:${row.id}`;
   const commands: Record<string, unknown>[] = [];
@@ -295,20 +300,14 @@ export function queueRowCommands(
         : {}),
       runtimeMode: session.runtimeMode,
     });
-  const text = row.text.trim().toLowerCase();
+  const compact = ownerText && row.text.trim().toLowerCase() === "/compact";
   const inboxCard = inboxCardOf(row);
-  if (
-    text === "/compact" &&
-    row.intent !== "orchestrate" &&
-    !row.noteCard &&
-    !row.handoffCard &&
-    !inboxCard
-  )
+  if (compact && row.intent !== "orchestrate" && !row.noteCard && !row.handoffCard && !inboxCard)
     commands.push({ type: "compact", commandId, sessionId });
   else {
     if (
       isClearSessionCommand(row.text) ||
-      text === "/compact" ||
+      compact ||
       (row.intent && !["default", "plan", "build", "orchestrate"].includes(row.intent))
     )
       throw new Error("The host cannot send this queued message. Send it from the desktop.");

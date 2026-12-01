@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import type { SendTurnInput } from "../../src/integrations/harness/core/types";
 import { cleanups, setup } from "../engine-support/engine.test-support";
+import { sessionOperatorRpc } from "../operator/operator-control";
 import { createConversationRuntime } from "../server/conversation";
 
 afterEach(async () => {
@@ -13,7 +14,7 @@ const text = "/operator Ask @crews:release-team";
 /** A chat with Operator on, the real crew step and fake crew starts. */
 async function chat() {
   const context = await setup("claude");
-  context.engine.workModes = true;
+  context.engine.operatorOn = true;
   context.provider.steer = vi.fn(async () => {});
   const member = { id: "member-1", name: "Reviewer", handle: "reviewer" };
   const crews = {
@@ -25,12 +26,22 @@ async function chat() {
     startRun: vi.fn(async (..._args: unknown[]) => ({ id: "run-1" })),
   };
   createConversationRuntime({ engine: context.engine, crews } as never);
-  const send = (commandId: string, message = text, extra: Record<string, unknown> = {}) =>
-    context.engine.command(
+  const send = async (
+    commandId: string,
+    message = text,
+    extra: { queued?: { id: string; clientId: string; revision: number } } = {},
+  ) => {
+    await sessionOperatorRpc.prepare(
+      context.store,
+      { sessionId: context.id, messageId: extra.queued?.id ?? commandId, text: message },
+      { authorized: async () => true },
+    );
+    return context.engine.command(
       { type: "send", commandId, sessionId: context.id, text: message, ...extra },
       undefined,
       own,
     );
+  };
   const fail = async (...message: Parameters<typeof send>) => {
     vi.mocked(context.provider.send).mockRejectedValueOnce(new Error("Lost connection"));
     const { runId } = await send(...message);

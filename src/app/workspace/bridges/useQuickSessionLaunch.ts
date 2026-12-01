@@ -7,6 +7,7 @@ import { leafIds, splitPane, type WorkspaceTab } from "../../../features/workspa
 import { loadRecents, sameProjectPath } from "../../../features/projects/model/recents";
 import { sessionsRef, setSessions } from "../../../features/sessions/model/sessionsStore";
 import type { QuickLaunch } from "../../../features/quick-composer/model/quickComposer";
+import { keepWorkModeLaunch } from "../../../features/quick-composer/model/quickWorkModes";
 import type { AppSessionPlacement } from "../../../features/agent-app/model/agentApp";
 import type { Attachment } from "../../../features/sessions/model/session";
 import type { Submit } from "../helpers/types";
@@ -63,7 +64,8 @@ export function useQuickSessionLaunch({
       ...mark: [AgentTextMark?]
     ) =>
       acceptQuickLaunch(
-        launch,
+        // An agent's text is never a command, so only the owner's launch can ask for a mode.
+        mark[0]?.agentText ? launch : keepWorkModeLaunch(launch),
         deliveryId,
         {
           getSessions: () => sessionsRef.current,

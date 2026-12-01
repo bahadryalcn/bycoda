@@ -188,7 +188,7 @@ readline.createInterface({input:process.stdin}).on('line', async line => {
       valid.delete(group); // Same rejection the real twelve-hour grant TTL returns.
       expect((await send(original, group, `${group}-renewed`, true)).status).toBe(200);
       expect(issuers.get(group)).toHaveBeenCalledTimes(2);
-      expect(issuers.get(group)).toHaveBeenLastCalledWith("session", undefined, scope);
+      expect(issuers.get(group)!.mock.lastCall!.slice(0, 3)).toEqual(["session", undefined, scope]);
     }
     delegated = true;
     valid.delete("social");

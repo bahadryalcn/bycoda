@@ -31,6 +31,7 @@ import { createGroupLockService } from "../group-lock/rpc";
 import { SecretInputListParamsSchema } from "../../src/shared/model/host-contracts/secrets-input";
 import { voiceSocketOperations } from "../voice/voice-ws-operations";
 import { sessionApprovalGrantsRpc } from "../approvals/session-approval-grants-rpc";
+import { endOperatorOnStop, sessionOperatorRpc } from "../operator/operator-control";
 export function createRegistryRuntime(
   dependencies: Pick<
     ServerBindings,
@@ -184,13 +185,21 @@ export function createRegistryRuntime(
         sessionApprovalGrantsRpc(dependencies.engine, params, context),
       "sessions.approvalGrants.revoke": (params, context) =>
         sessionApprovalGrantsRpc(dependencies.engine, params, context, true),
+      "sessions.operator.get": (params, context) =>
+        sessionOperatorRpc.get(dependencies.engine.store, params, context),
+      "sessions.operator.end": (params, context) =>
+        sessionOperatorRpc.end(dependencies.engine.store, params, context),
+      "sessions.operator.prepare": (params, context) =>
+        sessionOperatorRpc.prepare(dependencies.engine.store, params, context),
       "sessions.block": dependencies.sessionService.block,
       "sessions.inlineVisual": dependencies.sessionService.inlineVisual,
       "sessions.workedTime": dependencies.sessionService.workedTime,
       "sessions.syncChunk": dependencies.sessionService.syncChunk,
       "commands.status": dependencies.commandService.status,
-      "commands.dispatch": (params, context) =>
-        dependencies.commandService.dispatch(clientMessageCommand(params), context),
+      "commands.dispatch": async (params, context) => {
+        await endOperatorOnStop(dependencies.engine.store, params, context);
+        return dependencies.commandService.dispatch(clientMessageCommand(params), context);
+      },
       "sessions.sideThreads.read": (params, context) =>
         readSideThreads(dependencies.sideThreads, params, context),
       "sessions.sideThreads.change": (params, context) =>

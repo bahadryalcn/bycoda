@@ -4,6 +4,7 @@ import { RESUME_PROMPT } from "../../src/features/sessions/model/userPromptText"
 import type { ModelRoutingService } from "../domains/model-routing/ports";
 import { cleanups, setup } from "../engine-support/engine.test-support";
 import { HostLimits } from "../limits";
+import { saveOperatorLimit } from "../operator/operator-limit";
 import type { HostProviderAccountCatalog } from "../providers/provider-accounts";
 import type { UsageLimitsReport } from "../usage/limits-report";
 import { createUsageLimitFailover, type UsageLimitFailoverPorts } from "./usage-limit-failover";
@@ -138,6 +139,43 @@ it("moves to another account with quota and resumes there once", async () => {
     "Usage limit reached. Continuing on Host default · Test.",
   );
   turns[1]!.finish();
+});
+
+it("does not continue an Operator message's work with more access than was approved", async () => {
+  const { failover, store, id, provider } = await limitedChat("account");
+  const value = await store.session(id);
+  const sender = { ...value.session, id: "sender" };
+  expect(await saveOperatorLimit(store, sender, value.session, "op")).toBe(true);
+  const author = {
+    kind: "conversation",
+    id: "sender",
+    name: "Sender",
+    reason: "message",
+    operationId: "op",
+  } as const;
+  await store.save(
+    {
+      ...value,
+      revision: value.revision + 1,
+      session: {
+        ...value.session,
+        // The owner raised it after the limit stopped the turn.
+        runtimeMode: "full-access",
+        blocks: value.session.blocks.map((block) =>
+          block.role === "user" ? { ...block, author } : block,
+        ),
+      },
+    },
+    { type: "test.limit" },
+  );
+
+  await failover.settled(id, {});
+
+  const { session } = await store.session(id);
+  expect(provider.send).toHaveBeenCalledOnce();
+  expect(session.providerAccountId).toBe("work");
+  expect(session.usageLimit).toBeDefined();
+  expect(notes(session.blocks)).toContainEqual(expect.stringContaining("more access or folders"));
 });
 
 it("follows the model order across providers and skips the limited account", async () => {

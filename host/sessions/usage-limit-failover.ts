@@ -18,9 +18,11 @@ import {
 } from "../../src/shared/model/host-contracts/delegation";
 import { modelRoutingProjectKey } from "../../src/shared/model/modelRoutingPools";
 import { quotaModelMatches } from "../assistant/models/assistant-quota-reader";
+import { HostDomainRefusalError } from "../domains/context";
 import type { ModelRoutingService } from "../domains/model-routing/ports";
 import type { HostEngine } from "../engine";
 import { providerAccountKind } from "../model-routing/account-kind";
+import { assertOperatorLimit } from "../operator/operator-limit";
 import { isProfileProvider, type HostProviderAccountCatalog } from "../providers/provider-accounts";
 import { readHostAgentDefaults } from "../settings-defaults/read-defaults";
 import { isQuotaProvider, type QuotaTarget, type UsageLimitsReport } from "../usage/limits-report";
@@ -249,6 +251,23 @@ export function createUsageLimitFailover(ports: UsageLimitFailoverPorts) {
           "The last turn has a message for a subagent that another account or model cannot reach. Waiting for the usage limit to reset.",
         );
       });
+      return;
+    }
+    // Before the account or model changes. The engine checks again when it sends the prompt.
+    const held = await assertOperatorLimit(
+      store,
+      (await store.session(id)).session,
+      RESUME_PROMPT,
+      undefined,
+    ).then(
+      () => undefined,
+      (error: unknown) => {
+        if (error instanceof HostDomainRefusalError) return error.message;
+        throw error;
+      },
+    );
+    if (held !== undefined) {
+      await whileLimited(id, limit, (current) => note(current, held).then(() => undefined));
       return;
     }
     const isLimited = (key: string) => limited.has(key, Date.now());

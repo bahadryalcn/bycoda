@@ -10,6 +10,7 @@ import { GitExecPool } from "./git/git-exec-pool";
 import { registerHostProcessExecution } from "./git/host-process-execution";
 import { ProviderConstructions } from "./providers/provider-constructions";
 import { ProviderProcessLifecycle } from "./provider-process-lifecycle";
+import type { RuntimeLogAccess } from "./execution/runtime-log-tools";
 import { HostRunWriters } from "./execution/run-writers";
 import type { HostRunHandle, HostRunBinding } from "../src/integrations/harness/core/hostRun";
 import { REMOTE_PROVIDERS } from "../src/features/connections/model/protocol";
@@ -215,6 +216,53 @@ it("binds actual Host runs to one warm physical child and refuses old, copied an
       false,
     );
     await writers.finish(b);
+  } finally {
+    await f.close();
+  }
+});
+
+it("counts a process's tokens for the run that started it, until the process ends", async () => {
+  const writers = new HostRunWriters(),
+    f = await constructionFixture(writers);
+  const sources: Array<() => unknown> = [];
+  const sessionId = f.sessionId.replace(/#\d+$/, "");
+  const scope = { sessionId, projectId: "p", provider: "codex", environmentId: "e" };
+  f.backend.setConversationAccess(
+    {
+      issueSessionGrant: async (...args: unknown[]) => {
+        sources.push(args[4] as () => unknown);
+        return { token: `grant-${sources.length}`, expiresAt: Date.now() + 1000, scope };
+      },
+    } as unknown as RuntimeLogAccess,
+    "http://127.0.0.1:1",
+  );
+  const start = async (runId: string) => {
+    const run = writers.reserve({ owner: {}, sessionId, runId, isCurrent: () => true });
+    await writers.setExecutionCwd(run, f.directory);
+    return run;
+  };
+  try {
+    const a = await start("run-a");
+    const first = await f.launch("P", a);
+    expect(sources.map((read) => read())).toEqual([{ sessionId, runId: "run-a" }]);
+    await writers.finish(a);
+
+    // A later run uses the same process. Its calls still count for run A.
+    const b = await start("run-b");
+    await f.backend.invoke("harness_bind_host_run", {
+      sessionId: f.sessionId,
+      constructionId: first.constructionId,
+      hostRun: b,
+    });
+    expect(sources.map((read) => read())).toEqual([{ sessionId, runId: "run-a" }]);
+
+    // A new process for run B ends what the old process could do.
+    await f.launch("Q", b);
+    expect(sources.map((read) => read())).toEqual([undefined, { sessionId, runId: "run-b" }]);
+
+    // A process without a run never counts for one.
+    await f.launch("R");
+    expect(sources.at(-1)!()).toBeUndefined();
   } finally {
     await f.close();
   }

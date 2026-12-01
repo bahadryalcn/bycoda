@@ -11,6 +11,7 @@ import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { HostChildBackend } from "../child-backend";
 import type { HarnessProcessReceipt } from "../../src/shared/model/harnessProcess";
+import { sessionCaller } from "../sessions/session-caller";
 import { RuntimeLogsService } from "./runtime-logs";
 import {
   authorizeRuntimeLogsAcpFrame,
@@ -27,6 +28,32 @@ import {
 const cleanup: (() => void | Promise<void>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
+});
+
+it("knows the caller's run only from the Host's own mark on that token", async () => {
+  const { access, sessionId } = await identities();
+  let caller: { sessionId: string; runId: string } | undefined;
+  const child = await access.issueSessionGrant(
+    sessionId,
+    undefined,
+    undefined,
+    undefined,
+    () => caller,
+  );
+  // Voice and the desktop issue the same kind of token, without a mark.
+  const other = await access.issueSessionGrant(sessionId);
+  const read = async (token: string) => (await access.principalForToken(token))!;
+
+  expect(sessionCaller(await read(child.token))).toBeUndefined();
+  caller = { sessionId, runId: "run-a" };
+  const principal = await read(child.token);
+  expect(sessionCaller(principal)).toEqual(caller);
+  expect(JSON.stringify(principal)).not.toContain("run-a");
+  expect(sessionCaller({ ...principal })).toBeUndefined();
+  expect(sessionCaller(await read(other.token))).toBeUndefined();
+
+  caller = { sessionId: "another", runId: "run-a" };
+  expect(sessionCaller(await read(child.token))).toBeUndefined();
 });
 
 async function identities() {

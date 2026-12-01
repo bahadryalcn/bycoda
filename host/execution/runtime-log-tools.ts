@@ -3,6 +3,7 @@ import { createInterface } from "node:readline";
 import { HOST_PROTOCOL_VERSION } from "../../src/features/connections/model/protocol";
 import type { RuntimeLogQuery } from "../../src/features/host-tools/runtimeLogTypes";
 import type { SocialService } from "../social/social";
+import { recordSessionCaller, type SessionCaller } from "../sessions/session-caller";
 import type { StoreAuthorization } from "../store-db";
 import {
   assertSessionGrantScope,
@@ -25,7 +26,12 @@ export type RuntimeLogPrincipal = {
   assistantThreadId?: string;
 };
 export type RuntimeLogSubjectPrincipal = RuntimeLogPrincipal | AssistantThreadPrincipal;
-type Grant = { principal: RuntimeLogSubjectPrincipal; expiresAt: number; deviceHash?: string };
+type Grant = {
+  principal: RuntimeLogSubjectPrincipal;
+  expiresAt: number;
+  deviceHash?: string;
+  caller?: () => SessionCaller | undefined;
+};
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 
 /** Separate read-only grants preserve Social Media authorization and never follow
@@ -70,6 +76,8 @@ export class RuntimeLogAccess {
     deviceHash?: string,
     expectedScope?: unknown,
     assistantThreadId?: string,
+    /** Only the code that starts provider processes passes this. It is read for each request. */
+    caller?: () => SessionCaller | undefined,
   ): Promise<Awaited<{ token: string; expiresAt: number; scope: SessionGrantScope }>> {
     await this.identity.store.ready;
     if (!sessionId || sessionId.length > 300)
@@ -122,6 +130,7 @@ export class RuntimeLogAccess {
         },
         expiresAt,
         deviceHash,
+        caller,
       };
       // An outer caller transaction may still roll back. Never publish its authority early.
       this.identity.store.afterCommit(() => {
@@ -246,7 +255,10 @@ export class RuntimeLogAccess {
           current.provider !== grant.principal.provider
         )
           throw new Error("Session identity changed.");
-        return { ...grant.principal };
+        const principal = { ...grant.principal };
+        const caller = grant.caller?.();
+        if (caller?.sessionId === principal.sessionId) recordSessionCaller(principal, caller);
+        return principal;
       } catch (error) {
         if (!(error instanceof SessionAuthorityUnavailable))
           this.identity.store.afterCommit(() => {

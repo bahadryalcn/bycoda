@@ -1,5 +1,9 @@
 import { hostname } from "node:os";
 import {
+  HOST_OPERATOR_CAPABILITY,
+  HOST_ORCHESTRATE_CAPABILITY,
+} from "../../src/features/sessions/model/hostWorkModes";
+import {
   HOST_PROTOCOL_VERSION,
   providerSteerCapability,
 } from "../../src/features/connections/model/protocol";
@@ -337,6 +341,9 @@ export function createEnvironmentRuntime(
         "sessions.ciContext.v1",
         "sessions.agentText.v1",
         "sessions.automaticSend.v1",
+        // Each mode is announced exactly while its own switch is on.
+        ...(dependencies.engine.orchestratorOn ? [HOST_ORCHESTRATE_CAPABILITY] : []),
+        ...(dependencies.engine.operatorOn ? [HOST_OPERATOR_CAPABILITY] : []),
         "history.import.desktop.v1",
         "projects.organization.desktop.v1",
         "preferences.desktop.v1",

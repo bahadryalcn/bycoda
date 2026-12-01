@@ -1,9 +1,14 @@
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionMessageAuthor } from "../src/features/sessions/model/session";
+import { CONTINUE_PROMPT, RESUME_PROMPT } from "../src/features/sessions/model/userPromptText";
 import { cleanups, setup } from "./engine-support/engine.test-support";
 import { HostEpics } from "./epics/epics";
-import { operatorCovers } from "./operator/operator-access";
+import { operatorCovers } from "./operator/operator-approval";
+import { sessionOperatorRpc } from "./operator/operator-control";
+import { isOperatorRun } from "./operator/operator-grant";
+import { createConversationRuntime } from "./server/conversation";
+import { recordSessionCaller } from "./sessions/session-caller";
 import { HostStore } from "./store";
 import { HostTasks } from "./tasks/service";
 import { composeWork } from "./work/compose";
@@ -23,8 +28,16 @@ const author: SessionMessageAuthor = {
 
 async function chat() {
   const context = await setup("claude");
-  context.engine.workModes = true;
+  context.engine.operatorOn = true;
+  context.engine.orchestratorOn = true;
   const { engine, store, id } = context;
+  /** What a client that can turn Operator off does before it sends the message. */
+  const prepare = (text: string, messageId = "message", sessionId = id) =>
+    sessionOperatorRpc.prepare(
+      store,
+      { sessionId, messageId, text },
+      { authorized: async () => true },
+    );
   const send = (text: string, extra: Record<string, unknown> = {}) => ({
     type: "send",
     commandId: "message",
@@ -32,13 +45,17 @@ async function chat() {
     text,
     ...extra,
   });
-  const covered = async () =>
-    operatorCovers(
+  /** A request from the current run's own process. */
+  const covered = async () => {
+    const value = await store.session(id);
+    return operatorCovers(
       store,
       { action: "projects.organization.patch", input: { change: { kind: "folderMove" } } },
-      await store.session(id),
+      ownCaller(id, value.runId),
+      value,
       (sessionId) => store.session(sessionId),
     );
+  };
   const configure = (commandId: string, runtimeMode: string) =>
     engine.command({
       type: "configure",
@@ -49,12 +66,19 @@ async function chat() {
       modelSettings: {},
       runtimeMode,
     });
-  return { ...context, send, covered, configure };
+  return { ...context, send, prepare, covered, configure };
+}
+
+function ownCaller(sessionId: string, runId: string | undefined) {
+  const principal = {};
+  recordSessionCaller(principal, runId ? { sessionId, runId } : undefined);
+  return principal;
 }
 
 describe("Operator", () => {
   it("covers only the run that the owner's message started", async () => {
     const t = await chat();
+    await t.prepare("/operator sort the chats");
     await t.engine.command(t.send("/operator sort the chats"), undefined, own);
     await t.waitForTurnStart();
     const { text } = t.turns[0].input;
@@ -91,9 +115,10 @@ describe("Operator", () => {
     t.turns[0].finish();
   });
 
-  it("is off, and the text is an ordinary message, until the Host has the modes", async () => {
+  it("is off, and the text is an ordinary message, until its own switch is on", async () => {
     const t = await chat();
-    t.engine.workModes = false;
+    t.engine.operatorOn = false;
+    await t.prepare("/operator sort");
     await t.engine.command(t.send("/operator sort"), undefined, own);
     await t.waitForTurnStart();
     expect(t.turns[0].input.text).not.toContain("Operator for this turn only");
@@ -114,6 +139,135 @@ describe("Operator", () => {
     expect(t.turns).toHaveLength(0);
   });
 
+  it("refuses a client that cannot turn it off, and an edit by one", async () => {
+    const t = await chat();
+    await t.prepare("/operator sort");
+    for (const [text, extra] of [
+      ["/operator send the plan", {}],
+      ["/operator sort", { commandId: "another" }],
+    ] as const)
+      await expect(t.engine.command(t.send(text, extra), undefined, own)).rejects.toMatchObject({
+        code: "COMMAND_INVALID",
+        message: expect.stringContaining("Update this app"),
+      });
+    expect(t.turns).toHaveLength(0);
+  });
+
+  const item = {
+    provider: "github",
+    kind: "issue",
+    identifier: "#42",
+    title: "Shop filters",
+    url: "https://github.com/acme/shop/issues/42",
+    source: "acme/shop",
+    labels: [],
+    prompt: "Filters reset",
+  };
+  it.each([
+    ["a note card", { noteCard: { id: "n", slug: "n", title: "Note", body: "Body" } }],
+    ["an Inbox card", { inboxCard: item }],
+    [
+      "a handoff card",
+      {
+        handoffCard: {
+          from: "codex",
+          to: "claude",
+          brief: "Search works",
+          request: "Finish the filters",
+          files: 2,
+          source: { sessionId: "source-chat", blockId: "reply", title: "Shop search" },
+        },
+      },
+    ],
+    ["replayed context", { contextReplay: "Earlier work" }],
+  ])("refuses %s, sent directly or from the queue, before anything is saved", async (_, extra) => {
+    const t = await chat();
+    const text = "/operator sort";
+    await t.queues.park(t.id, undefined, { id: "row", text, attachments: [] });
+    const { revision } = await t.store.session(t.id);
+    for (const [id, options] of [
+      ["message", own],
+      ["row", { ownerRow: "row" }],
+    ] as const) {
+      await t.prepare(text, id);
+      await expect(
+        t.engine.command(t.send(text, { commandId: `send-${id}`, ...extra }), undefined, options),
+      ).rejects.toMatchObject({ code: "COMMAND_INVALID" });
+    }
+    expect((await t.store.session(t.id)).revision).toBe(revision);
+    expect(t.turns).toHaveLength(0);
+  });
+
+  it.each([
+    ["/operator\n    @crews:release-team", 0],
+    ["/operator     @crews:release-team", 0],
+    ["/operator Ask @crews:release-team", 1],
+  ])("starts a crew only when its name is not indented code: %j", async (text, starts) => {
+    const t = await chat();
+    const member = { id: "member-1", name: "Reviewer", handle: "reviewer" };
+    const startRun = vi.fn(async () => ({ id: "run-1" }));
+    createConversationRuntime({
+      engine: t.engine,
+      crews: {
+        list: async () => ({
+          agents: [member],
+          definitions: [{ id: "host:release", name: "Release Team", agents: [member] }],
+        }),
+        call: vi.fn(),
+        startRun,
+      },
+    } as never);
+    await t.prepare(text);
+    await t.engine.command(t.send(text), undefined, own);
+    await t.waitForTurnStart();
+    expect(t.turns[0].input.text).toContain("Operator for this turn only");
+    expect(startRun).toHaveBeenCalledTimes(starts);
+    t.turns[0].finish();
+  });
+
+  it("starts a new provider process that keeps the provider's conversation", async () => {
+    const t = await chat();
+    const value = await t.store.session(t.id);
+    await t.store.save(
+      {
+        ...value,
+        revision: value.revision + 1,
+        session: { ...value.session, providerSessionId: "thread" },
+      },
+      { type: "test.thread" },
+    );
+    vi.mocked(t.provider.stop).mockClear();
+    vi.mocked(t.provider.bind).mockClear();
+    await t.prepare("/operator sort");
+    await t.engine.command(t.send("/operator sort"), undefined, own);
+    await t.waitForTurnStart();
+    expect(t.provider.stop).toHaveBeenCalledExactlyOnceWith(t.id);
+    const order = (mock: unknown) => vi.mocked(mock as () => void).mock.invocationCallOrder[0]!;
+    expect(order(t.provider.stop)).toBeLessThan(order(t.provider.bind));
+    expect(order(t.provider.bind)).toBeLessThan(order(t.provider.send));
+    expect(vi.mocked(t.provider.bind).mock.calls[0]!.slice(0, 2)).toEqual([t.id, "thread"]);
+    t.turns[0].finish();
+  });
+
+  it("keeps the process for an ordinary message", async () => {
+    const t = await chat();
+    vi.mocked(t.provider.stop).mockClear();
+    await t.engine.command(t.send("Check the shop"), undefined, own);
+    await t.waitForTurnStart();
+    expect(t.provider.stop).not.toHaveBeenCalled();
+    t.turns[0].finish();
+  });
+
+  it("sends nothing if the old process cannot be stopped", async () => {
+    const t = await chat();
+    await t.prepare("/operator sort");
+    vi.mocked(t.provider.stop).mockRejectedValueOnce(new Error("Still running"));
+    const { runId } = await t.engine.command(t.send("/operator sort"), undefined, own);
+    await t.engine.waitForRun(t.id, runId);
+    expect(t.provider.send).not.toHaveBeenCalled();
+    expect(isOperatorRun(t.store, t.id, runId!)).toBe(false);
+  });
+
   it("refuses a saved draft, whose author is not certain", async () => {
     const t = await chat();
     await t.engine.command({
@@ -131,6 +285,7 @@ describe("Operator", () => {
   async function running() {
     const t = await chat();
     t.provider.steer = vi.fn(async () => {});
+    await t.prepare("/operator sort");
     const { runId } = await t.engine.command(t.send("/operator sort"), undefined, own);
     await t.waitForTurnStart();
     t.turns[0].input.onAccepted?.();
@@ -142,6 +297,54 @@ describe("Operator", () => {
       );
     return { ...t, runId, steer };
   }
+
+  const stop = (t: Awaited<ReturnType<typeof running>>, runId = t.runId) =>
+    t.engine.command(
+      { type: "cancel", commandId: `stop-${runId}`, sessionId: t.id, runId },
+      undefined,
+      own,
+    );
+
+  it.each(["works", "fails"])("has ended when Stop calls a provider that %s", async (result) => {
+    const t = await running();
+    const atProvider: boolean[] = [];
+    t.provider.cancel = vi.fn(async () => {
+      atProvider.push(isOperatorRun(t.store, t.id, t.runId!));
+      if (result === "fails") throw new Error("Cancel failed");
+    });
+    await stop(t).catch(() => undefined);
+    await vi.waitFor(() => expect(atProvider).toEqual([false]));
+    expect(await t.covered()).toBe(false);
+    t.turns[0].finish();
+  });
+
+  it("stays ended when a Stop cannot be saved, and ignores a Stop of another run", async () => {
+    const t = await running();
+    await stop(t, "earlier").catch(() => undefined);
+    expect(await t.covered()).toBe(true);
+    vi.spyOn(t.store, "receipt").mockRejectedValueOnce(new Error("storage failed"));
+    await expect(stop(t)).rejects.toThrow("storage failed");
+    expect(await t.covered()).toBe(false);
+    t.turns[0].finish();
+  });
+
+  it("covers no voice, earlier or copied caller of the same chat", async () => {
+    const t = await running();
+    const value = await t.store.session(t.id);
+    const current = ownCaller(t.id, t.runId);
+    for (const principal of [{}, { ...current }, ownCaller(t.id, "earlier")])
+      expect(
+        await operatorCovers(
+          t.store,
+          { action: "projects.organization.patch", input: { change: { kind: "folderMove" } } },
+          principal,
+          value,
+          (id) => t.store.session(id),
+        ),
+      ).toBe(false);
+    expect(await t.covered()).toBe(true);
+    t.turns[0].finish();
+  });
 
   it("ends before an agent's steer reaches the provider, but not for the owner's", async () => {
     for (const [options, stays] of [
@@ -330,6 +533,7 @@ describe("the access limit of a message that Operator approved", () => {
       model: "claude:test",
       runtimeMode: "supervised",
     });
+    await t.prepare("/operator ask the other chat", "start", sessionId);
     await t.engine.command(
       { type: "send", commandId: "start", sessionId, text: "/operator ask the other chat" },
       undefined,
@@ -337,11 +541,13 @@ describe("the access limit of a message that Operator approved", () => {
     );
     await t.waitForTurnStart();
     const { revision } = await t.store.session(t.id);
+    const source = await t.store.session(sessionId);
     expect(
       await operatorCovers(
         t.store,
         message(t.id, revision),
-        await t.store.session(sessionId),
+        ownCaller(sessionId, source.runId),
+        source,
         (id) => t.store.session(id),
       ),
     ).toBe(true);
@@ -361,7 +567,7 @@ describe("the access limit of a message that Operator approved", () => {
       t.engine.withMessageAuthor(t.author, () =>
         t.engine.command(t.send(row.text, { commandId }), undefined, options(row.id)),
       );
-    await expect(run("refused")).rejects.toThrow("access is now higher");
+    await expect(run("refused")).rejects.toThrow("more access or folders");
     expect((await t.store.session(t.id)).revision).toBe(revision);
     expect(t.turns).toHaveLength(1);
 
@@ -393,11 +599,68 @@ describe("the access limit of a message that Operator approved", () => {
     );
     await vi.waitFor(async () =>
       expect(JSON.stringify((await t.store.session(t.id)).session.blocks)).toContain(
-        "access is now higher",
+        "more access or folders",
       ),
     );
     expect(t.provider.steer).not.toHaveBeenCalled();
     for (const turn of t.turns) turn.finish();
+  });
+
+  // Resume at reset and continuing after a restart send these texts without the author.
+  it.each([RESUME_PROMPT, CONTINUE_PROMPT])(
+    "holds it when the work continues: %s",
+    async (text) => {
+      const t = await approved();
+      const { runId } = await t.engine.withMessageAuthor(t.author, () =>
+        t.engine.command(t.send("Please check"), undefined, { ownerClient: true, agentText: true }),
+      );
+      await t.waitForTurnStart(2);
+      t.turns[1].finish();
+      await t.engine.waitForRun(t.id, runId);
+      await t.configure("raise", "full-access");
+      const resume = (commandId: string) =>
+        t.engine.command(t.send(text, { commandId, automatic: true }), undefined, own);
+      await expect(resume("refused")).rejects.toThrow("more access or folders");
+      expect(t.turns).toHaveLength(2);
+      await t.configure("lower", "supervised");
+      await resume("allowed");
+      await t.waitForTurnStart(3);
+      for (const turn of t.turns) turn.finish();
+    },
+  );
+});
+
+describe("compact", () => {
+  it.each([
+    ["an agent through the command service", { ...own, agentText: true }],
+    ["a row that is not the owner's", { ownerRow: "missing" }],
+  ] as const)("is refused for %s", async (_name, options) => {
+    const t = await chat();
+    t.provider.compact = vi.fn(async () => {});
+    await expect(
+      t.engine.command(
+        { type: "compact", commandId: "compact", sessionId: t.id },
+        undefined,
+        options,
+      ),
+    ).rejects.toThrow("Only your own message");
+    expect(t.provider.compact).not.toHaveBeenCalled();
+  });
+
+  it("runs for the owner, and for the assistant's own tool, which has an author", async () => {
+    for (const by of [undefined, author]) {
+      const t = await chat();
+      t.provider.compact = vi.fn(async () => {});
+      const run = () =>
+        t.engine.command(
+          { type: "compact", commandId: "compact", sessionId: t.id },
+          undefined,
+          by ? {} : own,
+        );
+      const { runId } = await (by ? t.engine.withMessageAuthor(by, run) : run());
+      await t.engine.waitForRun(t.id, runId);
+      expect(t.provider.compact).toHaveBeenCalledOnce();
+    }
   });
 });
 
@@ -502,15 +765,23 @@ describe("Orchestrator", () => {
     expect(t.compose).not.toHaveBeenCalled();
   });
 
-  it("is refused until the Host has the modes, and never makes a task from /task", async () => {
+  it("is refused until its own switch is on, and never makes a task from /task", async () => {
     const t = await withEpics();
     await expect(
       t.engine.command(t.orchestrate("/task Fix the label"), undefined, own),
     ).rejects.toThrow("another command");
-    t.engine.workModes = false;
-    await expect(t.engine.command(t.orchestrate(), undefined, own)).rejects.toThrow(
-      "Invalid turn intent",
-    );
+    // Operator is still on. An old queued row gets the same answer.
+    t.engine.orchestratorOn = false;
+    await t.queues.park(t.id, undefined, {
+      id: "row",
+      text: "Rebuild the checkout",
+      attachments: [],
+      intent: "orchestrate",
+    });
+    for (const options of [own, { ownerRow: "row" }])
+      await expect(t.engine.command(t.orchestrate(), undefined, options)).rejects.toThrow(
+        "Orchestrator is off. Edit or remove this message.",
+      );
     expect(t.compose).not.toHaveBeenCalled();
     expect(t.turns).toHaveLength(0);
   });

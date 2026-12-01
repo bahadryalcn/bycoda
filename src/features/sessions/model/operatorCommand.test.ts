@@ -38,6 +38,12 @@ describe("Operator composer command", () => {
     }
   });
 
+  it("keeps indented code when an old message is sent again", () => {
+    const text = operatorUserPrompt({ id: "m", role: "user", text: "/mono\n    @crews:docs" });
+    expect(text).toBe("    @crews:docs");
+    expect(consumeOperatorCommand(`/operator ${text}`).text).toBe("    @crews:docs");
+  });
+
   it("keeps access for later turns when a submitted user turn enabled it", () => {
     // The composer adds "/operator " before the text, and indented code must stay code.
     for (const code of ["    @crews:docs Go", "\t/crew:docs Go"])

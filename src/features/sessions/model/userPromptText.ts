@@ -1,7 +1,8 @@
 /**
  * Text the app writes into user turns, and how a transcript shows it.
- * Dependency-free so the mobile app renders user turns the same way.
+ * It imports only plain text helpers, so the mobile app renders user turns the same way.
  */
+import { messageAfterCommand, trimMessage } from "../../../shared/lib/text/trimMessage";
 
 /**
  * Sent to resume a turn cut off by a quit or crash. The work may have half
@@ -37,13 +38,15 @@ export function visibleUserPrompt(text: string): string {
   return text.replace(ASSIGNMENT_BLOCK, "").trimEnd();
 }
 
-export const LEGACY_OPERATOR_COMMAND = /^\s*\/(?:mono|bycoda)(?=\s|$)\s*/i;
+export const LEGACY_OPERATOR_COMMAND = /^\s*\/(?:mono|bycoda)(?=\s|$)/i;
 
 /** Old command messages remain enabled and render without their old prefix. */
 export function operatorPromptText(text: string): string {
   const legacy = text.match(LEGACY_OPERATOR_COMMAND);
   if (!legacy) return text;
+  // Retry sends this text. Indented code must stay code, or a name in it would start a crew.
   return (
-    text.slice(legacy[0].length).trim() || "Explain what you can do in bycoda with the app CLI."
+    trimMessage(messageAfterCommand(text.slice(legacy[0].length))) ||
+    "Explain what you can do in bycoda with the app CLI."
   );
 }

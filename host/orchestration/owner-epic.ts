@@ -7,11 +7,13 @@ import { t } from "../../src/shared/i18n/core";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import { parseWorkDraft, type WorkDraft } from "../../src/shared/model/host-contracts/work-draft";
 import { HostDomainRefusalError } from "../domains/context";
+import { EpicInputError } from "../epics/routing-input";
 import { branchSettings } from "../sessions/branch-transcript";
 import type { ComposeWork } from "../sessions/owner-task";
 import { isProjectlessScope } from "../sessions/projectless-scope";
 import { ownedByOtherWork } from "../sessions/session-owner";
 import type { HostStore } from "../store";
+import { WorkRequestUsedError } from "../tasks/work-request";
 
 const TITLE_LENGTH = 80;
 /** Room for the added context in a request, which may hold 256,000 characters. */
@@ -96,7 +98,15 @@ export async function runOwnerEpic(
   } catch (error) {
     throw refusal(error instanceof Error ? error.message : String(error));
   }
-  await compose(draft);
+  try {
+    await compose(draft);
+  } catch (error) {
+    // Known refusals from before the commit. This transaction rolls back whatever was claimed.
+    // Any other error, such as one from storage, stays an unknown result.
+    if (error instanceof WorkRequestUsedError || error instanceof EpicInputError)
+      throw refusal(error.message);
+    throw error;
+  }
   return {
     id: input.blockId,
     role: "system",

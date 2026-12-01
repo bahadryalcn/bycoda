@@ -41,7 +41,7 @@ import {
   assistantCriticalExclusions,
 } from "../assistant/management/assistant-permissions";
 import { type HostDomainContext } from "../domains/context";
-import { operatorCovers } from "../operator/operator-access";
+import { operatorCovers, withOperatorApproval } from "../operator/operator-approval";
 import type { ServerBindings } from "./bindings";
 
 /** Publication that the owner's Assistant critical exclusions (pushMain, sendMessages) can hold. */
@@ -136,6 +136,7 @@ export function createManagementRuntime(
             (await operatorCovers(
               dependencies.engine.store,
               operation,
+              principal,
               source,
               dependencies.featureSession,
             ))
@@ -297,7 +298,8 @@ export function createManagementRuntime(
         .run(key, JSON.stringify(value));
     },
     approve: approveManagementOperation,
-    execute: async (action, args, principal, authorized) => {
+    execute: async (action, args, principal, requestAuthorized) => {
+      const authorized = withOperatorApproval(args, requestAuthorized);
       if (isRuntimeManagementAction(action))
         return conversationManagementRuntime.call(action, args, principal, authorized);
       const projectId = principal.projectId,

@@ -475,7 +475,12 @@
     {
       "id": "connections",
       "config": "tests/browser/connections/playwright.connections.config.ts",
-      "files": ["connections.e2e.ts", "machine-rows.e2e.ts", "phone-lan-unavailable.e2e.ts"],
+      "files": [
+        "connections.e2e.ts",
+        "machine-rows.e2e.ts",
+        "phone-lan-unavailable.e2e.ts",
+        "session-operator.e2e.ts"
+      ],
       "fixture": {
         "config": "tests/browser/connections/vite.connections.config.ts",
         "mode": "preview",
@@ -485,7 +490,12 @@
         {
           "name": "chromium",
           "browser": "chromium",
-          "files": ["connections.e2e.ts", "machine-rows.e2e.ts", "phone-lan-unavailable.e2e.ts"]
+          "files": [
+            "connections.e2e.ts",
+            "machine-rows.e2e.ts",
+            "phone-lan-unavailable.e2e.ts",
+            "session-operator.e2e.ts"
+          ]
         }
       ]
     },
@@ -1226,7 +1236,7 @@
     {
       "id": "tasks",
       "config": "tests/browser/tasks/playwright.tasks.config.ts",
-      "files": ["tasks.spec.ts"],
+      "files": ["tasks.spec.ts", "session-epics.spec.ts"],
       "fixture": {
         "config": "tests/browser/tasks/vite.tasks.config.ts",
         "mode": "preview",
@@ -1236,12 +1246,12 @@
         {
           "name": "chromium",
           "browser": "chromium",
-          "files": ["tasks.spec.ts"]
+          "files": ["tasks.spec.ts", "session-epics.spec.ts"]
         },
         {
           "name": "webkit",
           "browser": "webkit",
-          "files": ["tasks.spec.ts"]
+          "files": ["tasks.spec.ts", "session-epics.spec.ts"]
         }
       ]
     },
@@ -1911,7 +1921,12 @@
     },
     {
       "config": "tests/browser/connections/playwright.connections.config.ts",
-      "files": ["connections.e2e.ts", "machine-rows.e2e.ts", "phone-lan-unavailable.e2e.ts"],
+      "files": [
+        "connections.e2e.ts",
+        "machine-rows.e2e.ts",
+        "phone-lan-unavailable.e2e.ts",
+        "session-operator.e2e.ts"
+      ],
       "browsers": ["chromium"]
     },
     {
@@ -2071,7 +2086,7 @@
     },
     {
       "config": "tests/browser/tasks/playwright.tasks.config.ts",
-      "files": ["tasks.spec.ts", "transcript-rewind.spec.ts"],
+      "files": ["tasks.spec.ts", "session-epics.spec.ts", "transcript-rewind.spec.ts"],
       "browsers": ["chromium", "webkit"]
     },
     {

@@ -251,7 +251,7 @@ export function guideTopics(): GuideTopic[] {
           "Send steers the active turn. Use the queue button to send after it finishes. If steering is unavailable, the message waits in the queue.",
         ),
         t("Stop interrupts the turn and pauses the queue. It does not undo file changes."),
-        t("The + menu adds files and skills and turns on Plan mode or the Orchestrator."),
+        t("The + menu adds files and skills. The Mode menu turns on Plan mode."),
         t("Split panes to run several sessions side by side."),
       ],
       shortcuts: [
@@ -406,9 +406,6 @@ export function guideTopics(): GuideTopic[] {
         },
       ],
       tips: [
-        t(
-          "The Orchestrator in the + menu plans one request across a lead agent and workers. Review the proposal before it starts.",
-        ),
         t("Subagents appear in the transcript. Open one to follow or stop it."),
         t("Blocked tasks show why. Retry them once the cause is fixed."),
         t("The daily summary is on Work items; stewards are on the Repeats tab."),

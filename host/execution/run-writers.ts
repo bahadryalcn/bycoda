@@ -421,6 +421,16 @@ export class HostRunWriters {
     });
   }
 
+  /** The conversation run behind a process that is being started. Helper work has none. */
+  processRun(
+    token: HostRunProcessReservation,
+  ): Readonly<{ sessionId: string; runId: string }> | undefined {
+    const preparation = this.preparations.get(token);
+    const source = preparation?.run.source;
+    if (!preparation || !source || source.auxiliary) return undefined;
+    return Object.freeze({ sessionId: source.sessionId, runId: source.runId });
+  }
+
   assertControlWrite(handle: HostRunBinding, line: string): void {
     const binding = this.bindings.get(handle);
     if (!binding) throw new Error("An original Host run binding is required.");

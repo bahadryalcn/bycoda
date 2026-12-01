@@ -34,6 +34,7 @@ import {
 } from "../conversation/inline-visual-retention";
 import { askPhoneSideQuestion, changeSideThreads, readSideThreads } from "../side-chat/rpc";
 import { sessionApprovalGrantsRpc } from "../approvals/session-approval-grants-rpc";
+import { endOperatorOnStop, sessionOperatorRpc } from "../operator/operator-control";
 export async function handleSessionsRpc(
   dependencies: Pick<
     ServerBindings,
@@ -579,6 +580,19 @@ export async function handleSessionsRpc(
         request.input.method === "sessions.approvalGrants.revoke",
       );
       break;
+    case "sessions.operator.get":
+    case "sessions.operator.end":
+    case "sessions.operator.prepare": {
+      const action = request.input.method.slice(
+        "sessions.operator.".length,
+      ) as keyof typeof sessionOperatorRpc;
+      request.result = await sessionOperatorRpc[action](
+        dependencies.engine.store,
+        request.params,
+        request.domainContext,
+      );
+      break;
+    }
     case "sessions.get":
       request.result = await dependencies.sessionService.get(request.params, request.domainContext);
       break;
@@ -596,6 +610,7 @@ export async function handleSessionsRpc(
       break;
     }
     case "commands.dispatch":
+      await endOperatorOnStop(dependencies.engine.store, request.params, request.domainContext);
       request.result = await dependencies.commandService.dispatch(
         clientMessageCommand(request.params),
         request.domainContext,

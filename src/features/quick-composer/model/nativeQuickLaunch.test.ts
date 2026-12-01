@@ -41,6 +41,23 @@ it("uses the Native scope/sequence exactly and makes no legacy submission", asyn
   runtime.complete(input.key, result);
   expect(runtime.has(input.key)).toBe(false);
 });
+it("submits no Operator or Orchestrator request and then takes the corrected one", async () => {
+  const native = vi.fn(async (command, args) => quickNativeReply(command, args));
+  const runtime = createNativeQuickLaunchRuntime(native);
+  const input = options();
+  for (const refused of [
+    { ...request(), intent: "orchestrate" as const },
+    { ...request(), prompt: "/orchestrator original" },
+    { ...request(), prompt: "/operator original" },
+  ]) {
+    await expect(runtime.run({ ...input, prepare: async () => refused })).rejects.toThrow(
+      "not available here",
+    );
+    expect(runtime.has(input.key)).toBe(false);
+  }
+  expect(native).not.toHaveBeenCalled();
+  expect((await runtime.run(input)).request.prompt).toBe("original");
+});
 it("lost ACK uses the original tuple on explicit retry despite newer intent and options", async () => {
   const native = vi.fn(async (command, args) => {
     if (command === "quick_composer_submit_intent") throw new Error("lost ACK");

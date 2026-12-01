@@ -288,7 +288,7 @@ it("keeps a failed launch draft and exposes the complete error for recovery", as
 });
 
 it.each(["Enter", "Tab"])(
-  "hides Operator, completes Plan with %s and preserves typed /operator",
+  "hides Operator, completes Plan with %s and keeps a refused /operator",
   async (completionKey) => {
     input("/");
     expect(commands()?.textContent).not.toContain("Operator");
@@ -304,18 +304,9 @@ it.each(["Enter", "Tab"])(
 
     input("/operator list my notes");
     await key("Enter");
-    expect(invoke).toHaveBeenCalledWith(
-      "quick_composer_submit_intent",
-      expect.objectContaining({
-        submission: expect.objectContaining({
-          request: expect.objectContaining({
-            prompt: "/operator list my notes",
-            reveal: false,
-          }),
-        }),
-      }),
-    );
-    expect(prompt.value).toBe("");
+    expect(invoke).not.toHaveBeenCalledWith("quick_composer_submit_intent", expect.anything());
+    expect(prompt.value).toBe("/operator list my notes");
+    expect(container.textContent).toContain("Operator and Orchestrator are not available here.");
   },
 );
 
@@ -349,8 +340,8 @@ it("does not suggest Operator inside normal text or paths and filters unknown co
   expect(commands()?.querySelector('[role="option"]')).toBeNull();
 });
 
-it("preserves typed /operator for start-and-open and retains it after a failed launch", async () => {
-  input("/operator list my notes");
+it("keeps the text for start-and-open after a failed launch", async () => {
+  input("list my notes");
   vi.mocked(invoke).mockImplementation(async (command, args) => {
     if (command === "quick_composer_submit_intent") throw new Error("Could not start session");
     return quickNativeReply(command, args);
@@ -361,16 +352,16 @@ it("preserves typed /operator for start-and-open and retains it after a failed l
     expect.objectContaining({
       submission: expect.objectContaining({
         request: expect.objectContaining({
-          prompt: "/operator list my notes",
+          prompt: "list my notes",
           reveal: true,
         }),
       }),
     }),
   );
-  expect(prompt.value).toBe("/operator list my notes");
+  expect(prompt.value).toBe("list my notes");
   expect(container.textContent).toContain("Could not start the session.");
   await act(async () => native.shown());
-  expect(prompt.value).toBe("/operator list my notes");
+  expect(prompt.value).toBe("list my notes");
   await key("Enter", { metaKey: true });
   expect(prompt.value).toBe("");
 });
@@ -387,30 +378,19 @@ function modePill() {
   return container.querySelector('[aria-label^="Turn off"]');
 }
 
-it("lists every mode command and launches each in its mode", async () => {
+it("lists the modes it can start, keeps a refused /orchestrator and launches Draft", async () => {
   input("/");
   const listed = commands()!.textContent;
-  for (const name of ["Plan", "Orchestrator", "Draft"]) expect(listed).toContain(name);
-  expect(listed).not.toContain("Operator");
+  for (const name of ["Plan", "Draft"]) expect(listed).toContain(name);
+  for (const name of ["Operator", "Orchestrator"]) expect(listed).not.toContain(name);
 
-  input("/orch");
-  await key("Enter");
-  expect(prompt.value).toBe("/orchestrator ");
+  input("/orchestrator ship it");
   // The command shows in the prompt only; the floating UI has no mode pill.
   expect(modePill()).toBeNull();
-  input("/orchestrator ship it");
   await key("Enter");
-  expect(invoke).toHaveBeenLastCalledWith(
-    "quick_composer_submit_intent",
-    expect.objectContaining({
-      submission: expect.objectContaining({
-        request: expect.objectContaining({
-          prompt: "ship it",
-          intent: "orchestrate",
-        }),
-      }),
-    }),
-  );
+  expect(invoke).not.toHaveBeenCalledWith("quick_composer_submit_intent", expect.anything());
+  expect(prompt.value).toBe("/orchestrator ship it");
+  expect(container.textContent).toContain("Operator and Orchestrator are not available here.");
 
   input("/draft remember this");
   expect(container.textContent).toContain("Save draft");

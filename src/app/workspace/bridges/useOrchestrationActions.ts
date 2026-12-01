@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import type { Submit } from "../helpers/types";
 import { type OrchestrationWorkerDetail } from "../../../features/orchestration/ui/OrchestrationActions";
 import {
@@ -7,7 +7,12 @@ import {
   validateOrchestrationSettings,
 } from "../../../features/orchestration/model/orchestrationPlan";
 import { sessionsRef, setSessions } from "../../../features/sessions/model/sessionsStore";
-import { orchestrator } from "../../../features/orchestration/model/orchestration";
+import { t } from "../../../shared/i18n";
+import { showSubmitNotice } from "../sessions/submit/submitNotice";
+
+/** Only the Host starts Orchestrator work now, and it has no record of an old card. */
+const oldPlanRefusal = () =>
+  t("This plan is from an older version and cannot start. Its request is kept in this chat.");
 
 export interface OrchestrationActionsDeps {
   onOpenApprovalSession: (sessionId: string) => Promise<boolean>;
@@ -18,9 +23,7 @@ export interface OrchestrationActionsDeps {
 export function useOrchestrationActions({
   onOpenApprovalSession,
   queueWorkerPanes,
-  onSubmit,
 }: OrchestrationActionsDeps) {
-  const confirmingOrchestration = useRef(new Set<string>());
   const updateOrchestrationCard = useCallback(
     (leadId: string, blockId: string, proposal: OrchestrationProposal) => {
       const next = sessionsRef.current.map((session) =>
@@ -39,13 +42,7 @@ export function useOrchestrationActions({
       update: (leadId: string, blockId: string, edited: OrchestrationProposal) => {
         const session = sessionsRef.current.find((entry) => entry.id === leadId);
         const proposal = session?.blocks.find((block) => block.id === blockId)?.orchestration;
-        if (
-          !session ||
-          session.busy ||
-          proposal?.status !== "ready" ||
-          confirmingOrchestration.current.has(leadId)
-        )
-          return;
+        if (!session || session.busy || proposal?.status !== "ready") return;
         // Keep the discovered catalog authoritative while allowing task and parallelism edits.
         const settings = validateOrchestrationSettings({
           ...proposal.settings,
@@ -57,51 +54,13 @@ export function useOrchestrationActions({
           tasks: edited.tasks,
         });
       },
-      confirm: async (leadId: string, blockId: string) => {
-        if (confirmingOrchestration.current.has(leadId)) return;
-        confirmingOrchestration.current.add(leadId);
-        let proposal: OrchestrationProposal | undefined;
-        try {
-          await orchestrator.hydrate(leadId);
-          const session = sessionsRef.current.find((entry) => entry.id === leadId);
-          proposal = session?.blocks.find((block) => block.id === blockId)?.orchestration;
-          if (!session || session.busy || proposal?.status !== "ready")
-            throw new Error("Wait for the proposal to finish before confirming.");
-          if (
-            session.harness !== proposal.author.harness ||
-            session.model !== proposal.author.model
-          )
-            throw new Error(
-              "The lead model has changed. Switch back to the model shown on this card, or generate a new proposal.",
-            );
-          updateOrchestrationCard(leadId, blockId, { ...proposal, status: "starting" });
-          await orchestrator.startApproved(leadId, blockId, proposal);
-          updateOrchestrationCard(leadId, blockId, {
-            ...proposal,
-            status: "approved",
-          });
-        } catch (error) {
-          if (proposal)
-            updateOrchestrationCard(leadId, blockId, {
-              ...proposal,
-              status: "ready",
-            });
-          throw error;
-        } finally {
-          confirmingOrchestration.current.delete(leadId);
-        }
+      // Either would start the app's old engine or a turn that no longer plans.
+      confirm: async () => {
+        throw new Error(oldPlanRefusal());
       },
-      retry: (leadId: string, blockId: string) => {
-        const session = sessionsRef.current.find((entry) => entry.id === leadId);
-        const proposal = session?.blocks.find((block) => block.id === blockId)?.orchestration;
-        if (!session || session.busy || !proposal) return;
-        onSubmit(leadId, proposal.request, [], {
-          intent: "orchestrate",
-          orchestrationRetry: proposal,
-        });
-      },
+      retry: (leadId: string) => showSubmitNotice(leadId, oldPlanRefusal()),
     }),
-    [onOpenApprovalSession, queueWorkerPanes, onSubmit, updateOrchestrationCard],
+    [onOpenApprovalSession, queueWorkerPanes, updateOrchestrationCard],
   );
 
   return { orchestrationActions, onSelectLiveAgent: onOpenApprovalSession };
