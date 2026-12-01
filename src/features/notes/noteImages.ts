@@ -19,6 +19,7 @@ import {
   type Note,
   type NoteUpsert,
 } from "./notes";
+import { NOTE_ASSET_RE, noteImageAssets } from "./noteContext";
 import { requireNoteWork, type NoteInputWork } from "./notesInputOwners";
 import { beginNoteServiceIntent } from "./noteServiceIntents";
 import { t } from "../../shared/i18n";
@@ -98,12 +99,7 @@ async function saveResolvedImage(
   }
 }
 
-const ASSET_PATTERN = /(?<![\w:/])\/note-assets\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_.-]+/g;
-
-/** The images a note body shows, each once. */
-export function noteImageAssets(body: string): Set<string> {
-  return new Set(body.match(ASSET_PATTERN) ?? []);
-}
+export { noteImageAssets };
 
 /**
  * The note's images as message attachments: no agent can open a `/note-assets/` path, and a
@@ -163,7 +159,7 @@ export async function createRecoveredNote(
       work.apply(() => replacements.set(asset, saved.markdownPath));
     }
     // Never create the replacement until every referenced note image is copied.
-    const body = input.body.replace(ASSET_PATTERN, (asset) => replacements.get(asset)!);
+    const body = input.body.replace(NOTE_ASSET_RE, (asset) => replacements.get(asset)!);
     return await upsertNote({ ...input, id, body, expectedUpdatedAt: 0 }, work);
   } catch (error) {
     if (copyingStarted) {

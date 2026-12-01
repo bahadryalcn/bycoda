@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { withChatCitations } from "./chatCitation";
 import { newSession } from "./session";
 import {
   buildBudgetedHandoff,
@@ -25,6 +26,58 @@ describe("capacity-aware handoff", () => {
     expect(packet.text).not.toContain(session.pendingContextReplay);
     expect(packet.estimatedTokens).toBeLessThanOrEqual(packet.budgetTokens);
     expect(session.pendingContextReplay).toContain("Unique recovered state");
+  });
+  it("sends and counts the owner's inbox item and readable quotes", () => {
+    const citation = {
+      version: 1 as const,
+      id: "quote",
+      text: "Filters reset on reload",
+      comment: "Keep them",
+      file: { path: "src/filters.ts", line: 4, kind: "add" as const },
+    };
+    const inboxCard = {
+      provider: "github" as const,
+      kind: "issue" as const,
+      identifier: "#42",
+      title: "Shop filters",
+      url: "https://github.com/acme/shop/issues/42",
+      source: "acme/shop",
+      labels: [],
+      prompt: "Shop filters are slow",
+    };
+    const session = {
+      ...newSession("codex", "/shop"),
+      blocks: [
+        { id: "item", role: "user" as const, text: "", inboxCard },
+        { id: "quote", role: "user" as const, text: withChatCitations("Fix this", [citation]) },
+      ],
+    };
+    const packet = buildBudgetedHandoff(session, { contextWindow: 200_000 });
+    expect(packet.selectedIds).toEqual(["item", "quote"]);
+    expect(packet.text).toContain(inboxCard.prompt);
+    expect(packet.text).toContain(citation.text);
+    expect(packet.text).not.toContain("bycoda-citation:");
+    expect(packet.estimatedTokens).toBe(handoffTokenEstimate(packet.text));
+  });
+  it("keeps the owner's words when their message quotes a medium result", () => {
+    // Percent-encoded, this result alone would leave the whole message out.
+    const text = withChatCitations("Fix the total", [
+      {
+        version: 1 as const,
+        id: "result",
+        text: "ş ".repeat(1_500),
+        comment: "",
+        file: { path: "src/total.ts", line: 4, kind: "add" as const },
+      },
+    ]);
+    const session = {
+      ...newSession("codex", "/shop"),
+      blocks: [{ id: "result", role: "user" as const, text }],
+    };
+    expect(handoffTokenEstimate(text) * 2).toBeGreaterThan(24_000);
+    const packet = buildBudgetedHandoff(session, { contextWindow: 200_000 });
+    expect(packet.selectedIds).toEqual(["result"]);
+    expect(packet.text).toContain("Fix the total");
   });
   it("archives file-only turns with owned references without copying image bytes or preview functions", () => {
     const attachment = {

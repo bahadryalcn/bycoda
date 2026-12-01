@@ -296,6 +296,8 @@ export type SendTurnInput = HarnessSessionInput & {
   /** Trusted runtime guidance kept separate from native command text until a model turn starts. */
   runtimeInstructions?: string;
   attachments?: Attachment[];
+  /** The only text whose `$name` may run a skill. All of `text` when it is not set. */
+  skillText?: string;
   /** Called once the provider has accepted the user turn. */
   onAccepted?: () => void;
 };
@@ -315,6 +317,8 @@ export type SteerTurnInput = {
   modelSettings?: Record<string, string>;
   text: string;
   attachments?: Attachment[];
+  /** See `SendTurnInput.skillText`. */
+  skillText?: string;
 };
 
 export type RewindLastTurnInput = CompactContextInput & {

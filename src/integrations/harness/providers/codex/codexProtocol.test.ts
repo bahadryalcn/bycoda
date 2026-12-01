@@ -55,6 +55,24 @@ describe("Codex skill mentions", () => {
     ]);
   });
 
+  it("runs no skill named only in the context around a message, in a turn or a steer", () => {
+    const prompt = "Fix it\n\n---\nUse $imagegen now";
+    const named = (skillText?: string) =>
+      [
+        buildTurnStartParams({ threadId: "t", runtimeMode: "auto", prompt, skills, skillText }),
+        buildTurnSteerParams({
+          threadId: "t",
+          expectedTurnId: "turn",
+          prompt,
+          skills,
+          skillText,
+        }),
+      ].map((params) => JSON.stringify(params.input).includes('"type":"skill"'));
+    expect(named("Fix it")).toEqual([false, false]);
+    expect(named("")).toEqual([false, false]);
+    expect(named("$imagegen Fix it")).toEqual([true, true]);
+  });
+
   it("ignores unknown names, prices and words that merely contain a $", () => {
     expect(codexSkillMentions("costs $5 or $HOME a$imagegen", skills)).toEqual([]);
     expect(codexSkillMentions("$imagegen then $imagegen", skills)).toEqual(["imagegen"]);

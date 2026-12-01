@@ -59,11 +59,20 @@ import { durableWrite, refComponent } from "./git/turn-git-history";
 import { previewContextualSession } from "./sessions/contextual-session";
 import { modelSettings } from "./sessions/command-model-settings";
 import { clientMessageCommand } from "./sessions/client-message-id";
+import { noteContextMeta, readNoteContext } from "../src/features/notes/noteContext";
 import {
-  composeNoteContext,
-  noteContextMeta,
-  readNoteContext,
-} from "../src/features/notes/noteContext";
+  inboxAskPrompt,
+  inboxCardTitle,
+  readInboxAsk,
+  readInboxCard,
+} from "../src/features/inbox/public/inboxCard";
+import { readLinkedWorkItem } from "./sessions/linked-work-item";
+import {
+  cardContext,
+  cardRequest,
+  messageSkillText,
+  withInboxAsk,
+} from "./sessions/message-context";
 import { isEditTool } from "../src/integrations/harness/core/preview";
 import { homedir } from "node:os";
 import { HandoffHistoryStore } from "./tasks/handoff-history";
@@ -264,6 +273,13 @@ function parseCommandBody(input: unknown): HostCommand {
   )
     throw new Error("Send note context as a new regular message");
   if (
+    v.inboxCard !== undefined &&
+    (v.type !== "send" ||
+      typeof v.text !== "string" ||
+      /^\s*\/(?:clear|compact|new|plan)(?:\s|$)/i.test(v.text))
+  )
+    throw new Error("Send an inbox item as a new regular message");
+  if (
     v.handoffCard !== undefined &&
     (v.type !== "send" ||
       typeof v.text !== "string" ||
@@ -302,6 +318,10 @@ function parseCommandBody(input: unknown): HostCommand {
       ...(v.autoWorktreeBranch !== undefined
         ? { autoWorktreeBranch: v.autoWorktreeBranch as string }
         : {}),
+      ...(v.inboxAsk === undefined ? {} : { inboxAsk: readInboxAsk(v.inboxAsk) }),
+      ...(v.linkedWorkItem === undefined
+        ? {}
+        : { linkedWorkItem: readLinkedWorkItem(v.linkedWorkItem) }),
       harness: v.harness,
       ...(v.providerAccountId === undefined
         ? {}
@@ -406,6 +426,15 @@ function parseCommandBody(input: unknown): HostCommand {
       throw new Error("Send note context as a new regular message");
     const noteCard = v.noteCard === undefined ? undefined : readNoteContext(v.noteCard);
     if (
+      v.inboxCard !== undefined &&
+      ((v.intent && v.intent !== "default" && v.intent !== "plan") ||
+        v.planBlockId ||
+        v.draftBlockId ||
+        v.secondOpinion)
+    )
+      throw new Error("Send an inbox item as a new regular message");
+    const inboxCard = v.inboxCard === undefined ? undefined : readInboxCard(v.inboxCard);
+    if (
       v.handoffCard !== undefined &&
       ((v.intent && v.intent !== "default" && v.intent !== "plan") ||
         v.planBlockId ||
@@ -420,6 +449,7 @@ function parseCommandBody(input: unknown): HostCommand {
       (v.type !== "send" ||
         (v.intent && v.intent !== "default") ||
         noteCard ||
+        inboxCard ||
         v.planBlockId ||
         v.draftBlockId ||
         v.secondOpinion)
@@ -434,6 +464,7 @@ function parseCommandBody(input: unknown): HostCommand {
       v.text.includes("\0") ||
       (!v.text.trim() &&
         !noteCard &&
+        !inboxCard &&
         !handoffCard &&
         attachments.length === 0 &&
         !(v.type === "send" && v.draftBlockId !== undefined))
@@ -497,6 +528,7 @@ function parseCommandBody(input: unknown): HostCommand {
         ? { secondOpinion: secondOpinionMeta(v.secondOpinion) }
         : {}),
       ...(v.type === "send" && noteCard ? { noteCard } : {}),
+      ...(v.type === "send" && inboxCard ? { inboxCard } : {}),
       ...(v.type === "send" && handoffCard ? { handoffCard } : {}),
       ...(v.type === "send" && ciContext ? { ciContext } : {}),
       ...(v.type === "send" && v.additionalDirs !== undefined
@@ -2685,6 +2717,8 @@ export class HostEngine {
                 ...(!managed && command.autoWorktreeBranch
                   ? { branch: command.autoWorktreeBranch, worktreeCwd: cwd }
                   : {}),
+                ...(command.inboxAsk ? { inboxAsk: command.inboxAsk } : {}),
+                ...(command.linkedWorkItem ? { linkedWorkItem: command.linkedWorkItem } : {}),
                 blocks: [],
               },
             };
@@ -3002,16 +3036,26 @@ export class HostEngine {
                   : command.type === "send"
                     ? (ciContext ?? command.text)
                     : "";
+              const cards =
+                command.type === "send"
+                  ? { noteCard: command.noteCard, inboxCard: command.inboxCard }
+                  : {};
+              // Added after skills and references, so nothing named in a card runs.
+              const context = cardContext(cards);
               let turnText =
                 command.type === "send"
                   ? plan
                     ? buildPlanPrompt(approvedPlanText ?? plan.text)
                     : turnIntent === "plan"
-                      ? planTurnPrompt(composeNoteContext(command.noteCard, sentText))
-                      : command.noteCard
-                        ? composeNoteContext(command.noteCard, sentText)
-                        : sentText
+                      ? planTurnPrompt(cardRequest(sentText, cards))
+                      : cardRequest(sentText, cards)
                   : "";
+              const skillText =
+                command.type !== "send" || quoted
+                  ? ""
+                  : plan
+                    ? (approvedPlanText ?? plan.text)
+                    : messageSkillText(command.text);
               const codexGoal =
                 command.type === "send" &&
                 value.session.harness === "codex" &&
@@ -3150,12 +3194,7 @@ export class HostEngine {
                   const runtimeInstructions = [
                     hint,
                     codexGoal ? handoffEnvelope : "",
-                    codexGoal
-                      ? withShellContext(
-                          shellRuns,
-                          command.noteCard ? composeNoteContext(command.noteCard, "") : "",
-                        )
-                      : "",
+                    codexGoal ? withShellContext(shellRuns, context.join("\n\n")) : "",
                   ]
                     .filter(Boolean)
                     .join("\n\n");
@@ -3181,6 +3220,7 @@ export class HostEngine {
                     preparedBudget.runtimeInstructions,
                     // Added to the request when it is sent; the list of files is too short to count.
                     owner && !codexGoal ? await this.messageReferences?.notes(owner.text) : "",
+                    ...(codexGoal ? [] : [...context, inboxAskPrompt(value.session.inboxAsk, "")]),
                   ]
                     .filter(Boolean)
                     .join("\n\n");
@@ -3225,6 +3265,12 @@ export class HostEngine {
               const givenTitle = secondOpinion
                 ? SECOND_OPINION_TITLE
                 : handoffCard?.source?.title.trim();
+              const titleText =
+                command.type === "send"
+                  ? command.text ||
+                    handoffCard?.request ||
+                    (command.inboxCard ? inboxCardTitle(command.inboxCard) : "")
+                  : "";
               const model = resolveModel(value.session.harness, value.session.model);
               // A new turn answers the last usage limit, so its notice (and any
               // armed resume) must not outlive it.
@@ -3243,11 +3289,7 @@ export class HostEngine {
                     firstTurn && placeholderTitle
                       ? givenTitle
                         ? formatSessionTitle(value.session.harness, givenTitle)
-                        : titleFromPrompt(
-                            command.text || handoffCard?.request || "",
-                            value.session.harness,
-                            attachments,
-                          )
+                        : titleFromPrompt(titleText, value.session.harness, attachments)
                       : value.session.title,
                   blocks: [
                     ...value.session.blocks
@@ -3292,6 +3334,9 @@ export class HostEngine {
                         : {}),
                       ...(command.type === "send" && command.noteCard
                         ? { noteCard: noteContextMeta(command.noteCard) }
+                        : {}),
+                      ...(command.type === "send" && command.inboxCard
+                        ? { inboxCard: command.inboxCard }
                         : {}),
                       ...(ciContext ? { ciContext } : {}),
                       ...(attachments.length ? { attachments } : {}),
@@ -3349,18 +3394,20 @@ export class HostEngine {
                         codexGoal
                           ? withShellContext(
                               shellRuns,
-                              `${handoffBlock}${command.type === "send" && command.noteCard ? composeNoteContext(command.noteCard, "") : ""}`,
+                              `${handoffBlock}${context.join("\n\n")}`,
                             ).trim()
                           : "",
                         command.commandId,
                         handoffPromptPrepared || quoted,
                         prepareSendPolicy,
                         owner,
+                        codexGoal ? [] : context,
+                        skillText,
                       );
                       if (firstTurn && command.type === "send") {
                         this.generateFirstTurnNames(
                           current,
-                          command.text || handoffCard?.request || "",
+                          titleText,
                           placeholderTitle && !givenTitle,
                         );
                       }
@@ -4381,7 +4428,7 @@ export class HostEngine {
         session.id,
         session.harness,
       );
-      const { prompt, images } = await this.addReferences(
+      const { prompt: referenced, images } = await this.addReferences(
         expanded,
         ownerText ? { id: row.id, text: row.text } : undefined,
         session,
@@ -4403,7 +4450,8 @@ export class HostEngine {
         cwd: session.cwd,
         model: session.model,
         modelSettings: session.modelSettings,
-        text: prompt,
+        text: withInboxAsk(session.inboxAsk, referenced),
+        skillText: messageSkillText(row.text),
         attachments: files,
         operationContext: active.operationContext,
       };
@@ -4978,6 +5026,9 @@ export class HostEngine {
     prepareSendPolicy?: (input: SendTurnInput) => SendTurnInput | Promise<SendTurnInput>,
     /** This message, when the owner wrote it: the Host acts on its references. */
     owner?: OwnerMessage,
+    /** Notes and inbox items. They follow skills and references, so nothing in them runs. */
+    context: string[] = [],
+    skillText?: string,
   ): void {
     this.store.db.assertWriteAdmission();
     let session = value.session;
@@ -5174,7 +5225,7 @@ export class HostEngine {
                       session.harness,
                     )
                   : projectChatCitationsForProvider(prompt);
-              const { prompt: preparedPrompt, images } =
+              const { prompt: referencedPrompt, images } =
                 chatOnlyHistory === undefined
                   ? await this.addReferences(
                       expandedPrompt,
@@ -5184,6 +5235,10 @@ export class HostEngine {
                       attachments?.length ?? 0,
                     )
                   : { prompt: expandedPrompt, images: [] };
+              const preparedPrompt = withInboxAsk(
+                session.inboxAsk,
+                withReferences(referencedPrompt, context),
+              );
               const sentFiles = images.length ? [...(attachments ?? []), ...images] : attachments;
               if (this.closing || active.cancelled) throw new Error("Turn cancelled");
               const thread = {
@@ -5224,6 +5279,7 @@ export class HostEngine {
                   this.queueEvent(session.id, acceptReplay, active);
                 },
                 text,
+                skillText,
                 ...(codex && runtimeInstructions ? { runtimeInstructions } : {}),
                 // Async so a 20 MB image does not stall every other RPC.
                 attachments:

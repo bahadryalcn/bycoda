@@ -1,3 +1,5 @@
+import { projectChatCitationsForProvider } from "./chatCitation";
+import { quotedMessageText } from "./sentInboxCard";
 import type { Attachment, Session } from "./session";
 import { modelContextWindow } from "./models";
 
@@ -42,21 +44,27 @@ export function handoffHistory(session: Session): HandoffHistory {
   return {
     sessionId: session.id,
     ...(session.pendingContextReplay ? { retainedContext: session.pendingContextReplay } : {}),
-    messages: session.blocks.flatMap((block) =>
-      ["user", "assistant", "plan", "tasks"].includes(block.role) &&
-      (block.text.trim() || block.attachments?.length)
+    messages: session.blocks.flatMap((block) => {
+      if (!["user", "assistant", "plan", "tasks"].includes(block.role)) return [];
+      // The text that is sent, so the budget counts it. Quotes become readable before the inbox
+      // item is added: a quote marker inside the item is not the owner's.
+      const text =
+        block.role === "user"
+          ? quotedMessageText({ ...block, text: projectChatCitationsForProvider(block.text) })
+          : block.text;
+      return text.trim() || block.attachments?.length
         ? [
             {
               id: block.id,
               role: block.role as HandoffHistoryMessage["role"],
-              text: block.text,
+              text,
               ...(block.attachments?.length
                 ? { attachments: block.attachments.map(attachmentReference) }
                 : {}),
             },
           ]
-        : [],
-    ),
+        : [];
+    }),
   };
 }
 
