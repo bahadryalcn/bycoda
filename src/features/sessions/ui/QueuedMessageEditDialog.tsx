@@ -44,6 +44,13 @@ import {
 import { collectSkippedAttachments } from "../model/attachmentSkips";
 import { beginAttachmentRead, type AttachmentReadCapacity } from "../model/attachmentReadCapacity";
 import { attachmentDraftTokens, insertAtSelection } from "../model/attachmentTokens";
+import {
+  attachPastedImages,
+  missingImagesNotice,
+  pastedImageText,
+  type AttachedPastedImages,
+  type PastedImageText,
+} from "../model/pastedImages";
 import { extractChatCitations, type ComposerCitation } from "../model/chatCitation";
 import {
   CITATION_CLIPBOARD_TYPE,
@@ -387,6 +394,15 @@ function QueueEditContent({
       } else revokeAttachment(file);
     }
     pendingCaret.current = result.caret;
+    // Text that already names its images: undo takes the tokens and the files back together.
+    if (pasteLayout?.caret) {
+      const at = { start: result.caret, end: result.caret };
+      const before = { ...draftRef.current, ...at };
+      cuts.current = [
+        { before, after: { ...result.draft, ...at }, native: false },
+        ...cuts.current,
+      ].slice(0, 12);
+    }
     updateDraft(result.draft);
     el?.focus();
   };
@@ -458,6 +474,19 @@ function QueueEditContent({
         (next === undefined ? !native : next === to.text)
       );
     });
+
+  /** One undo step for the text and its attachments. */
+  const applyUndoableDraft = (
+    el: HTMLTextAreaElement,
+    before: CutVersion,
+    edited: { draft: QueuedEditDraft; caret: number },
+  ) => {
+    const after = { ...edited.draft, start: edited.caret, end: edited.caret };
+    const entry = { before, after, native: false };
+    cuts.current = [entry, ...cuts.current].slice(0, 12);
+    updateDraft(after);
+    entry.native = applyUndoableTextareaEdit(el, after.text, after.start, applyingCut);
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (isImeComposition(event.nativeEvent)) return;
@@ -531,20 +560,8 @@ function QueueEditContent({
         )
           return;
         const edited = editDraftText(before, value.slice(0, start) + value.slice(end), start);
-        const entry = {
-          before: { ...before, start, end },
-          after: { ...edited.draft, start: edited.caret, end: edited.caret },
-          native: false,
-        };
-        cuts.current = [entry, ...cuts.current].slice(0, 12);
         // Added files remain owned by the editor until Save or discard, including cut files.
-        updateDraft(entry.after);
-        entry.native = applyUndoableTextareaEdit(
-          el,
-          entry.after.text,
-          entry.after.start,
-          applyingCut,
-        );
+        applyUndoableDraft(el, { ...before, start, end }, edited);
       })
       .catch((cause: unknown) => {
         if (isCurrent())
@@ -579,6 +596,13 @@ function QueueEditContent({
       return;
     }
     const message = messageFromClipboard(data);
+    const landing = message ? null : captureDraft(event.currentTarget);
+    const withImages = landing && pastedImageText(data, landing);
+    if (withImages) {
+      event.preventDefault();
+      pasteImages(event.currentTarget, landing, withImages);
+      return;
+    }
     const files = message?.files ?? filesFromClipboard(data);
     if (files.length > 0) {
       event.preventDefault();
@@ -648,6 +672,49 @@ function QueueEditContent({
         if (!captured) return;
         if (clipboardConsumed) dropPastedText(captured, text);
         else insertRestoredText(captured, text);
+      },
+    );
+  };
+
+  /** The text lands at once; each attached image then takes its marker's place. */
+  const pasteImages = (
+    el: HTMLTextAreaElement,
+    { value, start, end }: { value: string; start: number; end: number },
+    { text, images }: PastedImageText,
+  ) => {
+    const before = draftRef.current;
+    const edited = editDraftText(
+      before,
+      value.slice(0, start) + text + value.slice(end),
+      start + text.length,
+    );
+    setCitations(citationsAfterEdit(value, edited.draft.text, citations));
+    applyUndoableDraft(el, { ...before, start, end }, edited);
+    pendingCaret.current = edited.caret;
+    if (!canAttach || !images.some(({ file }) => file)) {
+      setError(missingImagesNotice(images.map(({ name }) => name)));
+      return;
+    }
+    let pasted: AttachedPastedImages | undefined;
+    void collect(
+      async (capacity) => {
+        pasted = await attachPastedImages(images, () => draftRef.current.text, capacity);
+        if (alive.current) setError(pasted.notice);
+        return pasted.files;
+      },
+      undefined,
+      () => {
+        const current = draftRef.current.text;
+        let caret = pendingCaret.current ?? field.current?.selectionStart ?? current.length;
+        return {
+          range: { start: 0, end: current.length },
+          textWithAttachments: (attachments) => {
+            const placed = pasted?.place(current, caret, attachments);
+            caret = placed?.caret ?? caret;
+            return placed?.text;
+          },
+          caret: () => caret,
+        };
       },
     );
   };

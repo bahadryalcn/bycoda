@@ -24,6 +24,8 @@ export type QueuedEditDraft = { text: string; attachments: Attachment[] };
 export type QueuedPasteLayout = {
   range: TextSelection;
   textWithAttachments: (attachments: Attachment[]) => string | undefined;
+  /** Where the caret goes when it is not the end of the range. Read after the text. */
+  caret?: () => number;
 };
 
 export function queuedEditDraft(message: QueuedMessage): QueuedEditDraft {
@@ -107,7 +109,7 @@ export function addDraftAttachments(
       const { start, end } = pasteLayout.range;
       return {
         draft: { text: draft.text.slice(0, start) + text + draft.text.slice(end), attachments },
-        caret: start + text.length,
+        caret: pasteLayout.caret?.() ?? start + text.length,
       };
     }
   }

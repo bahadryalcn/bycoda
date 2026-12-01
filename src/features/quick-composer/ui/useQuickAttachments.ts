@@ -11,6 +11,8 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
+  attachPastedImages,
+  type AttachedPastedImages,
   attachmentsFromFiles,
   attachmentsFromPaths,
   attachmentDraftTokens,
@@ -21,6 +23,9 @@ import {
   MAX_ATTACHMENTS,
   MAX_EMBED_BYTES,
   mergeAttachments,
+  missingImagesNotice,
+  pastedImageText,
+  type PastedImageText,
   pickAttachments,
   retainAttachmentPickerSelection,
   insertPastedTextReference,
@@ -47,7 +52,12 @@ import {
 } from "../../sessions/public/attachmentFailure";
 import { storeQuickAttachments } from "../model/quickAttachments";
 import type { QuickComposerOwner, QuickPreparation } from "../model/quickComposerClosure";
-import { captureDraft, dropPastedText, insertRestoredText } from "../../../shared/lib/draftRestore";
+import {
+  captureDraft,
+  dropPastedText,
+  insertRestoredText,
+  type CapturedDraft,
+} from "../../../shared/lib/draftRestore";
 import {
   droppedFileCount,
   nativeDropPointer,
@@ -407,12 +417,60 @@ export function useQuickAttachments(
     await previous;
     return { files: file ? await readFiles([file], accepted) : [] };
   };
+  /** The text lands at once; each attached image then takes its marker's place. */
+  const pasteImages = (landing: CapturedDraft, { text, images }: PastedImageText) => {
+    const { field } = landing;
+    // The browser's own insertion keeps the paste in the field's undo history.
+    if (
+      field.ownerDocument.activeElement !== field ||
+      !field.ownerDocument.execCommand?.("insertText", false, text)
+    )
+      insertRestoredText(landing, text);
+    if (!supported || !images.some(({ file }) => file)) {
+      const title = missingImagesNotice(images.map(({ name }) => name));
+      onError(title ? { title } : null);
+      return;
+    }
+    // The window owner keeps the prompt when this view is gone.
+    const currentText = () =>
+      field.isConnected ? field.value : (owner?.draft().prompt ?? field.value);
+    let pastedImages: AttachedPastedImages | undefined;
+    void collect(
+      async () => {
+        const capacity = beginAttachmentRead(currentFiles, new Set());
+        pastedImages = await attachPastedImages(images, currentText, capacity);
+        const title = [pastedImages.notice, capacity.notice()].filter(Boolean).join(" ");
+        if (title && alive.current) onError({ title });
+        return pastedImages.files;
+      },
+      false,
+      true,
+      (_additions, attachments) => {
+        const value = currentText();
+        const caret = field.isConnected ? (field.selectionStart ?? value.length) : value.length;
+        const placed = pastedImages?.place(value, caret, attachments);
+        if (!placed) return false;
+        if (field.isConnected) {
+          insertRestoredText({ field, value, start: 0, end: value.length }, placed.text);
+          field.setSelectionRange(placed.caret, placed.caret);
+        } else owner?.update((draft) => ({ ...draft, prompt: placed.text }));
+        return true;
+      },
+    );
+  };
   const onPaste = (event: ClipboardEvent) => {
     if (!canMutate()) {
       event.preventDefault();
       return;
     }
     const message = messageFromClipboard(event.clipboardData);
+    const landing = message ? null : captureDraft(event.target);
+    const withImages = landing && pastedImageText(event.clipboardData, landing);
+    if (withImages) {
+      event.preventDefault();
+      pasteImages(landing, withImages);
+      return;
+    }
     const pasted = message?.files ?? filesFromClipboard(event.clipboardData);
     if (pasted.length) {
       if (!supported) return;

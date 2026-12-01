@@ -163,6 +163,36 @@ it.each([false, true])(
   },
 );
 
+it("keeps long text with images in the prompt and puts each attached image in its place", async () => {
+  const field = document.createElement("textarea");
+  container.append(field);
+  field.value = "before replace after";
+  field.setSelectionRange(7, 14);
+  const prose = "Shop notes. ".repeat(900);
+  const text = `![one.png](t3-context://v1/image/a) ${prose}![two.png](t3-context://v1/image/b)`;
+  await act(async () => {
+    api.onPaste({
+      target: field,
+      clipboardData: {
+        files: [new File(["test"], "two.png", { type: "image/png" })],
+        items: [],
+        getData: (type: string) => (type === "text/plain" ? text : ""),
+      },
+      preventDefault: vi.fn(),
+    } as never);
+    // The text is there before the image is read.
+    expect(field.value).toBe(
+      `before [Image not attached: one.png] ${prose}[Image not attached: two.png] after`,
+    );
+    await vi.waitFor(() =>
+      expect(field.value).toMatch(/\[Image\u00a01[^\]]*two\.png[^\]]*\] after$/),
+    );
+  });
+  expect(field.value).toContain(`before [Image not attached: one.png] ${prose}`);
+  expect(api.files).toMatchObject([{ kind: "image", path: "/tmp/pasted.png" }]);
+  expect(onError).toHaveBeenLastCalledWith({ title: expect.stringContaining("one.png") });
+});
+
 it("attaches a copied file instead of leaving its URI in the prompt", async () => {
   clipboardPaths = ["/tmp/image.png"];
   const preventDefault = vi.fn();
