@@ -105,6 +105,8 @@ it("names where new work goes in the all-projects scope, or says the project wil
 
 it("labels the scope options All projects and This project", async () => {
   const view = await render({ sessionPicker: createElement("p", null, "Session choice") });
+  const target = header(view).querySelector('button[aria-haspopup="dialog"]')!;
+  expect(target.getAttribute("data-touch-target")).toBe("control");
   // The call screen itself stays free of these choices.
   expect(view.querySelector('[role="radio"]')).toBeNull();
   expect(view.textContent).not.toContain("Session choice");

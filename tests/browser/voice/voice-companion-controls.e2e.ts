@@ -24,14 +24,28 @@ for (const theme of ["light", "dark"])
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await expect(panel).toHaveAttribute("data-voice-state", "listening");
       const capture = async (name: string) => {
-        const panelBounds = await panel.boundingBox();
+        const panelBounds = (await panel.boundingBox())!;
+        // The open details are a panel of their own beside the companion.
+        const side = panel.locator("aside[data-side]");
+        // A long status ends in an ellipsis inside the panel instead of being cut at both edges.
+        for (const line of await panel.locator("[data-call-stage] [role=status]").all()) {
+          const bounds = await line.boundingBox();
+          if (!bounds) continue;
+          expect(bounds.x).toBeGreaterThanOrEqual(panelBounds.x);
+          expect(bounds.x + bounds.width).toBeLessThanOrEqual(panelBounds.x + panelBounds.width);
+        }
+        const sideBounds = (await side.count()) ? (await side.boundingBox())! : undefined;
+        if (sideBounds) {
+          expect(sideBounds.x).toBeGreaterThanOrEqual(0);
+          expect(sideBounds.x + sideBounds.width).toBeLessThanOrEqual(width);
+        }
         for (const button of await panel.getByRole("button").all()) {
           if (!(await button.isVisible())) continue;
           const bounds = await button.boundingBox();
-          expect(bounds!.x).toBeGreaterThanOrEqual(panelBounds!.x);
-          expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(
-            panelBounds!.x + panelBounds!.width,
-          );
+          const inSide = await button.evaluate((node) => Boolean(node.closest("aside[data-side]")));
+          const owner = inSide ? sideBounds! : panelBounds;
+          expect(bounds!.x).toBeGreaterThanOrEqual(owner.x);
+          expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(owner.x + owner.width);
         }
         return panel.screenshot({ path: join(output, `${theme}-${width}-${name}.png`) });
       };

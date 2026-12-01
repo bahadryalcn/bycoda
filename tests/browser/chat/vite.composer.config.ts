@@ -1,10 +1,11 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { paneHostFixture } from "../support/paneHost";
 
 // Bundle the actual Composer to avoid hundreds of development module requests.
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [paneHostFixture(), react(), tailwindcss()],
   build: {
     outDir: "temp/build/browser-composer",
     emptyOutDir: false,

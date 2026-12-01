@@ -90,6 +90,8 @@
 .statusText {
   display: grid;
   flex: 1 1 0;
+  /* A long one-line status ends in an ellipsis instead of widening its column. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--ui-space-1);
   min-inline-size: 0;
 }
@@ -98,6 +100,7 @@
   align-items: center;
   gap: var(--ui-space-2);
   min-inline-size: 0;
+  max-inline-size: 100%;
   min-block-size: var(--ui-space-6);
 }
 .statusEnd {
