@@ -39,6 +39,17 @@ it("leaves code, escapes, comments and HTML alone", () => {
     expect(found(text), text).toEqual([]);
 });
 
+it("reads a table line that looks like a list item", () => {
+  const row = "`x | ![a](u) | ` y";
+  for (const line of ["- | -", ":- | -", "- | - |", "* | -"])
+    expect(found(`name | pic\n${line}\n${row}`), line).toEqual(
+      line.startsWith("*") ? [] : ["![a](u)"],
+    );
+  // Below text without a pipe it is a list item, so the backticks are one code span.
+  expect(found(`name\n- | -\n${row}`)).toEqual([]);
+  expect(found(`> name | pic\n> - | -\n> ${row}`)).toEqual(["![a](u)"]);
+});
+
 it("knows where code and lists end", () => {
   expect(found("```\ncode\n```\n![a](b)")).toEqual(["![a](b)"]);
   expect(found("- one\n    - ![a](b)\n\n  ![c](d)")).toEqual(["![a](b)", "![c](d)"]);

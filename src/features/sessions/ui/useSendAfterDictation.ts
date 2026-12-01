@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
-import { t } from "../../../shared/i18n";
+import { useT } from "../../../shared/i18n";
 import { withTimeout } from "../../../shared/lib/withTimeout";
 import { dictatedTextHeld, subscribeDictationPreview } from "./composerTextareaEdit";
 import { dictationBox, setDictationNotice } from "./dictatedText";
@@ -21,6 +21,8 @@ type Input = {
   identity: () => unknown;
   /** Changes when the owner stops the pending send. */
   intent: () => unknown;
+  /** Changes when the running turn ends. */
+  turn: () => unknown;
   /** Sends the draft as it is now, without waiting for dictation again. */
   send: (queue: boolean) => void;
 };
@@ -31,9 +33,12 @@ type Input = {
  * nothing is sent and the message box says why.
  */
 export function useSendAfterDictation(input: Input) {
+  const t = useT();
   const waiting = useRef<Wait | undefined>(undefined);
   const [finishing, setFinishing] = useState<"send" | "queue" | null>(null);
   const send = useStableCallback(input.send);
+  // Read after the wait, when the chat can have other values than when Send was pressed.
+  const readIntent = useStableCallback(input.intent);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- A closed message box must not send after its wait.
   useEffect(
     () => () => {
@@ -54,13 +59,15 @@ export function useSendAfterDictation(input: Input) {
     const wait: Wait = { identity };
     waiting.current = wait;
     setFinishing(queue ? "queue" : "send");
-    const intent = input.intent();
-    void settle(el, finished).then((reason) => {
+    const intent = readIntent();
+    const turn = input.turn();
+    void settle(el, finished, t).then((reason) => {
       if (waiting.current !== wait) return;
       waiting.current = undefined;
       setFinishing(null);
       if (input.identity() !== identity || field(input) !== el) return;
-      const problem = reason || (input.intent() === intent ? "" : draftChanged());
+      const change = input.turn() === turn ? draftChanged(t) : turnEnded(t);
+      const problem = reason || (readIntent() === intent ? "" : change);
       if (problem) setDictationNotice(el, problem);
       else send(queue);
     });
@@ -70,12 +77,17 @@ export function useSendAfterDictation(input: Input) {
 }
 
 const field = (input: Input) => input.field.current;
-const draftChanged = () => t("The draft changed, so the message was not sent. Send it again.");
+type Translate = ReturnType<typeof useT>;
+const draftChanged = (t: Translate) =>
+  t("The draft changed, so the message was not sent. Send it again.");
+const turnEnded = (t: Translate) =>
+  t("The turn ended, so the message was not sent. Send it again.");
 
 /** Waits for the final text. Resolves to the reason not to send, or to empty text. */
 async function settle(
   el: HTMLTextAreaElement,
   finished: Promise<Finished> | undefined,
+  t: Translate,
 ): Promise<string> {
   const before = dictationBox(el).kept;
   let edited = false;
@@ -102,7 +114,7 @@ async function settle(
       return t(
         "Some dictated text is not in the draft, so the message was not sent. Insert or dismiss it, then send again.",
       );
-    return edited ? draftChanged() : "";
+    return edited ? draftChanged(t) : "";
   } catch {
     return t("Dictation took too long to finish, so the message was not sent. Your draft is kept.");
   } finally {

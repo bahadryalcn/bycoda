@@ -25,6 +25,7 @@ export {
   attachPastedImages,
   pastedImageText,
   pasteNeedsRead,
+  releasePastedImages,
   settlePastedImages,
   type AttachedPastedImages,
   type PastedImageText,

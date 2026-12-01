@@ -3321,6 +3321,37 @@ it("tries the local line again when someone starts to talk while it is prepared"
   await vi.waitFor(() => expect(spoken).toHaveBeenCalledTimes(2));
   spoken.mockRestore();
 });
+it.each(["before the timer ends", "while the line is prepared"])(
+  "does not ask a muted owner to repeat, and asks after unmute: muted %s",
+  async (when) => {
+    const spoken = vi.spyOn(localLine, "speakLocalLine").mockResolvedValue(true);
+    await setupGlobal("a", "openai", "project");
+    await act(() => mock.realtime.transcript("Open the game tab"));
+    vi.useFakeTimers();
+    await act(() => lostSpeech());
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    if (when.startsWith("before")) {
+      await click("Mute microphone");
+      await act(async () => vi.advanceTimersByTimeAsync(8000 * 5));
+      expect(spoken).not.toHaveBeenCalled();
+    } else {
+      const prepared = Promise.withResolvers<void>();
+      spoken.mockImplementationOnce(async (_line, _language, _signal, mayStart) => {
+        await prepared.promise;
+        return mayStart!();
+      });
+      await act(async () => vi.advanceTimersByTimeAsync(8000 * 2));
+      await vi.waitFor(() => expect(spoken).toHaveBeenCalledOnce());
+      await click("Mute microphone");
+      await act(async () => prepared.resolve());
+      spoken.mockClear();
+    }
+    await click("Mute microphone");
+    await act(async () => vi.advanceTimersByTimeAsync(8000));
+    await vi.waitFor(() => expect(spoken).toHaveBeenCalledOnce());
+    spoken.mockRestore();
+  },
+);
 it("cancels a queued notice retry when the first notice finished playing", async () => {
   await setupGlobal("a", "openai", "project");
   await act(() => mock.realtime.transcript("Open the game tab"));

@@ -31,6 +31,7 @@ import {
   placePastedText,
   retainAttachmentPickerSelection,
   revokeAttachment,
+  releasePastedImages,
   settlePastedImages,
 } from "../../sessions/public/attachments";
 import {
@@ -467,11 +468,13 @@ export function useQuickAttachments(
       } else owner?.update((draft) => ({ ...draft, prompt: next.text }));
     };
     const finish = () => {
-      if (!canMutate()) return;
-      const value = currentText();
-      const settled = settlePastedImages(paste, value, caretAt(value));
-      changeText(value, settled);
-      addNotice(settled.notice);
+      if (canMutate()) {
+        const value = currentText();
+        const settled = settlePastedImages(paste, value, caretAt(value));
+        changeText(value, settled);
+        addNotice(settled.notice);
+      }
+      releasePastedImages(paste);
     };
     if (!pasteNeedsRead(paste) || (!supported && !paste.longText)) {
       onError(null);
@@ -481,9 +484,12 @@ export function useQuickAttachments(
     if (!isSupported()) {
       // Nothing can be attached, but a large paste still gets its markers.
       onError(null);
-      void attachPastedImages(paste, currentText, null).then(finish, (error: unknown) =>
-        onError(captureNotice(error)),
-      );
+      attachPastedImages(paste, currentText, null)
+        .then(finish)
+        .catch((error: unknown) => {
+          releasePastedImages(paste);
+          onError(captureNotice(error));
+        });
       return;
     }
     let pastedImages: AttachedPastedImages | undefined;
@@ -515,7 +521,13 @@ export function useQuickAttachments(
     const target = captureDraft(event.target);
     const full = currentFiles().length >= MAX_ATTACHMENTS;
     const tooLong =
-      target && pasteLimitNotice(event.clipboardData, target, pastedTextFiles(isSupported(), full));
+      target &&
+      pasteLimitNotice(
+        event.clipboardData,
+        target,
+        pastedTextFiles(isSupported(), full),
+        message?.text,
+      );
     if (tooLong) {
       event.preventDefault();
       onError({ title: tooLong });

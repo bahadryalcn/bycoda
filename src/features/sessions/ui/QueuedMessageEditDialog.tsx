@@ -39,7 +39,6 @@ import {
 import {
   attachmentsFromFiles,
   filesFromClipboard,
-  MAX_ATTACHMENTS,
   pickAttachments,
   revokeAttachment,
 } from "../model/attachments";
@@ -50,11 +49,12 @@ import {
   attachPastedImages,
   pastedImageText,
   pasteNeedsRead,
+  releasePastedImages,
   settlePastedImages,
   type AttachedPastedImages,
   type PastedImageText,
 } from "../model/pastedImages";
-import { pastedTextFiles, pasteLimitNotice } from "../model/pasteLimit";
+import { dropLimitNotice, pastedTextFilesInDraft, pasteLimitNotice } from "../model/pasteLimit";
 import { extractChatCitations, type ComposerCitation } from "../model/chatCitation";
 import {
   CITATION_CLIPBOARD_TYPE,
@@ -582,14 +582,18 @@ function QueueEditContent({
     const data = event.clipboardData;
     const payload = data.getData(CITATION_CLIPBOARD_TYPE);
     const target = captureDraft(event.currentTarget);
-    const full = draftRef.current.attachments.length >= MAX_ATTACHMENTS;
-    const tooLong = target && pasteLimitNotice(data, target, pastedTextFiles(canAttach, full));
+    const pastedComments = payload ? pastedCitations(payload, citations.length) : null;
+    const message = pastedComments ? null : messageFromClipboard(data);
+    const textFiles = target
+      ? pastedTextFilesInDraft(data, target, canAttach, draftRef.current.attachments)
+      : "unsupported";
+    const tooLong =
+      target && pasteLimitNotice(data, target, textFiles, (pastedComments ?? message)?.text);
     if (tooLong) {
       event.preventDefault();
       setError(tooLong);
       return;
     }
-    const pastedComments = payload ? pastedCitations(payload, citations.length) : null;
     if (pastedComments) {
       event.preventDefault();
       const { value, selectionStart, selectionEnd } = event.currentTarget;
@@ -608,15 +612,8 @@ function QueueEditContent({
       change(edit.text, edit.caret);
       return;
     }
-    const message = messageFromClipboard(data);
     const landing = message ? null : captureDraft(event.currentTarget);
-    const withImages =
-      landing &&
-      pastedImageText(
-        data,
-        landing,
-        canAttach && draftRef.current.attachments.length < MAX_ATTACHMENTS,
-      );
+    const withImages = landing && pastedImageText(data, landing, textFiles === "allowed");
     if (withImages) {
       event.preventDefault();
       pasteImages(event.currentTarget, landing, withImages);
@@ -698,6 +695,7 @@ function QueueEditContent({
     const notice = () => settlePastedImages(paste, draftRef.current.text, 0).notice;
     if (!pasteNeedsRead(paste) || (!canAttach && !paste.longText)) {
       setError(notice());
+      releasePastedImages(paste);
       return;
     }
     let pasted: AttachedPastedImages | undefined;
@@ -724,7 +722,9 @@ function QueueEditContent({
           caret: () => caret,
         };
       },
-    ).then(() => addNotice(notice()));
+    )
+      .then(() => addNotice(notice()))
+      .finally(() => releasePastedImages(paste));
   };
 
   /** Long text without images. It becomes a file, and stays in the message when that fails. */
@@ -933,6 +933,12 @@ function QueueEditContent({
             dropFeedback.hide();
             if (!parentChanged.canMutate()) {
               event.preventDefault();
+              return;
+            }
+            const tooLong = dropLimitNotice(event, field.current, canAttach);
+            if (tooLong) {
+              event.preventDefault();
+              setError(tooLong);
               return;
             }
             if (!hasFiles(event)) return;

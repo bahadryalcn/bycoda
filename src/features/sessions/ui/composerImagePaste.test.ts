@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { beginAttachmentRead } from "../model/attachmentReadCapacity";
 import { mergeAttachments } from "../model/attachments";
 import { pastedImageText } from "../model/pastedImages";
+import { pendingPasteCount } from "../model/pasteMarkers";
 import { capturePastedTextAttachment } from "../model/pastedTextAttachment";
 import type { Attachment } from "../model/session";
 import {
@@ -16,7 +17,8 @@ import type { ComposerFeedback } from "./ComposerNotices";
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 const LONG = "Shop notes. ".repeat(900);
-const TOO_LONG = `![one.png](app://1) ${"Shop notes. ".repeat(22_000)}`;
+/** An image link in code is text, so this becomes a file once it is read. */
+const TOO_LONG = `\`![one.png](app://1)\` ${"Shop notes. ".repeat(22_000)}`;
 
 function png(name: string) {
   return new File(["png"], name, { type: "image/png" });
@@ -146,17 +148,15 @@ it("keeps another paste that is still read when an image fails, and keeps its no
   expect(draft.feedback()).toContain("disk full");
 });
 
-it("puts long text with images back and stops Send when its file cannot be saved", async () => {
+it("puts long text back and stops Send when its file cannot be saved", async () => {
   vi.mocked(invoke).mockRejectedValue(new Error("disk full"));
   const draft = composer("See");
   draft.pasteImages(TOO_LONG);
   expect(draft.field.value).toBe("See [Text not attached: Pasted text.txt]");
   await draft.settled();
-  expect(draft.field.value).toBe(
-    `See ${TOO_LONG.replace("![one.png](app://1)", "[Image not attached: one.png]")}`,
-  );
+  expect(draft.field.value).toBe(`See ${TOO_LONG}`);
   expect(draft.state.sendStops).toBe(1);
-  for (const part of ["stays in the message", "one.png", "disk full"])
+  for (const part of ["stays in the message", "disk full"])
     expect(draft.feedback()).toContain(part);
 });
 
@@ -202,7 +202,6 @@ it("attaches both kinds of long text in place when saving works", async () => {
   await draft.settled();
   expect(draft.attachments()).toHaveLength(2);
   expect(draft.field.value).not.toContain("not attached");
-  expect(draft.feedback()).toContain("one.png");
   expect(draft.feedback()).not.toContain("stays in the message");
   expect(draft.state.sendStops).toBe(0);
 });
@@ -224,4 +223,37 @@ it("never brings back text from a draft the owner threw away", async () => {
     expect(draft.attachments()).toEqual([]);
     expect(draft.feedback()).toBe("null");
   }
+  expect(pendingPasteCount()).toBe(0);
+});
+
+it.each([
+  ["text", [0, 1]],
+  ["text", [1, 0]],
+  ["image", [0, 1]],
+  ["image", [1, 0]],
+] as const)("keeps a deleted %s out of the next paste's place (%j)", async (kind, order) => {
+  const writes: ReturnType<typeof Promise.withResolvers<string>>[] = [];
+  vi.mocked(invoke).mockImplementation(() => {
+    const write = Promise.withResolvers<string>();
+    writes.push(write);
+    return write.promise;
+  });
+  const draft = composer();
+  const start = () =>
+    kind === "text"
+      ? draft.pasteImages(TOO_LONG)
+      : draft.pasteImages("See ![image.png](app://1)", [png("image.png")]);
+  start();
+  await vi.waitFor(() => expect(writes).toHaveLength(1));
+  draft.field.value = "";
+  start();
+  await vi.waitFor(() => expect(writes).toHaveLength(2));
+  for (const index of order) {
+    writes[index].resolve(`/saved/${index}`);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  await draft.settled();
+  expect(draft.attachments().map(({ path }) => path)).toEqual(["/saved/1"]);
+  expect(draft.field.value).not.toContain("not attached");
+  expect(pendingPasteCount()).toBe(0);
 });

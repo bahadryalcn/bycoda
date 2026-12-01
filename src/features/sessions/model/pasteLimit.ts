@@ -1,6 +1,9 @@
 import { t } from "../../../shared/i18n/core";
-import type { CapturedDraft } from "../../../shared/lib/draftRestore";
-import { MAX_EMBED_BYTES } from "./attachments";
+import { captureDraft, type CapturedDraft } from "../../../shared/lib/draftRestore";
+import { MAX_ATTACHMENTS, MAX_EMBED_BYTES } from "./attachments";
+import { mayHavePastedImages, pastedTextLength } from "./pastedImages";
+import { editDraftText } from "./queuedMessageEdit";
+import type { Attachment } from "./session";
 
 /** A text field needs about 0.3 s for this much text, and the time grows quickly above it. */
 export const MAX_PASTED_DRAFT_CHARS = 1_000_000;
@@ -16,6 +19,32 @@ export function pastedTextFiles(supported: boolean, full: boolean): PastedTextFi
   return full ? "full" : "allowed";
 }
 
+type PasteSource = Parameters<typeof pastedTextLength>[0];
+type DraftText = Pick<CapturedDraft, "value" | "start" | "end">;
+
+/**
+ * For a draft where replaced file tokens take their files along. Only text with images replaces
+ * the selection before its file is read, so only then do the selected files free their places.
+ */
+export function pastedTextFilesInDraft(
+  clipboard: PasteSource,
+  draft: DraftText,
+  supported: boolean,
+  attachments: Attachment[],
+): PastedTextFiles {
+  const files = pastedTextFiles(supported, attachments.length >= MAX_ATTACHMENTS);
+  if (files !== "full" || draft.start === draft.end) return files;
+  const { value, start, end } = draft;
+  const left = editDraftText(
+    { text: value, attachments },
+    value.slice(0, start) + value.slice(end),
+    start,
+  ).draft.attachments;
+  return left.length < MAX_ATTACHMENTS && mayHavePastedImages(clipboard, draft)
+    ? "allowed"
+    : "full";
+}
+
 /**
  * Says why a paste is stopped and what to do instead, or returns null. Call it before anything
  * in the paste is used, and stop the browser's own paste too. Nothing has changed then, and the
@@ -23,15 +52,41 @@ export function pastedTextFiles(supported: boolean, full: boolean): PastedTextFi
  *
  * It stops only text that cannot become a file and would make the draft too long. Text that was
  * already accepted goes back into the draft whatever its length, because it may be nowhere else.
+ *
+ * `direct` is the text of a paste that goes in as it is: a copied message or text with comments.
  */
 export function pasteLimitNotice(
-  clipboard: Pick<DataTransfer, "getData">,
-  draft: Pick<CapturedDraft, "value" | "start" | "end">,
+  clipboard: PasteSource,
+  draft: DraftText,
   files: PastedTextFiles,
+  direct?: string,
 ): string | null {
-  const text = clipboard.getData("text/plain");
-  const length = draft.value.length - (draft.end - draft.start) + text.length;
-  if (!text || length <= MAX_PASTED_DRAFT_CHARS) return null;
+  const text = direct ?? clipboard.getData("text/plain");
+  const kept = draft.value.length - (draft.end - draft.start);
+  const fits = (length: number) => kept + length <= MAX_PASTED_DRAFT_CHARS;
+  // Image data leaves the text, so it does not count.
+  if (!text || fits(text.length)) return null;
+  if (direct === undefined && fits(pastedTextLength(clipboard, draft))) return null;
+  return tooLongNotice(text, direct !== undefined && files !== "unsupported" ? "never" : files);
+}
+
+/** The same limit for dropped text. The browser puts it in, so it can't become a file. */
+export function dropLimitNotice(
+  drop: { ctrlKey: boolean; altKey: boolean; dataTransfer: DataTransfer | null },
+  field: EventTarget | null,
+  supported: boolean,
+): string | null {
+  const { dataTransfer } = drop;
+  const draft = captureDraft(field);
+  if (!dataTransfer || !draft || Array.from(dataTransfer.types).includes("Files")) return null;
+  const text = dataTransfer.getData("text/plain");
+  // Text moved within the field makes it no longer.
+  const moved = text === draft.value.slice(draft.start, draft.end) && !drop.ctrlKey && !drop.altKey;
+  if (!text || moved || draft.value.length + text.length <= MAX_PASTED_DRAFT_CHARS) return null;
+  return tooLongNotice(text, supported ? "never" : "unsupported");
+}
+
+function tooLongNotice(text: string, files: PastedTextFiles): string | null {
   if (files === "unsupported")
     return t(
       "This text is too long to paste, and files can't be attached here. Paste a shorter part instead.",

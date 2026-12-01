@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Attachment } from "../model/session";
 import type { UserQuestionPrompt } from "../model/userQuestion";
+import { pendingPasteCount } from "../model/pasteMarkers";
 import { resolveQuestionDraft } from "../model/questionDrafts";
 import { QuestionForm } from "./QuestionForm";
 
@@ -333,6 +334,51 @@ describe("question attachments", () => {
       act(() => button("Send answer").click());
       expect(onReply.mock.calls[0][1].custom).toEqual({ answer: "Another answer" });
       expect(onReply.mock.calls[0][1].attachments?.answer ?? []).toEqual([]);
+    });
+
+    it("removes and names an image whose marker was deleted while it was saved", async () => {
+      const save = Promise.withResolvers<Attachment[]>();
+      const attached = { ...file, id: "two", name: "two.png" };
+      mocks.fromFiles.mockResolvedValue([attached]);
+      mocks.prepare.mockReturnValueOnce(save.promise);
+      const onReply = render();
+      await pasteText([two]);
+      expect(mocks.prepare).toHaveBeenCalledOnce();
+      type("Another answer");
+      await act(async () => save.resolve([attached]));
+      expect(node.textContent).toContain("These images were not attached: one.png, two.png.");
+      act(() => button("Send answer").click());
+      expect(onReply.mock.calls[0][1].attachments?.answer ?? []).toEqual([]);
+      expect(pendingPasteCount()).toBe(0);
+    });
+
+    it("keeps a deleted paste's image out of the place of the same paste", async () => {
+      const read = Promise.withResolvers<Attachment[]>();
+      mocks.fromFiles.mockReturnValueOnce(read.promise);
+      const onReply = render();
+      await pasteText([two]);
+      type("");
+      // Refused while the first one is read, so its images are only named.
+      await pasteText([two]);
+      const kept = node.querySelector("textarea")!.value;
+      expect(kept).toContain("[Image not attached: two.png (2)]");
+      await act(async () => read.resolve([{ ...file, id: "two", name: "two.png" }]));
+      expect(node.querySelector("textarea")!.value).toBe(kept);
+      act(() => button("Send answer").click());
+      expect(onReply.mock.calls[0][1].attachments?.answer ?? []).toEqual([]);
+      expect(pendingPasteCount()).toBe(0);
+    });
+
+    it("stops dropped text that is too long", () => {
+      render();
+      type("My answer");
+      const event = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", {
+        value: { types: ["text/plain"], getData: () => "x".repeat(1_000_001) },
+      });
+      act(() => void node.querySelector("textarea")!.dispatchEvent(event));
+      expect(event.defaultPrevented).toBe(true);
+      expect(node.textContent).toContain("This text is too long to paste");
     });
 
     it.each([false, true])(

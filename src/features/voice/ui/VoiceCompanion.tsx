@@ -3446,6 +3446,11 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           watchLostSpeechNotice(voice, notice, epoch, attempt, rearms + 1);
         return;
       }
+      // A muted owner cannot answer. Ask after the microphone is on again.
+      if (mutedRef.current) {
+        watchLostSpeechNotice(voice, notice, epoch, attempt, rearms);
+        return;
+      }
       voice.cancelNotice();
       const language = voiceLanguageCode(languageLock) ?? locale.split("-")[0];
       const wanted = () => generation.current === epoch && lostSpeech.current;
@@ -3461,11 +3466,16 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
             line,
             language,
             stop.signal,
-            () => generation.current === epoch && (started || lostSpeech.current) && voice.quiet,
+            () =>
+              generation.current === epoch &&
+              (started || lostSpeech.current) &&
+              !mutedRef.current &&
+              voice.quiet,
           );
           started = spoken;
           if (!wanted()) return;
           if (spoken) lostSpeech.current = false;
+          else if (mutedRef.current) watchLostSpeechNotice(voice, notice, epoch, attempt, rearms);
           // Someone started to talk while the line was prepared.
           else if (!voice.quiet && rearms < LOST_SPEECH_LINE_REARMS)
             watchLostSpeechNotice(voice, notice, epoch, attempt, rearms + 1);

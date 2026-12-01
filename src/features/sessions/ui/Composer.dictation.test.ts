@@ -36,6 +36,22 @@ vi.mock("../../voice/ui/DictationButton", () => ({
   },
 }));
 
+const paste = vi.hoisted(() => ({ stopWaitingSend: () => {} }));
+vi.mock("./composerImagePaste", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./composerImagePaste")>()),
+  pasteComposerText: (_paste: unknown, target: { stopWaitingSend: () => void }) => {
+    paste.stopWaitingSend = target.stopWaitingSend;
+  },
+  pasteComposerImages: (
+    _el: unknown,
+    _landing: unknown,
+    _paste: unknown,
+    target: { stopWaitingSend: () => void },
+  ) => {
+    paste.stopWaitingSend = target.stopWaitingSend;
+  },
+}));
+
 import { Composer } from "./Composer";
 
 let container: HTMLDivElement;
@@ -125,6 +141,42 @@ it("does not stop dictation for a send that is blocked", async () => {
   expect(dictation.finish).not.toHaveBeenCalled();
   expect(onSubmit).not.toHaveBeenCalled();
   expect(container.textContent).toContain("The shop Host is offline.");
+});
+
+it.each([
+  ["image", { "text/html": '<p>Look</p><img src="https://shop.example/a.png">' }],
+  ["long text", { "text/plain": "shop ".repeat(20_000) }],
+])("cancels a Send that waits for dictation when a pasted %s fails", async (_name, data) => {
+  await render();
+  await say("open the", false);
+  const event = new Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", {
+    value: {
+      getData: (type: string) => (data as Record<string, string>)[type] ?? "",
+      types: Object.keys(data),
+      files: [],
+      items: [],
+    },
+  });
+  await act(async () => field().dispatchEvent(event));
+  await pressEnter();
+  // The paste reports its failed file before the last words arrive.
+  await act(async () => paste.stopWaitingSend());
+  await say("open the shop", true);
+  await end({ complete: true });
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(field().value).toContain("open the shop");
+});
+
+it("cancels a Send that waits for dictation when the message gets other context", async () => {
+  await render({ machineEnvironmentId: "desk" });
+  await say("open the", false);
+  await pressEnter();
+  await render({ machineEnvironmentId: "laptop" });
+  await say("open the shop", true);
+  await end({ complete: true });
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("The draft changed, so the message was not sent.");
 });
 
 it("cancels a Send that waits for dictation when a message comes back", async () => {

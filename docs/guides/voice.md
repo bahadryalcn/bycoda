@@ -92,7 +92,7 @@ The state is shown beside the microphone button: **Getting ready…**, **Listeni
 message box the words are left out and the button's icon shows the state. Escape in the
 message box or the microphone button stops dictation, and what you already said still
 becomes text. Dictation also stops when the microphone is disconnected and after two
-minutes without recognized words. On Windows and macOS it stops within a few seconds
+minutes without recognized words; time spent on recognition does not count. On Windows and macOS it stops within a few seconds
 after the computer is locked, if the system reports the lock; this needs no extra
 permission. **Linux and the browser** do not report the lock to bycoda, so stop dictation
 before you lock the computer. Windows also reports sleep. On all systems, dictation stops

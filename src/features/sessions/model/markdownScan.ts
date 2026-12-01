@@ -47,6 +47,8 @@ export function* scanMarkdown(text: string): Generator<void, MarkdownScan> {
   let paragraph: Line[] = [];
   /** False once the open paragraph is known to hold more than link definitions. */
   let mayBeDefinitions = true;
+  /** The open paragraph already has a table line. */
+  let inTable = false;
   let fence = "";
   let htmlEnd: RegExp | "blank" | null = null;
   let paused = 0;
@@ -55,6 +57,7 @@ export function* scanMarkdown(text: string): Generator<void, MarkdownScan> {
     const lines = paragraph;
     paragraph = [];
     mayBeDefinitions = true;
+    inTable = false;
     if (!lines.length) return;
     const table = yield* tableStart(text, lines);
     if (table !== 0) yield* inline(table < 0 ? lines : lines.slice(0, table));
@@ -265,7 +268,12 @@ export function* scanMarkdown(text: string): Generator<void, MarkdownScan> {
           const found = marker.exec(text);
           if (!found || isRule(text, next, to)) break;
           const empty = isBlank(text, marker.lastIndex, to);
-          if (paragraph.length && inside && (empty || (found[1] && Number(found[1]) !== 1))) break;
+          if (paragraph.length && inside) {
+            if (empty || (found[1] && Number(found[1]) !== 1)) break;
+            // `- | -` below a line with a pipe starts a table. Later rows can be list items.
+            const head = paragraph[paragraph.length - 1];
+            if (!inTable && isTableMarks(text, head, { from: next, to })) break;
+          }
           yield* flush();
           closeUnmatched();
           const before = indent + found[0].length;
@@ -320,7 +328,10 @@ export function* scanMarkdown(text: string): Generator<void, MarkdownScan> {
             else if (!until[1].test(text.slice(next, to))) htmlEnd = until[1];
           } else {
             if (!paragraph.length) closeUnmatched();
-            paragraph.push({ from: next, to });
+            const line = { from: next, to };
+            if (!inTable && paragraph.length)
+              inTable = isTableMarks(text, paragraph[paragraph.length - 1], line);
+            paragraph.push(line);
           }
         }
       }
@@ -511,19 +522,21 @@ function isTagLine(text: string, from: number, to: number): boolean {
 function* tableStart(text: string, lines: Line[]): Generator<void, number> {
   for (let index = 1; index < lines.length; index++) {
     if (index % LINES_PER_SLICE === 0) yield;
-    const { from, to } = lines[index];
-    if (!/[|:-]/.test(text[from])) continue;
-    const marks = text.slice(from, to);
-    const head = lines[index - 1];
-    if (
-      marks.includes("-") &&
-      marks.includes("|") &&
-      !/[^|:\- \t]/.test(marks) &&
-      text.slice(head.from, head.to).includes("|")
-    )
-      return index - 1;
+    if (isTableMarks(text, lines[index - 1], lines[index])) return index - 1;
   }
   return -1;
+}
+
+/** `line` has only table marks, and `head` above it can be the table's headings. */
+function isTableMarks(text: string, head: Line, line: Line): boolean {
+  if (!/[|:-]/.test(text[line.from])) return false;
+  const marks = text.slice(line.from, line.to);
+  return (
+    marks.includes("-") &&
+    marks.includes("|") &&
+    !/[^|:\- \t]/.test(marks) &&
+    text.slice(head.from, head.to).includes("|")
+  );
 }
 
 function* cells(text: string, line: Line): Generator<Line, void> {

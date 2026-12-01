@@ -363,7 +363,61 @@ describe("QueuedMessageEditDialog", () => {
     );
   });
 
-  it("saves text too long for a message as a file and still names its missing image", async () => {
+  it.each([true, false])(
+    "keeps a deleted image out of the next paste's place (first read first: %s)",
+    async (firstFirst) => {
+      const reads = ["one", "two"].map((id) => ({
+        file: {
+          id,
+          name: "image.png",
+          mimeType: "image/png",
+          size: 1,
+          kind: "image",
+          path: `/test/${id}.png`,
+        } satisfies Attachment,
+        done: Promise.withResolvers<Attachment[]>(),
+      }));
+      vi.spyOn(attachmentApi, "attachmentsFromFiles")
+        .mockReturnValueOnce(reads[0].done.promise)
+        .mockReturnValueOnce(reads[1].done.promise);
+      const { field, button, onSave } = await open({
+        message: { id: "markers", text: "See", attachments: [] },
+      });
+      for (const url of ["app://1", "app://2"]) {
+        field.setSelectionRange(0, field.value.length);
+        const event = new Event("paste", { bubbles: true, cancelable: true });
+        Object.defineProperty(event, "clipboardData", {
+          value: {
+            getData: (type: string) => (type === "text/plain" ? `![image.png](${url}) end` : ""),
+            files: [new File(["a"], "image.png", { type: "image/png" })],
+            items: [],
+          },
+        });
+        await act(async () => field.dispatchEvent(event));
+      }
+      expect(field.value).toBe("[Image not attached: image.png (2)] end");
+      for (const { file, done } of firstFirst ? reads : reads.toReversed())
+        await act(async () => done.resolve([file]));
+      await act(async () => button("Save").click());
+      expect(onSave).toHaveBeenCalledWith(`${attachmentTokens([reads[1].file])[0]} end`, [
+        reads[1].file,
+      ]);
+    },
+  );
+
+  it("stops dropped text that is too long", async () => {
+    const { field } = await open({ message: { id: "drop", text: "See", attachments: [] } });
+    const event = new Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "dataTransfer", {
+      value: { types: ["text/plain"], files: [], getData: () => "x".repeat(1_000_001) },
+    });
+    await act(async () => field.dispatchEvent(event));
+    expect(event.defaultPrevented).toBe(true);
+    expect(field.value).toBe("See");
+    expect(document.body.textContent).toContain("This text is too long to paste");
+  });
+
+  it("saves text too long for a message as a file", async () => {
     const file: Attachment = {
       id: "pasted",
       name: "Pasted text.txt",
@@ -377,7 +431,8 @@ describe("QueuedMessageEditDialog", () => {
       message: { id: "long-images", text: "See", attachments: [] },
     });
     field.setSelectionRange(3, 3);
-    const text = `![one.png](app://1) ${"Shop notes. ".repeat(22_000)}`;
+    // An image link in code is text. Text with images never becomes a file.
+    const text = `\`![one.png](app://1)\` ${"Shop notes. ".repeat(22_000)}`;
     const event = new Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", {
       value: {
@@ -388,16 +443,14 @@ describe("QueuedMessageEditDialog", () => {
     });
     await act(async () => field.dispatchEvent(event));
     await act(async () =>
-      vi.waitFor(() =>
-        expect(document.body.textContent).toContain("These images were not attached: one.png."),
-      ),
+      vi.waitFor(() => expect(field.value).not.toContain("[Text not attached")),
     );
     await act(async () => button("Save").click());
     expect(onSave).toHaveBeenCalledWith(`See ${attachmentTokens([file])[0]}`, [file]);
   });
 
   it.each([
-    ["with images", `![one.png](app://1) ${"Shop notes. ".repeat(22_000)}`],
+    ["with an image link in code", `\`![one.png](app://1)\` ${"Shop notes. ".repeat(22_000)}`],
     ["without images", "Shop notes. ".repeat(900)],
   ])("keeps long text %s in the message when its file cannot be saved", async (_case, text) => {
     vi.spyOn(attachmentApi, "attachmentsFromFiles").mockRejectedValue(new Error("disk full"));
@@ -418,7 +471,6 @@ describe("QueuedMessageEditDialog", () => {
       vi.waitFor(() => expect(document.body.textContent).toContain("so it stays in the message.")),
     );
     expect(document.body.textContent).toContain("disk full");
-    if (text.startsWith("!")) expect(document.body.textContent).toContain("one.png");
     expect(field.value.startsWith("See ")).toBe(true);
     expect(field.value).toContain("Shop notes. ".repeat(900));
     expect(field.value).not.toContain("Text not attached");

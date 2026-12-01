@@ -851,7 +851,7 @@ it("keeps speech that arrives during the wait for a replaced output in order", a
   vi.stubGlobal(
     "AudioContext",
     class extends Stuck {
-      resume = vi.fn(() => resumed.promise);
+      override resume = vi.fn(() => resumed.promise);
     },
   );
   try {
@@ -891,6 +891,26 @@ it("does not continue a reply that was stopped while its output was replaced", a
     voice.speak("Second");
     await vi.advanceTimersByTimeAsync(10);
     expect(contexts[2].createBufferSource).toHaveBeenCalledOnce();
+  } finally {
+    voice.close();
+    localStorage.removeItem("bycoda.voice");
+  }
+});
+
+it("ends playback without a cut-off notice when the last part had just ended", async () => {
+  const events = { error: vi.fn(), playback: vi.fn(), replyCutOff: vi.fn() };
+  const { voice } = await playOnStuckOutput(events);
+  // The audio clock has started, then both parts ended, but their events have not run.
+  await vi.advanceTimersByTimeAsync(100);
+  expect(events.playback).toHaveBeenLastCalledWith(true);
+  contexts[1].currentTime = 1;
+  vi.stubGlobal("AudioContext", function () {
+    throw new Error("no more contexts");
+  });
+  try {
+    await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS + 10);
+    expect(events.playback).toHaveBeenLastCalledWith(false);
+    expect(events.replyCutOff).not.toHaveBeenCalled();
   } finally {
     voice.close();
     localStorage.removeItem("bycoda.voice");

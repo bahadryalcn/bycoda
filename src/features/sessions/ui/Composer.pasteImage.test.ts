@@ -836,20 +836,18 @@ describe("pasted text with images", () => {
     expect(container.textContent).toContain("Cover the timeout");
   });
 
-  it("saves text too long for a message as a file and still names its missing image", async () => {
+  it("keeps text with images in the message, however long, and attaches its image", async () => {
     const field = render();
-    pasteRich(field, links(" Shop notes.".repeat(22_000)), { files: [png("two.png")] });
-    expect(field.value).toContain("[Text not attached: Pasted text.txt]");
-    await waitForAttachments(2);
+    const prose = " Shop notes.".repeat(22_000);
+    pasteRich(field, links(prose), { files: [png("two.png")] });
+    await waitForAttachments(1);
     expect(alert()).toBe(
       "These images were not attached: one.png. Their places are marked in the text.",
     );
-    expect(field.value).not.toContain("not attached");
+    expect(field.value).toContain(`[Image not attached: one.png]${prose}`);
+    expect(field.value).not.toContain("[Text not attached");
     await send();
-    expect(submit.mock.calls[0][1]).toMatchObject([
-      { name: "Pasted text.txt" },
-      { name: "two.png" },
-    ]);
+    expect(submit.mock.calls[0][1]).toMatchObject([{ name: "two.png" }]);
   });
 
   it("leaves a shell composer's paste alone and still saves long plain text as a file", async () => {
@@ -892,7 +890,7 @@ describe("pasted text with images", () => {
   });
 
   it.each([
-    ["with images", `![one.png](app://1) ${"Shop notes. ".repeat(22_000)}`],
+    ["with an image link in code", `\`![one.png](app://1)\` ${"Shop notes. ".repeat(22_000)}`],
     ["without images", "Shop notes. ".repeat(900)],
   ])("keeps long text %s and stops Send when its file cannot be saved", async (_case, text) => {
     const original = invoke.getMockImplementation()!;
@@ -912,17 +910,14 @@ describe("pasted text with images", () => {
     await settleUntil(() => field.value.includes("Shop notes."), "the text");
     await settle();
     expect(submit).not.toHaveBeenCalled();
-    expect(field.value).toBe(
-      `See ${text.replace("![one.png](app://1)", "[Image not attached: one.png]")}`,
-    );
+    expect(field.value).toBe(`See ${text}`);
     expect(chipCount()).toBe(0);
     expect(alert()).toContain("so it stays in the message.");
     expect(alert()).toContain("disk full");
-    if (text.startsWith("!")) expect(alert()).toContain("one.png");
   });
 
   it.each([
-    ["with images", `![one.png](app://1) ${"Shop notes. ".repeat(22_000)}`],
+    ["with an image link in code", `\`![one.png](app://1)\` ${"Shop notes. ".repeat(22_000)}`],
     ["without images", "Shop notes. ".repeat(900)],
   ])("does not bring back long text %s after Cancel edit", async (_case, text) => {
     const original = invoke.getMockImplementation()!;
@@ -965,6 +960,53 @@ describe("pasted text with images", () => {
     expect([field.selectionStart, field.selectionEnd]).toEqual([4, 7]);
     expect(alert()).toContain("files can't be attached here");
     expect(invoke).not.toHaveBeenCalledWith("write_attachment", expect.anything());
+  });
+
+  it.each([true, false])(
+    "gives each paste its own place when the first was deleted (first saved first: %s)",
+    async (firstFirst) => {
+      const original = invoke.getMockImplementation()!;
+      const writes: ReturnType<typeof Promise.withResolvers<string>>[] = [];
+      invoke.mockImplementation((command: string, args?: never) => {
+        if (command !== "write_attachment") return original(command, args);
+        const write = Promise.withResolvers<string>();
+        writes.push(write);
+        return write.promise;
+      });
+      const field = render();
+      pasteRich(field, "A ![image.png](app://1)", { files: [png("image.png")] });
+      await settleUntil(() => writes.length === 1, "the first write");
+      field.setSelectionRange(0, field.value.length);
+      pasteRich(field, "B ![image.png](app://2)", { files: [png("image.png")] });
+      expect(field.value).toBe("B [Image not attached: image.png (2)]");
+      await settleUntil(() => writes.length === 2, "the second write");
+      const order = firstFirst ? [0, 1] : [1, 0];
+      for (const index of order) {
+        await act(async () => writes[index].resolve(`/attachments/${index}.png`));
+        await settle();
+      }
+      await waitForAttachments(1);
+      await settle();
+      expect(field.value).toMatch(/^B \[Image 1/);
+      await send();
+      expect(submit.mock.calls[0][1]).toMatchObject([{ path: "/attachments/1.png" }]);
+    },
+  );
+
+  it("stops text that is too long when it is dropped, but not text moved within the field", () => {
+    const field = render("See end");
+    const drop = (text: string) => {
+      const event = new Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", {
+        value: { types: ["text/plain"], files: [], getData: () => text },
+      });
+      act(() => void field.dispatchEvent(event));
+      return event.defaultPrevented;
+    };
+    expect(drop("x".repeat(1_000_001))).toBe(true);
+    expect(alert()).toContain("Save it as a file");
+    expect(field.value).toBe("See end");
+    expect(drop("short")).toBe(false);
   });
 });
 

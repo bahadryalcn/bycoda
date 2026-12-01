@@ -195,7 +195,42 @@ it("keeps long text with images in the prompt and puts each attached image in it
   expect(onError).toHaveBeenLastCalledWith({ title: expect.stringContaining("one.png") });
 });
 
-it("saves text too long for a message as a file and still names its missing image", async () => {
+it("keeps a deleted paste's image out of the next paste's place", async () => {
+  const writes: ReturnType<typeof Promise.withResolvers<string>>[] = [];
+  vi.mocked(invoke).mockImplementation(() => {
+    const write = Promise.withResolvers<string>();
+    writes.push(write);
+    return write.promise;
+  });
+  const field = document.createElement("textarea");
+  container.append(field);
+  const paste = () =>
+    api.onPaste({
+      target: field,
+      clipboardData: {
+        files: [new File(["test"], "image.png", { type: "image/png" })],
+        items: [],
+        getData: (type: string) => (type === "text/plain" ? "See ![image.png](app://1) now" : ""),
+      },
+      preventDefault: vi.fn(),
+    } as never);
+  await act(async () => {
+    paste();
+    await vi.waitFor(() => expect(writes).toHaveLength(1));
+    field.value = "";
+    paste();
+    expect(field.value).toBe("See [Image not attached: image.png (2)] now");
+    // Reads run one after the other here, so there is only one finishing order.
+    writes[0].resolve("/tmp/first.png");
+    await vi.waitFor(() => expect(writes).toHaveLength(2));
+    writes[1].resolve("/tmp/second.png");
+    await vi.waitFor(() => expect(api.files).toHaveLength(1));
+  });
+  expect(api.files).toMatchObject([{ path: "/tmp/second.png" }]);
+  expect(field.value).not.toContain("not attached");
+});
+
+it("saves text too long for a message as a file when its only image link is code", async () => {
   const field = document.createElement("textarea");
   container.append(field);
   await act(async () => {
@@ -205,7 +240,7 @@ it("saves text too long for a message as a file and still names its missing imag
         files: [],
         items: [],
         getData: (type: string) =>
-          type === "text/plain" ? `![one.png](app://1) ${"Shop notes. ".repeat(22_000)}` : "",
+          type === "text/plain" ? `\`![one.png](app://1)\` ${"Shop notes. ".repeat(22_000)}` : "",
       },
       preventDefault: vi.fn(),
     } as never);
@@ -214,7 +249,6 @@ it("saves text too long for a message as a file and still names its missing imag
   });
   expect(api.files).toMatchObject([{ name: "Pasted text.txt" }]);
   expect(field.value).not.toContain("not attached");
-  expect(onError).toHaveBeenLastCalledWith({ title: expect.stringContaining("one.png") });
 });
 
 /** A window owner that keeps a job's finished steps, so the job can be run again. */
@@ -278,7 +312,7 @@ it("names the image and keeps the error when the provider changes after the read
 });
 
 it.each([
-  ["with images", `![one.png](app://1) ${"Shop notes. ".repeat(22_000)}`],
+  ["with an image link in code", `\`![one.png](app://1)\` ${"Shop notes. ".repeat(22_000)}`],
   ["without images", "Shop notes. ".repeat(900)],
 ])("keeps long text %s once when its file fails, even after a retry", async (_case, text) => {
   const fake = fakeOwner();
@@ -309,7 +343,7 @@ it.each([
     );
   });
   const kept = field.value;
-  expect(kept).toBe(text.replace("![one.png](app://1)", "[Image not attached: one.png]"));
+  expect(kept).toBe(text);
   fake.launching = false;
   await act(() => fake.retry());
   expect(field.value).toBe(kept);
