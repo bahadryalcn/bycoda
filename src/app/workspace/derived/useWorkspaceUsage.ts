@@ -19,7 +19,7 @@ import {
   type FilePaneTab,
   type WorkspaceTab,
 } from "../../../features/workspace/model/layout";
-import { resumeAtReset } from "../control/resumeAtReset";
+import { resumeAtReset, type ResumeInPane } from "../control/resumeAtReset";
 import { USAGE_PROVIDERS } from "../helpers/appHelpers";
 import { t } from "../../../shared/i18n";
 import { errorText } from "../../../shared/lib/errors";
@@ -96,7 +96,7 @@ export interface UsageLimitResumeDeps {
   windowTransferPending: boolean;
   windowTransferPendingRef: MutableRefObject<boolean>;
   movingWindows: Set<string>;
-  onUsageLimitResume: (sessionId: string) => void;
+  onUsageLimitResume: ResumeInPane;
 }
 
 /** Resumes sessions once their usage limit resets; asks the provider when the stream gave no reset time. */

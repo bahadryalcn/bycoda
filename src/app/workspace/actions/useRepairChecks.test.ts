@@ -7,13 +7,27 @@ import { getCiRepairs } from "../../../features/inbox/model/ciRepairTracking";
 import type { InboxItem } from "../../../features/inbox/model/githubTasks";
 import { newSession, type Session } from "../../../features/sessions/model/session";
 
-const host = vi.hoisted(() => ({ direct: vi.fn(), send: vi.fn(), watch: vi.fn() }));
+const host = vi.hoisted(() => ({
+  direct: vi.fn(),
+  find: vi.fn(),
+  send: vi.fn(),
+  watch: vi.fn(),
+  show: vi.fn(),
+}));
 vi.mock("../control/messageWithoutPane", () => ({
   goesWithoutPane: host.direct,
   sendWithoutPane: host.send,
 }));
-vi.mock("../control/requestedTurn", () => ({ watchRequestedTurn: host.watch }));
+vi.mock("../control/startedChat", () => ({ findStartedChat: host.find }));
+vi.mock("../../../features/connections/model/turnEnds", () => ({ watchTurnEnd: host.watch }));
+vi.mock("../../../shared/ui/ToastRegion", async (original) => ({
+  ...(await original<typeof import("../../../shared/ui/ToastRegion")>()),
+  toast: { show: host.show, dismiss: vi.fn() },
+}));
 
+import { appRequestCommandId } from "../../../shared/lib/id/appRequestId";
+import { AppRequestUnknownError } from "../control/appRequest";
+import type { SubmitOptionsWithReason } from "../sessions/submit/submitTypes";
 import { useRepairChecks, type RepairChecksDeps } from "./useRepairChecks";
 
 const request = buildCiRepairRequest({
@@ -32,12 +46,20 @@ const request = buildCiRepairRequest({
   ],
 });
 const item = { projectPath: "/shop", number: 42, title: "Add filters" } as InboxItem;
+const shown = () => host.show.mock.lastCall![0];
+const isTracked = (id: string) => getCiRepairs().some((entry) => entry.sessionId === id);
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   host.direct.mockReset().mockResolvedValue(true);
+  host.find.mockReset().mockImplementation(async (session: Session) => ({
+    machineId: "local",
+    environmentId: "home",
+    sessionId: session.id,
+  }));
   host.send.mockReset().mockResolvedValue("request");
   host.watch.mockReset();
+  host.show.mockReset();
 });
 
 async function setup(submit: RepairChecksDeps["submitWhenOpen"], chat: Session | null = null) {
@@ -80,13 +102,66 @@ it("opens the chat, sends the evidence with the short message and tracks the tur
   expect(tracked()).toMatchObject({ phase: "running" });
   options!.onTurnEnded!("failed");
   expect(tracked()).toMatchObject({ phase: "failed" });
+  expect(host.show).not.toHaveBeenCalled();
 });
 
-it("keeps no repair when the chat does not take the message", async () => {
-  const { start, deps } = await setup(async () => false);
-  await expect(start()).rejects.toThrow("Could not start this fix");
-  const { id } = deps.sessionsRef.current[0]!;
-  expect(getCiRepairs().some((entry) => entry.sessionId === id)).toBe(false);
+it("shows why the pane refused, and Retry uses the same empty chat", async () => {
+  const submit = vi.fn<RepairChecksDeps["submitWhenOpen"]>(async () => true);
+  submit.mockImplementationOnce(async (_id, _text, _files, options) => {
+    (options as SubmitOptionsWithReason).onRefused!("A rewind is in progress.");
+    return false;
+  });
+  const { start, deps } = await setup(submit);
+  await start();
+  const chat = deps.sessionsRef.current[0]!;
+  expect(isTracked(chat.id)).toBe(false);
+  expect(shown()).toMatchObject({
+    tone: "danger",
+    message: expect.stringContaining("A rewind is in progress."),
+    action: { label: "Retry" },
+  });
+  // A refused send leaves its notice in the chat.
+  deps.sessionsRef.current = [
+    {
+      ...chat,
+      blocks: [{ id: "notice", role: "system", text: "A rewind is in progress.", notice: "info" }],
+    },
+  ];
+  shown().action.onClick();
+  await vi.waitFor(() => expect(isTracked(chat.id)).toBe(true));
+  expect(submit.mock.calls.map(([id]) => id)).toEqual([chat.id, chat.id]);
+  expect(deps.sessionsRef.current).toHaveLength(1);
+});
+
+it("opens a new chat when the first one is no longer empty", async () => {
+  const submit = vi.fn<RepairChecksDeps["submitWhenOpen"]>(async () => false);
+  const { start, deps } = await setup(submit);
+  await start();
+  deps.sessionsRef.current = [
+    { ...deps.sessionsRef.current[0]!, blocks: [{ id: "own", role: "user", text: "Hello" }] },
+  ];
+  await start();
+  expect(deps.sessionsRef.current).toHaveLength(2);
+});
+
+it("only offers to open the chat when the pane may have taken the message", async () => {
+  const submit = vi.fn<RepairChecksDeps["submitWhenOpen"]>(async () => {
+    throw new Error("Connection lost");
+  });
+  const { start, order } = await setup(submit);
+  await start();
+  expect(shown()).toMatchObject({ tone: "warning", action: { label: "Open conversation" } });
+  shown().action.onClick();
+  await vi.waitFor(() => expect(order).toEqual(["open", "send", "open"]));
+  expect(submit).toHaveBeenCalledOnce();
+});
+
+it("starts one repair for two overlapping requests", async () => {
+  const submit = vi.fn<RepairChecksDeps["submitWhenOpen"]>(async () => true);
+  const { start, deps } = await setup(submit);
+  await Promise.all([start(), start()]);
+  expect(submit).toHaveBeenCalledOnce();
+  expect(deps.sessionsRef.current).toHaveLength(1);
 });
 
 it("sends to a sleeping or closed chat first, then opens it and follows the turn", async () => {
@@ -108,17 +183,48 @@ it("sends to a sleeping or closed chat first, then opens it and follows the turn
   });
   const tracked = () => getCiRepairs().find((entry) => entry.sessionId === chat.id);
   expect(tracked()).toMatchObject({ phase: "running" });
-  host.watch.mock.calls[0][2]("completed");
+  const watched = host.watch.mock.calls[0][0];
+  expect(watched).toMatchObject({
+    machineId: "local",
+    environmentId: "home",
+    commandId: await appRequestCommandId(chat.id, "request"),
+  });
+  watched.onEnded("completed");
   expect(tracked()).toMatchObject({ phase: "completed" });
 });
 
-it("says why a chat without a pane did not take the repair, and tracks nothing", async () => {
+it("says why a chat without a pane did not take the repair, and Retry sends it there", async () => {
   const chat = newSession("codex", "/shop");
   const { start, order } = await setup(async () => true, chat);
-  host.send.mockRejectedValue(new Error("Session is busy or has an unsent draft."));
-  await expect(start()).rejects.toThrow("unsent draft");
+  host.send.mockRejectedValueOnce(new Error("Session is busy or has an unsent draft."));
+  await start();
   expect(order).toEqual([]);
-  expect(getCiRepairs().some((entry) => entry.sessionId === chat.id)).toBe(false);
+  expect(isTracked(chat.id)).toBe(false);
+  expect(shown()).toMatchObject({
+    message: expect.stringContaining("unsent draft"),
+    action: { label: "Retry" },
+  });
+  shown().action.onClick();
+  await vi.waitFor(() => expect(isTracked(chat.id)).toBe(true));
+  expect(order).toEqual(["open"]);
+});
+
+it("never offers Retry or uses the pane after an unknown outcome", async () => {
+  const chat = newSession("codex", "/shop");
+  const submit = vi.fn<RepairChecksDeps["submitWhenOpen"]>(async () => true);
+  const { start } = await setup(submit, chat);
+  host.send.mockRejectedValueOnce(new AppRequestUnknownError());
+  await start();
+  expect(shown()).toMatchObject({ tone: "warning", action: { label: "Open conversation" } });
+  // A later refusal does not settle the first attempt.
+  host.send.mockRejectedValueOnce(new Error("Session is busy."));
+  await start();
+  expect(shown()).toMatchObject({ tone: "warning", action: { label: "Open conversation" } });
+  host.find.mockResolvedValueOnce(undefined);
+  await start();
+  expect(shown()).toMatchObject({ tone: "warning", action: { label: "Open conversation" } });
+  expect(submit).not.toHaveBeenCalled();
+  expect(isTracked(chat.id)).toBe(false);
 });
 
 it("keeps sending to the pane of an open chat", async () => {

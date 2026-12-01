@@ -2,11 +2,14 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { registerRemoteSessionActions } from "../../../../features/connections/model/remoteSessionActions";
+import {
+  publishRemoteSessionActionSource,
+  registerRemoteSessionActions,
+} from "../../../../features/connections/model/remoteSessionActions";
 import { newSession } from "../../../../features/sessions/model/session";
 import { resetSessionsStore } from "../../../../features/sessions/model/sessionsStore";
 import { useSubmitSession } from "./useSubmitSession";
-import type { SubmitDeps } from "./submitTypes";
+import type { SubmitDeps, SubmitOptionsWithReason } from "./submitTypes";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -56,6 +59,75 @@ it("sends once to a conversation whose pane is still opening", async () => {
   expect(await sent).toBe(true);
   expect(actions.submit).toHaveBeenCalledExactlyOnceWith("Start here", [], undefined);
   release();
+  await close();
+});
+
+/** Makes the chat a started one, whose pane may still show only cached messages. */
+function startChat(id: string) {
+  const session = {
+    ...newSession("codex", "/repo"),
+    id,
+    hostBinding: {
+      kind: "local-host" as const,
+      machineId: "local" as const,
+      environmentId: "home",
+      projectId: "project",
+      sessionId: id,
+      authorityGeneration: 1,
+      created: true,
+    },
+  };
+  resetSessionsStore([session]);
+}
+
+it("waits for a started chat's current messages, then sends once", async () => {
+  const { api, id, close } = await setup();
+  startChat(id);
+  let source: unknown;
+  const actions = { ...pane(() => true), approvalSource: () => source as never };
+  const release = registerRemoteSessionActions(id, actions);
+  const sent = api.submitWhenOpen(id, "Start here", []);
+  await Promise.resolve();
+  publishRemoteSessionActionSource(id, actions);
+  expect(actions.submit).not.toHaveBeenCalled();
+  source = { snapshot: {} };
+  publishRemoteSessionActionSource(id, actions);
+  expect(await sent).toBe(true);
+  expect(actions.submit).toHaveBeenCalledOnce();
+  release();
+  await close();
+});
+
+it("lets the pane refuse when the messages never load", async () => {
+  vi.useFakeTimers();
+  const { api, id, close } = await setup();
+  startChat(id);
+  const actions = { ...pane(() => false), approvalSource: () => undefined };
+  const release = registerRemoteSessionActions(id, actions);
+  const sent = api.submitWhenOpen(id, "Start here", []);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await sent).toBe(false);
+  expect(actions.submit).toHaveBeenCalledOnce();
+  release();
+  await close();
+});
+
+it("does not wait for the messages of a chat that has not started", async () => {
+  const { api, id, close } = await setup();
+  const actions = { ...pane(() => true), approvalSource: () => undefined };
+  const release = registerRemoteSessionActions(id, actions);
+  expect(await api.submitWhenOpen(id, "Start here", [])).toBe(true);
+  release();
+  await close();
+});
+
+it("gives the caller the reason when the message is refused before a pane", async () => {
+  const { api, id, close } = await setup();
+  startChat(id);
+  const onRefused = vi.fn();
+  const options: SubmitOptionsWithReason = { onRefused };
+  expect(api.onSubmit(id, "Start here", [], options)).toBe(false);
+  expect(onRefused).toHaveBeenCalledExactlyOnceWith(expect.any(String));
   await close();
 });
 

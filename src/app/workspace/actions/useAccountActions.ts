@@ -28,6 +28,8 @@ import {
 } from "../../../integrations/harness";
 import { RESUME_PROMPT } from "../../../features/sessions/model/inFlight";
 import { usageLimitAfterTargetChange } from "../../../features/sessions/model/usageLimit";
+import type { ResumeInPane } from "../control/resumeAtReset";
+import type { SubmitOptionsWithReason } from "../sessions/submit/submitTypes";
 import type { useSubmitSession } from "../sessions/submit/useSubmitSession";
 
 export interface UsageLimitAccountActionDeps {
@@ -56,7 +58,7 @@ export function useUsageLimitAccountActions(deps: UsageLimitAccountActionDeps): 
   ) => Promise<boolean>;
   onSelectProviderAccount: (provider: ProviderAccountProvider, accountId: string) => void;
   onUsageLimitResumeAtReset: (sessionId: string, enabled: boolean) => void;
-  onUsageLimitResume: (sessionId: string) => void;
+  onUsageLimitResume: ResumeInPane;
 } {
   const {
     active,
@@ -226,14 +228,27 @@ export function useUsageLimitAccountActions(deps: UsageLimitAccountActionDeps): 
   );
 
   const onUsageLimitResume = useCallback(
-    (sessionId: string) => {
+    (sessionId: string, onRefused?: (reason: string) => void) => {
       const session = sessionsRef.current.find((entry) => entry.id === sessionId);
-      if (!session?.usageLimit || session.busy) return;
-      // Submission clears a switched limit once a turn starts. A refused send keeps Continue available.
-      if (!session.usageLimit.recoveryFrom) onUsageLimitDismiss(sessionId);
-      onSubmit(sessionId, RESUME_PROMPT);
+      const limit = session?.usageLimit;
+      if (!limit || session.busy) return false;
+      const options: SubmitOptionsWithReason = { onRefused };
+      const accepted = onRefused
+        ? onSubmit(sessionId, RESUME_PROMPT, [], options)
+        : onSubmit(sessionId, RESUME_PROMPT);
+      // A refused send keeps the limit, so it can be tried again. Submission clears a switched
+      // limit once a turn starts.
+      if (accepted && !limit.recoveryFrom)
+        setSessions((prev) =>
+          prev.map((entry) =>
+            entry.id === sessionId && entry.usageLimit === limit
+              ? { ...entry, usageLimit: undefined }
+              : entry,
+          ),
+        );
+      return accepted;
     },
-    [onSubmit, onUsageLimitDismiss, sessionsRef],
+    [onSubmit, setSessions, sessionsRef],
   );
 
   return {

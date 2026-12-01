@@ -1,7 +1,9 @@
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
 import { useDragResize } from "../../../shared/hooks/useDragResize";
+import { errorText } from "../../../shared/lib/errors";
 import { observeResize } from "../../../shared/lib/observeResize";
+import { toast } from "../../../shared/ui/ToastRegion";
 import { Button } from "../../../shared/ui/Button";
 import { PaneHeader } from "../../../shared/ui/PaneHeader";
 import { Sash } from "../../../shared/ui/Sash";
@@ -81,9 +83,9 @@ export function ServerTerminalAgent({
     }
   };
   // One project is no choice: open in it directly. Several ask which one first.
-  const begin = (pending: { text?: string; direct?: boolean }) => {
+  const begin = async (pending: { text?: string; direct?: boolean }) => {
     const only = bridge?.projects.length === 1 ? bridge.projects[0] : undefined;
-    if (only) void openIn(only.path, pending);
+    if (only) await openIn(only.path, pending);
     else setRequest(pending);
   };
   const actions =
@@ -94,7 +96,10 @@ export function ServerTerminalAgent({
         pressed={!!session && expanded}
         onClick={() => {
           if (session && expanded) setExpanded(false);
-          else begin({});
+          else
+            void begin({}).catch((error: unknown) =>
+              toast.show({ tone: "danger", message: errorText(error) }),
+            );
         }}
       >
         <Sparkles aria-hidden className="icon-sm" />
@@ -104,7 +109,8 @@ export function ServerTerminalAgent({
   const send = async (text: string, direct: boolean) => {
     if (!bridge || !target) return;
     if (!shown || !session) {
-      begin({ text, direct });
+      // The selection menu keeps the text and shows the reason when this fails.
+      await begin({ text, direct });
       return;
     }
     if (direct) await bridge.sendSelection(session, text);

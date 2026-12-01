@@ -21,6 +21,7 @@ export function routeSubmitSession(
   // (a status line folds into the running turn); the composer keeps the text.
   const refuse = (reason: string): false => {
     showSubmitNotice(sessionId, reason);
+    options?.onRefused?.(reason);
     return false;
   };
   // Preserve composer text while this session is handed to another window.

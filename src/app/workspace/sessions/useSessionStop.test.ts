@@ -7,6 +7,7 @@ import { useSessionStop, type SessionStopDeps } from "./useSessionStop";
 import { appendPreparingHandoff } from "../../../features/sessions/model/handoff";
 import { isSessionErrorBlock, sessionIssue } from "../../../features/sessions/model/sessionIssue";
 import { registerRemoteSessionActions } from "../../../features/connections/model/remoteSessionActions";
+import { noteShownRun, resetShownRunsForTests } from "../control/shownRuns";
 
 const {
   cancel,
@@ -50,16 +51,20 @@ vi.mock("../../../features/connections/model/remoteProjects", () => ({
   remoteProjectFor: remoteProject,
 }));
 vi.mock("../helpers/workspaceNotify", () => ({ notifyFinishedWorkspace: notify }));
+const { hostStop } = vi.hoisted(() => ({ hostStop: vi.fn() }));
+vi.mock("../control/stopWithoutPane", () => ({ stopWithoutPane: hostStop }));
 
 let root: Root;
 let container: HTMLDivElement;
-let stop: (id: string, managed?: boolean, current?: () => boolean) => void;
+let stop: ReturnType<typeof useSessionStop>["onStop"];
 let stopRoom: (id: string) => Promise<void>;
 let deps: SessionStopDeps;
 const current = () => deps.sessionsRef.current[0];
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   cancel.mockReset();
+  hostStop.mockReset().mockResolvedValue(undefined);
+  resetShownRunsForTests();
   remoteProject.mockReset();
   orchestrationRun.mockReset();
   orchestratorStop.mockReset();
@@ -349,7 +354,7 @@ it("tells the shared queue about Stop so an unsettled send pauses it when it set
   expect(noteStop).toHaveBeenCalledExactlyOnceWith(id);
 });
 
-it("routes explicitly Host-owned local Stop to the owner and stays closed after detach", () => {
+function ownByHost(): string {
   const id = current().id;
   deps.sessionsRef.current = [
     {
@@ -365,13 +370,66 @@ it("routes explicitly Host-owned local Stop to the owner and stays closed after 
       },
     },
   ];
+  return id;
+}
+
+it("stops a Host chat through its pane, and through the Host without one", () => {
+  const id = ownByHost();
   const ownerStop = vi.fn();
   const detach = registerRemoteSessionActions(id, { stop: ownerStop } as never);
   stop(id);
   expect(ownerStop).toHaveBeenCalledOnce();
+  expect(hostStop).not.toHaveBeenCalled();
   detach();
   stop(id);
+  expect(ownerStop).toHaveBeenCalledOnce();
+  expect(hostStop).toHaveBeenCalledExactlyOnceWith(id, current(), expect.any(Function));
   expect(cancel).not.toHaveBeenCalled();
   expect(cancelAdopted).not.toHaveBeenCalled();
   expect(noteStop).not.toHaveBeenCalled();
+});
+
+it("stops the shown run through the Host while the pane has only cached messages", () => {
+  const id = ownByHost();
+  const ownerStop = vi.fn();
+  let source: unknown;
+  const detach = registerRemoteSessionActions(id, {
+    stop: ownerStop,
+    approvalSource: () => source,
+  } as never);
+  // Without a shown run there is nothing to stop but a message the pane is preparing.
+  stop(id);
+  expect(ownerStop).toHaveBeenCalledOnce();
+  expect(hostStop).not.toHaveBeenCalled();
+  noteShownRun(id, { status: "running", runId: "run-1", updatedAt: 1 });
+  stop(id);
+  expect(hostStop).toHaveBeenCalledOnce();
+  // A current pane stops its own run.
+  source = {};
+  stop(id);
+  expect(ownerStop).toHaveBeenCalledTimes(3);
+  expect(hostStop).toHaveBeenCalledOnce();
+  detach();
+});
+
+it("stops a closed chat through its Host", () => {
+  stop("closed-chat");
+  expect(hostStop).toHaveBeenCalledExactlyOnceWith("closed-chat", undefined, expect.any(Function));
+  expect(cancel).not.toHaveBeenCalled();
+});
+
+it("shows why a Stop without a pane failed, or gives the reason to a caller that waits", async () => {
+  const id = ownByHost();
+  hostStop.mockRejectedValue(new Error("Permission denied"));
+  await act(async () => void stop(id));
+  expect(showToast).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ title: expect.stringContaining("Permission denied") }),
+  );
+  await expect(stop(id, false, undefined, true)).rejects.toThrow("Permission denied");
+  expect(showToast).toHaveBeenCalledOnce();
+  hostStop.mockImplementation(async (_id, _session, onUnconfirmed) => onUnconfirmed());
+  await stop(id, false, undefined, true);
+  expect(showToast).toHaveBeenLastCalledWith(
+    expect.objectContaining({ title: "Could not stop it. Try again." }),
+  );
 });
