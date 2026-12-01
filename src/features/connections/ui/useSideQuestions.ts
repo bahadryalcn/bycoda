@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import type { Block } from "../../sessions";
 import {
+  sideQuestionAsked,
   sideQuestionsFor,
   type SideQuestionPorts,
   type SideQuestionThread,
@@ -42,15 +43,19 @@ export function useSideQuestions({
     btwThreads: threads,
     onBtwOpen: chat.refresh,
     onBtwSubmit: (
-      _sessionId: string,
+      paneSessionId: string,
       turn: Block[],
       threadId: string,
       messageId: string,
       text: string,
       model?: string,
       modelSettings?: Record<string, string>,
-    ): boolean =>
-      chat.ask(threadId, messageId, text, { turnId: turnIdOf(turn), model, modelSettings }),
+    ): boolean => {
+      const options = { turnId: turnIdOf(turn), model, modelSettings };
+      const asked = chat.ask(threadId, messageId, text, options);
+      if (asked) sideQuestionAsked(paneSessionId);
+      return asked;
+    },
     onBtwRetry: (_sessionId: string, _turn: Block[], threadId: string) => chat.retry(threadId),
     onBtwStop: (_sessionId: string, _turn: Block[], threadId: string) => chat.stop(threadId),
     onBtwDelete: (_sessionId: string, _turn: Block[], threadId: string) => chat.delete(threadId),

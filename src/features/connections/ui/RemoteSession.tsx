@@ -225,7 +225,7 @@ import { sendSubagentMessage } from "../model/subagentMessage";
 import type { SubagentMessageRequest } from "../../sessions/public/subagentRelay";
 import { useSideQuestions } from "./useSideQuestions";
 import { SIDE_THREADS_CAPABILITY } from "../../../shared/model/host-contracts/side-threads";
-import { openWorkBoardAt } from "../../tasks/public/workBoard";
+import { copySessionTaskRecords } from "../../tasks/public/sessionTaskReceipts";
 import {
   cardsCanQueue,
   cardsWaitForTurn,
@@ -820,6 +820,7 @@ function ConnectedRemoteSession({
       | "attachments"
       | "draftBlockId"
       | "noteCard"
+      | "inboxCard"
       | "handoffCard"
       | "secondOpinion"
       | "ciContext"
@@ -1619,7 +1620,18 @@ function ConnectedRemoteSession({
     mode: hostSession.runtimeMode,
     providerAccountId: hostSession.providerAccountId ?? null,
   };
-  const configuration = saved ? (changes ?? saved) : draft;
+  // Between a create's receipt and the chat's first snapshot, the chat has what its create used,
+  // not what the draft says by now. The ref is for code that runs after the receipt.
+  const [createdWith, setCreatedWith] = useState<{
+    sessionId: string;
+    configuration: Configuration;
+  }>();
+  const createdWithRef = useRef(createdWith);
+  const configuration = saved
+    ? (changes ?? saved)
+    : sessionId && createdWith?.sessionId === sessionId
+      ? createdWith.configuration
+      : draft;
   const selectedProviderAccountId =
     configuration.providerAccountId === null
       ? DEFAULT_PROVIDER_ACCOUNT_ID
@@ -2012,9 +2024,11 @@ function ConnectedRemoteSession({
             remoteIntentAuthority(receipt),
           );
         } else if (
-          command.type === "send" ||
-          command.type === "compact" ||
-          (command.type === "create" && command.firstTurn?.type === "send")
+          // Only the Host's mark says that nothing is left to stop. A missing run id does not.
+          receipt.turn !== "none" &&
+          (command.type === "send" ||
+            command.type === "compact" ||
+            (command.type === "create" && command.firstTurn?.type === "send"))
         ) {
           throw new Error(
             t(
@@ -2025,7 +2039,11 @@ function ConnectedRemoteSession({
         // The host made the session even though the turn was stopped: keep it
         // reachable from this tab unless a newer turn is already creating its own.
         if (command.type === "create" && !preparingTurn.current)
-          adoptCreatedSession(receipt.sessionId, alive.current && version === bindingGen.version);
+          adoptCreatedSession(
+            command,
+            receipt.sessionId,
+            alive.current && version === bindingGen.version,
+          );
         await settleDurableRemoteCommand(project.key, machine.environmentId, command);
         const handedOff =
           command.type === "create" ? command.firstTurn?.commandId : command.commandId;
@@ -2050,6 +2068,7 @@ function ConnectedRemoteSession({
               )
             ).command,
           );
+          if (receipt.turn === "none") setRefusal(t("The task was already created before Stop."));
           setRefresh((value) => value + 1);
         }
         return receipt;
@@ -2065,7 +2084,7 @@ function ConnectedRemoteSession({
           next && next.type !== "create" ? { ...next, sessionId: receipt.sessionId } : undefined,
           shell.id,
         );
-        adoptCreatedSession(receipt.sessionId, version === bindingGen.version);
+        adoptCreatedSession(command, receipt.sessionId, version === bindingGen.version);
       } else await settleDurableRemoteCommand(project.key, machine.environmentId, command);
       const handedOff =
         command.type === "create" ? command.firstTurn?.commandId : command.commandId;
@@ -2102,6 +2121,11 @@ function ConnectedRemoteSession({
       if (command.type === "draft") {
         // Accepted drafts are actionable before the next snapshot arrives.
         const current = snapshotRef.current;
+        const created =
+          !saved && createdWithRef.current?.sessionId === command.sessionId
+            ? createdWithRef.current.configuration
+            : undefined;
+        const used = created ?? configuration;
         const next: HostSession = {
           ...(current?.session.id === command.sessionId
             ? current
@@ -2112,13 +2136,18 @@ function ConnectedRemoteSession({
               }),
           status: "idle",
           session: {
-            ...(current?.session.id === command.sessionId ? current.session : shell),
+            ...(current?.session.id === command.sessionId
+              ? current.session
+              : {
+                  ...shell,
+                  ...(created ? { providerAccountId: created.providerAccountId ?? undefined } : {}),
+                }),
             id: command.sessionId,
             cwd: selectedCwd,
-            harness: configuration.harness,
-            model: configuration.model,
-            modelSettings: configuration.settings,
-            runtimeMode: configuration.mode,
+            harness: used.harness,
+            model: used.model,
+            modelSettings: used.settings,
+            runtimeMode: used.mode,
             busy: false,
             blocks: [
               ...(current?.session.id === command.sessionId ? current.session.blocks : []).filter(
@@ -2285,6 +2314,8 @@ function ConnectedRemoteSession({
     const version = bindingGen.version;
     bindingGen.beginDiscard(id);
     try {
+      // First, because the delete also removes the chat's own records.
+      copySessionTaskRecords(id, shell.id);
       await sessionAccessForMachine(machine.id, false, true, machine.environmentId).delete(
         id,
         project.projectId,
@@ -2312,6 +2343,7 @@ function ConnectedRemoteSession({
   const openSession = (id: string) => {
     bindingGen.bind(id);
     rememberRemoteSession(shell.id, id);
+    copySessionTaskRecords(shell.id, id);
     unsent.move(shell.id, id);
     setSessionId(id);
   };
@@ -2320,8 +2352,23 @@ function ConnectedRemoteSession({
   // changed while the create ran (`current` false), the session is still bound if
   // the tab has none and no other tab shows it: skipping would orphan it. Only a
   // tab meanwhile bound to another session, or the session open elsewhere, keeps it.
-  const adoptCreatedSession = (id: string, current: boolean) => {
+  const adoptCreatedSession = (
+    command: Extract<HostCommand, { type: "create" }>,
+    id: string,
+    current: boolean,
+  ) => {
     if (!current && (remoteSessionFor(shell.id) || remoteShellBoundTo(id, shell.id))) return;
+    createdWithRef.current = {
+      sessionId: id,
+      configuration: {
+        harness: command.harness,
+        model: command.model,
+        settings: command.modelSettings ?? {},
+        mode: command.runtimeMode,
+        providerAccountId: command.providerAccountId ?? null,
+      },
+    };
+    setCreatedWith(createdWithRef.current);
     openSession(id);
   };
 
@@ -2787,7 +2834,11 @@ function ConnectedRemoteSession({
     );
   };
   /** A Stop, a newer send or a closed pane ended this send before anything went out. */
-  const keepStale = (turn: OptimisticTurn, onAcceptance?: (accepted: boolean) => void) => {
+  const keepStale = (
+    turn: OptimisticTurn,
+    onAcceptance?: (accepted: boolean) => void,
+    chat = sessionId ?? shell.id,
+  ) => {
     // A draft holds the text, files and cards, but nothing else a message can take along.
     if (
       !alive.current &&
@@ -2798,7 +2849,7 @@ function ConnectedRemoteSession({
       keepUnsentAsDraft(shell.id, turn)
     )
       returnCards(turn);
-    else notSent(turn, sessionId ?? shell.id, unsentReason(turn, true));
+    else notSent(turn, chat, unsentReason(turn, true));
     onAcceptance?.(false);
   };
   /** Nothing went out: the text goes back, or the message is kept with the reason. */
@@ -3060,16 +3111,22 @@ function ConnectedRemoteSession({
     }
     preparingRef.current = true;
     const generation = submissionGeneration.current;
+    const isCurrent = () =>
+      alive.current &&
+      version === bindingGen.version &&
+      generation === submissionGeneration.current;
+    /** The command did not run. From the composer, Send can still run it; Try again cannot. */
+    const keepCommand = (chat = shell.id) => {
+      if (!alive.current) return keepStale(optimistic, undefined, chat);
+      const sameChat = version === bindingGen.version;
+      if (sameChat && optimistic.onSendRejected?.()) return;
+      const stopped = !sameChat || generation !== submissionGeneration.current;
+      notSent(optimistic, chat, unsentReason(optimistic, stopped));
+    };
     void (async () => {
-      const checked = await checkDraft(
-        false,
-        () =>
-          alive.current &&
-          version === bindingGen.version &&
-          generation === submissionGeneration.current,
-      );
+      const checked = await checkDraft(false, isCurrent);
       if (checked.kind === "stale") {
-        keepStale(optimistic);
+        keepCommand();
         return undefined;
       }
       if (checked.kind === "refused") {
@@ -3097,24 +3154,44 @@ function ConnectedRemoteSession({
       ).finally(() => setCreationProgressId(undefined));
       localStorage.removeItem(creationSnapshotKey);
       const workspace = prepared.workspace;
-      if (!alive.current || version !== bindingGen.version) return undefined;
+      if (!isCurrent()) {
+        keepCommand();
+        return undefined;
+      }
       if (workspace) saveSessionExtraWorktrees(shell.id, prepared.extraWorktrees);
       const cwd = workspace?.path ?? selectedCwd;
-      return run({
-        type: "create",
-        commandId: createRequestId(reservedSessionId),
-        ...(managedCreation ? { sessionId: reservedSessionId } : {}),
-        projectId: project.projectId,
-        ...(workspace ? { workspaceId: workspace.id } : {}),
-        ...(draftWorkspaceMode === "current" ? { workspaceMode: "current" as const } : {}),
-        ...(cwd !== project.cwd ? { worktreeCwd: cwd } : {}),
-        harness: target.harness,
-        ...(target.providerAccountId ? { providerAccountId: target.providerAccountId } : {}),
-        model: target.model,
-        modelSettings: target.settings,
-        runtimeMode: target.mode,
-      });
+      const receipt = await run(
+        {
+          type: "create",
+          commandId: createRequestId(reservedSessionId),
+          ...(managedCreation ? { sessionId: reservedSessionId } : {}),
+          projectId: project.projectId,
+          ...(workspace ? { workspaceId: workspace.id } : {}),
+          ...(draftWorkspaceMode === "current" ? { workspaceMode: "current" as const } : {}),
+          ...(cwd !== project.cwd ? { worktreeCwd: cwd } : {}),
+          harness: target.harness,
+          ...(target.providerAccountId ? { providerAccountId: target.providerAccountId } : {}),
+          model: target.model,
+          modelSettings: target.settings,
+          runtimeMode: target.mode,
+        },
+        undefined,
+        undefined,
+        undefined,
+        generation,
+      );
+      // After a Stop or a closed pane, the chat may exist, but its command never runs.
+      if (!receipt || !isCurrent()) {
+        keepCommand(receipt?.sessionId);
+        return undefined;
+      }
+      return receipt;
     })()
+      .catch((reason) => {
+        failed(reason);
+        keepCommand();
+        return undefined;
+      })
       .then((receipt) =>
         receipt
           ? dispatchShell(receipt.sessionId, command, receipt.authorityGeneration, optimistic)
@@ -3155,7 +3232,7 @@ function ConnectedRemoteSession({
     setRefusal(reason);
     return false;
   };
-  const { runAppCommand, taskNotice, dismissTaskNotice } = useAppCommands({
+  const { runAppCommand, retryKeptTask, taskNotice, dismissTaskNotice } = useAppCommands({
     session: {
       ...shell,
       id: sessionId ?? shell.id,
@@ -3309,8 +3386,16 @@ function ConnectedRemoteSession({
       return refuse(t("This follow-up is already being delivered. Your message is kept."));
     setRefusal("");
     beginSessionPerformanceTrace(shell.id);
+    // Only the composer knows that the owner typed a command. A quote, a card, a plan, a retry or
+    // a saved message can also start with "!", and that text must never run.
     const shellCommand =
-      asDraft || agentText || queuedId || attachments.length || options?.draftBlockId || planBlockId
+      !options?.shell ||
+      asDraft ||
+      agentText ||
+      queuedId ||
+      attachments.length ||
+      options.draftBlockId ||
+      planBlockId
         ? undefined
         : parseShellCommand(text);
     if (shellCommand) return runShell(shellCommand, options);
@@ -4102,9 +4187,6 @@ function ConnectedRemoteSession({
     ...(queueRecordPending ? { graceMs: REMOTE_QUEUE_READ_GRACE_MS } : {}),
     scope: questionDraftScope,
   });
-  // Every other task notice has a detail, a retry or a question for the owner.
-  const taskCreated =
-    !!taskNotice && !taskNotice.detail && !taskNotice.retry && !taskNotice.createNew;
   const notice =
     queueProblem && !pendingNeedsConfirmation
       ? remoteQueueReadNotice(queueProblem, queue.retry, queue.failure, machine.name)
@@ -4133,7 +4215,10 @@ function ConnectedRemoteSession({
                 text: taskNotice.text,
                 detail: taskNotice.detail,
                 id: taskNotice.id,
-                tone: taskCreated ? ("success" as const) : undefined,
+                tone: taskNotice.tone,
+                choices: taskNotice.createNew
+                  ? [{ label: t("Create new task"), onClick: taskNotice.createNew }]
+                  : [],
                 action: taskNotice.retry
                   ? {
                       kind: "retry",
@@ -4142,13 +4227,13 @@ function ConnectedRemoteSession({
                       },
                       run: taskNotice.retry,
                     }
-                  : taskCreated
+                  : taskNotice.open
                     ? {
                         kind: "open",
                         get label() {
                           return t("Open");
                         },
-                        run: () => openWorkBoardAt({}),
+                        run: taskNotice.open,
                       }
                     : {
                         kind: "dismiss",
@@ -4196,6 +4281,8 @@ function ConnectedRemoteSession({
     connectionIssueHandled &&
     !pendingNeedsConfirmation &&
     !!notice &&
+    // A task's result or question holds the owner's words, which can look like such a failure.
+    !("choices" in notice && (!!notice.choices?.length || notice.tone !== "warning")) &&
     isConnectionFailure(classifyRemoteError(notice.detail || notice.text));
 
   const selectWorktree = async (tree: Worktree) => {
@@ -5282,7 +5369,12 @@ function ConnectedRemoteSession({
             messages={unsent.list}
             hostLabel={hostLabel}
             disabled={!online}
-            onRetry={(id) => void unsent.retry(id)}
+            onRetry={(id) => {
+              const item = unsent.list.find(({ turn }) => turn.commandId === id);
+              // A kept /task has no message id to check or use again. It finds its earlier attempt.
+              if (item && !item.returning && retryKeptTask(item.turn)) return;
+              void unsent.retry(id);
+            }}
             onRemove={unsent.remove}
           />
         ) : null}
@@ -5313,12 +5405,14 @@ function ConnectedRemoteSession({
               notice.action && notice.action.kind !== "dismiss"
                 ? {
                     label: notice.action.label,
-                    // Opening the board needs no connection to this chat's machine.
+                    // Opening a task needs no connection to this chat's machine.
                     disabled: notice.action.kind !== "open" && !online && !queue.error,
                     onClick: notice.action.run,
                   }
                 : undefined
             }
+            actions={"choices" in notice ? notice.choices : undefined}
+            actionsPlacement="footer"
             onDismiss={
               notice.action?.kind === "dismiss"
                 ? notice.action.run

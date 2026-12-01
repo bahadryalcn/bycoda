@@ -470,6 +470,23 @@ export class SideQuestions {
   }
 }
 
+const askedListeners = new Set<(paneSessionId: string) => void>();
+
+/**
+ * Called with the session id of the pane where the owner asked a side question. Such a question
+ * starts no turn, so nothing else tells the app that this chat is in use.
+ */
+export function subscribeSideQuestionAsked(listener: (paneSessionId: string) => void): () => void {
+  askedListeners.add(listener);
+  return () => {
+    askedListeners.delete(listener);
+  };
+}
+
+export function sideQuestionAsked(paneSessionId: string): void {
+  for (const listener of askedListeners) listener(paneSessionId);
+}
+
 const chats = new Map<string, SideQuestions>();
 
 /** Shared by every pane of one chat, and kept while the app runs. */

@@ -17,6 +17,7 @@ import {
 } from "../../../features/sessions/model/delegatedAgents";
 import { hostSessionBinding } from "../../../features/connections/public/sessionExecutionBinding";
 import { requestViewDelegated } from "../../../features/sessions/ui/delegatedFocus";
+import { subscribeSideQuestionAsked } from "../../../features/connections/public/sideQuestions";
 import { remoteSessionFor } from "../../../features/connections/public/connections";
 import { parseRemotePath } from "../../../features/connections/public/remoteProjects";
 import { subscribeComposerDrafts } from "../../../features/sessions/model/draftCache";
@@ -102,6 +103,8 @@ export function useOpenSessionActions({
       }),
     [onKeepSession],
   );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps a preview tab when the owner asks a side question in it, which changes nothing in its session
+  useEffect(() => subscribeSideQuestionAsked(onKeepSession), [onKeepSession]);
   useEffect(() => {
     for (const tab of tabsRef.current) {
       if (
