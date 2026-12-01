@@ -44,10 +44,18 @@ export async function ownedByOtherWork(
     OWNED_KEYS.some((key) => session.modelSettings?.[key] !== undefined)
   )
     return true;
+  return ownsSessionId(store, session.id);
+}
+
+/** Whether a crew, a task or an epic has this id, also before its conversation exists. */
+export async function ownsSessionId(
+  store: Pick<HostStore, "db">,
+  sessionId: string,
+): Promise<boolean> {
   return (
-    !!(await crewManagedSession(store, session.id)) ||
-    (await holds(store, "tasks", "$.sessionId", "$.reviewer.sessionId", session.id)) ||
-    (await holds(store, "goals", "$.plannerSessionId", "$.finalAcceptance.sessionId", session.id))
+    !!(await crewManagedSession(store, sessionId)) ||
+    (await holds(store, "tasks", "$.sessionId", "$.reviewer.sessionId", sessionId)) ||
+    (await holds(store, "goals", "$.plannerSessionId", "$.finalAcceptance.sessionId", sessionId))
   );
 }
 

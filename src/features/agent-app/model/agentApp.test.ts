@@ -74,7 +74,7 @@ function fixture() {
   const source = newSession("codex", "/tmp/project", "codex:test");
   source.id = "lead";
   const host: AgentAppHost = {
-    start: vi.fn(async () => {}),
+    start: vi.fn(async (launch) => (launch.draft ? ("draft" as const) : ("sent" as const))),
     sessions: vi.fn(async () => [
       {
         id: "other",
@@ -138,6 +138,7 @@ describe("agent app commands", () => {
     const sessions = new Map<string, typeof source>();
     host.start = vi.fn(async (_launch, id) => {
       if (!sessions.has(id)) sessions.set(id, { ...newSession("codex", source.cwd), id });
+      return "sent" as const;
     });
     host.sessions = vi.fn(async () =>
       [...sessions.values()].map((session) => ({
@@ -686,6 +687,39 @@ describe("agent app commands", () => {
       "app-lead-request-1",
     );
     expect(result).toMatchObject({ id: "app-lead-request-1", submitted: true });
+  });
+
+  it("never says that an unconfirmed first message was sent", async () => {
+    const { source, host } = fixture();
+    host.start = vi.fn(async () => "unknown" as const);
+    const start = () =>
+      handleAgentApp(source, "request-1", "sessions.start", { prompt: "Inspect" }, host);
+    expect(await start()).toMatchObject({ outcome: "unknown", submitted: false, draft: false });
+    // A retry uses the same id, so it finds the same chat.
+    await start();
+    expect(vi.mocked(host.start).mock.calls.map(([, id]) => id)).toEqual([
+      "app-lead-request-1",
+      "app-lead-request-1",
+    ]);
+    host.start = vi.fn(async () => Promise.reject(new Error("The budget is used up.")));
+    await expect(start()).rejects.toThrow("budget");
+  });
+
+  it("waits with the bounded reader, and stops when the chat is no longer available", async () => {
+    const { source, host } = fixture();
+    const read = vi
+      .fn(async () => null as ReturnType<typeof newSession> | null)
+      .mockResolvedValueOnce({ ...newSession("codex", source.cwd), busy: true });
+    host.waitReader = vi.fn(() => read);
+    host.session = vi.fn();
+    const wait = () =>
+      handleAgentApp(source, "wait", "sessions.wait", { sessionId: "other" }, host);
+    await expect(wait()).rejects.toThrow("not found in this project");
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(host.waitReader).toHaveBeenCalledWith("other", undefined);
+    expect(host.session).not.toHaveBeenCalled();
+    read.mockResolvedValue(newSession("codex", "/tmp/elsewhere"));
+    await expect(wait()).rejects.toThrow("not found in this project");
   });
 
   it("lists project worktrees and starts on a selected existing checkout", async () => {

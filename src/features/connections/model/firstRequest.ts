@@ -90,3 +90,25 @@ export function refuseFirstRequest(commandId: string | undefined, reason: string
   const entry = commandId === undefined ? undefined : requests.get(commandId);
   if (entry) entry.refusal = reason;
 }
+
+/**
+ * The save of the request's create failed. It is a refusal only if `readPending` shows that the
+ * outbox has nothing for this chat: neither this create nor another window's. A failed read
+ * proves nothing, so the request stays unknown.
+ */
+export async function refuseUnsavedFirstRequest(
+  commandId: string | undefined,
+  reason: string,
+  readPending: () => Promise<unknown>,
+): Promise<void> {
+  const entry = commandId === undefined ? undefined : requests.get(commandId);
+  if (!entry) return;
+  const saved = await readPending().catch(() => true);
+  if (!saved) entry.refusal = reason;
+}
+
+/** The mark for the first message of a Room's or an agent's request. The owner's has none. */
+export function firstRequestMark(commandId: string | undefined): { appRequest?: true } {
+  const entry = commandId === undefined ? undefined : requests.get(commandId);
+  return entry?.agentText ? { appRequest: true } : {};
+}

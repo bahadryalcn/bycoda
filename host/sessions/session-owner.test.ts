@@ -8,7 +8,7 @@ import {
   DELEGATION_PARENT_KEY,
 } from "../../src/shared/model/host-contracts/delegation";
 import { HostStore } from "../store";
-import { ownedByOtherWork } from "./session-owner";
+import { ownedByOtherWork, ownsSessionId } from "./session-owner";
 
 let store: HostStore;
 beforeEach(() => {
@@ -57,7 +57,12 @@ it("finds task, reviewer, planner and final review chats", async () => {
     await store.db
       .prepare(`INSERT INTO ${table}(id,value) VALUES(?,?)`)
       .run(id, JSON.stringify(value));
-  for (const [, id] of rows) expect(await ownedByOtherWork(store, chat({}, { id }))).toBe(true);
+  for (const [, id] of rows) {
+    expect(await ownedByOtherWork(store, chat({}, { id }))).toBe(true);
+    // Work can save the id before its conversation exists.
+    expect(await ownsSessionId(store, id)).toBe(true);
+  }
+  expect(await ownsSessionId(store, "chat")).toBe(false);
   expect(await ownedByOtherWork(store, chat())).toBe(false);
 });
 

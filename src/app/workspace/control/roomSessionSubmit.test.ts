@@ -9,6 +9,10 @@ const mocks = vi.hoisted(() => ({
   run: vi.fn(),
   here: vi.fn(),
   remote: vi.fn(),
+  locked: new Set<string>(),
+}));
+vi.mock("../../../features/group-lock/model/groupLock", () => ({
+  getGroupLockView: () => ({ lock: { lockedProjectKeys: mocks.locked } }),
 }));
 vi.mock("./appRequest", () => ({
   AppRequestUnknownError: class extends Error {},
@@ -38,6 +42,7 @@ let chat: Session;
 beforeEach(() => {
   chat = { ...newSession("codex", "C:/shop"), id: "chat" };
   resetSessionsStore([]);
+  mocks.locked.clear();
   mocks.getSession.mockReset().mockImplementation(async () => chat);
   mocks.send.mockReset().mockResolvedValue({ alreadyRecorded: false, draft: false });
   mocks.read.mockReset().mockResolvedValue(undefined);
@@ -80,6 +85,10 @@ it("refuses chats outside the Room's authority, also by the Host's copy", async 
   expect(allows({ ...chat, orchestrationLeadId: "lead" })).toBe(false);
   expect(allows({ ...chat, inboxAsk: true })).toBe(false);
   expect(allows({ ...chat, cwd: "C:/other" })).toBe(false);
+  // The Host copy has the project folder as cwd, so a worktree is no other project.
+  expect(allows({ ...chat, worktreeCwd: "C:/shop-wt/a" })).toBe(true);
+  expect(allows({ ...chat, cwd: "", worktreeCwd: undefined })).toBe(false);
+  expect(allows({ ...chat, modelSettings: { backgroundOwner: "task" } })).toBe(false);
   mocks.send.mockClear();
 
   const refuse = () =>
@@ -118,6 +127,18 @@ it("passes the authority and target check on to every later wait", async () => {
 });
 
 it("sends nothing when authority ends while the chat loads", async () => {
+  // Only the chat's own worktree is locked, so the Room's target is still valid.
+  chat = { ...chat, worktreeCwd: "/shop-wt/a" };
+  await submitRoomSession(input, target, allowed);
+  const { admit, allows } = mocks.send.mock.calls[0][0];
+  await expect(admit()).resolves.toBeUndefined();
+  mocks.locked.add("/shop-wt/a");
+  await expect(admit()).rejects.toThrow("local desktop target");
+  expect(allows(chat)).toBe(false);
+  mocks.send.mockClear();
+  await expect(submitRoomSession(input, target, allowed)).rejects.toThrow("local desktop target");
+  mocks.locked.clear();
+
   const authorize = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
   await expect(submitRoomSession(input, target, authorize)).rejects.toThrow(
     "authority is unavailable",

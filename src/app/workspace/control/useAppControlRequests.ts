@@ -3,7 +3,11 @@ import { handleOwnerApprovalControl, type AppControlRequest } from "./ownerAppro
 import { useEffect, useRef, type MutableRefObject } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listenWindowAsync } from "../../../platform/tauri/listenWindow";
-import { handleAgentApp, type AppSessionListing } from "../../../features/agent-app/model/agentApp";
+import {
+  handleAgentApp,
+  type AppSessionListing,
+  type AppStartOutcome,
+} from "../../../features/agent-app/model/agentApp";
 import { getGroupLockView } from "../../../features/group-lock/model/groupLock";
 import {
   activateRoomPrivacyProjection,
@@ -17,6 +21,7 @@ import { isProjectLockedIn } from "../../../features/group-lock/model/lockState"
 import { getNote, loadNotes, NOTES_CHANGED_EVENT, upsertNote } from "../../../features/notes";
 import { orchestrator } from "../../../features/orchestration/model/orchestration";
 import { sameProjectPath } from "../../../features/projects/model/recents";
+import { isRemoteProjectPath } from "../../../shared/lib/paths";
 import { remoteSessionActions } from "../../../features/connections/model/remoteSessionActions";
 import { getSession, listSessionsByProject } from "../../../features/sessions/data/sessionStore";
 import {
@@ -41,11 +46,23 @@ import {
   sendAppRequest,
 } from "./appRequest";
 import { readRoomSubmission, submitRoomSession } from "./roomSessionSubmit";
+import { anyFolderLocked, hasOtherOwner, isChatLocked } from "./appAccess";
+import { createChatWait } from "./chatWait";
+import { findStartedChat } from "./startedChat";
+import { confirmStartedChat } from "./startedChatOutcome";
 import {
   retireVoiceGeneration,
   voiceGenerationStatus,
   voiceGenerationSource,
 } from "../../../features/voice/model/voiceGenerationRetirement";
+/** `bycoda app` answers that name chats, folders or worktrees of the project. */
+const READ_ACTIONS = new Set([
+  "sessions.list",
+  "sessions.read",
+  "sessions.wait",
+  "folders.list",
+  "worktrees.list",
+]);
 export interface AppControlRequestDeps {
   workspaceActions: ReturnType<typeof createVoiceWorkspaceActions>;
   launchQuickSessionRef: MutableRefObject<
@@ -780,11 +797,18 @@ export function useAppControlRequests({
         const source = sessionsRef.current.find((session) => session.id === payload.sessionId);
         if (!source || source.inboxAsk || source.orchestrationLeadId || orchestrator.run(source.id))
           throw new Error("This session cannot use the bycoda app CLI");
-        if (
-          (payload.action === "sessions.list" || payload.action === "sessions.read") &&
-          isProjectLockedIn(getGroupLockView().lock, source.cwd)
-        )
-          throw new Error("Conversation project is locked.");
+        // The source can move to another folder while it waits, so its current copy counts too.
+        const sourceLocked = () => {
+          const current = sessionsRef.current.find((session) => session.id === source.id);
+          return isChatLocked(source) || (!!current && isChatLocked(current));
+        };
+        const requireUnlocked = (...folders: (string | undefined)[]) => {
+          if (sourceLocked() || anyFolderLocked(...folders))
+            throw new Error("Conversation project is locked.");
+        };
+        // Notes and models belong to no project.
+        const inProject = /^(sessions|worktrees|folders)\./.test(payload.action);
+        if (inProject) requireUnlocked();
         const key = `${source.id}:${payload.requestId}`;
         const signature = JSON.stringify([payload.action, payload.input]);
         const previous = appReceipts.current.get(key);
@@ -794,41 +818,54 @@ export function useAppControlRequests({
           return previous.promise;
         }
         const usable = (target: Session) =>
-          !target.orchestrationLeadId && sameProjectPath(target.cwd, source.cwd);
+          !target.orchestrationLeadId &&
+          sameProjectPath(target.cwd, source.cwd) &&
+          !sourceLocked() &&
+          !isChatLocked(target);
         /** Sends a message to another chat of this project, or saves its draft, at most once. */
         const request = async (id: string, text: string, requestId: string, draft: boolean) => {
           const session =
             sessionsRef.current.find((entry) => entry.id === id) ?? (await getSession(id));
-          const allows = (target: Session) => usable(target) && !orchestrator.run(id);
-          if (!session || !allows(session))
+          const reachable = (target: Session) => usable(target) && !orchestrator.run(id);
+          if (!session || !reachable(session))
             throw new Error("Session is unavailable in this project");
+          // The tab can move, or its group can be locked, while this waits.
+          const allowed = () =>
+            !disposed && reachable(sessionsRef.current.find((entry) => entry.id === id) ?? session);
           return sendAppRequest({
             session,
             requestId,
             text,
             draft,
             agentText: true,
-            allows,
-            open: (chatId) =>
-              openChatRef.current(chatId, { isCurrent: () => !disposed && allows(session) }),
+            // Only for a new message: one that the Host already took keeps its answer.
+            allows: (host) => reachable(host) && !hasOtherOwner(host),
+            open: (chatId) => openChatRef.current(chatId, { isCurrent: allowed }),
             admit: async () => {
-              if (disposed || !allows(session))
-                throw new Error("Session is unavailable in this project");
+              if (!allowed()) throw new Error("Session is unavailable in this project");
             },
           });
         };
-        const promise = handleAgentApp(source, payload.requestId, payload.action, payload.input, {
+        const answer = handleAgentApp(source, payload.requestId, payload.action, payload.input, {
           start: async (launch, id, placement) => {
+            const folders = [launch.cwd, launch.worktreeCwd];
+            const local = !isRemoteProjectPath(launch.cwd);
             const existing = await readRequestedChat(id);
+            requireUnlocked(...folders);
             if (existing) {
               const first = existing.blocks.find((block) => block.role === "user");
               // Its first message left the conversation, so nothing says it was this one.
               if (!first) throw new AppRequestUnknownError();
               if (first.text !== launch.prompt || (!launch.draft && !!first.draft))
                 throw new Error("Request ID was already used for another session launch");
-              return;
+              return first.draft ? "draft" : "sent";
             }
             await launchQuickSessionRef.current(launch, id, placement, { agentText: true });
+            // The pane only took the message. Its budget, its account or the Host can still refuse it.
+            const outcome: AppStartOutcome = local
+              ? await confirmStartedChat(() => readRequestedChat(id), launch.prompt)
+              : "unknown";
+            return outcome;
           },
           sessionReference: async (id) => {
             const target = sessionsRef.current.find((session) => session.id === id) ?? { id };
@@ -839,7 +876,8 @@ export function useAppControlRequests({
             const stored = await listSessionsByProject(cwd);
             const byId = new Map<string, AppSessionListing>();
             for (const session of stored) {
-              if (session.orchestrationLeadId) continue;
+              if (session.orchestrationLeadId || anyFolderLocked(session.cwd, session.worktreeCwd))
+                continue;
               byId.set(session.id, {
                 id: session.id,
                 title: session.title,
@@ -852,7 +890,12 @@ export function useAppControlRequests({
               });
             }
             for (const session of sessionsRef.current) {
-              if (session.orchestrationLeadId || !sameProjectPath(session.cwd, cwd)) continue;
+              if (
+                session.orchestrationLeadId ||
+                !sameProjectPath(session.cwd, cwd) ||
+                isChatLocked(session)
+              )
+                continue;
               byId.set(session.id, {
                 id: session.id,
                 title: session.title,
@@ -865,6 +908,21 @@ export function useAppControlRequests({
               });
             }
             return [...byId.values()];
+          },
+          waitReader: (id, turnId) => {
+            let wait: { key: string; read: ReturnType<typeof createChatWait> } | undefined;
+            return async (last) => {
+              const target =
+                sessionsRef.current.find((session) => session.id === id) ?? (await getSession(id));
+              if (!target || !usable(target)) return null;
+              if (remoteSessionActions(id)) return target;
+              const chat = await findStartedChat(target);
+              if (!chat) return target;
+              const key = JSON.stringify(chat);
+              if (wait?.key !== key) wait = { key, read: createChatWait(chat, turnId) };
+              const host = await wait.read(last);
+              return usable(host) ? host : null;
+            };
           },
           session: async (id) => {
             const target =
@@ -892,8 +950,10 @@ export function useAppControlRequests({
             return { alreadySaved: saved.alreadyRecorded, draft: saved.draft };
           },
           worktrees: (cwd) => listWorktrees(cwd),
-          createWorktree: (cwd, branch, base, existing) =>
-            createProjectWorktree(cwd, branch, base, existing),
+          createWorktree: async (cwd, branch, base, existing) => {
+            requireUnlocked(cwd);
+            return createProjectWorktree(cwd, branch, base, existing);
+          },
           notes: () => loadNotes(true),
           note: (id) => getNote(id),
           saveNote: async (note) => {
@@ -902,10 +962,26 @@ export function useAppControlRequests({
             return saved;
           },
         });
+        // A group can be locked while this waits. Then neither the answer nor an error may name
+        // anything in it. An unknown outcome names nothing and must stay unknown.
+        const promise = answer.then(
+          (result) => {
+            if (inProject && READ_ACTIONS.has(payload.action)) requireUnlocked();
+            return result;
+          },
+          (error: unknown) => {
+            if (inProject && !(error instanceof AppRequestUnknownError)) requireUnlocked();
+            throw error;
+          },
+        );
         appReceipts.current.set(key, { signature, promise });
-        void promise.catch(() => {
+        const forget = () => {
           if (appReceipts.current.get(key)?.promise === promise) appReceipts.current.delete(key);
-        });
+        };
+        // A retry asks the Host again, with the same request.
+        void promise.then((result) => {
+          if ((result as { outcome?: unknown } | undefined)?.outcome === "unknown") forget();
+        }, forget);
         if (appReceipts.current.size > 256) {
           const first = appReceipts.current.keys().next().value;
           if (first) appReceipts.current.delete(first);

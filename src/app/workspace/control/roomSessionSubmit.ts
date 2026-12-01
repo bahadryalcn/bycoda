@@ -6,6 +6,7 @@ import { orchestrator } from "../../../features/orchestration/model/orchestratio
 import { getSession } from "../../../features/sessions/data/sessionStore";
 import { sessionsRef } from "../../../features/sessions/model/sessionsStore";
 import { AppRequestUnknownError, readAppRequest, sendAppRequest } from "./appRequest";
+import { hasOtherOwner, isChatLocked } from "./appAccess";
 
 type RoomTarget = { projectCwd: string; valid: () => boolean };
 
@@ -19,6 +20,7 @@ function roomMayUse(session: Session, projectCwd: string): boolean {
   return (
     !session.orchestrationLeadId &&
     !session.inboxAsk &&
+    !isChatLocked(session) &&
     !orchestrator.run(session.id) &&
     sameProjectPath(session.cwd, projectCwd) &&
     sessionRunsHere(session) &&
@@ -72,9 +74,14 @@ export async function submitRoomSession(
     // The Room's assistant writes this text, not the owner.
     agentText: true,
     open,
-    allows: (host) => roomMayUse(host, target.projectCwd),
+    // Only for a new message: one that the Host already took keeps its answer.
+    allows: (host) => roomMayUse(host, target.projectCwd) && !hasOtherOwner(host),
     admit: async () => {
       await roomAdmission(target, authorize);
+      // Its own folder can be locked although the Room's project is not.
+      const current = sessionsRef.current.find((entry) => entry.id === session.id) ?? session;
+      if (!roomMayUse(current, target.projectCwd))
+        throw new Error("Session is unavailable as a local desktop target.");
     },
   });
   // The message is recorded, but a Room that lost its authority may not learn that.

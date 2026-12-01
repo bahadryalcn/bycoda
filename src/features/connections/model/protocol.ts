@@ -620,6 +620,9 @@ type HostCommandBody =
       /** An AI wrote the text, so it has none of the owner's rights (capability
        * `sessions.agentText.v1`). */
       agentText?: true;
+      /** A Room or a `bycoda app` call asked for it (same capability). The Host refuses it in a
+       * chat that other work owns. */
+      appRequest?: true;
       /** The app sent it without the owner, so it never ends their pause or Stop (capability
        * `sessions.automaticSend.v1`). It says nothing about who wrote the text. */
       automatic?: true;
@@ -638,6 +641,8 @@ type HostCommandBody =
       text: string;
       /** As in a send. It also counts when the saved draft is sent. */
       agentText?: true;
+      /** As in a send. */
+      appRequest?: true;
       attachments?: RemoteAttachment[];
     }
   | {
