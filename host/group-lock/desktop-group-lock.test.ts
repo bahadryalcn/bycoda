@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DesktopLive } from "../desktop/desktopLive";
+import { ProjectDirectorySchema } from "../../src/shared/model/host-contracts/projects";
+import { DesktopLive, parseDesktopProjectDirectory } from "../desktop/desktopLive";
 import { GROUP_GRANT_TTL_MS, GROUP_RELAY_TIMEOUT_MS } from "./desktop-group-lock";
 import { createGroupLockService } from "./rpc";
 
@@ -31,6 +32,7 @@ const snapshot = {
       },
     ],
     hidden: [{ id: "hidden", name: "Hidden" }],
+    order: ["locked", "child", "open"],
   },
 };
 
@@ -91,7 +93,8 @@ describe("per-device directory", () => {
     const live = liveWithSnapshot();
     live.groupLock.grantGroup("phone", "locked");
     expect(ids(live, "phone")).toMatchObject({
-      groups: ["open", "locked"],
+      // The unlocked group returns to its own place on the rail.
+      groups: ["locked", "open"],
       projects: ["/open", "/plain", "/secret"],
       locked: ["child"],
     });
@@ -117,6 +120,115 @@ describe("per-device directory", () => {
     });
     live.groupLock.grantGroup("phone", "locked");
     expect(ids(live, "phone").projects).not.toContain("/secret");
+  });
+});
+
+describe("group placement", () => {
+  const read = (projectDirectory: object, grants: string[] = []) => {
+    const live = new DesktopLive();
+    live.beat({
+      clientId: "desktop",
+      projectDirectory,
+      groupLock: { version: 1, epoch: "e1", replies: [] },
+    });
+    for (const id of grants) live.groupLock.grantGroup("phone", id);
+    const directory = live.projectDirectory([], "host", live.groupLock.access("phone"));
+    expect(ProjectDirectorySchema.parse(directory)).toEqual(directory);
+    return directory;
+  };
+  const base = {
+    version: 1,
+    projects: [project("/a", "parent"), project("/b", "parent")],
+    excludedPaths: [],
+    excludedGroupIds: [],
+  };
+
+  it("orders open and locked groups together without a trace of what stays concealed", () => {
+    const directory = read({
+      ...snapshot,
+      excludedGroupIds: [...snapshot.excludedGroupIds, "unlisted"],
+      concealed: {
+        ...snapshot.concealed,
+        order: ["unlisted", "hidden", "locked", "child", "open"],
+      },
+    });
+    expect(directory.groupOrder).toEqual(["locked", "open"]);
+    expect(JSON.stringify(directory)).not.toMatch(/child|hidden|unlisted|secret/);
+    const unlocked = read(snapshot, ["locked"]);
+    expect(unlocked.groupOrder).toEqual(["locked", "child", "open"]);
+    expect(unlocked.lockedGroups).toEqual([{ id: "child", name: "Child", parentId: "locked" }]);
+  });
+
+  it("nests open and locked groups in a visible parent and clamps the slot to listed projects", () => {
+    const directory = read({
+      ...base,
+      groups: [
+        { id: "parent", name: "Parent" },
+        { id: "ws", name: "Workspace", parentId: "parent", memberIndex: 1 },
+      ],
+      excludedGroupIds: ["vault"],
+      concealed: {
+        locked: [{ id: "vault", name: "Vault", parentId: "parent", memberIndex: 9, projects: [] }],
+        hidden: [],
+        order: ["parent", "ws", "vault"],
+      },
+    });
+    expect(directory.groups[1]).toMatchObject({ parentId: "parent", memberIndex: 1 });
+    expect(directory.lockedGroups).toEqual([
+      { id: "vault", name: "Vault", parentId: "parent", memberIndex: 2 },
+    ]);
+  });
+
+  it("never names a missing parent or one another window excludes", () => {
+    const groups = [
+      { id: "parent", name: "Parent" },
+      { id: "ws", name: "Workspace", parentId: "parent", memberIndex: 2 },
+      { id: "orphan", name: "Orphan", parentId: "nobody", memberIndex: 3 },
+    ];
+    const live = new DesktopLive();
+    live.beat({ clientId: "a", projectDirectory: { ...base, groups } });
+    live.beat({
+      clientId: "b",
+      projectDirectory: { ...base, groups: [], projects: [], excludedGroupIds: ["parent"] },
+    });
+    expect(live.projectDirectory([], "host").groups).toEqual([
+      { id: "ws", name: "Workspace" },
+      { id: "orphan", name: "Orphan" },
+    ]);
+  });
+
+  it("flattens cycles and over-deep chains and ignores malformed placement", () => {
+    const chain = Array.from({ length: 12 }, (_, index) => ({
+      id: `g${index}`,
+      name: `G${index}`,
+      ...(index ? { parentId: `g${index - 1}` } : {}),
+    }));
+    const { groups } = read({
+      ...base,
+      projects: [],
+      groups: [
+        { id: "self", name: "Self", parentId: "self" },
+        { id: "x", name: "X", parentId: "y" },
+        { id: "y", name: "Y", parentId: "x" },
+        { id: "under", name: "Under", parentId: "x" },
+        { id: "bad", name: "Bad", parentId: 4, memberIndex: -1 },
+        { id: "long", name: "Long", parentId: "p".repeat(201), memberIndex: 1.5 },
+        ...chain,
+      ],
+    });
+    const parents = Object.fromEntries(groups.map((group) => [group.id, group.parentId]));
+    for (const id of ["self", "x", "y", "under", "bad", "long", "g0", "g11"])
+      expect(parents[id]).toBeUndefined();
+    expect(parents.g1).toBe("g0");
+    expect(groups.some((group) => group.memberIndex !== undefined)).toBe(false);
+  });
+
+  it("drops concealed data whose order is malformed or oversized", () => {
+    for (const order of [undefined, [1], ["p".repeat(201)], Array(20_001).fill("x")])
+      expect(
+        parseDesktopProjectDirectory({ ...snapshot, concealed: { ...snapshot.concealed, order } })
+          ?.concealed,
+      ).toBeUndefined();
   });
 });
 

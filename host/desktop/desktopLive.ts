@@ -10,6 +10,7 @@ import type {
   DesktopProjectDirectory,
   HostProject,
   HostProjectDirectory,
+  HostProjectGroup,
 } from "../../src/features/connections/model/protocol";
 import { canonicalHostPath, hostProjectId } from "../../src/features/sync/model/syncProjectId";
 import { AwakeClock } from "../../src/shared/lib/time/awakeClock";
@@ -91,6 +92,13 @@ export function parseDesktopProjectDirectory(input: unknown): DesktopProjectDire
       ...(color ? { color } : {}),
       ...(appearance ? { appearance } : {}),
       ...(typeof group.collapsed === "boolean" ? { collapsed: group.collapsed } : {}),
+      // Placement is display only; `placeGroups` checks it against what a phone may see.
+      ...(text(group.parentId, 200) ? { parentId: group.parentId } : {}),
+      ...(Number.isInteger(group.memberIndex) &&
+      (group.memberIndex as number) >= 0 &&
+      (group.memberIndex as number) <= 10000
+        ? { memberIndex: group.memberIndex as number }
+        : {}),
     });
   }
   const projects: DesktopProjectDirectory["projects"] = [];
@@ -131,9 +139,10 @@ export function parseDesktopProjectDirectory(input: unknown): DesktopProjectDire
 /** Malformed concealed data is dropped whole: nothing is revealed from a doubtful snapshot. */
 function parseConcealedGroups(input: unknown): DesktopConcealedGroups | undefined {
   if (!input || typeof input !== "object" || Array.isArray(input)) return;
-  const raw = input as { locked?: unknown; hidden?: unknown };
-  if (!Array.isArray(raw.locked) || !Array.isArray(raw.hidden)) return;
-  if (raw.locked.length > 10000 || raw.hidden.length > 10000) return;
+  const raw = input as { locked?: unknown; hidden?: unknown; order?: unknown };
+  if (!Array.isArray(raw.locked) || !Array.isArray(raw.hidden) || !Array.isArray(raw.order)) return;
+  if (raw.locked.length > 10000 || raw.hidden.length > 10000 || raw.order.length > 20000) return;
+  if (!raw.order.every((id) => typeof id === "string" && !!id.trim() && id.length <= 200)) return;
   const parents = new Map<string, string>();
   const groups: unknown[] = [];
   const projects: unknown[] = [];
@@ -178,7 +187,43 @@ function parseConcealedGroups(input: unknown): DesktopConcealedGroups | undefine
       projects: parsed.projects.filter((project) => project.groupId === group.id),
     })),
     hidden,
+    order: raw.order,
   };
+}
+
+/** Far past the rail's own nesting (a workspace in a group); a longer chain is not trusted. */
+const MAX_GROUP_DEPTH = 8;
+
+/**
+ * Keeps a group's place only where the phone already sees its parent as an open group. A locked,
+ * hidden or missing parent, a cycle and an over-deep chain all leave a plain top-level group.
+ * `memberIndex` never exceeds the parent's listed projects, so it cannot count concealed ones.
+ */
+function placeGroups<T extends Pick<HostProjectGroup, "id" | "parentId" | "memberIndex">>(
+  rows: readonly T[],
+  open: ReadonlyMap<string, HostProjectGroup>,
+  projects: HostProjectDirectory["projects"],
+): T[] {
+  const counts = new Map<string, number>();
+  for (const { groupId } of projects)
+    if (groupId) counts.set(groupId, (counts.get(groupId) ?? 0) + 1);
+  return rows.map(({ parentId, memberIndex, ...row }) => {
+    let ancestor = parentId;
+    for (let depth = 1; ancestor !== undefined; depth += 1) {
+      if (ancestor === row.id || depth >= MAX_GROUP_DEPTH || !open.has(ancestor)) break;
+      ancestor = open.get(ancestor)!.parentId;
+      // An ancestor the phone cannot see only ends the chain above a visible parent.
+      if (ancestor !== undefined && !open.has(ancestor)) ancestor = undefined;
+    }
+    const placed = parentId !== undefined && ancestor === undefined;
+    return {
+      ...row,
+      ...(placed ? { parentId } : {}),
+      ...(placed && memberIndex !== undefined
+        ? { memberIndex: Math.min(memberIndex, counts.get(parentId) ?? 0) }
+        : {}),
+    } as T;
+  });
 }
 
 /**
@@ -533,12 +578,25 @@ export class DesktopLive {
           registered: false,
         });
     }
+    // Filtered to the shown ids, so a concealed group leaves no gap in the order.
+    const shown = new Set([...groups.keys(), ...concealed.locked.map(({ id }) => id)]);
+    const order = [
+      ...new Set([...valid.flatMap((snapshot) => snapshot.concealed?.order ?? []), ...shown]),
+    ].filter((id) => shown.has(id));
+    const position = new Map(order.map((id, index) => [id, index]));
+    const inRailOrder = (a: { id: string }, b: { id: string }) =>
+      position.get(a.id)! - position.get(b.id)!;
     return {
       version: 1,
       privacyReady: true,
-      groups: [...groups.values()],
+      groups: placeGroups([...groups.values()].sort(inRailOrder), groups, projects),
       projects,
-      ...(concealed.locked.length ? { lockedGroups: concealed.locked } : {}),
+      ...(concealed.locked.length
+        ? {
+            lockedGroups: placeGroups(concealed.locked.sort(inRailOrder), groups, projects),
+            groupOrder: order,
+          }
+        : {}),
       ...(access.hiddenList ? { hiddenGroups: concealed.hidden } : {}),
     };
   }
@@ -571,17 +629,14 @@ export class DesktopLive {
     const projects: DesktopProjectDirectory["projects"] = [];
     for (const entry of locked.values()) {
       if (!reachable(entry)) continue;
-      const { parentId: _parentId, projects: rows, ...group } = entry;
+      const { projects: rows, ...group } = entry;
       if (access.groupIds.has(entry.id)) {
         opened.push(group);
         projects.push(...rows);
-      } else
-        stubs.push({
-          id: group.id,
-          name: group.name,
-          ...(group.color ? { color: group.color } : {}),
-          ...(group.appearance ? { appearance: group.appearance } : {}),
-        });
+      } else {
+        const { collapsed: _collapsed, ...stub } = group;
+        stubs.push(stub);
+      }
     }
     return { locked: stubs, opened, projects, hidden: [...hidden.values()] };
   }

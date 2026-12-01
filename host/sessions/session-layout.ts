@@ -1,3 +1,4 @@
+import { projectIdentityColor } from "../../src/features/connections/model/projectAppearance";
 import type { HostSessionLayout } from "../../src/features/connections/model/protocol";
 
 /** Optional organization never weakens the surrounding project privacy validation. */
@@ -31,6 +32,7 @@ export function parseSessionLayout(input: unknown): HostSessionLayout | undefine
       return;
     if (folder.parentId !== undefined && !text(folder.parentId)) return;
     seen.add(folder.id);
+    const color = projectIdentityColor(folder.color);
     folders.push({
       id: folder.id,
       name: folder.name,
@@ -39,6 +41,7 @@ export function parseSessionLayout(input: unknown): HostSessionLayout | undefine
       ...(typeof folder.parentId === "string" ? { parentId: folder.parentId } : {}),
       ...(typeof folder.ordered === "boolean" ? { ordered: folder.ordered } : {}),
       ...(typeof folder.pinned === "boolean" ? { pinned: folder.pinned } : {}),
+      ...(color ? { color } : {}),
     });
   }
   const byId = new Map(folders.map((folder) => [folder.id, folder]));

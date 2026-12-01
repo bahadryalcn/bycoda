@@ -20,6 +20,8 @@ const layout = z.strictObject({
       ordered: z.boolean().optional(),
       parentId: z.string().optional(),
       pinned: z.boolean().optional(),
+      /** Chosen folder color; absent for the default look. */
+      color: z.string().optional(),
     }),
   ),
   order: z.strictObject({
@@ -27,6 +29,12 @@ const layout = z.strictObject({
     pinned: z.array(z.string()).optional(),
   }),
 });
+/** Where a nested group sits. Both are absent for a top-level group or when the parent is not in `groups`. */
+const groupPlace = {
+  parentId: z.string().optional(),
+  /** How many of the parent's listed projects come before it. */
+  memberIndex: z.number().int().nonnegative().optional(),
+};
 export const ProjectDirectorySchema = z.strictObject({
   version: z.literal(1),
   privacyReady: z.boolean(),
@@ -47,6 +55,7 @@ export const ProjectDirectorySchema = z.strictObject({
       color: z.string().optional(),
       collapsed: z.boolean().optional(),
       appearance: ProjectAppearanceSchema.optional(),
+      ...groupPlace,
     }),
   ),
   /** Password-locked groups, name only. Their projects appear in `groups`/`projects` while this device holds a grant. */
@@ -57,9 +66,12 @@ export const ProjectDirectorySchema = z.strictObject({
         name: z.string(),
         color: z.string().optional(),
         appearance: ProjectAppearanceSchema.optional(),
+        ...groupPlace,
       }),
     )
     .optional(),
+  /** Rail order of exactly the ids in `groups` and `lockedGroups`; sent with `lockedGroups`. */
+  groupOrder: z.array(z.string()).optional(),
   /** Present only for a device that passed the hidden-list password; absent otherwise. */
   hiddenGroups: z
     .array(z.strictObject({ id: z.string(), name: z.string(), color: z.string().optional() }))

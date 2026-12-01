@@ -21,6 +21,14 @@ describe("desktop session layout validation", () => {
       order: { loose: ["s"] },
     });
   });
+  it("keeps a folder color as hex and drops anything else", () => {
+    const color = (value: unknown) =>
+      parseSessionLayout({ ...layout, folders: [{ ...layout.folders[0], color: value }] })
+        ?.folders[0];
+    expect(color("#aabbcc")?.color).toBe("#aabbcc");
+    expect(color("hsl(0 100% 50%)")?.color).toBe("#ff0000");
+    for (const bad of ["url(x)", 4, undefined]) expect(color(bad)).not.toHaveProperty("color");
+  });
   it("drops malformed or oversized optional layouts", () => {
     expect(parseSessionLayout({ ...layout, order: { loose: [42] } })).toBeUndefined();
     expect(
