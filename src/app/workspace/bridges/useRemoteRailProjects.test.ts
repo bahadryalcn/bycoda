@@ -27,11 +27,21 @@ const listed: RemoteRailSession[] = ["known", "mine"].map((id) => ({
   },
 }));
 
-const railProjects = vi.hoisted(() => ({ last: [] as readonly string[] }));
+const railProjects = vi.hoisted(() => ({
+  last: [] as readonly string[],
+  local: [] as readonly string[],
+  projectless: false,
+}));
 vi.mock("../../../features/connections/model/connections", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../features/connections/model/connections")>()),
-  useRemoteRailSessions: (projects: readonly string[]) => {
+  useRemoteRailSessions: (projects: readonly string[], includeProjectless = false) => {
+    // The second call lists this computer's own folders; its list always ends with "~".
+    if (projects.at(-1) === "~") {
+      railProjects.local = projects;
+      return { sessions: [], freshProjects: [] };
+    }
     railProjects.last = projects;
+    railProjects.projectless = includeProjectless;
     return { sessions: listed, freshProjects: [] };
   },
 }));
@@ -79,6 +89,9 @@ it("lists the projects of open remote tabs off the rail once each", async () => 
   );
   // A hidden tab of a project off the rail still gets its machine's list.
   expect(railProjects.last).toEqual([project, other]);
+  // So does a local one, and chats without a project are listed whatever is open.
+  expect(railProjects.local).toEqual(["C:/local", "~"]);
+  expect(railProjects.projectless).toBe(true);
   await view.unmount();
 });
 

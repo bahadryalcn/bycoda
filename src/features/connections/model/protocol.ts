@@ -287,6 +287,8 @@ export type HostSessionSummary = Omit<HostSession, "session" | "blockRevisions">
   createdAt?: number;
   linkedWorkItem?: LinkedWorkItem;
   needsInput?: boolean;
+  /** What the session waits for; present only while `needsInput` is true. */
+  inputKind?: "approval" | "question";
   /** Host-run turn held open by background work, or delegated children still running. */
   waiting?: import("../../sessions").SessionWait;
   /** Pending Host wake sources (pull request watches); each leaves when its watch ends. */

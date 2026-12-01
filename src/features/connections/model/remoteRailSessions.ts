@@ -1,4 +1,4 @@
-import type { LiveAgent, LiveSessionInfo } from "../../sessions";
+import type { LiveAgent, LiveSessionInfo, Session } from "../../sessions";
 import { sessionDisplayTitle } from "../../sessions/public/session";
 import { wakeSourceWait, type SessionWait } from "../../sessions/public/sessionWait";
 import { sameProjectPath } from "../../projects/public/recents";
@@ -122,7 +122,7 @@ export function listedTabState(
   row: RemoteRailSession | undefined,
   snapshot: Pick<HostSessionSummary, "updatedAt"> | undefined,
   shown: ShownTabState,
-): { busy: boolean; read: boolean } | undefined {
+): { busy: boolean; read: boolean; input: ListedInput } | undefined {
   if (!row?.fresh) return undefined;
   if (snapshot && row.session.updatedAt <= snapshot.updatedAt) return undefined;
   const { session } = row;
@@ -131,7 +131,79 @@ export function listedTabState(
     busy !== shown.busy ||
     !!session.needsInput !== shown.needsInput ||
     session.issue !== shown.issue;
-  return { busy, read };
+  return { busy, read, input: session.needsInput ? (session.inputKind ?? "approval") : "none" };
+}
+
+/** What a newer list says an open tab waits for; "none" when its shown request was answered. */
+export type ListedInput = "approval" | "question" | "none";
+
+/**
+ * Activity rows of open tabs, corrected by a list newer than their transcript. A hidden tab's
+ * transcript read can be late, fail, or wait until the tab is opened, so the question itself
+ * must not depend on it. Display only: `sessionNeedsInput` and the session stay untouched.
+ */
+export function withListedInput(
+  agents: readonly LiveAgent[],
+  inputs: ReadonlyMap<string, ListedInput>,
+  sessions: readonly Pick<Session, "id" | "cwd" | "title" | "harness" | "busy">[],
+): LiveAgent[] {
+  if (!inputs.size) return [...agents];
+  const open = new Map(sessions.map((session) => [session.id, session]));
+  const shown = new Set(agents.map((agent) => agent.id));
+  const corrected = agents.flatMap((agent): LiveAgent[] => {
+    const input = inputs.get(agent.id);
+    if (!input) return [agent];
+    if (input !== "none") return [askingAgent(agent, input)];
+    if (!agent.needsApproval) return [agent];
+    // Answered on another device: keep the row only while its turn goes on.
+    if (!open.get(agent.id)?.busy && !agent.issue) return [];
+    const { inputKind: _answered, ...rest } = agent;
+    return [{ ...rest, needsApproval: false, activity: agent.issue ? agent.activity : "Working" }];
+  });
+  for (const [id, input] of inputs) {
+    const session = open.get(id);
+    if (input === "none" || !session || shown.has(id)) continue;
+    const { cwd, harness } = session;
+    const title = sessionDisplayTitle(session.title, harness);
+    corrected.push(
+      askingAgent(
+        { id, cwd, title, harness, activity: "", needsApproval: true, done: false },
+        input,
+      ),
+    );
+  }
+  return corrected;
+}
+
+function askingAgent(agent: LiveAgent, inputKind: "approval" | "question"): LiveAgent {
+  if (agent.needsApproval && agent.inputKind === inputKind) return agent;
+  return {
+    ...agent,
+    activity: "Needs input",
+    needsApproval: true,
+    inputKind,
+    done: false,
+    waiting: undefined,
+  };
+}
+
+/** Sessions of this computer's Host that wait for the owner without an open tab here. */
+export function localWaitingAgents(
+  listed: readonly RemoteRailSession[],
+  openIds: ReadonlySet<string>,
+): LiveAgent[] {
+  return remoteLiveAgents(
+    listed.filter(
+      ({ session, fresh }) =>
+        fresh &&
+        session.needsInput &&
+        !session.archived &&
+        !session.draft &&
+        !session.orchestrationLeadId &&
+        !openIds.has(session.id),
+    ),
+    // A local row opens through the ordinary session opener, not a remote project.
+  ).map(({ listedRemote: _remote, ...agent }) => agent);
 }
 
 /** The rail's working card for host sessions that run without an open tab
@@ -174,6 +246,7 @@ export function remoteLiveAgents(
               ? "Done"
               : "Working",
         needsApproval: !!session.needsInput,
+        ...(session.needsInput && session.inputKind ? { inputKind: session.inputKind } : {}),
         done,
         ...(wait ? { waiting: wait } : {}),
       };

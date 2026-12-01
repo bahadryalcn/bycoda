@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { startProviderAccountHostSync } from "../../../features/providers/public/providerAccountHostSync";
 import { startModelEnabledHostSync } from "../../../features/sessions/model/modelEnabledHostSync";
 import { startMachineProviderDefaultsSync } from "../../../features/sessions/model/machineProviderDefaultsSync";
@@ -21,6 +21,7 @@ import type { HostSession } from "../../../features/connections/model/protocol";
 import { remoteSessionFor } from "../../../features/connections/model/connections";
 import {
   listedTabState,
+  type ListedInput,
   type RemoteRailSession,
 } from "../../../features/connections/model/remoteRailSessions";
 import {
@@ -48,6 +49,8 @@ export interface RemoteHostSync {
   linkedSessionUpdatesRef: MutableRefObject<ReadonlyMap<string, LinkedSessionUpdate>>;
   onRemoteSnapshot: (shellId: string, snapshot?: HostSession) => void;
   applyListedRunStates: (listed: readonly RemoteRailSession[]) => void;
+  /** Open tabs whose machine's list is newer than their transcript: what they wait for. */
+  listedInputs: ReadonlyMap<string, ListedInput>;
 }
 
 /** Forget the snapshot of every shell no longer in `sessions`. */
@@ -86,6 +89,9 @@ export function useRemoteHostSync(): RemoteHostSync {
   const linkedSessionUpdatesRef = useRef<ReadonlyMap<string, LinkedSessionUpdate>>(new Map());
 
   const lastRemoteSnapshot = useRef(new Map<string, HostSession>());
+  const [listedInputs, setListedInputs] = useState<ReadonlyMap<string, ListedInput>>(new Map());
+  // The listed version each entry of `listedInputs` came from.
+  const listedVersions = useRef(new Map<string, number>());
   // A closed or deleted tab never reports an empty snapshot; drop the whole
   // transcript it last showed once its shell leaves the session list.
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- subscribes to the shell store while mounted to prune closed tabs' snapshots
@@ -115,6 +121,14 @@ export function useRemoteHostSync(): RemoteHostSync {
     }
     if (lastRemoteSnapshot.current.get(shellId) === snapshot) return;
     lastRemoteSnapshot.current.set(shellId, snapshot);
+    // The tab's own transcript is current again, so it decides what the tab waits for.
+    if (snapshot.updatedAt >= (listedVersions.current.get(shellId) ?? 0))
+      setListedInputs((current) => {
+        if (!current.has(shellId)) return current;
+        const next = new Map(current);
+        next.delete(shellId);
+        return next;
+      });
     const shell = sessionsRef.current.find((entry) => entry.id === shellId);
     if (!shell) return;
     if (hostSessionBinding(shell)) {
@@ -152,12 +166,13 @@ export function useRemoteHostSync(): RemoteHostSync {
     forgetRemoteStatusReads(open);
     for (const id of statusReadsAsked.current.keys())
       if (!open.has(id)) statusReadsAsked.current.delete(id);
-    if (!listed.length) return;
     const byHostId = new Map(listed.map((row) => [row.session.id, row]));
     const runStates = new Map<string, boolean>();
+    const inputs = new Map<string, ListedInput>();
+    listedVersions.current.clear();
     for (const session of sessionsRef.current) {
-      const hostId = remoteSessionFor(session.id);
-      const row = hostId ? byHostId.get(hostId) : undefined;
+      // A local session has its Host id; a remote tab is bound to one.
+      const row = byHostId.get(remoteSessionFor(session.id) ?? session.id);
       const state = listedTabState(row, lastRemoteSnapshot.current.get(session.id), {
         busy: !!session.busy,
         needsInput: sessionNeedsInput(session),
@@ -165,11 +180,18 @@ export function useRemoteHostSync(): RemoteHostSync {
       });
       if (!state || !row) continue;
       runStates.set(session.id, state.busy);
+      listedVersions.current.set(session.id, row.session.updatedAt);
+      if (state.input !== "none" || sessionNeedsInput(session)) inputs.set(session.id, state.input);
       if (state.read && statusReadsAsked.current.get(session.id) !== row.session.updatedAt) {
         statusReadsAsked.current.set(session.id, row.session.updatedAt);
         requestRemoteStatusRead(session.id);
       }
     }
+    setListedInputs((current) =>
+      current.size === inputs.size && [...inputs].every(([id, input]) => current.get(id) === input)
+        ? current
+        : inputs,
+    );
     if (!runStates.size) return;
     setSessions((current) => {
       let changed = false;
@@ -197,5 +219,6 @@ export function useRemoteHostSync(): RemoteHostSync {
     linkedSessionUpdatesRef,
     onRemoteSnapshot,
     applyListedRunStates,
+    listedInputs,
   };
 }

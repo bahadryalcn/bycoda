@@ -50,6 +50,7 @@ Read only the section needed for the change. Source owners remain in [the surfac
 
 ## Activity and snapshots
 
+- A waiting question or approval reaches Activity from the Host's session list, never only from a transcript. Host summaries carry `inputKind` while `needsInput` is true, and both follow `sessionNeedsInput`: an answer on its way clears them on every device. For an open tab, a list newer than its transcript decides what the row shows (`withListedInput`, display only). Chats without a project and this computer's own Host are always listed.
 - Keep interrupted warnings in local/global/recent lists through partial history loading until continuation. Order/time filters use `lastActivityAt`, falling back to `updatedAt` for old summaries. Quit/recovery preserves activity while `updatedAt` still advances for Host synchronization and conflict checks.
 
 - Last Sessions reads seven-day history from the Host session index in bounded revision-fenced pages. Keep the previous complete result during refresh, retry a changed snapshot, and recheck Host ownership before publishing the assembled list. Metadata-only updates keep the active history stream.

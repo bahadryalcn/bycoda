@@ -25,8 +25,11 @@ import {
   useSessionLifecycleList,
 } from "../../../features/sessions/hooks/useSessionLifecycle";
 import {
+  localWaitingAgents,
   remoteLiveAgents,
   remoteSessionWait,
+  withListedInput,
+  type ListedInput,
   type RemoteRailSession,
 } from "../../../features/connections/model/remoteRailSessions";
 import {
@@ -159,18 +162,23 @@ export function useSessionWaits(
   return useStableState(next, waitMapsEqual);
 }
 
-/** Session ids waiting on the user (approval or question), plus their orchestration leads. */
-export function useApprovalSessionIds(sessions: Session[]): Set<string> {
+/** Session ids waiting on the user (approval or question), plus their orchestration leads.
+ * A list newer than a tab's transcript decides for that tab. */
+export function useApprovalSessionIds(
+  sessions: Session[],
+  listedInputs: ReadonlyMap<string, ListedInput>,
+): Set<string> {
   const nextApprovalSessionIds = useMemo(() => {
     const ids = new Set<string>();
     for (const session of sessions) {
-      if (sessionNeedsInput(session)) {
+      const listed = listedInputs.get(session.id);
+      if (listed ? listed !== "none" : sessionNeedsInput(session)) {
         ids.add(session.id);
         if (session.orchestrationLeadId) ids.add(session.orchestrationLeadId);
       }
     }
     return ids;
-  }, [sessions]);
+  }, [sessions, listedInputs]);
   return useStableState(nextApprovalSessionIds, setsEqual);
 }
 
@@ -232,6 +240,9 @@ export interface LiveAgentStatusDeps {
   tabs: WorkspaceTab[];
   /** Every listed host session of the rail's remote projects, opened here or not. */
   listedRemoteSessions: readonly RemoteRailSession[];
+  /** Sessions of this computer's Host, opened here or not. */
+  listedLocalSessions: readonly RemoteRailSession[];
+  listedInputs: ReadonlyMap<string, ListedInput>;
   unseenFinishedIds: Set<string>;
   unopenedRemote: Parameters<typeof remoteLiveAgents>[0];
   remoteUnseenFinishedIds: Parameters<typeof remoteLiveAgents>[1];
@@ -245,6 +256,8 @@ export function useLiveAgentStatus({
   sessions,
   tabs,
   listedRemoteSessions,
+  listedLocalSessions,
+  listedInputs,
   unseenFinishedIds,
   unopenedRemote,
   remoteUnseenFinishedIds,
@@ -254,10 +267,26 @@ export function useLiveAgentStatus({
   const sessionWaits = useSessionWaits(sessions, listedRemoteSessions);
   const nextLiveAgents = useMemo(
     () => [
-      ...liveAgentsFromSessions(sessions, unseenFinishedIds, sessionWaits),
+      ...withListedInput(
+        liveAgentsFromSessions(sessions, unseenFinishedIds, sessionWaits),
+        listedInputs,
+        sessions,
+      ),
       ...remoteLiveAgents(unopenedRemote, remoteUnseenFinishedIds),
+      ...localWaitingAgents(
+        listedLocalSessions,
+        new Set(sessions.map((session) => remoteSessionFor(session.id) ?? session.id)),
+      ),
     ],
-    [sessions, unseenFinishedIds, sessionWaits, unopenedRemote, remoteUnseenFinishedIds],
+    [
+      sessions,
+      unseenFinishedIds,
+      sessionWaits,
+      listedInputs,
+      unopenedRemote,
+      remoteUnseenFinishedIds,
+      listedLocalSessions,
+    ],
   );
   const stableLiveAgents = useStableState(nextLiveAgents, liveAgentsEqual);
   const ownedLiveSessionKeys = useMemo(() => {

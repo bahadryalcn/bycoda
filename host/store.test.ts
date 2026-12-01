@@ -967,6 +967,24 @@ describe("sparse journal checkpoints", () => {
     }
   });
 });
+it("summarizes what a session waits for, and clears a question once its answer is sent", () => {
+  const base = session("asking", "project");
+  const input = (patch: Partial<HostSession["session"]>) => {
+    const value = { ...base, session: { ...base.session, ...patch } };
+    const { needsInput, inputKind } = summary(value);
+    expect(needsInput).toBe(sessionNeedsInput(value.session));
+    return inputKind;
+  };
+  const approval: Block = { id: "a", role: "assistant", text: "", approval: { requestId: 1 } };
+  const question = { requestId: 2, questions: [] };
+  expect(input({})).toBeUndefined();
+  expect(input({ blocks: [approval] })).toBe("approval");
+  expect(input({ pendingQuestion: question, blocks: [approval] })).toBe("question");
+  expect(input({ pendingQuestion: { ...question, delivery: "unknown" } })).toBe("question");
+  expect(input({ pendingQuestion: { ...question, delivery: "sending" } })).toBeUndefined();
+  expect(input({ pendingQuestion: { ...question, delivery: "queued" } })).toBeUndefined();
+  expect(input({ pendingQuestion: question, worktreeRemoved: true })).toBeUndefined();
+});
 it("accepts a mirrored message author whose keys come back in another order", async () => {
   const store = new HostStore(join(open(), "author-order.db"));
   cleanups.push(async () => await store.close());
