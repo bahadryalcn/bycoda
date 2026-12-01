@@ -32,9 +32,6 @@ import {
 import { listWorktrees } from "../../../features/source-control/model/worktrees";
 import { createProjectWorktree } from "../../../features/source-control/model/remoteWorktrees";
 import type { useQuickSessionLaunch } from "../bridges/useQuickSessionLaunch";
-import type { useSessionDraftActions } from "../sessions/useSessionDraftActions";
-import type { useSessionLoading } from "../sessions/useSessionLoading";
-import type { useSubmitSession } from "../sessions/submit/useSubmitSession";
 import type { createVoiceWorkspaceActions } from "../bridges/useVoiceWorkspaceActions";
 import { handleRoomWorkspaceAction, isRoomWorkspaceAction } from "./roomWorkspaceControl";
 import {
@@ -54,14 +51,19 @@ export interface AppControlRequestDeps {
   launchQuickSessionRef: MutableRefObject<
     ReturnType<typeof useQuickSessionLaunch>["launchQuickSession"]
   >;
-  submitSessionRef: MutableRefObject<ReturnType<typeof useSubmitSession>["submitSession"]>;
-  ensureOpenSessionRef: MutableRefObject<ReturnType<typeof useSessionLoading>["ensureOpenSession"]>;
-  saveDraftRef: MutableRefObject<ReturnType<typeof useSessionDraftActions>["onSaveDraft"]>;
+  /** Opens the chat's tab, or wakes it, so that its pane can send the first message. */
+  openChatRef: MutableRefObject<
+    (
+      sessionId: string,
+      options?: { isCurrent?: () => boolean; workspaceRequestId?: string },
+    ) => Promise<boolean>
+  >;
 }
 /** Listens for `bycoda-control-request` (app and conversation CLI relays) and answers over `control_reply`. */
 export function useAppControlRequests({
   workspaceActions,
   launchQuickSessionRef,
+  openChatRef,
 }: AppControlRequestDeps): void {
   useHistorySourceRegistration();
   const appReceipts = useRef(new Map<string, { signature: string; promise: Promise<unknown> }>());
@@ -299,7 +301,15 @@ export function useAppControlRequests({
             return result;
           }
           if (payload.action === "workspace.sessions.submit")
-            return submitRoomSession(payload.input, targetContext, context.authorize);
+            return submitRoomSession(payload.input, targetContext, context.authorize, (id) =>
+              // Opening can change the privacy projection, which waits for every other effect to
+              // end. Its id lets it run inside this one. The target is not valid until it is done,
+              // so it is checked afterwards and not here.
+              openChatRef.current(id, {
+                isCurrent: () => !disposed,
+                workspaceRequestId: payload.id,
+              }),
+            );
           if (payload.action === "workspace.sessions.submit.status")
             return readRoomSubmission(payload.input, targetContext, context.authorize);
           if (isRoomWorkspaceAction(payload.action))
@@ -793,6 +803,8 @@ export function useAppControlRequests({
             text,
             draft,
             allows,
+            open: (chatId) =>
+              openChatRef.current(chatId, { isCurrent: () => !disposed && allows(session) }),
             admit: async () => {
               if (disposed || !allows(session))
                 throw new Error("Session is unavailable in this project");
@@ -934,5 +946,5 @@ export function useAppControlRequests({
       deactivateRoomPrivacyProjection();
       unlisten?.();
     };
-  }, [workspaceActions, launchQuickSessionRef]);
+  }, [workspaceActions, launchQuickSessionRef, openChatRef]);
 }

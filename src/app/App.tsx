@@ -2052,12 +2052,8 @@ function Workspace({
   });
   const launchQuickSessionRef = useRef(launchQuickSession);
   launchQuickSessionRef.current = launchQuickSession;
-  const submitSessionRef = useRef(submitWhenOpen);
-  submitSessionRef.current = submitWhenOpen;
-  const saveDraftRef = useRef(onSaveDraft);
-  saveDraftRef.current = onSaveDraft;
-  const ensureOpenSessionRef = useRef(ensureOpenSession);
-  ensureOpenSessionRef.current = ensureOpenSession;
+  const openChatRef = useRef(onSelectHistorySession);
+  openChatRef.current = onSelectHistorySession;
 
   const { onUpdatePlan, onBuildPlan } = usePlanActions({ onSubmit });
 
@@ -2208,9 +2204,7 @@ function Workspace({
   useAppControlRequests({
     workspaceActions: voiceApp.workspace,
     launchQuickSessionRef,
-    submitSessionRef,
-    ensureOpenSessionRef,
-    saveDraftRef,
+    openChatRef,
   });
 
   const { queueWorkerPanes, orchestrationWorkers } = useOrchestrationWorkerPanes({

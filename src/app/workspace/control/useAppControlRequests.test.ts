@@ -43,9 +43,7 @@ it("delivers control to the intended window and disposes a late registration", a
   mocks.invoke.mockResolvedValue(undefined);
   const deps = {
     launchQuickSessionRef: { current: vi.fn() },
-    submitSessionRef: { current: vi.fn() },
-    ensureOpenSessionRef: { current: vi.fn() },
-    saveDraftRef: { current: vi.fn() },
+    openChatRef: { current: vi.fn() },
   } as unknown as AppControlRequestDeps;
   function Harness() {
     useAppControlRequests(deps);

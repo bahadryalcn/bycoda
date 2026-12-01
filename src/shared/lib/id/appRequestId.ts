@@ -12,3 +12,7 @@ export async function appRequestCommandId(sessionId: string, requestId: string):
   );
   return `request-${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
+
+/** Whether a command or message id is from the request of a Room or an agent. */
+export const isAppRequestId = (id: string | undefined): boolean =>
+  !!id && /^request-[0-9a-f]{64}$/.test(id);

@@ -29,13 +29,12 @@ export async function acceptQuickLaunch(
       sessionId: string,
       text: string,
       attachments: Attachment[],
-      options?: { intent?: "plan" | "orchestrate"; appRequestId?: string },
+      options?: { intent?: "plan" | "orchestrate" },
     ) => SubmissionAcceptance;
     saveDraft?: (
       sessionId: string,
       text: string,
       attachments: Attachment[],
-      requestId: string,
     ) => SubmissionAcceptance;
   },
   placement?: { direction: SplitDir; besideSessionId: string },
@@ -89,14 +88,13 @@ export async function acceptQuickLaunch(
   if (launch.draft) {
     if (
       !workspace.saveDraft ||
-      !(await workspace.saveDraft(session.id, launch.prompt, attachments, deliveryId))
+      !(await workspace.saveDraft(session.id, launch.prompt, attachments))
     ) {
       throw new Error("The workspace could not save the session draft yet.");
     }
   } else if (
     !(await workspace.submit(session.id, launch.prompt, attachments, {
       ...(launch.intent ? { intent: launch.intent } : {}),
-      appRequestId: deliveryId,
     }))
   ) {
     throw new Error("The workspace could not accept the queued session yet.");

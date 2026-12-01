@@ -31,7 +31,6 @@ export function addSessionDraft(
   session: Session,
   text: string,
   attachments: Attachment[] = [],
-  appRequestId?: string,
 ): Session {
   if (sessionDraftBlock(session)) return session;
   const title = canReplaceSessionTitle(
@@ -52,7 +51,6 @@ export function addSessionDraft(
         text,
         ...(attachments.length ? { attachments } : {}),
         draft: true,
-        ...(appRequestId ? { appRequestId } : {}),
       },
     ],
   };
@@ -67,7 +65,7 @@ export function useSessionDraftActions({
   setStoredLinkedSessions,
 }: SessionDraftActionDeps) {
   const onSaveDraft = useCallback(
-    (sessionId: string, text: string, attachments: Attachment[] = [], appRequestId?: string) => {
+    (sessionId: string, text: string, attachments: Attachment[] = []) => {
       const current = sessionsRef.current.find((session) => session.id === sessionId);
       if (current && (hostSessionBinding(current) || remoteSessionProject(current)))
         return !!remoteSessionActions(sessionId)?.saveDraft(text, attachments);
@@ -85,7 +83,7 @@ export function useSessionDraftActions({
       setSessions((prev) =>
         prev.map((session) =>
           session.id === sessionId && !sessionDraftBlock(session)
-            ? addSessionDraft(session, text, attachments, appRequestId)
+            ? addSessionDraft(session, text, attachments)
             : session,
         ),
       );

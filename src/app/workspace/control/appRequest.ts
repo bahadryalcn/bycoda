@@ -5,6 +5,12 @@ import {
   remoteSessionFor,
   sessionExecutionClientForMachine,
 } from "../../../features/connections/model/connections";
+import {
+  confirmFirstRequest,
+  handedOverRequest,
+  handOverFirstRequest,
+  type HandedOverRequest,
+} from "../../../features/connections/model/firstRequest";
 import { refreshLocalHostSessions } from "../../../features/connections/model/localHost";
 import { isMachineEnabled } from "../../../features/connections/model/machineEnabled";
 import type { HostSession } from "../../../features/connections/model/protocol";
@@ -15,10 +21,17 @@ import {
 } from "../../../features/connections/model/remoteOutbox";
 import { remoteSessionAdditionalDirs } from "../../../features/connections/model/remoteSessionDirs";
 import {
+  remoteSessionActions,
+  waitForRemoteSessionActions,
+} from "../../../features/connections/model/remoteSessionActions";
+import {
   gateSendBudget,
   sendBudgetIdentity,
 } from "../../../features/connections/model/sendBudgetGate";
-import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
+import {
+  hostSessionBinding,
+  sessionRunsHere,
+} from "../../../features/connections/model/sessionExecutionBinding";
 import {
   remoteSessionProject,
   remoteSessionProjectKey,
@@ -78,14 +91,10 @@ async function connectedBinding(session: Session): Promise<StartedChat | undefin
   };
 }
 
-async function startedBinding(
-  session: Session,
-  connected = false,
-): Promise<StartedChat | undefined> {
-  if (connected && remoteSessionProject(session)) return connectedBinding(session);
-  if (!hostSessionBinding(session)?.created) await refreshLocalHostSessions();
+/** The chat on this computer's Host. An unstarted chat already has the id it will get there. */
+function localBinding(session: Session, created: boolean): StartedChat | undefined {
   const binding = hostSessionBinding(session);
-  if (!binding?.created) return undefined;
+  if (!binding || binding.created !== created) return undefined;
   const { machineId, environmentId, sessionId, projectId } = binding;
   return {
     machineId,
@@ -95,6 +104,15 @@ async function startedBinding(
     outboxKey: session.cwd,
     connected: false,
   };
+}
+
+async function startedBinding(
+  session: Session,
+  connected = false,
+): Promise<StartedChat | undefined> {
+  if (connected && remoteSessionProject(session)) return connectedBinding(session);
+  if (!hostSessionBinding(session)?.created) await refreshLocalHostSessions();
+  return localBinding(session, true);
 }
 
 function readSession(binding: StartedChat): Promise<HostSession> {
@@ -172,24 +190,156 @@ export type AppRequestInput = {
   allows: (session: Session) => boolean;
   /** Checked after every wait, and last of all directly before the message leaves. Throws to refuse. */
   admit: () => Promise<void>;
+  /**
+   * Opens or wakes the tab of an unstarted chat of this computer, because only its pane can start
+   * it. Without this, an unstarted chat is refused.
+   */
+  open?: (sessionId: string) => Promise<boolean>;
 };
 
-/**
- * Sends a message, or saves a draft, for a Room or an agent in a started chat. It goes straight to
- * the Host, because a closed or sleeping chat has no pane. The answer is the Host's own record: a
- * request it already recorded is never sent again. `AppRequestUnknownError` means the request may
- * have been sent; any other error means this call sent nothing.
- */
-export async function sendAppRequest(
+type AppRequestResult = { alreadyRecorded: boolean; draft: boolean };
+
+function recordedResult(
+  { block }: AppRequestRecord,
+  { text, draft }: Pick<AppRequestInput, "text" | "draft">,
+  alreadyRecorded: boolean,
+): AppRequestResult {
+  // Without the message its text cannot be compared, so nothing says it is the same request.
+  if (!block) throw new AppRequestUnknownError();
+  if (block.role !== "user" || block.text !== text)
+    throw new Error("Request ID belongs to a different submission.");
+  if (block.draft && !draft) throw new Error("Request ID belongs to an unsent draft.");
+  return { alreadyRecorded, draft: !!block.draft };
+}
+
+const CHECK_MS = 500;
+/** A pane that just opened still loads its models and the Host's capabilities. */
+const READY_CHECKS = 10;
+const RECEIPT_CHECKS = 60;
+const nextCheck = () => new Promise<void>((resolve) => setTimeout(resolve, CHECK_MS));
+
+/** Waits for the Host's record of a request that a pane or the outbox has. */
+async function firstRequestResult(
   input: AppRequestInput,
-): Promise<{ alreadyRecorded: boolean; draft: boolean }> {
+  binding: StartedChat,
+  commandId: string,
+  alreadyRecorded: boolean,
+  request?: HandedOverRequest,
+): Promise<AppRequestResult> {
+  for (let check = 0; check < RECEIPT_CHECKS; check += 1) {
+    if (check) await nextCheck();
+    // Read before the record: once the pane's attempt has ended, it can add no record.
+    const refusal = request?.finished ? request.refusal : undefined;
+    const record = await readRecord(binding, commandId).catch(() => undefined);
+    if (record) {
+      confirmFirstRequest(commandId);
+      return recordedResult(record, input, alreadyRecorded);
+    }
+    if (refusal !== undefined)
+      throw new Error(`Session could not accept the submission: ${refusal}`);
+  }
+  throw new AppRequestUnknownError();
+}
+
+/**
+ * Starts a chat with the request. Its pane creates the chat, with the request's fixed id as the id
+ * of the first message. An attempt that a pane or the outbox already has is only waited for.
+ */
+async function sendFirstRequest(
+  input: AppRequestInput,
+  binding: StartedChat,
+  open: NonNullable<AppRequestInput["open"]>,
+): Promise<AppRequestResult> {
+  const { session, text, draft = false, allows, admit } = input;
+  const commandId = await appRequestCommandId(binding.sessionId, input.requestId);
+  const requireSame = (firstText: string | undefined, firstDraft: boolean) => {
+    if (firstText !== text || firstDraft !== draft)
+      throw new Error("Request ID belongs to a different submission.");
+  };
+  const current = () => sessionsRef.current.find((entry) => entry.id === session.id) ?? session;
+  const requireAllowed = () => {
+    if (!allows(current())) throw new Error("Session is unavailable in this project.");
+  };
+  const unknown = (cause: unknown): never => {
+    // An earlier attempt may be saved or recorded there, so this is not a refusal.
+    throw new AppRequestUnknownError({ cause });
+  };
+
+  for (let check = 0; check < READY_CHECKS; check += 1) {
+    if (check) await nextCheck();
+    // The outbox is read first: a create leaves it only after the Host has the chat.
+    const { command: pending } = await readDurableRemoteCommand(
+      binding.outboxKey,
+      binding.environmentId,
+      null,
+      session.id,
+    ).catch(unknown);
+    const started = await startedBinding(session).catch(unknown);
+    await admit();
+    // Nothing below waits before the handover, except opening the chat, which starts over.
+    const earlier = handedOverRequest(commandId);
+    if (earlier) {
+      requireSame(earlier.text, earlier.draft);
+      return firstRequestResult(input, binding, commandId, true, earlier);
+    }
+    if (started) return sendAppRequest(input);
+    if (pending) {
+      const first = pending.type === "create" ? pending.firstTurn : undefined;
+      if (first?.commandId !== commandId)
+        throw new Error("Session is busy with an earlier message.");
+      requireSame(first.text, first.type === "draft");
+      return firstRequestResult(input, binding, commandId, true);
+    }
+    requireAllowed();
+    if (current().busy || sessionDraftBlock(current()))
+      throw new Error("Session is busy or has an unsent draft.");
+    const actions = remoteSessionActions(session.id);
+    if (!actions) {
+      if (!(await open(session.id)) || !(await waitForRemoteSessionActions(session.id)))
+        throw new Error("This chat could not be opened. Nothing was sent.");
+      continue;
+    }
+    if (!actions.submitRequest) break;
+    const request = handOverFirstRequest(
+      {
+        commandId,
+        text,
+        draft,
+        admit: async () => {
+          await admit();
+          requireAllowed();
+        },
+      },
+      actions.submitRequest,
+    );
+    if (request) return firstRequestResult(input, binding, commandId, false, request);
+  }
+  throw new Error("This chat cannot take its first message now. Nothing was sent.");
+}
+
+/**
+ * Sends a message, or saves a draft, for a Room or an agent. In a started chat it goes straight to
+ * the Host, because a closed or sleeping chat has no pane. With `open`, the pane of an unstarted
+ * chat starts it. The answer is the Host's own record: a request it already recorded is never sent
+ * again. `AppRequestUnknownError` means the request may have been sent; any other error means this
+ * call sent nothing.
+ */
+export async function sendAppRequest(input: AppRequestInput): Promise<AppRequestResult> {
   const { session, requestId, text, draft = false, ciContext, allows, admit } = input;
   // The Host runs these instead of recording a message.
   if (isClearSessionCommand(text) || /^\s*\/compact\s*$/i.test(text))
     throw new Error("Chat commands cannot be sent this way.");
   const binding = await startedBinding(session, input.connected);
   await admit();
-  if (!binding) throw new Error("This chat has not started. Send its first message in the app.");
+  if (!binding) {
+    const unstarted =
+      !ciContext && sessionRunsHere(session) && !remoteSessionProject(session)
+        ? localBinding(session, false)
+        : undefined;
+    if (!input.open || !unstarted)
+      throw new Error("This chat has not started. Send its first message in the app.");
+    return sendFirstRequest(input, unstarted, input.open);
+  }
   const commandId = await appRequestCommandId(binding.sessionId, requestId);
 
   const recorded = await readRecord(binding, commandId).catch((cause: unknown) => {
@@ -197,14 +347,7 @@ export async function sendAppRequest(
     throw cause instanceof AppRequestUnknownError ? cause : new AppRequestUnknownError({ cause });
   });
   await admit();
-  if (recorded) {
-    // Without the message its text cannot be compared, so nothing says it is the same request.
-    if (!recorded.block) throw new AppRequestUnknownError();
-    if (recorded.block.role !== "user" || recorded.block.text !== text)
-      throw new Error("Request ID belongs to a different submission.");
-    if (recorded.block.draft && !draft) throw new Error("Request ID belongs to an unsent draft.");
-    return { alreadyRecorded: true, draft: !!recorded.block.draft };
-  }
+  if (recorded) return recordedResult(recorded, input, true);
 
   const readFree = async () => {
     const host = await readSession(binding);
