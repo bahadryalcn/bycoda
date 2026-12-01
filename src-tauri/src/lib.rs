@@ -81,7 +81,7 @@ mod pty;
 mod pty_runtime_logs;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod quick_composer;
-#[cfg(any(target_os = "macos", target_os = "windows", test))]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod quick_native;
 mod rate_limits;
 mod remote;

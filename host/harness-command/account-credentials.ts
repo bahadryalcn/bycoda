@@ -3,9 +3,14 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 import { desktopDataDirs } from "../providers/desktop-data-dirs";
-import { providerAccountDir, providerAccountEnvironment } from "../providers/provider-accounts";
+import {
+  managedAccountDir,
+  providerAccountDir,
+  providerAccountEnvironment,
+} from "../providers/provider-accounts";
 import { providerLaunch } from "../process";
 import { readStateFile, writeFileAtomic } from "../storage/atomic-write";
+import { deleteClaudeKeychain, type KeychainRemover } from "../usage/limits-keychain";
 
 const SIGN_OUT_DEADLINE_MS = 30_000;
 const TERMINAL_PREFIX = "terminal-";
@@ -35,13 +40,15 @@ async function disconnectTerminalProfile(provider: string, accountId: string): P
  * Host side of `provider_account_remove`. The default profile and `credentialsOnly` sign out
  * through the provider CLI itself (it clears its own credential store, keychains included, and
  * the shared CLI home with its settings and history is never deleted). A named profile's
- * directory is removed. `resolveBinary` is the Host's resolved provider executable.
+ * directory is removed, after its macOS Keychain item when it is a Claude profile.
+ * `resolveBinary` is the Host's resolved provider executable.
  */
-// shortcut: no macOS Keychain entry cleanup and no stop of running provider processes of that
-// account; upgrade when a removed profile is seen to leave a keychain credential or a live child.
+// shortcut: no stop of running provider processes of that account; upgrade when a removed profile
+// is seen to leave a live child.
 export async function removeProviderAccountCredentials(
   args: RemoveArgs,
   resolveBinary: (provider: RemoveArgs["provider"]) => Promise<string>,
+  keychain: { platform?: string; run?: KeychainRemover } = {},
 ): Promise<null> {
   const { provider, accountId } = args;
   if (accountId.startsWith(TERMINAL_PREFIX)) {
@@ -74,7 +81,16 @@ export async function removeProviderAccountCredentials(
     }
     return null;
   }
-  const dir = await providerAccountDir(provider, accountId);
+  const roots = await desktopDataDirs();
+  const dir = await providerAccountDir(provider, accountId, roots);
+  if (provider === "claude") {
+    // Before the folder: a failed removal keeps the profile, so the owner can retry it. The folder
+    // can already be gone (a cancelled sign-in takes its folder back) while the item remains.
+    const selectors = dir
+      ? [dir]
+      : roots.map((root) => managedAccountDir(root, provider, accountId));
+    for (const selector of selectors) await deleteClaudeKeychain(selector, keychain);
+  }
   if (!dir) return null;
   const info = await lstat(dir);
   if (info.isSymbolicLink() || info.isFile()) await unlink(dir);

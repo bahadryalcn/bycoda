@@ -1047,21 +1047,6 @@ fn proc_group_running(pid: i32) -> bool {
     })
 }
 
-#[cfg(unix)]
-fn process_alive(pid: u32) -> bool {
-    if pid == 0 {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        unsafe { libc::kill(pid as i32, 0) == 0 }
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-        false
-    }
-}
 fn resolve_cursor_agent() -> Option<PathBuf> {
     let home = dirs_home().map(PathBuf::from);
     let mut candidates: Vec<PathBuf> = Vec::new();
@@ -2332,7 +2317,6 @@ mod login_shell_cache_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::process::CommandExt;
 
     #[cfg(unix)]
     #[test]

@@ -197,6 +197,11 @@ async function terminalProfile(root: string, provider: string, id: string) {
   }
 }
 
+/** Where a managed profile lives under a data root, present or not. Claude's Keychain item is named after this exact string. */
+export function managedAccountDir(root: string, provider: string, accountId: string): string {
+  return join(root, "provider-accounts", provider, accountId);
+}
+
 /** The profile directory the desktop app uses for this account, if present here. */
 export async function providerAccountDir(
   provider: string,
@@ -207,7 +212,7 @@ export async function providerAccountDir(
   for (const root of roots) {
     const dir = accountId.startsWith(TERMINAL_PREFIX)
       ? await terminalProfile(root, provider, accountId)
-      : join(root, "provider-accounts", provider, accountId);
+      : managedAccountDir(root, provider, accountId);
     if (dir && (await isDirectory(dir))) return dir;
   }
   return null;
