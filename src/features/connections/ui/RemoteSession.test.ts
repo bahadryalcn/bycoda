@@ -4605,6 +4605,59 @@ it("steers a running host turn", async () => {
   expect(remoteOverrides.session?.queuedMessages ?? []).toHaveLength(0);
 });
 
+const pendingChoices: [string, () => void][] = [
+  ["permission mode", () => remoteOverrides.onRuntimeModeChange!("shell", "auto")],
+  ["effort", () => remoteOverrides.onModelSettingsChange!("shell", { effort: "low" })],
+];
+
+it.each(pendingChoices)(
+  "steers the running turn while a new %s waits for the next turn",
+  async (_, change) => {
+    steerSupported = true;
+    openRunningChat();
+    await renderRemoteProbe();
+    await act(async () => change());
+    expect(remoteOverrides.remoteFeatures.steer).toBe(true);
+    await act(async () => {
+      expect(
+        remoteOverrides.onSubmit!("shell", "Continue with this", [], {
+          followUpBehavior: "steer",
+        }),
+      ).toBe(true);
+    });
+    await settle();
+    expect(commands.filter((command) => command.type === "steer")).toMatchObject([
+      { runId: "run-1", text: "Continue with this" },
+    ]);
+    // The choice itself still waits: a running turn is never reconfigured.
+    expect(commands.filter((command) => command.type === "configure")).toHaveLength(0);
+  },
+);
+
+it.each(pendingChoices)(
+  "steers a queued row while a new %s waits for the next turn",
+  async (_, change) => {
+    sharedQueueSupported = true;
+    steerSupported = true;
+    hostQueue = {
+      messages: [{ id: "later", text: "Do this now", attachments: [] }],
+      revision: 2,
+      status: "active",
+    };
+    openRunningChat();
+    await renderRemoteProbe();
+    await vi.waitFor(() => expect(remoteOverrides.session?.queuedMessages).toHaveLength(1));
+    await act(async () => change());
+    await act(async () => {
+      expect(await remoteOverrides.onSteerQueuedMessage!("shell", "later")).toBe(true);
+    });
+    expect(commands.filter((command) => command.type === "steer")).toMatchObject([
+      { runId: "run-1", queued: { id: "later" } },
+    ]);
+    expect(commands.filter((command) => command.type === "configure")).toHaveLength(0);
+  },
+);
+
 it("shows follow-up attachment preparation and refuses repeated Send while keeping explicit Queue", async () => {
   steerSupported = true;
   openRunningChat();
