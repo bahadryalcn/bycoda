@@ -23,13 +23,14 @@ function runtime(
   profile: () => Promise<{ criticalExclusions?: Exclusion[] }> = async () => ({
     criticalExclusions: [],
   }),
+  blocks: unknown[] = [],
 ) {
   const call = vi.fn(async () => ({ approved: false, operationHash: "a".repeat(64) }));
   const dependencies = {
     crews: {},
     assistant: { request: vi.fn(), profile },
     engine: { store: { project: async () => ({ cwd: "/repo" }) } },
-    featureSession: async () => ({ projectId: "p", session: { runtimeMode } }),
+    featureSession: async () => ({ projectId: "p", session: { runtimeMode, blocks } }),
     conversationDesktop: { call },
   } as unknown as Dependencies;
   return { approve: createManagementRuntime(dependencies).approveManagementOperation, call };
@@ -114,6 +115,29 @@ describe("management approval in a coding session", () => {
       approve(push("refs/heads/main"), session, async () => true),
     ).resolves.toMatchObject({ approved: false });
     expect(call).toHaveBeenCalledOnce();
+  });
+
+  it("lets Operator answer only its own list, and only in a chat where the owner turned it on", async () => {
+    const on = [{ id: "m1", role: "user", text: "sort the chats", bycoda: true }];
+    const operator = runtime("supervised", undefined, on);
+    await expect(
+      operator.approve(operation("sessions.draft"), session, async () => true),
+    ).resolves.toEqual({ ...autoApproved, approvedBy: "sessionOperator" });
+    expect(operator.call).not.toHaveBeenCalled();
+    await expect(
+      operator.approve(operation("sessions.draft"), session, async () => false),
+    ).rejects.toThrow("Conversation authority revoked.");
+    for (const action of ["desktop.act", "git.push", "social.send", "providers.quota.refresh"])
+      await expect(
+        operator.approve(operation(action), session, async () => true),
+      ).resolves.toMatchObject({ approved: false });
+    expect(operator.call).toHaveBeenCalledTimes(4);
+
+    const off = runtime("supervised");
+    await expect(
+      off.approve(operation("sessions.draft"), session, async () => true),
+    ).resolves.toMatchObject({ approved: false });
+    expect(off.call).toHaveBeenCalledOnce();
   });
 
   it("never approves after the session authority was revoked", async () => {

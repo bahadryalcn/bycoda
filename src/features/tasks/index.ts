@@ -8,3 +8,4 @@ export type * as backgroundSessionApi from "./public/backgroundSession";
 export type * as workExecutorApi from "./public/workExecutor";
 export type * as hostTasksApi from "./public/hostTasks";
 export type * as workBoardApi from "./public/workBoard";
+export type * as sessionEpicsApi from "./public/sessionEpics";

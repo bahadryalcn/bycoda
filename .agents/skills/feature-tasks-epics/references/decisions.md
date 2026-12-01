@@ -39,3 +39,19 @@ Owner decision K2, 2026-11-28, work hub plan, source: owner chat (translated):
 > K2 "Rename `goal` to `epic` in code last, in its own phase; leave the providers' `/goal` and the session Goal panel alone."
 
 Recorded decision (2026-11-29): code, RPC (`epics.*`, `sprints.epicContext`), contracts, tools, desktop, Host and mobile say epic, with no wire aliases for the old names. Stored data keeps its names until the owner approves a one-time conversion: SQLite tables and columns (`goals`, `goal_id`, `sprint_goal_contexts`), stored enum values and id prefixes (`source: "goal"`, `goal.planner`, `goal-final:`), and JSON keys, which `host/storage/stored-epic-names.ts` maps on every statement. The sprint focus field stays `Sprint.goal`; provider `/goal` and the session Goal panel are not epics.
+
+## Orchestrator messages become epics
+
+Owner request, 2026-12-01:
+
+> "C. Kapalı görünen özellikler: Bunları yeniden çalışır hale getir, gerekiyorsa Host tarafını da yaz."
+> "26. Operator ve Orchestrator seçenekleri."
+
+(Make the features that look turned off work again, and write the Host part if needed. Operator
+and Orchestrator options.)
+
+Recorded decision: an owner's Orchestrator message becomes one epic with plan approval and final
+review. There is no second engine. The link between the message and its epic is saved in the
+transaction that accepts the message, so a retry, a lost reply or a restart never makes a second
+epic. A Stop of that turn is saved before the epic is cancelled, and a Host start finishes it.
+The conversation's own agent only reports that planning started.

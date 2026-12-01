@@ -135,3 +135,17 @@ annotation tools still state that arbitrary scripts and selectors cannot be exec
 that remains true for the shared browser. `headless.page` does run caller scripts and
 selectors, but only in bykit's own isolated headless profile, which holds none of the
 owner's cookies or logins.
+
+## Operator is a standing approval for a closed list
+
+Owner request, 2026-12-01:
+
+> "C. Kapalı görünen özellikler: Bunları yeniden çalışır hale getir, gerekiyorsa Host tarafını da yaz."
+> "26. Operator ve Orchestrator seçenekleri."
+
+(Make the features that look turned off work again, and write the Host part if needed. Operator
+and Orchestrator options.)
+
+Recorded decision: Operator adds no tools and no access mode. The Host answers the approval only
+for the actions in `host/operator/operator-access.ts`, and a new action keeps its approval. Only
+the Host turns Operator on, from a message the owner sent, and never from stored text.
