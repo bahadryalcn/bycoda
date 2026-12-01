@@ -236,6 +236,7 @@ export function ModelExtrasPanel({
             <div className="w-[60%] min-w-0 shrink-0">
               <AutoCompactWindowSlider
                 inline
+                resettable
                 setting={setting}
                 label={label}
                 value={value}

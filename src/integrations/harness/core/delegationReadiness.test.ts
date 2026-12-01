@@ -103,7 +103,8 @@ it("tells model and owner when a Host advisor is unreachable, never for Claude's
   // A Claude advisor is a Host child for any other main harness, and on another account.
   expect(needsHostDelegation("codex", claudeAdvisor, undefined)).toBe(true);
   const otherAccount = {
-    crossAdvisor: '{"harness":"claude","model":"claude:fable-5-2","providerAccountId":"home"}',
+    crossAdvisor:
+      '{"harness":"claude","model":"claude:fable-5-2","providerAccountId":"home","accountChosen":true}',
   };
   expect(needsHostDelegation("claude", otherAccount, "home")).toBe(false);
   expect(needsHostDelegation("claude", otherAccount, "work")).toBe(true);

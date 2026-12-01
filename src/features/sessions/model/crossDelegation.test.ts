@@ -118,9 +118,8 @@ describe("crossDelegationSettings", () => {
           delegationOptionSelected(setting, values, option.value),
         );
         expect(selected).toHaveLength(1);
-        // Without an account, a Claude chat's Claude advisor runs on the chat's own account.
         expect(selected[0].label).toContain(
-          setting === advisor && model.harness === "claude" ? "Work" : "Default",
+          setting === advisor && model.harness === "claude" ? "Chat's account" : "Default",
         );
       }
       // Native selects compare serialized values; retain the saved wire reference.
@@ -149,7 +148,7 @@ describe("crossDelegationSettings", () => {
     },
   );
 
-  it("lists every Claude account's advisors in a Claude chat, its own account first", () => {
+  it("offers the chat's account first and tells a chosen account from an old saved one", () => {
     const accounts = {
       claude: [
         { id: "work", label: "Work" },
@@ -160,30 +159,63 @@ describe("crossDelegationSettings", () => {
         { id: "home", label: "Home" },
       ],
     };
-    const saved = { ...ref("claude", CLAUDE_SONNET.id), providerAccountId: "work" };
-    const values = { crossAdvisor: encodeAdvisor(saved)! };
-    const { advisor, subagents } = settingsFor({
-      currentAccountId: "home",
-      harnesses: ["codex", "claude"],
-      accountChoices: true,
-      source: { ...source, accounts },
-      values,
-    });
+    const onWork = { ...ref("claude", CLAUDE_SONNET.id), providerAccountId: "work" };
+    const menu = (saved: DelegateModelRef, currentAccountId: string | undefined = "home") => {
+      const values = { crossAdvisor: encodeAdvisor(saved)! };
+      const settings = settingsFor({
+        currentAccountId,
+        harnesses: ["codex", "claude"],
+        accountChoices: true,
+        source: { ...source, accounts },
+        values,
+      });
+      const selected = settings.advisor.options.filter((option) =>
+        delegationOptionSelected(settings.advisor, values, option.value),
+      );
+      expect(selected.map((option) => decodeAdvisor(option.value))).toEqual([saved]);
+      return { ...settings, selected: selected[0]!.label };
+    };
+    const { advisor, subagents, selected } = menu(onWork);
     const labels = advisor.options.map((option) => option.label);
     expect(labels.slice(0, 5)).toEqual([
       "Off",
-      "Claude Code · Opus 5.5 · Home",
-      "Claude Code · Sonnet 5 · Home",
+      "Claude Code · Opus 5.5 · Chat's account",
+      "Claude Code · Sonnet 5 · Chat's account",
       "Claude Code · Opus 5.5 · Work",
       "Claude Code · Sonnet 5 · Work",
     ]);
     expect(labels.filter((label) => label.startsWith("Codex"))).toHaveLength(4);
     expect(advisor.description).toContain("built-in advisor");
-    const selected = advisor.options.filter((option) =>
-      delegationOptionSelected(advisor, values, option.value),
-    );
-    expect(selected.map((option) => option.label)).toEqual(["Claude Code · Sonnet 5 · Work"]);
-    expect(decodeAdvisor(selected[0]!.value)).toEqual(saved);
+    // Nobody chose this saved account, so the advisor is on the chat's, and its value stays.
+    expect(selected).toBe("Claude Code · Sonnet 5 · Chat's account");
+    const [own, , named] = advisor.options.slice(1).map((option) => decodeAdvisor(option.value));
+    expect(own).toEqual({ ...ref("claude", CLAUDE_OPUS.id), providerAccountId: "home" });
+    expect(named).toEqual({
+      ...ref("claude", CLAUDE_OPUS.id),
+      providerAccountId: "work",
+      accountChosen: true,
+    });
+    const chosen: DelegateModelRef = { ...onWork, accountChosen: true };
+    expect(menu(chosen).selected).toBe("Claude Code · Sonnet 5 · Work");
+    // A chosen account stays a row of its own while it is also the chat's account.
+    expect(menu(chosen, "work").selected).toBe("Claude Code · Sonnet 5 · Work");
+    // Extras and task helpers may not know the chat's account: no listed account stands for it.
+    const unknown = settingsFor({
+      harnesses: ["claude"],
+      accountChoices: true,
+      source: { ...source, accounts },
+      values: { crossAdvisor: encodeAdvisor(ref("claude", CLAUDE_SONNET.id))! },
+    }).advisor;
+    expect(unknown.options.map((option) => option.label)).toEqual([
+      "Off",
+      "Claude Code · Opus 5.5 · Chat's account",
+      "Claude Code · Sonnet 5 · Chat's account",
+      "Claude Code · Opus 5.5 · Work",
+      "Claude Code · Sonnet 5 · Work",
+      "Claude Code · Opus 5.5 · Home",
+      "Claude Code · Sonnet 5 · Home",
+    ]);
+    expect(decodeAdvisor(unknown.options[1]!.value)).toEqual(ref("claude", CLAUDE_OPUS.id));
     // Subagents are Host children on their own accounts.
     expect(subagents.options.filter((option) => option.label.startsWith("Claude"))).toHaveLength(4);
     const codexConversation = settingsFor({
@@ -195,6 +227,7 @@ describe("crossDelegationSettings", () => {
     expect(
       codexConversation.options.filter((option) => option.label.startsWith("Claude")),
     ).toHaveLength(4);
+    expect(decodeAdvisor(codexConversation.options[1]!.value)?.accountChosen).toBe(true);
     expect(codexConversation.description).toBeUndefined();
   });
 
@@ -573,17 +606,19 @@ describe("saved delegation against a Host account list", () => {
     }) as DelegationInput["source"];
   const labelsOf = (setting: { options: { value: string; label: string }[] }) =>
     setting.options.filter((o) => o.value).map((o) => o.label);
-  const run = (src: DelegationInput["source"]) =>
+  const run = (src: DelegationInput["source"], accountChosen = false) =>
     settingsFor({
       source: src,
-      values,
+      values: accountChosen
+        ? { ...values, [CROSS_ADVISOR_KEY]: encodeAdvisor({ ...saved, accountChosen: true })! }
+        : values,
       harnesses: ["claude"],
       accountChoices: true,
       savedAccountLabel: "Saved account",
     });
 
   it("keeps the saved ref neutral and offers Host models without local accounts while the list is unknown", () => {
-    const { advisor, subagents } = run(remote({}, false));
+    const { advisor, subagents } = run(remote({}, false), true);
     const hostModels = source.modelsFor("claude").map((m) => `Claude Code · ${m.name}`);
     expect(labelsOf(advisor)).toEqual([
       ...hostModels,
@@ -597,11 +632,12 @@ describe("saved delegation against a Host account list", () => {
   });
 
   it("says Unavailable only when a known list lacks the saved account", () => {
-    const { advisor, subagents } = run(
-      remote({ claude: [{ id: "default", label: "Host main" }] }, true),
-    );
+    const without = remote({ claude: [{ id: "default", label: "Host main" }] }, true);
+    const { advisor, subagents } = run(without, true);
     expect(labelsOf(subagents)).toContain("Unavailable · Claude Code · Claude Opus 5.5");
     expect(labelsOf(advisor)).toContain("Unavailable · Claude Code · Claude Opus 5.5");
+    // An account nobody chose is not used, so a missing one changes nothing.
+    expect(labelsOf(run(without).advisor).join()).not.toContain("Unavailable");
   });
 
   it("labels the saved ref with its account when the known list has it", () => {

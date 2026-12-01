@@ -85,6 +85,23 @@ it("rebinds product delegation when a blank session switches to an account witho
   expect(moved.model).toBe(blank.model);
 });
 
+it("never moves an advisor account the owner chose to the new account", () => {
+  const blank = newSession("codex", "/repo");
+  const crossAdvisor = JSON.stringify({
+    ...JSON.parse(blank.modelSettings.crossAdvisor),
+    accountChosen: true,
+  });
+  const moved = withAccountDefaults(
+    {
+      ...blank,
+      providerAccountId: "account-home",
+      modelSettings: { ...blank.modelSettings, crossAdvisor },
+    },
+    "account-home",
+  );
+  expect(moved.modelSettings.crossAdvisor).toBe(crossAdvisor);
+});
+
 it("preserves saved cross-account choices and off on account switch", () => {
   const advisor = JSON.stringify({
     harness: "codex",

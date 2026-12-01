@@ -1,5 +1,6 @@
 import { useFormat, useT } from "../../../shared/i18n";
-import { Zap } from "../../../shared/ui/icons";
+import { Button } from "../../../shared/ui/Button";
+import { RotateCcw, Zap } from "../../../shared/ui/icons";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Slider } from "../../../shared/ui/Slider";
 import { catalogText } from "../model/catalogText";
@@ -43,8 +44,9 @@ export function RunChoiceControl({
 }
 
 /**
- * The auto-compact window in tokens. It always sits on a real window; the one used with nothing
- * saved reads "Default: …" and choosing it reports `undefined`.
+ * The auto-compact window in tokens. It reads "Default" while the provider decides, because that
+ * window is not known here, and "Default: …" on an inherited one. Choosing the inherited window
+ * reports `undefined`; any other choice is saved, the model's own window included.
  */
 export function AutoCompactWindowSlider({
   setting,
@@ -53,6 +55,7 @@ export function AutoCompactWindowSlider({
   defaultWindow,
   label,
   inline = false,
+  resettable = false,
   disabled = false,
   onChange,
 }: {
@@ -61,11 +64,13 @@ export function AutoCompactWindowSlider({
   value: string | undefined;
   /** The value saved in the scope above, if any. */
   inherited?: string;
-  /** The window the provider uses for this model by itself. */
+  /** The model's own window, where the thumb rests while the provider decides. */
   defaultWindow: number | undefined;
   label: string;
   /** The row already shows the label: hide it and put the value beside the track. */
   inline?: boolean;
+  /** Offer a reset beside the slider, where the row has none; it reports `undefined`. */
+  resettable?: boolean;
   disabled?: boolean;
   onChange: (value: string | undefined) => void;
 }) {
@@ -73,14 +78,17 @@ export function AutoCompactWindowSlider({
   const { formatNumber } = useFormat();
   const range = autoCompactWindowRange(setting, value, defaultWindow, inherited);
   if (!range) return null;
-  const format = (tokens: number) => {
+  const format = (position: number) => {
+    const tokens = position === range.value ? range.tokens : position;
+    if (tokens === undefined) return t("Default");
     const name =
       setting.options.find((option) => Number(option.value) === tokens)?.label ??
       formatNumber(tokens);
-    return tokens === range.fallback ? t("Default: {p0}", { p0: name }) : name;
+    return !value && position === range.value ? t("Default: {p0}", { p0: name }) : name;
   };
-  return (
+  const slider = (
     <Slider
+      className={resettable ? "min-w-0 flex-1" : undefined}
       label={label}
       hideLabel={inline}
       valuePlacement={inline ? "track" : undefined}
@@ -91,7 +99,23 @@ export function AutoCompactWindowSlider({
       largeStep={range.step}
       format={format}
       disabled={disabled}
-      onValueChange={(next) => onChange(next === range.fallback ? undefined : String(next))}
+      onValueChange={(next) => onChange(next === range.inherited ? undefined : String(next))}
     />
+  );
+  if (!resettable) return slider;
+  return (
+    <div className="flex min-w-0 items-center gap-1">
+      {slider}
+      {range.tokens !== undefined && !disabled ? (
+        <Button
+          variant="ghost"
+          iconOnly
+          label={t("Use default")}
+          onClick={() => onChange(undefined)}
+        >
+          <RotateCcw className="icon-sm" />
+        </Button>
+      ) : null}
+    </div>
   );
 }

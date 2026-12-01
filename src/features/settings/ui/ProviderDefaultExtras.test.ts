@@ -733,7 +733,7 @@ it("starts Fast on Standard and stores Standard only over an inherited Fast", ()
   }
 });
 
-it("moves the window slider by keyboard and clears the value at the default", () => {
+it("names only a known window, saves the model's own and clears at the inherited one", () => {
   const view = mount({
     extras: CLAUDE_COMPACT_SETTINGS,
     harness: "claude",
@@ -747,7 +747,7 @@ it("moves the window slider by keyboard and clears the value at the default", ()
     });
   try {
     const slider = () => view.container.querySelector('[role="slider"]')!;
-    expect(slider().getAttribute("aria-valuetext")).toBe("Default: 200K");
+    expect(slider().getAttribute("aria-valuetext")).toBe("Default");
     expect(slider().getAttribute("aria-valuemin")).toBe("200000");
     expect(slider().getAttribute("aria-valuemax")).toBe("1000000");
     press("ArrowRight");
@@ -755,6 +755,17 @@ it("moves the window slider by keyboard and clears the value at the default", ()
     view.render({ scopeDefaults: { extras: { autoCompactWindow: "250000" } } });
     expect(slider().getAttribute("aria-valuetext")).toBe("250K");
     press("Home");
+    expect(view.change).toHaveBeenLastCalledWith({ extras: { autoCompactWindow: "200000" } });
+    view.render({
+      scopeDefaults: { extras: {} },
+      inheritedDefaults: { extras: { autoCompactWindow: "300000" } },
+    });
+    expect(slider().getAttribute("aria-valuetext")).toBe("Default: 300K");
+    view.render({
+      scopeDefaults: { extras: { autoCompactWindow: "250000" } },
+      inheritedDefaults: { extras: { autoCompactWindow: "300000" } },
+    });
+    press("ArrowRight");
     expect(view.change).toHaveBeenLastCalledWith({ extras: {} });
   } finally {
     view.done();

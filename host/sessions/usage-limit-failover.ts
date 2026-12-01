@@ -13,7 +13,7 @@ import { RESUME_PROMPT } from "../../src/features/sessions/model/userPromptText"
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 import {
   isUserConversation,
-  withAdvisorOnAccount,
+  withAdvisorOnSwitch,
 } from "../../src/shared/model/host-contracts/delegation";
 import { modelRoutingProjectKey } from "../../src/shared/model/modelRoutingPools";
 import { quotaModelMatches } from "../assistant/models/assistant-quota-reader";
@@ -162,18 +162,19 @@ function targetSettings(
   catalog: HostModelCatalog | undefined,
 ): Record<string, string> | undefined {
   const current = value.session.modelSettings ?? {};
+  // A built-in advisor runs on the chat's new account; its saved value stays as it is.
   if (target.harness === value.session.harness && target.model === value.session.model)
-    // A built-in advisor moves with the chat instead of staying on the spent account.
-    return withAdvisorOnAccount(
-      target.harness,
-      current,
-      value.session.providerAccountId,
-      target.providerAccountId,
-    );
+    return current;
   const model = catalog?.models[target.harness as keyof HostModelCatalog["models"]]?.find(
     (entry) => entry.id === target.model,
   );
-  return model ? carryModelSettings(model.settings ?? [], current) : undefined;
+  return model
+    ? withAdvisorOnSwitch(
+        carryModelSettings(model.settings ?? [], current),
+        value.session,
+        target.harness,
+      )
+    : undefined;
 }
 
 /**

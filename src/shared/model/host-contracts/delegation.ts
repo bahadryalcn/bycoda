@@ -85,6 +85,12 @@ export const DelegateModelRefSchema = z.strictObject({
   harness: SessionProviderSchema,
   model: z.string().min(1).max(200),
   providerAccountId: z.string().min(1).max(64).optional(),
+  /**
+   * The owner picked `providerAccountId` itself for a Claude advisor. Without it, the saved
+   * account has no effect in a Claude conversation (see `nativeAdvisor`). Defaults and automatic
+   * picks never set it.
+   */
+  accountChosen: z.literal(true).optional(),
 });
 export type DelegateModelRef = z.infer<typeof DelegateModelRefSchema>;
 
@@ -262,12 +268,22 @@ export function decodeAdvisor(value: unknown): DelegateModelRef | undefined {
   return result.success ? result.data : undefined;
 }
 
+/** Whether a Claude advisor runs on whichever account its Claude conversation uses. */
+export function advisorFollowsChat(harness: string | undefined, ref: DelegateModelRef): boolean {
+  return (
+    harness === "claude" &&
+    ref.harness === "claude" &&
+    !(ref.accountChosen && ref.providerAccountId)
+  );
+}
+
 /**
  * The advisor a conversation's own provider runs inside its turn. A Claude conversation uses
  * Claude Code's advisor tool for a Claude model on its own account (owner decision 2026-11-17).
- * That tool cannot use another account, so a Claude model chosen on one runs through the Host
- * (owner decision 2026-12-01), like every other provider's advisor. A reference without an
- * account means the conversation's own; `providerAccountId` is unset for the default account.
+ * That tool cannot use another account, so a Claude model whose other account the owner chose
+ * (`accountChosen`) runs through the Host (owner decision 2026-12-01), like every other
+ * provider's advisor. A saved account nobody chose is ignored here: older menus stored one
+ * without using it. `providerAccountId` is unset for the default account.
  */
 export function nativeAdvisor(
   harness: string | undefined,
@@ -276,27 +292,45 @@ export function nativeAdvisor(
 ): DelegateModelRef | undefined {
   if (harness !== "claude") return undefined;
   const advisor = decodeAdvisor(settings?.[CROSS_ADVISOR_KEY]);
-  if (advisor?.harness !== "claude") return undefined;
-  return !advisor.providerAccountId ||
-    advisor.providerAccountId === (providerAccountId ?? "default")
+  if (!advisor) return undefined;
+  return advisorFollowsChat(harness, advisor) ||
+    (advisor.harness === "claude" && advisor.providerAccountId === (providerAccountId ?? "default"))
     ? advisor
     : undefined;
 }
 
 /**
- * Settings of a conversation that moves to another account of the same provider. A built-in
- * advisor moves along and stays built in; one chosen on a different account keeps its account.
+ * Settings of a conversation that switches from `from` to the provider `to`. Outside Claude a
+ * saved advisor account takes effect, so an advisor that followed its Claude conversation keeps
+ * the account it really ran on, never a stored one nobody chose.
+ */
+export function withAdvisorOnSwitch<T extends Readonly<Record<string, string>>>(
+  settings: T,
+  from: { harness: string; providerAccountId?: string | null },
+  to: string,
+): T {
+  const advisor = decodeAdvisor(settings[CROSS_ADVISOR_KEY]);
+  if (!advisor || to === "claude" || !advisorFollowsChat(from.harness, advisor)) return settings;
+  return {
+    ...settings,
+    [CROSS_ADVISOR_KEY]: encodeAdvisor({
+      ...advisor,
+      providerAccountId: from.providerAccountId ?? "default",
+    })!,
+  };
+}
+
+/**
+ * Returns the settings unchanged: an account switch no longer rewrites the advisor.
+ * shortcut: kept only for RemoteSession's calls, delete it together with them.
  */
 export function withAdvisorOnAccount<T extends Readonly<Record<string, string>>>(
-  harness: string,
+  _harness: string,
   settings: T,
-  from: string | null | undefined,
-  to: string | null | undefined,
+  _from: string | null | undefined,
+  _to: string | null | undefined,
 ): T {
-  const advisor = nativeAdvisor(harness, settings, from);
-  if (!advisor?.providerAccountId) return settings;
-  const moved = encodeAdvisor({ ...advisor, providerAccountId: to ?? "default" });
-  return moved ? { ...settings, [CROSS_ADVISOR_KEY]: moved } : settings;
+  return settings;
 }
 
 export function encodeAdvisor(ref: DelegateModelRef | undefined): string | undefined {

@@ -74,13 +74,16 @@ export function ModelSettingPicker({
     .filter((option) => !bulk || decodeAdvisor(option.value) !== undefined)
     .map((option) => {
       const ref = decodeAdvisor(option.value);
+      // The limit belongs to the account the choice runs on, not to one its value only names.
+      const account = option.followsChat ? option.chatAccountId : ref?.providerAccountId;
       const harness = delegationOptionHarness(setting, option.value);
       const provider = harness ? HARNESS_TITLE[harness] : undefined;
       const group = bulk && option.accountLabel ? `${provider} · ${option.accountLabel}` : provider;
       return {
         option,
         group,
-        reason: ref ? limitReason?.(ref.harness, ref.providerAccountId) : undefined,
+        reason:
+          ref && (account || !option.followsChat) ? limitReason?.(ref.harness, account) : undefined,
         accountKey:
           bulk && ref
             ? JSON.stringify([

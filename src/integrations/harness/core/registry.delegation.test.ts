@@ -141,10 +141,22 @@ describe("harness registry: reserved delegation keys", () => {
       ...input,
       modelSettings: {
         ...input.modelSettings,
-        crossAdvisor: '{"harness":"claude","model":"claude:opus-5","providerAccountId":"other"}',
+        crossAdvisor:
+          '{"harness":"claude","model":"claude:opus-5","providerAccountId":"other","accountChosen":true}',
       },
     };
     expect(providerTurnInput(otherAccount, nativeModelId).modelSettings.advisor).toBe("off");
+    // Nobody chose this saved account, so the advisor stays on the conversation's.
+    const oldAccount = {
+      ...input,
+      modelSettings: {
+        ...input.modelSettings,
+        crossAdvisor: '{"harness":"claude","model":"claude:opus-5","providerAccountId":"other"}',
+      },
+    };
+    expect(providerTurnInput(oldAccount, nativeModelId).modelSettings.advisor).toBe(
+      "claude-opus-5",
+    );
     const codexAdvisor = {
       ...input,
       modelSettings: {

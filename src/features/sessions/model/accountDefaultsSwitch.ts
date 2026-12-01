@@ -58,6 +58,8 @@ export function withAccountDefaults(
       const target =
         key === CROSS_ADVISOR_KEY ? [decodeAdvisor(product[key])] : decodeSubagents(product[key]);
       if (current.length !== 1 || !current[0] || !target[0]) continue;
+      // The owner chose this account, so it does not follow the conversation.
+      if (current[0].accountChosen) continue;
       if (sourceAccountId && current[0].providerAccountId !== sourceAccountId) continue;
       if (current[0].harness === target[0].harness && current[0].model === target[0].model)
         settings[key] = product[key];

@@ -1,3 +1,5 @@
+// The React-free core keeps this model usable from the headless Host bundle.
+import { t } from "../../../shared/i18n/core";
 import { isModelEnabled, modelEffortSetting, type AgentModel, type ModelSetting } from "./models";
 import { modelDisplayName } from "./modelDisplayName";
 import { HARNESS_TITLE, type HarnessId } from "./session";
@@ -19,6 +21,7 @@ import {
   CROSS_ADVISOR_KEY,
   CROSS_SUBAGENTS_KEY,
   DELEGATION_LIMITS,
+  advisorFollowsChat,
   decodeAdvisor,
   decodeSubagents,
   decodeSubagentSelection,
@@ -131,6 +134,10 @@ export type DelegationOption = ModelSetting["options"][number] & {
   detail?: string;
   /** A saved model the catalog no longer offers; it is kept so the saved value stays visible. */
   unavailable?: boolean;
+  /** An advisor row for the chat's account, whatever account its value names. */
+  followsChat?: boolean;
+  /** The chat's account, when known; a `followsChat` row runs there. */
+  chatAccountId?: string;
 };
 
 /** What the choice of an advisor account changes in a Claude chat; see `nativeAdvisor`. */
@@ -143,32 +150,67 @@ function subagentModelLabel(harness: HarnessId, name: string): string {
   return harness === "claude" ? name.replace(/^Claude(?: Code)?\s+/i, "") : name;
 }
 
-/**
- * Advisor rows in a Claude conversation: its own account's Claude models (the built-in advisor,
- * `nativeAdvisor`) first, then each other Claude account, then the other providers.
- */
-function advisorChoiceOrder(
-  choices: readonly DelegationChoice[],
-  input: DelegationInput,
-): DelegationChoice[] {
-  if (input.current.harness !== "claude") return [...choices];
-  const own = input.currentAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID;
-  const account = (choice: DelegationChoice) => choice.ref.providerAccountId ?? own;
-  const claude = choices.filter((choice) => choice.ref.harness === "claude");
-  const order = [...new Set([own, ...claude.map(account)])];
-  return [
-    ...claude.sort((a, b) => order.indexOf(account(a)) - order.indexOf(account(b))),
-    ...choices.filter((choice) => choice.ref.harness !== "claude"),
-  ];
+/** Identity of an advisor: one that follows its Claude chat is its model, whatever account it names. */
+function advisorKey(ref: DelegateModelRef, input: DelegationInput): string {
+  return advisorFollowsChat(input.current.harness, ref)
+    ? `chat ${delegateRefKey({ harness: ref.harness, model: ref.model })}`
+    : choiceKey(ref);
 }
 
-/** Identity of an advisor: a Claude chat's Claude pick without an account is on the chat's own. */
-function advisorKey(ref: DelegateModelRef, input: DelegationInput): string {
-  return choiceKey(
-    input.current.harness === "claude" && ref.harness === "claude" && !ref.providerAccountId
-      ? { ...ref, providerAccountId: input.currentAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID }
-      : ref,
-  );
+/**
+ * The advisor rows. A Claude row that names an account records that the owner chose it. In a
+ * Claude conversation each Claude model first has a row for the chat's account (the built-in
+ * advisor, `nativeAdvisor`), then come the other Claude accounts and the other providers. The
+ * chat's account has rows of its own only while it is unknown or such a row is saved.
+ */
+function advisorRows(
+  choices: readonly DelegationChoice[],
+  input: DelegationInput,
+  saved: DelegateModelRef | undefined,
+): DelegationChoice[] {
+  const onNamedAccount = (choice: DelegationChoice): DelegationChoice =>
+    choice.ref.harness === "claude" && choice.ref.providerAccountId
+      ? { ...choice, ref: { ...choice.ref, accountChosen: true } }
+      : choice;
+  if (input.current.harness !== "claude") return choices.map(onNamedAccount);
+  const claude = choices.filter((choice) => choice.ref.harness === "claude");
+  const others = choices.filter((choice) => choice.ref.harness !== "claude");
+  // Without account choices every Claude row already means the chat's account.
+  const named = claude.filter((choice) => choice.ref.providerAccountId).map(onNamedAccount);
+  if (!named.length) return [...claude, ...others];
+  const own = input.currentAccountId;
+  const chat = [...new Set(claude.map((choice) => choice.ref.model))].map((model) => {
+    const copies = claude.filter((choice) => choice.ref.model === model);
+    const listed = copies.find((choice) => own && choice.ref.providerAccountId === own);
+    const { modelLabel } = listed ?? copies[0]!;
+    const accountLabel = t("Chat's account");
+    return {
+      // Chats with another provider also read an "All providers" default, and there the account
+      // counts. It stays the one this menu is for.
+      ref: listed?.ref ?? { harness: "claude" as const, model },
+      label: [HARNESS_TITLE.claude, modelLabel, accountLabel, listed?.detail]
+        .filter(Boolean)
+        .join(" · "),
+      modelLabel,
+      accountLabel,
+      followsChat: true,
+      chatAccountId: own,
+      detail: listed?.detail,
+    };
+  });
+  const savedKey = saved && advisorKey(saved, input);
+  const accounts = [...new Set(named.map((choice) => choice.ref.providerAccountId))];
+  const order = (choice: DelegationChoice) => accounts.indexOf(choice.ref.providerAccountId);
+  return [
+    ...chat,
+    ...named
+      .filter(
+        (choice) =>
+          choice.ref.providerAccountId !== own || advisorKey(choice.ref, input) === savedKey,
+      )
+      .sort((a, b) => order(a) - order(b)),
+    ...others,
+  ];
 }
 
 /**
@@ -236,6 +278,19 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
         ? CLAUDE_SUBAGENT_SETTINGS[0].options.find((item) => item.value === ref.model)
         : undefined;
     const modelLabel = option?.label ?? modelDisplayName(ref.model, ref.harness);
+    // The chat's account is not a listed one, so only the model itself can be unavailable.
+    if (!subagent && ref.providerAccountId && advisorFollowsChat(input.current.harness, ref)) {
+      if (!option && input.source.accountsKnown?.(ref.harness) !== false) return unavailable(ref);
+      const accountLabel = t("Chat's account");
+      return {
+        value: refValue(ref),
+        label: `${HARNESS_TITLE[ref.harness]} · ${modelLabel} · ${accountLabel}`,
+        modelLabel,
+        accountLabel,
+        followsChat: true,
+        chatAccountId: input.currentAccountId,
+      };
+    }
     const compact = subagent ? { modelLabel: subagentModelLabel(ref.harness, modelLabel) } : {};
     // An unknown list never condemns a saved ref; the owning Host validates on send.
     if (input.source.accountsKnown?.(ref.harness) === false)
@@ -286,9 +341,10 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
     label: choice.label,
     accountColor: choice.accountColor,
     accountNumber: choice.accountNumber,
-    accountLabel: choice.accountNumber ? choice.accountLabel : undefined,
+    accountLabel: choice.accountNumber || choice.followsChat ? choice.accountLabel : undefined,
     modelLabel: choice.modelLabel,
     detail: choice.detail,
+    ...(choice.followsChat ? { followsChat: true, chatAccountId: choice.chatAccountId } : {}),
   });
   const subagents: ModelSetting = {
     id: CROSS_SUBAGENTS_KEY,
@@ -309,7 +365,7 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
     ],
   };
   const chosenAdvisor = savedAdvisor ?? legacyAdvisor;
-  const advisorChoices = advisorChoiceOrder(choices, input);
+  const advisorChoices = advisorRows(choices, input, chosenAdvisor);
   const advisorKeyOf = (ref: DelegateModelRef) => advisorKey(ref, input);
   const advisor: ModelSetting = {
     id: CROSS_ADVISOR_KEY,

@@ -101,7 +101,8 @@ it("shows Claude auto-compact controls and disables the window while auto-compac
   act(() => container.querySelector<HTMLButtonElement>('[aria-label="Extras"]')!.click());
   expect(container.textContent).toContain("Context");
   const window = () => container.querySelector<HTMLElement>('[role="slider"]')!;
-  expect(window().getAttribute("aria-valuetext")).toMatch(/^Default: /);
+  expect(window().getAttribute("aria-valuetext")).toBe("Default");
+  expect(container.querySelector('button[aria-label="Use default"]')).toBeNull();
   expect(window().getAttribute("aria-disabled")).not.toBe("true");
   const mode = [
     ...container.querySelectorAll<HTMLButtonElement>(

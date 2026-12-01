@@ -54,11 +54,12 @@ describe("delegationGuidance", () => {
     expect(text).toContain("built-in advisor");
     expect(text).toContain("agents.consult is not used");
     expect(text).not.toContain("Advisor model:");
-    // So is a Claude advisor on another account than the conversation's.
+    // A Claude advisor whose other account the owner chose is a Host session.
     const other = encodeAdvisor({
       harness: "claude",
       model: "claude:opus-5-5",
       providerAccountId: "home",
+      accountChosen: true,
     })!;
     expect(
       delegationGuidance(

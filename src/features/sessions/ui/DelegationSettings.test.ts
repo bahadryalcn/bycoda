@@ -328,6 +328,38 @@ it("image models: a checklist under Custom, Off stores an empty list, Automatic 
   expect(onChange).toHaveBeenLastCalledWith("");
 });
 
+it("advisor: the switch never chooses an account, and keeps one the owner chose a level up", () => {
+  const onAccount = {
+    harness: "claude" as const,
+    model: "claude:fable",
+    providerAccountId: "work",
+  };
+  const chosen = encodeAdvisor({ ...onAccount, accountChosen: true })!;
+  const advisor = {
+    id: CROSS_ADVISOR_KEY,
+    label: "Advisor",
+    kind: "select" as const,
+    value: "",
+    options: [
+      { value: "", label: "Off" },
+      { value: chosen, label: "Claude Code · Fable · Work" },
+    ],
+  };
+  const onChange = vi.fn();
+  const turnOn = (fallback?: string) => {
+    act(() =>
+      root.render(
+        createElement(AdvisorControl, { setting: advisor, value: "", fallback, onChange }),
+      ),
+    );
+    act(() => container.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
+  };
+  turnOn();
+  expect(onChange).toHaveBeenLastCalledWith(encodeAdvisor(onAccount));
+  turnOn(chosen);
+  expect(onChange).toHaveBeenLastCalledWith(chosen);
+});
+
 it("advisor: a switch that starts on the first model and turns off with an empty value", () => {
   const advisor = setting(CROSS_ADVISOR_KEY);
   const onChange = vi.fn();

@@ -5,7 +5,10 @@ import {
   type ModelSettingChoice,
 } from "../../sessions/public/models";
 import { CLAUDE_MODEL_CATALOG } from "../../../integrations/harness/providers/claude/claudeCatalog";
-import { isReservedDelegationKey } from "../../../shared/model/host-contracts/delegation";
+import {
+  carryCrossDelegation,
+  isReservedDelegationKey,
+} from "../../../shared/model/host-contracts/delegation";
 import type { HostModelCatalog, RemoteProvider } from "./protocol";
 
 /** Saved provider settings the catalog does not describe. bycoda's own keys (subagents,
@@ -189,18 +192,24 @@ export function remoteModelControls(
   };
 }
 
-/** Values for `next` model: keep choices it supports, default the rest. */
+/**
+ * Values for `next` model: keep choices it supports, default the rest. bycoda's own settings
+ * (advisor, subagents and their limit, image models) are in no model's catalog and always stay.
+ */
 export function carryModelSettings(
   settings: readonly ModelSetting[],
   current: Record<string, string>,
 ): Record<string, string> {
-  return Object.fromEntries(
-    settings.map((setting) => [
-      setting.id,
-      setting.options.some((option) => option.value === current[setting.id])
-        ? current[setting.id]
-        : setting.value,
-    ]),
+  return carryCrossDelegation(
+    current,
+    Object.fromEntries(
+      settings.map((setting) => [
+        setting.id,
+        setting.options.some((option) => option.value === current[setting.id])
+          ? current[setting.id]
+          : setting.value,
+      ]),
+    ),
   );
 }
 

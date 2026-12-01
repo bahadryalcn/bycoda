@@ -1,10 +1,16 @@
 import { useT } from "../../../shared/i18n";
-import { decodeAdvisor } from "../../../shared/model/host-contracts/delegation";
+import { decodeAdvisor, encodeAdvisor } from "../../../shared/model/host-contracts/delegation";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Switch } from "../../../shared/ui/Switch";
 import { catalogText } from "../model/catalogText";
 import type { ModelSetting } from "../model/models";
 import { delegationPickerOptions } from "./DelegationSettings";
+
+/** The value without its account marker: the switch picks a model, never an account. */
+function automaticPick(value: string): string {
+  const ref = decodeAdvisor(value);
+  return ref?.accountChosen ? encodeAdvisor({ ...ref, accountChosen: undefined })! : value;
+}
 
 /**
  * The advisor as a switch, with its model picker beside it while it is on. The switch keeps its
@@ -32,9 +38,10 @@ export function AdvisorControl({
   const name = label ?? catalogText(t, setting.label);
   const options = delegationPickerOptions(setting, t);
   const on = !!value && !!decodeAdvisor(value);
-  const first =
-    options.find((option) => option.value === fallback && !option.disabled) ??
-    options.find((option) => !option.disabled);
+  // An inherited account was chosen by the owner one level up, so `fallback` keeps its marker.
+  const inherited = options.find((option) => option.value === fallback && !option.disabled);
+  const available = options.find((option) => !option.disabled);
+  const first = inherited?.value ?? (available && automaticPick(available.value));
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
       {on ? (
@@ -58,7 +65,7 @@ export function AdvisorControl({
         checked={on}
         compact
         disabled={disabled || (!on && !first)}
-        onCheckedChange={(next) => onChange(next ? (first?.value ?? "") : "")}
+        onCheckedChange={(next) => onChange(next ? (first ?? "") : "")}
       />
     </div>
   );

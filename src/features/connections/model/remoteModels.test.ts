@@ -5,7 +5,7 @@ import {
   remoteModelControls,
   sameModelSettings,
 } from "./remoteModels";
-import type { AgentModel } from "../../sessions/model/models";
+import { MODELS, type AgentModel } from "../../sessions/model/models";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -80,6 +80,26 @@ it("carries compatible choices to another model and compares settings by value",
   });
   expect(sameModelSettings({ a: "1", b: "2" }, { b: "2", a: "1" })).toBe(true);
   expect(sameModelSettings({ a: "1" }, { a: "1", b: "2" })).toBe(false);
+});
+
+it("keeps the advisor, subagents, their limit and image models on every model change", () => {
+  const delegation = {
+    crossAdvisor: '{"harness":"claude","model":"claude:fable","providerAccountId":"home"}',
+    crossSubagents: '[{"harness":"codex","model":"codex:test"}]',
+    crossSubagentMaxEffort: "medium",
+    imageModels: '["codex"]',
+  };
+  const model = MODELS.find((entry) => entry.id === "claude:opus-5-5")!;
+  const settings = model.settings ?? [];
+  // The real catalog lists none of these keys.
+  expect(settings.filter((setting) => setting.id in delegation)).toEqual([]);
+  const next = carryModelSettings(settings, { ...delegation, unknown: "x" });
+  expect(next).toMatchObject(delegation);
+  expect(next).not.toHaveProperty("unknown");
+  // The draft effect applies it repeatedly, so the second pass changes nothing.
+  expect(sameModelSettings(carryModelSettings(settings, next), next)).toBe(true);
+  const off = { crossAdvisor: "null", crossSubagents: "[]", imageModels: "[]" };
+  expect(carryModelSettings([], off)).toEqual(off);
 });
 
 it("leaves bycoda's own delegation settings to their dedicated rows", () => {

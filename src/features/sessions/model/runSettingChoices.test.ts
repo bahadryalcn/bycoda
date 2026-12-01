@@ -54,17 +54,24 @@ it("places the window on the saved, inherited or model value", () => {
     min: 200_000,
     max: 1_000_000,
     step: 50_000,
-    fallback: 200_000,
     value: 200_000,
   });
   expect(autoCompactWindowRange(window, undefined, 200_000, "500000")).toMatchObject({
-    fallback: 500_000,
     value: 500_000,
+    tokens: 500_000,
+    inherited: 500_000,
   });
-  // An explicit default over an inherited number is the model's own window.
+  // An explicit default over an inherited number is the provider's choice, so it names none.
   expect(autoCompactWindowRange(window, "default", 200_000, "500000")).toMatchObject({
-    fallback: 500_000,
     value: 200_000,
+    tokens: undefined,
+    inherited: 500_000,
+  });
+  // A window off the slider keeps its real number, and its position does not stand for it.
+  expect(autoCompactWindowRange(window, undefined, 200_000, "120000")).toMatchObject({
+    value: 200_000,
+    tokens: 120_000,
+    inherited: undefined,
   });
   expect(autoCompactWindowRange({ ...window, options: [] }, undefined, 200_000)).toBeUndefined();
 });
