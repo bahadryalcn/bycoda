@@ -9334,6 +9334,27 @@ it.each([false, true])(
   },
 );
 
+it("removes the last draft of a rewound chat without deleting the chat", async () => {
+  openExistingChat();
+  host = {
+    ...host!,
+    session: {
+      ...host!.session,
+      rewindHistory: [
+        { id: "rewind", createdAt: 1, fromBlockId: "one", blocks: host!.session.blocks },
+      ],
+      blocks: [{ id: "saved", role: "user", text: "Later", draft: true }],
+    },
+  };
+  await renderRemoteProbe();
+  await act(async () => expect(remoteOverrides.onRemoveDraft!("shell", "saved")).toBe(true));
+  await vi.waitFor(() =>
+    expect(commands).toMatchObject([{ type: "removeDraft", draftBlockId: "saved" }]),
+  );
+  await settle();
+  expect(deletedSessions).toEqual([]);
+});
+
 describe("discarding a local chat, which has its tab's id", () => {
   const savedDraftChat = async () => {
     localExecutionHost();

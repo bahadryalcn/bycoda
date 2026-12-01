@@ -18,7 +18,10 @@ vi.mock("../data/composerDraftStore", async (original) => ({
   composerDraftsLoaded: () => true,
   subscribeComposerDraftLoadState: () => () => {},
 }));
-vi.mock("./LatestTurnAccessory", () => ({ LatestTurnAccessory: () => null }));
+vi.mock("./SessionReview", async (original) => ({
+  ...(await original<typeof import("./SessionReview")>()),
+  SessionReview: () => null,
+}));
 // A Host-backed chat: that is every chat of the app.
 vi.mock("../../connections/public/RemoteSession", () => ({
   RemoteSession: ({ render }: { render: (overrides: object) => unknown }) =>
@@ -66,6 +69,7 @@ type PaneProps = Partial<ComponentProps<typeof SessionPane>> & {
   sendingLabel?: string;
   draftUnconfirmed?: boolean;
   fileEnvironmentId?: string;
+  remoteFeatures?: { attachments: boolean; plan: boolean; draft: boolean; agentText: boolean };
 };
 
 async function mount(current: Session, extra: PaneProps = {}) {
@@ -370,6 +374,52 @@ it("sends an agent's cut draft only once its whole text is here", async () => {
     expect.objectContaining({ draftBlockId: "saved" }),
   );
 });
+
+it.each(["the owner's", "an agent's"])(
+  "retries %s failed turn without the draft in the box",
+  async (author) => {
+    const file = (id: string) => ({
+      id,
+      name: `${id}.txt`,
+      kind: "file" as const,
+      mimeType: "text/plain",
+      size: 5,
+    });
+    const onSubmit = vi.fn<SubmitMessage>(() => true);
+    const onRemoveDraft = vi.fn();
+    const draft: Block = { ...saved, attachments: [file("draft")] };
+    const failed: Block[] = [
+      {
+        id: "u1",
+        role: "user",
+        text: "Plan the shop",
+        attachments: [file("turn")],
+        ...(author === "an agent's" ? { agentText: true as const } : {}),
+      },
+      { id: "e1", role: "system", notice: "error", text: "The provider failed" },
+    ];
+    await mount(session([...failed, draft]), {
+      onSubmit,
+      onRemoveDraft,
+      remoteFeatures: { attachments: true, plan: true, draft: true, agentText: true },
+    });
+    expect(field().value).toBe("Look at this later");
+    await act(async () => named("Retry")!.click());
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    const [, text, files, options] = onSubmit.mock.calls[0]!;
+    expect(text).toBe("Plan the shop");
+    expect(files.map((entry) => entry.id)).toEqual(["turn"]);
+    expect(options).not.toHaveProperty("draftBlockId");
+    expect("agentText" in options!).toBe(author === "an agent's");
+    expect(onRemoveDraft).not.toHaveBeenCalled();
+    expect(field().value).toBe("Look at this later");
+    expect(composerDraftOf(id)).toMatchObject({
+      sourceDraftId: "saved",
+      sourceDraftDigest: expect.any(String),
+      attachments: [{ id: "draft" }],
+    });
+  },
+);
 
 it("leaves a saved draft alone when its text goes out as a steer", async () => {
   const onSubmit = vi.fn<SubmitMessage>(() => true);

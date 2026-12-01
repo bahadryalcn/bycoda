@@ -1287,6 +1287,23 @@ const LocalSessionPane = memo(function LocalSessionPane({
         ? rootMutation(() => onSaveDraftProp(session.id, text, attachments), original)
         : onSaveDraft(session.id, text, attachments),
   );
+  const submitTurn = useStableCallback(
+    (
+      text: string,
+      attachments: Attachment[],
+      options?: ComposerTurnOptions,
+      original?: ParentAdmission,
+    ) => {
+      const accepted = original
+        ? rootMutation(() => onSubmitProp(session.id, text, attachments, options), original)
+        : onSubmit(session.id, text, attachments, options);
+      // The owner's own message is the newest one: a page of older messages must not hide it.
+      // After this event: the composer still has to let go of the text.
+      if (accepted !== false) queueMicrotask(() => jumpToBottomRef.current?.());
+      return accepted;
+    },
+  );
+  // Only what the message box sends can be its saved draft.
   const composerSubmit = useStableCallback(
     (
       text: string,
@@ -1322,13 +1339,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
             : {}),
         };
       }
-      const accepted = original
-        ? rootMutation(() => onSubmitProp(session.id, text, attachments, options), original)
-        : onSubmit(session.id, text, attachments, options);
-      // The owner's own message is the newest one: a page of older messages must not hide it.
-      // After this event: the composer still has to let go of the text.
-      if (accepted !== false) queueMicrotask(() => jumpToBottomRef.current?.());
-      else if (options?.draftBlockId) queueMicrotask(savedDraftProjection.tie);
+      const accepted = submitTurn(text, attachments, options, original);
+      if (accepted === false && options?.draftBlockId) queueMicrotask(savedDraftProjection.tie);
       return accepted;
     },
   );
@@ -1501,7 +1513,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
         session={stableSession}
         blocked={managed || editingLastTurn || !!sendBlockedReason}
         agentTextSupported={stableRemoteFeatures?.agentText}
-        onSubmit={composerSubmit}
+        onSubmit={submitTurn}
         showReview={showReview}
         sessionId={session.id}
         cwd={workCwd}
@@ -1524,7 +1536,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       editingLastTurn,
       sendBlockedReason,
       stableRemoteFeatures?.agentText,
-      composerSubmit,
+      submitTurn,
       showReview,
       session.id,
       session.busy,
