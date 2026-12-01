@@ -534,6 +534,7 @@ export async function steerCodexTurn(input: SteerTurnInput): Promise<void> {
         ...previous,
         ...input,
         onEvent: previous.onEvent,
+        skillText: input.skillText,
         runtimeInstructions: undefined,
         onAccepted: undefined,
       },
@@ -548,6 +549,7 @@ export async function steerCodexTurn(input: SteerTurnInput): Promise<void> {
     prompt: input.text.trim() || undefined,
     attachments: input.attachments,
     skills: live.skills,
+    skillText: input.skillText,
   });
   if (!params.input || (Array.isArray(params.input) && params.input.length === 0)) {
     return;
@@ -1401,6 +1403,7 @@ async function runTurn(live: Live, input: SendTurnInput, rpc: JsonRpcWriterView)
       {
         ...input,
         text,
+        skillText: undefined,
         attachments: [],
         runtimeInstructions: undefined,
         onAccepted: () => {
@@ -1434,6 +1437,7 @@ async function startParentTurn(
       undefined,
     attachments: input.attachments,
     skills: live.skills,
+    skillText: input.skillText,
     model,
     effort,
     serviceTier,

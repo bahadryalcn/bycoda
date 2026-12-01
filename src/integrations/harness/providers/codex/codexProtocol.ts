@@ -75,11 +75,12 @@ export function buildTurnSteerParams(input: {
   prompt?: string;
   attachments?: Attachment[];
   skills?: ReadonlyMap<string, string>;
+  skillText?: string;
 }): Record<string, unknown> {
   return {
     threadId: input.threadId,
     expectedTurnId: input.expectedTurnId,
-    input: codexInput(input.prompt, input.attachments, input.skills),
+    input: codexInput(input.prompt, input.attachments, input.skills, input.skillText),
   };
 }
 
@@ -98,6 +99,7 @@ export function buildTurnStartParams(input: {
   additionalDirs?: readonly string[];
   /** Skill name to SKILL.md path, as Codex listed them for this thread. */
   skills?: ReadonlyMap<string, string>;
+  skillText?: string;
 }): Record<string, unknown> {
   if (input.intent === "plan" && !input.model?.trim()) {
     throw new Error(
@@ -122,7 +124,7 @@ export function buildTurnStartParams(input: {
       : runtimeConfig;
   return {
     threadId: input.threadId,
-    input: codexInput(input.prompt, input.attachments, input.skills),
+    input: codexInput(input.prompt, input.attachments, input.skills, input.skillText),
     approvalPolicy: config.approvalPolicy,
     approvalsReviewer: config.approvalsReviewer,
     sandboxPolicy: config.sandboxPolicy,
@@ -154,12 +156,13 @@ function codexInput(
   prompt: string | undefined,
   attachments: Attachment[] = [],
   skills?: ReadonlyMap<string, string>,
+  skillText?: string,
 ): Array<Record<string, unknown>> {
   const input: Array<Record<string, unknown>> = [];
   const body = promptText(prompt ?? "", attachments);
   if (body) input.push({ type: "text", text: body });
   // The text keeps its `$name`; the structured item tells Codex which file.
-  for (const name of codexSkillMentions(body, skills)) {
+  for (const name of codexSkillMentions(skillText ?? body, skills)) {
     input.push({ type: "skill", name, path: skills!.get(name) });
   }
   for (const file of attachments) {

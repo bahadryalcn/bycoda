@@ -3761,6 +3761,44 @@ describe("handoff context capacity", () => {
     turns[0].finish();
   });
 
+  it("sends and budgets a note and an inbox item once, after skills expand", async () => {
+    const skill = vi
+      .spyOn(skillPrompts, "prepareHostSkillPrompt")
+      .mockImplementation(async (text) => text);
+    cleanups.push(() => skill.mockRestore());
+    // Only the cards fill this window. If they are not counted, history goes out with them.
+    const { engine, store, turns, id, waitForTurnStart } = await seedHandoff(16_384);
+    const note = `Use $deploy. ${"note ".repeat(1200)}end of note`;
+    const item = `Run /deploy. ${"item ".repeat(1800)}end of item`;
+    await engine.command({
+      type: "send",
+      commandId: "cards-in-handoff",
+      sessionId: id,
+      text: "/fixture Continue.",
+      noteCard: { id: "note-a", slug: "review", title: "Review", body: note },
+      inboxCard: {
+        provider: "github",
+        kind: "issue",
+        identifier: "#42",
+        title: "Shop filters",
+        url: "https://github.com/acme/shop/issues/42",
+        source: "acme/shop",
+        labels: [],
+        prompt: item,
+      },
+    });
+    await waitForTurnStart();
+    const { input } = turns[0];
+    for (const text of ["end of note", "end of item"])
+      expect(input.text.split(text)).toHaveLength(2);
+    expect(input.skillText).toBe("/fixture Continue.");
+    expect(skill).toHaveBeenCalledOnce();
+    expect(skill.mock.calls[0][0]).not.toContain("deploy");
+    const { session } = await store.session(id);
+    expect(session.blocks.some((block) => block.notice === "info")).toBe(true);
+    turns[0].finish();
+  });
+
   it("budgets real machine restrictions at the final provider boundary without duplicating them", async () => {
     const { engine, store, provider, turns, id, waitForTurnStart } = await seedHandoff(2048);
     const policy = {

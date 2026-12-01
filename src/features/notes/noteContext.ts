@@ -45,7 +45,7 @@ export function noteSlugsInText(text: string): string[] {
   return [...found];
 }
 
-const NOTE_ASSET_RE = /(?<![\w:/])\/note-assets\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_.-]+/g;
+export const NOTE_ASSET_RE = /(?<![\w:/])\/note-assets\/[A-Za-z0-9_-]{1,200}\/[A-Za-z0-9_.-]+/g;
 
 /** The images a note body shows, each once. */
 export function noteImageAssets(body: string): Set<string> {
