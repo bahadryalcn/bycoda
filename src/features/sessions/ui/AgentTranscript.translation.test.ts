@@ -68,7 +68,7 @@ it.each([
       expect(run).not.toHaveBeenCalled();
       const translate = [
         ...document.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button'),
-      ].find((button) => button.textContent?.includes(action))!;
+      ].find((button) => button.getAttribute("aria-label") === action)!;
       await act(async () => translate.click());
       expect(message()?.textContent).toBe(block.text);
       const apply = [

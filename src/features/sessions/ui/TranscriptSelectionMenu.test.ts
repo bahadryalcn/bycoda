@@ -7,7 +7,7 @@ import { extractChatCitations } from "../model/chatCitation";
 
 const actionButton = (label: string) =>
   Array.from(document.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')).find(
-    (button) => button.textContent?.includes(label),
+    (button) => button.getAttribute("aria-label") === label,
   )!;
 
 let container: HTMLDivElement;
@@ -359,13 +359,14 @@ describe("TranscriptSelectionMenu", () => {
     );
 
     const toolbar = document.querySelector('[role="toolbar"][aria-label="Selected text actions"]');
+    // Copy and the add action keep a visible label; notes is an icon button with the same accessible name.
     expect(toolbar?.textContent).toContain("Add to chat");
-    expect(toolbar?.textContent).toContain("Add to notes");
-
-    const notes = Array.from(toolbar?.querySelectorAll("button") ?? []).find((button) =>
-      button.textContent?.includes("Add to notes"),
-    );
-    act(() => notes?.click());
+    expect(toolbar?.textContent).not.toContain("Add to notes");
+    const notes = actionButton("Add to notes");
+    expect(notes.hasAttribute("data-icon-only")).toBe(true);
+    expect(actionButton("Add to chat").hasAttribute("data-icon-only")).toBe(false);
+    expect(toolbar?.querySelectorAll('[role="separator"]')).toHaveLength(1);
+    act(() => notes.click());
 
     expect(onAddToNotes).toHaveBeenCalledWith("A useful link");
     expect(onAddToChat).not.toHaveBeenCalled();
