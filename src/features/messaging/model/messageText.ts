@@ -25,14 +25,20 @@ function trimTrailing(url: string): string {
   return url.slice(0, end);
 }
 
-/** Splits plain message text into text and http(s) link parts. Nothing else is interpreted. */
-export function splitMessageText(text: string): MessageTextPart[] {
+/**
+ * Splits plain message text into text and http(s) link parts. Nothing else is interpreted.
+ * Links after the first `maxLinks` stay in one text part.
+ */
+export function splitMessageText(text: string, maxLinks = Infinity): MessageTextPart[] {
   const parts: MessageTextPart[] = [];
   let index = 0;
+  let links = 0;
   for (const match of text.matchAll(URL_PATTERN)) {
     const start = match.index ?? 0;
     const url = trimTrailing(match[0]);
     if (!url.includes("://") || url.endsWith("://")) continue;
+    if (links >= maxLinks) break;
+    links += 1;
     if (start > index) parts.push({ kind: "text", text: text.slice(index, start) });
     parts.push({ kind: "link", text: url, url });
     index = start + url.length;

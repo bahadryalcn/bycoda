@@ -43,6 +43,15 @@ describe("splitMessageText", () => {
     ]);
   });
 
+  it("keeps the text after the last allowed link in one part", () => {
+    const text = "http://a ".repeat(22_000);
+    const parts = splitMessageText(text, 500);
+    expect(parts).toHaveLength(1_000);
+    expect(parts.filter((part) => part.kind === "link")).toHaveLength(500);
+    expect(parts.map((part) => part.text).join("")).toBe(text);
+    expect(splitMessageText(text, 0)).toEqual([{ kind: "text", text }]);
+  });
+
   it("does not link other schemes or markup", () => {
     expect(splitMessageText("javascript:alert(1) <a href=x>y</a> file:///etc")).toEqual([
       { kind: "text", text: "javascript:alert(1) <a href=x>y</a> file:///etc" },

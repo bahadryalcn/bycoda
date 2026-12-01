@@ -7,22 +7,8 @@ use mail_parser::{Message as Parsed, MessagePart, MimeHeaders, PartType};
 
 /// Longest `&name;` (without the `;`) the entity table knows, rounded up.
 const MAX_ENTITY: usize = 34;
-/// Most letters and digits a plain text part that only points to the HTML part has.
+/// Most letters and digits of a plain text part that may leave out some of the HTML part.
 const MAX_STUB: usize = 160;
-/// Fewest letters and digits the HTML text needs to be shown with such a part.
-const MIN_FULL: usize = 200;
-/// Most attachments listed for one mail; a crafted one can have thousands of empty parts.
-const MAX_ATTACHMENTS: usize = 200;
-/// Words of the lines that send the reader to a web page.
-const ONLINE: [&str; 7] = [
-    "browser",
-    "online",
-    "webversion",
-    "tarayıcı",
-    "çevrimiçi",
-    "navigateur",
-    "navegador",
-];
 
 /// Converts HTML to readable plain text: drops scripts, styles and comments, decodes
 /// entities and keeps block structure as line breaks. Never returns markup. The work must
@@ -320,8 +306,9 @@ fn without_cut_markup(html: &str) -> &str {
     }
 }
 
-/// The readable body: text/plain parts, else HTML converted to text. A plain text that may
-/// only point to the HTML comes with it. `cut` marks a message fetched only up to a limit.
+/// The readable body: text/plain parts, else HTML converted to text. A short plain text comes
+/// with the HTML text unless one of them has all of the other. `cut` marks a message fetched
+/// only up to a limit.
 pub(super) fn body_text(parsed: &Parsed, cut: bool) -> String {
     let mut text = join_texts(parsed.text_bodies(), cut);
     if letters(&text).chars().count() <= MAX_STUB {
@@ -349,34 +336,27 @@ fn part_text(part: &MessagePart, cut: bool) -> Option<String> {
     }
 }
 
-/// Adds a much longer HTML text to a short plain text that may only stand in for it. A real
-/// short message stays alone, even when its HTML version adds a long footer: the HTML repeats
-/// its longest line. A "view this online" line may be repeated too, but comes with a link.
-/// The plain text is left out only if the HTML has all of it, in one piece.
+/// Shows both texts unless one has all of the other. A repeated line is better than a hidden
+/// order number, code, link or emoji. A blank text is always part of the other.
 fn with_html(plain: String, html: String) -> String {
-    let short = letters(&plain);
-    let full = letters(&html);
-    if full.is_empty() {
-        return plain;
-    }
-    if !short.is_empty() {
-        if full.chars().count() < MIN_FULL.max(short.chars().count() * 4) {
-            return plain;
-        }
-        let longest = plain.lines().map(letters).max_by_key(String::len);
-        let repeated = longest.is_some_and(|line| full.contains(&line));
-        let online =
-            plain.split_whitespace().any(is_link) && ONLINE.iter().any(|word| short.contains(word));
-        if repeated && !online {
-            return plain;
-        }
-    }
-    // One search for the whole text: one per line or link would be quadratic.
-    if words(&html).contains(&words(&plain)) {
+    if has_all(&plain, &html) {
+        plain
+    } else if has_all(&html, &plain) {
         html
     } else {
         format!("{}\n\n{html}", plain.trim_end())
     }
+}
+
+/// Whether `text` has all of `part`, in one piece. One search for the whole part: one per
+/// line or link would be quadratic.
+fn has_all(text: &str, part: &str) -> bool {
+    let part_words = words(part);
+    if part_words.trim().is_empty() {
+        // Only punctuation, such as `:)`, or nothing at all.
+        return text.contains(part.trim());
+    }
+    words(text).contains(&part_words)
 }
 
 /// Words in lower case without punctuation, between single spaces. Links and emoji stay.
@@ -427,7 +407,6 @@ pub(super) fn attachments(parsed: &Parsed, complete: bool) -> Vec<Attachment> {
     parsed
         .attachments()
         .filter(|part| !is_nested(part) || part.attachment_name().is_some())
-        .take(MAX_ATTACHMENTS)
         .map(|part| Attachment {
             name: part
                 .attachment_name()

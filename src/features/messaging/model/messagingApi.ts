@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { dropMessagingAccount } from "./messagingCache";
+import { accountGeneration, dropMessagingAccount } from "./messagingCache";
 import type {
   BrowserSignInPoll,
   BrowserSignInPurpose,
@@ -41,8 +41,25 @@ export async function removeMessagingAccount(accountId: string): Promise<void> {
   notifyMessagingAccountsChange();
 }
 
-export function listMessageThreads(accountId: string, limit?: number): Promise<MessageThread[]> {
-  return invoke<MessageThread[]>("messaging_list_threads", { accountId, limit });
+/** Clears the native list previews of one account, or of all accounts. */
+export function forgetMessagePreviews(accountId?: string): void {
+  Promise.resolve()
+    .then(() => invoke("messaging_forget_previews", { accountId }))
+    .catch((error: unknown) => console.warn("Could not clear message previews:", error));
+}
+
+export async function listMessageThreads(
+  accountId: string,
+  limit?: number,
+): Promise<MessageThread[]> {
+  const generation = accountGeneration(accountId);
+  try {
+    return await invoke<MessageThread[]>("messaging_list_threads", { accountId, limit });
+  } finally {
+    // Native calls can start in any order, so the clear at the drop may have come before this
+    // load, which then saved its previews. It has ended now, so this clear comes after it.
+    if (accountGeneration(accountId) !== generation) forgetMessagePreviews(accountId);
+  }
 }
 
 /** The newest page of a conversation, or with `before` (a page's `earlier`) the page of older messages. */

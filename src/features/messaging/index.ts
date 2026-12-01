@@ -1,4 +1,5 @@
 export type * as modelMessagingProvidersApi from "./public/messagingProviders";
+export type * as rendererBootstrapApi from "./public/rendererBootstrap";
 export * from "./model/messagingApi";
 export type * from "./model/messagingTypes";
 export {

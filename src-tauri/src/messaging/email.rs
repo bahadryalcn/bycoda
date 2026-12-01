@@ -40,6 +40,8 @@ const PARSE_TIME: Duration = Duration::from_secs(10);
 /// More than a list row shows; the row cuts between graphemes, which this limit does not.
 const PREVIEW_CHARS: usize = 320;
 const MAX_BODY_CHARS: usize = 200_000;
+/// Most attachments listed for one mail.
+const MAX_ATTACHMENTS: usize = 200;
 
 pub(crate) fn normalize_config(config: &Value) -> Result<Value, String> {
     Ok(EmailConfig::parse(config)?.to_value())
@@ -64,9 +66,9 @@ pub(crate) fn list_threads(
     account: &Account,
     secret: &mut Secret,
     limit: usize,
+    previews_version: u64,
 ) -> Result<Vec<Thread>, String> {
     let window = (limit.saturating_mul(4) as u32).clamp(1, SCAN_MAX);
-    let version = previews::cache().version();
     let (config, mut imap) = signed_in(account, secret)?;
     let result = (|| {
         let scan = scan(&mut imap, window)?;
@@ -90,7 +92,7 @@ pub(crate) fn list_threads(
         let mut fetch = |command: &str| imap.fetch(command);
         let previews = load_previews(&mut fetch, &scan, &newest, &mut finished);
         if let Some(folder) = folder {
-            previews::cache().put(folder, finished, version);
+            previews::cache().put(folder, finished, previews_version);
         }
         Ok(groups
             .iter()
@@ -173,6 +175,11 @@ fn member_page(
     let start = end.saturating_sub(THREAD_PAGE_SIZE);
     let earlier = (start > 0).then(|| summaries[members[start]].uid.to_string());
     (members[start..end].to_vec(), earlier)
+}
+
+/// Changes whenever previews are forgotten; read it before a list load starts.
+pub(crate) fn previews_version() -> u64 {
+    previews::cache().version()
 }
 
 /// Forgets the list previews of one account, or of all accounts.
@@ -500,22 +507,23 @@ fn content(summary: &Summary, fetched: &Fetched) -> (String, Vec<Attachment>) {
         .or(summary.size)
         .is_some_and(|size| size <= MAX_MESSAGE_BYTES);
     let raw = repair::repair(raw, !complete);
-    let complete = !raw.cut;
     let parsed = raw.parse();
     let mut body = parsed
         .as_ref()
-        .map(|parsed| mime::body_text(parsed, !complete))
+        .map(|parsed| mime::body_text(parsed, raw.cut))
         .unwrap_or_default();
-    if body.chars().count() > MAX_BODY_CHARS {
+    let mut attachments = parsed
+        .as_ref()
+        .map(|parsed| mime::attachments(parsed, !raw.cut))
+        .unwrap_or_default();
+    let long = body.chars().count() > MAX_BODY_CHARS;
+    if long {
         body = body.chars().take(MAX_BODY_CHARS).collect::<String>() + "\n…";
     }
-    if !complete {
-        body.push_str("\n\n[This message is large; only the beginning is shown.]");
+    if raw.cut || raw.ignored || long || attachments.len() > MAX_ATTACHMENTS {
+        body.push_str("\n\n[Only part of this message is shown.]");
     }
-    let attachments = parsed
-        .as_ref()
-        .map(|parsed| mime::attachments(parsed, complete))
-        .unwrap_or_default();
+    attachments.truncate(MAX_ATTACHMENTS);
     (body, attachments)
 }
 

@@ -8,6 +8,11 @@ use mail_parser::parsers::MessageStream;
 use mail_parser::{HeaderName, HeaderValue, Message as Parsed, MessageParser};
 use std::borrow::Cow;
 
+/// Most parts in one mail, because each one takes memory even if it is empty. A mail is cut
+/// to this number only when it has more than `SPARE_PARTS` too many. `repair` can add up to
+/// one closing delimiter per multipart, and these must not cause another cut.
+const MAX_PARTS: usize = 10_000;
+const SPARE_PARTS: usize = 2 * MAX_MULTIPARTS;
 /// The headers that decide how the parser reads a part.
 const NAMES: [&[u8]; 3] = [
     b"content-type",
@@ -36,6 +41,8 @@ pub(super) struct Flat<'a> {
     raw: Cow<'a, [u8]>,
     /// The end is missing, because of the byte limit of the fetch or one of the limits above.
     pub(super) cut: bool,
+    /// A header was over a limit and is not used, so raw source may be shown.
+    pub(super) ignored: bool,
 }
 
 impl<'a> Flat<'a> {
@@ -44,6 +51,7 @@ impl<'a> Flat<'a> {
         Flat {
             raw,
             cut: cut || work.is_over(),
+            ignored: work.ignored,
         }
     }
 
@@ -71,6 +79,8 @@ struct Work {
     header_bytes: usize,
     multiparts: usize,
     searched: usize,
+    too_many_parts: bool,
+    ignored: bool,
 }
 
 impl Work {
@@ -79,22 +89,67 @@ impl Work {
             || self.header_bytes > MAX_HEADER_BYTES
             || self.multiparts > MAX_MULTIPARTS
             || self.searched > MAX_SEARCHED
+            || self.too_many_parts
     }
 }
 
-#[derive(PartialEq)]
 enum Kind {
     Part,
-    Multipart,
+    /// With the first byte of its boundary.
+    Multipart(Option<u8>),
     /// The parser would open the part as nested messages.
     Nested,
     /// A multipart whose boundary is too long.
     LongBoundary,
 }
 
-/// Looks at everything the parser could read as one of these headers, also in body text, so
-/// that no boundary trick can hide one. The message was cut if the work is over a limit.
+/// The message was cut if the work is over a limit.
 fn flatten(raw: &mut Cow<'_, [u8]>) -> Work {
+    let mut boundary_starts = [false; 256];
+    let mut work = limit_headers(raw, &mut boundary_starts);
+    if let Some(end) = parts_end(raw, &boundary_starts) {
+        cut_at(raw, end);
+        work.too_many_parts = true;
+    }
+    work
+}
+
+fn cut_at(raw: &mut Cow<'_, [u8]>, end: usize) {
+    match raw {
+        Cow::Borrowed(bytes) => {
+            let whole = *bytes;
+            *bytes = &whole[..end];
+        }
+        Cow::Owned(bytes) => bytes.truncate(end),
+    }
+}
+
+/// Where to cut a mail with too many parts. The headers of each part end with a line break
+/// after its delimiter, so a mail cannot have more parts than lines with a possible delimiter,
+/// plus the message itself. Checking only the first byte of the boundaries keeps this one pass.
+fn parts_end(raw: &[u8], boundary_starts: &[bool; 256]) -> Option<usize> {
+    let (mut lines, mut offset, mut end) = (0, 0, 0);
+    for line in raw.split_inclusive(|byte| *byte == b'\n') {
+        let possible = line
+            .windows(3)
+            .any(|bytes| bytes.starts_with(b"--") && boundary_starts[usize::from(bytes[2])]);
+        if possible {
+            lines += 1;
+            if lines == MAX_PARTS {
+                end = offset;
+            }
+            if lines >= MAX_PARTS + SPARE_PARTS {
+                return Some(end);
+            }
+        }
+        offset += line.len();
+    }
+    None
+}
+
+/// Looks at everything the parser could read as one of these headers, also in body text, so
+/// that no boundary trick can hide one. Marks the first byte of each boundary it finds.
+fn limit_headers(raw: &mut Cow<'_, [u8]>, boundary_starts: &mut [bool; 256]) -> Work {
     let mut work = Work::default();
     let mut start = 0;
     while let Some(colon) = raw[start..].iter().position(|byte| *byte == b':') {
@@ -113,24 +168,24 @@ fn flatten(raw: &mut Cow<'_, [u8]>) -> Work {
             Some(end) if name == 0 && !work.is_over() => kind(&raw[start..end]),
             _ => Kind::Part,
         };
-        if kind == Kind::Multipart {
+        if let Kind::Multipart(first) = &kind {
             work.multiparts += 1;
             work.searched += raw.len() - start;
+            if let Some(first) = first {
+                boundary_starts[usize::from(*first)] = true;
+            }
         }
         if work.is_over() {
-            match raw {
-                Cow::Borrowed(bytes) => {
-                    let whole = *bytes;
-                    *bytes = &whole[..colon];
-                }
-                Cow::Owned(bytes) => bytes.truncate(colon),
-            }
+            cut_at(raw, colon);
             return work;
         }
         match (end, kind) {
             // Without its colon, the parser no longer sees this header. Removing the slash is
             // not enough for a long boundary: a plain `multipart` type also uses it.
-            (None, _) | (_, Kind::LongBoundary) => raw.to_mut()[colon] = b'_',
+            (None, _) | (_, Kind::LongBoundary) => {
+                raw.to_mut()[colon] = b'_';
+                work.ignored = true;
+            }
             // Without a slash there is no subtype, so the part is an ordinary file.
             (Some(end), Kind::Nested) => raw.to_mut()[start..end]
                 .iter_mut()
@@ -173,7 +228,7 @@ fn kind(value: &[u8]) -> Kind {
         ("message", Some("rfc822" | "global")) | ("multipart", Some("digest")) => Kind::Nested,
         ("multipart", _) => match kind.attribute("boundary") {
             Some(boundary) if boundary.len() > MAX_BOUNDARY => Kind::LongBoundary,
-            _ => Kind::Multipart,
+            boundary => Kind::Multipart(boundary.and_then(|text| text.bytes().next())),
         },
         _ => Kind::Part,
     }

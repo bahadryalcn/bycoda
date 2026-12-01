@@ -820,6 +820,7 @@ pub fn run() {
             messaging::commands::messaging_list_accounts,
             messaging::commands::messaging_save_account,
             messaging::commands::messaging_remove_account,
+            messaging::commands::messaging_forget_previews,
             messaging::commands::messaging_list_threads,
             messaging::commands::messaging_thread_messages,
             messaging::commands::messaging_reply,

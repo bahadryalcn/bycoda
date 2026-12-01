@@ -80,7 +80,7 @@ fn alternative(plain: &str, html: &str) -> String {
 }
 
 #[test]
-fn html_comes_with_a_plain_text_that_may_only_point_to_it() {
+fn html_comes_with_a_short_plain_text() {
     let news = "Siparişiniz hazırlandı ve yarın kargoya veriliyor. ".repeat(8);
     for stub in [
         "View this online: https://shop.example/mail",
@@ -107,11 +107,32 @@ fn real_plain_text_is_never_hidden() {
         "Yarın\nView online: https://shop.example/mail",
         "https://shop.example/invoice",
         "👍",
+        ":)",
     ] {
         let html = format!("<p>View online: https://shop.example/mail</p><p>{news}</p>");
         let text = alternative(plain, &html);
         assert!(text.starts_with(plain), "{plain}: {text}");
         assert!(text.ends_with(news.trim()), "{plain}: {text}");
+    }
+}
+
+#[test]
+fn html_is_never_hidden_by_a_short_plain_text() {
+    let details = "Two shirts, one bag, paid by card. ".repeat(10);
+    let text = alternative("Order 1042", &format!("<p>Order 1042</p><p>{details}</p>"));
+    assert_eq!(text, format!("Order 1042\n{}", details.trim()));
+    assert_eq!(
+        alternative("Open in a browser", "<p>Your code is 4821</p>"),
+        "Open in a browser\n\nYour code is 4821"
+    );
+    let link = "https://shop.example/a";
+    for blank in ["", " \r\n "] {
+        assert_eq!(alternative(blank, &format!("<a href='{link}'></a>")), link);
+        assert_eq!(alternative(blank, "<p>👍</p>"), "👍");
+    }
+    // The plain text has all of the HTML, or there is no HTML text.
+    for html in ["<p>Tamam</p>", "<img src='x'>"] {
+        assert_eq!(alternative("Tamam, yarın", html), "Tamam, yarın");
     }
 }
 
@@ -139,16 +160,20 @@ fn html_without_optional_tags_keeps_its_text() {
 }
 
 #[test]
-fn a_short_message_stays_when_its_html_has_a_long_footer() {
+fn a_short_message_is_not_repeated_when_its_html_has_a_long_footer() {
     let footer = "This message is confidential and only for its recipient. ".repeat(8);
     for plain in [
         "Tamam, yarın görüşürüz.",
         "*Tamam*, belge burada: https://shop.example/a",
     ] {
         let html = format!("<p>{}</p><p>{footer}</p>", plain.replace('*', ""));
-        assert_eq!(alternative(plain, &html), plain);
+        let both = format!("{}\n{}", plain.replace('*', ""), footer.trim());
+        assert_eq!(alternative(plain, &html), both);
     }
-    assert_eq!(alternative("Tamam", "<p>Evet, olur.</p>"), "Tamam");
+    assert_eq!(
+        alternative("Tamam", "<p>Evet, olur.</p>"),
+        "Tamam\n\nEvet, olur."
+    );
 }
 
 #[test]
@@ -192,7 +217,7 @@ fn each_part_uses_its_own_charset() {
 }
 
 #[test]
-fn body_prefers_plain_text_and_decodes_charsets() {
+fn body_starts_with_plain_text_and_decodes_charsets() {
     let raw = concat!(
         "From: a@example.org\r\n",
         "Content-Type: multipart/alternative; boundary=\"b\"\r\n\r\n",
@@ -206,7 +231,10 @@ fn body_prefers_plain_text_and_decodes_charsets() {
         "--b--\r\n",
     );
     let parsed = MessageParser::default().parse(raw.as_bytes()).unwrap();
-    assert_eq!(body_text(&parsed, false), "Günaydın, toplantı yarın.");
+    assert_eq!(
+        body_text(&parsed, false),
+        "Günaydın, toplantı yarın.\n\nHTML version"
+    );
 }
 
 #[test]

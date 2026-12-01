@@ -35,7 +35,7 @@ impl Cache {
         }
     }
 
-    /// Changes whenever previews are forgotten. A load reads it before it connects.
+    /// Changes whenever previews are forgotten. A load reads it before it starts.
     pub(super) fn version(&self) -> u64 {
         self.version
     }

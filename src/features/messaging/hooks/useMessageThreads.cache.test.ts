@@ -7,11 +7,15 @@ import type { MessageThread, MessagingAccount } from "../model/messagingTypes";
 import { useMessageThreads } from "./useMessageThreads";
 
 const list = vi.hoisted(() => vi.fn());
+const forget = vi.hoisted(() => vi.fn());
 const lock = vi.hoisted(() => ({
   lock: { lockedGroupIds: new Set<string>() },
   listeners: new Set<() => void>(),
 }));
-vi.mock("../model/messagingApi", () => ({ listMessageThreads: list }));
+vi.mock("../model/messagingApi", () => ({
+  listMessageThreads: list,
+  forgetMessagePreviews: forget,
+}));
 vi.mock("../../group-lock/model/groupLock", () => ({
   getGroupLockView: () => ({ lock: lock.lock }),
   subscribeGroupLock: (listener: () => void) => {
@@ -142,6 +146,8 @@ it("drops cached threads when a group lock engages while no Messages view is mou
   expect(result.threads.map((item) => item.id)).toEqual(["kept-thread"]);
   // The panel closes, then the lock engages with nothing mounted.
   await act(async () => first.unmount());
+  forget.mockClear();
   setLockedGroups(["group-2"]);
   expect(threadListCache.has("kept")).toBe(false);
+  expect(forget).toHaveBeenLastCalledWith();
 });

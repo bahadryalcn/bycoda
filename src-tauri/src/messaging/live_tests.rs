@@ -81,7 +81,7 @@ fn live_read() {
     let threads = call(
         &account,
         &mut secret,
-        |a, s| email::list_threads(a, s, 20),
+        |a, s| email::list_threads(a, s, 20, email::previews_version()),
         |a, s| slack::list_threads(a, s, 20),
         |a, s| discord::list_threads(a, s, 20),
     )
@@ -196,7 +196,7 @@ fn live_browser_sign_in() {
     verified.expect("verify");
     let threads = match provider {
         Provider::Slack => slack::list_threads(&account, &mut secret, 20),
-        _ => email::list_threads(&account, &mut secret, 20),
+        _ => email::list_threads(&account, &mut secret, 20, email::previews_version()),
     }
     .expect("threads");
     println!("threads: {}", threads.len());

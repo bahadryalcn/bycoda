@@ -59,7 +59,9 @@ messaging surface yet.
   Text conversion must stay linear in the size of the message. Never hide plain text that
   the HTML may not have.
 - `email/previews.rs` keeps list previews per account, UIDVALIDITY and UID, for the last
-  load only. Clear it whenever the renderer caches are cleared.
+  load only. `messagingLockPurge.ts`, loaded at startup, clears it with the renderer
+  caches. A load that started before a clear must never save its previews.
+- `threadMessageItems.tsx` limits link and attachment elements; the rest stays text.
 - `useMessageThreads` gets every account plus the shown provider; a partial account list
   would drop the other services' caches. Each account loads on its own. Search, filter and selection are kept per service.
 - Thread ids are validated before they reach URLs or IMAP commands.
