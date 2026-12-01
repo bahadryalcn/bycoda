@@ -13,6 +13,7 @@ import type { HostStore } from "../store";
 import type { ManagedWorkspace, WorkspaceActivity } from "../workspaces/workspace-contracts";
 import type { WorkspaceOwnerAuthorization } from "../workspaces/workspace-service-contracts";
 import { createManagedWorkspaceRegistry } from "./managed-workspaces";
+import { createPreparedWorkspaces, type PreparedWorkspaces } from "./prepared-workspaces";
 import { createWorkspacePolicyResolver } from "../workspaces/workspace-policy";
 import { createWorkspaceFeatureClaims } from "./feature-claims";
 import {
@@ -282,6 +283,15 @@ export function createManagedWorkspaceRuntime(
     },
   });
   const currentPolicy = async (value: ManagedWorkspace) => (await policy.resolve(value)).policy;
+  const preparedWorkspaces = createPreparedWorkspaces({
+    store,
+    removable: async (value) =>
+      workspaceRetentionEligibility(value, await currentPolicy(value), Date.now(), true).eligible,
+    clean: (value) => retentionSourceClean(value.path),
+    inside: inManagedWorkspace,
+    // The marker is saved, so a later retention pass finds it too. Nothing waits for this one.
+    onReleased: (id) => void retention.onLifecycle(id).catch(() => {}),
+  });
   const removal = createWorkspaceRemovalService({
     assertAuthorized: () => store.db.checkAuthorization(),
     withRemovalLease: options.withRemovalLease,
@@ -297,7 +307,12 @@ export function createManagedWorkspaceRuntime(
     }),
     storageStatus,
     retentionEligible: async (value) =>
-      workspaceRetentionEligibility(value, await currentPolicy(value)).eligible,
+      workspaceRetentionEligibility(
+        value,
+        await currentPolicy(value),
+        Date.now(),
+        await preparedWorkspaces.unused(value),
+      ).eligible,
     authorize: async (owner) => authorized(owner),
   });
   const retention = createWorkspaceRetentionScheduler({
@@ -306,6 +321,7 @@ export function createManagedWorkspaceRuntime(
     policy: currentPolicy,
     removal,
     sourceClean: (workspace) => retentionSourceClean(workspace.path),
+    unused: preparedWorkspaces.unused,
     retryDeferredRemovals: options.retryDeferredRemovals,
     onError: () => console.warn("Managed workspace retention is pending"),
   });
@@ -326,7 +342,8 @@ export function createManagedWorkspaceRuntime(
       return (await workspace(id)).path;
     },
   });
-  const turnHistory: ManagedTurnHistoryAdapter = {
+  const turnHistory: ManagedTurnHistoryAdapter & Pick<PreparedWorkspaces, "releasePrepared"> = {
+    releasePrepared: preparedWorkspaces.releasePrepared,
     exactGitRewindEnabled: exactGitRewind.enabled,
     history,
     assertWritable,
@@ -379,6 +396,7 @@ export function createManagedWorkspaceRuntime(
       return { workspaceId: prepared.workspace.id };
     },
     workspaceForCreate: async (request) => {
+      await preparedWorkspaces.assertAvailable(request.workspaceId);
       if (await exactGitRewind.enabled()) await assertWritable(request.workspaceId);
       const value = await workspace(request.workspaceId);
       if (value.owner.kind === "session" && (await nativeRewind.isNativeSession(value.owner.id)))

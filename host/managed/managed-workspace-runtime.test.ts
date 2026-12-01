@@ -931,6 +931,163 @@ it("prevents a host provider from starting while the same managed session has a 
   await f.runtime.withOwner("native-device", (owner) => f.runtime.nativeTurns.end(boundary, owner));
 });
 
+/** A workspace prepared for a chat that was refused. Only an explicit retention pass removes it. */
+async function preparedWorkspace(options: Parameters<typeof fixture>[0] = {}) {
+  const f = await fixture(options);
+  await f.runtime.recover();
+  const { workspace } = await f.runtime.registry.prepare(f.request);
+  const started = vi
+    .spyOn(f.runtime.retention, "onLifecycle")
+    .mockResolvedValue({ removed: [], blocked: [] });
+  let creates = 0;
+  return {
+    ...f,
+    workspace,
+    started,
+    release: () => f.runtime.turnHistory.releasePrepared("owned-session"),
+    sweep: () => f.runtime.retention.run({ trigger: "startup" }),
+    create: () =>
+      f.engine.command({
+        type: "create",
+        commandId: `create-in-prepared-${creates++}`,
+        projectId: f.project.id,
+        workspaceId: workspace.id,
+        harness: "codex",
+        model: "fixture",
+        runtimeMode: "supervised",
+      }),
+    gitIn: (...args: string[]) =>
+      execFileSync("git", args, { cwd: workspace.path, encoding: "utf8", windowsHide: true }),
+  };
+}
+
+it("removes a released workspace after a restart and keeps its branch", async () => {
+  const f = await preparedWorkspace();
+  const refusal = { code: "CONTEXT_CHANGED", delivery: "not-sent" };
+  await f.release();
+  await f.release();
+  expect(f.started.mock.calls).toEqual([[f.workspace.id], [f.workspace.id]]);
+  await expect(f.create()).rejects.toMatchObject(refusal);
+  expect((await f.sweep()).removed).toEqual([f.workspace.id]);
+  expect(existsSync(f.workspace.path)).toBe(false);
+  expect(f.git("rev-parse", f.workspace.branchRef)).toBe(f.workspace.baseCommit);
+  // The same request prepares the same workspace again, so it must still be refused clearly.
+  expect((await f.runtime.registry.prepare(f.request)).workspace.id).toBe(f.workspace.id);
+  await expect(f.create()).rejects.toMatchObject(refusal);
+  expect(await f.store.sessions()).toEqual([]);
+});
+
+it("keeps a workspace that a crash left before its request was refused", async () => {
+  const f = await preparedWorkspace();
+  expect(await f.sweep()).toEqual({ removed: [], blocked: [] });
+  expect(existsSync(f.workspace.path)).toBe(true);
+  // `branchSession` turns this code into a refusal: the title in the request changed.
+  await expect(f.runtime.registry.prepare({ ...f.request, slug: "renamed" })).rejects.toMatchObject(
+    { code: "WORKSPACE_IDEMPOTENCY_CONFLICT" },
+  );
+  // A retry of the request still finds it.
+  expect((await f.create()).sessionId).toBe("owned-session");
+});
+
+type Prepared = Awaited<ReturnType<typeof preparedWorkspace>>;
+const changes: [string, (f: Prepared) => unknown][] = [
+  ["a new file", (f) => writeFileSync(join(f.workspace.path, "new.txt"), "new\n")],
+  ["a changed file", (f) => writeFileSync(join(f.workspace.path, "source.txt"), "changed\n")],
+  [
+    "an ignored file",
+    (f) => {
+      writeFileSync(join(f.root, ".git", "info", "exclude"), "*.local\n");
+      writeFileSync(join(f.workspace.path, "shop.local"), "settings\n");
+    },
+  ],
+  ["a commit", (f) => f.gitIn("commit", "-q", "--allow-empty", "-m", "work")],
+  ["a chat", (f) => f.create()],
+];
+
+it.each(changes)("never releases a workspace with %s", async (name, change) => {
+  const f = await preparedWorkspace();
+  await change(f);
+  await f.release();
+  expect(f.started).not.toHaveBeenCalled();
+  expect((await f.sweep()).removed).toEqual([]);
+  expect(existsSync(f.workspace.path)).toBe(true);
+  if (name !== "a chat") expect((await f.create()).sessionId).toBe("owned-session");
+});
+
+it.each(changes.filter(([name]) => name !== "a chat"))(
+  "never removes a released workspace that got %s",
+  async (_name, change) => {
+    const f = await preparedWorkspace();
+    await f.release();
+    await change(f);
+    expect((await f.sweep()).removed).toEqual([]);
+    expect(existsSync(f.workspace.path)).toBe(true);
+  },
+);
+
+it("keeps a pinned workspace, and one whose project never removes idle ones", async () => {
+  const pinned = await preparedWorkspace();
+  await pinned.runtime.withOwner("test-owner", (owner) =>
+    pinned.runtime.registry.pin(
+      {
+        workspaceId: pinned.workspace.id,
+        expectedRevision: pinned.workspace.revision,
+        idempotencyKey: "pin-prepared",
+        pinned: true,
+      },
+      owner,
+    ),
+  );
+  const kept = await preparedWorkspace();
+  await kept.runtime.withOwner("test-owner", (owner) =>
+    kept.runtime.policy.update(
+      {
+        projectId: kept.project.id,
+        environmentId: kept.store.environmentId,
+        expectedRevision: 1,
+        idempotencyKey: "keep-idle",
+        policy: {
+          root: join(kept.root, "worktrees"),
+          disk: { minimumFreeBytes: 1 },
+          retention: { idle: "never" },
+        },
+      },
+      owner,
+    ),
+  );
+  for (const f of [pinned, kept]) {
+    await f.release();
+    expect(f.started).not.toHaveBeenCalled();
+    expect((await f.create()).sessionId).toBe("owned-session");
+  }
+});
+
+it("keeps a released workspace that has activity, and allows a chat in it again", async () => {
+  const f = await preparedWorkspace();
+  await f.release();
+  await f.runtime.registry.touchActivity(f.workspace.id);
+  expect((await f.sweep()).removed).toEqual([]);
+  expect((await f.create()).sessionId).toBe("owned-session");
+});
+
+it("finishes a removal that stopped after the directory was gone", async () => {
+  const f = await preparedWorkspace({ withRemovalLease: (_path, run) => run(() => {}) });
+  const update = f.runtime.registry.update.bind(f.runtime.registry);
+  const stopped = vi.spyOn(f.runtime.registry, "update").mockImplementation(async (request) => {
+    if (request.changes.directoryState === "removed") throw new Error("The Host stopped");
+    return update(request);
+  });
+  await f.release();
+  expect((await f.sweep()).removed).toEqual([]);
+  expect(existsSync(f.workspace.path)).toBe(false);
+  stopped.mockRestore();
+  const [removal] = (await f.runtime.registry.listOperations(f.workspace.id)).filter(
+    (operation) => operation.kind === "removal",
+  );
+  expect((await f.runtime.removal.recover(removal.id)).phase).toBe("complete");
+  expect((await f.store.managedWorkspace(f.workspace.id))?.directoryState).toBe("removed");
+});
+
 it("closes a workspace without waiting for a busy retention pass", async () => {
   const f = await fixture();
   await f.runtime.recover();

@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { HostSession } from "../../src/features/connections/model/protocol";
+import { stopStreaming } from "../../src/integrations/harness/core/apply";
 import { branchTitle } from "../../src/features/sessions/model/conversationBranch";
 import {
   buildConversationReplay,
   replayResetFields,
 } from "../../src/features/sessions/model/conversationRewind";
 import { executionUserIndex } from "../../src/features/sessions/model/executionTurn";
+import { withPlaceNote, type OriginPlace } from "../../src/features/sessions/model/originPlace";
 import {
   sessionDisplayTitle,
   type Attachment,
@@ -22,6 +24,7 @@ import {
 } from "../../src/shared/model/host-contracts/delegation";
 import type { BranchCommand } from "../../src/shared/model/host-contracts/session-branch";
 import { HostDomainRefusalError } from "../domains/context";
+import { originText } from "./origin-row";
 
 /** A conversation another one owns. Its settings also limit it, so a copy must not drop them. */
 const OWNED_KEYS = [
@@ -37,16 +40,22 @@ const invalid = (message: string) =>
   new HostDomainRefusalError("COMMAND_INVALID", "validation", false, message);
 const busy = (message: string) =>
   new HostDomainRefusalError("COMMAND_BUSY", "conflict", false, message);
-export const branchChanged = (message: string) =>
-  new HostDomainRefusalError("CONTEXT_CHANGED", "conflict", false, message);
+export const branchChanged = (message: string, cause?: unknown) =>
+  new HostDomainRefusalError("CONTEXT_CHANGED", "conflict", false, message, { cause });
 
 /** A user message that never reached the model, or may not have. */
 const unsent = (block: Block) =>
   block.draft || block.followUpDelivery || block.workspacePreparationPending;
+const openStatus = (status?: string) =>
+  ["running", "in_progress", "pending"].includes(status?.toLowerCase() ?? "");
 const unfinished = (block: Block) =>
   block.streaming ||
-  ["running", "in_progress", "pending"].includes(block.tool?.status ?? "") ||
-  (!!block.agentRun && !block.agentRun.unstarted && block.agentRun.endedAt === undefined) ||
+  openStatus(block.tool?.status) ||
+  // A copy marks a run it cut off, which never gets an end time.
+  (!!block.agentRun &&
+    !block.agentRun.unstarted &&
+    block.agentRun.endedAt === undefined &&
+    block.tool?.status !== "interrupted") ||
   block.imageGeneration?.status === "running";
 
 /** The history a branch keeps. Throws, before anything is written, when it may not be copied. */
@@ -92,21 +101,39 @@ const copiedAttachment = (file: Attachment, sessionId: string): Attachment =>
     ? { ...file, browserAnnotation: { ...file.browserAnnotation, sessionId } }
     : file;
 
-/** The address names the provider conversation that can reach the subagent: the source's. */
-function copiedAgentRun(run: NonNullable<Block["agentRun"]>): Block["agentRun"] {
-  const { address: _address, ...copy } = run as typeof run & { address?: unknown };
-  return copy;
+/**
+ * A subagent run, and the ones inside it. The address names the provider conversation that can
+ * reach the subagent: the source's. No end time is made up for a run that was still going.
+ */
+function copiedAgentRun(run: NonNullable<Block["agentRun"]>): NonNullable<Block["agentRun"]> {
+  const { address: _address, ...copy } = run;
+  return {
+    ...copy,
+    steps: copy.steps.map((step) => ({
+      ...step,
+      ...(openStatus(step.status) ? { status: "interrupted" } : {}),
+      ...(step.agentRun ? { agentRun: copiedAgentRun(step.agentRun) } : {}),
+    })),
+  };
+}
+
+/** Work that still ran in the source does not run in the copy, also while the copy has a turn. */
+function copiedTool(block: Block): Pick<Block, "tool"> {
+  const { tool } = block;
+  if (!tool || !(openStatus(tool.status) || (block.streaming && !tool.status))) return {};
+  // On an advisor call, "interrupted" would mean that the model went on without an answer.
+  const status = tool.kind?.toLowerCase() === "advisor" ? "cancelled" : "interrupted";
+  return { tool: { ...tool, status } };
 }
 
 /**
  * One kept block without what belongs to the source alone: provider conversations to resume,
- * request ids, approval scopes, orchestration controls, and the start times and tokens that usage
- * reports count. The author stays, so text an agent wrote never becomes the owner's.
+ * approval scopes, orchestration controls, and the start times and tokens that usage reports
+ * count. The author stays, so text an agent wrote never becomes the owner's.
  */
 function branchBlock(original: Block, sessionId: string): Block {
   const {
     providerTurnId: _turn,
-    appRequestId: _request,
     startedAt: _started,
     turnMetrics: _metrics,
     orchestration: _orchestration,
@@ -125,6 +152,7 @@ function branchBlock(original: Block, sessionId: string): Block {
     ...(block.handoff
       ? { handoff: { ...block.handoff, source: undefined, pending: undefined } }
       : {}),
+    ...copiedTool(original),
     ...(block.agentRun ? { agentRun: copiedAgentRun(block.agentRun) } : {}),
     ...(block.taskList ? { taskList: { ...block.taskList, providerSessionId: undefined } } : {}),
     ...(block.btwThreads
@@ -157,27 +185,32 @@ export function branchSettings(source: Session) {
 /**
  * `created` as a branch of `source`. Only `created` and the copied blocks reach the result, so no
  * run, queue, question, goal, limit or provider conversation of the source can. The bounded replay
- * gives the model the kept history with the first message, as after a rewind.
+ * gives the model the kept history with the first message, as after a rewind. `place` is set when
+ * the files can differ from the source's, so both the row and the replay say so.
  */
 export function branchedSession(
   created: Session,
   source: Session,
   kept: readonly Block[],
   blockId: string,
+  place?: OriginPlace,
 ): Session {
-  const blocks = kept.map((block) => branchBlock(block, created.id));
+  // Also settles images, plans, tasks and compaction that were still in progress.
+  const { blocks } = stopStreaming({
+    ...created,
+    blocks: kept.map((block) => branchBlock(block, created.id)),
+  });
   const title = sessionDisplayTitle(source.title, source.harness) || "New session";
   return {
     ...created,
-    ...replayResetFields(buildConversationReplay(blocks)),
+    ...replayResetFields(withPlaceNote(buildConversationReplay(blocks), place)),
     title: branchTitle(source),
     blocks: [
       {
         id: randomUUID(),
         role: "system",
-        // Plain-text fallback for surfaces that do not draw the origin row.
-        text: `Branched from ${title}`,
-        branchOrigin: { sessionId: source.id, blockId, title },
+        text: originText(`Branched from ${title}`, place),
+        branchOrigin: { sessionId: source.id, blockId, title, ...(place ? { place } : {}) },
       },
       ...blocks,
     ],

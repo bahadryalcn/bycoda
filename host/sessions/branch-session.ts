@@ -1,23 +1,30 @@
 import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
 import type { HostSession } from "../../src/features/connections/model/protocol";
-
+import type { OriginPlace } from "../../src/features/sessions/model/originPlace";
 import {
   BranchCommandSchema,
   type BranchCommand,
 } from "../../src/shared/model/host-contracts/session-branch";
 import type { CommandReceipt } from "../../src/shared/model/host-contracts/session-commands";
-import { HostDomainRefusalError } from "../domains/context";
+import { HostDomainAuthorizationError, HostDomainRefusalError } from "../domains/context";
 import type { HostEngine, ManagedTurnHistoryAdapter } from "../engine";
 import { resolveHostWorktreeAsync } from "../git/git-worktrees";
+import type { PreparedWorkspaces } from "../managed/prepared-workspaces";
+import { assertHostProviderAccount, isProfileProvider } from "../providers/provider-accounts";
 import type { HostStore } from "../store";
+import { RequestAuthorizationError } from "../store-db";
 import { branchChanged, branchedSession, branchHistory, branchSettings } from "./branch-transcript";
 import { isProjectlessScope } from "./projectless-scope";
 
 export interface BranchPorts {
   store: HostStore;
   engine: Pick<HostEngine, "command">;
-  workspaces: Pick<ManagedTurnHistoryAdapter, "workspaceForSession" | "prepareContextualWorkspace">;
+  workspaces: Pick<
+    ManagedTurnHistoryAdapter,
+    "workspaceForSession" | "prepareContextualWorkspace"
+  > &
+    Pick<PreparedWorkspaces, "releasePrepared">;
   /** Throws when the caller may no longer act. */
   authorize(): Promise<void>;
 }
@@ -27,10 +34,43 @@ type Destination =
   | { kind: "shared" | "project"; projectCwd: string; cwd: string }
   | { kind: "projectless"; cwd: string };
 
+/** The shared folder needs no note: the history describes its files. */
+const PLACES: Partial<Record<Destination["kind"], OriginPlace>> = {
+  managed: "newWorktree",
+  project: "projectFolder",
+};
+
+/** Stable, so a retry after a crash finds the workspace it already prepared. */
+const branchSessionId = (command: BranchCommand) =>
+  createHash("sha256").update(`branch-session:${command.commandId}`).digest("hex").slice(0, 32);
+
 const sourceFolder = (source: HostSession) => source.session.worktreeCwd ?? source.session.cwd;
 /** What the destination was chosen from. It may not change before the branch is written. */
 const placeOf = (source: HostSession) =>
   JSON.stringify([source.projectId, source.session.workspaceId, sourceFolder(source)]);
+const accountOf = ({ session }: HostSession) =>
+  JSON.stringify([session.harness, session.providerAccountId]);
+
+/** Otherwise the new chat would only fail with its first message. */
+async function assertAccount({ session }: HostSession): Promise<void> {
+  const { harness, providerAccountId } = session;
+  if (!providerAccountId || !isProfileProvider(harness)) return;
+  await assertHostProviderAccount(harness, providerAccountId).catch((cause: unknown) => {
+    throw new HostDomainRefusalError(
+      "COMMAND_INVALID",
+      "validation",
+      false,
+      "The account this conversation uses is not available on this Host. Choose another account in the conversation, then try again.",
+      { cause },
+    );
+  });
+}
+
+/** A refusal means that no chat was made. After any other error, a retry may need its workspace. */
+const refusedBranch = (error: unknown) =>
+  error instanceof HostDomainRefusalError ||
+  error instanceof HostDomainAuthorizationError ||
+  error instanceof RequestAuthorizationError;
 
 const missingCheckout = (cause?: unknown) =>
   new HostDomainRefusalError(
@@ -52,15 +92,19 @@ async function prepareDestination(
   command: BranchCommand,
 ): Promise<Destination> {
   if (source.session.workspaceId) {
-    const prepared = await ports.workspaces.prepareContextualWorkspace?.({
-      source,
-      // Stable, so a retry after a crash finds the workspace it already prepared.
-      sessionId: createHash("sha256")
-        .update(`branch-session:${command.commandId}`)
-        .digest("hex")
-        .slice(0, 32),
-      idempotencyKey: `branch:${command.commandId}:workspace`,
-    });
+    const prepared = await ports.workspaces
+      .prepareContextualWorkspace?.({
+        source,
+        sessionId: branchSessionId(command),
+        idempotencyKey: `branch:${command.commandId}:workspace`,
+      })
+      .catch((error: unknown) => {
+        // An earlier attempt prepared it from this chat's old title or branch name. A new request
+        // can continue, so it must not look like an unknown result that keeps this id.
+        if ((error as { code?: unknown } | null)?.code === "WORKSPACE_IDEMPOTENCY_CONFLICT")
+          throw branchChanged("This conversation's title or branch changed. Try again.", error);
+        throw error;
+      });
     if (!prepared) throw new Error("A separate workspace could not be prepared for this branch.");
     if ("workspaceId" in prepared) {
       if (prepared.workspaceId === source.session.workspaceId)
@@ -103,75 +147,100 @@ export async function branchSession(raw: unknown, ports: BranchPorts): Promise<C
   const previous = await store.receipt(command.commandId, signature);
   if (previous) return previous;
   const planned = await read();
-  branchHistory(planned, command);
-  const destination = await prepareDestination(ports, planned, command);
+  try {
+    return await writeBranch(planned);
+  } catch (error) {
+    if (refusedBranch(error))
+      // The caller's access may have ended, and a failed cleanup must not hide the refusal. It
+      // checks itself that there is no chat. A workspace it misses is removed once it is idle
+      // long enough, like one left by a crash.
+      await store.db
+        .runRecoveryBookkeeping(() => ports.workspaces.releasePrepared(branchSessionId(command)))
+        .catch((cause: unknown) =>
+          console.warn("An unused branch workspace could not be released", cause),
+        );
+    throw error;
+  }
 
-  return store.transaction(async () => {
-    const accepted = await store.receipt(command.commandId, signature);
-    if (accepted) return accepted;
-    // Checked again on the copy this transaction reads.
-    const source = await read();
-    const kept = branchHistory(source, command);
-    if (placeOf(source) !== placeOf(planned))
-      throw branchChanged("This conversation moved to another folder. Try again.");
-    const shared = destination.kind === "shared" || destination.kind === "projectless";
-    const created = await engine.command(
-      {
-        type: "create",
-        commandId: `${command.commandId}:create`,
-        projectId: source.projectId,
-        ...(destination.kind === "managed"
-          ? { workspaceId: destination.workspaceId }
-          : destination.kind === "projectless"
-            ? {}
-            : { workspaceMode: "current", worktreeCwd: destination.cwd }),
-        ...branchSettings(source.session),
-      },
-      undefined,
-      {
-        early:
-          destination.kind === "managed"
-            ? { value: { workspaceId: destination.workspaceId } }
+  async function writeBranch(planned: HostSession): Promise<CommandReceipt> {
+    branchHistory(planned, command);
+    await assertAccount(planned);
+    const destination = await prepareDestination(ports, planned, command);
+    return store.transaction(async () => {
+      const accepted = await store.receipt(command.commandId, signature);
+      if (accepted) return accepted;
+      // Checked again on the copy this transaction reads.
+      const source = await read();
+      const kept = branchHistory(source, command);
+      if (placeOf(source) !== placeOf(planned))
+        throw branchChanged("This conversation moved to another folder. Try again.");
+      if (accountOf(source) !== accountOf(planned))
+        throw branchChanged("This conversation's account changed. Try again.");
+      const shared = destination.kind === "shared" || destination.kind === "projectless";
+      const created = await engine.command(
+        {
+          type: "create",
+          commandId: `${command.commandId}:create`,
+          projectId: source.projectId,
+          ...(destination.kind === "managed"
+            ? { workspaceId: destination.workspaceId }
             : destination.kind === "projectless"
-              ? { value: undefined }
-              : {
-                  value: undefined,
-                  checkout: { projectCwd: destination.projectCwd, cwd: destination.cwd },
-                },
-      },
-    );
-    const target = await store.session(created.sessionId);
-    const session = branchedSession(target.session, source.session, kept, command.blockId);
-    const saved = await store.save(
-      {
-        ...target,
-        revision: target.revision + 1,
-        updatedAt: Date.now(),
-        session: {
-          ...session,
-          ...(destination.kind === "projectless" ? { cwd: destination.cwd } : {}),
-          ...(shared && source.session.worktreeCwd
-            ? { worktreeCwd: source.session.worktreeCwd }
-            : {}),
-          ...(shared && source.session.branch ? { branch: source.session.branch } : {}),
+              ? {}
+              : { workspaceMode: "current", worktreeCwd: destination.cwd }),
+          ...branchSettings(source.session),
         },
-      },
-      {
-        type: "session.branched",
-        sourceSessionId: source.session.id,
-        sourceBlockId: command.blockId,
-        sourceRevision: source.revision,
-      },
-    );
-    const receipt: CommandReceipt = {
-      commandId: command.commandId,
-      sessionId: saved.session.id,
-      revision: saved.revision,
-      ...(saved.authorityGeneration === undefined
-        ? {}
-        : { authorityGeneration: saved.authorityGeneration }),
-    };
-    await store.recordReceipt(signature, receipt);
-    return receipt;
-  }, "critical");
+        undefined,
+        {
+          early:
+            destination.kind === "managed"
+              ? { value: { workspaceId: destination.workspaceId } }
+              : destination.kind === "projectless"
+                ? { value: undefined }
+                : {
+                    value: undefined,
+                    checkout: { projectCwd: destination.projectCwd, cwd: destination.cwd },
+                  },
+        },
+      );
+      const target = await store.session(created.sessionId);
+      const session = branchedSession(
+        target.session,
+        source.session,
+        kept,
+        command.blockId,
+        PLACES[destination.kind],
+      );
+      const saved = await store.save(
+        {
+          ...target,
+          revision: target.revision + 1,
+          updatedAt: Date.now(),
+          session: {
+            ...session,
+            ...(destination.kind === "projectless" ? { cwd: destination.cwd } : {}),
+            ...(shared && source.session.worktreeCwd
+              ? { worktreeCwd: source.session.worktreeCwd }
+              : {}),
+            ...(shared && source.session.branch ? { branch: source.session.branch } : {}),
+          },
+        },
+        {
+          type: "session.branched",
+          sourceSessionId: source.session.id,
+          sourceBlockId: command.blockId,
+          sourceRevision: source.revision,
+        },
+      );
+      const receipt: CommandReceipt = {
+        commandId: command.commandId,
+        sessionId: saved.session.id,
+        revision: saved.revision,
+        ...(saved.authorityGeneration === undefined
+          ? {}
+          : { authorityGeneration: saved.authorityGeneration }),
+      };
+      await store.recordReceipt(signature, receipt);
+      return receipt;
+    }, "critical");
+  }
 }

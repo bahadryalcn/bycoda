@@ -195,6 +195,12 @@ ownership, canonical path, branch/HEAD, clean source and activity checks precede
 removal. Failed status reads mean unknown. Dirty work blocks automatic cleanup;
 an explicit owner plan must bind the observed fingerprint and preserve source
 state before removal. Unknown directories and main are never cleanup targets.
+A workspace prepared for a branch that was then refused is released: one saved
+marker stops new conversations in it and lets retention skip only the waiting
+period, also after a restart. Pins, Never and all other checks still apply.
+Conversations, commits, changes, private ignored files and later activity keep it.
+After an unknown result or a crash there is no marker, so a retry can use the
+workspace and the normal idle period applies.
 Retention rejects known dirty or private ignored inputs before full fingerprinting.
 The complete fingerprint runs in a bounded worker and remains mandatory for an
 owner review and revalidation. Build-cache leases retain an unknown-effect fence

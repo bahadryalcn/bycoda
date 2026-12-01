@@ -1,13 +1,46 @@
 import { randomUUID } from "node:crypto";
+import type { HostSession } from "../../src/features/connections/model/protocol";
+import {
+  ORIGIN_PLACE_NOTES,
+  type OriginPlace,
+} from "../../src/features/sessions/model/originPlace";
 import type { Block, Session } from "../../src/features/sessions/model/session";
+import type { HostStore } from "../store";
+import { workspacePathKey } from "../workspaces/workspace-paths";
 
 type Origin = NonNullable<Block["branchOrigin"]>;
+
+/** Plain-text fallback for surfaces that do not draw the origin row. */
+export const originText = (text: string, place: OriginPlace | undefined) =>
+  place ? `${text}. ${ORIGIN_PLACE_NOTES[place]}` : text;
+
+/**
+ * Where a handoff or second opinion works, when that is not its source's folder. Its place comes
+ * from the project's setting, so the first message says so. Nothing is said about an unknown
+ * source or one in another project.
+ */
+export async function originPlace(
+  store: Pick<HostStore, "sessionAuthority" | "session" | "project">,
+  target: HostSession,
+  source: { sessionId: string } | undefined,
+): Promise<OriginPlace | undefined> {
+  if (!source || target.session.blocks.some((block) => !block.draft)) return undefined;
+  if ((await store.sessionAuthority(source.sessionId))?.projectId !== target.projectId)
+    return undefined;
+  const folder = ({ session }: HostSession) => workspacePathKey(session.worktreeCwd ?? session.cwd);
+  const here = folder(target);
+  if (here === folder(await store.session(source.sessionId))) return undefined;
+  return here === workspacePathKey((await store.project(target.projectId)).cwd)
+    ? "projectFolder"
+    : "otherFolder";
+}
 
 /** Starts a new conversation with a row that links back to the reply it was made from. */
 export function withOriginRow(
   session: Session,
-  source: Omit<Origin, "kind"> | undefined,
+  source: Omit<Origin, "kind" | "place"> | undefined,
   kind: NonNullable<Origin["kind"]>,
+  place?: OriginPlace,
 ): Session {
   if (!source || session.blocks.some((block) => !block.draft)) return session;
   const label = kind === "handoff" ? "Handed off from" : "Second opinion on";
@@ -18,9 +51,8 @@ export function withOriginRow(
       {
         id: randomUUID(),
         role: "system",
-        // Plain-text fallback for surfaces that do not draw the origin row.
-        text: `${label} ${source.title}`,
-        branchOrigin: { ...source, kind },
+        text: originText(`${label} ${source.title}`, place),
+        branchOrigin: { ...source, kind, ...(place ? { place } : {}) },
       },
     ],
   };

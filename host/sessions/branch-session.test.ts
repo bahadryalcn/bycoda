@@ -4,6 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { HostSession } from "../../src/features/connections/model/protocol";
+import {
+  ORIGIN_PLACE_NOTES,
+  type OriginPlace,
+} from "../../src/features/sessions/model/originPlace";
 import type { Block, Session } from "../../src/features/sessions/model/session";
 import {
   BACKGROUND_OWNER_KEY,
@@ -13,12 +17,15 @@ import {
 } from "../../src/shared/model/host-contracts/delegation";
 import type { BranchCommand } from "../../src/shared/model/host-contracts/session-branch";
 import { PROJECTLESS_PROJECT_ID } from "../../src/shared/model/host-contracts/projectless-sessions";
+import { HostDomainAuthorizationError } from "../domains/context";
 import { cleanups, managedHistory, setup } from "../engine-support/engine.test-support";
+import * as accounts from "../providers/provider-accounts";
 import { branchSession, type BranchPorts } from "./branch-session";
 
 afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
   vi.unstubAllEnvs();
+  vi.restoreAllMocks();
 });
 
 const history = (): Block[] => [
@@ -53,7 +60,10 @@ async function setupBranch(
   const ports: BranchPorts = {
     store,
     engine,
-    workspaces: { workspaceForSession: vi.fn(async () => null) },
+    workspaces: {
+      workspaceForSession: vi.fn(async () => null),
+      releasePrepared: vi.fn(async () => {}),
+    },
     authorize: vi.fn(async () => {}),
   };
   const command = (changes: Partial<BranchCommand> = {}): BranchCommand => ({
@@ -69,6 +79,7 @@ async function setupBranch(
 
 describe("branching a conversation", () => {
   it("keeps the history up to the reply and gives it to the model with the first message", async () => {
+    vi.spyOn(accounts, "assertHostProviderAccount").mockResolvedValue("shop-account");
     const { engine, store, source, ports, command, turns, waitForTurnStart } = await setupBranch({
       providerSessionId: "provider-chat",
       providerAccountId: "shop-account",
@@ -166,7 +177,7 @@ describe("branching a conversation", () => {
           text: "Add filters",
           author,
           providerTurnId: "provider-turn",
-          appRequestId: "request",
+
           startedAt: 5,
           durationMs: 9,
           turnMetrics: { inputTokens: 100 },
@@ -235,7 +246,7 @@ describe("branching a conversation", () => {
       "Unconfirmed text",
       "Later",
       "inputTokens",
-      "appRequestId",
+
       BACKGROUND_OWNER_KEY,
     ])
       expect(text).not.toContain(secret);
@@ -253,6 +264,105 @@ describe("branching a conversation", () => {
       status: "failed",
     });
     expect((await store.session(id)).projectId).toBe(project.id);
+  });
+
+  it("stops copied work that still ran, and removes every subagent address", async () => {
+    const address = { harness: "codex", providerSessionId: "provider-chat", id: "agent" } as const;
+    const { store, id, ports, command } = await setupBranch({
+      blocks: [
+        history()[0],
+        {
+          id: "subagent",
+          role: "tool",
+          text: "Agent",
+          streaming: true,
+          tool: { kind: "agent", status: "in_progress" },
+          agentRun: {
+            name: "Review",
+            address,
+            steps: [
+              {
+                id: "step",
+                kind: "tool",
+                text: "Agent",
+                status: "running",
+                agentRun: {
+                  name: "Nested",
+                  address,
+                  steps: [{ id: "read", kind: "tool", text: "Read", status: "completed" }],
+                },
+              },
+            ],
+          },
+        },
+        {
+          id: "advisor",
+          role: "tool",
+          text: "Advisor",
+          tool: { kind: "advisor", status: "pending" },
+        },
+        { id: "done", role: "tool", text: "Read", tool: { kind: "read", status: "completed" } },
+        {
+          id: "image",
+          role: "assistant",
+          text: "",
+          imageGeneration: { itemId: "image", status: "running" },
+        },
+        history()[1],
+      ],
+    });
+    const before = await store.session(id);
+    const { sessionId } = await branchSession(command(), ports);
+    const { session } = await store.session(sessionId);
+    const block = (blockId: string) => session.blocks.find((value) => value.id === blockId)!;
+    expect(block("subagent").streaming).toBeFalsy();
+    expect(block("subagent").tool?.status).toBe("interrupted");
+    expect(block("subagent").agentRun).toEqual({
+      name: "Review",
+      steps: [
+        {
+          id: "step",
+          kind: "tool",
+          text: "Agent",
+          status: "interrupted",
+          agentRun: {
+            name: "Nested",
+            steps: [{ id: "read", kind: "tool", text: "Read", status: "completed" }],
+          },
+        },
+      ],
+    });
+    expect(block("advisor").tool?.status).toBe("cancelled");
+    expect(block("done").tool?.status).toBe("completed");
+    expect(block("image").imageGeneration?.status).toBe("stopped");
+    expect(JSON.stringify(session.blocks)).not.toContain("provider-chat");
+    expect(await store.session(id)).toEqual(before);
+
+    // The stopped run is not unfinished work in the branch, also while a later turn runs there.
+    const branch = await store.session(sessionId);
+    const running = await store.save(
+      {
+        ...branch,
+        revision: branch.revision + 1,
+        status: "running",
+        runId: "run",
+        session: {
+          ...branch.session,
+          blocks: [...branch.session.blocks, { id: "ask-3", role: "user", text: "Add prices" }],
+        },
+      },
+      { type: "test.running" },
+    );
+    await expect(
+      branchSession(
+        command({
+          commandId: "branch-2",
+          sessionId: running.session.id,
+          expectedRevision: running.revision,
+        }),
+        ports,
+      ),
+    ).resolves.toMatchObject({ commandId: "branch-2" });
   });
 
   it("limits what a long history sends to the model, but keeps it in the chat", async () => {
@@ -361,6 +471,15 @@ describe("a branch that is refused", () => {
     await refused(prepared, {}, "reply changed");
   });
 
+  it("says that the account is missing before it prepares a place", async () => {
+    vi.spyOn(accounts, "assertHostProviderAccount").mockRejectedValue(
+      new Error("Provider account is not available on this Host"),
+    );
+    const prepared = await setupBranch({ providerAccountId: "removed-account" });
+    await refused(prepared, {}, "account this conversation uses is not available");
+    expect(prepared.ports.workspaces.workspaceForSession).not.toHaveBeenCalled();
+  });
+
   it("stops when the caller loses access before it writes", async () => {
     const prepared = await setupBranch();
     prepared.ports.authorize = vi
@@ -372,11 +491,144 @@ describe("a branch that is refused", () => {
   });
 });
 
+describe("a managed workspace prepared for a refused branch", () => {
+  /** The workspace exists, and `onPrepared` runs before the branch is written. */
+  async function setupPrepared(
+    onPrepared: (base: Awaited<ReturnType<typeof setup>>) => Promise<void> | void = () => {},
+  ) {
+    const base = await setup();
+    const prepared = await setupBranch(
+      { workspaceId: "workspace", worktreeCwd: base.directory, branch: "by/source" },
+      {},
+      base,
+    );
+    const owners: string[] = [];
+    const { adapter } = managedHistory();
+    adapter.prepareContextualWorkspace = vi.fn(async ({ sessionId }) => {
+      owners.push(sessionId);
+      await onPrepared(base);
+      return { workspaceId: "new-workspace" };
+    });
+    const releasePrepared = vi.fn(async (_sessionId: string) => {});
+    prepared.ports.workspaces = { ...adapter, releasePrepared };
+    return { ...prepared, adapter, owners, releasePrepared };
+  }
+  const clearHistory = async ({ store, id }: Awaited<ReturnType<typeof setup>>) => {
+    const current = await store.session(id);
+    await store.save(
+      { ...current, revision: current.revision + 1, session: { ...current.session, blocks: [] } },
+      { type: "test.cleared" },
+    );
+  };
+
+  it("is released, outside the writer, and a failed release keeps the reason", async () => {
+    const { ports, command, owners, releasePrepared, store } = await setupPrepared(clearHistory);
+    releasePrepared.mockImplementation(async () => {
+      // The refused transaction has ended, so this one is its own.
+      await store.transaction(async () => {}, "critical");
+      throw new Error("Git failed");
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(branchSession(command(), ports)).rejects.toMatchObject({
+      code: "CONTEXT_CHANGED",
+      delivery: "not-sent",
+    });
+    expect(releasePrepared.mock.calls).toEqual([[owners[0]]]);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("is released when the caller loses access", async () => {
+    const { ports, command, owners, releasePrepared } = await setupPrepared();
+    ports.authorize = vi
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new HostDomainAuthorizationError());
+    await expect(branchSession(command(), ports)).rejects.toThrow("revoked");
+    expect(releasePrepared.mock.calls).toEqual([[owners[0]]]);
+  });
+
+  it("is kept when the result is unknown, and when there was no access at all", async () => {
+    const { ports, command, releasePrepared, adapter, engine } = await setupPrepared();
+    adapter.workspaceForCreate = async () => {
+      throw new Error("The disk is not available");
+    };
+    engine.setManagedTurnHistoryAdapter(adapter);
+    ports.workspaces = { ...adapter, releasePrepared };
+    await expect(branchSession(command(), ports)).rejects.toThrow("disk");
+    ports.authorize = async () => {
+      throw new HostDomainAuthorizationError();
+    };
+    await expect(branchSession(command(), ports)).rejects.toThrow("revoked");
+    expect(releasePrepared).not.toHaveBeenCalled();
+  });
+
+  it("is not used again after the title changed, and the next request works", async () => {
+    const { ports, command, owners, adapter, engine, directory, store, releasePrepared } =
+      await setupPrepared();
+    adapter.prepareContextualWorkspace = vi.fn(async ({ sessionId, idempotencyKey }) => {
+      owners.push(sessionId);
+      if (idempotencyKey === "branch:branch-1:workspace")
+        throw Object.assign(new Error("Idempotency key was already used"), {
+          code: "WORKSPACE_IDEMPOTENCY_CONFLICT",
+        });
+      return { workspaceId: "new-workspace" };
+    });
+    const destination = join(directory, "destination");
+    mkdirSync(destination);
+    adapter.workspaceForCreate = async () => ({
+      workspaceId: "new-workspace",
+      sessionId: owners.at(-1)!,
+      path: destination,
+      branchRef: "refs/heads/by/new",
+      revision: 1,
+    });
+    engine.setManagedTurnHistoryAdapter(adapter);
+    ports.workspaces = { ...adapter, releasePrepared };
+    await expect(branchSession(command(), ports)).rejects.toMatchObject({
+      code: "CONTEXT_CHANGED",
+      delivery: "not-sent",
+      message: expect.stringContaining("title or branch changed"),
+    });
+    expect(releasePrepared.mock.calls).toEqual([[owners[0]]]);
+    const { sessionId } = await branchSession(command({ commandId: "branch-2" }), ports);
+    expect(sessionId).toBe(owners[1]);
+    expect(owners[1]).not.toBe(owners[0]);
+    expect(await store.sessions()).toHaveLength(2);
+  });
+
+  it("stays an unknown result for any other preparation error", async () => {
+    const { ports, command, adapter, releasePrepared } = await setupPrepared();
+    ports.workspaces = {
+      ...adapter,
+      releasePrepared,
+      prepareContextualWorkspace: async () => {
+        throw new Error("Workspace storage admission is paused");
+      },
+    };
+    await expect(branchSession(command(), ports)).rejects.toThrow(
+      "Workspace storage admission is paused",
+    );
+    expect(releasePrepared).not.toHaveBeenCalled();
+  });
+});
+
 describe("where a branch works", () => {
   function temporary(prefix: string) {
     const directory = mkdtempSync(join(tmpdir(), prefix));
     cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
     return directory;
+  }
+
+  /** The row and the replay both say where the branch works. */
+  async function expectPlace(store: BranchPorts["store"], sessionId: string, place: OriginPlace) {
+    const { session } = await store.session(sessionId);
+    expect(session.blocks[0]).toMatchObject({
+      text: `Branched from Shop search. ${ORIGIN_PLACE_NOTES[place]}`,
+      branchOrigin: { place },
+    });
+    expect(session.pendingContextReplay).toContain(ORIGIN_PLACE_NOTES[place]);
+    expect(session.pendingContextReplay).toContain("Filters added.");
+    expect(session.pendingContextReplay!.length).toBeLessThanOrEqual(24_000);
   }
 
   it("shares the source's worktree, and is refused once it is gone", async () => {
@@ -395,6 +647,8 @@ describe("where a branch works", () => {
     const { session } = await store.session(sessionId);
     expect(session).toMatchObject({ worktreeCwd: worktree, branch: "filters" });
     expect(session.workspaceId).toBeUndefined();
+    expect(session.blocks[0].text).toBe("Branched from Shop search");
+    expect(session.pendingContextReplay).not.toContain("This chat works in");
 
     git("worktree", "remove", "--force", worktree);
     await expect(branchSession(command({ commandId: "branch-2" }), ports)).rejects.toMatchObject({
@@ -429,7 +683,7 @@ describe("where a branch works", () => {
       {},
       base,
     );
-    ports.workspaces = adapter;
+    ports.workspaces = { ...adapter, releasePrepared: vi.fn(async () => {}) };
     const first = await branchSession(command(), ports);
     expect(await branchSession(command(), ports)).toEqual(first);
     expect(adapter.prepareContextualWorkspace).toHaveBeenCalledOnce();
@@ -439,6 +693,7 @@ describe("where a branch works", () => {
       worktreeCwd: destination,
       branch: "by/new",
     });
+    await expectPlace(store, first.sessionId, "newWorktree");
   });
 
   it("uses the project folder when its policy is the current checkout", async () => {
@@ -466,6 +721,7 @@ describe("where a branch works", () => {
       undefined,
       undefined,
     ]);
+    await expectPlace(store, sessionId, "projectFolder");
   });
 
   it("keeps the folder of a chat without a project", async () => {

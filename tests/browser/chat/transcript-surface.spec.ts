@@ -434,6 +434,22 @@ for (const theme of ["light", "dark"] as const) {
         expect(overflow).toBeLessThanOrEqual(0);
       });
 
+      for (const [place, note] of [
+        ["projectFolder", "This chat works in the project folder"],
+        ["newWorktree", "This chat works in a new worktree"],
+        ["otherFolder", "This chat works in a different folder"],
+      ])
+        test(`says when the files can differ: ${place}`, async ({ page }) => {
+          await open(page, { theme, scene: "branch", place });
+          await action(page).click();
+          await expectBranch(page);
+          await expect(page.locator("[data-branch-origin]").getByText(note)).toBeVisible();
+          const overflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+          );
+          expect(overflow).toBeLessThanOrEqual(0);
+        });
+
       test("shows progress and sends one request for two clicks", async ({ page }) => {
         await open(page, { theme, scene: "branch", result: "wait" });
         await action(page).click();
