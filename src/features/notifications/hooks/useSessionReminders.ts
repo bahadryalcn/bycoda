@@ -3,7 +3,9 @@ import { toast } from "../../../shared/ui/ToastRegion";
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { subscribeRemindersChanged } from "../../../shared/lib/remindersChanged";
 import { subscribeNotificationEvents } from "../model/notificationEvents";
-import { subscribeNotificationsEnabled } from "../model/notifications";
+import { isLeadWindow } from "../../../platform/tauri/workspaceWindows";
+import { notifyReminder, subscribeNotificationsEnabled } from "../model/notifications";
+import { reminderJustFired, reminderKey } from "../model/reminderNotification";
 import { subscribeSoundsEnabled } from "../../settings/model/sounds";
 import {
   getProjectNotificationRule,
@@ -160,10 +162,18 @@ export function useSessionReminders(
   // The log keeps every due reminder, also when the banner was suppressed. Windows record
   // the same key and time, which the log stores once.
   const logged = useRef(new Set<string>());
+  const bannered = useRef(new Set<string>());
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the notification log, which lives outside React, in step with the due reminders
   useEffect(() => {
     for (const reminder of due) {
-      const key = `reminder:${reminder.sessionId}:${reminder.dueAt}`;
+      const key = reminderKey(reminder);
+      // One window speaks for all of them; the Host fired the reminder exactly once.
+      if (!bannered.current.has(key) && reminderJustFired(reminder, Date.now())) {
+        bannered.current.add(key);
+        void isLeadWindow()
+          .then((lead) => lead && notifyReminder(reminder))
+          .catch((error) => console.warn("Reminder banner failed", error));
+      }
       if (logged.current.has(key)) continue;
       logged.current.add(key);
       logNotification({

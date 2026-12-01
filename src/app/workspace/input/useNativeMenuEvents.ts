@@ -16,6 +16,8 @@ import { openFindInActiveEditor } from "../../../features/files/editor/editorFin
 import { openUsageGuide } from "../../../features/onboarding/model/usageGuide";
 import { NOTIFICATION_CLICK_EVENT } from "../../../features/notifications/model/notifications";
 import { isLeadWindow } from "../../../features/notifications/hooks/useBackgroundNotifications";
+import { reminderFromClick } from "../../../features/notifications/model/reminderNotification";
+import { clearReminders } from "../../../features/sessions/model/sessionReminders";
 import { sessionsRef } from "../../../features/sessions/model/sessionsStore";
 import { restoreWindowFocus } from "../../model/windowFocus";
 import { backgroundTargetAction, OPEN_BACKGROUND_TARGET_EVENT } from "./backgroundTargets";
@@ -105,8 +107,10 @@ export function useNativeMenuEvents({ actions, run }: NativeMenuEventDeps): void
       }),
       // Every window hears the click. The window holding the session acts; the
       // lead window also acts so a session no window holds is still opened.
-      listenWindow<string>(NOTIFICATION_CLICK_EVENT, ({ payload: sessionId }) => {
-        const background = backgroundTargetAction(sessionId, actions.current);
+      listenWindow<string>(NOTIFICATION_CLICK_EVENT, ({ payload: target }) => {
+        const reminder = reminderFromClick(target);
+        const sessionId = reminder?.sessionId ?? target;
+        const background = reminder ? null : backgroundTargetAction(target, actions.current);
         if (background) {
           // Background work is not held by a window: the one that announced
           // it answers the click.
@@ -126,7 +130,13 @@ export function useNativeMenuEvents({ actions, run }: NativeMenuEventDeps): void
           void restoreWindowFocus(win).catch((error) => {
             console.warn("App operation failed", error);
           });
-          void actions.current.onOpenApprovalSession(sessionId);
+          void (async () => {
+            const opened = await actions.current.onOpenApprovalSession(sessionId);
+            // Only this reminder: an old banner must never clear a newer one.
+            if (opened && reminder) await clearReminders([sessionId], reminder.dueAt);
+          })().catch((error) => {
+            console.warn("App operation failed", error);
+          });
         };
         if (sessionsRef.current.some((s) => s.id === sessionId)) open();
         else

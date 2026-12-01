@@ -118,10 +118,15 @@ export class HarnessCommandService {
       case "auth.status":
         return this.backend("harness_auth_status", params.args, "Provider sign-in check");
       case "account.credentials.remove":
-        return removeProviderAccountCredentials(
-          params.args,
-          async (provider) => (await this.resolve(provider)).path,
-        );
+        // No outer deadline: the stop and each removal step have their own.
+        return this.runtime.backend.invoke("harness_with_account_stopped", {
+          account: { provider: params.args.provider, id: params.args.accountId },
+          work: () =>
+            removeProviderAccountCredentials(
+              params.args,
+              async (provider) => (await this.resolve(provider)).path,
+            ),
+        });
       case "update.claimLaunchCheck": {
         const first = !this.launchCheckClaimed;
         this.launchCheckClaimed = true;

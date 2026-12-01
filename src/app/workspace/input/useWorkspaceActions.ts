@@ -46,7 +46,7 @@ export interface WorkspaceActions {
   onNavigateSessionList: (delta: number, inCurrentTab?: boolean) => void;
   onNavigateProjectList: (delta: number) => void;
   openSettings: (section?: SettingsSectionId, anchor?: SettingsAnchor) => void;
-  onOpenApprovalSession: (sessionId: string) => void;
+  onOpenApprovalSession: (sessionId: string) => Promise<boolean>;
   onOpenTasks: (routed?: boolean) => void;
   onOpenAutomations: (routed?: boolean) => void;
 }

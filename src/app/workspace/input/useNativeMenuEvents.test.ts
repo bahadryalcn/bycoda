@@ -15,6 +15,7 @@ const api = vi.hoisted(() => ({
   saveAutosave: vi.fn((value: boolean) => value),
   gate: null as Promise<void> | null,
   lead: false,
+  clearReminders: vi.fn(async (_ids: string[], _dueAt?: number) => {}),
 }));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: vi.fn(async (name, handler, options) => {
@@ -44,6 +45,10 @@ vi.mock("../../../features/notifications/hooks/useBackgroundNotifications", () =
   isLeadWindow: async () => api.lead,
 }));
 vi.mock("../../model/updater", () => ({ runUpdateFlow: vi.fn() }));
+vi.mock("../../../features/sessions/model/sessionReminders", async (original) => ({
+  ...(await original<typeof import("../../../features/sessions/model/sessionReminders")>()),
+  clearReminders: api.clearReminders,
+}));
 import { useNativeMenuEvents } from "./useNativeMenuEvents";
 
 let roots: Root[];
@@ -156,4 +161,21 @@ it("opens the assistant for a banner that carries no session", async () => {
   window.removeEventListener("bycoda:open-assistant", heard);
   expect(openSession).not.toHaveBeenCalled();
   expect((heard.mock.calls[0]?.[0] as CustomEvent | undefined)?.detail).toEqual({ tab: "today" });
+});
+
+it("opens the conversation of a clicked reminder and clears only that reminder", async () => {
+  api.lead = true;
+  await mountClickWindow();
+  emit("bycoda:notification-click", "first", "reminder:closed-session:1700000000000");
+  await flush();
+  await flush();
+  expect(openSession).toHaveBeenCalledWith("closed-session");
+  expect(api.clearReminders).toHaveBeenCalledWith(["closed-session"], 1700000000000);
+
+  api.clearReminders.mockClear();
+  openSession.mockResolvedValueOnce(false);
+  emit("bycoda:notification-click", "first", "reminder:closed-session:1700000000000");
+  await flush();
+  await flush();
+  expect(api.clearReminders).not.toHaveBeenCalled();
 });
