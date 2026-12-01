@@ -71,6 +71,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Project pickers list every computer's projects in groups with readable paths, and keep 200 projects per computer.
 - Accounts and defaults shows the default provider, account and model first, offers only enabled providers, and asks for an account when a helper's account is unclear instead of using another sign-in.
 - Notification channels and other labelled checkboxes line up.
+- Event automations run on the Host for tasks, messages, pull requests and issues, never start themselves, and run at most 20 times a day unless you choose a limit. New project automations can choose their workspace.
+- Recover draft is back in the Assistant Room, and drafts of two windows no longer replace each other.
+- When Git does not trust a folder, the chat says so and offers to trust it.
+- Removing an account first stops its CLIs, and on macOS also removes the Claude sign-in from the Keychain. Reminder notifications show on the desktop again and open their chat.
+- Unsaved files keep their recovery copy through late Hosts, restarts and other windows, and recovered files are listed again.
+- Deleting a worktree keeps its `temp` folder in the Git folder, removes only what you reviewed, and works again when its commits stay on a branch or its folder is gone.
+- A chat whose worktree was removed can continue in a folder you choose and never runs in another one, and extra folders reach agents in local chats again.
 - Removed the always-on "Up to date" tick from the chat header, which flickered while a turn ran.
 - Claude advisor calls with no answer say "No answer" instead of "Interrupted".
 - Add model in a group adds one model per pick and closes the picker.
