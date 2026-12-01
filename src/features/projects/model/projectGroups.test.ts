@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from "vitest";
 import { pathKey } from "../../../shared/lib/paths";
+import { computeLockSnapshot } from "../../group-lock/model/lockState";
 import {
   assignProjectsToNamedGroup,
   changeProjectGroupMembers,
@@ -371,6 +372,28 @@ describe("workspace import", () => {
     expect(importWorkspaceGroup("shop", file, more, lock)).toBeNull();
     expect(loadProjectGroups()).toEqual(groups);
     expect(loadProjectGroupAssignments()).not.toHaveProperty("/shop/new");
+  });
+
+  it.each(["hidden", "locked"])("adds nothing to a %s group that holds the root", (state) => {
+    const secret = {
+      id: "secret",
+      name: "Secret",
+      collapsed: false,
+      ...(state === "locked" ? { lockable: true } : {}),
+    };
+    saveProjectGroups([secret]);
+    saveProjectGroupAssignments({ "/shop": "secret" });
+    const lock = computeLockSnapshot({
+      groups: [secret],
+      assignments: { "/shop": "secret" },
+      hasPassword: state === "locked",
+      unlocked: new Set(),
+      hiddenGroupIds: new Set(state === "hidden" ? ["secret"] : []),
+    });
+    expect(importableWorkspaceFolders("shop", file, folders, lock)).toEqual([]);
+    expect(importWorkspaceGroup("shop", file, folders, lock)).toBeNull();
+    expect(loadProjectGroups()).toEqual([secret]);
+    expect(loadProjectGroupAssignments()).toEqual({ "/shop": "secret" });
   });
 
   it("links a synced workspace only when its folder and name match exactly one open one", () => {

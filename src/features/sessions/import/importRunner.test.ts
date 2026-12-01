@@ -473,6 +473,26 @@ describe("runSessionImport", () => {
     });
   });
 
+  it("does not move a workspace by filing its unfiled root", async () => {
+    saveProjectGroups([
+      {
+        id: "workspace",
+        name: "Alpha",
+        collapsed: false,
+        workspaceFile: "G:/Projects/Acme/alpha/alpha.code-workspace",
+        workspaceFolders: [],
+      },
+      { id: "acme", name: "Acme", collapsed: false, kind: "work" },
+    ]);
+    const candidates = [
+      candidate({ providerSessionId: "1", cwd: "G:\\Projects\\Acme\\alpha" }),
+      candidate({ providerSessionId: "2", cwd: "G:\\Projects\\Acme\\beta" }),
+    ];
+    expect(previewProjectGroups(candidates)).toEqual([{ name: "Acme", count: 1 }]);
+    await run(harness(), candidates);
+    expect(loadProjectGroupAssignments()).toEqual({ "g:/projects/acme/beta": "acme" });
+  });
+
   it("leaves projects ungrouped when grouping is turned off", async () => {
     const h = harness();
     await run(

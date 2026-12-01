@@ -19,6 +19,7 @@ import {
   isNamedGroupTarget,
   loadProjectGroupAssignments,
   loadProjectGroups,
+  projectGroupWorkspaceRootKeys,
 } from "../../projects/public/projectGroups";
 import {
   isRemoteProjectPath,
@@ -332,7 +333,11 @@ export function planProjectGroups(
 ): { name: string; paths: string[] }[] {
   const { lockedGroupIds } = getGroupLockView().lock;
   const existing = loadProjectGroups().filter((group) => isNamedGroupTarget(group, lockedGroupIds));
-  const grouped = new Set(Object.keys(loadProjectGroupAssignments()));
+  // Filing a workspace's root would move the whole workspace, so a root counts as placed.
+  const grouped = new Set([
+    ...Object.keys(loadProjectGroupAssignments()),
+    ...projectGroupWorkspaceRootKeys(loadProjectGroups()),
+  ]);
   const groups: { name: string; paths: string[] }[] = proposeProjectGroups({
     paths: realPaths,
     grouped,

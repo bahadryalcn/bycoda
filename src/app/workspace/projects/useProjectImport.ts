@@ -74,7 +74,8 @@ export function useProjectImport({
 }: ProjectImportDeps) {
   /**
    * Open the folders of a VS Code workspace file as projects, collected in the
-   * workspace for that file. Locked and hidden workspaces and projects stay as they are.
+   * workspace for that file. Only projects that are not filed anywhere yet join it; locked and
+   * hidden groups and their projects stay as they are.
    */
   const openCodeWorkspace = useCallback(async () => {
     const title = t("Open VS Code workspace");
@@ -109,17 +110,15 @@ export function useProjectImport({
         return;
       }
       const opened = await withRoomPrivacyMutation(async (token) => {
-        const open = importableWorkspaceFolders(
-          workspace.name,
-          file,
-          found,
-          getGroupLockView().lock,
-        );
+        const importable = () =>
+          importableWorkspaceFolders(workspace.name, file, found, getGroupLockView().lock);
+        const open = importable();
         if (open.length === 0) return false;
         saveWorkspaceProjectNames(open, workspace.folderNames);
         await openProjects(open, token);
         // Missing folders join later when the workspace is synchronized. The lock is read again
         // because a group can be locked while the projects open.
+        if (importable().length === 0) return false;
         importWorkspaceGroup(workspace.name, file, found, getGroupLockView().lock);
         return true;
       });

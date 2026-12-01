@@ -634,8 +634,23 @@ function workspaceImportMatches(
 }
 
 /**
- * The workspace's folders that an import may open, rename and file. A locked or hidden project is
- * left where it is, so it keeps its protection. Empty when the workspace itself is protected.
+ * The folders an import or a workspace sync may file. One that is already filed stays there, and
+ * so does the root of an existing workspace: filing a root moves its whole workspace, and with it
+ * the tag (so the accounts) and the lock that the workspace's projects inherit.
+ */
+export function unfiledProjects(paths: readonly string[]): string[] {
+  const groups = loadProjectGroups();
+  const assignments = loadProjectGroupAssignments(groups);
+  const roots = projectGroupWorkspaceRootKeys(groups);
+  return paths.filter(
+    (path) => !projectGroupIdForPath(path, assignments) && !roots.has(pathKey(path)),
+  );
+}
+
+/**
+ * The workspace's folders that an import may open and rename. A locked or hidden project is left
+ * as it is. Empty when the workspace itself is protected, or when its root is: a workspace sits
+ * where its root is filed, so importing it would add it to that protected group.
  */
 export function importableWorkspaceFolders(
   name: string,
@@ -643,15 +658,16 @@ export function importableWorkspaceFolders(
   folders: readonly string[],
   lock: LockSnapshot,
 ): string[] {
+  if (lock.lockedProjectKeys.has(pathKey(parentPath(slash(file))))) return [];
   const { matches } = workspaceImportMatches(name, file, loadProjectGroups());
   if (matches.some((group) => lock.lockedGroupIds.has(group.id))) return [];
   return folders.filter((path) => !lock.lockedProjectKeys.has(pathKey(path)));
 }
 
 /**
- * Files a workspace's folders in the group that certainly mirrors it, else in a new one, and links
- * that group to the file. `folders` is the whole list: a protected folder counts as already
- * listed, so a later sync does not pull it out of its group.
+ * Links a workspace file to the group that certainly mirrors it, else to a new one, and files the
+ * folders that are not filed anywhere yet. `folders` is the whole list, so folders filed
+ * elsewhere count as already listed.
  */
 export function importWorkspaceGroup(
   name: string,
@@ -662,7 +678,11 @@ export function importWorkspaceGroup(
   const paths = importableWorkspaceFolders(name, file, folders, lock);
   if (!name.trim() || paths.length === 0) return null;
   const { linked, matches } = workspaceImportMatches(name, file, loadProjectGroups());
-  const group = fileProjects(linked || matches.length === 1 ? matches[0] : undefined, name, paths);
+  const group = fileProjects(
+    linked || matches.length === 1 ? matches[0] : undefined,
+    name,
+    unfiledProjects(paths),
+  );
   if (group) linkProjectGroup(group.id, file, folders);
   return group;
 }
