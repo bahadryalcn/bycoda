@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { consumeWorkCommand, WORK_COMMANDS } from "./workCommands";
+import { consumeWorkCommand, readCrewCommand, WORK_COMMANDS } from "./workCommands";
 
 describe("Work commands", () => {
   it("keeps provider goals and ordinary slash text unchanged", () => {
@@ -12,12 +12,23 @@ describe("Work commands", () => {
     expect(consumeWorkCommand("/epic ")).toMatchObject({ request: "", prompt: "" });
   });
   it("retains exact quoted Crew identity and request text", () => {
-    const command = consumeWorkCommand('/crew:"Mobile team" Fix the layout');
-    expect(command).toMatchObject({ name: "crew", request: "Fix the layout" });
-    expect(command?.prompt).toContain('"Mobile team"');
-    expect(command?.prompt).toContain("task-linked");
-    expect(consumeWorkCommand("/crew:Review audit")?.prompt).toContain('"Review"');
-    expect(consumeWorkCommand("/crew:")).toMatchObject({ name: "crew", request: "", prompt: "" });
+    expect(consumeWorkCommand('/crew:"Mobile team" Fix the layout')).toMatchObject({
+      name: "crew",
+      crew: "Mobile team",
+      request: "Fix the layout",
+    });
+    expect(readCrewCommand("/crew:review audit")).toEqual({ crew: "review", request: "audit" });
+    expect(readCrewCommand("/crew:review")).toEqual({ crew: "review", request: "" });
+    for (const text of ["/crew", "/crew:", "/crew review audit", '/crew:"" audit'])
+      expect(readCrewCommand(text)).toEqual({ request: "" });
+    expect(readCrewCommand("/crews list")).toBeNull();
+    expect(readCrewCommand("Use /crew:review")).toBeNull();
+  });
+  it("never asks the model to start the crew, which the Host does", () => {
+    const prompt = consumeWorkCommand("/crew:Review audit")?.prompt;
+    expect(prompt).toContain("do not start or message a crew");
+    // A leading slash would run a skill with the same name.
+    expect(prompt).not.toContain("/crew:Review");
   });
   it("leaves automation creation to the typed owner confirmation, never a delegated prompt", () => {
     const command = consumeWorkCommand("/automation every day at 11 send the weather");

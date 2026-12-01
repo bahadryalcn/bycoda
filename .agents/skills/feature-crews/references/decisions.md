@@ -97,3 +97,11 @@ Owner decision, 2026-11-30, Stop behavior, source: owner chat (translated):
 > Manage it the way another coding tool does.
 
 Recorded decision: a lead the owner stopped (an idle session whose last turn is stopped), or whose turn a restart cut short, pauses its run like an interrupted one, using the shared `isStoppedConversation` rule. Member results and requests then wait without starting a turn; Resume, with its pending delivery, continues. `list` has only status metadata, so the next tick, which reads the lead anyway, applies the full rule.
+
+## The Host starts crews from the owner's message
+
+Owner decision, 2026-12-01, crews in chat, source: owner chat:
+
+> Ekip ve ekip üyesi anmaları ile `/crew` komutu çalışmalı, ilgili işi başlatmalı. `/crew` menüde görünmeli.
+
+Recorded decision: `host/sessions/owner-crews.ts` starts the work for `/crew:name` and for mentions, under one request id for each message and target. `/crew` no longer asks the model to find or message a crew, because a model cannot start work exactly once; it always starts new work, also when that crew already has a lead. The menus and the Host use the same tokens (`crewMentionTargets`). Targets whose names give the same token get a suffix from their id, a handle always means its member, and a shared or unknown `@crews:` token starts nothing. Plan turns start nothing. A run that waits for a model counts as started. A message with the same text as the failed, stopped or interrupted run before it reuses that run's request ids, so a retry does not double real work; changed text starts new work. A provider that is off has no models for crews.

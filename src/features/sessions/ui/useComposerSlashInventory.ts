@@ -25,6 +25,7 @@ import { RESUME_COMMAND } from "../model/resumeCommand";
 import { SESSION_FOLDER_COMMAND } from "../model/sessionFolderCommand";
 import type { HarnessId } from "../model/session";
 import { useCliCommands } from "./useCliCommands";
+import { useComposerCrewCommands } from "./useComposerCrewMentions";
 import { useComposerSkills } from "./useComposerSkills";
 
 const HOST_WORK_COMMANDS = [SUBAGENTS_COMMAND, TASK_COMMAND, ...WORK_COMMANDS];
@@ -42,6 +43,8 @@ const emptyPromptTemplates = () => noPromptTemplates;
 export function useComposerSlashInventory(input: {
   harness: HarnessId;
   executionCwd: string;
+  /** The chat's project, whose crews the menu lists; a worktree chat runs in another folder. */
+  projectCwd?: string;
   sessionId?: string;
   /** A slash, session-folder or MCP menu is open. */
   pickerOpen: boolean;
@@ -57,6 +60,7 @@ export function useComposerSlashInventory(input: {
   const {
     harness,
     executionCwd,
+    projectCwd = executionCwd,
     sessionId,
     pickerOpen,
     remote,
@@ -70,6 +74,10 @@ export function useComposerSlashInventory(input: {
   } = input;
   const skillCatalog = useComposerSkills({ harness, executionCwd, sessionId, pickerOpen });
   const skills = skillCatalog.skills;
+  const crewCommands = useComposerCrewCommands(
+    projectCwd,
+    pickerOpen && slashTrigger !== "$" && slashQuery.toLowerCase().startsWith("cr"),
+  );
   const groups = useSkillGroups();
   // Policy is re-read when groups or skills change; insertion re-checks authoritative policy.
   const groupItems = useMemo(
@@ -118,6 +126,7 @@ export function useComposerSlashInventory(input: {
         ? [
             ...(remotePlan ? [PLAN_COMMAND] : []),
             ...HOST_WORK_COMMANDS,
+            ...crewCommands,
             COMPACT_COMMAND,
             ...skills.filter(
               (skill) =>
@@ -135,6 +144,7 @@ export function useComposerSlashInventory(input: {
             ...(hideOrchestrator ? [] : [ORCHESTRATOR_COMMAND]),
             PLAN_COMMAND,
             ...HOST_WORK_COMMANDS,
+            ...crewCommands,
             ...(canSaveDraft ? [DRAFT_COMMAND] : []),
             COMPACT_COMMAND,
             ...(supportsBtwHarness(harness) ? [BTW_COMMAND] : []),
@@ -177,6 +187,7 @@ export function useComposerSlashInventory(input: {
       cliCommands.slashCommands,
       remote,
       remotePlan,
+      crewCommands,
       hideOrchestrator,
       canSaveDraft,
       canResumeProviderSession,

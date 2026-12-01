@@ -195,3 +195,27 @@ for (const theme of ["light", "dark"] as const) {
     await page.screenshot({ path: capture(`reconnected-host-${theme}`) });
   });
 }
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1280, 800]) {
+    test(`the slash menu lists saved crews (${theme} ${width})`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`${fixture}?crews&bundle=current&mode=current`);
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      const message = page.getByRole("textbox", { name: "Message", exact: true });
+      await message.fill("");
+      await message.pressSequentially("/crew");
+      await expect(page.getByRole("option", { name: /crew:release-team/ })).toBeVisible();
+      // Two crews with the same name each get a token of their own.
+      await expect(page.getByRole("option", { name: /crew:docs-\w{4}/ })).toHaveCount(2);
+      await page.screenshot({ path: capture(`crew-menu-${theme}-${width}`) });
+      await message.pressSequentially(":rel");
+      await message.press("Enter");
+      await expect(message).toHaveValue("/crew:release-team ");
+      await expect(page.getByTestId("submitted")).toHaveText("");
+    });
+  }
+}

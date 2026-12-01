@@ -199,6 +199,8 @@ function useComposerNotes(active: boolean): NoteSummary[] | null {
 /** Mention catalogs and their ranking; draft text and tokens stay with the Composer. */
 export function useComposerMentionSources(input: {
   executionCwd: string;
+  /** The chat's project, whose crews the menu lists; a worktree chat runs in another folder. */
+  projectCwd?: string;
   indexFiles: boolean;
   remote: boolean;
   notesEnabled: boolean;
@@ -206,6 +208,7 @@ export function useComposerMentionSources(input: {
   mentionQuery: string;
 }) {
   const { executionCwd, indexFiles, remote, notesEnabled, mentionOpen, mentionQuery } = input;
+  const projectCwd = input.projectCwd ?? executionCwd;
   const {
     files,
     failed: filesFailed,
@@ -251,7 +254,7 @@ export function useComposerMentionSources(input: {
     available: crewsAvailable,
     loading: crewsLoading,
   } = useComposerCrewMentions({
-    cwd: executionCwd,
+    cwd: projectCwd,
     active: mentionOpen && !serversScoped && !workItems.scoped && scope !== NOTES_MENTION_SCOPE,
     query: scope === CREWS_MENTION_SCOPE ? mentionQuery.slice(scope.length) : mentionQuery,
   });

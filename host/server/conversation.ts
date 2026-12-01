@@ -4,6 +4,7 @@ import type { askCrewMember } from "../crews/crew-member-ask";
 import { HostNotes } from "../notes/host-notes";
 import { hostInbox } from "../notes/host-inbox";
 import { ProviderInboxBridge } from "../providers/provider-inbox";
+import { createOwnerCrews } from "../sessions/owner-crews";
 import { createMessageReferences } from "../sessions/owner-message";
 import { indexHostFiles } from "../workspaces/workspace";
 import type { ServerBindings } from "./bindings";
@@ -29,13 +30,12 @@ export function createConversationRuntime(
     Date.now,
     dirname(dependencies.engine.store.attachmentDir),
   );
-  dependencies.engine.messageReferences = createMessageReferences({
-    noteBySlug: (slug) => hostNotes.bySlug(slug),
-    files: indexHostFiles,
-    crewLibrary: async (projectId) => {
+  const crews = createOwnerCrews({
+    library: async (projectId) => {
       const { agents = [], definitions } = await dependencies.crews.list(projectId);
       return { agents, definitions };
     },
+    blocks: async (id) => (await dependencies.engine.store.session(id)).session.blocks,
     delegate: async (target, { projectId, sessionId, prompt, requestId }) => {
       if (target.kind === "member") {
         const input = { requestId, memberId: target.id, prompt, parentSessionId: sessionId };
@@ -44,7 +44,7 @@ export function createConversationRuntime(
           input,
           projectId,
         )) as Awaited<ReturnType<typeof askCrewMember>>;
-        return asked.taskId;
+        return { id: asked.taskId };
       }
       const run = await dependencies.crews.startRun(
         projectId,
@@ -55,10 +55,22 @@ export function createConversationRuntime(
         undefined,
         true,
       );
-      if (run.error) throw new Error(run.error);
-      return run.id;
+      // A run that waits for a model starts by itself later, so it did not fail.
+      if (run.routingWait) return { id: run.id, waiting: run.error };
+      if (run.error) throw new Error(`${run.error} (run ${run.id} is on the Work board)`);
+      return { id: run.id };
     },
   });
+  dependencies.engine.messageReferences = {
+    ...createMessageReferences({
+      noteBySlug: (slug) => hostNotes.bySlug(slug),
+      files: indexHostFiles,
+      // `crews` below replaces the one these belong to.
+      crewLibrary: async () => ({ agents: [], definitions: [] }),
+      delegate: async () => undefined,
+    }),
+    crews,
+  };
   const providerInbox = new ProviderInboxBridge(dependencies.engine.store.db);
   const conversationWorkspace = new ConversationWorkspaceTools(
     dependencies.engine.store,

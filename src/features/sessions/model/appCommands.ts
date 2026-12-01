@@ -31,6 +31,10 @@ export function readAppCommand(
   if (options.plan && name === "task") return { refusal: t("Use /task outside Plan mode.") };
   if (options.plan && name !== "subagents")
     return { refusal: t("Use work commands outside Plan mode.") };
+  if (name === "crew" && !("crew" in command && command.crew))
+    return {
+      refusal: t("Add a crew and a request. For example: /crew:release-team Prepare the release."),
+    };
   if (!request) return { refusal: t("Add a request after /{p0}.", { p0: name }) };
   if (name !== "task") return null;
   if (options.attachments)

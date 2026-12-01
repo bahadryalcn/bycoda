@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { HostCrews } from "../crews/crews";
 import { createCrewImageCapabilityProbe } from "../domains/crews/image-capability";
 import { antigravityImagesAvailable } from "../images/image-models";
+import { readDisabledProviders } from "../providers/disabled-providers";
 import {
   configuredImageProviderAvailable,
   probeNativeCodexImageCapability,
@@ -27,7 +28,16 @@ export function createCrewsRuntime(
     dependencies.engine.store,
     dependencies.engine,
     dependencies.tasks,
-    async (projectId) => await dependencies.models(projectId),
+    async (projectId) => {
+      const catalog = await dependencies.models(projectId);
+      // An unreadable provider list keeps every provider, like model routing.
+      const off = await readDisabledProviders(dependencies.engine.store).catch(() => undefined);
+      if (!off?.length) return catalog;
+      // A provider that is off has no models, so a member fixed to it is refused with the reason.
+      const models = { ...catalog.models };
+      for (const provider of off) delete models[provider as keyof typeof models];
+      return { ...catalog, models };
+    },
     Date.now,
     imageCapability,
     {

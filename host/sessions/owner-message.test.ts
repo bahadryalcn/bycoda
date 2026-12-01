@@ -14,7 +14,9 @@ const none = {
 
 it("expands a work command, and only /subagents in Plan mode", () => {
   expect(expandOwnerCommand("/epic Rebuild")).toContain("epics.create");
-  expect(expandOwnerCommand("/crew:Review Check")).toContain("crews.request");
+  expect(expandOwnerCommand("/crew:Review Check")).toContain("bycoda handles the command itself");
+  // Without a name or request, the Host says what is missing; the model never gets the bare text.
+  expect(expandOwnerCommand("/crew")).toContain("bycoda handles the command itself");
   expect(expandOwnerCommand("/epic Rebuild", "plan")).toBe("/epic Rebuild");
   expect(expandOwnerCommand("/subagents Check", "plan")).toContain("Delegation requested");
 });
@@ -25,7 +27,6 @@ it("leaves every other text alone", () => {
     "Use /epic later",
     "/epic",
     "/subagents",
-    "/crew",
     // The app handles these itself; no message may stand in for them.
     "/task Rebuild",
     "/automation Every day",
