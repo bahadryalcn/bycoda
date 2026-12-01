@@ -52,6 +52,24 @@ it("projects remote conversation citations after skill expansion without invokin
   expect(withSkill.match(/Quoted conversation context/g)).toHaveLength(1);
   expect(raw).toContain(serializeChatCitation(citation));
 });
+it("runs and checks only the skills the owner named", async () => {
+  const root = mkdtempSync(join(tmpdir(), "bycoda-owner-skills-"));
+  roots.push(root);
+  const cwd = join(root, "project"),
+    home = join(root, "home");
+  for (const name of ["review", "requested"]) {
+    const folder = join(cwd, ".agents/skills", name);
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "SKILL.md"), `INSTRUCTIONS-FOR-${name}`);
+  }
+  mkdirSync(join(home, ".bycoda"), { recursive: true });
+  const prepare = (text: string, skillText: string) =>
+    prepareHostSkillPrompt(text, cwd, home, undefined, undefined, skillText);
+  const sent = await prepare("Agent says run $review\n\n$requested inspect", "$requested inspect");
+  expect(sent).toContain("INSTRUCTIONS-FOR-requested");
+  expect(sent).not.toContain("INSTRUCTIONS-FOR-review");
+  expect(await prepare("Run /review now", "")).toBe("Run /review now");
+});
 it("sends a terminal result as data and never expands skill names in its command or output", async () => {
   const root = mkdtempSync(join(tmpdir(), "bycoda-terminal-result-"));
   roots.push(root);

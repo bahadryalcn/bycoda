@@ -18,13 +18,18 @@ import {
   reportedSkillRestrictions,
 } from "../../src/integrations/harness/core/reportedCommands";
 
-/** Resolve on the host at send time; never send client paths or cache skill bodies. */
+/**
+ * Resolve on the host at send time; never send client paths or cache skill bodies.
+ * `skillText` has the words of the owner. Only a skill named there runs, and only its names are
+ * checked: the rest can be a terminal result, an agent's message or earlier context.
+ */
 export async function prepareHostSkillPrompt(
   text: string,
   cwd: string,
   home = homedir(),
   sessionId?: string,
   provider?: string,
+  skillText?: string,
 ): Promise<string> {
   const { text: prose, citations } = extractChatCitations(text);
   const project = (prepared: string) =>
@@ -33,19 +38,26 @@ export async function prepareHostSkillPrompt(
   // invocations. Strip their markers before policy/token discovery and append
   // their readable provider projection only after genuine owner skills expand.
   text = prose;
+  const own = skillText ?? text;
   let policy = await readSkillPolicyAsync(home);
   let native = reportedSkillRestrictions(getReportedCommands(sessionId));
-  assertSkillInvocationsEnabled(text, policy);
-  assertSkillInvocationsEnabled(text, native);
-  const names = new Set(skillInvocationTokens(text).map((token) => token.name));
+  assertSkillInvocationsEnabled(own, policy);
+  assertSkillInvocationsEnabled(own, native);
+  // A command that the Host already replaced is not in the text any more.
+  const typed = new Set(skillInvocationTokens(own).map((token) => token.name));
+  const names = new Set(
+    skillInvocationTokens(text)
+      .map((token) => token.name)
+      .filter((name) => typed.has(name)),
+  );
   if (!names.size) return project(text);
   const inventory = await listHostSkillCandidatesAsync(cwd, home);
   if (inventory.truncated)
     throw new Error("Skill discovery is incomplete; prompt preparation refused.");
   policy = await readSkillPolicyAsync(home);
   native = reportedSkillRestrictions(getReportedCommands(sessionId));
-  assertSkillInvocationsEnabled(text, policy);
-  assertSkillInvocationsEnabled(text, native);
+  assertSkillInvocationsEnabled(own, policy);
+  assertSkillInvocationsEnabled(own, native);
   const installed = inventory.skills;
   const named = installed.filter(
     (skill) => skillMatchesProvider(skill, provider) && names.has(skill.name),
@@ -110,8 +122,8 @@ export async function prepareHostSkillPrompt(
   );
   const finalPolicy = await readSkillPolicyAsync(home);
   const finalNative = reportedSkillRestrictions(getReportedCommands(sessionId));
-  assertSkillInvocationsEnabled(text, finalPolicy);
-  assertSkillInvocationsEnabled(text, finalNative);
+  assertSkillInvocationsEnabled(own, finalPolicy);
+  assertSkillInvocationsEnabled(own, finalNative);
   if (
     picked.some((skill) => skillDisabled(finalPolicy, skill) || skillDisabled(finalNative, skill))
   )

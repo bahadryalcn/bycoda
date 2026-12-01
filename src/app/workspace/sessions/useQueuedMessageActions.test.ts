@@ -184,6 +184,34 @@ it("keeps a paused queue paused when Steer is pressed on a row for another model
 });
 
 // Guard: this already passed before the change; it keeps a same-model Steer joining the turn.
+it("sends every card of a queued row with it", async () => {
+  const cards = {
+    inboxCard: {
+      provider: "github" as const,
+      kind: "issue" as const,
+      identifier: "#12",
+      title: "Add filters",
+      url: "https://github.com/acme/shop/issues/12",
+      source: "acme/shop",
+      labels: [],
+      prompt: "Add filters",
+    },
+    noteCard: { id: "note-a", slug: "shop", title: "Shop", body: "Sizes" },
+  };
+  const submit = vi.fn<Submit>(consumeHead);
+  const harness = await queueHarness("active", false, submit, {
+    queuedMessages: [{ id: "head", text: "Saved task", attachments: [], ...cards }],
+  });
+  try {
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 20));
+    });
+    expect(submit.mock.calls[0][3]).toMatchObject(cards);
+  } finally {
+    await harness.cleanup();
+  }
+});
+
 it("steers a row queued for the running model without stopping the turn", async () => {
   const running = { harness: "codex" as const, model: "running", modelSettings: {} };
   const submit = vi.fn<Submit>(() => true);

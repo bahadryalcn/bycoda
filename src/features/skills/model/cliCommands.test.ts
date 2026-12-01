@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   isCliCommandText,
+  providerCommand,
   mergeCliCommands,
   mergeDollarSkills,
   registerCliCommands,
@@ -119,6 +120,16 @@ describe("isCliCommandText", () => {
     expect(isCliCommandText("/goal/x", "claude")).toBe(false);
     expect(isCliCommandText("do /goal later", "claude")).toBe(false);
     expect(isCliCommandText("/goal/x", "codex")).toBe(false);
+  });
+
+  it("knows a real command from a path or an ordinary word", () => {
+    const names = new Set(["ship"]);
+    expect(providerCommand("/ship now", "claude", names)).toBe("yes");
+    expect(providerCommand("/src looks wrong", "claude", names)).toBe("no");
+    expect(providerCommand("/goal ship", "codex", undefined)).toBe("yes");
+    expect(providerCommand("/src looks wrong", "codex", undefined)).toBe("no");
+    expect(providerCommand("/ship now", "cursor", names)).toBe("no");
+    expect(providerCommand("/src looks wrong", "omp", undefined)).toBe("maybe");
   });
 });
 

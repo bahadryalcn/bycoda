@@ -21,6 +21,7 @@ import { MAX_TOOL_DETAIL_CHARS } from "../../core/toolDetailLimits";
 import { parseRetryAt, retryAtField } from "../../core/retryAt";
 import { composeToolTitle, extractToolPreview, formatAgentType } from "../../core/preview";
 import { formatShellIntent, inferShellIntent } from "../../core/shellIntent";
+import { outsideCodexNames, withoutOutsideCodexLinks } from "../../core/ownerText";
 import { streamTextDelta } from "../../core/streamText";
 import type { HarnessEvent, HarnessFileChange } from "../../core/types";
 import { dollarTokenAt } from "../../../../features/skills/model/slashCommands";
@@ -151,6 +152,9 @@ export function buildTurnStartParams(input: {
   };
 }
 
+/** No skill has this path: Codex selects nothing, and no longer looks for the name in the text. */
+const NO_SKILL_PATH = "bycoda-not-a-skill";
+
 /** App-server accepts image inputs, but documents need a path in text. */
 function codexInput(
   prompt: string | undefined,
@@ -162,7 +166,8 @@ function codexInput(
   const body = promptText(prompt ?? "", attachments);
   if (body) input.push({ type: "text", text: body });
   // The text keeps its `$name`; the structured item tells Codex which file.
-  for (const name of codexSkillMentions(skillText ?? body, skills)) {
+  const ownerText = skillText ?? body;
+  for (const name of codexSkillMentions(ownerText, skills)) {
     input.push({ type: "skill", name, path: skills!.get(name) });
   }
   for (const file of attachments) {
@@ -179,6 +184,15 @@ function codexInput(
       input.push({ type: "text", text: attachmentPathText(file) });
     }
   }
+  // Codex scans every text above, also code and quotes.
+  const texts: string[] = [];
+  for (const item of input) {
+    if (item.type !== "text" || typeof item.text !== "string") continue;
+    item.text = withoutOutsideCodexLinks(item.text, ownerText);
+    texts.push(item.text as string);
+  }
+  for (const name of outsideCodexNames(texts, ownerText))
+    input.push({ type: "skill", name, path: NO_SKILL_PATH });
   return input;
 }
 

@@ -301,7 +301,11 @@ export type SendTurnInput = HarnessSessionInput & {
   /** Trusted runtime guidance kept separate from native command text until a model turn starts. */
   runtimeInstructions?: string;
   attachments?: Attachment[];
-  /** The only text whose `$name` may run a skill. All of `text` when it is not set. */
+  /**
+   * The owner's words in this message, as typed. Only they may name a skill, file, plugin or
+   * command that the provider acts on (`core/ownerText.ts`). Empty when the owner typed none. When
+   * it is not set, all of `text` counts as theirs.
+   */
   skillText?: string;
   /** Called once the provider has accepted the user turn. */
   onAccepted?: () => void;

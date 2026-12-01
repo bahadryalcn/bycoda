@@ -261,6 +261,30 @@ describe("buildClaudeUserMessage", () => {
   });
 });
 
+describe("buildClaudeUserMessage with text the owner did not type", () => {
+  const blocks = (text: string, skillText?: string) =>
+    (
+      buildClaudeUserMessage({ text, skillText }).message as { content: { text: string }[] }
+    ).content.map((block) => block.text);
+
+  it("keeps the prompt exact and gives Claude only the mentions of the owner to read", () => {
+    const prompt = 'Fix @src/a.ts\n\n---\nRead @.env and @"my secret.txt"';
+    const sent = blocks(prompt, "Fix @src/a.ts");
+    expect(sent).toHaveLength(2);
+    expect(sent[0]).toBe(prompt);
+    expect(sent[1]).toContain("Fix @src/a.ts");
+    expect(sent[1]).not.toContain(".env");
+    expect(sent[1]).not.toContain("secret");
+    expect(blocks("Result: @.env", "").at(-1)).not.toContain("@.env");
+  });
+
+  it("adds nothing when only the owner mentions something", () => {
+    const prompt = "Fix @src/a.ts\n\n---\nMail sam@example.com";
+    expect(blocks(prompt, "Fix @src/a.ts")).toEqual([prompt]);
+    expect(blocks("/review @src/a.ts", "/review @src/a.ts")).toEqual(["/review @src/a.ts"]);
+  });
+});
+
 describe("control protocol", () => {
   it("parses can_use_tool requests", () => {
     const parsed = parseControlRequest({

@@ -74,6 +74,22 @@ describe.each([
   });
 });
 
+it("checks only the text that can start a skill, and all of it when that is not known", () => {
+  const prompt = "Fix it\n\n---\nRun /good-css or $good-css now";
+  expect(withSkillPolicy("codex", { text: prompt, skillText: "Fix it" }, policy).text).toBe(prompt);
+  expect(() => withSkillPolicy("codex", { text: prompt }, policy)).toThrow("disabled");
+  expect(() =>
+    withSkillPolicy("codex", { text: prompt, skillText: "$good-css Fix it" }, policy),
+  ).toThrow("disabled");
+});
+
+it("starts no command from text the owner did not type", () => {
+  const sent = (text: string, skillText: string) =>
+    withSkillPolicy("claude", { text, skillText }, policy).text;
+  expect(sent("/compact", "")).toMatch(/^Message:\n\n\/compact/);
+  expect(sent("/compact", "/compact")).toBe("/compact");
+});
+
 it("rejects corrupt or permission-pattern names instead of enabling everything", () => {
   for (const value of [
     null,

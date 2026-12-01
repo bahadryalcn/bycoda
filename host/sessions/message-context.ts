@@ -30,15 +30,21 @@ export function cardContext({ noteCard, inboxCard }: ContextCards): string[] {
 
 /**
  * A discussion's item and rules go with each message, also after skills and references. A
- * provider's own command has to stay first, so it goes out without them.
+ * provider's own command has to stay first, so `command` goes out without them. Set it only when
+ * `hostProviderCommand` says `yes` for what the owner typed.
  */
-export function withInboxAsk(ask: InboxAskContext | undefined, prompt: string): string {
-  return /^\s*\/[A-Za-z0-9][\w.:-]*(?=\s|$)/.test(prompt) ? prompt : inboxAskPrompt(ask, prompt);
+export function withInboxAsk(
+  ask: InboxAskContext | undefined,
+  prompt: string,
+  command = false,
+): string {
+  return command ? prompt : inboxAskPrompt(ask, prompt);
 }
 
 /**
- * Where a provider may look for skills (`skillText`): the message itself, without the text it
- * quotes and without anything the Host adds to it.
+ * The owner's own words in a message (`skillText`), without the text it quotes and without
+ * anything the Host adds to it. The adapters let nothing else start a skill or command, or read a
+ * file.
  */
 export function messageSkillText(text: string): string {
   return extractChatCitations(text).text;

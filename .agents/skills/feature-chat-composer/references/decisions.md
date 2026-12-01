@@ -152,6 +152,16 @@ Owner decision, 2026-12-01, branching, source: owner chat:
 
 Recorded decision (an engineering choice after a review, not the owner's words): the project's workspace setting chooses where a branch of a managed chat works, also when that is the project folder. This never happens silently: the origin row (`branchOrigin.place`) and the replay name the project folder or a new worktree without uncommitted changes. Handoffs and second opinions compare their folder with the source's and say so in the row and to the model. Work still running in the source is marked as interrupted in the copy. A definite refusal releases the prepared workspace (`host/managed/prepared-workspaces.ts`); an unknown result keeps it for the retry.
 
+## Inbox items and notes are context, not typed text
+
+Owner decision, 2026-12-01, notes and cards, source: owner chat:
+
+> Notlar ve kartlar: Sohbete eklenen notun içeriği modele gitmeli. Not ve inbox kartları görünmeli, inbox'tan iş başlatılabilmeli.
+
+Recorded decision: an inbox item is a message card (`inboxCard`, capability `sessions.inboxCard.v1`), and `text` is only what the owner typed. The Host adds notes and items after commands, skills and references. A message with a card is never steered. An inbox discussion keeps its item on the session (`inboxAsk`), so follow-ups and steers get it too.
+
+`skillText` has the owner's own words in the current message; `""` means none. The final provider input is checked against it in one place, `harness/core/ownerText.ts`, so a new kind of added text is covered too. Everything else, including old owner messages in a replay, must not start anything. Codex gets a block for each outside `$name` and a space in outside links. If outside text has an `@` mention, Claude gets the owner's words again as the last block. Code in the text stays exact. This follows the Codex and Claude versions that were read; other providers' mentions are not changed. Callers that leave out `skillText` get no protection. Only a command that `providerCommand` knows for certain may leave out a discussion's rules.
+
 ## Details of mentioned work items
 
 Owner decision, 2026-12-01, work item mentions:

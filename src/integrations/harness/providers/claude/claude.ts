@@ -539,9 +539,10 @@ export async function steerClaudeTurn(input: SteerTurnInput): Promise<void> {
   if (!ownsOperation(input.operationContext, live.handle, live.operation))
     throw new TurnNotReadyError("Provider operation replaced before steer");
   requireProviderSession(input.requiredProviderSessionId, live.claudeSessionId);
-  const { text, attachments } = input;
+  const { text, skillText, attachments } = input;
   const message = buildClaudeUserMessage({
     text,
+    skillText,
     attachments,
     effort: input.modelSettings?.effort,
     // Never "now": it makes Claude Code cancel the tool calls in flight. A steer waits behind them.
@@ -1181,6 +1182,7 @@ async function runTurn(live: Live, input: SendTurnInput, writer: ByteTurnWriter)
   const effort = input.modelSettings?.effort;
   const message = buildClaudeUserMessage({
     text: input.text,
+    skillText: input.skillText,
     attachments: input.attachments,
     effort,
   });
