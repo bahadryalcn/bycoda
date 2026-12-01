@@ -217,7 +217,15 @@ function MentionRuns({
                 key={`${index}:${runIndex}`}
                 prefix="@"
                 className="text-mention"
-                icon={run.kind === "crew" ? <UsersRound /> : <StickyNote />}
+                icon={
+                  run.kind === "server" ? (
+                    <Server />
+                  ) : run.kind === "crew" ? (
+                    <UsersRound />
+                  ) : (
+                    <StickyNote />
+                  )
+                }
                 data-scoped-mention={run.kind}
               >
                 {run.text.slice(1)}

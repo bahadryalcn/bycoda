@@ -3,8 +3,9 @@ export {
   buildMentionIndex,
   fileMentionParts,
   mentionCandidates,
-  mentionLabel,
   mentionTokenAt,
+  mentionLabel,
+  pickedMentionLabel,
   rankMentionFiles,
   replaceMentionToken,
 } from "../model/fileMentions";

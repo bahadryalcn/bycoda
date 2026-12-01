@@ -8,6 +8,8 @@ const note = (slug: string, body: string) => ({ id: `id-${slug}`, slug, title: s
 const none = {
   noteBySlug: async () => null,
   files: async () => [],
+  checkServer: async () => "saved" as const,
+  noteImage: async () => ({ path: "/data/a.png", mimeType: "image/png", size: 1 }),
   crewLibrary: async () => ({ agents: [], definitions: [] }),
   delegate: async () => undefined,
 };
@@ -40,7 +42,7 @@ it("gives a provider its own command under the provider's name for it", () => {
   expect(expandOwnerCommand("/pi:compact now", undefined, "claude")).toBe("/pi:compact now");
 });
 
-it("adds each note the text refers to once, and skips unknown and quoted ones", async () => {
+it("adds each note the text refers to once, names unknown ones and skips quoted ones", async () => {
   const notes: Record<string, ReturnType<typeof note>> = {
     plan: note("plan", " Step one \n"),
     auth: note("auth", "Use a cookie."),
@@ -49,7 +51,9 @@ it("adds each note the text refers to once, and skips unknown and quoted ones", 
   const references = createMessageReferences({ ...none, noteBySlug });
   expect(
     await references.notes("> @note/hidden\nRead @notes:plan, @note/plan, @note/gone, @note/auth"),
-  ).toBe('Referenced note "plan":\n\nStep one\nReferenced note "auth":\n\nUse a cookie.');
+  ).toBe(
+    'Referenced note "plan":\n\nStep one\nReferenced note "auth":\n\nUse a cookie.\nThese notes do not exist on this computer. Tell the owner: @notes:gone',
+  );
   expect(noteBySlug.mock.calls.map(([slug]) => slug)).toEqual(["plan", "gone", "auth"]);
   expect(await references.notes("No references")).toBe("");
 });
@@ -65,7 +69,7 @@ it("names the real path of a short or encoded file label", async () => {
     ].join("\n"),
   );
   expect(files).toHaveBeenCalledExactlyOnceWith("/p");
-  expect(await references.files("See @missing.ts", "/p")).toBe("");
+  expect(await references.files("See @missing.ts", "/p")).toContain("@missing.ts");
 });
 
 it("does not list files for a text without a file reference", async () => {
@@ -83,6 +87,9 @@ it("names the work items and saved servers a text refers to", () => {
     "Saved server references (resolve by id using servers.get): build-1",
   ]);
   expect(namedReferences("Nothing here")).toEqual([]);
+  // A checked result replaces the unchecked ids, also when it is empty.
+  expect(namedReferences("On @srv:build-1", "Checked")).toEqual(["Checked"]);
+  expect(namedReferences("On @srv:build-1", "")).toEqual([]);
 });
 
 describe("crew mentions", () => {
