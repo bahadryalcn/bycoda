@@ -19,6 +19,7 @@ pub(crate) mod receipts;
 mod scratch;
 #[path = "control_turns.rs"]
 pub(crate) mod turns;
+pub(crate) mod work_items;
 pub use receipts::ControlTurnReceipt;
 use receipts::WindowIssuer;
 #[path = "workspace_effect_receipts.rs"]

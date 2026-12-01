@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { ignoredMentionMarkdown } from "../../../shared/lib/text/ignoredMentionMarkdown";
 import type { InboxProvider } from "./githubTasks";
 
@@ -25,8 +26,41 @@ export type WorkItemMention = {
   end: number;
 };
 
-/** The work items a text names, up to five. No tracker access, so the Host reads them too. */
-export function findWorkItemMentions(text: string): WorkItemMention[] {
+/** How many work items one message may name. */
+export const WORK_ITEM_MENTION_LIMIT = 5;
+/** The window answers with what it has by then; the Host waits a little longer. */
+export const WORK_ITEM_WINDOW_MS = 3_500;
+
+/** What the Host asks the app window for. Without a project folder, `cwd` is `null`. */
+export const DesktopWorkItemReadSchema = z.strictObject({
+  cwd: z.string().min(1).max(16_384).nullable(),
+  items: z
+    .array(
+      z.strictObject({
+        provider: z.enum(["gitlab", "azuredevops", "jira", "linear"]),
+        ref: z.string().min(1).max(500),
+      }),
+    )
+    .min(1)
+    .max(WORK_ITEM_MENTION_LIMIT),
+});
+export type DesktopWorkItemRef = z.infer<typeof DesktopWorkItemReadSchema>["items"][number];
+
+/** A read item. The Host keeps only these fields. A field the service did not give is absent. */
+export const WorkItemDetailsSchema = z.object({
+  kind: z.enum(["issue", "pr"]),
+  title: z.string().optional(),
+  state: z.string().optional(),
+  url: z.string().optional(),
+  body: z.string(),
+});
+export type WorkItemDetails = z.infer<typeof WorkItemDetailsSchema>;
+
+/** The different work items a text names. No tracker access, so the Host reads them too. */
+export function findWorkItemMentions(
+  text: string,
+  limit = WORK_ITEM_MENTION_LIMIT,
+): WorkItemMention[] {
   const ignored = ignoredMentionMarkdown(text);
   const mentions: WorkItemMention[] = [];
   const seen = new Set<string>();
@@ -43,7 +77,7 @@ export function findWorkItemMentions(text: string): WorkItemMention[] {
     seen.add(key);
     const end = start + alias.length + 2 + ref.length;
     mentions.push({ provider, alias, ref, raw: text.slice(start, end), start, end });
-    if (mentions.length === 5) break;
+    if (mentions.length === limit) break;
   }
   return mentions;
 }

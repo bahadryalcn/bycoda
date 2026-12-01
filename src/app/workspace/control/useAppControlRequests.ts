@@ -83,6 +83,11 @@ export function useAppControlRequests({
             () => sessionsRef.current,
             () => disposed,
           );
+        if (payload.namespace === "work-items") {
+          if (payload.action !== "workItems.read") throw new Error("Invalid work item request.");
+          const { readWorkItemsForHost } = await import("./workItemControl");
+          return readWorkItemsForHost(payload.input);
+        }
         if (payload.namespace === "privacy-scope") {
           const purpose = payload.input?.purpose;
           if (
