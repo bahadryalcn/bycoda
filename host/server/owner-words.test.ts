@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { StoreDatabase } from "../store-db";
 import { taskWords } from "../sessions/saved-words";
 import { workRecordId } from "../work/compose";
+import { memberAskTaskId } from "../crews/crew-member-ask";
+import { crewTaskPrompt } from "../crews/crew-task-prompt";
 import { ownerSaves, recordMessageTask, withOwnerWords } from "./owner-words";
 
 let db: StoreDatabase;
@@ -83,4 +85,24 @@ it("takes the owner's part of a /task message", async () => {
   const draft = { requestId: "m", request: "Use /lint", shape: "task", when: { kind: "later" } };
   await recordMessageTask(store(), draft as never);
   expect(await words(workRecordId("m"), "Use /lint")).toEqual(["Use /lint"]);
+});
+
+it("records what a paired device asks a member, and nothing from another principal", async () => {
+  const ask = withOwnerWords(
+    store(),
+    async (_raw: unknown, _context: unknown) => undefined,
+    ownerSaves.member,
+  );
+  const raw = { projectId: "shop", requestId: "r", prompt: "Use /lint" };
+  const id = memberAskTaskId("shop", "r");
+  const prompt = crewTaskPrompt({
+    request: "Use /lint",
+    instructions: "Use /deploy",
+    tools: "",
+    scope: "",
+  });
+  await ask(raw, from("agent"));
+  expect(await words(id, prompt)).toEqual([]);
+  await ask(raw, from("phone"));
+  expect(await words(id, prompt)).toEqual(["Use /lint"]);
 });

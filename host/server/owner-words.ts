@@ -4,6 +4,7 @@ import { messageSkillText } from "../sessions/message-context";
 import { recordDeviceWords, recordOwnerWords } from "../sessions/saved-words";
 import type { HostStore } from "../store";
 import { workKind, workRecordId } from "../work/compose";
+import { memberAskTaskId } from "../crews/crew-member-ask";
 
 type Store = Pick<HostStore, "db" | "deviceAuthorityByHash">;
 type Call = (raw: unknown, context: HostDomainContext, options?: { legacy?: boolean }) => unknown;
@@ -89,6 +90,16 @@ export const ownerSaves = {
     return {
       kind: "task" as const,
       id: typeof requestId === "string" ? `crew-${requestId}` : undefined,
+      texts: [prompt],
+    };
+  },
+  /** So does a member that is asked. */
+  member: async (raw: unknown) => {
+    const { projectId, requestId, prompt } = fields(raw);
+    const known = typeof projectId === "string" && typeof requestId === "string";
+    return {
+      kind: "task" as const,
+      id: known ? memberAskTaskId(projectId, requestId) : undefined,
       texts: [prompt],
     };
   },

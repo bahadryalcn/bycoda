@@ -128,7 +128,7 @@ The same phase (pending, running, needs you, review, done, stopped, cancelled) a
 
 ## Retry safely
 
-In a task, epic or automation, only text you saved yourself can start a skill. Skill names in review findings, check output or an agent's text start nothing. Retrying a task's message in its chat starts no skills; retry the task from Work instead. For work saved before this version, edit its text and save it once.
+In a task, epic or automation, only text you saved yourself can start a skill. Skill names in review findings, check output or an agent's text start nothing. Retrying a task's message in its chat starts no skills; retry the task from Work instead. Tasks and epics you made in the New task form before this version keep their skills. For other work saved before it, change its text and save it. Make an epic again.
 
 Tasks open across all projects and servers. Use **Server** under **Filter** to narrow tasks, sprint projects and report totals; **All servers** restores the shared view. The sprint list includes records saved on each connected server and identifies their owning server. Opening a sprint keeps actions on that server, even when another server uses the same sprint ID. Unavailable servers keep their last known catalog with an error and disabled actions.
 

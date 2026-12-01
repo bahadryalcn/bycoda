@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanups, setup } from "../engine-support/engine.test-support";
 import { invalidateHostFilePaths } from "../workspaces/workspace";
 import { createConversationRuntime } from "./conversation";
+import { memberAskTaskId } from "../crews/crew-member-ask";
+import { taskWords } from "../sessions/saved-words";
 import { createSessionQueueRuntime } from "./session-queue";
 import { PROJECTLESS_PROJECT_ID } from "../../src/shared/model/host-contracts/projectless-sessions";
 
@@ -81,6 +83,25 @@ describe("crews in the owner's message", () => {
       }),
       t.project.id,
     );
+    t.turns[0].finish();
+  });
+
+  it("keeps the owner's words for the crew and the member of a message", async () => {
+    const t = await chat();
+    await t.engine.command(
+      t.send("Ask @reviewer and @crews:release-team to use /lint now"),
+      undefined,
+      { ownerClient: true },
+    );
+    await t.waitForTurnStart();
+    const asked = t.crews.call.mock.calls[0]![1] as { requestId: string; prompt: string };
+    const [, , prompt, runId] = t.crews.startRun.mock.calls[0]! as string[];
+    expect(asked.prompt).toContain("use /lint now");
+    const words = (id: string, text: string) => taskWords(t.store.db, { id, prompt: text });
+    expect(await words(memberAskTaskId(t.project.id, asked.requestId), asked.prompt)).toEqual([
+      asked.prompt,
+    ]);
+    expect(await words(`crew-${runId}`, prompt!)).toEqual([prompt]);
     t.turns[0].finish();
   });
 
