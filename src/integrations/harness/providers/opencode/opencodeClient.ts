@@ -370,6 +370,8 @@ export class OpenCodeClient {
     variant?: string;
     parts: OpenCodePromptPart[];
     timeoutMs?: number;
+    /** Checked again after the v2 setup requests, so a cancelled prompt is not sent. */
+    signal?: AbortSignal;
   }): Promise<{ info?: Record<string, unknown>; parts?: unknown[] }> {
     if (this.hostRequest)
       input = {
@@ -379,6 +381,7 @@ export class OpenCodeClient {
       };
     if (this.generation === "v2") {
       await this.configureTurn(input);
+      input.signal?.throwIfAborted();
       const result = await this.request<{ text?: string } | undefined>(
         "POST",
         this.path(`/session/${enc(input.sessionID)}/generate`),

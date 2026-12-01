@@ -9,6 +9,7 @@ import {
   withProviderRetirement,
 } from "../../core/providerRetirement";
 import { continueAfterFailure, settledTail } from "../../../../shared/lib/promiseQueue";
+import { errorText } from "../../../../shared/lib/errors";
 import { modelsFor, nativeModelId } from "../../../../features/sessions/model/models";
 import {
   createChildProcessHandle,
@@ -193,6 +194,8 @@ async function promptOnLive(
         });
 
         const failOriginal = session.turnFailed;
+        // The setup requests above took time. Nothing may wait between this and the prompt.
+        input.signal?.throwIfAborted();
         const abort = abortTextPromptRace(input.signal, () => {
           failOriginal?.(new Error("By-the-way request cancelled"));
           void abortOriginal().catch(() => undefined);
@@ -278,21 +281,33 @@ async function ensureLive(
   return startLive(flavor, cwd, model, modelSettings, operationContext, retirement);
 }
 
-/** Checked before the process starts, so nothing is asked when the limit is missing. */
+async function supportsReadOnlyText(flavor: PiFlavor, path: string, cwd: string): Promise<boolean> {
+  if (flavor.id === "omp") {
+    // A failed check comes back as an `error` without a version. That says nothing about its age.
+    const { version, error } = await inspectHarnessBinary("omp");
+    if (!version) throw new Error(error || "It reported no version.");
+    return supportsOmpReadOnlyText(version);
+  }
+  return supportsPiReadOnlyText(
+    await execChild(
+      path,
+      ["--no-extensions", "--no-mcp", "--no-approve", "--help"],
+      cwd,
+      "pi",
+      null,
+      "utility",
+    ),
+  );
+}
+
+/** Checked before the process starts, so nothing is asked when the limit is missing or unknown. */
 async function assertReadOnlySupport(flavor: PiFlavor, path: string, cwd: string): Promise<void> {
-  const supported =
-    flavor.id === "omp"
-      ? supportsOmpReadOnlyText((await inspectHarnessBinary("omp")).version)
-      : supportsPiReadOnlyText(
-          await execChild(
-            path,
-            ["--no-extensions", "--no-mcp", "--no-approve", "--help"],
-            cwd,
-            "pi",
-            null,
-            "utility",
-          ),
-        );
+  const supported = await supportsReadOnlyText(flavor, path, cwd).catch((cause: unknown) => {
+    throw new Error(
+      `Could not check whether ${flavor.label} can be limited to reading: ${errorText(cause)}`,
+      { cause },
+    );
+  });
   if (!supported) throw new ReadOnlyUnsupportedError(flavor.label);
 }
 

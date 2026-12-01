@@ -358,6 +358,23 @@ it("forgets saved text and the open chat when the conversation is deleted", asyn
   expect(saved.size).toBe(1);
 });
 
+it("forgets the chats a worktree removal deleted, but not the ones it kept", () => {
+  const key = (sessionId: string) => `bycoda.sideQuestions.v1:environment:${sessionId}`;
+  for (const id of ["tree-1", "tree-2", "elsewhere"]) saved.set(key(id), "[]");
+  const removed = { sessionIds: ["tree-1", "tree-2"], projectCwd: "/shop" };
+  const remove = (params: unknown, result: unknown) =>
+    forgetDeletedSideQuestions("environment", "git.worktreeRemove", params, result);
+
+  remove({ keepSessions: true }, removed);
+  remove({}, removed);
+  remove({ keepSessions: false }, undefined);
+  remove({ keepSessions: false }, { sessionIds: "tree-1" });
+  expect(saved.size).toBe(3);
+
+  remove({ keepSessions: false }, removed);
+  expect([...saved.keys()]).toEqual([key("elsewhere")]);
+});
+
 it("takes nothing while the machine is not connected", () => {
   const chat = new SideQuestions("environment", "offline");
   expect(chat.ask(THREAD, MESSAGE, "Why?", {})).toBe(false);

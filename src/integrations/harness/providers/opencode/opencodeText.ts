@@ -167,6 +167,7 @@ async function promptOnLive(
           variant: session.modelSettings?.variant,
           parts: [{ type: "text", text: input.prompt }],
           timeoutMs: input.timeoutMs ?? REQUEST_TIMEOUT_MS,
+          signal: input.signal,
         }),
         ...(abort.promise ? [abort.promise] : []),
       ]);

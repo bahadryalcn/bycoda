@@ -597,6 +597,52 @@ it("uses the exact original HTTP cleanup capability after normal admission close
     harnessHttp.mockImplementation(originalHttp);
   }
 });
+it("sends no prompt when it is stopped while OpenCode v2 sets the model and agent", async () => {
+  processIo.version = `opencode ${MINIMUM_OPENCODE_V2_VERSION}`;
+  const controller = new AbortController();
+  const originalHttp = harnessHttp.getMockImplementation()!;
+  const paths: string[] = [];
+  let releaseModel: ((value: { status: number; body: string }) => void) | undefined;
+  harnessHttp.mockImplementation(async (input) => {
+    const path = new URL(input.url).pathname;
+    paths.push(path);
+    if (input.method === "POST" && path === "/api/session")
+      return { status: 200, body: JSON.stringify({ id: "stopped_original" }) };
+    if (path === "/api/session/stopped_original/model")
+      return new Promise((resolve) => {
+        releaseModel = resolve;
+      });
+    return { status: 204, body: "" };
+  });
+  const failure = runOpenCodeTextPrompt({
+    cwd: "/repo",
+    model: "openai/test",
+    prompt: "Never sent",
+    intent: "plan",
+    signal: controller.signal,
+    operationContext: {
+      operation: {},
+      hostRun: Object.freeze({}) as HostRunHandle,
+      hostControlRun: Object.freeze({}) as HostRunHandle,
+    },
+  }).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  try {
+    await waitFor(() => !!releaseModel, "model request");
+    controller.abort();
+    expect(await failure).toBeInstanceOf(Error);
+    releaseModel!({ status: 204, body: "" });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(paths.filter((path) => path.endsWith("/generate"))).toEqual([]);
+  } finally {
+    releaseModel?.({ status: 204, body: "" });
+    await failure;
+    await stopOpenCodeTextPrompt();
+    harnessHttp.mockImplementation(originalHttp);
+  }
+});
 it("rejects missing Host text cleanup authority before version/service/HTTP effects", async () => {
   processIo.version = `opencode ${MINIMUM_OPENCODE_V2_VERSION}`;
   await expect(

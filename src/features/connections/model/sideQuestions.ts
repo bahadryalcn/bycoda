@@ -480,22 +480,33 @@ export function sideQuestionsFor(environmentId: string, sessionId: string): Side
   return chat;
 }
 
-/** Drops the side questions of a conversation a `sessions.delete` request removed. */
+/** The conversations that this successful request deleted on its Host. */
+function deletedSessionIds(method: string, params: unknown, result: unknown): unknown[] {
+  if (method === "sessions.delete")
+    return [(params as { sessionId?: unknown } | null | undefined)?.sessionId];
+  // The Host deletes the worktree's conversations itself, without a `sessions.delete` from here.
+  if (
+    method === "git.worktreeRemove" &&
+    (params as { keepSessions?: unknown } | null | undefined)?.keepSessions === false
+  ) {
+    const ids = (result as { sessionIds?: unknown } | null | undefined)?.sessionIds;
+    return Array.isArray(ids) ? ids : [];
+  }
+  return [];
+}
+
+/** Drops the side questions of the conversations a successful request deleted. */
 export function forgetDeletedSideQuestions(
   environmentId: string | undefined,
   method: string,
   params: unknown,
+  result?: unknown,
 ): void {
-  if (
-    method !== "sessions.delete" ||
-    !environmentId ||
-    !params ||
-    typeof params !== "object" ||
-    !("sessionId" in params) ||
-    typeof params.sessionId !== "string"
-  )
-    return;
-  // Also clears text that was saved earlier, when no pane has opened this chat since the start.
-  sideQuestionsFor(environmentId, params.sessionId).forget();
-  chats.delete(`${environmentId}:${params.sessionId}`);
+  if (!environmentId) return;
+  for (const sessionId of deletedSessionIds(method, params, result)) {
+    if (typeof sessionId !== "string") continue;
+    // Also clears text that was saved earlier, when no pane has opened this chat since the start.
+    sideQuestionsFor(environmentId, sessionId).forget();
+    chats.delete(`${environmentId}:${sessionId}`);
+  }
 }

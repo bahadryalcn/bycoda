@@ -499,6 +499,19 @@ it("gives a read-only run only the reading tools, in its own process", async () 
   expect(readOnly).not.toContain("--allowedTools");
 });
 
+it("writes no prompt when it is stopped while Claude starts", async () => {
+  const controller = new AbortController();
+  mocks.resolve.mockImplementation(async () => {
+    controller.abort();
+    return { path: "/fake/claude" };
+  });
+  await expect(
+    runClaudeTextPrompt({ cwd: "/repo", prompt: "Never sent", signal: controller.signal }),
+  ).rejects.toThrow();
+  expect(mocks.resolve).toHaveBeenCalled();
+  expect(mocks.write).not.toHaveBeenCalled();
+});
+
 it("says why when the CLI refuses the read-only limit, and never runs without it", async () => {
   mocks.hold = true;
   const pending = runClaudeTextPrompt({
