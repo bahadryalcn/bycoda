@@ -1,3 +1,4 @@
+import { t } from "../../../shared/i18n/core";
 import type { Attachment, Block, EditedResendRejection, HarnessId, Session } from "./session";
 import { writtenByAgent } from "./agentText";
 import { isOperatorUserTurn, operatorUserPrompt } from "./operatorCommand";
@@ -147,10 +148,31 @@ export type LastTurnRecall = {
   attachments: Attachment[];
 };
 
-/** The last message for editing. An agent's text never returns to the composer as the owner's. */
+/**
+ * The names of what a message was sent with that cannot return to the composer. A sent note, for
+ * example, keeps only its title.
+ */
+export function sentCardNames(block: Block): string[] {
+  const inboxCard = inboxCardOf(block);
+  return [
+    ...(block.noteCard ? [block.noteCard.title || t("Note")] : []),
+    ...(inboxCard ? [`${inboxCard.identifier} ${inboxCard.title}`.trim() || inboxCard.source] : []),
+    ...(block.secondOpinion
+      ? [block.secondOpinion.kind === "handoff" ? t("Handoff") : t("Second opinion")]
+      : []),
+    ...(block.ciContext ? [t("CI context")] : []),
+  ];
+}
+
+/**
+ * The last message for editing. An agent's text never returns to the composer as the owner's, and
+ * a message with cards would come back without them.
+ */
 export function lastTurnRecall(session: Session): LastTurnRecall | null {
   const block = lastUserTurnBlock(session.blocks);
-  return block && !writtenByAgent(block) ? userBlockRecall(block) : null;
+  return block && !writtenByAgent(block) && !sentCardNames(block).length
+    ? userBlockRecall(block)
+    : null;
 }
 
 /** A user message as composer input, e.g. a saved draft taken back for editing. */
@@ -170,7 +192,7 @@ export function canEditLastTurn(session: Session): boolean {
   const block = lastUserTurnBlock(session.blocks);
   if (!block || block.draft || writtenByAgent(block)) return false;
   if (session.harness === "codex" && !block.providerTurnId) return false;
-  if (block.secondOpinion || block.noteCard || block.ciContext || inboxCardOf(block)) return false;
+  if (sentCardNames(block).length) return false;
   if (session.blocks.some((entry) => entry.role === "handoff")) return false;
   return true;
 }

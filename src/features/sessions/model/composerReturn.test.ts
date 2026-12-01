@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { providerCommand, skillInvocationTokens } from "../../skills/public/commandText";
 import { attachmentDraftTokens, attachmentTokens, findTokens } from "./attachmentTokens";
 import { MAX_ATTACHMENTS } from "./attachments";
 import { extractChatCitations, withChatCitations } from "./chatCitation";
 import { joinMessages, joinReturnedMessage } from "./composerReturn";
 import type { Attachment } from "./session";
+import { parseShellCommand } from "./shellRun";
 import { terminalResultFixture } from "./terminalResult.fixture";
 
 const item = (id: string, over: Partial<Attachment> = {}): Attachment => ({
@@ -70,6 +72,21 @@ describe("joinMessages", () => {
       only("", item("b", { path: "/a.png", hostEnvironmentId: "other" })),
     ]);
     expect(joined.attachments.map((entry) => entry.id)).toEqual(["a", "b"]);
+  });
+
+  it("keeps two versions of the same path", () => {
+    const path = "/shop/a.png";
+    const version = (id: string, over: Partial<Attachment>) =>
+      only("[image1]", item(id, { path, ...over }));
+    for (const [first, second] of [
+      [{ size: 2048 }, { size: 4096 }],
+      [{ data: "old" }, { data: "new" }],
+      [{ data: "old" }, {}],
+    ]) {
+      const joined = joinMessages([version("a", first), version("b", second)]);
+      expect(joined.attachments.map((entry) => entry.id)).toEqual(["a", "b"]);
+      expect(named(joined)).toEqual(["a", "b"]);
+    }
   });
 
   it("never replaces a file that works with a missing one", () => {
@@ -140,10 +157,129 @@ describe("joinReturnedMessage", () => {
 
   it("does not add the same message twice, but keeps a changed one", () => {
     const returned = only("Same [image1]", item("a"));
-    expect(joinReturnedMessage(returned, returned)).toEqual(returned);
+    expect(joinReturnedMessage(returned, returned)).toEqual({
+      ...returned,
+      caret: returned.text.length,
+      changed: false,
+    });
     expect(joinReturnedMessage(only("Same"), only("Same, changed")).text).toBe(
       "Same\n\nSame, changed",
     );
     expect(joinReturnedMessage(only("Same"), only("Same", item("b"))).attachments).toHaveLength(1);
+  });
+
+  it.each([
+    only("Old [image1]\r\nline", item("a")),
+    only("/epic Plan the shop"),
+    only(withChatCitations("Why [quote1]?", [terminalResultFixture])),
+  ])("keeps the draft when the same message returns again: %o", (returned) => {
+    const first = joinReturnedMessage(returned, only("New [image1]", item("b")));
+    const second = joinReturnedMessage(returned, first);
+    expect(second).toEqual({ ...first, changed: false });
+    // The composer can spell the same tokens with their file names.
+    const { text, citations } = extractChatCitations(first.text);
+    const drafts = attachmentDraftTokens(first.attachments);
+    const matches = findTokens(text, first.attachments);
+    const spelled = matches.reduceRight(
+      (value, { start, end, index }) => value.slice(0, start) + drafts[index] + value.slice(end),
+      text,
+    );
+    const again = joinReturnedMessage(
+      returned,
+      only(withChatCitations(spelled, citations), ...first.attachments),
+    );
+    expect(extractChatCitations(again.text).text).toBe(spelled);
+    expect(spelled.slice(again.caret)).toMatch(/^\n\nNew /);
+  });
+
+  it("adds the message when only its words match", () => {
+    const joined = joinReturnedMessage(
+      only("Same [image1]", item("a")),
+      only("Same [image1]\n\nMore", item("b")),
+    );
+    expect(joined.attachments.map((entry) => entry.id)).toEqual(["a", "b"]);
+    expect(named(joined)).toEqual(["a", "b"]);
+  });
+
+  it("uses the text field's line endings and never changes a citation", () => {
+    const result = { ...terminalResultFixture, text: "1 failed\r\n2 passed\r" };
+    const joined = joinReturnedMessage(
+      only(withChatCitations("One 🛒\r\nTwo\rThree", [result])),
+      only("Mine\r\ntoo"),
+    );
+    const { text, citations } = extractChatCitations(joined.text);
+    expect(text).toBe("One 🛒\nTwo\nThree\n\nMine\ntoo");
+    expect(text.slice(joined.caret)).toBe("\n\nMine\ntoo");
+    expect(joined.changed).toBe(false);
+    expect(citations).toEqual([result]);
+  });
+
+  it("puts the caret first when only files return", () => {
+    expect(joinReturnedMessage(only("", item("a")), only("Mine"))).toEqual({
+      ...only("Mine", item("a")),
+      caret: 0,
+      changed: false,
+    });
+  });
+
+  it.each([
+    ["!check the totals", "`!`check the totals"],
+    ["  !ls", "  `!`ls"],
+    ["!", "`!`"],
+    ["!`date`", "`!` `date`"],
+    ["/", "`/`"],
+    ["/operator Open the shop", "`/`operator Open the shop"],
+    ["/plan !x", "`/`plan !x"],
+    ["/subagents 3 Check it", "`/`subagents 3 Check it"],
+    ["/crew:team Check it", "`/`crew:team Check it"],
+    ['/crew:"a/b" Check it', '`/`crew:"a/b" Check it'],
+    ["/claude:plan Check it", "`/`claude:plan Check it"],
+    ["/größe@1 Check it", "`/`größe@1 Check it"],
+    ["$review the shop", "`$`review the shop"],
+    ["Use $review and /audit here", "Use `$`review and `/`audit here"],
+  ])("keeps a draft out of the command or skill in %j", (text, inert) => {
+    const long = `${text}${" more".repeat(3_000)}`;
+    for (const draft of [
+      only("rm -r out"),
+      only("", item("a")),
+      only(withChatCitations("", [terminalResultFixture])),
+    ]) {
+      const joined = joinReturnedMessage(only(text), draft);
+      const shown = extractChatCitations(joined.text).text;
+      expect(shown.startsWith(inert)).toBe(true);
+      expect(joined).toMatchObject({ caret: inert.length, changed: true });
+      expect(parseShellCommand(shown)).toBeUndefined();
+      expect(providerCommand(shown, "omp", undefined)).toBe("no");
+      expect(skillInvocationTokens(shown)).toEqual([]);
+      // Codex reads this itself, also in code.
+      expect(shown).not.toMatch(/\$[\w:-]/);
+      expect(joinReturnedMessage(only(long), draft).changed).toBe(true);
+    }
+    expect(joinReturnedMessage(only(text), only(" "))).toEqual({
+      ...only(text),
+      caret: text.length,
+      changed: false,
+    });
+  });
+
+  it("covers a command that comes with a file, which can be removed later", () => {
+    const joined = joinReturnedMessage(only("!check [image1]", item("a")), only("rm -r out"));
+    expect(joined.text).toBe("`!`check [image1]\n\nrm -r out");
+    expect(named(joined)).toEqual(["a"]);
+  });
+
+  it.each(["![chart](a.png)", "/home/x is full", "Costs $5.", "See `/epic`"])(
+    "does not change %j",
+    (text) => {
+      expect(joinReturnedMessage(only(text), only("Mine"))).toEqual({
+        ...only(`${text}\n\nMine`),
+        caret: text.length,
+        changed: false,
+      });
+    },
+  );
+
+  it("does not change commands in the draft itself", () => {
+    expect(joinReturnedMessage(only("Old"), only("$review this")).text).toBe("Old\n\n$review this");
   });
 });
