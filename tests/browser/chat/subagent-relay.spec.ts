@@ -379,7 +379,7 @@ for (const theme of ["dark", "light"]) {
       await expect(input).toHaveValue("Can you explain your findings?");
       await input.press("Control+Enter");
       await expect(page.getByTestId("submission-count")).toHaveText("1");
-      await expect(page.getByTestId("last-submission")).toContainText('"callId":"spawn-1"');
+      await expect(page.getByTestId("last-submission")).toContainText('"agentId":"agent-7"');
       await expect(input).toHaveValue("");
       await expect(panel.getByRole("status")).toContainText("Delivery is not yet confirmed");
       await expect(panel.getByRole("button", { name: "Relay via main agent" })).toBeDisabled();
@@ -408,9 +408,55 @@ test("blocked shortcut and rejected submission preserve drafts", async ({ page }
     await expect(input).toHaveValue("Keep this message");
     await expect(page.getByTestId("submission-count")).toHaveText("0");
     if (mode === "reject")
-      await expect(page.getByRole("dialog").getByRole("status")).toContainText("not accepted");
+      await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+        "The message was not added.",
+      );
   }
 });
+
+for (const theme of ["light", "dark"])
+  for (const width of [800, 1280]) {
+    test(`subagent message states ${theme} ${width}`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 850 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const open = async (state: string) => {
+        await page.goto(`/tests/browser/chat/subagent-relay.html?${state}&theme=${theme}`);
+        await page.getByRole("button", { name: "Open reviewer", exact: true }).click();
+        return page.getByRole("dialog");
+      };
+      for (const [state, reason] of [
+        ["unsupported", "This provider cannot pass messages on to its subagents."],
+        ["workflow", "A workflow's subagents cannot take messages."],
+        ["noAddress", "The provider did not say how to reach this subagent."],
+        [
+          "otherSession",
+          "This subagent belongs to an earlier provider session and cannot be reached.",
+        ],
+      ]) {
+        const panel = await open(`off=${state}`);
+        await expect(panel.getByText(reason, { exact: true })).toBeVisible();
+        await expect(panel.getByRole("button", { name: "Relay via main agent" })).toBeDisabled();
+      }
+
+      let panel = await open("held");
+      await panel.getByRole("textbox").fill("Check the shop");
+      await panel.getByRole("textbox").press("Control+Enter");
+      await expect(panel.getByRole("status")).toContainText("paused queue");
+
+      panel = await open("unknown");
+      const input = panel.getByRole("textbox");
+      await input.fill("Check the shop");
+      await input.press("Control+Enter");
+      await expect(panel.getByRole("alert")).toContainText("may have been added");
+      await expect(input).not.toBeEditable();
+      await page.screenshot({ path: testInfo.outputPath("unknown.png") });
+      await panel.getByRole("button", { name: "Check again" }).click();
+      await expect(panel.getByRole("status")).toContainText("Delivery is not yet confirmed");
+      await expect(page.getByTestId("submission-count")).toHaveText("2");
+      await expect(page.getByTestId("message-ids")).toHaveText("1");
+      await expect(input).toHaveValue("");
+    });
+  }
 
 for (const theme of ["light", "dark"])
   for (const width of [800, 1280]) {

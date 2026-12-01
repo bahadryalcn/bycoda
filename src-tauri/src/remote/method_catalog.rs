@@ -247,6 +247,7 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "sessions.sync"
             | "sessions.page"
             | "sessions.sideQuestion"
+            | "sessions.subagentMessage"
             | "sessions.block"
             | "sessions.inlineVisual"
             | "sessions.workedTime"

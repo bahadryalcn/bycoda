@@ -285,6 +285,8 @@ export type AgentRunMeta = {
   round?: number;
   /** A delegated ask that failed before any child session existed: no run, only its reason. */
   unstarted?: boolean;
+  /** How the provider session that started this subagent names it; set only for one subagent. */
+  address?: import("./subagentRelay").SubagentAddress;
 };
 
 export type AttachmentKind = "image" | "audio" | "file";
@@ -417,6 +419,7 @@ export type SessionMessageAuthor =
       /** Never set; lets code read `author.operationId` across every author kind. */
       operationId?: undefined;
     }
+  | import("./subagentRelay").SubagentMessageAuthor
   | {
       kind: "task" | "automation" | "steward" | "conversation";
       id: string;

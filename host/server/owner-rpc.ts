@@ -486,6 +486,7 @@ const handlers: Record<
   "sessions.delete": handleSessionsRpc,
   "sessions.page": handleSessionsRpc,
   "sessions.sideQuestion": handleSessionsRpc,
+  "sessions.subagentMessage": handleSessionsRpc,
   "sessions.sync": handleSessionsRpc,
   "commands.status": handleSessionsRpc,
   "sessions.desktopLive": handleSessionsRpc,

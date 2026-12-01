@@ -141,6 +141,13 @@ export type HarnessEvent =
       agentName?: string;
       agentType?: string;
     }
+  | {
+      /** The id the provider's main agent uses to message this subagent. Null when the row
+       * stands for more than one, so a message can never go to the wrong one. */
+      type: "agent.address";
+      callId: string;
+      agentId: string | null;
+    }
   /** A subagent's own context-window usage (tokens in its prompt), as a level. */
   | {
       type: "agent.context";

@@ -25,6 +25,8 @@ import { clientMessageCommand } from "../sessions/client-message-id";
 import { assertDomainAuthority } from "../domains/context";
 import { SIDE_CHAT_RPC } from "../../src/shared/model/host-contracts/side-chat";
 import { askSideQuestion } from "../side-chat/side-question";
+import { SubagentMessageParamsSchema } from "../../src/shared/model/host-contracts/subagent-message";
+import { sendSubagentMessage } from "../sessions/subagent-message";
 import { reportDraftPresence } from "../drafts/rpc";
 import { createGroupLockService } from "../group-lock/rpc";
 import { SecretInputListParamsSchema } from "../../src/shared/model/host-contracts/secrets-input";
@@ -57,6 +59,7 @@ export function createRegistryRuntime(
     | "sessionService"
     | "commandService"
     | "queueOperation"
+    | "sessionQueues"
     | "fileService"
     | "sprintsService"
     | "automationsService"
@@ -199,6 +202,12 @@ export function createRegistryRuntime(
           context.signal,
         );
       },
+      "sessions.subagentMessage": (params, context) =>
+        sendSubagentMessage(SubagentMessageParamsSchema.parse(params), {
+          engine: dependencies.engine,
+          queues: dependencies.sessionQueues,
+          authorize: () => assertDomainAuthority(context),
+        }),
       "secrets.input.list": async (params, context) => {
         await assertDomainAuthority(context);
         return dependencies.conversationDesktop.secretInputs(

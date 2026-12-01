@@ -681,6 +681,15 @@ The conversation composer sends to the open subagent. While an active turn suppo
 Steer, choose Steer to reach that turn or Queue to wait. Use the attachment and
 skill controls supported by the conversation's owner. Provider-native agents that
 use the main agent as a relay show that path in the composer.
+The relay works for Claude and Codex subagents, running or finished, when the provider
+reported their id and the conversation still uses the provider session that started
+them. The owner's Host adds one request for the main agent to the conversation: it
+steers the running turn if it can and otherwise waits in the queue, where you can remove
+it. The main agent is told to pass your exact text on to that subagent, and the request
+never counts as your message to the main agent. Delivery is not confirmed. The message
+box says why when a subagent cannot take messages. A refused message keeps your text.
+If the connection drops, the text stays locked: **Check again** repeats the same request,
+which is added at most once, and **Discard text** gives up on it.
 Parent messages can use the existing shared queue, including for desktop Native
 conversations. Existing owner pauses, approvals, drafts and queue leases remain in
 force. Queued or steered means accepted, not that the model has read the message.

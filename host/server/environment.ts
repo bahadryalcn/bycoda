@@ -193,6 +193,7 @@ export function createEnvironmentRuntime(
         "sessions.pages",
         "sessions.clientMessageId.v1",
         "sessions.sideQuestion",
+        "sessions.subagentMessage.v1",
         "sessions.longPoll",
         "sessions.lazyHistory",
         "sessions.block",

@@ -246,6 +246,8 @@ export function applyHarnessEvent(
       return recordAgentStep(session, event);
     case "agent.context":
       return recordAgentContext(session, event);
+    case "agent.address":
+      return recordAgentAddress(session, event);
     case "approval.requested":
       return attachApproval(session, event);
     case "approval.resolved": {
@@ -1437,8 +1439,7 @@ function upsertTool(
     ...(patch.agentModel || patch.workflow || prev.agentRun
       ? {
           agentRun: {
-            steps: prev.agentRun?.steps ?? [],
-            ...prev.agentRun,
+            ...(prev.agentRun ?? { steps: [] }),
             name: agentName,
             ...(patch.agentModel ? { model: patch.agentModel } : {}),
             ...(prompt ? { prompt } : {}),
@@ -1465,6 +1466,31 @@ function upsertTool(
   } else {
     registerBlockChanges(session.blocks, blocks, [blocks[index]]);
   }
+  return { ...session, blocks };
+}
+
+/** Stores or clears the id the main agent uses for a subagent. */
+function recordAgentAddress(
+  session: Session,
+  event: Extract<HarnessEvent, { type: "agent.address" }>,
+): Session {
+  const index = session.blocks.findIndex((block) => block.tool?.callId === event.callId);
+  const prev = session.blocks[index];
+  if (!prev?.agentRun) return session;
+  const { harness, providerSessionId } = session;
+  const known = prev.agentRun.address;
+  // Only the provider session that runs now started this subagent and can reach it.
+  const address =
+    event.agentId && providerSessionId
+      ? { harness, providerSessionId, id: event.agentId }
+      : undefined;
+  if (known?.id === address?.id && known?.providerSessionId === address?.providerSessionId)
+    return session;
+  const blocks = session.blocks.slice();
+  const { address: _previous, ...run } = prev.agentRun;
+  // First, so a clipped preview of a long run keeps it.
+  blocks[index] = { ...prev, agentRun: address ? { address, ...run } : run };
+  registerBlockChanges(session.blocks, blocks, [blocks[index]]);
   return { ...session, blocks };
 }
 
@@ -1643,6 +1669,7 @@ function recordAgentStep(
       : {}),
     ...(run?.prompt ? { prompt: run.prompt } : {}),
     ...(run?.workflow ? { workflow: run.workflow } : {}),
+    ...(run?.address ? { address: run.address } : {}),
     steps,
     ...(run?.startedAt !== undefined ? { startedAt: run.startedAt } : {}),
     ...(run?.endedAt !== undefined ? { endedAt: run.endedAt } : {}),

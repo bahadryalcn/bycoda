@@ -4,6 +4,7 @@ import { hostProviderAccounts } from "../providers/provider-accounts";
 import { QueueDrainer, queueRowCommands } from "../sessions/queue-drainer";
 import { createStoppedProbe, waitsForOwner } from "../sessions/queue-ready";
 import { reconcileSteerClaims, steerBlockReader } from "../sessions/steer-reconcile";
+import { assertSubagentTarget } from "../sessions/subagent-message";
 import { createUsageLimitFailover } from "../sessions/usage-limit-failover";
 import { readUsageLimits } from "../usage/limits-report";
 import type { ServerBindings } from "./bindings";
@@ -93,11 +94,9 @@ export async function createSessionQueueRuntime(
         }
       },
       send: async (id, row) => {
-        const commands = queueRowCommands(
-          id,
-          row,
-          (await dependencies.engine.store.session(id)).session,
-        );
+        const { session } = await dependencies.engine.store.session(id);
+        assertSubagentTarget(row.author, session);
+        const commands = queueRowCommands(id, row, session);
         // Only the owner's clients add rows without an author (see `SessionQueues.change`).
         const sendAll = async () => {
           for (const command of commands)

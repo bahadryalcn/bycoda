@@ -511,11 +511,7 @@ export function SessionSubagentSheet({
           onLoadRemoteBlock={onLoadRemoteBlock}
           onOpenFile={onOpenFile}
           onOpenDiff={onOpenDiff}
-          relay={
-            currentBlock.agentRun?.workflow
-              ? undefined
-              : { ...native.relay, blockedReason: native.blockedReason }
-          }
+          relay={{ ...native.relay, blockedReason: native.blockedReason }}
         />
       </>
     );

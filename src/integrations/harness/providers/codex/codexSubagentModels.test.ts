@@ -97,3 +97,50 @@ it("names an inheriting child's model and keeps an explicit override", async () 
   expect(models("act_1")).toEqual(["gpt-5.4"]);
   expect(models("spawn_b")).toEqual(["gpt-5.4-mini"]);
 });
+
+it("addresses only a row that shows exactly one child", async () => {
+  const events: HarnessEvent[] = [];
+  const turn = codex.sendCodexTurn({
+    sessionId: "s1",
+    cwd: "/repo",
+    model: "codex:gpt-5.4",
+    modelSettings: {},
+    runtimeMode: "supervised",
+    text: "review the shop",
+    attachments: [],
+    onEvent: (event) => events.push(event),
+  });
+  await answer("initialize", {});
+  await answer("thread/start", { thread: { id: "thr_1" } });
+  await answer("turn/start", { turn: { id: "turn_1", status: "inProgress" } });
+  notify("turn/started", { turn: { id: "turn_1", status: "inProgress" } });
+  const spawn = (id: string, receiverThreadIds: string[]) =>
+    notify("item/started", {
+      threadId: "thr_1",
+      item: {
+        id,
+        type: "collabAgentToolCall",
+        tool: "spawnAgent",
+        status: "inProgress",
+        receiverThreadIds,
+      },
+    });
+  spawn("one", ["thr_a"]);
+  spawn("several", ["thr_b", "thr_c"]);
+  spawn("mixed", ["thr_a", "thr_d"]);
+  for (const threadId of ["thr_a", "thr_b", "thr_c", "thr_d"])
+    notify("turn/completed", { threadId, turn: { id: `t-${threadId}`, status: "completed" } });
+  notify("turn/completed", { turn: { id: "turn_1", status: "completed" } });
+  await turn;
+
+  const addresses = events.filter((event) => event.type === "agent.address");
+  expect(addresses).toEqual([
+    { type: "agent.address", callId: "one", agentId: "thr_a" },
+    { type: "agent.address", callId: "several", agentId: null },
+    { type: "agent.address", callId: "mixed", agentId: null },
+  ]);
+  // The reducer needs the row before its address.
+  expect(events.indexOf(addresses[0])).toBeGreaterThan(
+    events.findIndex((event) => event.type === "tool.started" && event.callId === "one"),
+  );
+});

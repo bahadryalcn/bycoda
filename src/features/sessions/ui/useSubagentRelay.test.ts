@@ -2,17 +2,22 @@
 import { act, createElement, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import type { Block, ComposerTurnOptions } from "../model/session";
+import type { Block } from "../model/session";
+import type { SubagentMessageOutcome, SubagentMessageRequest } from "../model/subagentRelay";
 import { useSubagentRelay } from "./useSubagentRelay";
-import { subagentRelayPrompt } from "../model/subagentRelay";
 
 const agent: Block = {
   id: "agent-1",
   role: "tool",
   text: "Review",
   tool: { callId: "spawn-1", kind: "agent", status: "in_progress" },
-  agentRun: { name: "Reviewer", prompt: "Inspect changes", steps: [] },
+  agentRun: {
+    name: "Reviewer",
+    steps: [],
+    address: { harness: "claude", providerSessionId: "main-1", id: "agent-7" },
+  },
 };
+const other: Block = { ...agent, id: "other" };
 const container = document.createElement("div");
 let root = createRoot(container);
 let relay: ReturnType<typeof useSubagentRelay>;
@@ -28,85 +33,129 @@ afterEach(() => {
   root = createRoot(container);
   vi.unstubAllGlobals();
 });
-function render(onSubmit = vi.fn(), block = agent, blocked = false, sessionId = "parent") {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  act(() => root.render(createElement(Harness, { sessionId, block, blocked, onSubmit })));
-  return onSubmit;
+
+/** Each request waits until the test answers it. */
+function delivery() {
+  const answers: Array<(outcome: SubagentMessageOutcome) => void> = [];
+  const deliver = vi.fn(
+    (_message: SubagentMessageRequest) =>
+      new Promise<SubagentMessageOutcome>((resolve) => answers.push(resolve)),
+  );
+  return {
+    deliver,
+    answer: (outcome: SubagentMessageOutcome) => act(async () => answers.shift()!(outcome)),
+  };
 }
+function render(
+  deliver: Parameters<typeof useSubagentRelay>[0]["deliver"],
+  block = agent,
+  blocked = false,
+  sessionId = "parent",
+) {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  act(() => root.render(createElement(Harness, { sessionId, block, blocked, deliver })));
+}
+const write = (text: string) => act(() => relay.setDraft(text));
 
-it("targets an existing run without promising delivery or replacing an agent", () => {
-  const prompt = subagentRelayPrompt(agent, "  What did you find?  ")!;
-  expect(prompt).toContain('"callId":"spawn-1"');
-  expect(prompt).toContain('"task":"Inspect changes"');
-  expect(prompt).toContain("Do not create a replacement agent");
-  expect(prompt).toMatch(/User message:\n\nWhat did you find\?$/);
-  expect(subagentRelayPrompt(agent, "  ")).toBeNull();
-  expect(subagentRelayPrompt({ ...agent, tool: { kind: "execute" } }, "hello")).toBeNull();
-});
-
-it("submits once through normal acceptance and clears only accepted drafts", () => {
-  const submit = render();
-  act(() => relay.setDraft("Progress?"));
+it("sends the exact text once and clears it when the request was added", async () => {
+  const { deliver, answer } = delivery();
+  render(deliver);
+  write("  Progress?  ");
   act(() => {
     relay.send();
     relay.send();
   });
-  expect(submit).toHaveBeenCalledOnce();
+  expect(deliver).toHaveBeenCalledExactlyOnceWith({
+    blockId: "agent-1",
+    agentId: "agent-7",
+    messageId: expect.any(String),
+    text: "  Progress?  ",
+  });
+  expect(relay.status).toBe("sending");
+  write("Changed while sending");
+  expect(relay.draft).toBe("  Progress?  ");
+  await answer({ state: "held" });
+  expect(relay).toMatchObject({ draft: "", status: "held" });
+});
+
+it("keeps a refused message with its reason and sends it again under a new id", async () => {
+  const { deliver, answer } = delivery();
+  render(deliver);
+  write("Hello");
+  act(() => relay.send());
+  await answer({ state: "refused", reason: "This subagent changed." });
+  expect(relay).toMatchObject({
+    draft: "Hello",
+    status: "refused",
+    reason: "This subagent changed.",
+  });
+  act(() => relay.send());
+  const [first, second] = deliver.mock.calls.map(([message]) => message);
+  expect(second.messageId).not.toBe(first.messageId);
+  await answer({ state: "queued" });
+});
+
+it("repeats a message that may have arrived only under its own id", async () => {
+  const { deliver, answer } = delivery();
+  render(deliver);
+  write("Hello");
+  act(() => relay.send());
+  await answer({ state: "unknown", reason: "Connection lost" });
+  write("Something else");
+  act(() => relay.send());
+  expect(deliver).toHaveBeenCalledOnce();
+  expect(relay).toMatchObject({ draft: "Hello", status: "unknown", reason: "Connection lost" });
+
+  act(() => relay.check());
+  // A refused check says nothing about the first request.
+  await answer({ state: "refused", reason: "No connection" });
+  expect(relay).toMatchObject({ draft: "Hello", status: "unknown", reason: "No connection" });
+
+  act(() => relay.check());
+  await answer({ state: "queued" });
+  expect(relay).toMatchObject({ draft: "", status: "queued" });
+  expect(deliver.mock.calls[1]).toEqual(deliver.mock.calls[0]);
+  expect(deliver.mock.calls[2]).toEqual(deliver.mock.calls[0]);
+});
+
+it("treats a thrown send as unknown and can discard its text", async () => {
+  const deliver = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  render(deliver);
+  write("Hello");
+  await act(async () => relay.send());
+  expect(relay).toMatchObject({ draft: "Hello", status: "unknown", reason: "offline" });
+  act(() => relay.discard());
   expect(relay.draft).toBe("");
-  expect(relay.status).toBe("accepted");
+  expect(relay.status).toBeUndefined();
 });
 
-it("preserves independent drafts across agent switches, closing and sessions", () => {
-  const submit = render();
-  act(() => relay.setDraft("First"));
-  render(submit, { ...agent, id: "other" });
-  act(() => relay.setDraft("Second"));
-  render(submit);
-  expect(relay.draft).toBe("First");
-  render(submit, agent, false, "another-session");
+it("keeps each agent's text and gives a late answer to the agent it was for", async () => {
+  const { deliver, answer } = delivery();
+  render(deliver);
+  write("First");
+  act(() => relay.send());
+  render(deliver, other);
+  write("Second");
+  await answer({ state: "refused", reason: "Archived" });
+  expect(relay).toMatchObject({ draft: "Second" });
+  expect(relay.status).toBeUndefined();
+  render(deliver);
+  expect(relay).toMatchObject({ draft: "First", status: "refused" });
+  render(deliver, agent, false, "another-session");
   expect(relay.draft).toBe("");
-  render(submit);
-  expect(relay.draft).toBe("First");
 });
 
-it.each([false, "throw"])("keeps a rejected message for retry (%s)", (result) => {
-  render(
-    vi.fn(() => {
-      if (result === "throw") throw new Error("offline");
-      return false;
-    }),
-  );
-  act(() => relay.setDraft("Hello"));
+it("sends nothing while blocked, without text or without an address", () => {
+  const { deliver } = delivery();
+  render(deliver, agent, true);
+  write("Hello");
   act(() => relay.send());
-  expect(relay.draft).toBe("Hello");
-  expect(relay.status).toBe("rejected");
-});
-
-it("restores late rejections to the original agent without overwriting newer text", () => {
-  let options: ComposerTurnOptions;
-  const submit = render(
-    vi.fn((_text, opts) => {
-      options = opts;
-      return true;
-    }),
-  );
-  act(() => relay.setDraft("First message"));
+  render(deliver, other);
+  write("   ");
   act(() => relay.send());
-  act(() => relay.setDraft("New draft"));
-  render(submit, { ...agent, id: "other" });
-  act(() => options.onSendRejected?.());
-  expect(relay.draft).toBe("");
-  render(submit);
-  expect(relay.draft).toBe("New draft\n\nFirst message");
-  expect(relay.status).toBe("rejected");
-});
-
-it("does not submit blocked or non-agent requests", () => {
-  const submit = render(vi.fn(), agent, true);
-  act(() => relay.setDraft("Hello"));
+  render(deliver, { ...agent, agentRun: { name: "Reviewer", steps: [] } });
   act(() => relay.send());
-  expect(submit).not.toHaveBeenCalled();
-  render(submit, { ...agent, tool: { kind: "execute" } });
-  act(() => relay.send());
-  expect(submit).not.toHaveBeenCalled();
+  expect(deliver).not.toHaveBeenCalled();
 });
