@@ -578,7 +578,7 @@ function McpConnections({
           </div>
         </Popover>
       ) : null}
-      {actionError ? (
+      {actionError && !removeTarget ? (
         <InlineError
           details={actionError}
           secondaryAction={{ label: t("Dismiss"), onClick: () => setActionError("") }}
@@ -715,16 +715,8 @@ function McpConnections({
       ) : null}
       <Group
         title={t("Session startup")}
-        info={
-          <>
-            <p>{t("Applies to new sessions on {p0}.", { p0: machineName })}</p>
-            <p>
-              {t("When needed: a server starts the first time a session uses one of its tools.")}
-            </p>
-            <p>{t("With every session: all servers start when a session opens.")}</p>
-            <p>{t("Open a server to start just that one with every session.")}</p>
-          </>
-        }
+        description={t("Applies to new sessions on {p0}.", { p0: machineName })}
+        descriptionVisible
         feedback={
           hub.loading?.corrupt ? (
             <SettingsFeedback state="error">
@@ -738,6 +730,14 @@ function McpConnections({
         <Row
           id="mcp-loading"
           label={t("Start MCP servers")}
+          description={
+            policy?.mode === "always"
+              ? t("All servers start when a session opens.")
+              : t("A server starts the first time a session uses one of its tools.")
+          }
+          descriptionVisible
+          info={t("Open a server to start just that one with every session.")}
+          controlWidth="aligned"
           disabled={!policy || hub.saving || !!hub.loading?.corrupt}
           disabledReason={
             !policy

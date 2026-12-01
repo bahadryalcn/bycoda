@@ -12005,8 +12005,6 @@
   "Starts with session": "セッションと共に起動",
   "Session startup": "セッション開始時",
   "Start MCP servers": "MCP サーバーの起動",
-  "When needed: a server starts the first time a session uses one of its tools.": "必要なとき: サーバーは、セッションがそのツールを初めて使ったときに起動します。",
-  "With every session: all servers start when a session opens.": "すべてのセッションで: セッションを開くと、すべてのサーバーが起動します。",
   "Open a server to start just that one with every session.": "サーバーを開くと、そのサーバーだけをすべてのセッションで起動できます。",
   "When needed": "必要なとき",
   "With every session": "すべてのセッションで",
@@ -15406,5 +15404,7 @@
   "Finish or cancel the open automation proposal first.": "先に、開いている自動化の提案を完了するかキャンセルしてください。",
   "Task created: {p0}": "タスクを作成しました: {p0}",
   "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "回答が長すぎます。送信するには {p0} 文字減らしてください。入力した内容は保持されています。",
-  "Could not create the account folder on the host computer.": "ホストコンピューターにアカウントのフォルダーを作成できませんでした。"
+  "Could not create the account folder on the host computer.": "ホストコンピューターにアカウントのフォルダーを作成できませんでした。",
+  "A server starts the first time a session uses one of its tools.": "サーバーは、セッションが初めてそのツールを使うときに起動します。",
+  "All servers start when a session opens.": "セッションを開くと、すべてのサーバーが起動します。"
 }

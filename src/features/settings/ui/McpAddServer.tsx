@@ -17,6 +17,7 @@ import {
 } from "../model/mcp";
 import type { McpHub } from "../hooks/useMcpHub";
 import { errorText } from "../../../shared/lib/errors";
+import { projectName } from "../../../shared/lib/paths";
 import { invokeMcpConfig, type RemoteMcpConfigTarget } from "../model/mcpConfigTarget";
 type Scope = McpConnection["scope"];
 export type Provider = McpConnection["provider"];
@@ -211,7 +212,7 @@ export function AddServerModal({
           ? ["bycoda Hub", scopeLabel(editing.scope), machineName ?? t("This computer")].join(" · ")
           : [
               machineName ? t("Save on {p0}", { p0: machineName }) : null,
-              scope === "user" ? null : t("Selected project: {p0}", { p0: cwd }),
+              scope === "user" ? null : t("Selected project: {p0}", { p0: projectName(cwd) }),
             ]
               .filter(Boolean)
               .join(" · ") || undefined
@@ -333,7 +334,6 @@ export function AddServerModal({
             rows={6}
             monospace
             spellCheck={false}
-
             placeholder={
               provider === "hub"
                 ? '{"command":"npx","args":["-y","example-mcp"]}'

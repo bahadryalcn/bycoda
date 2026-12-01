@@ -841,6 +841,10 @@ it("locks the startup select while the Host policy file is corrupt", async () =>
   });
   await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   expect(container.textContent).toContain("The MCP loading file is unreadable");
+  expect(container.textContent).toContain("Applies to new sessions on This computer.");
+  expect(container.textContent).toContain(
+    "A server starts the first time a session uses one of its tools.",
+  );
   expect(
     container.querySelector<HTMLButtonElement>('[aria-label="Start MCP servers: When needed"]')!
       .disabled,

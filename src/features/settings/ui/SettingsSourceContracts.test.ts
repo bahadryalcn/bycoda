@@ -31,6 +31,14 @@ it("drops the repeated MCP Add server and Session startup help", () => {
   expect(ui("McpSettings.tsx")).not.toMatch(/\]\.join\(" "\)/);
 });
 
+// Release 0.7.41 item 12: a Group `info` node renders inline in the heading, so Session startup
+// keeps its help in visible descriptions and one string tooltip.
+it("keeps the MCP Session startup help out of Group info nodes", () => {
+  const source = ui("McpSettings.tsx");
+  expect(source).not.toMatch(/info=\{\s*</);
+  expect(source).toContain("descriptionVisible");
+});
+
 // #1027: one help channel per row.
 it("keeps one help channel on the Taskbar and Delivery time rows", () => {
   const source = ui("NotificationsSettings.tsx");

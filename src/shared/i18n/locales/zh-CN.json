@@ -12005,8 +12005,6 @@
   "Starts with session": "随会话启动",
   "Session startup": "会话启动",
   "Start MCP servers": "启动 MCP 服务器",
-  "When needed: a server starts the first time a session uses one of its tools.": "按需：会话首次使用某个服务器的工具时，该服务器才会启动。",
-  "With every session: all servers start when a session opens.": "每个会话都启动：打开会话时启动所有服务器。",
   "Open a server to start just that one with every session.": "打开某个服务器，即可只让它随每个会话启动。",
   "When needed": "按需",
   "With every session": "每个会话",
@@ -15406,5 +15404,7 @@
   "Finish or cancel the open automation proposal first.": "请先完成或取消已打开的自动化提案。",
   "Task created: {p0}": "已创建任务：{p0}",
   "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "回答太长。请删除 {p0} 个字符后再发送。你输入的内容已保留。",
-  "Could not create the account folder on the host computer.": "无法在主机上创建账户文件夹。"
+  "Could not create the account folder on the host computer.": "无法在主机上创建账户文件夹。",
+  "A server starts the first time a session uses one of its tools.": "服务器会在会话首次使用其工具时启动。",
+  "All servers start when a session opens.": "打开会话时，所有服务器都会启动。"
 }
