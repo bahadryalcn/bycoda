@@ -771,19 +771,15 @@ const KILL_ESCALATE: Duration = Duration::from_secs(2);
 const KILL_ALL_GRACE: Duration = Duration::from_millis(300);
 #[cfg(not(windows))]
 const KILL_ALL_KILL_WAIT: Duration = Duration::from_millis(150);
-const HARNESS_PARENT_ENV: &str = "BYCODA_HARNESS_PARENT";
 
 /// An interactive shell has to source the user's whole rc file; nvm alone can
 /// take a second.
 #[cfg(not(windows))]
 const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Its own process group, so one signal reaches the whole tree, plus the
-/// marker a later launch reads to recognise what this run left behind. Every
-/// harness spawn goes through here, probes included: a `--help` probe that
-/// hangs is a `node` process too, and an unmarked one is unreapable.
+/// Its own process group, so one signal reaches the whole tree. Every
+/// harness spawn goes through here, probes included.
 fn isolate_child(cmd: &mut Command) {
-    cmd.env(HARNESS_PARENT_ENV, std::process::id().to_string());
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

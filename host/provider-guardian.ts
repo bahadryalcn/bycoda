@@ -205,6 +205,11 @@ export class NativeGuardianChild extends EventEmitter implements GuardianProvide
     );
   }
 
+  /** The provider may have outlived this guardian; an unsupported proof is not that. */
+  get retirementUnknown(): boolean {
+    return this.failed || !this.terminal || this.terminalRetirement === "unknown";
+  }
+
   /** Emergency request addresses only the actual guardian; it supplies no proof. */
   kill(signal?: NodeJS.Signals): boolean {
     return this.raw.kill(signal);

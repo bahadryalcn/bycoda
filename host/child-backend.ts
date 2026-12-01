@@ -51,6 +51,11 @@ import { bridgeToolGroup } from "./mcp/hub/bridge";
 import { mcpReady } from "./mcp/mcp-readiness";
 import { providerAccountEnvironment } from "./providers/provider-accounts";
 import {
+  ProviderAccountStop,
+  spawnAccount,
+  type ProviderAccountRef,
+} from "./providers/provider-account-stop";
+import {
   claudeWorkflowArtifacts,
   resolveClaudeWorkflow,
 } from "./providers/claude-workflow-artifacts";
@@ -155,6 +160,10 @@ export class HostChildBackend implements ChildBackend {
     this.processLifecycles.completion(child),
   );
   private readonly processLifecycles = new ProviderProcessLifecycle();
+  private readonly accountStop = new ProviderAccountStop(
+    () => this.children.values(),
+    (child) => this.retireChild("", child),
+  );
   private readonly processCwds = new WeakMap<ProviderChild, string>();
   private readonly textWorkspaces = new Map<string, HostRunCwdGrant>();
   private readonly textWorkspaceSlots = new Set<TextWorkspaceSlot>();
@@ -657,6 +666,11 @@ export class HostChildBackend implements ChildBackend {
       case "harness_kill":
         await this.retireChild(id, this.constructions.require(id, args.constructionId).child);
         return undefined as T;
+      case "harness_with_account_stopped":
+        return (await this.accountStop.run(
+          args.account as ProviderAccountRef,
+          args.work as () => Promise<unknown>,
+        )) as T;
       case "harness_kill_all":
         await this.close();
         return undefined as T;
@@ -745,6 +759,7 @@ export class HostChildBackend implements ChildBackend {
     if (beforeSpawn !== undefined && typeof beforeSpawn !== "function")
       throw new Error("beforeSpawn must be an in-process function.");
     const attempt = {};
+    const owner = spawnAccount(args);
     let tools: ToolPreparation | undefined;
     let published = false;
     let ownedChild: ProviderChild | undefined;
@@ -768,6 +783,7 @@ export class HostChildBackend implements ChildBackend {
     }
     const check = () => {
       if (this.closing) throw new ProviderStartupCancelled("Host is stopping");
+      this.accountStop.assertOpen(owner);
       if (this.pendingStarts.get(id) !== pending || !pending.has(attempt))
         throw new ProviderStartupCancelled("Provider startup cancelled");
       if (admitted && this.starts.get(id) !== attempt)
@@ -990,6 +1006,7 @@ export class HostChildBackend implements ChildBackend {
       this.constructions.publish(constructionSlot, constructionId, child);
       ownedChild = child;
       this.children.set(id, child);
+      this.accountStop.own(child, owner);
       this.idle.touch(child);
       this.activeTools.set(id, tools);
       if (this.preparedTools.get(id) === tools) this.preparedTools.delete(id);

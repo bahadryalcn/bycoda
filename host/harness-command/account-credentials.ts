@@ -41,10 +41,9 @@ async function disconnectTerminalProfile(provider: string, accountId: string): P
  * through the provider CLI itself (it clears its own credential store, keychains included, and
  * the shared CLI home with its settings and history is never deleted). A named profile's
  * directory is removed, after its macOS Keychain item when it is a Claude profile.
- * `resolveBinary` is the Host's resolved provider executable.
+ * `resolveBinary` is the Host's resolved provider executable. The caller has stopped the
+ * account's running CLIs (`ProviderAccountStop`).
  */
-// shortcut: no stop of running provider processes of that account; upgrade when a removed profile
-// is seen to leave a live child.
 export async function removeProviderAccountCredentials(
   args: RemoveArgs,
   resolveBinary: (provider: RemoveArgs["provider"]) => Promise<string>,

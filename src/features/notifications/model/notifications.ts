@@ -24,6 +24,7 @@ import { loadNotificationEvents } from "./notificationEvents";
 import { logNotification } from "./notificationLog";
 import { allowsProjectNotification, type NotificationSubject } from "./notificationPreferences";
 import { knownNotificationProject } from "./notificationProjects";
+import { reminderKey, type DueReminder } from "./reminderNotification";
 import { socialWaitingVisibility, type SocialWaitingItem } from "./socialWaiting";
 import { SOCIAL_PLATFORM_NAMES } from "../../social/public/waiting";
 import { reportAgentEvent } from "./serverRuntime";
@@ -539,6 +540,29 @@ export async function notifyBackground(transition: {
     projectName: "",
     sessionTitle: "",
   });
+}
+
+/** The banner of a reminder that just fell due; a click on it opens the conversation. */
+export async function notifyReminder(reminder: DueReminder): Promise<boolean> {
+  if (
+    !shouldNotify({
+      enabled: loadNotificationsEnabled(),
+      permission,
+      windowFocused,
+      sessionVisible: false,
+    })
+  )
+    return false;
+  const payload: NotificationPayload = {
+    sessionId: reminderKey(reminder),
+    kind: "input",
+    title: t("Reminder"),
+    subtitle: "",
+    body: reminder.title,
+    projectName: "",
+    sessionTitle: "",
+  };
+  return deliver(isProjectLocked(reminder.cwd) ? maskLockedNotification(payload) : payload);
 }
 
 /** Turns announced while their background commands still ran, by turn. */
