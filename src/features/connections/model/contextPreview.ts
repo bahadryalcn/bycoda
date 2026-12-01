@@ -22,8 +22,8 @@ export type SessionContextRequest = {
   turn: readonly Block[];
 };
 
-/** The reply of a turn that the Host makes the context from. */
-function replyOf(turn: readonly Block[]): Block | undefined {
+/** The completed reply of a turn that a Host can make a new conversation from. */
+export function replyOf(turn: readonly Block[]): Block | undefined {
   return turn
     .filter(
       (block) =>
