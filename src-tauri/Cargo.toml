@@ -76,7 +76,8 @@ image = { version = "0.25.10", default-features = false, features = [
   "ico",
 ] }
 quick-xml = "0.42"
-mail-parser = { version = "0.11.9", default-features = false }
+mail-parser = { version = "0.11.9", default-features = false, features = ["full_encoding"] }
+emojis = "0.9"
 ruzstd = "0.9"
 notify = "8"
 log = "0.4"

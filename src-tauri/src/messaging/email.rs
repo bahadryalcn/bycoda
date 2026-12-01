@@ -3,6 +3,7 @@ mod config;
 mod imap;
 mod mime;
 mod net;
+mod repair;
 mod smtp;
 mod threads;
 
@@ -22,8 +23,10 @@ const OPERATION_DEADLINE: Duration = Duration::from_secs(120);
 /// Messages fetched in full per conversation page.
 const THREAD_PAGE_SIZE: usize = 50;
 const MAX_MESSAGE_BYTES: u64 = 2 * 1024 * 1024;
-const PREVIEW_BYTES: usize = 8 * 1024;
-const PREVIEW_CHARS: usize = 160;
+/// Enough to reach the text behind the style block of most HTML-only newsletters.
+const PREVIEW_BYTES: usize = 16 * 1024;
+/// More than a list row shows; the row cuts between graphemes, which this limit does not.
+const PREVIEW_CHARS: usize = 320;
 const MAX_BODY_CHARS: usize = 200_000;
 
 pub(crate) fn normalize_config(config: &Value) -> Result<Value, String> {
@@ -269,7 +272,8 @@ fn scan(imap: &mut Imap, window: u32) -> Result<Scan, String> {
     let mut summaries = Vec::with_capacity(fetched.len());
     let mut headers = Vec::with_capacity(fetched.len());
     for message in fetched {
-        let header = message.section("BODY[HEADER").unwrap_or_default().to_vec();
+        let header = message.section("BODY[HEADER").unwrap_or_default();
+        let header = repair::join_encoded_words(header).into_owned();
         let internal = message
             .internal_date
             .as_deref()
@@ -314,13 +318,21 @@ fn previews(imap: &mut Imap, scan: &Scan, indexes: &[usize]) -> HashMap<u32, Str
     fetched
         .iter()
         .filter_map(|message| {
-            let mut raw = header_by_uid.get(&message.uid)?.to_vec();
-            raw.extend_from_slice(message.section("BODY[TEXT]")?);
-            let parsed = threads::parse_headers(&raw)?;
-            let preview = threads::preview_text(&mime::body_text(&parsed), PREVIEW_CHARS);
+            let header = header_by_uid.get(&message.uid)?;
+            let preview = preview(header, message.section("BODY[TEXT]")?);
             (!preview.is_empty()).then_some((message.uid, preview))
         })
         .collect()
+}
+
+/// Preview of one message from its header block and the first `PREVIEW_BYTES` of its text.
+fn preview(header: &[u8], text: &[u8]) -> String {
+    let cut = text.len() >= PREVIEW_BYTES;
+    let raw = [header, text].concat();
+    let raw = repair::repair(&raw, cut);
+    threads::parse_headers(&raw)
+        .map(|parsed| threads::preview_text(&mime::body_text(&parsed, cut), PREVIEW_CHARS))
+        .unwrap_or_default()
 }
 
 fn uid_set(uids: &[u32]) -> String {
@@ -395,12 +407,16 @@ fn full_message(
     fetched: &Fetched,
 ) -> Message {
     let raw = fetched.section("BODY[]").unwrap_or_default();
-    let parsed = threads::parse_headers(raw);
     let complete = fetched
         .size
         .or(summary.size)
         .is_some_and(|size| size <= MAX_MESSAGE_BYTES);
-    let mut body = parsed.as_ref().map(mime::body_text).unwrap_or_default();
+    let raw = repair::repair(raw, !complete);
+    let parsed = threads::parse_headers(&raw);
+    let mut body = parsed
+        .as_ref()
+        .map(|parsed| mime::body_text(parsed, !complete))
+        .unwrap_or_default();
     if body.chars().count() > MAX_BODY_CHARS {
         body = body.chars().take(MAX_BODY_CHARS).collect::<String>() + "\n…";
     }

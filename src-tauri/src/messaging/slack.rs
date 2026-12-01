@@ -1,11 +1,14 @@
 //! Slack provider over the Web API, authenticated either by a browser sign-in user token
 //! (`secret.slack`, see `oauth`) or a pasted bot token (`xoxb-`). A thread is one
 //! conversation (channel, private channel, DM or group DM); only top-level messages are read.
+mod text;
+
 use super::oauth::{self, Purpose};
 use super::types::{Account, Attachment, Message, MessagePage, Provider, Secret, Thread};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
+use text::{message_text, preview_text, referenced_ids, Names};
 
 const API: &str = "https://slack.com/api/";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
@@ -13,8 +16,8 @@ const MAX_RETRY_WAIT_SECS: u64 = 5;
 const PAGE_SIZE: &str = "200";
 const MAX_PAGES: usize = 5;
 const HISTORY_LIMIT: &str = "50";
-/// users.info calls per command; names beyond the budget fall back to the user ID.
-const MAX_USER_LOOKUPS: usize = 80;
+/// Name lookups per command; users and channels beyond the budget fall back to their ID.
+const MAX_NAME_LOOKUPS: usize = 80;
 
 /// Scopes the app needs, as bot scopes or as user scopes (`oauth::SLACK_USER_SCOPE`);
 /// shown when Slack reports a missing scope.
@@ -521,7 +524,7 @@ pub(super) fn verify_with(http: &mut dyn Http) -> Result<String, String> {
     })
 }
 
-/// Per-command user name cache with a lookup budget.
+/// Per-command cache of user and channel names with a lookup budget.
 #[derive(Default)]
 pub(super) struct Users {
     names: HashMap<String, String>,
@@ -540,15 +543,27 @@ impl Users {
             return Some(name.clone());
         }
         if self.blocked
-            || self.lookups >= MAX_USER_LOOKUPS
+            || self.lookups >= MAX_NAME_LOOKUPS
             || self.failed.contains(id)
             || !valid_user_id(id)
         {
             return None;
         }
         self.lookups += 1;
-        match call(http, "users.info", &[("user", id)], None, false) {
-            Ok((value, _)) => match value.get("user").and_then(user_display_name) {
+        let is_channel = id.starts_with(['C', 'D', 'G']);
+        let (method, key) = if is_channel {
+            ("conversations.info", "channel")
+        } else {
+            ("users.info", "user")
+        };
+        match call(http, method, &[(key, id)], None, false) {
+            Ok((value, _)) => match value.get(key).and_then(|found| {
+                if is_channel {
+                    non_empty(found.get("name"))
+                } else {
+                    user_display_name(found)
+                }
+            }) {
                 Some(name) => {
                     self.names.insert(id.to_string(), name.clone());
                     Some(name)
@@ -665,6 +680,7 @@ pub(super) fn list_threads_with(
 
     let mut users = Users::default();
     let mut threads = Vec::new();
+    let mut newest = Vec::new();
     let mut history_open = true;
     let mut history_ok = 0usize;
     let mut history_error: Option<String> = None;
@@ -694,10 +710,6 @@ pub(super) fn list_threads_with(
             }
         }
         let title = conversation_title(http, &mut users, conversation);
-        let preview = latest
-            .as_ref()
-            .map(|message| message_text(message, &|id| users.known(id)))
-            .unwrap_or_default();
         let updated_at = latest
             .as_ref()
             .and_then(|message| message.get("ts"))
@@ -710,16 +722,26 @@ pub(super) fn list_threads_with(
             provider: Provider::Slack,
             title,
             participants: Vec::new(),
-            preview,
+            preview: String::new(),
             updated_at,
             unread: false,
             url: None,
         });
+        newest.push(latest);
     }
     // Every history call failing (usually a missing *:history scope) is an error, not empty threads.
     if history_ok == 0 {
         if let Some(message) = history_error {
             return Err(message);
+        }
+    }
+    // Titles come first in the lookup budget, then the names the previews mention.
+    for (thread, message) in threads.iter_mut().zip(&newest) {
+        if let Some(message) = message {
+            for id in referenced_ids(message) {
+                users.resolve(http, &id);
+            }
+            thread.preview = preview_text(message, &|id| users.known(id));
         }
     }
     threads.sort_by_key(|thread| std::cmp::Reverse(thread.updated_at));
@@ -782,9 +804,8 @@ pub(super) fn thread_messages_with(
         if let Some(user) = message.get("user").and_then(Value::as_str) {
             users.resolve(http, user);
         }
-        let text = message.get("text").and_then(Value::as_str).unwrap_or("");
-        for mentioned in mentioned_users(text) {
-            users.resolve(http, &mentioned);
+        for id in referenced_ids(message) {
+            users.resolve(http, &id);
         }
     }
     let mut messages: Vec<Message> = raw
@@ -862,8 +883,6 @@ pub(super) fn ts_to_ms(ts: &str) -> Option<u64> {
     Some(seconds.saturating_mul(1000).saturating_add(millis))
 }
 
-type Names<'a> = &'a dyn Fn(&str) -> Option<String>;
-
 pub(super) fn map_message(
     raw: &Value,
     thread_id: &str,
@@ -929,121 +948,6 @@ pub(super) fn map_message(
         outbound,
         attachments,
     })
-}
-
-/// Message text as plain text; legacy attachment fallbacks fill an empty `text`.
-fn message_text(raw: &Value, names: Names) -> String {
-    let text = raw.get("text").and_then(Value::as_str).unwrap_or("");
-    if !text.trim().is_empty() {
-        return mrkdwn_to_plain(text, names);
-    }
-    raw.get("attachments")
-        .and_then(Value::as_array)
-        .map(|attachments| {
-            attachments
-                .iter()
-                .filter_map(|attachment| {
-                    non_empty(attachment.get("text"))
-                        .or_else(|| non_empty(attachment.get("fallback")))
-                })
-                .map(|text| mrkdwn_to_plain(&text, names))
-                .collect::<Vec<_>>()
-                .join("\n")
-        })
-        .unwrap_or_default()
-}
-
-/// User IDs referenced as `<@U…>` in mrkdwn.
-pub(super) fn mentioned_users(text: &str) -> Vec<String> {
-    let mut ids = Vec::new();
-    let mut rest = text;
-    while let Some(start) = rest.find("<@") {
-        let after = &rest[start + 2..];
-        let Some(end) = after.find('>') else { break };
-        let id = after[..end].split('|').next().unwrap_or("");
-        if valid_user_id(id) && !ids.iter().any(|known| known == id) {
-            ids.push(id.to_string());
-        }
-        rest = &after[end + 1..];
-    }
-    ids
-}
-
-/// Slack mrkdwn → plain text: mentions, channel links and URLs become their labels;
-/// `&amp;`, `&lt;` and `&gt;` are decoded once.
-pub(super) fn mrkdwn_to_plain(text: &str, names: Names) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find('<') {
-        out.push_str(&decode_entities(&rest[..start]));
-        let after = &rest[start + 1..];
-        let Some(end) = after.find('>') else {
-            out.push_str(&decode_entities(&rest[start..]));
-            return out;
-        };
-        out.push_str(&decode_entities(&render_token(&after[..end], names)));
-        rest = &after[end + 1..];
-    }
-    out.push_str(&decode_entities(rest));
-    out
-}
-
-fn render_token(token: &str, names: Names) -> String {
-    let (target, label) = match token.split_once('|') {
-        Some((target, label)) => (target, Some(label).filter(|label| !label.is_empty())),
-        None => (token, None),
-    };
-    if let Some(id) = target.strip_prefix('@') {
-        let name = label
-            .map(|label| label.trim_start_matches('@').to_string())
-            .or_else(|| names(id))
-            .unwrap_or_else(|| id.to_string());
-        return format!("@{name}");
-    }
-    if let Some(id) = target.strip_prefix('#') {
-        return format!("#{}", label.unwrap_or(id));
-    }
-    if let Some(special) = target.strip_prefix('!') {
-        if let Some(label) = label {
-            return label.to_string();
-        }
-        let keyword = special.split('^').next().unwrap_or(special);
-        return format!("@{keyword}");
-    }
-    match label {
-        Some(label) => label.to_string(),
-        None => target.strip_prefix("mailto:").unwrap_or(target).to_string(),
-    }
-}
-
-pub(super) fn decode_entities(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(index) = rest.find('&') {
-        out.push_str(&rest[..index]);
-        let tail = &rest[index..];
-        let entity = [
-            ("&amp;", '&'),
-            ("&lt;", '<'),
-            ("&gt;", '>'),
-            ("&quot;", '"'),
-            ("&#39;", '\''),
-        ]
-        .into_iter()
-        .find(|(name, _)| tail.starts_with(name));
-        match entity {
-            Some((name, ch)) => {
-                out.push(ch);
-                rest = &tail[name.len()..];
-            }
-            None => {
-                out.push('&');
-                rest = &tail[1..];
-            }
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 #[cfg(test)]

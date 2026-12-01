@@ -68,7 +68,7 @@ it("discards a reply that lands after its account was removed", async () => {
   );
   let result!: ReturnType<typeof useMessageThreads>;
   function Probe({ accounts }: { accounts: MessagingAccount[] }) {
-    result = useMessageThreads(accounts, false);
+    result = useMessageThreads(accounts, "slack", false);
     return null;
   }
   const root = createRoot(document.createElement("div"));
@@ -89,7 +89,7 @@ it("does not show the previous connection's threads when an account is re-identi
   list.mockResolvedValue([thread("reused", "old-conversation")]);
   let result!: ReturnType<typeof useMessageThreads>;
   function Probe({ accounts }: { accounts: MessagingAccount[] }) {
-    result = useMessageThreads(accounts, false);
+    result = useMessageThreads(accounts, "slack", false);
     return null;
   }
   const root = createRoot(document.createElement("div"));
@@ -113,7 +113,7 @@ it("drops cached threads when a group lock engages", async () => {
   list.mockResolvedValue([thread("kept")]);
   let result!: ReturnType<typeof useMessageThreads>;
   function Probe() {
-    result = useMessageThreads([account("kept")], false);
+    result = useMessageThreads([account("kept")], "slack", false);
     return null;
   }
   const root = createRoot(document.createElement("div"));
@@ -134,7 +134,7 @@ it("drops cached threads when a group lock engages while no Messages view is mou
   list.mockResolvedValue([thread("kept")]);
   let result!: ReturnType<typeof useMessageThreads>;
   function Probe() {
-    result = useMessageThreads([account("kept")], false);
+    result = useMessageThreads([account("kept")], "slack", false);
     return null;
   }
   const first = createRoot(document.createElement("div"));

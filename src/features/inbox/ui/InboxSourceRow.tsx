@@ -3,13 +3,15 @@ import { Text } from "../../../shared/ui/Text";
 import type { RefObject } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { MessageMultiple, Plus } from "../../../shared/ui/icons";
+import { Plus } from "../../../shared/ui/icons";
 import { Tab, TabList, Tabs } from "../../../shared/ui/Tabs";
+import {
+  MessagingProviderMark,
+  messagingSourceLabel,
+  type MessagingProvider,
+} from "../../messaging";
 import { INBOX_SOURCE_LABELS, type InboxSource } from "../model/inboxFilters";
 import { InboxProviderMark } from "./InboxProviderMark";
-
-/** Tab value of the messaging source; never an InboxSource name. */
-const MESSAGES_TAB = "messages";
 
 function InboxSourceTab({
   source,
@@ -40,14 +42,14 @@ function InboxSourceTab({
   );
 }
 
-/** Source tabs (provider sources plus Messages) and the connect button above every Inbox list. */
+/** Source tabs (work items, then one per messaging service) and the connect button above every Inbox list. */
 export function InboxSourceRow({
   sources,
   source,
-  messages,
-  messagesSelected,
+  messagingSources,
+  messagingSource,
   onSelect,
-  onSelectMessages,
+  onSelectMessaging,
   connectable,
   connectOpen,
   connectButtonRef,
@@ -55,25 +57,27 @@ export function InboxSourceRow({
 }: {
   sources: readonly InboxSource[];
   source: InboxSource;
-  /** Shows the Messages tab (at least one messaging account exists). */
-  messages: boolean;
-  messagesSelected: boolean;
+  /** Messaging services with an account; each has its own tab. */
+  messagingSources: readonly MessagingProvider[];
+  /** The open messaging service; null while a work-item source is open. */
+  messagingSource: MessagingProvider | null;
   onSelect: (source: InboxSource) => void;
-  onSelectMessages: () => void;
+  onSelectMessaging: (provider: MessagingProvider) => void;
   connectable: boolean;
   connectOpen: boolean;
   connectButtonRef: RefObject<HTMLButtonElement | null>;
   onToggleConnect: () => void;
 }) {
   useLocale();
-  const tabCount = sources.length + (messages ? 1 : 0);
+  const tabCount = sources.length + messagingSources.length;
   return (
     <div className="flex h-9 shrink-0 items-center gap-0 px-2">
       {tabCount > 0 ? (
         <Tabs
-          value={messagesSelected ? MESSAGES_TAB : source}
+          value={messagingSource ?? source}
           onValueChange={(next) => {
-            if (next === MESSAGES_TAB) onSelectMessages();
+            const provider = messagingSources.find((option) => option === next);
+            if (provider) onSelectMessaging(provider);
             else {
               const picked = sources.find((option) => option === next);
               if (picked) onSelect(picked);
@@ -90,20 +94,20 @@ export function InboxSourceRow({
               <InboxSourceTab
                 key={option}
                 source={option}
-                selected={!messagesSelected && source === option}
+                selected={messagingSource === null && source === option}
                 onSelect={onSelect}
               />
             ))}
-            {messages ? (
-              <Tab value={MESSAGES_TAB}>
+            {messagingSources.map((provider) => (
+              <Tab key={provider} value={provider}>
                 <span className="flex items-center gap-1.5">
-                  <MessageMultiple className="block icon-sm shrink-0" strokeWidth={1.75} />
+                  <MessagingProviderMark provider={provider} className="block icon-sm shrink-0" />
                   <Text size="inherit" tone="inherit" leading="none">
-                    {t("Messages")}
+                    {messagingSourceLabel(provider)}
                   </Text>
                 </span>
               </Tab>
-            ) : null}
+            ))}
           </TabList>
         </Tabs>
       ) : null}

@@ -7,13 +7,12 @@ import {
   toggleListValue,
   type MessageFilters,
 } from "../model/messageThreads";
-import type { MessagingAccount, MessagingProvider } from "../model/messagingTypes";
-import { isMessagingProviderEnabled } from "../model/messagingProviders";
+import type { MessagingAccount } from "../model/messagingTypes";
 import { MessagingProviderMark } from "./MessagingProviderMark";
 
 const MANAGE_ID = "manage";
 
-/** Account and provider filters; checkbox rows keep the menu open while toggling. */
+/** Account filter of one service; checkbox rows keep the menu open while toggling. */
 export function MessagesFilterMenu({
   anchor,
   accounts,
@@ -30,24 +29,7 @@ export function MessagesFilterMenu({
   onClose: () => void;
 }) {
   useLocale();
-  const providers = [...new Set(accounts.map((account) => account.provider))].filter(
-    isMessagingProviderEnabled,
-  );
   const items: DropdownMenuItem[] = [];
-  if (providers.length > 1)
-    items.push({
-      kind: "group",
-      id: "providers",
-      label: t("Providers"),
-      items: providers.map((provider) => ({
-        kind: "item",
-        id: `provider:${provider}`,
-        label: messagingProviderLabel(provider),
-        icon: <MessagingProviderMark provider={provider} className="block icon-sm shrink-0" />,
-        checked: !filters.hiddenProviders.includes(provider),
-        selectionRole: "checkbox",
-      })),
-    });
   if (accounts.length > 1)
     items.push({
       kind: "group",
@@ -85,13 +67,7 @@ export function MessagesFilterMenu({
       onPick={(id) => {
         // Plain rows close the menu before onPick; checkbox rows stay open.
         if (id === MANAGE_ID) onManageAccounts();
-        else if (id.startsWith("provider:")) {
-          const provider = id.slice("provider:".length) as MessagingProvider;
-          onChange({
-            ...filters,
-            hiddenProviders: toggleListValue(filters.hiddenProviders, provider),
-          });
-        } else if (id.startsWith("account:")) {
+        else if (id.startsWith("account:")) {
           const accountId = id.slice("account:".length);
           onChange({
             ...filters,

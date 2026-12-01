@@ -6,7 +6,7 @@ description: "Use when changing email, Slack, Discord and Teams accounts and mes
 # Messaging integrations
 
 Messaging lets a user connect several messaging accounts, read their recent
-conversations in the Inbox Messages source and reply from bycoda. Native code in
+conversations in the Inbox, where each service is its own source (Mail, Slack), and reply. Native code in
 `src-tauri/src/messaging/` owns credentials, provider protocols and sending; the UI in
 `src/features/messaging/` owns the Messages view; Settings > Integrations
 (`src/features/settings/ui/integrations/`) owns account setup. Host and mobile have no
@@ -22,11 +22,11 @@ messaging surface yet.
 - UI contract: `src/features/messaging/model/messagingTypes.ts`, `src/features/messaging/model/messagingApi.ts`; public
   exports in `src/features/messaging/index.ts`.
 - Offered providers: `src/features/messaging/model/messagingProviders.ts`
-  (`ENABLED_MESSAGING_PROVIDERS`) gates Settings cards, search, the Inbox connect menu and
-  the Messages provider filter; paused providers keep their code and saved accounts. Paused
-  email presets live in `emailPresets.ts`.
+  (`ENABLED_MESSAGING_PROVIDERS`) gates Settings cards, search and the Inbox connect menu;
+  paused providers keep their code, and saved accounts keep their Inbox tab. Paused email
+  presets live in `emailPresets.ts`.
 - Messages view: `src/features/messaging/ui/`, hooks in `src/features/messaging/hooks/`,
-  mounted from `src/features/inbox/ui/InboxView.tsx` as a source tab.
+  mounted from `src/features/inbox/ui/InboxView.tsx` with one source tab per service.
 - Settings: `src/features/settings/ui/integrations/` (`BrowserSignIn.tsx` and
   `MicrosoftDeviceSignIn.tsx` run the sign-in flows), search entries in
   `src/features/settings/model/integrationsSettingsIndex.ts`.
@@ -51,7 +51,12 @@ messaging surface yet.
   cancel or unmount.
 - Reading never changes server state: IMAP uses EXAMINE and BODY.PEEK; no read markers.
 - Replies are explicit user actions. One `requestId` per draft dedupes retries natively.
-- Message bodies are plain text; HTML is converted natively and never rendered.
+- Message bodies are plain text; HTML is converted natively and never rendered. Content is
+  decoded in the native parsers, never cleaned up in the UI: `email/repair.rs` makes cut or
+  malformed mail decodable before `mail-parser` reads it (run it on every partial fetch), and
+  `slack/text.rs` renders blocks, mrkdwn, emoji codes and names.
+- `useMessageThreads` gets every account plus the shown provider; a partial account list
+  would drop the other services' caches. Search, filter and selection are kept per service.
 - Thread ids are validated before they reach URLs or IMAP commands.
 - Every network call has a deadline; rate limits are honoured once when short.
 - Messages refresh only while the view is visible and the window is focused.
@@ -75,5 +80,6 @@ messaging surface yet.
 
 - [Provider setup and limits](references/providers.md) when changing auth, scopes or
   provider limits.
+- [Decisions](references/decisions.md) before changing sources or content decoding.
 - [Inbox settings](../feature-inbox-settings/SKILL.md) for the work-item provider cards
   that share the Integrations section.

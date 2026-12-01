@@ -114,7 +114,14 @@ import { InboxDiscussionPanel, type InboxSessionPortal } from "./InboxDiscussion
 import { inboxAskKey } from "../model/inboxAsk";
 import { InboxDetailBody } from "./InboxDetailBody";
 import { InboxSourceRow } from "./InboxSourceRow";
-import { MessagesPanel, openMessagingSettings, useMessagingAccounts } from "../../messaging";
+import {
+  ENABLED_MESSAGING_PROVIDERS,
+  MessagesPanel,
+  messagingSources,
+  openMessagingSettings,
+  useMessagingAccounts,
+  type MessagingProvider,
+} from "../../messaging";
 import { inboxProjectOptions, CiRepairProps } from "./InboxPresentation";
 import { InboxCard } from "./InboxCard";
 export { LinkedWorkItemPanel } from "./LinkedWorkItemPanel";
@@ -260,11 +267,14 @@ export function InboxView({
     onScopeChange: () => setRefresh((value) => value + 1),
   });
   const messaging = useMessagingAccounts(!pullRequestsOnly);
-  const [messagesChosen, setMessagesChosen] = useRetainedState(`${viewStateKey}:messages`, false);
+  const [messagingChosen, setMessagingChosen] = useRetainedState<MessagingProvider | null>(
+    `${viewStateKey}:messaging`,
+    null,
+  );
   const linked = useLinkedTarget({
     target,
     onReveal: () => {
-      setMessagesChosen(false);
+      setMessagingChosen(null);
       revealSource("github");
       setDetailOpen(true);
     },
@@ -421,11 +431,17 @@ export function InboxView({
   const connectableSources = connectableInboxSources(connections);
   const sourceAvailable = visibleSources.includes(source);
   const noSourcesConnected = visibleSources.length === 0;
-  const hasMessaging = messaging.accounts.length > 0;
-  const messagesOpen = hasMessaging && (messagesChosen || noSourcesConnected);
-  const connectMessages = !pullRequestsOnly && messaging.loaded && !hasMessaging;
+  const messagingTabs = messagingSources(messaging.accounts);
+  const messagingSource =
+    messagingTabs.find((provider) => provider === messagingChosen) ??
+    (noSourcesConnected ? (messagingTabs[0] ?? null) : null);
+  const connectableMessaging =
+    !pullRequestsOnly && messaging.loaded
+      ? ENABLED_MESSAGING_PROVIDERS.filter((provider) => !messagingTabs.includes(provider))
+      : [];
+  const connectable = connectableSources.length > 0 || connectableMessaging.length > 0;
   const boardDetailOpen =
-    boardIssue !== null && !messagesOpen && source === "jira" && jiraView === "board";
+    boardIssue !== null && !messagingSource && source === "jira" && jiraView === "board";
 
   useEffect(() => {
     // Jira drag cancellation and controls that consume Escape run first. An
@@ -490,7 +506,7 @@ export function InboxView({
     if (pullRequestsOnly) return;
     const item = takeInboxItemRequest();
     if (!item) return;
-    setMessagesChosen(false);
+    setMessagingChosen(null);
     selectSource(item.provider);
     setSearchInput(item.identifier || String(item.number));
     if (item.provider === "github" && (item.kind === "issue" || item.kind === "pr")) {
@@ -626,7 +642,7 @@ export function InboxView({
     releaseTarget();
     if (!githubKind) setSelectedKey(null);
     setBoardIssue(null);
-    setMessagesChosen(false);
+    setMessagingChosen(null);
     selectSource(next);
   };
 
@@ -673,11 +689,11 @@ export function InboxView({
     <InboxSourceRow
       sources={visibleSources}
       source={source}
-      messages={hasMessaging}
-      messagesSelected={messagesOpen}
+      messagingSources={messagingTabs}
+      messagingSource={messagingSource}
       onSelect={onSourceChange}
-      onSelectMessages={() => setMessagesChosen(true)}
-      connectable={connectableSources.length > 0 || connectMessages}
+      onSelectMessaging={setMessagingChosen}
+      connectable={connectable}
       connectOpen={connectMenuOpen}
       connectButtonRef={connectButtonRef}
       onToggleConnect={() => setConnectMenuOpen((open) => !open)}
@@ -1066,12 +1082,13 @@ export function InboxView({
   ) : null;
 
   const connectPortal =
-    connectMenuOpen && (connectableSources.length > 0 || connectMessages) ? (
+    connectMenuOpen && connectable ? (
       <InboxConnectMenu
         anchor={connectButtonRef}
         sources={connectableSources}
+        messagingSources={connectableMessaging}
         onConnect={onOpenIntegrations}
-        onConnectMessages={connectMessages ? openMessagingSettings : undefined}
+        onConnectMessaging={openMessagingSettings}
         onClose={() => setConnectMenuOpen(false)}
       />
     ) : null;
@@ -1119,8 +1136,12 @@ export function InboxView({
         {toolNavigation ? <ToolNavigation /> : null}
       </PaneHeader>
       <RemoteActivityNotices inbox />
-      {messagesOpen ? (
-        <MessagesPanel accounts={messaging.accounts} sourceRow={sourceRow} />
+      {messagingSource ? (
+        <MessagesPanel
+          accounts={messaging.accounts}
+          provider={messagingSource}
+          sourceRow={sourceRow}
+        />
       ) : source === "jira" && jiraView === "board" ? (
         <>
           <div

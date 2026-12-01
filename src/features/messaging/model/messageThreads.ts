@@ -67,49 +67,42 @@ export function accountFailures(
 
 export type MessageFilters = {
   hiddenAccountIds: string[];
-  hiddenProviders: MessagingProvider[];
 };
 
 export const DEFAULT_MESSAGE_FILTERS: MessageFilters = {
   hiddenAccountIds: [],
-  hiddenProviders: [],
 };
 
-/** Drops hidden ids of accounts and providers that no longer exist. */
+/** Drops hidden ids of accounts that no longer exist. */
 export function pruneMessageFilters(
   filters: MessageFilters,
   accounts: readonly MessagingAccount[],
 ): MessageFilters {
   const ids = new Set(accounts.map((account) => account.id));
-  const providers = new Set(accounts.map((account) => account.provider));
   return {
     hiddenAccountIds: filters.hiddenAccountIds.filter((id) => ids.has(id)),
-    hiddenProviders: filters.hiddenProviders.filter((provider) => providers.has(provider)),
   };
 }
 
-/** One count per narrowed dimension, as the shared filter trigger shows it. */
+/** One count when accounts are hidden, as the shared filter trigger shows it. */
 export function messageFilterCount(filters: MessageFilters): number {
-  return (
-    (filters.hiddenAccountIds.length > 0 ? 1 : 0) + (filters.hiddenProviders.length > 0 ? 1 : 0)
-  );
+  return filters.hiddenAccountIds.length > 0 ? 1 : 0;
 }
 
 export function toggleListValue<T>(values: readonly T[], value: T): T[] {
   return values.includes(value) ? values.filter((entry) => entry !== value) : [...values, value];
 }
 
-/** Applies the account/provider filters and a case-insensitive search over title, preview and participants. */
+/** Applies the account filter and a case-insensitive search over title, preview and participants. */
 export function filterThreads(
   threads: readonly MessageThread[],
   filters: MessageFilters,
   search: string,
 ): MessageThread[] {
   const hiddenAccounts = new Set(filters.hiddenAccountIds);
-  const hiddenProviders = new Set(filters.hiddenProviders);
   const terms = search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return threads.filter((thread) => {
-    if (hiddenAccounts.has(thread.accountId) || hiddenProviders.has(thread.provider)) return false;
+    if (hiddenAccounts.has(thread.accountId)) return false;
     if (terms.length === 0) return true;
     const haystack = [thread.title, thread.preview, ...thread.participants]
       .join("\n")
@@ -150,15 +143,23 @@ export function resetThreadSeenForTests(): void {
   seenAt.clear();
 }
 
-const MESSAGING_PROVIDERS: readonly string[] = [
-  "email",
-  "slack",
-  "discord",
-  "teams",
-] satisfies MessagingProvider[];
+const MESSAGING_PROVIDERS: readonly MessagingProvider[] = ["email", "slack", "discord", "teams"];
 
 /** Whether `id` names a messaging provider the app knows, offered or paused. */
-export const isKnownMessagingProvider = (id: string): boolean => MESSAGING_PROVIDERS.includes(id);
+export const isKnownMessagingProvider = (id: string): boolean =>
+  MESSAGING_PROVIDERS.some((provider) => provider === id);
+
+/** The Inbox sources these accounts supply: one per service with an account, in a fixed order. */
+export function messagingSources(accounts: readonly MessagingAccount[]): MessagingProvider[] {
+  return MESSAGING_PROVIDERS.filter((provider) =>
+    accounts.some((account) => account.provider === provider),
+  );
+}
+
+/** The translated name of a service's Inbox source; call it while rendering. */
+export function messagingSourceLabel(provider: MessagingProvider): string {
+  return provider === "email" ? t("Mail") : messagingProviderLabel(provider);
+}
 
 /** The translated provider name; call it while rendering so it follows the language. */
 export function messagingProviderLabel(provider: MessagingProvider): string {

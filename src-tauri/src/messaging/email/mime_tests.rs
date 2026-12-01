@@ -36,6 +36,49 @@ fn html_to_text_handles_broken_markup() {
     );
     assert_eq!(html_to_text("<P>One</P>\n\n\n<P>Two</P>"), "One\nTwo");
     assert_eq!(html_to_text("<img alt=\"Logo\" src=x>"), "Logo");
+    assert_eq!(html_to_text("1 < 2 and <b>3</b> > 2"), "1 < 2 and 3 > 2");
+    assert_eq!(html_to_text("<p title=it's>Text</p>"), "Text");
+    assert_eq!(html_to_text("Text <a href=\"https://shop.exam"), "Text");
+}
+
+#[test]
+fn html_entities_cover_names_and_old_numeric_codes() {
+    assert_eq!(
+        html_to_text("&Ccedil;i&ccedil;ek&ccedil;i &scedil;&imath;k &Gbreve;&Idot; &#305;&#x15F;"),
+        "Çiçekçi şık Ğİ ış"
+    );
+    assert_eq!(
+        html_to_text("it&#146;s &amp;lt; &; &#0; &nosuch;"),
+        "it’s &lt; &; &#0; &nosuch;"
+    );
+}
+
+#[test]
+fn invisible_filler_lines_count_as_blank() {
+    assert_eq!(
+        html_to_text("Merhaba<br>&zwnj;&nbsp;&#847; &shy;<br>&zwnj;<br><br>Son"),
+        "Merhaba\n\nSon"
+    );
+}
+
+#[test]
+fn each_part_uses_its_own_charset() {
+    for (charset, bytes) in [
+        ("utf-8", "=C4=B1=C5=9F=C4=9F"),
+        ("windows-1254", "=FD=FE=F0"),
+        ("ISO-8859-9", "=FD=FE=F0"),
+    ] {
+        let raw = format!(
+            "Content-Type: text/plain; charset={charset}\r\n\
+             Content-Transfer-Encoding: Quoted-Printable\r\n\r\n{bytes}\r\n"
+        );
+        let parsed = MessageParser::default().parse(raw.as_bytes()).unwrap();
+        assert_eq!(body_text(&parsed, false), "ışğ", "{charset}");
+    }
+    let raw = "Content-Type: text/plain; charset=shift_jis\r\n\
+               Content-Transfer-Encoding: base64\r\n\r\nk/qWew==\r\n";
+    let parsed = MessageParser::default().parse(raw.as_bytes()).unwrap();
+    assert_eq!(body_text(&parsed, false), "日本");
 }
 
 #[test]
@@ -53,7 +96,7 @@ fn body_prefers_plain_text_and_decodes_charsets() {
         "--b--\r\n",
     );
     let parsed = MessageParser::default().parse(raw.as_bytes()).unwrap();
-    assert_eq!(body_text(&parsed), "Günaydın, toplantı yarın.");
+    assert_eq!(body_text(&parsed, false), "Günaydın, toplantı yarın.");
 }
 
 #[test]
@@ -65,7 +108,7 @@ fn html_only_body_is_converted_to_text() {
         "PHA+SGkgPGI+dGhlcmU8L2I+IJY8L3A+PHNjcmlwdD54KCk8L3NjcmlwdD4=\r\n",
     );
     let parsed = MessageParser::default().parse(raw.as_bytes()).unwrap();
-    assert_eq!(body_text(&parsed), "Hi there –");
+    assert_eq!(body_text(&parsed, false), "Hi there –");
 }
 
 #[test]
@@ -84,7 +127,7 @@ fn attachments_report_names_and_sizes() {
         "--m--\r\n",
     );
     let parsed = MessageParser::default().parse(raw.as_bytes()).unwrap();
-    assert_eq!(body_text(&parsed), "See attached.");
+    assert_eq!(body_text(&parsed, false), "See attached.");
     let complete = attachments(&parsed, true);
     assert_eq!(
         complete,
@@ -181,7 +224,7 @@ fn builds_a_parseable_reply_without_header_injection() {
         Some("bob@example.org")
     );
     assert_eq!(
-        body_text(&parsed),
+        body_text(&parsed, false),
         "Merhaba,\r\n.\r\nGörüşürüz".replace("\r\n", "\n")
     );
 }
