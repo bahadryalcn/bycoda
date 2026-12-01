@@ -49,8 +49,6 @@ Subagent rows show the latest status, elapsed time and step counts beside the na
 
 Two or three subagents show as cards in a row. Select a card's title to open that run's work below the cards. A failed card shows its reason and opens itself. One subagent keeps its own row, and more than three show as aligned rows under a counter of how many are done.
 
-In local chats, choose Operator from the Mode menu or type `/operator`.
-
 In wide chat panes, use the composer toolbar to change Access or Mode. In narrow panes,
 both controls move to the bottom of the model panel's **Settings** tab so the toolbar stays
 on one row. Click the active mode icon in the composer to turn that mode off.
