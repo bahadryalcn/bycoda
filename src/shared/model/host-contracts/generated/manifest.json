@@ -15862,6 +15862,7 @@
                     "question": {
                       "additionalProperties": false,
                       "properties": {
+                        "answeredByAgent": { "const": true, "type": "boolean" },
                         "autoResolveAt": { "type": "number" },
                         "behavior": { "enum": ["blocking", "nonBlocking"], "type": "string" },
                         "callId": { "type": "string" },
@@ -102426,5 +102427,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "455599235179664773fc267d282a9936c2f4785067e88b7d6ac4bf7e55e1d411"
+  "schemaHash": "3e576a953697e4563c6e8940454a856698e1c6514f41cff73d2d3520ca8331fc"
 }
