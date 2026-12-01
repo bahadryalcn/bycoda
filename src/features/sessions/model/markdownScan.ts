@@ -35,7 +35,7 @@ const HTML_UNTIL: [RegExp, RegExp][] = [
   [/^<(?:script|pre|style|textarea)(?:\s|>|$)/i, /<\/(?:script|pre|style|textarea)>/i],
   [/^<!--/, /-->/],
   [/^<\?/, /\?>/],
-  [/^<![a-z]/i, />/],
+  [/^<![A-Z]/, />/],
   [/^<!\[CDATA\[/, /\]\]>/],
 ];
 
@@ -131,7 +131,7 @@ export function* scanMarkdown(text: string): Generator<void, MarkdownScan> {
     }
 
     const runs = backtickRuns(content);
-    let commentEnd = 0;
+    const htmlEnd = htmlReader(content);
     const open: { at: number; text: number; image: boolean }[] = [];
     const mark = /\\|`|!\[|[[\]<]/g;
     mark.lastIndex = at;
@@ -158,15 +158,7 @@ export function* scanMarkdown(text: string): Generator<void, MarkdownScan> {
           break;
         }
         case "<": {
-          if (content.startsWith("<!--", start)) {
-            if (commentEnd >= 0 && commentEnd < start + 4)
-              commentEnd = content.indexOf("-->", start + 4);
-            if (commentEnd >= 0) end = commentEnd + 3;
-            break;
-          }
-          const tag = /<(?:[a-z][a-z0-9+.-]{1,31}:[^\s<>]*|\/?[a-z][a-z0-9-]*(?:[\s/][^<>]*)?)>/iy;
-          tag.lastIndex = start;
-          if (tag.test(content)) end = tag.lastIndex;
+          end = Math.max(end, autolinkEnd(content, start), htmlEnd(start));
           break;
         }
         case "![":
@@ -196,13 +188,15 @@ export function* scanMarkdown(text: string): Generator<void, MarkdownScan> {
   }
 
   const nonSpace = /[^ \t]/g;
+  const nextReturn = forwardSearch(text, "\r");
+  const nextNewline = forwardSearch(text, "\n");
   for (let from = 0; from <= text.length;) {
     if (from - paused > SLICE_CHARS) {
       paused = from;
       yield;
     }
-    const newline = text.indexOf("\n", from);
-    const to = newline < 0 ? text.length : newline;
+    // A line ends with "\n", "\r\n" or "\r". Positions stay those of `text`.
+    const to = Math.min(nextReturn(from), nextNewline(from));
     let at = from;
     let next = from;
     const skipSpace = () => {
@@ -266,7 +260,7 @@ export function* scanMarkdown(text: string): Generator<void, MarkdownScan> {
           if (indent) takeSpace(1);
           stack.push("quote");
         } else {
-          const marker = /(?:[-+*]|(\d{1,9})[.)])(?=[ \t\n]|$)/y;
+          const marker = /(?:[-+*]|(\d{1,9})[.)])(?=[ \t\r\n]|$)/y;
           marker.lastIndex = next;
           const found = marker.exec(text);
           if (!found || isRule(text, next, to)) break;
@@ -323,7 +317,7 @@ export function* scanMarkdown(text: string): Generator<void, MarkdownScan> {
             yield* flush();
             closeUnmatched();
             if (!until) htmlEnd = "blank";
-            else if (!until[1].test(text.slice(next + 2, to))) htmlEnd = until[1];
+            else if (!until[1].test(text.slice(next, to))) htmlEnd = until[1];
           } else {
             if (!paragraph.length) closeUnmatched();
             paragraph.push({ from: next, to });
@@ -331,7 +325,7 @@ export function* scanMarkdown(text: string): Generator<void, MarkdownScan> {
         }
       }
     }
-    from = to + 1;
+    from = to + (text.startsWith("\r\n", to) ? 2 : 1);
   }
   yield* flush();
 
@@ -372,6 +366,94 @@ export async function runInSlices<T>(work: Generator<void, T>): Promise<T> {
 
 function labelKey(label: string): string {
   return label.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/** Finds the next `mark` from places that only rise, and reads each part of the text once. */
+function forwardSearch(text: string, mark: string): (from: number) => number {
+  let found = -1;
+  return (from) => {
+    if (found < from) found = text.indexOf(mark, from);
+    if (found < 0) found = text.length;
+    return found;
+  };
+}
+
+/** The place of the first match at or after `from`. `pattern` matches one character. */
+function find(pattern: RegExp, content: string, from: number): number {
+  pattern.lastIndex = from;
+  return pattern.exec(content)?.index ?? content.length;
+}
+
+/** Where the address in `<scheme:address>` ends, or -1. */
+function autolinkEnd(content: string, start: number): number {
+  const scheme = /<[a-z][a-z0-9+.-]{1,31}:/iy;
+  scheme.lastIndex = start;
+  if (!scheme.test(content)) return -1;
+  const end = find(/[\s<>]/g, content, scheme.lastIndex);
+  return content[end] === ">" ? end + 1 : -1;
+}
+
+/** Returns where the HTML at a `<` ends, or -1 when it is only text. Places must rise. */
+function htmlReader(content: string): (start: number) => number {
+  const tagEnd = tagReader(content);
+  const marked = [
+    { open: /<!--/y, close: "-->" },
+    { open: /<\?/y, close: "?>" },
+    { open: /<![A-Z]/y, close: ">" },
+    { open: /<!\[CDATA\[/y, close: "]]>" },
+  ].map(({ open, close }) => ({ open, close, next: forwardSearch(content, close) }));
+  return (start) => {
+    const short = /<!---?>/y;
+    short.lastIndex = start;
+    if (short.test(content)) return short.lastIndex;
+    for (const { open, close, next } of marked) {
+      open.lastIndex = start;
+      if (!open.test(content)) continue;
+      const end = next(open.lastIndex);
+      return end < content.length ? end + close.length : -1;
+    }
+    return tagEnd(start);
+  };
+}
+
+/**
+ * Returns a function that tells where the HTML tag at a `<` ends, or -1 when it is only text.
+ * Every attribute must be valid, because `if (a <b && c) return c => d` is not a tag.
+ *
+ * Quotes can hide a `<`, so two tries can meet. What follows an attribute's start does not
+ * depend on how it was reached, so a try stops where an earlier one has already failed.
+ * Two attributes with different starts share at most the space around them, so the work stays
+ * linear. After a tag is found, nothing inside it is asked for.
+ */
+function tagReader(content: string): (start: number) => number {
+  let tried: Uint8Array | undefined;
+  return (start) => {
+    const closes = content[start + 1] === "/";
+    let at = start + (closes ? 2 : 1);
+    if (!/^[a-z]$/i.test(content[at] ?? "")) return -1;
+    at = find(/[^\w-]/g, content, at);
+    for (;;) {
+      const name = find(/\S/g, content, at);
+      if (content[name] === ">") return name + 1;
+      if (closes) return -1;
+      if (content[name] === "/") return content[name + 1] === ">" ? name + 2 : -1;
+      if (name === at || !/^[a-z_:]$/i.test(content[name] ?? "")) return -1;
+      tried ??= new Uint8Array(content.length);
+      if (tried[name]) return -1;
+      tried[name] = 1;
+      at = find(/[^\w.:-]/g, content, name);
+      const equals = find(/\S/g, content, at);
+      if (content[equals] !== "=") continue;
+      const value = find(/\S/g, content, equals + 1);
+      if (content[value] === '"' || content[value] === "'") {
+        at = content.indexOf(content[value], value + 1) + 1;
+        if (!at) return -1;
+      } else {
+        at = find(/[\s"'=<>`]/g, content, value);
+        if (at === value) return -1;
+      }
+    }
+  };
 }
 
 function columnsBetween(text: string, from: number, to: number, column: number): number {
@@ -418,10 +500,11 @@ function isRule(text: string, from: number, to: number): boolean {
   return count >= 3;
 }
 
-/** One complete tag and nothing else. */
+/** One complete tag and nothing else. `<br />` is left out, like in the editor's parser. */
 function isTagLine(text: string, from: number, to: number): boolean {
-  const tag = /^<\/?[a-z][a-z0-9-]*(?:[\s/][^<>]*)?>/i.exec(text.slice(from, to));
-  return !!tag && isBlank(text, from + tag[0].length, to);
+  const line = text.slice(from, to);
+  const end = tagReader(line)(0);
+  return end > 0 && line[end - 2] !== "/" && isBlank(line, end, line.length);
 }
 
 /** The line with the table's headings, or -1. The line after it has only table marks. */
@@ -443,18 +526,19 @@ function* tableStart(text: string, lines: Line[]): Generator<void, number> {
   return -1;
 }
 
-function* cells(text: string, { from, to }: Line): Generator<Line, void> {
+function* cells(text: string, line: Line): Generator<Line, void> {
+  // Only this row: most rows can be without a mark, and the next one can be far away.
+  const content = text.slice(line.from, line.to);
   const mark = /[\\|]/g;
-  mark.lastIndex = from;
-  let start = from;
-  for (let match = mark.exec(text); match && match.index < to; match = mark.exec(text)) {
+  let start = 0;
+  for (let match = mark.exec(content); match; match = mark.exec(content)) {
     if (match[0] === "\\") mark.lastIndex++;
     else {
-      yield { from: start, to: match.index };
+      yield { from: line.from + start, to: line.from + match.index };
       start = match.index + 1;
     }
   }
-  yield { from: start, to };
+  yield { from: line.from + start, to: line.to };
 }
 
 /** Returns a lookup for the next run of exactly `length` backticks at or after `from`. */

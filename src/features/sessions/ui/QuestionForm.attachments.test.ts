@@ -306,6 +306,47 @@ describe("question attachments", () => {
       expect(field.value).toBe(`[Image not attached: one.png] ${prose}`);
       expect(mocks.fromFiles).not.toHaveBeenCalled();
     });
+
+    it("reads no image when its large text was deleted before the markers went in", async () => {
+      const onReply = render();
+      await pasteText([two], `${text} ${"Shop notes. ".repeat(22_000)}`);
+      type("Another answer");
+      await act(async () =>
+        vi.waitFor(() =>
+          expect(node.textContent).toContain("These images were not attached: one.png, two.png."),
+        ),
+      );
+      expect(mocks.fromFiles).not.toHaveBeenCalled();
+      act(() => button("Send answer").click());
+      expect(onReply.mock.calls[0][1].custom).toEqual({ answer: "Another answer" });
+      expect(onReply.mock.calls[0][1].attachments?.answer ?? []).toEqual([]);
+    });
+
+    it("does not stage an image whose marker was deleted while it was read", async () => {
+      const read = Promise.withResolvers<Attachment[]>();
+      mocks.fromFiles.mockReturnValueOnce(read.promise);
+      const onReply = render();
+      await pasteText([two]);
+      type("Another answer");
+      await act(async () => read.resolve([{ ...file, id: "two", name: "two.png" }]));
+      expect(node.textContent).toContain("These images were not attached: one.png, two.png.");
+      act(() => button("Send answer").click());
+      expect(onReply.mock.calls[0][1].custom).toEqual({ answer: "Another answer" });
+      expect(onReply.mock.calls[0][1].attachments?.answer ?? []).toEqual([]);
+    });
+
+    it.each([false, true])(
+      "stops a paste that is too long and keeps the answer (typed field: %s)",
+      async (typed) => {
+        prompt.questions[0].preserveCustomWhitespace = typed;
+        render();
+        type("My answer");
+        const event = await pasteText([], "x".repeat(1_000_001));
+        expect(event.defaultPrevented).toBe(true);
+        expect(node.querySelector("textarea")!.value).toBe("My answer");
+        expect(node.textContent).toContain("This text is too long to paste");
+      },
+    );
   });
 
   it("uses the shared file-drop read path", async () => {

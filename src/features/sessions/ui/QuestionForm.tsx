@@ -7,6 +7,7 @@ import { useQuestionAttachmentRecovery } from "./useQuestionAttachmentRecovery";
 import { useQuestionAttachmentReader } from "./useQuestionAttachmentReader";
 import { pasteQuestionImages } from "./questionImagePaste";
 import { pastedImageText } from "../model/pastedImages";
+import { pasteLimitNotice } from "../model/pasteLimit";
 import { captureDraft } from "../../../shared/lib/draftRestore";
 import { errorText } from "../../../shared/lib/errors";
 import { questionFormPresentation } from "./questionFormPresentation";
@@ -408,11 +409,20 @@ function QuestionFormContent({
         aria-description={waitingDescription}
         aria-busy={sending}
         onPaste={(event) => {
-          // Typed fields keep their exact text, and locked fields take none.
+          // Locked fields take no text.
+          const target = held ? null : captureDraft(event.target);
+          const tooLong =
+            target &&
+            pasteLimitNotice(event.clipboardData, target, canAttach ? "never" : "unsupported");
+          if (tooLong) {
+            event.preventDefault();
+            event.stopPropagation();
+            setAttachmentError(tooLong);
+            return;
+          }
+          // Typed fields keep their exact text.
           const landing =
-            question.allowCustom && !question.preserveCustomWhitespace && !held
-              ? captureDraft(event.target)
-              : null;
+            question.allowCustom && !question.preserveCustomWhitespace ? target : null;
           const withImages = landing && pastedImageText(event.clipboardData, landing, false);
           if (withImages) {
             event.preventDefault();

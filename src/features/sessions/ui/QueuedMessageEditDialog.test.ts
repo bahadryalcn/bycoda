@@ -429,6 +429,32 @@ describe("QueuedMessageEditDialog", () => {
     );
   });
 
+  it.each(["", "![one.png](app://1) "])(
+    "stops a paste that is too long and keeps the message: %j",
+    async (start) => {
+      const read = vi.spyOn(attachmentApi, "attachmentsFromFiles");
+      const { field } = await open({
+        canAttach: false,
+        message: { id: "too-long", text: "See end", attachments: [] },
+      });
+      field.setSelectionRange(4, 7);
+      const event = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "clipboardData", {
+        value: {
+          getData: (type: string) => (type === "text/plain" ? start + "x".repeat(1_000_001) : ""),
+          files: [],
+          items: [],
+        },
+      });
+      await act(async () => field.dispatchEvent(event));
+      expect(event.defaultPrevented).toBe(true);
+      expect(field.value).toBe("See end");
+      expect([field.selectionStart, field.selectionEnd]).toEqual([4, 7]);
+      expect(document.body.textContent).toContain("files can't be attached here");
+      expect(read).not.toHaveBeenCalled();
+    },
+  );
+
   it("replaces a long plain paste with a saved text attachment", async () => {
     const file: Attachment = {
       id: "pasted",

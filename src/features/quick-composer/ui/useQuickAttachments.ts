@@ -24,6 +24,8 @@ import {
   mergeAttachments,
   pastedImageText,
   pasteNeedsRead,
+  pastedTextFiles,
+  pasteLimitNotice,
   type PastedImageText,
   pickAttachments,
   placePastedText,
@@ -510,6 +512,15 @@ export function useQuickAttachments(
       return;
     }
     const message = messageFromClipboard(event.clipboardData);
+    const target = captureDraft(event.target);
+    const full = currentFiles().length >= MAX_ATTACHMENTS;
+    const tooLong =
+      target && pasteLimitNotice(event.clipboardData, target, pastedTextFiles(isSupported(), full));
+    if (tooLong) {
+      event.preventDefault();
+      onError({ title: tooLong });
+      return;
+    }
     const landing = message ? null : captureDraft(event.target);
     const withImages =
       landing &&

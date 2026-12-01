@@ -341,6 +341,35 @@ it("keeps long text in the prompt when saving its file fails", async () => {
   });
 });
 
+it("stops a paste that is too long and keeps the prompt", async () => {
+  supported = false;
+  act(() => root.render(createElement(Harness)));
+  const field = document.createElement("textarea");
+  container.append(field);
+  field.value = "See end";
+  field.setSelectionRange(4, 7);
+  for (const start of ["", "![one.png](app://1) "]) {
+    const preventDefault = vi.fn();
+    await act(async () => {
+      api.onPaste({
+        target: field,
+        clipboardData: {
+          files: [],
+          items: [],
+          getData: (type: string) => (type === "text/plain" ? start + "x".repeat(1_000_001) : ""),
+        },
+        preventDefault,
+      } as never);
+    });
+    expect(preventDefault).toHaveBeenCalled();
+    expect(field.value).toBe("See end");
+    expect([field.selectionStart, field.selectionEnd]).toEqual([4, 7]);
+    expect(onError).toHaveBeenLastCalledWith({
+      title: expect.stringContaining("files can't be attached here"),
+    });
+  }
+});
+
 it("attaches a copied file instead of leaving its URI in the prompt", async () => {
   clipboardPaths = ["/tmp/image.png"];
   const preventDefault = vi.fn();
