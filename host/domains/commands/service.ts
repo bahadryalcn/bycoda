@@ -44,6 +44,11 @@ const CREW_OWNED_COMMANDS: ReadonlySet<string> = new Set([
 ]);
 
 type Contextual = Extract<SessionCommand, { type: "contextual" }>;
+/** Whether the sender says that the owner did not write the text, also of a first message. */
+function marksAgentText(command: SessionCommand): boolean {
+  if (command.type === "create") return command.firstTurn?.agentText === true;
+  return (command.type === "send" || command.type === "draft") && command.agentText === true;
+}
 /** Who wrote the text of a command, as the Host knows it. Never read from the command. */
 export interface CommandTextSource {
   /** The owner did not write it: no command or reference in it acts as theirs. */
@@ -88,6 +93,8 @@ export interface CommandServicePorts<View> {
   execution: {
     /** Whether the Host knows this authenticated principal as one of the owner's paired devices. */
     isOwnerDevice(principalId: string): Promise<boolean>;
+    /** Whether the Host stored this draft as text that the owner did not write. */
+    isAgentDraft(sessionId: string, blockId: string): Promise<boolean>;
     persistenceReady(): boolean;
     /** Existing semantic admission (notes, prompts, accounts, workspace etc.). */
     validateCommand(raw: unknown): void;
@@ -417,6 +424,17 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
         await ports.execution.assertHostMayRun(sessionId);
       }
       if (command.type === "send" && ports.execution.isClearCommand(command.text)) {
+        if (
+          marksAgentText(command) ||
+          (command.draftBlockId !== undefined &&
+            (await ports.execution.isAgentDraft(sessionId, command.draftBlockId)))
+        )
+          throw new HostDomainRefusalError(
+            "COMMAND_INVALID",
+            "validation",
+            false,
+            "An agent cannot clear the conversation.",
+          );
         if ((await ports.queue.get(sessionId)).messages.length)
           throw new HostDomainRefusalError(
             "COMMAND_BUSY",
@@ -449,7 +467,7 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
           // Fence the exact row again inside the receipt transaction so concurrent
           // edits cannot change it.
           const previous =
-            queued || command.type === "send"
+            queued || command.type === "send" || command.type === "cancel"
               ? await ports.repository.receiptStatus(command.commandId, { admit: true })
               : undefined;
           if (queued && !previous) {
@@ -482,7 +500,14 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
             !!context.principalId && (await ports.execution.isOwnerDevice(context.principalId));
           const row =
             queued && !previous ? await ports.queue.rowSource(sessionId, queued.id) : undefined;
-          const agentText = !ownerDevice || (!!queued && !row?.owner);
+          // The sender's mark, or the one stored with the draft it sends. Like a queued row, a
+          // draft that was already sent is not judged again: its retry is not the owner's text.
+          const draftBlockId = command.type === "send" ? command.draftBlockId : undefined;
+          const marked =
+            marksAgentText(command) ||
+            (draftBlockId !== undefined &&
+              (!!previous || (await ports.execution.isAgentDraft(sessionId, draftBlockId))));
+          const agentText = !ownerDevice || marked || (!!queued && !row?.owner);
           const receipt = await ports.execution.command(command, context, {
             agentText,
             ...(row?.author ? { author: row.author } : {}),
@@ -499,10 +524,14 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
               queued.id,
               ...(queued.claimToken ? [queued.claimToken] : []),
             );
-          // Only a new message from the owner's device ends their pause, never a retry of an
-          // accepted one and never a message an agent or a Crew sends through this service.
-          if (command.type === "send" && !previous && ownerDevice)
+          // Only a new message that the owner sent from their device ends their pause: never a
+          // retry of an accepted one, one the app sent by itself, or an agent's or a Crew's.
+          if (command.type === "send" && !previous && ownerDevice && !marked && !command.automatic)
             await ports.queue.resumeReports(sessionId);
+          // The turn may have ended well just before this Stop and released held reports. A retry
+          // changes nothing: the owner may have written since.
+          if (command.type === "cancel" && !previous && ownerDevice)
+            await ports.queue.holdReports(sessionId);
           if (!agentText) await ports.crews.ownerDirective(command);
           return receipt;
         });

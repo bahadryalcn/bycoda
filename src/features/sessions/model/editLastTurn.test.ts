@@ -268,4 +268,38 @@ describe("editLastTurn", () => {
     ).toBe(false);
     expect(canEditLastTurn({ ...chat([]), harness: "claude" })).toBe(false);
   });
+
+  it("is not blocked by a subagent result that only waits", () => {
+    const report = {
+      id: "n",
+      text: "Done",
+      attachments: [],
+      author: {
+        kind: "delegation" as const,
+        runId: "r",
+        title: "Child",
+        reason: "completion" as const,
+      },
+    };
+    const base = chat([{ id: "u1", role: "user", text: "hello" }]);
+    expect(canEditLastTurn({ ...base, queuedMessages: [report] })).toBe(true);
+    expect(
+      canEditLastTurn({ ...base, queuedMessages: [{ ...report, deliveryUnknown: true }] }),
+    ).toBe(false);
+  });
+
+  it("never recalls text that an agent wrote", () => {
+    const block: Block = { id: "u1", role: "user", text: "/epic Plan the shop" };
+    expect(lastTurnRecall(chat([block]))?.text).toBe("/epic Plan the shop");
+    expect(lastTurnRecall(chat([{ ...block, agentText: true }]))).toBeNull();
+    expect(canEditLastTurn(chat([block]))).toBe(true);
+    expect(canEditLastTurn(chat([{ ...block, agentText: true }]))).toBe(false);
+    expect(
+      lastTurnRecall(
+        chat([
+          { ...block, author: { kind: "task", id: "t", name: "Shop task", reason: "kickoff" } },
+        ]),
+      ),
+    ).toBeNull();
+  });
 });

@@ -16,6 +16,8 @@ export type EditFromHereDialogProps = {
   planLoading: boolean;
   pending: EditFromHereMode | null;
   error: string | null;
+  /** False for a message that the owner did not write: it does not return to the composer. */
+  returnsPrompt?: boolean;
   onCancel: () => void;
   onConfirm: (mode: EditFromHereMode) => void;
 };
@@ -25,6 +27,7 @@ export function EditFromHereDialog({
   planLoading,
   pending,
   error,
+  returnsPrompt = true,
   onCancel,
   onConfirm,
 }: EditFromHereDialogProps) {
@@ -41,7 +44,9 @@ export function EditFromHereDialog({
     <Modal
       title={t("Edit from here?")}
       description={t(
-        "The chat returns to before this message. Your prompt returns to the composer.",
+        returnsPrompt
+          ? "The chat returns to before this message. Your prompt returns to the composer."
+          : "The chat returns to before this message. You did not write it, so it does not return to the composer.",
       )}
       size="md"
       onClose={() => {

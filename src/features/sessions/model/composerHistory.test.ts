@@ -45,6 +45,27 @@ describe("userPromptHistory", () => {
     expect(userPromptHistory({ blocks })).toEqual(["real"]);
   });
 
+  it("skips text that an agent wrote, in the transcript and in the queue", () => {
+    const author = {
+      kind: "delegation" as const,
+      runId: "r",
+      title: "Child",
+      reason: "completion" as const,
+    };
+    const queued = (id: string, extra: Partial<QueuedMessage> = {}): QueuedMessage => ({
+      id,
+      text: id,
+      attachments: [],
+      ...extra,
+    });
+    expect(
+      userPromptHistory({
+        blocks: [user("mine"), user("marked", { agentText: true }), user("report", { author })],
+        queuedMessages: [queued("next"), queued("agent_message_1"), queued("n", { author })],
+      }),
+    ).toEqual(["next", "mine"]);
+  });
+
   it("recalls the words without a marker for a result it does not restore", () => {
     const blocks: Block[] = [
       user(withChatCitations("[quote1]", [terminalResultFixture])),
@@ -113,6 +134,20 @@ describe("userPromptHistory", () => {
       ),
     ];
     expect(userPromptHistory({ blocks })).toEqual(["search it", "look at please"]);
+  });
+
+  it.each([
+    ["one server", 'server "docs" (claude)'],
+    ["two servers", 'servers "docs" (claude), "shop" (codex)'],
+  ])("recalls a command without the MCP note after it: %s", (_name, servers) => {
+    const note = `MCP context: Use the configured ${servers} when relevant to this request.`;
+    const text = `/epic Plan the shop\n\n${note}`;
+    expect(userPromptHistory({ blocks: [user(text)] })).toEqual(["/epic Plan the shop"]);
+    // Quote markers come after the note, whether it is after a command or before the text.
+    for (const quoted of [text, `${note}\n\n/epic Plan the shop`])
+      expect(
+        userPromptHistory({ blocks: [user(withChatCitations(quoted, [terminalResultFixture]))] }),
+      ).toEqual(["/epic Plan the shop"]);
   });
 
   it("returns an empty list for a session with no user messages", () => {

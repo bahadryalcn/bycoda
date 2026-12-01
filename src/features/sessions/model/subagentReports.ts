@@ -11,9 +11,10 @@ export function isSubagentReport(row: Pick<Row, "id" | "author"> | undefined): b
 }
 
 /**
- * The rows that say what comes next or need the owner: every message except a subagent report
- * that merely waits. A report whose delivery is unconfirmed needs the owner, so it counts.
+ * The rows the owner can see: every message except a delegation notice that merely waits, which
+ * the queue panel does not list. An unconfirmed one needs the owner, so it counts. So does an
+ * `agent_message_` row without an author: it is a report, but the panel lists it.
  */
 export function rowsBesideReports<T extends Row>(rows: readonly T[]): T[] {
-  return rows.filter((row) => row.deliveryUnknown || !isSubagentReport(row));
+  return rows.filter((row) => row.deliveryUnknown || row.author?.kind !== "delegation");
 }

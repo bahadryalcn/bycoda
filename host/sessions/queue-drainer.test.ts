@@ -665,6 +665,8 @@ it("keeps a held queue with any other message, a claim, an edit, a doubt or a li
     });
   };
   await held([report("n1"), row("mine")]);
+  // The queue panel lists an agent message without an author, so the owner decides.
+  await held([row("agent_message_1")]);
   await held([report("n1"), row("session_control_1")]);
   await held([report("n1"), report("n2", { deliveryUnknown: true })]);
   await held([report("n1")], async (queues) => {
@@ -710,4 +712,38 @@ it("leaves the owner's pause and Stop alone after a turn that ended well", async
   await settle();
   expect(stopped.world.sent).toEqual([]);
   expect((await stopped.queues.get("chat")).status).toBe("paused");
+});
+
+it("keeps reports from starting a turn when Stop arrives after a turn that ended well", async () => {
+  const { world, queues, drainer } = setup(false);
+  await queues.change("chat", { messages: [] }, { messages: [report("n1")], status: "active" });
+  await queues.hold("chat", "Provider crashed");
+  await drainer.settled("chat", {});
+  expect((await queues.get("chat")).status).toBe("active");
+  // The late Stop, in the command service's transaction.
+  expect(await queues.holdReports("chat")).toBe(true);
+  world.ready = true;
+  await drainer.kickAll();
+  await drainer.settled("chat", {});
+  await settle();
+  expect(world.sent).toEqual([]);
+  expect(await queues.get("chat")).toMatchObject({ status: "paused", holdReason: "stopped" });
+  // Their next message lets the report go on.
+  await queues.resumeReports("chat", "message");
+  await settle();
+  expect(world.sent).toEqual(["n1"]);
+});
+
+it("sends a row unchanged after its chat moved to another account", () => {
+  const modelSettings = {
+    crossAdvisor: '{"harness":"claude","model":"claude:fable","providerAccountId":"personal"}',
+  };
+  const target = { harness: "claude", model: "opus", modelSettings };
+  expect(
+    queueRowCommands(
+      "s",
+      row("r", { modelTarget: { ...target, providerAccountId: "personal" } }) as never,
+      { ...target, runtimeMode: "supervised", providerAccountId: "work" },
+    ).map((command) => command.type),
+  ).toEqual(["send"]);
 });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
+import { writtenByAgent } from "../model/agentText";
 import { lastUserTurnStartIndex, userBlockRecall } from "../model/editLastTurn";
 import type { InboxComposerCard } from "../../inbox/public/inboxCard";
 import { executionUserIndex } from "../model/executionTurn";
@@ -7,9 +8,10 @@ import { inboxCardOf } from "../model/sentInboxCard";
 import { lastHandoffBlock } from "../model/handoff";
 import { isSessionErrorBlock } from "../model/sessionIssue";
 import { sessionErrorPresentation } from "../model/sessionErrorPresentation";
+import { rowsBesideReports } from "../model/subagentReports";
 import type { Attachment, ComposerTurnOptions, Session } from "../model/session";
 
-type RetryBlock = "not-sent" | "unsupported" | "attachments-missing";
+type RetryBlock = "not-sent" | "agent-text" | "unsupported" | "attachments-missing";
 
 function evaluateFailedTurn(session: Session):
   | {
@@ -35,7 +37,7 @@ function evaluateFailedTurn(session: Session):
     session.worktreeRemoved ||
     session.inboxAsk ||
     session.editingQueuedMessageId ||
-    session.queuedMessages?.length ||
+    rowsBesideReports(session.queuedMessages ?? []).length ||
     session.blocks.some((block) => block.draft)
   )
     return null;
@@ -74,6 +76,8 @@ function evaluateFailedTurn(session: Session):
   ) {
     return null;
   }
+  // Sent from here it would count as the owner's, so commands and references in it would act.
+  if (sent.some(writtenByAgent)) return { blocked: "agent-text", errorId: error.id };
   if (
     sent[0] !== user ||
     sent.some(
@@ -143,11 +147,14 @@ function submitRetry(
   }
 }
 
-/** The Retry a failure notice shows beside its reason. Absent when the turn cannot be resent. */
+/**
+ * What a failure notice shows beside its reason. Without `retry` it says that an agent wrote the
+ * message. Absent when the turn cannot be resent for another reason.
+ */
 export type FailedTurnRecovery = {
   errorId: string;
   pending: boolean;
-  retry: () => void;
+  retry?: () => void;
 };
 
 const recoveries = new Map<string, FailedTurnRecovery>();
@@ -199,7 +206,11 @@ export function RetryFailedTurn({
   const submitting = useRef<string | null>(null);
   const evaluated = evaluateFailedTurn(session);
   const result = blocked || !evaluated || !("retry" in evaluated) ? null : evaluated;
-  const errorId = result?.retry.errorId;
+  const agentErrorId =
+    !blocked && evaluated && "blocked" in evaluated && evaluated.blocked === "agent-text"
+      ? evaluated.errorId
+      : undefined;
+  const errorId = result?.retry.errorId ?? agentErrorId;
   const key = errorId ? `${session.id}:${errorId}` : undefined;
   const pending = !!key && submitted === key;
   const retry = useStableCallback(() => {
@@ -219,8 +230,8 @@ export function RetryFailedTurn({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- registers the current retry action in the recovery store while mounted
   useEffect(() => {
     if (!errorId) return;
-    publishRecovery(errorId, { errorId, pending, retry });
+    publishRecovery(errorId, { errorId, pending, ...(agentErrorId ? {} : { retry }) });
     return () => publishRecovery(errorId, null);
-  }, [errorId, pending, retry]);
+  }, [errorId, agentErrorId, pending, retry]);
   return null;
 }

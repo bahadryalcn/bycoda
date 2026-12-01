@@ -91,7 +91,7 @@ const ownerWrote = (queue: SharedQueue, row: QueuedMessage): boolean =>
  */
 const hostHeld = ({ status, holdReason }: StoredQueue): boolean =>
   status === "paused" && !!holdReason && holdReason !== "stopped";
-/** Only subagent reports wait, and none is being sent, edited or unconfirmed. */
+/** Only delegation notices wait, and none is being sent, edited or unconfirmed. */
 const onlyReports = (queue: SharedQueue): boolean =>
   queue.messages.length > 0 &&
   !rowsBesideReports(queue.messages).length &&
@@ -164,12 +164,20 @@ export class SessionQueues {
       const marked = queue.steerWhenReady !== undefined || runOnlyRows(queue).length > 0;
       if (!owned && queue.status !== "restored" && !marked) continue;
       delete queue.steerWhenReady;
-      const gone = runOnlyRows(queue).filter((rowId) => queue.claim?.id !== rowId);
+      // One that was given up on while it was being written may have been sent: it stays held,
+      // as an agent's text, exactly as `settleParked` leaves it.
+      const held = runOnlyRows(queue).filter((rowId) =>
+        queue.messages.some((entry) => entry.id === rowId && entry.deliveryUnknown),
+      );
+      const gone = runOnlyRows(queue).filter(
+        (rowId) => queue.claim?.id !== rowId && !held.includes(rowId),
+      );
+      if (held.length) (queue as StoredQueue).agentRows = [...agentRows(queue), ...held];
       for (const rowId of gone) await this.removed(String(row.session_id), rowId);
       queue.messages = queue.messages.filter((entry) => !gone.includes(entry.id));
       if (gone.includes(queue.editingId ?? "")) queue.editingId = undefined;
-      (queue as StoredQueue).steerRunOnly = runOnlyRows(queue).filter((rowId) =>
-        queue.messages.some((entry) => entry.id === rowId),
+      (queue as StoredQueue).steerRunOnly = runOnlyRows(queue).filter(
+        (rowId) => !held.includes(rowId) && queue.messages.some((entry) => entry.id === rowId),
       );
       if (!(queue as StoredQueue).steerRunOnly?.length) delete (queue as StoredQueue).steerRunOnly;
       if (!queue.messages.length) queue.status = undefined;
@@ -571,8 +579,8 @@ export class SessionQueues {
     });
   }
   /**
-   * Lets a paused queue run again when only subagent reports wait in it. Its panel lists none of
-   * them, so nobody could press Resume. After a `turn` that ended well only the Host's own hold
+   * Lets a paused queue run again when only delegation notices wait in it. Its panel lists none
+   * of them, so nobody could press Resume. After a `turn` that ended well only the Host's own hold
    * ends. The owner's pause or Stop ends with their next `message`: call it in the transaction
    * that accepts the message, so a pause made later is never undone. It sends nothing itself:
    * the drainer waits for the turn, and a failed turn holds the queue again.
@@ -826,11 +834,15 @@ export class SessionQueues {
     return this.db.scope(async () => {
       await this.ready;
       const queue = await this.get(id);
+      const runOnly = runOnlyRows(queue);
+      // A run-only row in doubt is left to its settlement too: it may have been written.
+      const held = (rowId: string) =>
+        runOnly.includes(rowId) &&
+        queue.messages.some((row) => row.id === rowId && row.deliveryUnknown);
       const waiting = Object.entries(queue.steerWhenReady ?? {}).filter(
-        ([rowId, owner]) => owner === runId && queue.claim?.id !== rowId,
+        ([rowId, owner]) => owner === runId && queue.claim?.id !== rowId && !held(rowId),
       );
       if (!waiting.length) return;
-      const runOnly = runOnlyRows(queue);
       const dropped = waiting.map(([rowId]) => rowId).filter((rowId) => runOnly.includes(rowId));
       for (const rowId of dropped) await this.removed(id, rowId);
       const marks = Object.entries(queue.steerWhenReady ?? {}).filter(

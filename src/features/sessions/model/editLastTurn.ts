@@ -1,6 +1,8 @@
 import type { Attachment, Block, EditedResendRejection, HarnessId, Session } from "./session";
+import { writtenByAgent } from "./agentText";
 import { isOperatorUserTurn, operatorUserPrompt } from "./operatorCommand";
 import { inboxCardOf } from "./sentInboxCard";
+import { rowsBesideReports } from "./subagentReports";
 
 /** Harnesses that can rewind provider state before resending an edited prompt. */
 export function harnessSupportsEditLastTurn(harness: HarnessId): boolean {
@@ -145,9 +147,10 @@ export type LastTurnRecall = {
   attachments: Attachment[];
 };
 
+/** The last message for editing. An agent's text never returns to the composer as the owner's. */
 export function lastTurnRecall(session: Session): LastTurnRecall | null {
   const block = lastUserTurnBlock(session.blocks);
-  return block ? userBlockRecall(block) : null;
+  return block && !writtenByAgent(block) ? userBlockRecall(block) : null;
 }
 
 /** A user message as composer input, e.g. a saved draft taken back for editing. */
@@ -162,10 +165,10 @@ export function userBlockRecall(block: Block): LastTurnRecall | null {
 export function canEditLastTurn(session: Session): boolean {
   if (session.inboxAsk || session.busy || session.pendingQuestion) return false;
   if (session.editingQueuedMessageId) return false;
-  if ((session.queuedMessages?.length ?? 0) > 0) return false;
+  if (rowsBesideReports(session.queuedMessages ?? []).length > 0) return false;
   if (!harnessSupportsEditLastTurn(session.harness)) return false;
   const block = lastUserTurnBlock(session.blocks);
-  if (!block || block.draft) return false;
+  if (!block || block.draft || writtenByAgent(block)) return false;
   if (session.harness === "codex" && !block.providerTurnId) return false;
   if (block.secondOpinion || block.noteCard || block.ciContext || inboxCardOf(block)) return false;
   if (session.blocks.some((entry) => entry.role === "handoff")) return false;

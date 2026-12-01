@@ -128,6 +128,8 @@ function buildBlockPreview(block: Block): {
     id,
     role,
     text,
+    author,
+    agentText,
     attachments,
     turnOutcome,
     turnStoppedAt,
@@ -140,6 +142,9 @@ function buildBlockPreview(block: Block): {
   const prepared = {
     id,
     role,
+    // Before the text, which can use up the budget: without them it would look like the owner's.
+    ...(author ? { author } : {}),
+    ...(agentText ? { agentText } : {}),
     text: truncateJsonString(text, 32 * 1024),
     ...(turnOutcome ? { turnOutcome } : {}),
     ...(turnStoppedAt !== undefined ? { turnStoppedAt } : {}),

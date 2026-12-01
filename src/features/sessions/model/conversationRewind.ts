@@ -1,3 +1,4 @@
+import { citationPlainText } from "./citationTokens";
 import { executionUserIndex } from "./executionTurn";
 import { quotedMessageText } from "./sentInboxCard";
 import type { Block, Session } from "./session";
@@ -24,7 +25,11 @@ export function buildConversationReplay(blocks: Block[]): string {
     if (block.draft || block.internal) continue;
     const content: string[] = [];
     if (["user", "assistant", "tool", "plan", "tasks"].includes(block.role)) {
-      const text = quotedMessageText(block);
+      // Blocks are cut below, so a quote is only named. A fence could lose its closing line.
+      const text =
+        block.role === "user"
+          ? quotedMessageText({ ...block, text: citationPlainText(block.text) })
+          : quotedMessageText(block);
       if (text) content.push(text);
     }
     if (block.tool?.detail) content.push(`Tool detail: ${block.tool.detail}`);

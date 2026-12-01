@@ -70,15 +70,20 @@ export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: 
     <TranscriptNotice
       kind="error"
       title={summary}
+      detail={
+        recovery && !recovery.retry
+          ? t("You did not write all of this turn’s text, so it can’t be retried as yours.")
+          : undefined
+      }
       extra={details}
       actions={
-        recovery ? (
+        recovery?.retry ? (
           <NoticeActionButton
             action={{ label: t("Retry"), onClick: recovery.retry, pending: recovery.pending }}
           />
         ) : undefined
       }
-      data-retry-failed-turn={recovery ? "" : undefined}
+      data-retry-failed-turn={recovery?.retry ? "" : undefined}
     />
   );
 }
