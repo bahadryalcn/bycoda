@@ -41,3 +41,25 @@ it("sizes a turn that became the anchor after the last resize", () => {
 
   expect(earlier.style.getPropertyValue("--transcript-viewport")).toBe("600px");
 });
+
+it("reserves only the space the rest of the run leaves after a steer", () => {
+  const { scroller, earlier, anchored } = transcript(600);
+  const top = (node: HTMLElement, value: number) =>
+    (node.getBoundingClientRect = () => ({ top: value }) as DOMRect);
+  earlier.dataset.transcriptTurn = "prompt";
+  anchored.dataset.transcriptRun = "prompt";
+  top(earlier, 40);
+  top(anchored, 260);
+
+  syncTranscriptViewport(scroller);
+  expect(anchored.style.getPropertyValue("--transcript-viewport")).toBe("380px");
+
+  // The run is taller than the view, or its first turn is not mounted: nothing is reserved.
+  top(anchored, 900);
+  syncTranscriptViewport(scroller);
+  expect(anchored.style.getPropertyValue("--transcript-viewport")).toBe("0px");
+  top(anchored, 260);
+  earlier.dataset.transcriptTurn = "other";
+  syncTranscriptViewport(scroller);
+  expect(anchored.style.getPropertyValue("--transcript-viewport")).toBe("0px");
+});

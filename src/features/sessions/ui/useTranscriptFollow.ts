@@ -22,7 +22,10 @@ import { questionHeld, questionOffset } from "./transcriptQuestion";
 
 type Options = {
   visible: boolean;
+  /** The prompt that started the latest run. A steer joins that run, so it does not change this. */
   lastUserId: string | undefined;
+  /** The latest message's id when it is a steer: it adds to the run without moving the reader. */
+  steerId?: string;
   /**
    * Runs between the "new prompt pins the end" step and the "tab opened" step
    * of the layout phase, so a prompt animation measures the freshly pinned rows.
@@ -51,6 +54,7 @@ export type TranscriptFollow = ReturnType<typeof useTranscriptFollow>;
 export function useTranscriptFollow({
   visible,
   lastUserId,
+  steerId,
   onPromptChange,
   onJumpToBottomChange,
   onJumpToBottomReady,
@@ -428,7 +432,10 @@ export function useTranscriptFollow({
   // only a prompt this transcript has not pinned yet moves the reader.
   useLayoutEffect(() => {
     if (pinnedUserId.current === lastUserId) return;
+    const unknownPrompt = pinnedUserId.current === undefined;
     pinnedUserId.current = lastUserId;
+    // The loaded part of a long run can hold no message until a steer names the run's prompt.
+    if (unknownPrompt && steerId) return;
     if (restoreCheckpoint.current && lastUserId === checkpointUserId.current) return;
     // A dropped checkpoint's anchor must not stay a reveal target.
     virtualization?.settleReveal(restoreCheckpoint.current?.virtualAnchorBlockId);
@@ -440,7 +447,12 @@ export function useTranscriptFollow({
     syncTranscriptViewport(el);
     pinToBottom(el);
     if (el) rememberScroll(el);
-  }, [lastUserId, rememberScroll, setShowJump, virtualization]);
+  }, [lastUserId, rememberScroll, setShowJump, steerId, virtualization]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- resizes the reserved space in the DOM before paint when a steer moves it to a new last turn
+  useLayoutEffect(() => {
+    if (steerId) syncTranscriptViewport(scroller.current);
+  }, [steerId]);
 
   // Only a new prompt starts the motion; later renders must not replay it.
   const introducedPromptMount = useRef(false);
