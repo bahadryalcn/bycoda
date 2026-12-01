@@ -43,3 +43,11 @@ Owner decision, 2026-12-01, release 0.7.41, source: coordinator brief:
 > The owner wants these two gaps of this release closed, matching what main offers. [...] Prefer making them work if the Host's event sources exist.
 
 Recorded decision: a template's event becomes a Host event (`hostEvents.ts`). The Host reports task, social and GitHub opened events; a template whose event no Host reports (Linear) is not offered, and neither is one the chosen Host is too old for. Event details reach the run only as marked untrusted data; social events carry identifiers, never message text.
+
+## Event automations never start each other
+
+Decision, 2026-12-01, release 0.7.41, source: coordinator brief after review:
+
+> an event run started by an automation's own task, epic, PR or issue must never start another by itself; a finite default daily limit for event automations
+
+Recorded decision: `event-origin.ts` follows an event's task, epic, crew, helper and chat to an automation or steward, and `recordEvent` drops it. GitHub shows one account for the owner and the agents, so that account's item opened while such work ran is dropped too. An event automation without `maxRunsPerDay` runs at most `EVENT_RUNS_PER_DAY` times a day.

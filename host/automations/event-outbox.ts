@@ -94,7 +94,7 @@ export class AutomationEventOutbox {
         table: "session_state",
         trigger: "automation_session_waiting_transition",
         on: "UPDATE",
-        data: "NULL",
+        data: "json_object('sessionId',NEW.id)",
         when: "coalesce(json_extract(OLD.summary,'$.needsInput'),0)<>1 AND json_extract(NEW.summary,'$.needsInput')=1",
         kind: "'session.waiting'",
         project: "NEW.project_id",

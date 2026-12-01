@@ -337,8 +337,10 @@ Unsent drafts stay with their conversation. Message deletion, recorded actions
 and related work remain available beside each message; conversation actions live
 in the chat header. The voice launcher has its own space beside the composer.
 If a draft cannot be saved locally, the Room keeps it in this window and offers
-**Retry saving**. Save it before closing the window: an unsaved draft held only
-in memory cannot survive a full app exit. Job priority and replan requests wait
+**Retry saving**. Closing the window waits until it is saved. **Recover draft** in the
+conversation menu lists text that another window or a restore replaced; nothing changes
+until you choose **Restore draft**, and the text it replaces becomes a saved draft too.
+Job priority and replan requests wait
 until their original request can be saved locally before dispatch.
 
 Enter several requests through **Use a written brief**, or say them during voice chat. Jobs start
@@ -734,7 +736,11 @@ settings, quiet hours and each phone's preferences.
 Event automations use committed task changes, session input waits, automation failures,
 incoming social messages and comments of the project's readable accounts, and new GitHub
 pull requests and issues, read once a minute. The run receives the event as untrusted data.
-An event from before the automation, or older than its missed-run grace, starts nothing.
+An event from before the automation, or older than its missed-run grace (at least 15
+minutes), starts nothing. Work that an automation or steward started never starts an event
+automation: its tasks, epics, crews, helpers and chats, its pull requests, and what your
+GitHub account opens while such work runs. Without a limit of your own, an event automation
+runs at most 20 times a day.
 Restart preserves pending transition identities. An automation
 started by an event still reports its failure, but that failure does not emit another
 automation event, preventing recursive failure loops.
