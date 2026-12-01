@@ -437,6 +437,8 @@ export type AssistantSessionManagement = {
 
 export type Block = {
   author?: SessionMessageAuthor;
+  /** The owner's message id (a queued row's) if it differs from `id`. Work it started uses it. */
+  ownerMessageId?: string;
   /** The Host's mark on a user message the owner did not write, also when its author is unknown. */
   agentText?: true;
   /** Immutable self-contained visual published by a completed Conversation Tool. */
@@ -541,6 +543,8 @@ export type Block = {
     blockId: string;
     title: string;
     kind?: "handoff" | "secondOpinion";
+    /** Set when its files can differ from the source's. */
+    place?: import("./originPlace").OriginPlace;
   };
   /** Exact CI repair instructions and evidence supplied with this user turn. */
   ciContext?: string;

@@ -1,13 +1,11 @@
 import { createHash } from "node:crypto";
 import type { CrewDefinition, SavedCrewAgent } from "../../src/features/crews/public/handles";
-import { hasFileReference } from "../../src/features/files/model/fileMentions";
+import { fileMentionNames, hasFileReference } from "../../src/features/files/model/fileMentions";
 import { extractChatCitations } from "../../src/features/sessions/model/chatCitation";
 import { writtenByAgent } from "../../src/features/sessions/model/agentText";
 import {
   crewMentionTargets,
   delegationNote,
-  resolveCrewMentions,
-  type CrewMentionRefusal,
   type CrewMentionTarget,
 } from "../../src/features/sessions/model/crewMentions";
 import { executionUserIndex } from "../../src/features/sessions/model/executionTurn";
@@ -19,11 +17,18 @@ import {
 } from "../../src/features/sessions/model/turnInterruption";
 import { readCrewCommand } from "../../src/features/sessions/model/workCommands";
 import { errorText } from "../../src/shared/lib/errors";
+import { CrewRequestConflictError } from "../crews/crew-request-conflict";
+import {
+  crewRefusal,
+  INCOMPLETE_CREW_COMMAND,
+  namesBareTarget,
+  planCrewStarts,
+  type CrewNote,
+} from "./crew-plan";
 import type { MessageReferences, OwnerMessage } from "./owner-message";
 import { isProjectlessScope } from "./projectless-scope";
 
 type CrewLibrary = { agents: SavedCrewAgent[]; definitions: CrewDefinition[] };
-type Start = { target: CrewMentionTarget; prompt: string };
 
 /** The task or run that was started; `waiting` says why it has not begun yet. */
 export type CrewStart = { id?: string; waiting?: string };
@@ -35,11 +40,7 @@ const prose = (text: string) => extractChatCitations(text).text;
  * the messages as they were first sent, so work they started is found and not started again.
  * `blocks` ends with the run that `message` started.
  */
-function originalMessages(
-  message: OwnerMessage,
-  blocks: readonly Block[],
-  sessionId: string,
-): OwnerMessage[] {
+function originalMessages(message: OwnerMessage, blocks: readonly Block[]): OwnerMessage[] {
   const current = executionUserIndex(blocks);
   // Only a message that starts a run can be a retry; a steer joins a run.
   if (current < 0 || blocks.slice(current + 1).some((block) => block.role === "user"))
@@ -66,31 +67,12 @@ function originalMessages(
     sent.map((block) => block.text.trim()).join("\n\n") !== message.text.trim()
   )
     return [message];
-  // A drained row's block is named after the drain; its work is named after the row.
-  const drained = `queue-drain:${sessionId}:`;
+  // A queued row's block has the id of the command that sent it; its work is named after the row.
   const originals = sent.map((block) => ({
-    id: block.id.startsWith(drained) ? block.id.slice(drained.length) : block.id,
+    id: block.ownerMessageId ?? block.id,
     text: block.text,
   }));
-  return originals.length === 1 ? originalMessages(originals[0]!, earlier, sessionId) : originals;
-}
-
-/** The crew `/crew:name` means: its token, or its exact name in any case. */
-function commandCrew(name: string, targets: readonly CrewMentionTarget[]): CrewMentionTarget[] {
-  const key = name.toLowerCase();
-  return targets.filter(
-    (target) =>
-      target.kind === "crew" &&
-      (target.tokens.includes(key) || target.name.trim().toLowerCase() === key),
-  );
-}
-
-function refusalText({ token, reason, choices }: CrewMentionRefusal): string {
-  if (reason === "ambiguous")
-    return `@${token} could mean more than one crew or member. Use one of these: ${choices.map((choice) => `@crews:${choice}`).join(", ")}.`;
-  if (reason === "limit")
-    return `@${token} was not started: one message starts at most five crews and members.`;
-  return `@crews:${token} is not a crew or member of this project. It may have been renamed or deleted.`;
+  return originals.length === 1 ? originalMessages(originals[0]!, earlier) : originals;
 }
 
 /**
@@ -101,6 +83,8 @@ function refusalText({ token, reason, choices }: CrewMentionRefusal): string {
 export function createOwnerCrews(ports: {
   library(projectId: string): Promise<CrewLibrary>;
   blocks(sessionId: string): Promise<readonly Block[]>;
+  /** Every file of the chat's folder. Fails when the list is not complete. */
+  files(cwd: string): Promise<readonly string[]>;
   delegate(
     target: CrewMentionTarget,
     input: { projectId: string; sessionId: string; prompt: string; requestId: string },
@@ -110,22 +94,16 @@ export function createOwnerCrews(ports: {
   return async (message, session) => {
     const command = readCrewCommand(message.text);
     const named = hasFileReference(prose(message.text));
-    if (!command && !named) return "";
+    if ((!command && !named) || !session.isCurrent()) return "";
     const notes: string[] = [];
-    const report = (owner: string, agent = `${owner} Nothing was started for it.`) => {
+    const report = ({ owner, agent }: CrewNote) => {
       notes.push(agent);
       ports.notify?.(session.id, owner);
     };
-    const refuse = (reason: string) =>
-      report(
-        reason,
-        `${reason} Nothing was started. Tell the owner, and do not do this work yourself.`,
-      );
+    const refuse = (reason: string) => report(crewRefusal(reason));
 
     if (command && (!command.crew || !command.request)) {
-      refuse(
-        "/crew needs a crew and a request. For example: /crew:release-team Prepare the release.",
-      );
+      refuse(INCOMPLETE_CREW_COMMAND);
       return notes.join("\n");
     }
     const surelyNamed = !!command || /(^|\s)@crews:\S/i.test(prose(message.text));
@@ -147,32 +125,26 @@ export function createOwnerCrews(ports: {
     }
 
     const planning = blocks[executionUserIndex(blocks)]?.intent === "plan";
-    const originals = originalMessages(message, blocks, session.id);
+    const originals = originalMessages(message, blocks);
     const repeated = originals[0] !== message;
+    const fileNames = originals.some(({ text }) => namesBareTarget(text, targets))
+      ? await ports.files(session.cwd).then(fileMentionNames, (error) => {
+          console.warn("Could not compare crew names with the project's files:", error);
+          return undefined;
+        })
+      : new Set<string>();
+    if (!session.isCurrent()) return notes.join("\n");
     for (const original of originals) {
-      const text = prose(original.text).trim();
-      const starts: Start[] = [];
-      const own = readCrewCommand(original.text) && readCrewCommand(text);
-      if (own?.crew && own.request) {
-        const matches = commandCrew(own.crew, targets);
-        if (matches.length === 1) starts.push({ target: matches[0]!, prompt: own.request });
-        else if (matches.length)
-          refuse(
-            `More than one crew is named ${own.crew}. Use one of these: ${matches.map(({ token }) => `/crew:${token}`).join(", ")}.`,
-          );
-        else refuse(`This project has no crew named ${own.crew}.`);
-      }
-      const mentions = resolveCrewMentions(text, targets);
-      for (const refusal of mentions.refused) refuse(refusalText(refusal));
-      for (const target of mentions.found)
-        if (!starts.some((start) => start.target.id === target.id))
-          starts.push({ target, prompt: text });
-
-      if (planning && starts.length) {
+      const plan = planCrewStarts(original.text, targets, fileNames);
+      for (const note of plan.notes) report(note);
+      if (planning && plan.targets.length) {
         refuse("Crews and members do not start in Plan mode.");
         continue;
       }
-      for (const { target, prompt } of starts) {
+      const prompt = plan.request;
+      for (const target of plan.targets) {
+        // The owner may stop the turn while an earlier target starts.
+        if (!session.isCurrent()) return notes.join("\n");
         // `crews.start` takes 64 plain characters at most.
         const requestId = `mention-${createHash("sha256")
           .update(JSON.stringify([session.id, original.id, target.kind, target.id]))
@@ -190,20 +162,26 @@ export function createOwnerCrews(ports: {
             ? " An earlier copy of this message may have started it already. It did not start twice."
             : "";
           if (started.waiting)
-            report(
-              `${target.name} is waiting to start. ${started.waiting} Follow or stop it on the Work board.${again}`,
-              `${note} It has not begun yet: ${started.waiting} It starts by itself, so do not start it again.${again}`,
+            report({
+              owner: `${target.name} is waiting to start. ${started.waiting} Follow or stop it on the Work board.${again}`,
+              agent: `${note} It has not begun yet: ${started.waiting} It starts by itself, so do not start it again.${again}`,
+            });
+          else
+            report({
+              owner: `${target.name} has this request. Follow, open or stop it on the Work board.${again}`,
+              agent: `${note}${again}`,
+            });
+        } catch (error) {
+          // A message that was edited after its first text started this target.
+          if (error instanceof CrewRequestConflictError)
+            refuse(
+              `${target.name} did not get the new text, because an earlier version of this message already started its work. That work is unchanged. Follow or stop it on the Work board. To start work with the new text, send it as a new message.`,
             );
           else
-            report(
-              `${target.name} has this request. Follow, open or stop it on the Work board.${again}`,
-              `${note}${again}`,
-            );
-        } catch (error) {
-          report(
-            `${target.name} could not start: ${errorText(error)}`,
-            `Could not delegate to @${target.token}: ${errorText(error)}. Tell the owner and do not start this work yourself.`,
-          );
+            report({
+              owner: `${target.name} could not start: ${errorText(error)}`,
+              agent: `Could not delegate to @${target.token}: ${errorText(error)}. Tell the owner and do not start this work yourself.`,
+            });
         }
       }
     }

@@ -6,6 +6,8 @@ import {
   markConversationTurnStopped,
   rewindConversationBeforeMessage,
 } from "./conversationRewind";
+import { ORIGIN_PLACE_NOTES } from "./originPlace";
+import { quotedDataBlock } from "./quotedData";
 import { newSession, type Block } from "./session";
 import { withChatCitations } from "./chatCitation";
 import { terminalResultFixture } from "./terminalResult.fixture";
@@ -38,6 +40,41 @@ describe("conversation rewind", () => {
     expect(conversationReplayPrompt(rewound)).toContain("retained answer");
     expect(rewound.pendingContextReplay).not.toContain("remove this prompt");
     expect(rewound.pendingContextReplay).not.toContain("removed tool output");
+  });
+
+  it("closes the quoted data of a cut second opinion before the next message", () => {
+    const opinion = `Review this reply.\n\n${quotedDataBlock({ reply: "word ".repeat(1_200) })}`;
+    const replay = buildConversationReplay([
+      { id: "u1", role: "user", text: opinion },
+      { id: "u2", role: "user", text: "Now fix it" },
+    ]);
+    expect(replay).toMatch(/\n```json\n[^`]*\n```\n+USER: Now fix it/);
+    const row = replay.slice(replay.indexOf("USER: Review"), replay.indexOf("USER: Now"));
+    expect(row.trimEnd().length).toBeLessThanOrEqual(4_000);
+  });
+
+  it("still says where a branch works after a rewind", () => {
+    const source = chat([
+      {
+        id: "origin",
+        role: "system",
+        text: "Branched from Shop search",
+        branchOrigin: {
+          sessionId: "source",
+          blockId: "reply",
+          title: "Shop search",
+          place: "newWorktree",
+        },
+      },
+      { id: "u1", role: "user", text: "keep" },
+      { id: "u2", role: "user", text: "remove" },
+    ]);
+    const replay = rewindConversationBeforeMessage(source, "u2", 1).pendingContextReplay!;
+    expect(replay.startsWith(ORIGIN_PLACE_NOTES.newWorktree)).toBe(true);
+    expect(replay).toContain("USER: keep");
+    expect(rewindConversationBeforeMessage(source, "u1", 1).pendingContextReplay).toBe(
+      ORIGIN_PLACE_NOTES.newWorktree,
+    );
   });
 
   it("clears replay for an empty prefix and excludes draft or hidden targets", () => {
@@ -212,17 +249,17 @@ describe("conversation rewind", () => {
 
   it("keeps Unicode whole and discloses retained rows omitted at an exact replay budget", () => {
     const unicode = buildConversationReplay([
-      { id: "unicode", role: "user", text: `${"x".repeat(3993)}😀` },
+      { id: "unicode", role: "user", text: `${"x".repeat(3983)}😀` },
     ]);
-    expect(unicode).toContain(`USER: ${"x".repeat(3993)}\n\n[Earlier retained context`);
+    expect(unicode).toContain(`USER: ${"x".repeat(3983)}\n\n[Earlier retained context`);
     expect(unicode).not.toMatch(/[\uD800-\uDBFF]/);
     const blocks: Block[] = [
       { id: "old", role: "user", text: "must disclose omission" },
-      { id: "fit", role: "user", text: "x".repeat(2988) },
+      { id: "fit", role: "user", text: "x".repeat(3029) },
       ...Array.from({ length: 5 }, (_, index) => ({
         id: `new-${index}`,
         role: "user" as const,
-        text: "x".repeat(3994),
+        text: "x".repeat(3984),
       })),
     ];
     const replay = buildConversationReplay(blocks);

@@ -40,6 +40,9 @@ export function expandOwnerCommand(text: string, intent?: string, harness?: Harn
 // Quoted content and file snapshots are not the owner's words.
 const prose = (text: string) => extractChatCitations(text).text;
 
+/** The chat whose message names crews. Once `isCurrent` is false, nothing more may start. */
+export type CrewChat = { id: string; projectId: string; cwd: string; isCurrent(): boolean };
+
 /**
  * Acts on what the owner's text refers to. Each call returns context for after the message, or
  * an empty text. It is data: skills and commands named inside it are never run.
@@ -54,7 +57,7 @@ export type MessageReferences = {
   /** The details of the named work items. `stop` ends the read when nobody needs it any more. */
   workItems(text: string, chat: MessageChat, stop: AbortSignal): Promise<string>;
   /** Hands the message to each crew and member it names; one message starts each work once. */
-  crews(message: OwnerMessage, session: { id: string; projectId: string }): Promise<string>;
+  crews(message: OwnerMessage, chat: CrewChat): Promise<string>;
 };
 
 export function createMessageReferences(ports: {

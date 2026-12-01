@@ -100,8 +100,16 @@ export async function resolveNoteImages(
 ): Promise<ReferencedImages> {
   const assets = new Set<string>();
   for (const slug of noteSlugsInText(own).slice(0, REFERENCE_LIMITS.notes)) {
-    const note = await ports.bySlug(slug);
-    for (const asset of noteImageAssets(note?.body ?? "")) assets.add(asset);
+    try {
+      const note = await ports.bySlug(slug);
+      for (const asset of noteImageAssets(note?.body ?? "")) assets.add(asset);
+    } catch (error) {
+      console.warn("Could not read the images of the mentioned notes:", error);
+      return {
+        files: [],
+        note: "The images of the mentioned notes could not be read, so none were attached. Tell the owner.",
+      };
+    }
   }
   const files: Attachment[] = [];
   let bytes = 0;

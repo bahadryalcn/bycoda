@@ -205,7 +205,11 @@ import {
 import { newRequestId } from "../src/shared/lib/id/requestId";
 import { sentHandoffMeta, withHandoffCard } from "./sessions/handoff-card";
 import { secondOpinionMeta, shownSecondOpinion } from "./sessions/second-opinion-meta";
-import { withOriginRow } from "./sessions/origin-row";
+import { shownMessageText } from "../src/features/sessions/model/messageText";
+import { ORIGIN_PLACE_NOTES } from "../src/features/sessions/model/originPlace";
+import { previousContextBlock } from "../src/features/sessions/model/quotedData";
+import { originPlace, withOriginRow } from "./sessions/origin-row";
+import { relayProviderSession, requeueUnsentRelay } from "./sessions/subagent-relay-run";
 import { SECOND_OPINION_TITLE } from "../src/features/sessions/model/secondOpinion";
 import { readHandoffCard } from "../src/features/sessions/model/handoffCard";
 import { utilityCompletionProof } from "./sessions/utility-completion-proof";
@@ -676,8 +680,7 @@ const STEER_READY_LIMIT_MS = 15_000;
  */
 type FitHandoff = (details: string) => { prompt: string; notice?: string };
 
-const handoffBlock = (text?: string) =>
-  text ? `<previous_agent_context>\n${text}\n</previous_agent_context>\n\n` : "";
+const handoffBlock = (text?: string) => (text ? previousContextBlock(text) : "");
 
 type ActiveHostTurn = {
   runId: string;
@@ -1961,7 +1964,15 @@ export class HostEngine {
           !block.internal &&
           block.text?.trim(),
       )
-      .map((block) => `${block.role}: ${block.text}`)
+      .flatMap((block) => {
+        // A second opinion's prompt is hidden. Without a request, only its name is left.
+        const shown =
+          shownMessageText(block).trim() ||
+          (block.secondOpinion && block.secondOpinion.kind !== "handoff"
+            ? SECOND_OPINION_TITLE
+            : "");
+        return shown ? [`${block.role}: ${shown}`] : [];
+      })
       .join("\n\n")
       .slice(-24000);
     if (!message.trim()) throw new Error("Conversation has no messages to generate a title from.");
@@ -3159,13 +3170,25 @@ export class HostEngine {
               const firstTurn =
                 command.type === "send" && !value.session.blocks.some((block) => !block.draft);
               const handoffCard = command.type === "send" ? command.handoffCard : undefined;
+              const place = await originPlace(
+                this.store,
+                value,
+                (handoffCard ?? secondOpinion)?.source,
+              );
               if (handoffCard)
-                value = { ...value, session: withHandoffCard(value.session, handoffCard) };
-              if (secondOpinion)
+                value = { ...value, session: withHandoffCard(value.session, handoffCard, place) };
+              if (secondOpinion) {
                 value = {
                   ...value,
-                  session: withOriginRow(value.session, secondOpinion.source, "secondOpinion"),
+                  session: withOriginRow(
+                    value.session,
+                    secondOpinion.source,
+                    "secondOpinion",
+                    place,
+                  ),
                 };
+                if (place && !handoffCard) turnText += `\n\n${ORIGIN_PLACE_NOTES[place]}`;
+              }
               if (command.type === "send") {
                 const handoff = pendingHandoff(value.session);
                 handoffText = handoff?.text;
@@ -3200,7 +3223,8 @@ export class HostEngine {
                   const hint = await this.turnHint(value.session);
                   const body = [rewindReplay, turnText].filter(Boolean).join("\n\n");
                   const codex = value.session.harness === "codex";
-                  const handoffEnvelope = "<previous_agent_context>\n</previous_agent_context>\n\n";
+                  // The same wrapper as `handoffBlock`, so the budget counts all of it.
+                  const handoffEnvelope = previousContextBlock("");
                   const runtimeInstructions = [
                     hint,
                     codexGoal ? handoffEnvelope : "",
@@ -3349,6 +3373,9 @@ export class HostEngine {
                       role: "user",
                       ...(this.messageAuthors.getStore()
                         ? { author: this.messageAuthors.getStore() }
+                        : {}),
+                      ...(owner && owner.id !== command.commandId
+                        ? { ownerMessageId: owner.id }
                         : {}),
                       text: command.type === "compact" ? "/compact" : command.text,
                       // The mode this turn ran in, so the transcript and a failed-turn Retry
@@ -4357,7 +4384,10 @@ export class HostEngine {
     const fitted = workItems ? fitHandoff?.(workItems) : undefined;
     if (fitted?.notice) this.showNotice(id, fitted.notice);
     // Last: crews start work, so nothing after them may stop the message.
-    const crews = await optional("crews", lookup.crews(owner, { id, projectId }));
+    const crews = await optional(
+      "crews",
+      lookup.crews(owner, { id, projectId, cwd: folder, isCurrent: current }),
+    );
     return {
       prompt: withReferences(fitted?.prompt ?? prompt, [
         files,
@@ -4484,6 +4514,7 @@ export class HostEngine {
       if (managedBoundary) active.managedTurns.push(managedBoundary);
       const steerInput: Parameters<NonNullable<HostProvider["steer"]>>[0] = {
         sessionId: id,
+        requiredProviderSessionId: relayProviderSession(row.author, session),
         cwd: session.cwd,
         model: session.model,
         modelSettings: session.modelSettings,
@@ -4499,6 +4530,8 @@ export class HostEngine {
       await this.store.assertAuthority(id, active.authorityGeneration);
       if (admission) await admission.check({ phase: "provider", sessionId: id, runId });
       await this.checkProviderSchedule(id, runId);
+      // The conversation may have changed while the steer was prepared.
+      relayProviderSession(row.author, (await this.store.session(id)).session);
       // The run was replaced or retired after the fence: nothing was written, and the block goes.
       if (!current()) return "not_delivered";
       written = true;
@@ -5145,6 +5178,7 @@ export class HostEngine {
     active.done = Promise.resolve()
       .then(async () => {
         let error: string | undefined;
+        let failure: unknown;
         try {
           if (!writerAdmitted)
             throw writerAdmissionFailure ?? new Error("Host run writer admission failed.");
@@ -5171,6 +5205,12 @@ export class HostEngine {
               ? await this.beginManagedTurn(value, userBlockId!)
               : undefined;
             if (managedBoundary) active.managedTurns.push(managedBoundary);
+            // A subagent message may only go to the session it was checked against.
+            const requiredProviderSessionId = relayProviderSession(
+              value.session.blocks.find((block) => block.id === userBlockId)?.author,
+              session,
+              !!resetConversationFrom,
+            );
             // A provider may still have the binding from an earlier stint in
             // this chat. A handoff starts a new conversation with its recap.
             if (resetConversationFrom) {
@@ -5312,6 +5352,7 @@ export class HostEngine {
               };
               const providerInput: SendTurnInput = {
                 ...input,
+                requiredProviderSessionId,
                 ...(chatOnlyHistory === undefined ? {} : { chatOnlyHistory }),
                 ...(!rewindReplay
                   ? { privateDelegateReplay: privateDelegateReplay(session, userBlockId) }
@@ -5359,6 +5400,7 @@ export class HostEngine {
             }
           }
         } catch (reason) {
+          failure = reason;
           error = reason instanceof Error ? reason.message : String(reason);
         }
         active.ending = true;
@@ -5477,6 +5519,14 @@ export class HostEngine {
             if (this.running.get(session.id) === active) this.live.delete(session.id);
             const latest = await this.store.session(session.id);
             if (latest.runId === runId) {
+              // Before the run settles as failed: that failure holds the queue with its reason.
+              await requeueUnsentRelay(this.steerQueue, latest, {
+                runId: runId!,
+                userBlockId,
+                failure,
+              }).catch((reason) =>
+                console.warn("Could not queue an unsent subagent message again:", reason),
+              );
               const message = this.closing
                 ? "Host stopped. This turn was interrupted."
                 : active.persistenceFailed

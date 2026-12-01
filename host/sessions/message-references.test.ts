@@ -164,3 +164,17 @@ it("reads nothing for names in code or quotes, or when none is named", async () 
   expect(await resolveWorkItems("`@jira:SHOP-1`\n> @gh:#7\nFix it", read)).toBe("");
   expect(read).not.toHaveBeenCalled();
 });
+
+it("keeps the message when only the second read of a note fails", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  const bySlug = vi
+    .fn(async (slug: string) => note(slug))
+    .mockResolvedValueOnce(note("plan"))
+    .mockRejectedValueOnce(new Error("Busy"));
+  expect(await resolveNotes("@notes:plan", bySlug)).toContain('Referenced note "plan"');
+  const image = vi.fn();
+  expect(await resolveNoteImages("@notes:plan", 0, { bySlug, image })).toEqual({
+    files: [],
+    note: expect.stringContaining("could not be read"),
+  });
+});

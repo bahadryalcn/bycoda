@@ -135,6 +135,49 @@ describe("crews in the owner's message", () => {
   });
 });
 
+it("does not start the crew again when a row sent by hand fails and is retried", async () => {
+  const t = await chat();
+  const text = "/crew:release-team Ship it";
+  await t.queues.park(t.id, undefined, { id: "row", text, attachments: [] });
+  vi.mocked(t.provider.send).mockRejectedValueOnce(new Error("Lost connection"));
+  const queued = { id: "row", clientId: "remote:a", revision: 1 };
+  const { runId } = await t.engine.command(t.send(text, { queued }), undefined, {
+    ownerClient: true,
+  });
+  await t.engine.waitForRun(t.id, runId);
+  const { blocks } = (await t.store.session(t.id)).session;
+  expect(blocks.find(({ id }) => id === "message")).toMatchObject({ ownerMessageId: "row" });
+
+  await t.engine.command(t.send(text, { commandId: "retry" }), undefined, { ownerClient: true });
+  await t.waitForTurnStart();
+  const [first, again] = t.crews.startRun.mock.calls;
+  expect(again).toEqual(first);
+  t.turns[0].finish();
+});
+
+it("starts no crew when Stop comes while the crews are read", async () => {
+  const t = await chat();
+  let answer!: () => void;
+  const library = await t.crews.list();
+  t.crews.list.mockClear();
+  t.crews.list.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        answer = () => resolve(library);
+      }),
+  );
+  const { runId } = await t.engine.command(t.send("/crew:release-team Ship it"), undefined, {
+    ownerClient: true,
+  });
+  await vi.waitFor(() => expect(t.crews.list).toHaveBeenCalledOnce());
+  // Stop is accepted while the turn still waits for the crews.
+  await t.engine.command({ type: "cancel", commandId: "stop", sessionId: t.id, runId });
+  answer();
+  await t.engine.waitForRun(t.id, runId);
+  expect(t.crews.startRun).not.toHaveBeenCalled();
+  expect(t.provider.send).not.toHaveBeenCalled();
+});
+
 describe("crews in a queued row", () => {
   async function drain(row: Record<string, unknown>) {
     const t = await chat();

@@ -133,6 +133,7 @@ function copiedTool(block: Block): Pick<Block, "tool"> {
  */
 function branchBlock(original: Block, sessionId: string): Block {
   const {
+    ownerMessageId: _ownerMessage,
     providerTurnId: _turn,
     startedAt: _started,
     turnMetrics: _metrics,
