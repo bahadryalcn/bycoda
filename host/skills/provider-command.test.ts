@@ -38,15 +38,15 @@ it("knows saved and reported commands, and takes a path as text", async () => {
   expect(await check("/src looks wrong, fix it")).toBe("no");
 });
 
-it("uses the rule of each provider", async () => {
-  it("is not sure when the saved names cannot be read", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.mocked(skills.listHostSkillCandidatesAsync).mockRejectedValueOnce(new Error("unreadable"));
-    expect(await check("/src looks wrong")).toBe("maybe");
-    expect(warn).toHaveBeenCalledOnce();
-    warn.mockRestore();
-  });
+it("is not sure when the saved names cannot be read", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.mocked(skills.listHostSkillCandidatesAsync).mockRejectedValueOnce(new Error("unreadable"));
+  expect(await check("/src looks wrong")).toBe("maybe");
+  expect(warn).toHaveBeenCalledOnce();
+  warn.mockRestore();
+});
 
+it("uses the rule of each provider", async () => {
   expect(await check("/goal ship it", "codex")).toBe("yes");
   expect(await check("/src looks wrong", "codex")).toBe("no");
   expect(await check("/src looks wrong", "omp")).toBe("maybe");

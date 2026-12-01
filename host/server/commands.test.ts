@@ -125,7 +125,11 @@ it("refuses to send a waiting subagent message by hand once its subagent is out 
   const change = async (session: Record<string, unknown>) => {
     const current = await t.store.session(t.id);
     await t.store.save(
-      { ...current, session: { ...current.session, ...session } },
+      {
+        ...current,
+        revision: current.revision + 1,
+        session: { ...current.session, ...session },
+      },
       { type: "test" },
     );
   };
@@ -330,13 +334,23 @@ it.each([
       for (const id of [`app-${type}`, `agent-${type}`])
         expect(await t.store.receiptStatus(id)).toBeFalsy();
     }
+    // A chat holds one draft at a time.
+    const discard = (draftBlockId: string) =>
+      t.engine.command({
+        type: "removeDraft",
+        commandId: `discard-${draftBlockId}`,
+        sessionId: t.id,
+        draftBlockId,
+      });
     await expect(dispatch("owner-draft", "draft", device)).resolves.toMatchObject({
       commandId: "owner-draft",
     });
+    await discard("owner-draft");
     // The Crew service, and work that calls the engine directly, keep their own rules.
     await expect(dispatch("crew-draft", "draft", "crew:run")).resolves.toMatchObject({
       commandId: "crew-draft",
     });
+    await discard("crew-draft");
     await expect(
       t.engine.command({ type: "draft", commandId: "direct", sessionId: t.id, text: "Check" }),
     ).resolves.toMatchObject({ commandId: "direct" });
@@ -529,6 +543,7 @@ it("refuses an older phone's Retry that repeats a subagent request as the owner'
   await t.store.save(
     {
       ...current,
+      revision: current.revision + 1,
       session: { ...current.session, blocks: [{ id: "sent", role: "user", text, author }] },
     },
     { type: "test" },

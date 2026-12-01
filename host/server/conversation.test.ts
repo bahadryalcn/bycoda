@@ -193,6 +193,13 @@ it("does not start the crew again when a row sent by hand fails and is retried",
   await t.engine.waitForRun(t.id, runId);
   const { blocks } = (await t.store.session(t.id)).session;
   expect(blocks.find(({ id }) => id === "message")).toMatchObject({ ownerMessageId: "row" });
+  // The same send again, after the queue moved on, gets its receipt and starts nothing.
+  await expect(
+    t.engine.command(t.send(text, { queued: { ...queued, revision: 9 } }), undefined, {
+      ownerClient: true,
+    }),
+  ).resolves.toMatchObject({ runId });
+  expect(t.crews.startRun).toHaveBeenCalledOnce();
 
   await t.engine.command(t.send(text, { commandId: "retry" }), undefined, { ownerClient: true });
   await t.waitForTurnStart();
@@ -240,7 +247,7 @@ describe("crews in a queued row", () => {
     );
     cleanups.push(() => runtime.queueDrainer.close());
     const queued = { id: "row", text: "/crew:release-team Ship it", attachments: [], ...row };
-    await t.queues.change(t.id, { messages: [] }, { messages: [queued] });
+    await t.queues.change(t.id, { messages: [] }, { messages: [queued], status: "active" });
     runtime.queueDrainer.start();
     runtime.queueDrainer.kick(t.id);
     await t.waitForTurnStart();

@@ -930,8 +930,22 @@ describe("host crews", () => {
       1,
     );
     expect(sends.at(-1)![0].text).toContain("New request");
-    // Only the first message has the task's prompt. Later ones have the members' texts.
-    expect(f.savedPrompts).toEqual(["Build it", undefined, undefined]);
+    // The coordinator's own chat already has the request: these messages hold its members' texts.
+    expect(f.savedPrompts).toEqual([undefined, undefined, undefined]);
+  });
+  it("gives the owner's words only to the first message of a new coordinator", async () => {
+    const f = await setup();
+    await recordOwnerWords(f.store.db, "task", "crew-launch-run", ["Use /lint"]);
+    await f.service.startRun(f.project.id, "crew", "Use /lint", "launch-run", "supervised");
+    const { coordinatorSessionId } = (await readCrewRun(f.store, "launch-run"))!;
+    await f.service.call(
+      "crews.request",
+      { runId: "launch-run", requestId: "first", text: "Use /deploy" },
+      f.project.id,
+      { projectId: f.project.id, sessionId: coordinatorSessionId! },
+    );
+    await f.service.tick();
+    expect(f.savedPrompts).toEqual(["Use /lint", undefined]);
   });
   it("holds paused work in the existing scheduler and rejects forged tool evidence", async () => {
     const f = await setup();

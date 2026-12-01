@@ -165,6 +165,8 @@ it("starts the file-list freshness window on completion and keeps another root c
     if (args.includes("--is-inside-work-tree")) return { stdout: "true", stderr: "" };
     if (args.includes("--deleted")) return { stdout: "", stderr: "" };
     if (args.includes("--stage")) return { stdout: "", stderr: "" };
+    if (args.includes("--show-prefix")) return { stdout: "", stderr: "" };
+    if (args.includes("check-ignore")) throw Object.assign(new Error("No"), { code: 1 });
     await new Promise<void>((done) => {
       release = done;
     });

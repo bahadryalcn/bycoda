@@ -53,7 +53,7 @@ async function setupBranch(
       revision: original.revision + 1,
       session: {
         ...original.session,
-        title: "Codex · Shop search",
+        title: "codex · Shop search",
         blocks: history(),
         ...overrides,
       },
@@ -102,7 +102,7 @@ describe("branching a conversation", () => {
       projectId: source.projectId,
       status: "idle",
       session: {
-        title: "Codex · ↳ Shop search",
+        title: "codex · ↳ Shop search",
         harness: "codex",
         model: "codex:test",
         runtimeMode: "supervised",

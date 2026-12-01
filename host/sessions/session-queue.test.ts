@@ -1166,7 +1166,10 @@ it("sends a row once that was added after the queue's only message was sent", as
     { messages: [] },
     { messages: [message("m")], status: "active" },
   );
-  const sending = await queues.claim("chat", "m", "host", seen.revision);
+  const first = await queues.acquire("chat", "host");
+  const sending = await queues.claim("chat", "m", "host", first.revision, false, {
+    epoch: first.drain!.epoch,
+  });
   await queues.finish("chat", sending.claim!.token, true);
   const added = await queues.change("chat", seen, {
     ...seen,
@@ -1174,7 +1177,10 @@ it("sends a row once that was added after the queue's only message was sent", as
   });
   expect(added).toMatchObject({ status: "active", messages: [{ id: "r" }] });
   expect(await queues.pending()).toEqual(["chat"]);
-  const claimed = await queues.claim("chat", "r", "host", added.revision);
+  const lease = await queues.acquire("chat", "host");
+  const claimed = await queues.claim("chat", "r", "host", lease.revision, false, {
+    epoch: lease.drain!.epoch,
+  });
   await queues.finish("chat", claimed.claim!.token, true);
   expect((await queues.get("chat")).messages).toEqual([]);
 });

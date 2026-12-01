@@ -78,9 +78,11 @@ export const ownerSaves = {
     },
   work: async (raw: unknown) => {
     const draft = fields(raw, "draft");
+    const known = typeof fields(draft, "when").kind === "string";
     return {
-      kind: workKind(draft as unknown as WorkDraft),
-      id: typeof draft.requestId === "string" ? workRecordId(draft.requestId) : undefined,
+      // Without a time it has no kind, and the save refuses it.
+      kind: known ? workKind(draft as unknown as WorkDraft) : "task",
+      id: known && typeof draft.requestId === "string" ? workRecordId(draft.requestId) : undefined,
       texts: [draft.request],
     };
   },

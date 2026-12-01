@@ -296,6 +296,12 @@ export function parseCommand(input: unknown): HostCommand {
     throw new Error("Invalid authority generation");
   return { ...command, authorityGeneration: Number(value) };
 }
+/**
+ * The queue row a send names. It is not part of the parsed command: a retry after the queue
+ * changed names another revision, and it must still get its receipt.
+ */
+const sentRowId = (raw: unknown): string | undefined =>
+  QueuedCommandReferenceSchema.optional().parse((raw as { queued?: unknown }).queued)?.id;
 function parseCommandBody(input: unknown): HostCommand {
   if (!input || typeof input !== "object" || Array.isArray(input))
     throw new Error("Invalid command");
@@ -3044,7 +3050,7 @@ export class HostEngine {
               const quoted = !!ciContext || !!secondOpinion;
               // A queued row is the owner's only if the stored row says so, whoever sends it.
               const rowId =
-                options.ownerRow ?? (command.type === "send" ? command.queued?.id : undefined);
+                options.ownerRow ?? (command.type === "send" ? sentRowId(raw) : undefined);
               const agentText =
                 options.agentText ||
                 (command.type === "send" &&

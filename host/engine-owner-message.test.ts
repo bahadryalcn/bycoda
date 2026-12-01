@@ -13,6 +13,10 @@ import { composeWork } from "./work/compose";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanups, setup } from "./engine-support/engine.test-support";
 import { createCommandsRuntime } from "./server/commands";
+import {
+  forgetSessionCommands,
+  reportSessionCommands,
+} from "../src/integrations/harness/core/reportedCommands";
 import * as skillPrompts from "./skills/prompt-skills";
 
 afterEach(async () => {
@@ -67,7 +71,14 @@ async function chat(harness: Parameters<typeof setup>[0] = "claude") {
   });
   const userBlock = async (id = "message") =>
     (await context.store.session(context.id)).session.blocks.find((block) => block.id === id);
+  if (harness === "claude") reportReview(context.id);
   return { ...context, lookups, send, userBlock };
+}
+
+/** `/review` is a command only in a chat whose Claude reported it. */
+function reportReview(id: string) {
+  reportSessionCommands(id, [{ name: "review", kind: "command" }]);
+  cleanups.push(() => forgetSessionCommands(id));
 }
 
 const callers = ["device", "management:other-chat", "crew:run", "someone"] as const;
@@ -720,6 +731,8 @@ describe("details of mentioned work items", () => {
     cleanups.push(() => skill.mockRestore());
     const t = await chat();
     t.lookups.workItems.mockResolvedValue(details);
+    if (kind === "queued row")
+      await t.queues.park(t.id, undefined, { id: "row", text, attachments: [] });
     const { sessionId } = await t.engine.command(
       kind === "first message"
         ? createChat(t.project.id, { firstTurn: { type: "send", commandId: "message", text } })
@@ -736,7 +749,7 @@ describe("details of mentioned work items", () => {
     expect(t.lookups.workItems).toHaveBeenCalledOnce();
     expect(t.lookups.notes.mock.calls).toEqual([[text]]);
     expect(t.lookups.crews).toHaveBeenCalledExactlyOnceWith(
-      { id: "message", text },
+      { id: kind === "queued row" ? "row" : "message", text },
       expect.anything(),
     );
     const { session } = await t.store.session(sessionId);
@@ -979,6 +992,7 @@ describe("a chat about an inbox item", () => {
     t.provider.steer = vi.fn(async () => {});
     const { sessionId } = await t.engine.command(createChat(t.project.id, { inboxAsk }));
     const own = { ownerClient: true } as const;
+    reportReview(sessionId);
     const send = (commandId: string, text: string) =>
       t.engine.command({ type: "send", commandId, sessionId, text }, undefined, own);
 

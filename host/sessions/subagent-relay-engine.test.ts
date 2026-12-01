@@ -32,6 +32,7 @@ async function conversation() {
   await host.store.save(
     {
       ...current,
+      revision: current.revision + 1,
       session: { ...current.session, providerSessionId: "thread-1", blocks: [agent] },
     },
     { type: "test" },
