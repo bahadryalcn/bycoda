@@ -493,7 +493,7 @@ type Props = {
   onManageWorktrees?: () => void;
   onNewTerminal?: () => void;
   onModelChange: (harness: HarnessId, model: string, accountId?: string) => void;
-  onModelSettingsChange?: (settings: Record<string, string>) => void;
+  onModelSettingsChange?: (settings: Record<string, string>, repicked?: string) => void;
   onRuntimeModeChange: (mode: RuntimeMode) => void;
   onQuoteRequestConsumed?: (id: number) => void;
   onInboxCardDismiss?: () => void;
@@ -3798,8 +3798,9 @@ export const Composer = memo(function Composer({
   const onPickerModelChange = useStableCallback((...args: Parameters<typeof onModelChange>) =>
     mutateParentInput(parentChanged, () => onModelChange(...args)),
   );
-  const onPickerSettingsChange = useStableCallback((settings: Record<string, string>) =>
-    mutateParentInput(parentChanged, () => onModelSettingsChange?.(settings)),
+  const onPickerSettingsChange = useStableCallback(
+    (settings: Record<string, string>, repicked?: string) =>
+      mutateParentInput(parentChanged, () => onModelSettingsChange?.(settings, repicked)),
   );
   const onPickerAccessChange = useStableCallback((mode: RuntimeMode) =>
     mutateParentInput(parentChanged, () => onRuntimeModeChange(mode)),
