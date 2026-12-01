@@ -5,7 +5,7 @@ import type {
   SessionsSearchResult,
 } from "../../src/shared/model/host-contracts/session-search";
 import type { HostStore } from "../store";
-import { citationPlainText } from "../../src/features/sessions/model/citationTokens";
+import { shownMessageText } from "../../src/features/sessions/model/messageText";
 
 const BLOCK_TEXT_MAX = 50_000;
 const SNIPPET_BEFORE = 60;
@@ -200,8 +200,10 @@ export class SessionSearch {
     const rows: { blockId: string; role: string; text: string }[] = [];
     for (const block of session.blocks ?? []) {
       if ((block.role !== "user" && block.role !== "assistant") || !block.text) continue;
-      // Citations are stored as encoded links; search finds and shows their names.
-      const text = block.role === "user" ? citationPlainText(block.text) : block.text;
+      // Citations are stored as encoded links; search finds and shows their names. A second
+      // opinion's prompt is not shown, so it is not found either.
+      const text = shownMessageText(block);
+      if (!text) continue;
       rows.push({ blockId: block.id, role: block.role, text: text.slice(0, BLOCK_TEXT_MAX) });
     }
     const stamp = stampOf(value.revision, value.updatedAt);

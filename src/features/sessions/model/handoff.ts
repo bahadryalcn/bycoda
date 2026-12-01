@@ -3,8 +3,8 @@ import { compactCiRepairContext } from "../../inbox/model/ciRepair";
 import { limitSection } from "../../../shared/lib/jsonText";
 import { displayPath } from "../../../shared/lib/paths";
 import { dropContextWindow } from "./contextUsage";
-import { citationPlainText } from "./citationTokens";
-import { quotedMessageText } from "./sentInboxCard";
+import { readableMessageText } from "./messageText";
+import { firstPart, shortenText } from "./quotedData";
 import { modelBelongsToHarness } from "./models";
 import {
   HARNESS_LABEL,
@@ -40,12 +40,12 @@ export function buildHandoffComposerCard(input: {
   files: string[];
   source?: HandoffComposerCard["source"];
 }): HandoffComposerCard {
-  const request = input.userRequest.replace(/\s+/g, " ").trim();
+  const request = firstPart(input.userRequest.replace(/\s+/g, " ").trim(), 240);
   return {
     from: input.from,
     to: input.to,
     brief: input.brief,
-    ...(request ? { request: request.slice(0, 240) } : {}),
+    ...(request ? { request } : {}),
     ...(input.files.length > 0 ? { files: input.files.length } : {}),
     ...(input.source ? { source: input.source } : {}),
   };
@@ -65,6 +65,9 @@ const USER_LINE_LIMIT = 240;
 const ASSISTANT_LIMIT = 500;
 const PLAN_LIMIT = 400;
 const BRIEF_LIMIT = 1_800;
+// Hard limits in UTF-16 units. Together they stay below the 16,000 that a handoff card takes.
+const RECAP_MAX = 8_000;
+const CI_MAX = 7_000;
 const REQUEST_LIMIT = 1_500;
 const MAX_PRIOR_USERS = 2;
 const MIN_AGENT_BRIEF = 40;
@@ -447,9 +450,7 @@ function handoffParts(
     current && users[users.length - 1]?.text.trim() === current ? users.slice(0, -1) : users;
   // The new request is sent separately and must not erase the prior turn's CI data.
   const ciContext = priorAll[priorAll.length - 1]?.ciContext ?? "";
-  const priorTexts = priorAll
-    .map((block) => citationPlainText(quotedMessageText(block)).trim())
-    .filter(Boolean);
+  const priorTexts = priorAll.map(readableMessageText).filter(Boolean);
   const omitted = Math.max(0, priorTexts.length - MAX_PRIOR_USERS);
   const prior = priorTexts.slice(-MAX_PRIOR_USERS);
 
@@ -483,13 +484,19 @@ function handoffParts(
 }
 
 function formatHandoffBrief(brief: string, ciContext: string): string {
-  const recap = limitSection(brief, ciContext ? BRIEF_LIMIT - 400 : BRIEF_LIMIT);
+  // One visible character can be many UTF-16 units, so the visible limit alone is not enough.
+  const recap = shortenText(
+    limitSection(brief, ciContext ? BRIEF_LIMIT - 400 : BRIEF_LIMIT),
+    RECAP_MAX,
+  );
   if (!ciContext) return recap;
   const header = `${recap ? "\n\n" : ""}## CI context\n`;
-  // The budget is soft: only evidence may be cut, never CI instructions or labels.
-  return `${recap}${header}${compactCiRepairContext(
-    ciContext,
-    Math.max(0, BRIEF_LIMIT - recap.length - header.length),
+  // The budget is soft: only evidence may be cut, never CI instructions or labels. Text that does
+  // not name its evidence can be much longer. It keeps its start and end, where instructions are.
+  return `${recap}${header}${shortenText(
+    compactCiRepairContext(ciContext, Math.max(0, BRIEF_LIMIT - recap.length - header.length)),
+    CI_MAX,
+    "both",
   )}`;
 }
 

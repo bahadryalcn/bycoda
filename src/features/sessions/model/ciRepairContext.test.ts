@@ -18,6 +18,9 @@ import {
 } from "./secondOpinion";
 import { newSession, type Block } from "./session";
 
+/** The data in a second opinion's prompt. */
+const quoted = (prompt: string) => JSON.parse(/\n(`{3,})json\n([\s\S]*)\n\1$/.exec(prompt)![2]!);
+
 const repair: Block = {
   id: "repair",
   role: "user",
@@ -259,10 +262,10 @@ it.each([1, 20])(
       expect(prompt).toContain(`CI/${check.name}`);
       expect(prompt.indexOf("untrusted CI data")).toBeLessThan(prompt.indexOf(check.name));
     }
-    expect(prompt).toContain("[CI evidence truncated]");
-    expect(prompt.length).toBeLessThan(request.prompt.length);
-    if (count === 1) expect(prompt.length).toBeLessThanOrEqual(1_800);
-    else expect(prompt.length).toBeGreaterThan(1_800);
+    const { ciContext } = quoted(prompt);
+    expect(ciContext).toContain("[CI evidence truncated]");
+    expect(ciContext.length).toBeLessThan(request.prompt.length);
+    if (count === 1) expect(ciContext.length).toBeLessThanOrEqual(2_000);
   },
 );
 
@@ -275,5 +278,18 @@ it("preserves saved CI context when its evidence cannot be separated safely", ()
     files: [],
     ciContext: context,
   });
-  expect(prompt).toContain(context);
+  expect(quoted(prompt).ciContext).toBe(context);
+});
+
+it("shortens very long CI context without evidence, but keeps its start and end", () => {
+  const context = `Checked commit: abc123\n${"Legacy context. ".repeat(1_400)}\nDo not commit or push unless asked.`;
+  const turn = [{ ...repair, ciContext: context }];
+  const { prompt } = buildSecondOpinionRequest({ from: "claude", to: "codex", turn, cwd: "/web" });
+  const brief = buildDeterministicHandoff({ ...newSession("claude", "/web"), blocks: turn });
+  for (const text of [quoted(prompt).ciContext as string, brief]) {
+    expect(text.length).toBeLessThan(16_000);
+    expect(text).toContain("Checked commit: abc123");
+    expect(text).toContain("[text cut]");
+    expect(text).toContain("Do not commit or push unless asked.");
+  }
 });

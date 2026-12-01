@@ -160,6 +160,20 @@ describe("deterministic handoff", () => {
     expect(brief).not.toContain("bycoda-citation:");
   });
 
+  it("never grows past what a handoff card takes", () => {
+    const text = "👨‍👩‍👧‍👦".repeat(3_000);
+    const brief = buildDeterministicHandoff(
+      sessionWith([
+        { id: "u1", role: "user", text, ciContext: text },
+        { id: "a1", role: "assistant", text },
+        { id: "p1", role: "plan", text },
+        { id: "t1", role: "tasks", text },
+      ]),
+    );
+    expect(brief.length).toBeLessThanOrEqual(16_000);
+    expect(brief.isWellFormed()).toBe(true);
+  });
+
   it("keeps a short recent recap instead of the whole transcript", () => {
     const brief = buildDeterministicHandoff(
       sessionWith([

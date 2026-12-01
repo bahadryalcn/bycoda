@@ -3,6 +3,10 @@ import type {
   HostSession,
   ContextualSessionInput,
 } from "../../src/features/connections/model/protocol";
+import { withChatCitations } from "../../src/features/sessions/model/chatCitation";
+import { CUT_MARKER } from "../../src/features/sessions/model/quotedData";
+import { SECOND_OPINION_MAX_CHARS } from "../../src/features/sessions/model/secondOpinion";
+import { terminalResultFixture } from "../../src/features/sessions/model/terminalResult.fixture";
 import { previewContextualSession } from "./contextual-session";
 import {
   DELEGATION_LIMITS,
@@ -70,8 +74,7 @@ describe("authoritative contextual preview", () => {
     const value = source();
     value.session.blocks[1]!.tool!.output = "unrelated output ".repeat(100_000);
     const preview = previewContextualSession(value, input);
-    expect(preview.contextText.length).toBeLessThan(16_000);
-    expect(JSON.stringify(preview).length).toBeLessThan(64_000);
+    expect(JSON.stringify(preview).length).toBeLessThan(16_000);
     expect(preview.contextText).toContain("Search is implemented");
     expect(preview.contextText).not.toContain("unrelated output");
     expect(previewContextualSession(value, { ...input, model: "other" }).digest).not.toBe(
@@ -80,30 +83,88 @@ describe("authoritative contextual preview", () => {
     value.session.blocks[2]!.text = "Changed report";
     expect(previewContextualSession(value, input).digest).not.toBe(preview.digest);
   });
-  it("rejects excessive turn metadata instead of silently executing a different clipped packet", () => {
-    const value = source();
-    value.session.blocks.splice(
-      1,
-      0,
-      ...Array.from({ length: 1001 }, (_, index) => ({
+  describe.each(["secondOpinion", "handoff"] as const)("a long turn in a %s", (mode) => {
+    const max = mode === "handoff" ? 16_000 : SECOND_OPINION_MAX_CHARS;
+    const preview = (value: HostSession) => previewContextualSession(value, { ...input, mode });
+
+    it("shortens a long request and names a large terminal result", () => {
+      const long = source();
+      long.session.blocks[0]!.text = "Check the shop. ".repeat(5_000);
+      expect(preview(long).request.length).toBeLessThanOrEqual(2_000);
+      expect(preview(long).request).toContain(CUT_MARKER);
+
+      const result = source();
+      result.session.blocks[0]!.text = withChatCitations("Why does [quote1] fail?", [
+        { ...terminalResultFixture, text: "✓ şğıİöçü ".repeat(2_000) },
+      ]);
+      expect(result.session.blocks[0]!.text.length).toBeGreaterThan(16_000);
+      const { request, contextText } = preview(result);
+      expect(request).toBe("Why does pnpm test fail?");
+      expect(contextText).toContain("Why does pnpm test fail?");
+      expect(contextText).not.toContain("bycoda-citation:");
+    });
+
+    it("takes a turn with thousands of blocks and binds all of them", () => {
+      const value = source();
+      const tools = Array.from({ length: 3_000 }, (_, index) => ({
         id: `tool-${index}`,
         role: "tool" as const,
         text: "Tool",
-      })),
-    );
-    expect(() => previewContextualSession(value, input)).toThrow(/review limit/);
-    const path = source();
-    path.session.blocks[1]!.tool = {
-      callId: "edit",
-      kind: "edit",
-      status: "completed",
-      preview: { path: "x".repeat(4097) },
-    };
-    expect(() => previewContextualSession(path, input)).toThrow(/review limit/);
-    const request = source();
-    request.session.blocks[0]!.text = "x".repeat(16_001);
-    expect(() => previewContextualSession(request, input)).toThrow(/review limit/);
+      }));
+      value.session.blocks.splice(1, 0, ...tools);
+      const first = preview(value);
+      expect(first.turnBlockIds).toHaveLength(200);
+      // Beyond the listed ids, so only the digest can tell.
+      value.session.blocks = value.session.blocks.map((block) =>
+        block.id === "tool-2999" ? { ...block, id: "changed" } : block,
+      );
+      expect(preview(value).digest).not.toBe(first.digest);
+    });
+
+    it("fits its message when every field is too long", () => {
+      // Each of these gets longer in JSON, or is many UTF-16 units per visible character.
+      for (const text of ["\u0001", "`", '"\\\n', "👨‍👩‍👧‍👦", "界", "şç✓ "]) {
+        const value = source();
+        value.session.blocks[0]!.text = text.repeat(6_000);
+        value.session.blocks[0]!.ciContext = text.repeat(2_000);
+        value.session.blocks[2]!.text = `Reply ${text.repeat(40_000)} end`;
+        value.session.blocks.splice(
+          2,
+          0,
+          ...Array.from({ length: 60 }, (_, index) => ({
+            id: `edit-${index}`,
+            role: "tool" as const,
+            text: "Edit",
+            tool: {
+              callId: `edit-${index}`,
+              kind: "edit",
+              status: "completed" as const,
+              preview: {
+                kind: "write" as const,
+                path: `${index}${text.trim().repeat(5_000)}/${index}.ts`,
+              },
+            },
+          })),
+        );
+        const result = preview(value);
+        expect(result.contextText.length).toBeLessThanOrEqual(max);
+        expect(result.files.every((file) => file.length <= 300)).toBe(true);
+        expect(result.contextText.isWellFormed()).toBe(true);
+      }
+    });
   });
+
+  it("sends a normal reply whole and marks a longer one", () => {
+    const value = source();
+    const reply = `First finding. ${"The shop total is wrong. ".repeat(700)}Last finding.`;
+    value.session.blocks[2]!.text = reply;
+    expect(previewContextualSession(value, input).contextText).toContain(reply);
+    value.session.blocks[2]!.text = reply.repeat(2);
+    const { contextText } = previewContextualSession(value, input);
+    expect(contextText).toContain(`${CUT_MARKER}\\n`);
+    expect(contextText).toContain("Last finding.");
+  });
+
   it("uses only the selected completed turn and never leaks a later reply into its review", () => {
     const value = source();
     value.session.blocks.push(

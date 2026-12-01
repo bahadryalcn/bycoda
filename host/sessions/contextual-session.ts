@@ -16,10 +16,17 @@ import {
 import {
   buildSecondOpinionRequest,
   harnessForTurn,
+  SECOND_OPINION_MAX_CHARS,
+  shortFilePath,
+  shortUserRequest,
   turnEditedFiles,
-  turnUserRequest,
 } from "../../src/features/sessions/model/secondOpinion";
 import { runtimeModeUnavailableReason } from "../../src/features/sessions/model/session";
+
+/** The most that a handoff card takes (`readHandoffCard`). */
+const HANDOFF_MAX_CHARS = 16_000;
+/** Block ids that the preview lists. The digest always covers all of them. */
+const LISTED_BLOCKS = 200;
 
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
@@ -74,15 +81,19 @@ export function previewContextualSession(
     throw new Error("Choose a different provider or model for a second opinion.");
   const cwd = source.session.worktreeCwd || source.session.cwd;
   const sliced = sessionThroughTurn(source.session, turn);
-  const request = turnUserRequest(turn);
+  const request = shortUserRequest(turn);
   const second =
     input.mode === "secondOpinion"
       ? buildSecondOpinionRequest({ from, to: input.harness, turn, cwd })
       : undefined;
   const contextText = second?.prompt ?? buildDeterministicHandoff(sliced);
-  const files = turnEditedFiles(input.mode === "handoff" ? sliced.blocks : turn, cwd);
+  const files = turnEditedFiles(input.mode === "handoff" ? sliced.blocks : turn, cwd).map(
+    shortFilePath,
+  );
   const turnBlockIds = turn.map((block) => block.id);
   const sourceSettings = source.session.modelSettings ?? {};
+  // What the turn holds is shortened above, so a long turn is never refused here. These check the
+  // conversation's own fields, which must stay exact, and that the context fits its message.
   const boundedStrings: [unknown, number][] = [
     [source.session.id, 200],
     [source.projectId, 200],
@@ -91,13 +102,9 @@ export function previewContextualSession(
     [source.session.model, 200],
     [source.session.branch ?? "", 4096],
     [source.session.providerAccountId ?? "", 512],
-    [contextText, 16_000],
-    [request, 16_000],
-    ...files.map((file): [unknown, number] => [file, 4096]),
-    ...turnBlockIds.map((id): [unknown, number] => [id, 200]),
+    [contextText, second ? SECOND_OPINION_MAX_CHARS : HANDOFF_MAX_CHARS],
   ];
   if (
-    turnBlockIds.length > 1000 ||
     Object.keys(sourceSettings).length > 20 ||
     Object.entries(sourceSettings).some(
       ([key, value]) =>
@@ -107,9 +114,7 @@ export function previewContextualSession(
     ) ||
     boundedStrings.some(([value, limit]) => typeof value !== "string" || value.length > limit)
   )
-    throw new Error(
-      "The recorded context exceeds the review limit. Select a smaller completed turn.",
-    );
+    throw new Error("This conversation's details exceed the review limit.");
   // Bind exact outgoing content and its source identity, not unbounded historical tool output.
   // The independent revision check above still rejects a changed source before first adoption.
   const packet = JSON.stringify(
@@ -133,10 +138,6 @@ export function previewContextualSession(
       contextText,
     }),
   );
-  if (new TextEncoder().encode(packet).length > 64_000)
-    throw new Error(
-      "The recorded context exceeds the review limit. Select a smaller completed turn.",
-    );
   const digest = createHash("sha256").update(packet).digest("hex");
   return {
     ...input,
@@ -148,7 +149,7 @@ export function previewContextualSession(
     runtimeMode: source.session.runtimeMode,
     request,
     files,
-    turnBlockIds,
+    turnBlockIds: turnBlockIds.slice(0, LISTED_BLOCKS),
     contextText,
     ...(second ? { secondOpinion: second.options.secondOpinion } : {}),
   };
