@@ -305,12 +305,19 @@ export class HostNotes {
           : placeholder(title);
         if (!slug || (existing?.slugPending && !pending)) {
           const base = words(title).slice(0, 48).replace(/-$/, "") || "note";
+          // One index range read: a query per suffix makes same-titled notes quadratic.
+          // "." is the character after "-"; the base holds only [a-z0-9-].
+          const taken = new Set(
+            (
+              await this.store.db
+                .prepare(
+                  "SELECT slug FROM notes WHERE slug=? UNION ALL SELECT slug FROM notes WHERE slug>=? AND slug<? AND slug GLOB ?",
+                )
+                .all(base, `${base}-`, `${base}.`, `${base}-[0-9]*`)
+            ).map((row) => row.slug),
+          );
           slug = base;
-          for (
-            let index = 1;
-            await this.store.db.prepare("SELECT 1 FROM notes WHERE slug=?").get(slug);
-            index++
-          )
+          for (let index = 1; taken.has(slug); index++)
             slug = index < 1000 ? `${base}-${index + 1}` : `${base}-${now}-${index}`;
         }
         const sourceCwd =

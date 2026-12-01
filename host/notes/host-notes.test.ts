@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { HostStore } from "../store";
 import { HostNotes } from "./host-notes";
 import { createHostNotesService } from "../domains/notes/service";
@@ -178,6 +178,30 @@ describe("notes in host.db", () => {
     ).rejects.toThrow("deleted on the computer");
     expect(await notes.get("a")).toBeNull();
   });
+  it("gives same-titled notes the first free slug in a bounded number of queries", async () => {
+    const { store, notes } = fixture();
+    await notes.ready;
+    const note = { title: "Plan", body: "", tags: [] };
+    const slugs: string[] = [];
+    const prepare = vi.spyOn(store.db, "prepare");
+    const queries: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      prepare.mockClear();
+      slugs.push((await notes.save({ ...note, id: `plan-${i}` }, 0)).slug);
+      queries.push(prepare.mock.calls.length);
+    }
+    expect(slugs).toEqual(["plan", ...Array.from({ length: 11 }, (_, i) => `plan-${i + 2}`)]);
+    expect(new Set(queries)).toEqual(new Set([3]));
+    prepare.mockRestore();
+
+    // Neighbouring titles neither block a suffix nor hide a gap.
+    const gap = (await notes.get("plan-4"))!;
+    await notes.delete(gap.id, gap.updatedAt);
+    await notes.save({ ...note, title: "Plan 4b", id: "neighbour" }, 0);
+    expect((await notes.save({ ...note, id: "refill" }, 0)).slug).toBe("plan-5");
+    expect((await notes.save({ ...note, title: "Pla", id: "shorter" }, 0)).slug).toBe("pla");
+  });
+
   it("finalizes a generated slug only once and returns bounded project previews", async () => {
     const { notes } = fixture();
     const created = await notes.save(

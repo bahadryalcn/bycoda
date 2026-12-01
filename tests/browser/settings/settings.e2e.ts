@@ -133,6 +133,8 @@ for (const theme of ["dark", "light"])
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800]) {
     test(`design creation previews saves and reapplies: ${theme} ${width}`, async ({ page }) => {
+      // The studio draws live scenes; without a GPU the whole flow takes about a minute.
+      test.setTimeout(180_000);
       await page.setViewportSize({ width, height: 1000 });
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.route("http://background-preview.test/**", async (route) => {
