@@ -222,6 +222,12 @@
       const scale = Math.min(1, 1920 / Math.max(1, innerWidth), 1080 / Math.max(1, innerHeight));
       const width = Math.max(1, Math.round(innerWidth * scale)),
         height = Math.max(1, Math.round(innerHeight * scale));
+      // The frame may have had no size when the reflection was created; it only ever grows.
+      const mirror = reflection.getRenderTarget();
+      mirror.setSize(
+        Math.max(mirror.width, Math.min(1024, innerWidth)),
+        Math.max(mirror.height, Math.min(768, innerHeight)),
+      );
       renderer.setSize(width, height, false);
       camera.aspect = width / height;
       camera.updateProjectionMatrix();

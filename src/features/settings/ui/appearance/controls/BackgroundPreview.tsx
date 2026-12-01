@@ -4,7 +4,7 @@ import { ChatBackgroundMedia } from "../../ChatBackgroundMedia";
 import { Button } from "../../../../../shared/ui/Button";
 import { Dices } from "../../../../../shared/ui/icons";
 import { workspaceBackgroundImage } from "../../../../../shared/theme/workspaceBackground";
-import { useDecorativeMotionEnabled } from "../../../model/decorativeMotion";
+import { useBackgroundPlaybackEnabled } from "../../../model/decorativeMotion";
 import {
   saveLiveBackground,
   saveLiveBackgroundIntensity,
@@ -61,7 +61,7 @@ export function BackgroundPreview({
   background: WorkspaceBackground;
 }) {
   useLocale();
-  const motionEnabled = useDecorativeMotionEnabled();
+  const motionEnabled = useBackgroundPlaybackEnabled();
   const src = chatBackgroundSrc(appearance.chatBackgroundPath);
   const hasImage = Boolean(appearance.chatBackgroundPath && src);
   const hasLive = effect !== "none";

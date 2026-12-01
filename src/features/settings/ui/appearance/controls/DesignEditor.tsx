@@ -1,13 +1,11 @@
-import { useRef, useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { chatBackgroundKind } from "../../../../../shared/lib/chatBackgroundKind";
-import { errorText } from "../../../../../shared/lib/errors";
 import { projectKey } from "../../../../../shared/lib/paths";
 import { Badge } from "../../../../../shared/ui/Badge";
 import { Button } from "../../../../../shared/ui/Button";
 import type { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
-import { ErrorDetails } from "../../../../../shared/ui/ErrorDetails";
 import { InfoPopover } from "../../../../../shared/ui/InfoPopover";
 import { Select } from "../../../../../shared/ui/Select";
 import { SettingsFeedback } from "../../../../../shared/ui/settings";
@@ -18,20 +16,14 @@ import {
   pickAndSaveChatBackground,
   validateChatBackgroundMedia,
 } from "../../../../projects/public/chatBackground";
-import {
-  loadProjectChatBackgroundSettings,
-  subscribeProjectChatBackground,
-} from "../../../../projects/public/projectChatBackground";
-import {
-  loadChatBackgroundPath,
-  subscribeChatBackgroundPath,
-  subscribeThemeStorage,
-} from "../../../model/appearance";
+import { loadProjectChatBackgroundSettings } from "../../../../projects/public/projectChatBackground";
+import { loadChatBackgroundPath } from "../../../model/appearance";
 import { captureAppearanceSnapshot } from "../../../model/appearanceSnapshot";
 import {
   loadMotionChoice,
   saveDecorativeMotionEnabled,
   useBackgroundPlaybackEnabled,
+  usePrefersReducedMotion,
   useSystemReducedMotion,
 } from "../../../model/decorativeMotion";
 import {
@@ -42,7 +34,7 @@ import {
 } from "../../../model/designs";
 import { authoredSceneSource } from "../../../model/designSource";
 import { useLiveBackground } from "../../../model/liveBackground";
-import { SAVED_THEME_NAME_MAX, useSavedThemes, type SavedTheme } from "../../../model/savedThemes";
+import { SAVED_THEME_NAME_MAX, useSavedThemes } from "../../../model/savedThemes";
 import { loadLandscapeExample, previewEditedSource } from "../../../runtime/createDesign";
 import {
   readDraftSlot,
@@ -50,40 +42,13 @@ import {
   useDraftSlot,
   writeDraftSlot,
 } from "../../../runtime/designDrafts";
-import {
-  applyDesign,
-  canRemoveApplied,
-  openSavedDesign,
-  removeAppliedDesign,
-  saveDesign,
-} from "../../../runtime/savedDesigns";
+import { applyDesign, canRemoveApplied, saveDesign } from "../../../runtime/savedDesigns";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { DesignPreview } from "./DesignPreview";
-import { SavedDesignLibrary } from "./SavedDesignLibrary";
-
-function subscribeSelection(listener: () => void) {
-  const releases = [
-    subscribeChatBackgroundPath(listener),
-    subscribeThemeStorage(listener),
-    subscribeProjectChatBackground(listener),
-  ];
-  return () => releases.forEach((release) => release());
-}
-
-function selection(project?: string) {
-  if (project) return JSON.stringify(loadProjectChatBackgroundSettings(projectKey(project)));
-  const { image, motion, live } = captureAppearanceSnapshot();
-  return JSON.stringify({ path: loadChatBackgroundPath(), image, motion, live });
-}
+import { readSelection, removeCurrentDesign, subscribeSelection } from "./designSelection";
 
 async function readSource(path: string) {
   return authoredSceneSource(await invoke<string>("read_chat_background_html", { path }));
-}
-
-/** A saved design with its authored source, without the bundled runtime. */
-async function openTheme(theme: SavedTheme): Promise<DesignDraft> {
-  const draft = await openSavedDesign(theme);
-  return draft.source ? { ...draft, source: authoredSceneSource(draft.source) } : draft;
 }
 
 async function importedDraft(): Promise<DesignDraft | null> {
@@ -139,17 +104,21 @@ async function currentDraft(kind: DesignKind, project?: string): Promise<DesignD
 /** Says why a moving design stands still, and offers the switch when that is the owner's choice. */
 function MotionNotice({ draft }: { draft: DesignDraft }) {
   useBackgroundPlaybackEnabled(); // Re-renders when the choice below changes.
-  const reduced = useSystemReducedMotion();
+  // The app's own scenes follow "Follow system setting"; HTML and video always stop.
+  const preferred = usePrefersReducedMotion();
+  const system = useSystemReducedMotion();
+  const preset = draft.kind === "motion";
+  const reduced = preset ? preferred : system;
+  const choice = preset ? draft.look.motion?.motionChoice : undefined;
   const media = draft.path ? chatBackgroundKind(draft.path) : null;
-  const moves = draft.kind === "motion" ? draft.look.motion?.decorative : media !== "image";
-  if (!moves) return null;
+  if (preset ? choice === false : media === "image") return null;
   if (reduced)
     return (
       <SettingsFeedback state="warning">
         {t("Your system asks for reduced motion, so this stays still.")}
       </SettingsFeedback>
     );
-  if (draft.kind === "motion" || loadMotionChoice()) return null;
+  if (choice ?? loadMotionChoice()) return null;
   return (
     <SettingsFeedback
       state="warning"
@@ -160,11 +129,16 @@ function MotionNotice({ draft }: { draft: DesignDraft }) {
   );
 }
 
-/** Preview, save, apply and remove one kind of design, plus the saved designs. */
+/** Preview, save, apply and remove one kind of design. */
 export function DesignEditor({
   kind,
   appearance,
   project,
+  target,
+  onTarget,
+  working,
+  perform,
+  onError,
   onApplied,
   openDesign,
   confirm,
@@ -172,6 +146,13 @@ export function DesignEditor({
   kind: DesignKind;
   appearance: AppearanceSettings;
   project?: string;
+  /** Where Apply puts a background when the studio was opened for a project. */
+  target: "global" | "project";
+  onTarget: (target: "global" | "project") => void;
+  working: boolean;
+  /** Runs one studio action at a time and reports its error. */
+  perform: (action: () => Promise<unknown>) => Promise<void>;
+  onError: (error: unknown) => void;
   onApplied?: () => void;
   /** Makes a design the draft of its kind; asks before it replaces unsaved edits. */
   openDesign: (draft: DesignDraft) => Promise<void>;
@@ -181,16 +162,12 @@ export function DesignEditor({
   const slot = useDraftSlot(kind);
   const draft = followSavedLibrary(slot?.draft ?? null, useSavedThemes());
   const pending = sourcePending(slot);
-  const [working, setWorking] = useState(false);
-  const operation = useRef(false);
-  const [error, setError] = useState<unknown>(null);
   const [sourceOpen, setSourceOpen] = useState(false);
-  const [target, setTarget] = useState<"global" | "project">(project ? "project" : "global");
   const scopedProject = kind !== "motion" && target === "project" ? project : undefined;
   useLiveBackground(); // The live scene is part of the selection but not of its subscriptions.
   const active = useSyncExternalStore(
     subscribeSelection,
-    () => selection(scopedProject),
+    () => readSelection(scopedProject),
     () => "null",
   );
   const current = !!draft && designIsCurrent(draft, JSON.parse(active), !!scopedProject);
@@ -200,20 +177,6 @@ export function DesignEditor({
     (pending ? t("Update the preview before saving or applying source changes.") : undefined);
   const saveBlocked = blocked ?? (draft?.name.trim() ? undefined : t("Enter a design name."));
 
-  const perform = async (action: () => Promise<unknown>) => {
-    if (operation.current) return;
-    operation.current = true;
-    setWorking(true);
-    setError(null);
-    try {
-      await action();
-    } catch (cause) {
-      setError(cause);
-    } finally {
-      operation.current = false;
-      setWorking(false);
-    }
-  };
   const run = (action: () => Promise<unknown>) => void perform(action);
 
   const save = async (copy = false) => {
@@ -231,18 +194,8 @@ export function DesignEditor({
     onApplied?.();
   };
   const remove = async (applied: DesignDraft, from?: string) => {
-    await removeAppliedDesign(appearance, applied, from);
+    await removeCurrentDesign(appearance, applied, from);
     onApplied?.();
-  };
-  /** The design behind a saved entry, if the app shows it right now. */
-  const appliedTheme = async (theme: SavedTheme) => {
-    // Missing media cannot be shown, and it must not stop the owner from deleting the entry.
-    const opened = await openSavedDesign(theme).catch(() => null);
-    return opened &&
-      canRemoveApplied(opened) &&
-      designIsCurrent(opened, JSON.parse(selection()), false)
-      ? opened
-      : null;
   };
 
   return (
@@ -289,7 +242,7 @@ export function DesignEditor({
                     { value: "global", label: t("App") },
                     { value: "project", label: t("This project") },
                   ]}
-                  onValueChange={(value) => setTarget(value as "global" | "project")}
+                  onValueChange={(value) => onTarget(value as "global" | "project")}
                 />
               ) : null}
               <div className="design-studio-actions">
@@ -314,7 +267,7 @@ export function DesignEditor({
                         confirmLabel: t("Save"),
                         danger: false,
                         onConfirm: () => perform(() => save()),
-                      }).catch(setError);
+                      }).catch(onError);
                   }}
                 >
                   {draft.saved ? t("Save changes") : t("Save")}
@@ -357,7 +310,7 @@ export function DesignEditor({
                             ),
                         confirmLabel: t("Remove"),
                         onConfirm: () => remove(draft, scopedProject),
-                      }).catch(setError)
+                      }).catch(onError)
                     }
                   >
                     {scopedProject ? t("Remove from project") : t("Remove from app")}
@@ -375,7 +328,7 @@ export function DesignEditor({
                         message: t("Unsaved changes to {p0} will be lost.", { p0: draft.name }),
                         confirmLabel: t("Discard"),
                         onConfirm: () => writeDraftSlot(kind, undefined),
-                      }).catch(setError)
+                      }).catch(onError)
                     }
                   >
                     {t("Discard draft")}
@@ -422,20 +375,6 @@ export function DesignEditor({
               </>
             )}
           </div>
-          {error ? (
-            <SettingsFeedback
-              state="error"
-              onDismiss={() => setError(null)}
-              extra={
-                <ErrorDetails
-                  title={t("Could not complete this action.")}
-                  detail={errorText(error)}
-                />
-              }
-            >
-              {t("Could not complete this action.")}
-            </SettingsFeedback>
-          ) : null}
         </div>
       </div>
       {draft && slot && kind === "scene" && (sourceOpen || pending) ? (
@@ -493,15 +432,6 @@ export function DesignEditor({
           </div>
         </div>
       ) : null}
-      <SavedDesignLibrary
-        disabled={working}
-        disabledReason={waitReason}
-        onError={setError}
-        onOpen={(theme) => perform(async () => openDesign(await openTheme(theme)))}
-        onApply={(theme) => perform(async () => apply(await openSavedDesign(theme)))}
-        appliedTheme={appliedTheme}
-        onRemove={(applied) => remove(applied)}
-      />
     </div>
   );
 }

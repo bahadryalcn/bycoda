@@ -29,14 +29,17 @@ it("keeps a generated preset's live scene and lets it move on a fast display", a
   noteDisplayRefreshRate(240);
   const draft = await preset({ background: { liveScene: "silk", liveIntensity: 40 } });
   expect(draft.look.live).toEqual({ scene: "silk", intensity: 0.4 });
-  expect(draft.look.motion?.decorative).toBe(true);
+  expect(draft.look.motion).not.toHaveProperty("motionChoice");
   expect(designLook("motion", draft.look).live?.scene).toBe("silk");
 });
 
-it("respects a preset that turns motion off and the owner's own choice", async () => {
-  expect((await preset({ motion: { decorative: false } })).look.motion?.decorative).toBe(false);
+it("stores only a motion switch the preset asks for, never the owner's current one", async () => {
+  for (const decorative of [false, true])
+    expect((await preset({ motion: { decorative } })).look.motion?.motionChoice).toBe(decorative);
   saveDecorativeMotionEnabled(false);
-  expect((await preset({ motion: { showCrew: true } })).look.motion?.decorative).toBe(false);
+  expect((await preset({ motion: { showCrew: true } })).look.motion).not.toHaveProperty(
+    "motionChoice",
+  );
 });
 
 it("rejects a reply with neither motion settings nor a scene", async () => {

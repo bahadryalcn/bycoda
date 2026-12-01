@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  fillPrompt,
   readGeneratorValue,
   resetGeneratorSession,
   useGeneratorState,
@@ -47,6 +48,18 @@ describe("theme generator session", () => {
       {},
     );
     expect(readGeneratorValue("chipImages", {})).toEqual({ 1: "done" });
+  });
+
+  it("shows an opened design's description but never replaces typed text", () => {
+    const prompt = () => readGeneratorValue("prompt", "");
+    fillPrompt("A lake");
+    expect(prompt()).toBe("A lake");
+    fillPrompt("A forest");
+    fillPrompt("");
+    expect(prompt()).toBe("A forest");
+    writeGeneratorValue("prompt", "A forest at night", "");
+    fillPrompt("A lake");
+    expect(prompt()).toBe("A forest at night");
   });
 
   it("returns the same seeded value on every read so snapshots stay stable", () => {

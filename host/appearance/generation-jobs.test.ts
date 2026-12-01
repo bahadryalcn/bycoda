@@ -160,8 +160,33 @@ it("keeps jobs private to their owner, dismisses settled ones and forgets old re
   expect(() => jobs.result(first.jobId, "other")).toThrow("no longer available");
   expect(jobs.dismiss(first.jobId, "owner")).toEqual({ dismissed: true });
   expect(jobs.list("owner").jobs).toHaveLength(1);
-  advance(50 * 60_000);
+  advance(24 * 60 * 60_000 - 1);
+  expect(jobs.result(second.jobId, "owner")).toEqual(result);
+  advance(1);
   expect(jobs.list("owner").jobs).toEqual([]);
+});
+
+it("never drops an unread result and refuses new work at the limit instead", async () => {
+  const { jobs, run, runs, advance } = harness();
+  const inputs = Array.from({ length: 48 }, () => params());
+  for (const [index, input] of inputs.entries()) {
+    jobs.start(input, "owner", unwatched);
+    runs[index].resolve(result);
+    await settle();
+  }
+  expect(jobs.list("owner").jobs).toHaveLength(48);
+  expect(() => jobs.start(params(), "owner", unwatched)).toThrow("Too many finished results");
+  expect(run).toHaveBeenCalledTimes(48);
+  // Repeating a known start is still answered, and another device has its own limit.
+  expect(jobs.start(inputs[0], "owner", unwatched).status).toBe("done");
+  expect(jobs.start(params(), "other", unwatched).status).toBe("running");
+  // A reply can get lost, so a read result stays protected for an hour.
+  for (const input of inputs) jobs.result(input.jobId, "owner");
+  advance(60 * 60_000 - 1);
+  expect(jobs.list("owner").jobs).toHaveLength(48);
+  advance(1);
+  expect(jobs.list("owner").jobs).toHaveLength(12);
+  expect(jobs.start(params(), "owner", unwatched).status).toBe("running");
 });
 
 it("rejects a prompt that is too long for its kind before any provider work", () => {

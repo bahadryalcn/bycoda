@@ -37,6 +37,84 @@
       Object.freeze(property.value);
     }
   }
+  // Scenes play on fast displays too, so every frame callback shares one cap of about 30 a
+  // second. Callbacks get the display's own time. It moves forward (by 1 ms at most) only when a
+  // step would be shorter than STEP, so a scene's own 30 fps check never skips every other frame.
+  const request = globalThis.requestAnimationFrame;
+  if (typeof request === "function") {
+    const STEP = 33.34;
+    const queued = new Map();
+    let running = new Map();
+    let lastId = 0;
+    let previous = -Infinity;
+    let armed = false;
+    const arm = () => {
+      if (armed || !queued.size) return;
+      armed = true;
+      request.call(globalThis, tick);
+    };
+    const tick = (now) => {
+      armed = false;
+      const time = Math.max(now, previous + STEP);
+      if (time - now <= 1 && queued.size) {
+        previous = time;
+        running = new Map(queued);
+        queued.clear();
+        for (const [id, callback] of running) {
+          running.delete(id);
+          try {
+            callback(time);
+          } catch (error) {
+            // As in the browser, one failing callback never stops the others.
+            setTimeout(() => {
+              throw error;
+            });
+          }
+        }
+      }
+      arm();
+    };
+    const requestFrame = (callback) => {
+      if (typeof callback !== "function") throw new TypeError("A frame callback is required");
+      queued.set(++lastId, callback);
+      arm();
+      return lastId;
+    };
+    const cancelFrame = (id) => {
+      queued.delete(Number(id));
+      running.delete(Number(id));
+    };
+    for (const [key, value] of [
+      ["requestAnimationFrame", requestFrame],
+      ["webkitRequestAnimationFrame", requestFrame],
+      ["cancelAnimationFrame", cancelFrame],
+      ["webkitCancelAnimationFrame", cancelFrame],
+      ["webkitCancelRequestAnimationFrame", cancelFrame],
+    ])
+      if (key in globalThis)
+        Object.defineProperty(globalThis, key, { value, writable: false, configurable: false });
+
+    // A nested frame can run its script before it has a size. The browser may then never send
+    // `resize`, and a canvas sized from the window would stay 1x1, stretched to one flat color.
+    // Once the frame has a size and the scene has loaded, send the event the browser left out.
+    const unsized = () => globalThis.innerWidth === 0 || globalThis.innerHeight === 0;
+    if (unsized()) {
+      let resized = false;
+      const onResize = () => {
+        resized = !unsized() && document.readyState === "complete";
+      };
+      addEventListener("resize", onResize);
+      const check = () => {
+        if (!resized && (unsized() || document.readyState !== "complete")) {
+          request.call(globalThis, check);
+          return;
+        }
+        removeEventListener("resize", onResize);
+        if (!resized) dispatchEvent(new Event("resize"));
+      };
+      request.call(globalThis, check);
+    }
+  }
   // CSP frame-src does not cover about:blank, so a frame would be a fresh realm with
   // unpatched constructors. Refuse to create, expose or keep any nested browsing context.
   if (typeof Document === "undefined" || typeof MutationObserver === "undefined") return;

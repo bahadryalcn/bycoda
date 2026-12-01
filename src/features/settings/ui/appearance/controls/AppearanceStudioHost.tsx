@@ -50,7 +50,7 @@ function GenerationToast() {
   const title = failed
     ? generationFailedLabel(failed)
     : active
-      ? visible.length > 1
+      ? visible.length > 1 && !visible.every((entry) => entry.waiting)
         ? t("{p0} generations running", { p0: visible.length })
         : generationRunningLabel(job)
       : t("Your design is ready");
@@ -64,7 +64,7 @@ function GenerationToast() {
       title={title}
       message={job.name}
       historyMessage=""
-      detail={failed?.detail}
+      detail={failed ? failed.detail : active ? job.startError : undefined}
       action={{
         label: t("Open"),
         ariaLabel: t("Open Generate with AI"),

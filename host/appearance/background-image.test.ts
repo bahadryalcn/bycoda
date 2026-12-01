@@ -1,4 +1,4 @@
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, utimes } from "node:fs/promises";
 import { describe, expect, it, vi } from "vitest";
 import { backgroundImagePrompt, generateAppearanceBackgroundImage } from "./background-image";
 import type { SocialImageAdapters } from "../social/social-images";
@@ -71,6 +71,33 @@ describe("appearance background image", () => {
       await expect(readFile(second.path)).resolves.toEqual(Buffer.from(png()));
     } finally {
       await Promise.all([rm(first.path, { force: true }), rm(second.path, { force: true })]);
+    }
+  });
+
+  it("keeps an image longer than the 24 hours its job stays listed", async () => {
+    const adapters: SocialImageAdapters = {
+      codex: {
+        capability: async () => available("codex"),
+        generate: async () => ({ bytes: png(), model: "native-default" }),
+      },
+    };
+    const draw = () =>
+      generateAppearanceBackgroundImage({ prompt: "trees", provider: "codex" }, adapters);
+    const age = (path: string, hours: number) => {
+      const time = new Date(Date.now() - hours * 3_600_000);
+      return utimes(path, time, time);
+    };
+    const kept = await draw();
+    const expired = await draw();
+    const paths = [kept.path, expired.path];
+    try {
+      await age(kept.path, 24.5);
+      await age(expired.path, 26);
+      paths.push((await draw()).path);
+      await expect(readFile(kept.path)).resolves.toEqual(Buffer.from(png()));
+      await expect(readFile(expired.path)).rejects.toThrow(/ENOENT/);
+    } finally {
+      await Promise.all(paths.map((path) => rm(path, { force: true })));
     }
   });
 

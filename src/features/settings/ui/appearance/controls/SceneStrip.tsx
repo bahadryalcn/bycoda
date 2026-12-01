@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocale } from "../../../../../shared/i18n";
 import { RadioGroup } from "../../../../../shared/ui/RadioGroup";
-import { useDecorativeMotionEnabled } from "../../../model/decorativeMotion";
+import { useBackgroundPlaybackEnabled } from "../../../model/decorativeMotion";
 import {
   LIVE_BACKGROUNDS,
   liveBackgroundLabel,
@@ -26,7 +26,7 @@ export function SceneStrip({
   label: string;
 }) {
   useLocale();
-  const motionEnabled = useDecorativeMotionEnabled();
+  const motionEnabled = useBackgroundPlaybackEnabled();
   const groupRef = useRef<HTMLDivElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [playing, setPlaying] = useState<LiveBackground | null>(null);

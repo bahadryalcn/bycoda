@@ -18,7 +18,7 @@ import {
 import { sourcePending, useDraftSlot } from "../../../runtime/designDrafts";
 import { AppearanceModelPicker } from "./AppearanceModelPicker";
 import { ImageProviderButton } from "./ImageProviderButton";
-import { generatorSession, useGeneratorState } from "./themeGeneratorSession";
+import { generatorSession, useGeneratorState, writeGeneratorValue } from "./themeGeneratorSession";
 import type { BackgroundImageProvider } from "./themeSuggestionRequest";
 import { useThemeGeneratorModel } from "./useThemeGeneratorModel";
 
@@ -85,6 +85,8 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
 
   const submit = () => {
     if (blocked || busy) return;
+    // The job keeps this text, so opening a design may replace it.
+    writeGeneratorValue("replaceablePrompt", prompt, "");
     startAppearanceJob(
       {
         kind,
@@ -171,6 +173,7 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
           disabled={!!blocked || busy}
           disabledReason={blocked}
           startIcon={<Sparkles />}
+          shortcut="Mod+Enter"
           onClick={submit}
         >
           {action}

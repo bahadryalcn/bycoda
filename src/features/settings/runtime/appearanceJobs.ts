@@ -4,6 +4,7 @@ import type { z } from "zod";
 import { t } from "../../../shared/i18n";
 import { startForegroundPolling } from "../../../shared/lib/foregroundPolling";
 import { createStoredSetting } from "../../../shared/lib/storedSetting";
+import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import {
   AppearanceJobCancelResultSchema,
   AppearanceJobDismissResultSchema,
@@ -15,6 +16,7 @@ import {
 import type { RemoteMachine } from "../../connections";
 import { remoteRequest } from "../../connections/public/connections";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
+import { classifyRemoteError } from "../../connections/public/remoteFailure";
 import {
   readGeneratorValue,
   useGeneratorState,
@@ -53,29 +55,71 @@ export type AppearanceJobView = Omit<HostJob, "status" | "error"> &
     hostDone?: boolean;
     /** The Host has answered for this job. Before that, its absence proves nothing. */
     confirmed: boolean;
+    /** Why the start has no answer. The Host may still have started the job. */
     startError?: string;
+    /** The Host does not answer, so nothing here says that the job runs. */
+    waiting?: boolean;
+    /** Shown as failed after a long wait, but the Host may still hold this job. */
+    unresolved?: boolean;
     /** Started in this window. Its result is placed at once; a recovered one waits for Open. */
     request?: AppearanceJobRequest;
   };
 
 const KEY = "generationJobs";
 const EMPTY: AppearanceJobView[] = [];
-const FINISHED_LIMIT = 12;
+const FINISHED_LIMIT = 48;
 const RUNNING_POLL_MS = 2_000;
 const RECOVERY_POLL_MS = 15_000;
+/** How long the Host may stay silent before a job stops looking like it runs. */
+const UNANSWERED_MS = 30_000;
+/** The Host has answered for a job, so what was assumed without an answer no longer holds. */
+const ANSWERED = {
+  confirmed: true,
+  startError: undefined,
+  waiting: undefined,
+  unresolved: undefined,
+} as const;
 
-/** A removed job must not come back through a list that was already on its way. */
+function storedIds(key: string, event: string) {
+  return createStoredSetting<string>({
+    key,
+    event,
+    fallback: "",
+    parse: (raw) => raw,
+    serialize: (value) => value,
+    storageEvents: true,
+  });
+}
+const ids = (value: string) => value.split(" ").filter(Boolean);
+
+/**
+ * A removed job must not come back through a list that was already on its way. The other windows
+ * need to know too, or they would report a failure when the Host no longer lists it.
+ */
 const dismissed = new Set<string>();
+const dismissedJobs = storedIds(
+  "bycoda.appearanceJobsDismissed.v1",
+  "bycoda:appearancejobsdismissed",
+);
+const isDismissed = (jobId: string) =>
+  dismissed.has(jobId) || ids(dismissedJobs.load()).includes(jobId);
+
 let recovered = false;
+/** When the Host's silence began; null while it answers. */
+let unansweredSince: number | null = null;
 let poll: ReturnType<typeof startForegroundPolling> | undefined;
 
 export function isActiveJob(job: AppearanceJobView): boolean {
   return job.phase === "running" || job.phase === "cancelling" || job.phase === "saving";
 }
 
-/** Still waiting for the Host; a job that is being saved is not. */
+/** Still waiting for the Host's answer; a job that is being saved is not. */
 function isPending(job: AppearanceJobView): boolean {
-  return job.phase === "running" || job.phase === "cancelling";
+  return job.phase === "running" || job.phase === "cancelling" || !!job.unresolved;
+}
+
+function hasContent(job: AppearanceJobView): boolean {
+  return !!(job.draft || job.image || job.suggestions);
 }
 
 export function readAppearanceJobs(): AppearanceJobView[] {
@@ -95,7 +139,14 @@ function write(change: (jobs: AppearanceJobView[]) => AppearanceJobView[]) {
     KEY,
     (jobs) => {
       let finished = 0;
-      return change(jobs).filter((job) => isActiveJob(job) || finished++ < FINISHED_LIMIT);
+      // A result nobody has opened is never dropped to make room.
+      return change(jobs).filter(
+        (job) =>
+          isActiveJob(job) ||
+          job.unresolved ||
+          (job.hostDone && !hasContent(job)) ||
+          finished++ < FINISHED_LIMIT,
+      );
     },
     EMPTY,
   );
@@ -114,17 +165,54 @@ function update(jobId: string, patch: Partial<AppearanceJobView>) {
   });
 }
 
+async function localMachine(): Promise<RemoteMachine> {
+  const machine = (await invoke<RemoteMachine[]>("remote_machines"))?.find(isLocalSyncMachine);
+  if (!machine) throw new Error(t("Local host unavailable"));
+  return machine;
+}
+
 async function call<T>(
   schema: { parse: (value: unknown) => T },
   method: string,
   params: object,
   userInitiated = true,
+  target?: RemoteMachine,
 ): Promise<T> {
-  const machine = (await invoke<RemoteMachine[]>("remote_machines"))?.find(isLocalSyncMachine);
-  if (!machine) throw new Error(t("Local host unavailable"));
-  return schema.parse(
-    await remoteRequest(machine.id, method, params, false, userInitiated, machine.environmentId),
-  );
+  const { id, environmentId } = target ?? (await localMachine());
+  return schema.parse(await remoteRequest(id, method, params, false, userInitiated, environmentId));
+}
+
+/** Sends a start once. Only a start that certainly never ran fails at once. */
+async function sendStart(jobId: string, request: AppearanceJobRequest) {
+  const reason = (error: unknown) =>
+    themeSuggestionFailureDetail(error) || t("Local host unavailable");
+  const fail = (error: unknown) => {
+    const job = find(jobId);
+    if (!job || !isPending(job)) return;
+    if (job.phase === "cancelling") update(jobId, { ...ANSWERED, phase: "cancelled" });
+    else update(jobId, { ...ANSWERED, phase: "failed", detail: reason(error) });
+  };
+  let machine: RemoteMachine;
+  try {
+    machine = await localMachine();
+  } catch (error) {
+    fail(error); // Nothing was sent.
+    return;
+  }
+  const params = { ...request, jobId };
+  try {
+    merge(await call(AppearanceJobSchema, "appearance.jobs.start", params, true, machine));
+  } catch (error) {
+    // The Host does not know the method, or this app refused to send the request.
+    if (["outdated", "unsupported", "disabled"].includes(classifyRemoteError(error).kind)) {
+      fail(error);
+      return;
+    }
+    const job = find(jobId);
+    if (job && isPending(job) && !job.confirmed)
+      update(jobId, { startError: reason(error), waiting: true });
+    poll?.refresh();
+  }
 }
 
 /**
@@ -151,20 +239,12 @@ export function startAppearanceJob(
     },
     ...jobs,
   ]);
-  void call(AppearanceJobSchema, "appearance.jobs.start", { ...request, jobId }).then(
-    merge,
-    (error: unknown) => {
-      update(jobId, {
-        startError: themeSuggestionFailureDetail(error) || t("Local host unavailable"),
-      });
-      poll?.refresh();
-    },
-  );
+  void sendStart(jobId, request).catch(console.error);
   return jobId;
 }
 
 function merge(host: HostJob) {
-  if (dismissed.has(host.jobId)) return;
+  if (isDismissed(host.jobId)) return;
   const { status, error, ...job } = host;
   const known = find(host.jobId);
   if (!known) {
@@ -175,45 +255,84 @@ function merge(host: HostJob) {
     return;
   }
   if (!isPending(known)) return;
+  // Its real outcome is news, even if the owner has already seen the assumed failure.
+  if (known.unresolved)
+    seenJobs.save(
+      ids(seenJobs.load())
+        .filter((id) => id !== host.jobId)
+        .join(" "),
+    );
   if (status === "running") {
-    if (!known.confirmed || known.startError)
-      update(host.jobId, { confirmed: true, startError: undefined });
+    if (known.unresolved) update(host.jobId, { ...ANSWERED, phase: "running", detail: undefined });
+    else if (!known.confirmed || known.startError || known.waiting) update(host.jobId, ANSWERED);
   } else if (status === "done" && known.request) {
     void loadAppearanceResult(host.jobId, true).catch(console.error);
   } else {
     update(host.jobId, {
+      ...ANSWERED,
       phase: status,
       detail: error,
-      confirmed: true,
       cancelFailed: false,
       hostDone: status === "done",
     });
   }
 }
 
-/** A job the Host does not list: it never started, or the Host restarted and lost it. */
+/**
+ * A job the Host does not list: it never started, another window removed it, or the Host no
+ * longer has it. The Host may have restarted, but that is not the only reason.
+ */
 async function settleMissing({ jobId }: AppearanceJobView) {
   const job = find(jobId);
   if (!job || !isPending(job)) return;
+  if (isDismissed(jobId)) {
+    dropDismissed();
+    return;
+  }
   if (job.phase === "cancelling") {
-    update(jobId, { phase: "cancelled" });
+    update(jobId, { ...ANSWERED, phase: "cancelled" });
     return;
   }
   if (!job.startError) {
     update(jobId, {
+      ...ANSWERED,
       phase: "failed",
-      detail: t("bycoda Host restarted before this finished. Generate it again."),
+      detail: t("This generation is no longer on bycoda Host. Generate it again."),
     });
     return;
   }
   // The start may still be on its way. The cancel stops it from running unseen after this failure.
+  let status: string | null;
   try {
-    await call(AppearanceJobCancelResultSchema, "appearance.jobs.cancel", { jobId }, false);
+    ({ status } = await call(
+      AppearanceJobCancelResultSchema,
+      "appearance.jobs.cancel",
+      { jobId },
+      false,
+    ));
   } catch {
     return; // The next poll tries again.
   }
+  // It started after the list was read and has already finished; the next list brings its result.
+  if (status === "done" || status === "failed") return;
   const current = find(jobId);
-  if (current && isPending(current)) update(jobId, { phase: "failed", detail: current.startError });
+  if (current && isPending(current))
+    update(jobId, { ...ANSWERED, phase: "failed", detail: current.startError ?? current.detail });
+}
+
+/** The Host has been silent for a while. No job may look like it runs, and none is forgotten. */
+function markUnanswered() {
+  for (const job of readAppearanceJobs()) {
+    if (job.phase === "running" && !job.confirmed && job.startError)
+      update(job.jobId, {
+        phase: "failed",
+        detail: job.startError,
+        waiting: undefined,
+        unresolved: true,
+      });
+    else if ((job.phase === "running" || job.phase === "cancelling") && !job.waiting)
+      update(job.jobId, { waiting: true });
+  }
 }
 
 async function refresh() {
@@ -225,31 +344,60 @@ async function refresh() {
   try {
     listed = (await call(AppearanceJobListResultSchema, "appearance.jobs.list", {}, false)).jobs;
   } catch {
-    return; // Offline: every job keeps its last known state until the Host answers.
+    // Offline: no job is started again or given up until the Host answers.
+    unansweredSince ??= monotonicNow();
+    if (elapsedSince(unansweredSince) >= UNANSWERED_MS) markUnanswered();
+    return;
   }
   recovered = true;
+  unansweredSince = null;
   listed.forEach(merge);
-  const ids = new Set(listed.map((job) => job.jobId));
-  for (const job of before) if (!ids.has(job.jobId)) await settleMissing(job);
+  const known = new Set(listed.map((job) => job.jobId));
+  for (const job of before) if (!known.has(job.jobId)) await settleMissing(job);
+  // A start without an answer keeps waiting for its own.
+  for (const job of readAppearanceJobs())
+    if (job.waiting && !job.startError) update(job.jobId, { waiting: undefined });
   syncPolling();
 }
 
 function syncPolling() {
-  const period = readAppearanceJobs().some(isPending)
+  const pending = readAppearanceJobs().filter(isPending);
+  const period = pending.some(isActiveJob)
     ? RUNNING_POLL_MS
-    : recovered
-      ? 0
-      : RECOVERY_POLL_MS;
+    : pending.length || !recovered
+      ? RECOVERY_POLL_MS
+      : 0;
   if (!period) {
     poll?.stop();
     poll = undefined;
+    unansweredSince = null;
   } else if (poll) poll.setPeriod(period, true);
   else poll = startForegroundPolling(refresh, period, { urgent: true });
 }
 
-/** Finds the jobs that outlived a reload. Polls on until the Host has answered once. */
+/** Takes away what another window removed, except a result this window is reading right now. */
+function dropDismissed() {
+  const removed = (job: AppearanceJobView) => job.phase !== "saving" && isDismissed(job.jobId);
+  if (readAppearanceJobs().some(removed)) write((jobs) => jobs.filter((job) => !removed(job)));
+}
+
+/**
+ * Finds the jobs that outlived a reload and follows removals in other windows. Polls on until the
+ * Host has answered once. Returns its cleanup.
+ */
 export function recoverAppearanceJobs() {
   if (!recovered) syncPolling();
+  return dismissedJobs.subscribe(dropDismissed);
+}
+
+/** Whether reading the result again can work. Without an answer, assume the Host still has it. */
+async function hostHolds(jobId: string): Promise<boolean> {
+  try {
+    const { jobs } = await call(AppearanceJobListResultSchema, "appearance.jobs.list", {}, false);
+    return jobs.some((job) => job.jobId === jobId && job.status === "done");
+  } catch {
+    return true;
+  }
 }
 
 const loading = new Map<string, Promise<AppearanceJobContent>>();
@@ -257,12 +405,12 @@ const loading = new Map<string, Promise<AppearanceJobContent>>();
 /** Reads a finished job's result once and keeps it on the job. `place` also shows it. */
 export function loadAppearanceResult(jobId: string, place = false): Promise<AppearanceJobContent> {
   const job = find(jobId);
-  if (job && (job.draft || job.image || job.suggestions)) return Promise.resolve(job);
+  if (job && hasContent(job)) return Promise.resolve(job);
   const current = loading.get(jobId);
   if (current) return current;
   const work = (async () => {
     if (!job) throw new Error(t("This result is no longer available. Generate it again."));
-    update(jobId, { phase: "saving", confirmed: true, hostDone: true, detail: undefined });
+    update(jobId, { ...ANSWERED, phase: "saving", hostDone: true, detail: undefined });
     try {
       const result = await call(AppearanceJobResultSchema, "appearance.jobs.result", { jobId });
       const content = await convertJobResult(job, result);
@@ -270,7 +418,10 @@ export function loadAppearanceResult(jobId: string, place = false): Promise<Appe
       if (place) placeJobContent(job, content, readAppearanceJobs());
       return content;
     } catch (error) {
-      update(jobId, { phase: "failed", detail: themeSuggestionFailureDetail(error) });
+      // Once the Host has dropped it, Retry has to generate again instead of reading forever.
+      const hostDone = await hostHolds(jobId);
+      update(jobId, { phase: "failed", detail: themeSuggestionFailureDetail(error), hostDone });
+      dropDismissed();
       throw error;
     } finally {
       loading.delete(jobId);
@@ -289,9 +440,10 @@ export async function cancelAppearanceJob(jobId: string) {
     });
     if (find(jobId)?.phase !== "cancelling") return;
     // `null`: the start had not arrived, and the Host now refuses it.
-    if (status === null || status === "cancelled") update(jobId, { phase: "cancelled" });
+    if (status === null || status === "cancelled")
+      update(jobId, { ...ANSWERED, phase: "cancelled" });
     // It finished first; the list brings its real state.
-    else update(jobId, { phase: "running", confirmed: true });
+    else update(jobId, { ...ANSWERED, phase: "running" });
   } catch (error) {
     if (find(jobId)?.phase === "cancelling")
       update(jobId, {
@@ -306,7 +458,14 @@ export async function cancelAppearanceJob(jobId: string) {
 export async function dismissAppearanceJob(jobId: string) {
   const job = find(jobId);
   if (!job || isActiveJob(job)) return;
+  if (job.unresolved) {
+    // Only the notice goes. If the Host has the job after all, its next answer shows it again.
+    recovered = false;
+    write((jobs) => jobs.filter((entry) => entry.jobId !== jobId));
+    return;
+  }
   dismissed.add(jobId);
+  dismissedJobs.save([jobId, ...ids(dismissedJobs.load())].slice(0, 200).join(" "));
   write((jobs) => jobs.filter((entry) => entry.jobId !== jobId));
   try {
     await call(AppearanceJobDismissResultSchema, "appearance.jobs.dismiss", { jobId });
@@ -316,8 +475,15 @@ export async function dismissAppearanceJob(jobId: string) {
   }
 }
 
-/** Reads a finished result again, or starts a new job. `false` when its settings were lost. */
+/**
+ * Reads a finished result again, or starts a new job. `false` when its settings were lost. While
+ * the first start may still run, it only asks the Host again, so the work is never paid twice.
+ */
 export function retryAppearanceJob(job: AppearanceJobView): boolean {
+  if (job.unresolved) {
+    poll?.refresh();
+    return true;
+  }
   if (job.hostDone) {
     void loadAppearanceResult(job.jobId, !!job.request).catch(console.error);
     return true;
@@ -328,22 +494,15 @@ export function retryAppearanceJob(job: AppearanceJobView): boolean {
   return true;
 }
 
-const seenJobs = createStoredSetting<string>({
-  key: "bycoda.appearanceJobsSeen.v1",
-  fallback: "",
-  parse: (raw) => raw,
-  serialize: (value) => value,
-  event: "bycoda:appearancejobsseen",
-  storageEvents: true,
-});
+const seenJobs = storedIds("bycoda.appearanceJobsSeen.v1", "bycoda:appearancejobsseen");
 
 /** Finished jobs need no more attention once the owner has seen the studio or dismissed them. */
 export function markAppearanceJobsSeen() {
-  const seen = seenJobs.load().split(" ").filter(Boolean);
+  const seen = ids(seenJobs.load());
   const fresh = readAppearanceJobs()
     .filter((job) => !isActiveJob(job) && !seen.includes(job.jobId))
     .map((job) => job.jobId);
-  if (fresh.length) seenJobs.save([...fresh, ...seen].slice(0, 48).join(" "));
+  if (fresh.length) seenJobs.save([...fresh, ...seen].slice(0, 200).join(" "));
 }
 
 /** What still needs attention: the running jobs and the newest finished one not seen yet. */
@@ -364,6 +523,7 @@ export function resetAppearanceJobs() {
   poll?.stop();
   poll = undefined;
   recovered = false;
+  unansweredSince = null;
   dismissed.clear();
   loading.clear();
 }

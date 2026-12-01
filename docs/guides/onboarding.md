@@ -39,7 +39,11 @@ The language selector applies immediately. Reopen the flow from Settings → Gen
   the original uncles and the Star Wars, Lord of the Rings and Matrix crews. Users
   can hide the crew or disable
   decorative animations independently; on displays refreshing at 120 Hz or more,
-  decorative animations start off until the user turns them on. Decorative
+  decorative animations start off until the user turns them on. Live backgrounds
+  still play there, unless the user turned animations off or the system asks for
+  reduced motion. HTML scenes get at most about 30 animation frames a second. CSS
+  animations inside them have no such limit. Saving a look or preset stores the
+  animation switch only if the user has set it. Decorative
   pulses, the crew and the pacing walker hold their last frame while the bycoda
   window is behind another application. Existing appearance settings are reused.
   Settings → Appearance is split into Theme, Background, Interface, Chat, Typography
@@ -66,8 +70,14 @@ The language selector applies immediately. Reopen the flow from Settings → Gen
   without an image clears the previous background image. A failed theme refresh keeps
   the previous suggestions. Generation activity lists every request with its own
   status and Cancel or Retry. Recent activity opens finished results, including images
-  whose original cards are gone. Results stay available for up to 50 minutes. Restarting
-  bycoda Host ends running generations and clears results you have not opened.
+  whose original cards are gone. Unopened results stay on bycoda Host for 24 hours.
+  Restarting bycoda Host ends running generations and clears results you have not
+  opened. If bycoda Host does not answer, the status says that it is waiting. If a start
+  still has no answer after about 30 seconds, it shows as failed with **Check again**.
+  This only asks bycoda Host and never starts the work twice. Saved designs are on
+  every tab. Opening a design or result also shows its description, unless you have
+  typed text you have not used yet. Ctrl+Enter (Cmd+Enter on macOS) starts a generation.
+  A saved look is
   a snapshot of the current appearance and includes the image in use.
   Gradient generation uses the theme generator model and applies when ready unless a
   newer look supersedes it. Selecting a suggested or saved

@@ -11,7 +11,9 @@ export function AppearanceGenerationLauncher() {
   const open = useAiStudio() !== null;
   const { running, finished } = useAppearanceJobStatus();
   const status: { tone: StatusTextTone; label: string } | null = running.length
-    ? { tone: "running", label: t("{p0} running", { p0: running.length }) }
+    ? running.every((job) => job.waiting)
+      ? { tone: "idle", label: t("Waiting") }
+      : { tone: "running", label: t("{p0} running", { p0: running.length }) }
     : finished
       ? finished.phase === "failed"
         ? { tone: "failed", label: t("Failed") }
@@ -27,9 +29,8 @@ export function AppearanceGenerationLauncher() {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-description={status?.label}
-        onClick={() =>
-          openAiStudio({ kind: job && !job.look ? job.kind : "themes", project: job?.project })
-        }
+        // App settings always open for the app; only the toast returns to a job's project.
+        onClick={() => openAiStudio({ kind: job && !job.look ? job.kind : "themes" })}
       >
         <Sparkles className="icon-sm" />
         <span className="appearance-generation-label">{t("Generate with AI")}</span>

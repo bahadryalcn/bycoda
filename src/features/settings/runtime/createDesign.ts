@@ -8,7 +8,6 @@ import {
   saveChatBackgroundFrom,
   validateChatBackgroundMedia,
 } from "../../projects/public/chatBackground";
-import { loadMotionChoice } from "../model/decorativeMotion";
 import { parseThemeSuggestions } from "../model/themeSuggestions";
 import type { AppearanceCreateDesignResultSchema } from "../../../shared/model/host-contracts/appearance";
 
@@ -21,10 +20,11 @@ export async function designDraftFromResult(
   if (result.kind !== params.kind) throw new Error(t("The model returned a different design type"));
   if (params.kind === "motion") {
     const suggestion = parseThemeSuggestions([result.motion])[0];
-    const motion = suggestion?.motion;
+    const { decorative, ...motion } = suggestion?.motion ?? {};
+    const { motionChoice: _current, ...currentMotion } = current.motion!;
     const scene = suggestion?.background?.liveScene;
     const intensity = suggestion?.background?.liveIntensity;
-    if (!scene && !(motion && Object.keys(motion).length))
+    if (!scene && decorative === undefined && !Object.keys(motion).length)
       throw new Error(t("The model returned no motion preset"));
     return {
       kind: "motion",
@@ -32,11 +32,10 @@ export async function designDraftFromResult(
       prompt: params.prompt,
       look: {
         motion: {
-          ...current.motion!,
+          ...currentMotion,
           ...motion,
-          // Without its own switch a preset follows the owner's choice, not the automatic
-          // fallback of a fast display. One that brings a scene is meant to move.
-          decorative: motion?.decorative ?? ((!!scene && scene !== "none") || loadMotionChoice()),
+          // Only a switch the preset asks for. Otherwise the owner's setting decides.
+          ...(decorative === undefined ? {} : { motionChoice: decorative }),
         },
         ...(scene
           ? {

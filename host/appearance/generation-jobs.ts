@@ -13,12 +13,18 @@ export type AppearanceJob = z.infer<typeof AppearanceJobSchema>;
 export type AppearanceJobResult = z.infer<typeof AppearanceJobResultSchema>;
 type Runner = (params: AppearanceJobStart, signal: AbortSignal) => Promise<AppearanceJobResult>;
 
-/** Shorter than the hour `background-image.ts` keeps a drawn file, so a result never outlives it. */
-const FINISHED_RETENTION_MS = 50 * 60_000;
+/** An hour shorter than `background-image.ts` keeps a drawn file, so a result never outlives it. */
+const FINISHED_RETENTION_MS = 24 * 60 * 60_000;
+/** A read result stays protected this long, because its reply can get lost on the way. */
+const READ_GRACE_MS = 60 * 60_000;
 const CANCEL_FENCE_MS = 60_000;
 const MAX_RUNNING = 8;
 const MAX_RUNNING_PER_OWNER = 4;
+/** Failed, cancelled and already read jobs. A protected result never counts here. */
 const MAX_FINISHED_PER_OWNER = 12;
+/** Protected results plus running jobs. At this limit a start is refused; no result is dropped.
+ * With the finished jobs above, the list stays below its contract limit of 64. */
+const MAX_PROTECTED_PER_OWNER = 48;
 
 type Entry = {
   owner: string;
@@ -28,6 +34,8 @@ type Entry = {
   active: boolean;
   finishedAt?: number;
   result?: AppearanceJobResult;
+  /** When the app last read the result. */
+  readAt?: number;
 };
 
 async function runJob(
@@ -77,6 +85,13 @@ export class AppearanceJobs {
         active.filter((entry) => entry.owner === owner).length >= MAX_RUNNING_PER_OWNER)
     )
       throw new Error("Too many generations are running. Wait for one or cancel it first.");
+    if (
+      !fenced &&
+      [...this.entries.values()].filter(
+        (entry) => entry.owner === owner && (entry.active || this.isProtected(entry)),
+      ).length >= MAX_PROTECTED_PER_OWNER
+    )
+      throw new Error("Too many finished results are waiting. Open or dismiss some first.");
     const startedAt = this.now();
     const entry: Entry = {
       owner,
@@ -111,9 +126,10 @@ export class AppearanceJobs {
   }
 
   result(jobId: string, owner: string): AppearanceJobResult {
-    const result = this.entries.get(`${owner}:${jobId}`)?.result;
-    if (!result) throw new Error("This result is no longer available. Generate it again.");
-    return result;
+    const entry = this.entries.get(`${owner}:${jobId}`);
+    if (!entry?.result) throw new Error("This result is no longer available. Generate it again.");
+    entry.readAt = this.now();
+    return entry.result;
   }
 
   cancel(jobId: string, owner: string): { status: AppearanceJob["status"] | null } {
@@ -168,16 +184,27 @@ export class AppearanceJobs {
     entry.finishedAt = this.now();
   }
 
+  /** A finished result the app has not read, or may not have received yet. */
+  private isProtected(entry: Entry): boolean {
+    return (
+      !!entry.result && (entry.readAt === undefined || this.now() - entry.readAt < READ_GRACE_MS)
+    );
+  }
+
   private prune() {
     const now = this.now();
     for (const [key, expires] of this.fences) if (expires <= now) this.fences.delete(key);
     const kept = new Map<string, number>();
     for (const [key, entry] of [...this.entries].reverse()) {
       if (entry.active || entry.finishedAt === undefined) continue;
+      if (now - entry.finishedAt >= FINISHED_RETENTION_MS) {
+        this.entries.delete(key);
+        continue;
+      }
+      if (this.isProtected(entry)) continue;
       const count = (kept.get(entry.owner) ?? 0) + 1;
       kept.set(entry.owner, count);
-      if (count > MAX_FINISHED_PER_OWNER || now - entry.finishedAt >= FINISHED_RETENTION_MS)
-        this.entries.delete(key);
+      if (count > MAX_FINISHED_PER_OWNER) this.entries.delete(key);
     }
   }
 }

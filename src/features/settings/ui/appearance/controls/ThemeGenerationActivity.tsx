@@ -17,6 +17,7 @@ import {
 export function generationRunningLabel(job: AppearanceJobView) {
   if (job.phase === "cancelling") return t("Cancelling…");
   if (job.phase === "saving") return t("Saving…");
+  if (job.waiting) return t("Waiting for bycoda Host…");
   switch (job.kind) {
     case "themes":
       return t("Generating themes…");
@@ -88,12 +89,18 @@ export function ThemeGenerationActivity({
   return (
     <div className="theme-generation-activity" role="group" aria-label={t("Generation")}>
       {visible.map((job) => {
-        const detail = job.phase === "failed" ? job.detail : undefined;
+        const detail =
+          job.phase === "failed"
+            ? job.detail
+            : job.phase === "running"
+              ? job.startError
+              : undefined;
         const signedOut =
           detail && /authenticat|log ?in|credential|expired|unauthori/i.test(detail);
         // A second job of this kind has to wait, but reading a finished result again never does.
         const retryBlocked =
           !job.hostDone &&
+          !job.unresolved &&
           !job.look &&
           active.some((entry) => entry.kind === job.kind && !entry.look);
         return (
@@ -145,7 +152,7 @@ export function ThemeGenerationActivity({
                       if (!retryAppearanceJob(job)) onReuse(job);
                     }}
                   >
-                    {t("Retry")}
+                    {job.unresolved ? t("Check again") : t("Retry")}
                   </Button>
                 ) : null}
                 {job.phase === "done" && job.image ? (
