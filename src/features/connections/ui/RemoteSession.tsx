@@ -3639,12 +3639,17 @@ function ConnectedRemoteSession({
   const submit = (
     text: string,
     attachments: Attachment[] = [],
-    submitted?: AgentTextOptions,
+    requested?: AgentTextOptions,
     asDraft = false,
     planBlockId?: string,
     queuedId?: string,
     onAcceptance?: (accepted: boolean) => void,
   ): boolean => {
+    // A card cannot go out with a draft: that is another message, and the draft stays.
+    const submitted =
+      requested?.draftBlockId && hasMessageCards(messageCards(requested))
+        ? { ...requested, draftBlockId: undefined }
+        : requested;
     const refuse = (reason: string): false => {
       submitted?.onRefused?.(reason);
       return refused(reason);

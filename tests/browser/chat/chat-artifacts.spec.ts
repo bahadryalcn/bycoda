@@ -483,7 +483,8 @@ for (const layout of ["chat", "full"] as const) {
     const draft = page.locator('[data-prompt-anchor="draft-user"] .user-message-bubble');
     await expect(short).toBeVisible();
     for (const width of [390, 1440]) {
-      await page.setViewportSize({ width, height: 900 });
+      // Tall enough for every bubble: a transcript that scrolls would move the hovered one away.
+      await page.setViewportSize({ width, height: 1400 });
       for (const theme of ["dark", "light"]) {
         await page.evaluate(
           (light) => document.documentElement.classList.toggle("theme-light", light),

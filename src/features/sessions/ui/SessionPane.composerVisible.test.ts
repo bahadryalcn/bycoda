@@ -208,6 +208,22 @@ it("puts a saved draft into the message box and sends it from there", async () =
   );
 });
 
+it.each(["at once", "late"])("still holds the draft after a Send refused %s", async (when) => {
+  let reject: (() => boolean | void) | undefined;
+  const onSubmit = vi.fn<SubmitMessage>((_id, _text, _files, options) => {
+    reject = options?.onSendRejected;
+    return when === "late";
+  });
+  await mount(session([...BLOCKS, saved]), { onSubmit });
+  await typeText("Look at this now");
+  await act(async () => named("Send")!.click());
+  if (when === "late") await act(async () => void reject!());
+  expect(field().value).toBe("Look at this now");
+  expect(container.querySelector('[data-draft="true"]')).toBeNull();
+  await act(async () => named("Send")!.click());
+  expect(onSubmit.mock.calls[1]?.[3]).toMatchObject({ draftBlockId: "saved" });
+});
+
 it("runs a shell command without sending the draft the box was tied to", async () => {
   const onSubmit = vi.fn<SubmitMessage>(() => true);
   const onRemoveDraft = vi.fn();
@@ -219,7 +235,11 @@ it("runs a shell command without sending the draft the box was tied to", async (
   expect(onSubmit.mock.calls[0]?.[1]).toBe("!ls");
   expect(onSubmit.mock.calls[0]?.[3]).toMatchObject({ shell: true });
   expect(onSubmit.mock.calls[0]?.[3]).not.toHaveProperty("draftBlockId");
-  // It is still saved, and nothing removes it later.
+  // It is still saved, and nothing removes it later. An ordinary message leaves it alone too.
+  await typeText("another message");
+  await act(async () => named("Send")!.click());
+  expect(onSubmit.mock.calls[1]?.[1]).toBe("another message");
+  expect(onSubmit.mock.calls[1]?.[3]).not.toHaveProperty("draftBlockId");
   await mount(session([...BLOCKS, saved]), { onSubmit, onRemoveDraft });
   expect(onRemoveDraft).not.toHaveBeenCalled();
 });
@@ -227,6 +247,15 @@ it("runs a shell command without sending the draft the box was tied to", async (
 it("marks a draft's files as the Host's, which sends neither their path nor their bytes", async () => {
   const files = [
     { id: "file", name: "note.txt", kind: "file" as const, mimeType: "text/plain", size: 5 },
+    // A block loaded whole has the path on the Host's computer, which must not be read here.
+    {
+      id: "whole",
+      name: "plan.txt",
+      kind: "file" as const,
+      mimeType: "text/plain",
+      size: 5,
+      path: "/host/attachments/whole",
+    },
   ];
   const onSubmit = vi.fn<SubmitMessage>(() => true);
   await mount(session([...BLOCKS, { ...saved, attachments: files }]), {
@@ -236,7 +265,9 @@ it("marks a draft's files as the Host's, which sends neither their path nor thei
   await act(async () => named("Send")!.click());
   expect(onSubmit.mock.calls[0]?.[2]).toMatchObject([
     { id: "file", hostEnvironmentId: "shop-host" },
+    { id: "whole", hostEnvironmentId: "shop-host" },
   ]);
+  expect(onSubmit.mock.calls[0]?.[2][1]).not.toHaveProperty("path");
 });
 
 const cut: Block = {
@@ -294,7 +325,53 @@ it("does not put a draft into the message box before the Host has it", async () 
   expect(field().value).toBe("Look at this later");
 });
 
-it("removes a saved draft whose text went out as a steer, once the turn is over", async () => {
+it.each(["/clear", "/operator Sort the shop"])(
+  "does not name the draft with %s typed over it",
+  async (command) => {
+    const onSubmit = vi.fn<SubmitMessage>(() => true);
+    await mount(session([...BLOCKS, saved]), { onSubmit });
+    await typeText(command);
+    await act(async () => named("Send")!.click());
+    for (const call of onSubmit.mock.calls) expect(call[3]).not.toHaveProperty("draftBlockId");
+  },
+);
+
+it("shows a draft the box no longer holds, and puts it back or removes it from there", async () => {
+  const onRemoveDraft = vi.fn(() => true);
+  await mount(session([...BLOCKS, saved]), { onRemoveDraft });
+  await typeText("");
+  expect(text()).toContain("Look at this later");
+  expect(text()).not.toContain("Send draft");
+  await act(async () => named("Put in message box")!.click());
+  expect(field().value).toBe("Look at this later");
+  expect(onRemoveDraft).not.toHaveBeenCalled();
+  expect(container.querySelector('[data-draft="true"]')).toBeNull();
+  await typeText("");
+  await act(async () => named("Remove draft")!.click());
+  expect(onRemoveDraft).toHaveBeenCalledExactlyOnceWith(id, "saved");
+});
+
+it("sends an agent's cut draft only once its whole text is here", async () => {
+  const agent = { ...cut, agentText: true as const };
+  const onSubmit = vi.fn<SubmitMessage>(() => true);
+  const onLoadRemoteBlock = vi.fn(async () => {});
+  await mount(session([...BLOCKS, agent]), { onSubmit, onLoadRemoteBlock });
+  await act(async () => named("Send draft")!.click());
+  expect(onLoadRemoteBlock).toHaveBeenCalledExactlyOnceWith("saved", 4);
+  expect(onSubmit).not.toHaveBeenCalled();
+  await mount(
+    session([...BLOCKS, { ...agent, text: "The whole agent draft", remoteContent: undefined }]),
+    { onSubmit, onLoadRemoteBlock },
+  );
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
+    id,
+    "The whole agent draft",
+    [],
+    expect.objectContaining({ draftBlockId: "saved" }),
+  );
+});
+
+it("leaves a saved draft alone when its text goes out as a steer", async () => {
   const onSubmit = vi.fn<SubmitMessage>(() => true);
   const onRemoveDraft = vi.fn(() => true);
   await mount(session([...BLOCKS, saved]), { onSubmit, onRemoveDraft });
@@ -306,7 +383,10 @@ it("removes a saved draft whose text went out as a steer, once the turn is over"
   expect(onSubmit.mock.calls[0]?.[3]).not.toHaveProperty("draftBlockId");
   expect(onRemoveDraft).not.toHaveBeenCalled();
   await mount(session([...BLOCKS, saved]), { onSubmit, onRemoveDraft });
-  expect(onRemoveDraft).toHaveBeenCalledExactlyOnceWith(id, "saved");
+  expect(onRemoveDraft).not.toHaveBeenCalled();
+  // The box does not offer the sent text again by itself.
+  expect(field().value).toBe("");
+  expect(named("Remove draft")).toBeDefined();
 });
 
 it("puts a draft saved while the pane is open back into the mounted message box", async () => {
@@ -325,9 +405,10 @@ it("keeps newer text and the saved draft, and takes the draft once the box is em
   await mount(session([...BLOCKS, saved]));
   expect(field().value).toBe("newer text");
   expect(text()).toContain("Look at this later");
-  expect(text()).not.toMatch(/Remove draft|Send draft/);
+  expect(text()).not.toContain("Send draft");
   await typeText("");
   expect(field().value).toBe("Look at this later");
+  expect(text()).not.toMatch(/Remove draft|Send draft/);
   expect(composerDraftOf(id).sourceDraftId).toBe("saved");
 });
 

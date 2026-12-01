@@ -3,7 +3,7 @@ import { executionUserIndex } from "./executionTurn";
 import { withPlaceNote } from "./originPlace";
 import { closeCutFence } from "./quotedData";
 import { quotedMessageText } from "./sentInboxCard";
-import type { Block, Session } from "./session";
+import { isSavedDraft, type Block, type Session } from "./session";
 import { rowsBesideReports } from "./subagentReports";
 
 const MAX_REPLAY_CHARS = 24_000;
@@ -127,6 +127,15 @@ export function replayResetFields(replay: string): Partial<Session> {
   };
 }
 
+/** Restored blocks with exactly the saved drafts the conversation has now. */
+export function withCurrentDrafts(restored: Block[], current: Block[]): Block[] {
+  const drafts = current.filter(isSavedDraft);
+  const kept = restored.filter(
+    (block) => !isSavedDraft(block) || drafts.some(({ id }) => id === block.id),
+  );
+  return [...kept, ...drafts.filter(({ id }) => !kept.some((block) => block.id === id))];
+}
+
 export function rewindConversationBeforeMessage(
   session: Session,
   blockId: string,
@@ -139,7 +148,11 @@ export function rewindConversationBeforeMessage(
 ): Session {
   if (!canRewindConversation(session, blockId)) return session;
   const index = session.blocks.findIndex((block) => block.id === blockId);
-  const removed = session.blocks.slice(index).map((block) => ({ ...block }));
+  // A saved draft is no turn, so it stays until it is sent or removed.
+  const removed = session.blocks
+    .slice(index)
+    .filter((block) => !isSavedDraft(block))
+    .map((block) => ({ ...block }));
   const retained = session.blocks.slice(0, index);
   // Managed Git restoration must always continue in a fresh provider session.
   const preserveProviderBinding =
@@ -155,7 +168,7 @@ export function rewindConversationBeforeMessage(
     : withPlaceNote(buildConversationReplay(retained), place);
   return {
     ...session,
-    blocks: retained,
+    blocks: withCurrentDrafts(retained, session.blocks),
     ...(preserveProviderBinding ? {} : { providerSessionId: undefined }),
     ...replayResetFields(replay),
     rewindHistory: [

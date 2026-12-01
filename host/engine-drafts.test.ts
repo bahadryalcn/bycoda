@@ -125,6 +125,133 @@ describe("a saved draft and other messages", () => {
   });
 });
 
+describe("a saved draft and a conversation that changes", () => {
+  const ids = (blocks: { id: string; role: string }[]) =>
+    blocks.filter(({ role }) => role === "user").map(({ id }) => id);
+  /** turn 1, the draft, turn 2 */
+  async function between(agent: boolean) {
+    const t = await setup();
+    const turn = async (commandId: string) => {
+      const { runId } = await t.engine.command(
+        { type: "send", commandId, sessionId: t.id, text: commandId },
+        undefined,
+        { ownerClient: true },
+      );
+      await t.waitForTurnStart(t.turns.length + 1);
+      t.turns.at(-1)!.finish();
+      await t.engine.waitForRun(t.id, runId);
+    };
+    await turn("one");
+    await t.engine.command(
+      { type: "draft", commandId: "saved", sessionId: t.id, text: "Later" },
+      undefined,
+      agent ? { agentText: true } : { ownerClient: true },
+    );
+    await turn("two");
+    const value = () => t.store.session(t.id);
+    expect(ids((await value()).session.blocks)).toEqual(["one", "saved", "two"]);
+    return { ...t, value };
+  }
+
+  it.each([false, true])("keeps it through a rewind in front of it (agent: %s)", async (agent) => {
+    const t = await between(agent);
+    const before = await t.value();
+    await t.engine.rewind({
+      type: "rewind",
+      commandId: "back",
+      sessionId: t.id,
+      blockId: "one",
+      expectedRevision: before.revision,
+    });
+    const { session } = await t.value();
+    expect(session.blocks).toMatchObject([
+      { id: "saved", draft: true, text: "Later", ...(agent ? { agentText: true } : {}) },
+    ]);
+    expect(ids(session.rewindHistory!.at(-1)!.blocks)).toEqual(["one", "two"]);
+    expect(session.pendingContextReplay ?? "").not.toContain("Later");
+  });
+
+  it.each(["kept", "sent", "added"] as const)(
+    "has today's draft after a managed rewind and its undo (%s)",
+    async (meanwhile) => {
+      const t = await between(false);
+      const adapter = t.engine.conversationRewindAdapter();
+      const before = await t.value();
+      const rescueId = await adapter.withSessionGate(t.id, () =>
+        adapter.rescue("rewind", t.id, before.revision),
+      );
+      await adapter.withSessionGate(t.id, () =>
+        adapter.restore({
+          operationId: "rewind",
+          sessionId: t.id,
+          userBlockId: "one",
+          direction: "rewind",
+          expectedRevision: before.revision,
+        }),
+      );
+      expect(ids((await t.value()).session.blocks)).toEqual(["saved"]);
+      if (meanwhile !== "kept")
+        await t.engine.command({
+          type: "removeDraft",
+          commandId: "gone",
+          sessionId: t.id,
+          draftBlockId: "saved",
+        });
+      if (meanwhile === "added")
+        await t.engine.command(
+          { type: "draft", commandId: "newer", sessionId: t.id, text: "Newer" },
+          undefined,
+          { ownerClient: true },
+        );
+      await adapter.withSessionGate(t.id, async () =>
+        adapter.restore({
+          operationId: "undo",
+          sessionId: t.id,
+          userBlockId: "one",
+          direction: "undo",
+          transcriptRescueId: rescueId,
+          expectedRevision: (await t.value()).revision,
+        }),
+      );
+      expect(ids((await t.value()).session.blocks)).toEqual(
+        {
+          kept: ["one", "saved", "two"],
+          sent: ["one", "two"],
+          added: ["one", "two", "newer"],
+        }[meanwhile],
+      );
+    },
+  );
+
+  it("keeps it when the conversation is cleared", async () => {
+    const t = await between(true);
+    await t.engine.clearConversation({
+      type: "send",
+      commandId: "clear",
+      sessionId: t.id,
+      text: "/clear",
+    });
+    expect((await t.value()).session.blocks).toMatchObject([
+      { id: "saved", draft: true, agentText: true, text: "Later" },
+    ]);
+  });
+
+  it("is not sent as an empty message", async () => {
+    const t = await chatWithDraft();
+    await expect(
+      t.engine.command({
+        type: "send",
+        commandId: "empty",
+        sessionId: t.id,
+        text: "",
+        draftBlockId: "saved",
+        attachments: [],
+      }),
+    ).rejects.toThrow("Invalid prompt");
+    expect((await t.blocks()).map(({ id }) => id)).toEqual(["saved"]);
+  });
+});
+
 describe("the files of a draft that is sent", () => {
   it.each([
     ["keeps them without a list, as Send draft on a card sends it", undefined, ["first.txt"]],

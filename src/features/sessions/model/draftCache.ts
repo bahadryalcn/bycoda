@@ -75,6 +75,9 @@ function syncPresence(sessionId: string) {
 }
 
 function changed(sessionId: string, work?: PersistenceWork) {
+  // An emptied box no longer holds its saved draft: what is typed next is another message. The id
+  // stays, so the draft is not put back by itself.
+  if (!drafts.has(sessionId) && !attachments.has(sessionId)) sourceDraftDigests.delete(sessionId);
   rendererPersistenceDrain.noteMutation([sessionId], work);
   changedAt.set(sessionId, ++revision);
   for (const listener of listeners) listener(sessionId, work);

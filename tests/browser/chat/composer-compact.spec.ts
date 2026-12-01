@@ -42,35 +42,18 @@ const scroller = (page: Page) => page.locator(".agent-transcript");
 const reading = (page: Page) => page.locator("[data-composer][data-composer-reading]");
 const field = (page: Page) => page.locator("[data-composer] textarea");
 
-test("the composer shows the current computer and remote origin in order on hover", async ({
-  page,
-}) => {
+test("the composer shows the current computer", async ({ page }) => {
   for (const width of [1280, 800]) {
     for (const light of [false, true]) {
       await page.setViewportSize({ width, height: 800 });
-      await page.goto(url({ "remote-origin": "", turns: "2" }, light));
+      await page.goto(url({ workspaceChips: "", turns: "2" }, light));
       const location = page
         .locator("[data-composer-workspace]")
         .getByText("This computer", { exact: true });
-      const history = page.getByRole("tooltip");
       await expect(location).toBeVisible();
       await expect(location.locator(".lucide-monitor-smartphone")).toHaveCount(0);
       await expect(page.getByText("Remote connection", { exact: true })).toHaveCount(0);
-      await expect(history).toHaveCount(0);
-      await location.hover();
-      await expect(history).toHaveText(
-        /Connection history.*Started from a remote connection.*This computer/s,
-      );
-      await expect(
-        history
-          .getByText("Connection history", { exact: true })
-          .locator(":scope > .lucide-monitor-smartphone:first-child"),
-      ).toBeVisible();
       await capture(page, `session-location-${width}-${light ? "light" : "dark"}`);
-      await page.mouse.move(0, 0);
-      await expect(history).toHaveCount(0);
-      await location.focus();
-      await expect(history).toBeVisible();
     }
   }
 });

@@ -426,12 +426,14 @@ describe("AgentTranscript collapsed work", () => {
       }),
     );
 
-  it("shows the owner's saved draft without controls: the composer edits and sends it", () => {
+  it("offers the owner's saved draft to the message box and never sends it from here", () => {
     const markup = draftControls({});
 
     expect(markup).toContain('data-draft="true"');
     expect(markup).toContain(">Draft</span>");
-    expect(markup).not.toMatch(/Send draft|Remove draft|Put in message box/);
+    expect(markup).toContain("Put in message box");
+    expect(markup).toContain("Remove draft");
+    expect(markup).not.toContain("Send draft");
   });
 
   it("lets the owner send or remove a draft an agent wrote", () => {

@@ -9,9 +9,9 @@ import { isAppRequestId } from "../../../shared/lib/id/appRequestId";
 
 /**
  * The row under a message that is not settled. A message being sent only says so, and one in doubt
- * gives the reason and can go back to the composer. The owner's saved draft is edited and sent in
- * the composer. Only a draft that someone else wrote is sent or removed here, because in the
- * composer its text would look like the owner's.
+ * gives the reason and can go back to the composer. The owner's saved draft is shown here only
+ * while the composer does not hold it; it is edited and sent there. A draft that someone else
+ * wrote is sent here, because in the composer its text would look like the owner's.
  */
 export function UserDraftFooter({
   block,
@@ -55,7 +55,7 @@ export function UserDraftFooter({
         </span>
       </Tooltip>
       <span className="flex items-center gap-1">
-        {delivery === "uncertain" && onEditDraft ? (
+        {delivery !== "pending" && !proposed && onEditDraft ? (
           <Button
             motion="none"
             variant="ghost"
@@ -68,7 +68,7 @@ export function UserDraftFooter({
             {t("Put in message box")}
           </Button>
         ) : null}
-        {proposed && onRemoveDraft ? (
+        {!delivery && onRemoveDraft ? (
           <Button
             motion="none"
             variant="ghost"
