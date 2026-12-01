@@ -691,10 +691,10 @@ test("skill panels match the composer and keep their actions visible", async ({ 
       await capture(page, `skill-picker-${light ? "light" : "dark"}-${width}`);
       const options = list.getByRole("option");
       await expect(options).toHaveCount(2);
-      // A matching group leads the skills it contains.
-      await expect(options.first()).toContainText("/group-interface-design");
+      // The skill whose name matches leads the group that only contains it.
+      await expect(options.first()).toContainText("/ui-ux-pro-max");
       await expect(options.first()).toHaveAttribute("aria-selected", "true");
-      await expect(options.nth(1)).toContainText("/ui-ux-pro-max");
+      await expect(options.nth(1)).toContainText("/group-interface-design");
       const panel = list.locator("xpath=ancestor::*[@data-popover-side][last()]");
       await checkMaterial(panel);
       await expect
@@ -709,8 +709,6 @@ test("skill panels match the composer and keep their actions visible", async ({ 
         })
         .toBeLessThanOrEqual(1);
       await expect(options.first()).toBeInViewport({ ratio: 1 });
-      await page.keyboard.press("ArrowDown");
-      await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
       await page.keyboard.press("Enter");
       await expect(editor.getByRole("button", { name: "ui-ux-pro-max", exact: true })).toHaveCount(
         2,
@@ -1784,3 +1782,26 @@ test("the access shield stays icon-only for every mode", async ({ page }) => {
   }
   expect(selectedNames.size).toBeGreaterThan(1);
 });
+
+for (const width of [420, 800, 1280])
+  for (const light of [false, true])
+    test(`shows a send on the Send button and keeps the box at ${width}px ${light ? "light" : "dark"}`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(url({ sendingSteer: "", turns: "4" }, light));
+      // The steer is a normal message, its progress is on Send, and nothing sits above the chat.
+      const send = page.getByRole("button", { name: "Sending…", exact: true });
+      await expect(send).toHaveAttribute("aria-busy", "true");
+      await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+      await expect(field(page)).toBeVisible();
+      await expect(field(page)).toBeEditable();
+      await expect(page.locator('[data-prompt-anchor="sending-steer"]')).toContainText(
+        "Use the blue theme",
+      );
+      await expect(page.getByRole("button", { name: /draft$/i })).toHaveCount(0);
+      await expect(page.getByText("Waiting for the host to confirm your request.")).toHaveCount(0);
+      await page.screenshot({
+        path: info.outputPath(`sending-${width}-${light ? "light" : "dark"}.png`),
+      });
+    });

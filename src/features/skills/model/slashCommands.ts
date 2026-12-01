@@ -39,11 +39,6 @@ export function rankSkills(skills: Skill[], query: string, limit = MAX_PICKER): 
       })
       .sort((a, b) => a.tier - b.tier || b.score - a.score || compareNames(a.skill, b.skill))
       .map(({ skill }) => skill);
-    // Matching groups lead: a broad query matches many skills and would push them out of view.
-    ranked = [
-      ...ranked.filter(isSkillGroupPickerItem),
-      ...ranked.filter((skill) => !isSkillGroupPickerItem(skill)),
-    ];
   }
 
   // Groups remain available beyond the normal result limit.
@@ -71,7 +66,10 @@ function scoreSkill(skill: Skill, slug: string, fuzzyQuery: PreparedFuzzyQuery) 
     if (name.includes(slug)) return Math.min(best, 4);
     return best;
   }, Infinity);
-  if (Number.isFinite(direct)) return { tier: direct + (group ? 1 : 0), score: 0 };
+  // At an equal match a group leads its skills, but nothing beats a command typed in full.
+  if (group && direct === 0)
+    return { tier: group.invocation.toLowerCase() === slug ? 0 : 1, score: 0 };
+  if (Number.isFinite(direct)) return { tier: direct + (group || !direct ? 0 : 1), score: 0 };
 
   if (group) {
     return group.members.some((member) => member.toLowerCase().includes(slug))

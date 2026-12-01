@@ -956,11 +956,14 @@ with the provider's new count when available. Otherwise the old fullness clears
 until the provider reports a new reading; compaction does not imply zero tokens.
 Failed compaction keeps the last valid reading.
 
-Reopening an eligible local saved draft puts its text and attachments into the
-normal composer while retaining the original saved turn until submission is
-accepted. Opening never sends it. Newer composer input or a changed saved source
-remains separate instead of being overwritten. Clearing an editable draft stays
-cleared after reopening; held or uncertain deliveries keep their recovery actions.
+A saved draft's text and attachments are in the normal composer, on every machine,
+while the original saved turn is kept until submission is accepted. Opening never
+sends it. Newer composer input is not overwritten: the saved turn stays in the chat
+as **Draft** and moves to the composer once that is empty and no turn runs. Clearing
+the draft in the composer stays cleared after reopening. Only a draft that an agent
+wrote has **Remove draft** and **Send draft**. A message being sent is a normal
+message with **Sending…**, its progress is on the Send button, and the composer stays
+in place. A message whose delivery is uncertain keeps its recovery actions.
 If session ownership cannot be loaded, the saved source remains available with Retry.
 
 ## Notes

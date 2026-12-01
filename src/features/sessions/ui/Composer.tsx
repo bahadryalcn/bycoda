@@ -430,6 +430,8 @@ type Props = {
   };
   /** Why Send cannot reach its destination right now; Send stays usable and tries again. */
   sendBlockedReason?: string;
+  /** The last message is on its way to the Host: Send shows progress under this name. */
+  sendingLabel?: string;
   /** Send is refused while set (another computer is mid-turn on this session). */
   sendHeldReason?: string;
   context?: ContextUsage;
@@ -551,7 +553,8 @@ type Props = {
   onRecallLastTurnReady?: (recall: () => void) => void;
   onRecallLastTurn?: (value: LastTurnRecall) => void;
   onRecallMessageReady?: (recall: (value: LastTurnRecall) => void) => void;
-  recalledMessage?: { id: string; value: LastTurnRecall };
+  /** A message that returns to the draft. `quiet` leaves the focus where it is. */
+  recalledMessage?: { id: string; value: LastTurnRecall; quiet?: boolean };
   onRecalledMessageApplied?: (id: string) => void;
   /**
    * Owner-supplied edit marker. Without it the Composer holds the flag itself;
@@ -671,6 +674,7 @@ export const Composer = memo(function Composer({
   runsHere = !remoteSession,
   adoptedSteerSupported,
   sendBlockedReason,
+  sendingLabel,
   sendHeldReason,
   remoteFeatures,
   context,
@@ -2227,7 +2231,7 @@ export const Composer = memo(function Composer({
   ]);
 
   const applyExternalRecall = useCallback(
-    (value: LastTurnRecall) => {
+    (value: LastTurnRecall, quiet = false) => {
       // A waiting Send was meant for the draft alone. Dictation holds no lock, so always stop it.
       sendIntentRef.current += 1;
       const next = joinReturnedMessage(value, {
@@ -2242,9 +2246,10 @@ export const Composer = memo(function Composer({
         next.text,
         next.attachments,
         new Set([...value.attachments.map((file) => file.id), ...borrowedAttachmentIdsRef.current]),
+        !quiet,
       );
       // After the returned text, before the draft that follows it.
-      ref.current?.setSelectionRange(next.caret, next.caret);
+      if (!quiet) ref.current?.setSelectionRange(next.caret, next.caret);
       setResendEdited(false);
       if (next.changed)
         setPasteError(
@@ -2273,7 +2278,7 @@ export const Composer = memo(function Composer({
       () => composingRef.current,
       () => {
         appliedRecallIdRef.current = recalledMessage.id;
-        applyExternalRecall(recalledMessage.value);
+        applyExternalRecall(recalledMessage.value, recalledMessage.quiet);
         onRecalledMessageApplied?.(recalledMessage.id);
       },
     );
@@ -4759,6 +4764,7 @@ export const Composer = memo(function Composer({
                   finishing ?? (submission?.sessionId === sessionId ? submission?.action : null)
                 }
                 finishing={finishing !== null}
+                sendingLabel={sendingLabel}
                 disabled={disabled || workspaceActionBlocked}
                 hasValue={hasValue && !worktreeRemoved}
                 allowBusySubmit={allowBusySubmit}

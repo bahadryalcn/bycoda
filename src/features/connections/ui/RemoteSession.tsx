@@ -366,6 +366,8 @@ export type RemoteSessionOverrides = Partial<SessionPaneProps> & {
   /** The host recorded that this chat's last turn was lost; Continue is offered. */
   interruptedTurn: boolean;
   sendBlockedReason?: string;
+  /** A message is on its way to the Host; the Send button shows progress under this name. */
+  sendingLabel?: string;
   allowedModelHarnesses: readonly HarnessId[];
 };
 
@@ -838,6 +840,8 @@ function ConnectedRemoteSession({
   // The submission whose create has its final target; the account can no longer change for it.
   const creating = useRef<number | undefined>(undefined);
   const [followUpPreparing, setFollowUpPreparing] = useState(false);
+  /** The typed steer on its way to the Host, shown until the Host's copy (block or row) is here. */
+  const [steering, setSteering] = useState<OptimisticTurn & { sessionId: string }>();
   const submissionGeneration = useRef(0);
   const preparingTurn = useRef<OptimisticTurn | undefined>(undefined);
   /** Sends saved as unsent until the outbox has them. Each ends in one place only. */
@@ -3839,6 +3843,7 @@ function ConnectedRemoteSession({
       };
       preparingRef.current = true;
       setFollowUpPreparing(true);
+      if (!queuedId) setSteering({ ...turn, sessionId: targetSessionId });
       void (async () => {
         const { commandId } = turn;
         let accepted = false;
@@ -3900,6 +3905,8 @@ function ConnectedRemoteSession({
         } finally {
           onAcceptance?.(accepted);
           ownership?.finishJob(`submit:${commandId}`);
+          if (alive.current)
+            setSteering((current) => (current?.commandId === commandId ? undefined : current));
           if (submission === submissionGeneration.current) {
             preparingRef.current = false;
             if (alive.current && version === bindingGen.version) {
@@ -4280,16 +4287,37 @@ function ConnectedRemoteSession({
   );
   // A steer keeps its queue row until the Host has written it into the turn, and the Host adds its
   // transcript block (pending, then uncertain) a moment before that. One of them shows, never both:
-  // the queue row while the delivery is in doubt, the transcript message once it is delivered.
+  // the transcript message while it is sent and once it is delivered, the queue row while it waits
+  // or its delivery is in doubt.
   const queuedRowIds = new Set(queue.queue.messages.map((row) => row.id));
+  const doubtedRowIds = new Set(
+    queue.queue.messages.filter((row) => row.deliveryUnknown).map((row) => row.id),
+  );
   const hostBlocks = hostSession?.blocks ?? [];
   const deliveredIds = new Set(
-    hostBlocks.filter((block) => block.role === "user" && !block.draft).map((block) => block.id),
+    hostBlocks
+      .filter(
+        (block) =>
+          block.role === "user" &&
+          (!block.draft || (block.followUpDelivery === "pending" && !doubtedRowIds.has(block.id))),
+      )
+      .map((block) => block.id),
   );
   const blocks: Block[] = hostBlocks.filter(
     (block) =>
-      !leavingDrafts.has(block.id) && !(block.followUpDelivery && queuedRowIds.has(block.id)),
+      !leavingDrafts.has(block.id) &&
+      !(block.followUpDelivery && queuedRowIds.has(block.id) && !deliveredIds.has(block.id)),
   );
+  const steeringShown =
+    steering?.sessionId === activeSessionId &&
+    steering &&
+    !hasHostBlock(steering.commandId) &&
+    !queuedRowIds.has(steering.commandId)
+      ? steering
+      : undefined;
+  const steeredPrompt = [...hostBlocks]
+    .reverse()
+    .find((block) => block.role === "user" && !block.draft);
   const shownQueue = {
     ...queue.queue,
     messages: queue.queue.messages.filter((row) => !deliveredIds.has(row.id)),
@@ -4395,11 +4423,28 @@ function ConnectedRemoteSession({
         .filter(
           ({ turn }) =>
             turn.commandId !== unconfirmed?.id &&
+            turn.commandId !== steeringShown?.commandId &&
             !hasHostBlock(turn.commandId) &&
             !(turn.draftBlockId && hasHostBlock(turn.draftBlockId)),
         )
         .map(({ turn }) => unsentBlock(turn)),
       ...(unconfirmed ? [unconfirmed] : []),
+      ...(steeringShown
+        ? [
+            {
+              id: steeringShown.commandId,
+              role: "user" as const,
+              text: steeringShown.text,
+              attachments: steeringShown.attachments,
+              ...agentTextMark(steeringShown),
+              // A steer joins the running turn; it is no new prompt.
+              continuationOf: steeredPrompt?.continuationOf ?? steeredPrompt?.id,
+              startedAt: steeringShown.startedAt,
+              draft: true,
+              followUpDelivery: "pending" as const,
+            },
+          ]
+        : []),
     ],
     historyPartial: snapshot?.history?.before !== undefined,
     historyLoading: !!snapshot?.historyLoading || remoteHistoryLoading,
@@ -5630,6 +5675,20 @@ function ConnectedRemoteSession({
       loadingRemoteBlocks.current.delete(blockId);
     }
   };
+  // While a Stop is on its way the Stop button is the progress.
+  const messageSending =
+    !stopRequested &&
+    (followUpPreparing ||
+      // Once accepted, the turn only waits for the next sync: that is not sending any more.
+      (online && startingActive && !starting?.acceptedRun && !unseenActive) ||
+      (sending && (pendingSendActive || unseenActive)));
+  const sendingLabel = !messageSending
+    ? undefined
+    : uploadProgress
+      ? `${t("Uploading attachment: ")}${Math.round(
+          uploadProgress.size ? (uploadProgress.offset / uploadProgress.size) * 100 : 100,
+        )}%`
+      : t("Sending…");
   const overrides: RemoteSessionOverrides = {
     questionDraftScope,
     session,
@@ -5670,6 +5729,7 @@ function ConnectedRemoteSession({
             environmentId: machine.environmentId,
             sessionId: activeSessionId,
           },
+    sendingLabel,
     sendBlockedReason:
       projectless &&
       descriptor &&
@@ -5942,23 +6002,6 @@ function ConnectedRemoteSession({
   return (
     <ModelSourceContext.Provider value={modelSource}>
       <RemoteSessionFrame compact={compactPresentation}>
-        {(followUpPreparing || sending) && !stopRequested ? (
-          // While a Stop is on its way the Stop button is the progress; this line would only repeat it.
-          <LoadingText delay={false} inset="panel" className="shrink-0">
-            {sending
-              ? t("Waiting for the host to confirm your request.")
-              : t("Preparing the message and attachments…")}
-          </LoadingText>
-        ) : null}
-        {uploadProgress ? (
-          <LoadingText delay={false} inset="panel" className="shrink-0">
-            {t("Uploading attachment: ")}
-            {Math.round(
-              uploadProgress.size ? (uploadProgress.offset / uploadProgress.size) * 100 : 100,
-            )}
-            %
-          </LoadingText>
-        ) : null}
         <RemoteConnectionNotice
           cwdOrEnvironmentId={owner?.environmentId ?? project.key}
           stale={!!hostSession}

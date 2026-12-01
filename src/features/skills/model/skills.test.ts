@@ -340,7 +340,7 @@ describe("rankSkills", () => {
       expect(rankSkills(rows, "group-")[0]?.invocation).toBe("group-build");
     });
 
-    it("puts matching groups before skills and shows only groups with a matching member", () => {
+    it("puts a skill whose name matches before the groups that only contain it", () => {
       const skill = {
         ...fileRows("Design guidance")[0]!,
         name: "ui-ux-pro-max",
@@ -355,7 +355,19 @@ describe("rankSkills", () => {
         members: ["frontend-design", "unslop"],
         memberCount: 2,
       };
-      expect(rankSkills([unrelated, related, skill], "ui-u")).toEqual([related, skill]);
+      // Exact, prefix, then part of the name.
+      for (const query of ["ui-ux-pro-max", "ui-u", "ux-pro"])
+        expect(rankSkills([unrelated, related, skill], query)).toEqual([skill, related]);
+    });
+
+    it("puts a group first when its own name matches at least as well", () => {
+      const skill = { ...fileRows("Builds")[0]!, name: "build-app", invocation: "build-app" };
+      const exact = { ...skill, name: "build", invocation: "build" };
+      const contains = { ...skill, name: "rebuild", invocation: "rebuild" };
+      const named = group("a, b");
+      expect(rankSkills([contains, skill, named], "build")).toEqual([named, skill, contains]);
+      expect(rankSkills([contains, skill, named], "bui")).toEqual([named, skill, contains]);
+      expect(rankSkills([skill, named, exact], "build")).toEqual([exact, named, skill]);
     });
 
     it("keeps groups past the limit after commands for an empty query", () => {

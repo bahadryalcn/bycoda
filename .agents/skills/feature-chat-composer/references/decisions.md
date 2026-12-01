@@ -211,3 +211,14 @@ Recorded decision, 2026-12-01 (from the release review, not an owner quote): a r
 ## Unsent messages: one row, saved first
 
 Recorded decision, 2026-12-01 (the coordinator's choice, not an owner quote): an unsent message has one Host row. While an unlocked row exists, its request was never dispatched, unless the Host refused it. Try again saves its id first. The outbox takes the message and the row is cleared before dispatch. A refusal is saved before its request is settled. Text goes back to the composer or the queue only while its row is locked, and the row is removed after that save is confirmed. An unclear result stays locked until the owner chooses **Use this copy**. After a restart only the owner may resend: the automatic check never sends a saved message. A saved `!command` is never run or sent by Try again. It goes back to the composer, and the owner sends it from there.
+
+## Sending a message: no banner, no draft controls, and the box stays
+
+Owner decision, 2026-12-01, source: owner screenshots (translated):
+
+> When I search skills, the best match must be at the top, when there is a single skill that matches.
+> When I send a message, things like this appear at the very top; fix that. … It can be shown directly here [the Send button]. These draft parts aren't needed at all. … How does the area where we write messages disappear? Look into that too and fix it.
+
+Recorded decision: in every skill picker the best match leads (`rankSkills`). A skill whose name or command matches comes before a group that only has it as a member. At an equal match a group leads, except that a command typed in full is always first. This replaces "matching groups lead".
+
+Progress of a send is on the Send button (`sendingLabel`), never above the transcript; failures and what needs the owner keep their notices. `dockComposer` never depends on a block: a steer the Host writes has `draft` and `followUpDelivery`, is no saved draft (`sessionDraftBlock`), and shows as a normal bubble while it is pending. The owner's saved draft is in the composer on every chat (`useSavedDraftProjection`) and has no buttons in the transcript. A draft an agent or an app request wrote keeps Send and Remove, because in the composer its text would become the owner's. A message sent from the pane always brings the transcript to its newest turn.

@@ -1,8 +1,25 @@
 import { expect, it } from "vitest";
 import { classifyQueueReadFailure, queueReadFailureDetail } from "./remoteQueueReadFailure";
-import { remoteQueueReadNotice } from "./remoteSessionNotice";
+import { remotePendingRequestNotice, remoteQueueReadNotice } from "./remoteSessionNotice";
 
 const context = { machineId: "m1", environmentId: "env-1", sessionId: "s1", at: 1_000 };
+
+it("shows no notice while a request only waits for its confirmation", () => {
+  expect(remotePendingRequestNotice(false, true, true, "", () => {})).toBeUndefined();
+  expect(remotePendingRequestNotice(false, false, true, "", () => {})).toBeUndefined();
+  // Failures and requests that need the owner or the machine stay.
+  expect(remotePendingRequestNotice(false, true, true, "Not confirmed", () => {})).toMatchObject({
+    text: "Not confirmed",
+    action: { kind: "retry" },
+  });
+  expect(remotePendingRequestNotice(true, true, true, "Refused", () => {})).toMatchObject({
+    text: "Saved requests need review before continuing.",
+    detail: "Refused",
+  });
+  expect(remotePendingRequestNotice(false, false, false, "", () => {})).toMatchObject({
+    text: "Your message is saved and will be sent automatically.",
+  });
+});
 
 it("classifies a queue read failure as transient or not", () => {
   expect(classifyQueueReadFailure("Host read capacity is busy", context)).toMatchObject({

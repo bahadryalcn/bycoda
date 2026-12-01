@@ -144,41 +144,12 @@ it("clears old owner handles before publishing to a new pooled-transcript owner"
   expect(next.mock.calls.slice(-3)).toEqual([[null], [null], [null]]);
 });
 
-it("holds pending follow-ups and prevents send or removal while delivery is active", async () => {
-  const block: Block = {
-    id: "pending",
-    role: "user",
-    text: "Change direction",
-    draft: true,
-    followUpDelivery: "pending",
-  };
-  const onSendDraft = vi.fn();
-  const onRemoveDraft = vi.fn();
-  await act(async () =>
-    root.render(
-      createElement(AgentTranscript, {
-        blocks: [block],
-        busy: false,
-        onSendDraft,
-        onRemoveDraft,
-      }),
-    ),
+const footerButton = (name: string) =>
+  [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+    (button) => button.textContent?.trim() === name,
   );
-  const send = host.querySelector<HTMLButtonElement>('[aria-label="Send draft"]')!;
-  const remove = host.querySelector<HTMLButtonElement>('[aria-label="Remove draft"]')!;
-  expect(send.getAttribute("aria-disabled")).toBe("true");
-  expect(remove.getAttribute("aria-disabled")).toBe("true");
-  expect(await tooltipText(send)).toContain("still being delivered");
-  expect(host.querySelector('[role="status"]')?.textContent).toContain("Sending…");
-  await act(async () => {
-    send.click();
-    remove.click();
-  });
-  expect(onSendDraft).not.toHaveBeenCalled();
-  expect(onRemoveDraft).not.toHaveBeenCalled();
-});
 
-it("holds a recovered uncertain follow-up while busy and permits manual retry when idle", async () => {
+it("returns an uncertain follow-up to the message box only once the turn ended", async () => {
   const followUpDelivery = "uncertain" as const;
   const block: Block = {
     id: "recoverable",
@@ -187,40 +158,30 @@ it("holds a recovered uncertain follow-up while busy and permits manual retry wh
     draft: true,
     followUpDelivery,
   };
-  const onSendDraft = vi.fn();
-  const onRemoveDraft = vi.fn();
+  const onEditDraft = vi.fn();
   const render = (busy: boolean) =>
-    root.render(
-      createElement(AgentTranscript, {
-        blocks: [block],
-        busy,
-        onSendDraft,
-        onRemoveDraft,
-      }),
-    );
+    root.render(createElement(AgentTranscript, { blocks: [block], busy, onEditDraft }));
   await act(async () => render(true));
-  const send = host.querySelector<HTMLButtonElement>('[aria-label="Send draft"]')!;
-  const remove = host.querySelector<HTMLButtonElement>('[aria-label="Remove draft"]')!;
-  expect(send.getAttribute("aria-disabled")).toBe("true");
-  expect(remove.getAttribute("aria-disabled")).toBe("true");
-  await act(async () => {
-    send.click();
-    remove.click();
-  });
-  expect(onSendDraft).not.toHaveBeenCalled();
-  expect(onRemoveDraft).not.toHaveBeenCalled();
+  const putBack = footerButton("Put in message box")!;
+  expect(putBack.getAttribute("aria-disabled")).toBe("true");
+  expect(await tooltipText(putBack)).toContain("Wait for the active turn to finish");
+  await act(async () => putBack.click());
+  expect(onEditDraft).not.toHaveBeenCalled();
   await act(async () => render(false));
-  expect(send.getAttribute("aria-disabled")).not.toBe("true");
-  expect(remove.getAttribute("aria-disabled")).not.toBe("true");
+  expect(putBack.getAttribute("aria-disabled")).not.toBe("true");
   expect(host.querySelector('[role="status"]')?.textContent).toContain("May have been delivered");
-  await act(async () => send.click());
-  expect(onSendDraft).toHaveBeenCalledExactlyOnceWith(block);
-  await act(async () => remove.click());
-  expect(onRemoveDraft).toHaveBeenCalledExactlyOnceWith(block);
+  await act(async () => putBack.click());
+  expect(onEditDraft).toHaveBeenCalledExactlyOnceWith(block);
 });
 
-it("keeps ordinary draft controls available during a running turn", async () => {
-  const block: Block = { id: "draft", role: "user", text: "An ordinary unsent draft", draft: true };
+it("keeps the controls of a draft someone else wrote during a running turn", async () => {
+  const block: Block = {
+    id: "draft",
+    role: "user",
+    text: "An agent's draft",
+    draft: true,
+    agentText: true,
+  };
   const onSendDraft = vi.fn();
   await act(async () =>
     root.render(
@@ -228,14 +189,13 @@ it("keeps ordinary draft controls available during a running turn", async () => 
         blocks: [block],
         busy: true,
         onSendDraft,
+        onRemoveDraft: vi.fn(),
       }),
     ),
   );
-  const send = host.querySelector<HTMLButtonElement>('[aria-label="Send draft"]')!;
+  const send = footerButton("Send draft")!;
   expect(send.getAttribute("aria-disabled")).not.toBe("true");
-  expect(host.querySelector<HTMLButtonElement>('[aria-label="Remove draft"]')!.disabled).toBe(
-    false,
-  );
+  expect(footerButton("Remove draft")!.disabled).toBe(false);
   await act(async () => send.click());
   expect(onSendDraft).toHaveBeenCalledExactlyOnceWith(block);
 });
