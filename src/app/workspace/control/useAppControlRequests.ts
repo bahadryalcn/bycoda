@@ -1,7 +1,6 @@
 import { errorText } from "../../../shared/lib/errors";
 import { handleOwnerApprovalControl, type AppControlRequest } from "./ownerApprovalControl";
 import { useEffect, useRef, type MutableRefObject } from "react";
-import { flushSync } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import { listenWindowAsync } from "../../../platform/tauri/listenWindow";
 import { handleAgentApp, type AppSessionListing } from "../../../features/agent-app/model/agentApp";
@@ -18,10 +17,13 @@ import { isProjectLockedIn } from "../../../features/group-lock/model/lockState"
 import { getNote, loadNotes, NOTES_CHANGED_EVENT, upsertNote } from "../../../features/notes";
 import { orchestrator } from "../../../features/orchestration/model/orchestration";
 import { sameProjectPath } from "../../../features/projects/model/recents";
-import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
-import { remoteSessionProject } from "../../../features/connections/model/sessionMachineTarget";
+import { remoteSessionActions } from "../../../features/connections/model/remoteSessionActions";
 import { getSession, listSessionsByProject } from "../../../features/sessions/data/sessionStore";
-import { sessionDraftBlock, sessionWorkCwd } from "../../../features/sessions/model/session";
+import {
+  sessionDraftBlock,
+  sessionWorkCwd,
+  type Session,
+} from "../../../features/sessions/model/session";
 import { useHistorySourceRegistration } from "./useHistorySourceRegistration";
 import {
   sessionsRef,
@@ -35,8 +37,13 @@ import type { useSessionLoading } from "../sessions/useSessionLoading";
 import type { useSubmitSession } from "../sessions/submit/useSubmitSession";
 import type { createVoiceWorkspaceActions } from "../bridges/useVoiceWorkspaceActions";
 import { handleRoomWorkspaceAction, isRoomWorkspaceAction } from "./roomWorkspaceControl";
-import { waitForRemoteSessionActions } from "../../../features/connections/public/remoteSessionActions";
-import { submitRoomSession } from "./roomSessionSubmit";
+import {
+  AppRequestUnknownError,
+  readRequestedChat,
+  readStartedSession,
+  sendAppRequest,
+} from "./appRequest";
+import { readRoomSubmission, submitRoomSession } from "./roomSessionSubmit";
 import {
   retireVoiceGeneration,
   voiceGenerationStatus,
@@ -55,9 +62,6 @@ export interface AppControlRequestDeps {
 export function useAppControlRequests({
   workspaceActions,
   launchQuickSessionRef,
-  submitSessionRef,
-  ensureOpenSessionRef,
-  saveDraftRef,
 }: AppControlRequestDeps): void {
   useHistorySourceRegistration();
   const appReceipts = useRef(new Map<string, { signature: string; promise: Promise<unknown> }>());
@@ -295,52 +299,9 @@ export function useAppControlRequests({
             return result;
           }
           if (payload.action === "workspace.sessions.submit")
-            return submitRoomSession(payload.input, targetContext, context.authorize, {
-              ensureOpenSessionRef,
-              submitSessionRef,
-            });
-          if (payload.action === "workspace.sessions.submit.status") {
-            const { sessionId, submissionId } = payload.input;
-            if (
-              !targetContext ||
-              !targetContext.valid() ||
-              typeof sessionId !== "string" ||
-              !sessionId ||
-              typeof submissionId !== "string" ||
-              !/^[A-Za-z0-9_-]{1,300}$/.test(submissionId) ||
-              Object.keys(payload.input).some(
-                (key) => !["sessionId", "submissionId"].includes(key),
-              ) ||
-              !(await context.authorize())
-            )
-              throw new Error("Invalid Room submission lookup or unavailable authority.");
-            const session =
-              sessionsRef.current.find((item) => item.id === sessionId) ??
-              (await getSession(sessionId));
-            if (!targetContext.valid() || !(await context.authorize()))
-              throw new Error("Assistant Room target or authority is unavailable.");
-            if (!targetContext.valid())
-              throw new Error("Assistant Room target or authority is unavailable.");
-            if (
-              !session ||
-              !sameProjectPath(session.cwd, targetContext.projectCwd) ||
-              session.orchestrationLeadId ||
-              session.inboxAsk ||
-              orchestrator.run(sessionId) ||
-              hostSessionBinding(session) ||
-              remoteSessionProject(session)
-            )
-              throw new Error("Session is unavailable in this project.");
-            const block = session.blocks.find(
-              (item) => item.appRequestId === submissionId && item.role === "user" && !item.draft,
-            );
-            return {
-              sessionId,
-              submissionId,
-              state: block ? "recorded" : "unknown",
-              ...(block ? { blockId: block.id } : {}),
-            };
-          }
+            return submitRoomSession(payload.input, targetContext, context.authorize);
+          if (payload.action === "workspace.sessions.submit.status")
+            return readRoomSubmission(payload.input, targetContext, context.authorize);
           if (isRoomWorkspaceAction(payload.action))
             return handleRoomWorkspaceAction(
               payload.action,
@@ -817,20 +778,38 @@ export function useAppControlRequests({
             throw new Error("Request ID was already used with different input");
           return previous.promise;
         }
+        const usable = (target: Session) =>
+          !target.orchestrationLeadId && sameProjectPath(target.cwd, source.cwd);
+        /** Sends a message to another chat of this project, or saves its draft, at most once. */
+        const request = async (id: string, text: string, requestId: string, draft: boolean) => {
+          const session =
+            sessionsRef.current.find((entry) => entry.id === id) ?? (await getSession(id));
+          const allows = (target: Session) => usable(target) && !orchestrator.run(id);
+          if (!session || !allows(session))
+            throw new Error("Session is unavailable in this project");
+          return sendAppRequest({
+            session,
+            requestId,
+            text,
+            draft,
+            allows,
+            admit: async () => {
+              if (disposed || !allows(session))
+                throw new Error("Session is unavailable in this project");
+            },
+          });
+        };
         const promise = handleAgentApp(source, payload.requestId, payload.action, payload.input, {
           start: async (launch, id, placement) => {
-            const open = sessionsRef.current.find((session) => session.id === id);
-            const stored = open ? null : await getSession(id);
-            const existing = open ?? stored;
-            const previous = existing?.blocks.find((block) => block.appRequestId === id);
-            if (previous) {
-              if (previous.text !== launch.prompt || (!launch.draft && !!previous.draft))
+            const existing = await readRequestedChat(id);
+            if (existing) {
+              const first = existing.blocks.find((block) => block.role === "user");
+              // Its first message left the conversation, so nothing says it was this one.
+              if (!first) throw new AppRequestUnknownError();
+              if (first.text !== launch.prompt || (!launch.draft && !!first.draft))
                 throw new Error("Request ID was already used for another session launch");
               return;
             }
-            if (existing?.blocks.some((block) => block.role === "user" && !block.draft)) return;
-            if (existing && sessionDraftBlock(existing))
-              throw new Error("Session ID already has a different draft");
             await launchQuickSessionRef.current(launch, id, placement);
           },
           sessionReference: async (id) => {
@@ -872,8 +851,13 @@ export function useAppControlRequests({
           session: async (id) => {
             const target =
               sessionsRef.current.find((session) => session.id === id) ?? (await getSession(id));
-            return target && !target.orchestrationLeadId && sameProjectPath(target.cwd, source.cwd)
-              ? target
+            if (!target || !usable(target)) return null;
+            // Only a pane keeps the app's copy current. Without one, the Host's copy is read.
+            if (remoteSessionActions(id)) return target;
+            const host = await readStartedSession(target);
+            if (!host) return target;
+            return usable(host.session)
+              ? { ...host.session, busy: host.status === "running" }
               : null;
           },
           subscribeSession: (id, listener) =>
@@ -882,52 +866,12 @@ export function useAppControlRequests({
               if (previous.find((s) => s.id === id) !== next.find((s) => s.id === id)) listener();
             }),
           send: async (id, prompt, requestId) => {
-            const target = await ensureOpenSessionRef.current(id);
-            if (
-              !target ||
-              target.orchestrationLeadId ||
-              !sameProjectPath(target.cwd, source.cwd) ||
-              orchestrator.run(id)
-            )
-              throw new Error("Session is unavailable in this project");
-            const previous = target.blocks.find((block) => block.appRequestId === requestId);
-            if (previous) {
-              if (previous.text !== prompt)
-                throw new Error("Request ID was already used with another prompt");
-              if (previous.draft) throw new Error("Request ID belongs to an unsent draft");
-              return { alreadySubmitted: true };
-            }
-            if (target.busy) throw new Error("Session is busy; try again when it finishes");
-            if (sessionDraftBlock(target))
-              throw new Error("Session already has a draft; send or remove it first");
-            const accepted = await submitSessionRef.current(id, prompt, [], {
-              appRequestId: requestId,
-            });
-            if (!accepted) throw new Error("Session could not accept the follow-up");
-            return { alreadySubmitted: false };
+            const sent = await request(id, prompt, requestId, false);
+            return { alreadySubmitted: sent.alreadyRecorded };
           },
           draft: async (id, prompt, requestId) => {
-            const target = await ensureOpenSessionRef.current(id);
-            if (
-              !target ||
-              target.orchestrationLeadId ||
-              !sameProjectPath(target.cwd, source.cwd) ||
-              orchestrator.run(id)
-            )
-              throw new Error("Session is unavailable in this project");
-            const previous = target.blocks.find((block) => block.appRequestId === requestId);
-            if (previous) {
-              if (previous.text !== prompt)
-                throw new Error("Request ID was already used with another prompt");
-              return { alreadySaved: true, draft: !!previous.draft };
-            }
-            if (target.busy) throw new Error("Session is busy; try again when it finishes");
-            if (sessionDraftBlock(target))
-              throw new Error("Session already has a draft; send or remove it first");
-            await waitForRemoteSessionActions(id);
-            const saved = flushSync(() => saveDraftRef.current(id, prompt, [], requestId));
-            if (!saved) throw new Error("Session could not accept a draft");
-            return { alreadySaved: false, draft: true };
+            const saved = await request(id, prompt, requestId, true);
+            return { alreadySaved: saved.alreadyRecorded, draft: saved.draft };
           },
           worktrees: (cwd) => listWorktrees(cwd),
           createWorktree: (cwd, branch, base, existing) =>
@@ -990,11 +934,5 @@ export function useAppControlRequests({
       deactivateRoomPrivacyProjection();
       unlisten?.();
     };
-  }, [
-    workspaceActions,
-    saveDraftRef,
-    launchQuickSessionRef,
-    submitSessionRef,
-    ensureOpenSessionRef,
-  ]);
+  }, [workspaceActions, launchQuickSessionRef]);
 }

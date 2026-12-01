@@ -9,6 +9,8 @@ import type { QuickLaunch } from "../../../features/quick-composer/model/quickCo
 import type { AppSessionPlacement } from "../../../features/agent-app/model/agentApp";
 import type { Attachment } from "../../../features/sessions/model/session";
 import type { Submit } from "../helpers/types";
+import { readRequestedChat } from "../control/appRequest";
+import { isRemoteProjectPath } from "../../../shared/lib/paths";
 import type { SidebarTabId } from "../../../features/settings/model/appearance";
 
 export interface QuickSessionLaunchDeps {
@@ -59,6 +61,9 @@ export function useQuickSessionLaunch({
         deliveryId,
         {
           getSessions: () => sessionsRef.current,
+          // A connected computer's chats are not in this computer's Host.
+          startedChat: async (id) =>
+            isRemoteProjectPath(launch.cwd) ? undefined : readRequestedChat(id),
           updateSessions: setSessions,
           appendTab,
           placeSession: (sessionId, target, cwd) => {

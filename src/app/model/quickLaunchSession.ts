@@ -13,6 +13,8 @@ export async function acceptQuickLaunch(
   deliveryId: string,
   workspace: {
     getSessions: () => Session[];
+    /** The Host's copy of the chat this launch already started; throws when it cannot say. */
+    startedChat?: (sessionId: string) => Promise<Session | undefined>;
     updateSessions: (update: (sessions: Session[]) => Session[]) => void;
     appendTab: (tab: WorkspaceTab, cwd: string) => void;
     placeSession?: (
@@ -41,17 +43,21 @@ export async function acceptQuickLaunch(
   // Rehydrate image previews in this webview; the floating panel sends paths.
   const attachments = await prepareAttachments(launch.attachments ?? []);
   const existing = workspace.getSessions().find((session) => session.id === deliveryId);
-  const previous = existing?.blocks.find((block) => block.appRequestId === deliveryId);
-  if (previous) {
-    if (previous.text !== launch.prompt || (!launch.draft && !!previous.draft))
-      throw new Error("Request ID was already used for another session launch");
-    return;
-  }
   if (
     existing?.quickLaunchAccepted ||
     existing?.blocks.some((block) => block.role === "user" && !block.draft)
   )
     return;
+  // The launch is the chat's id. After a restart only the Host knows it was delivered, and a
+  // second send would be a follow-up in that chat.
+  const started = (await workspace.startedChat?.(deliveryId)) ?? existing;
+  const first = started?.blocks.find((block) => block.role === "user");
+  if (first) {
+    if (first.draft && (!launch.draft || first.text !== launch.prompt))
+      throw new Error("Request ID was already used for another session launch");
+    return;
+  }
+  if (started && started !== existing) return;
   const session =
     existing ??
     applyQuickWorkspace(

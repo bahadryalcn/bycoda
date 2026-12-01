@@ -1,101 +1,141 @@
-import { expect, it, vi } from "vitest";
-import { submitRoomSession } from "./roomSessionSubmit";
-import type { AppControlRequestDeps } from "./useAppControlRequests";
+import { beforeEach, expect, it, vi } from "vitest";
+import { newSession, type Session } from "../../../features/sessions/model/session";
+import { resetSessionsStore } from "../../../features/sessions/model/sessionsStore";
 
-vi.mock("../../../features/orchestration/model/orchestration", () => ({
-  orchestrator: { run: () => null },
+const mocks = vi.hoisted(() => ({
+  send: vi.fn(),
+  read: vi.fn(),
+  getSession: vi.fn(),
+  run: vi.fn(),
+  here: vi.fn(),
+  remote: vi.fn(),
 }));
-const store = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock("../../../features/sessions/data/sessionStore", () => ({ getSession: store.get }));
-it("sends once with the retained app request identity and respects existing drafts", async () => {
-  const session = { id: "session", cwd: "C:/project", blocks: [], busy: false };
-  const submit = vi.fn(async () => true);
-  const deps = {
-    ensureOpenSessionRef: { current: vi.fn(async () => session) },
-    submitSessionRef: { current: submit },
-  } as unknown as AppControlRequestDeps;
-  const target = { projectCwd: "C:/project", valid: () => true };
-  const input = { sessionId: "session", requestId: "room-123", text: "work" };
-  store.get.mockResolvedValue({
-    ...session,
-    blocks: [{ appRequestId: "room-123", text: "work", role: "user" }],
-  });
-  expect(await submitRoomSession(input, target, async () => true, deps)).toMatchObject({
+vi.mock("./appRequest", () => ({
+  AppRequestUnknownError: class extends Error {},
+  sendAppRequest: mocks.send,
+  readAppRequest: mocks.read,
+}));
+vi.mock("../../../features/orchestration/model/orchestration", () => ({
+  orchestrator: { run: mocks.run },
+}));
+vi.mock("../../../features/sessions/data/sessionStore", () => ({ getSession: mocks.getSession }));
+vi.mock("../../../features/connections/model/sessionExecutionBinding", () => ({
+  sessionRunsHere: mocks.here,
+}));
+vi.mock("../../../features/connections/model/sessionMachineTarget", () => ({
+  remoteSessionProject: mocks.remote,
+}));
+
+import { AppRequestUnknownError } from "./appRequest";
+import { readRoomSubmission, submitRoomSession } from "./roomSessionSubmit";
+
+const target = { projectCwd: "C:/shop", valid: () => true };
+const input = { sessionId: "chat", requestId: "room-123", text: "work" };
+const lookup = { sessionId: "chat", submissionId: "room-123" };
+const allowed = async () => true;
+let chat: Session;
+
+beforeEach(() => {
+  chat = { ...newSession("codex", "C:/shop"), id: "chat" };
+  resetSessionsStore([]);
+  mocks.getSession.mockReset().mockImplementation(async () => chat);
+  mocks.send.mockReset().mockResolvedValue({ alreadyRecorded: false, draft: false });
+  mocks.read.mockReset().mockResolvedValue(undefined);
+  mocks.run.mockReset().mockReturnValue(null);
+  mocks.here.mockReset().mockReturnValue(true);
+  mocks.remote.mockReset().mockReturnValue(undefined);
+});
+
+it("sends to a started chat that the Host runs, also when it is closed", async () => {
+  expect(await submitRoomSession(input, target, allowed)).toEqual({
+    action: "workspace.sessions.submit",
     status: "accepted",
     requestId: "room-123",
+    sessionId: "chat",
+    alreadySubmitted: false,
   });
-  expect(submit).toHaveBeenCalledWith("session", "work", [], { appRequestId: "room-123" });
-  session.blocks = [{ appRequestId: "room-123", text: "work", role: "user" }] as never;
-  expect(await submitRoomSession(input, target, async () => true, deps)).toMatchObject({
-    alreadySubmitted: true,
-  });
-  await expect(
-    submitRoomSession({ ...input, text: "other" }, target, async () => true, deps),
-  ).rejects.toThrow("different submission");
-  expect(submit).toHaveBeenCalledOnce();
+  expect(mocks.send).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ session: chat, requestId: "room-123", text: "work" }),
+  );
+  mocks.send.mockResolvedValue({ alreadyRecorded: true, draft: false });
+  expect(await submitRoomSession(input, target, allowed)).toMatchObject({ alreadySubmitted: true });
 });
-it("rejects lost source authority before invoking submit", async () => {
-  const submit = vi.fn();
-  const deps = {
-    ensureOpenSessionRef: { current: vi.fn(async () => ({ id: "s", cwd: "C:/p", blocks: [] })) },
-    submitSessionRef: { current: submit },
-  } as unknown as AppControlRequestDeps;
+
+it("refuses chats outside the Room's authority, also by the Host's copy", async () => {
+  await submitRoomSession(input, target, allowed);
+  const { allows } = mocks.send.mock.calls[0][0];
+  expect(allows(chat)).toBe(true);
+  expect(allows({ ...chat, orchestrationLeadId: "lead" })).toBe(false);
+  expect(allows({ ...chat, inboxAsk: true })).toBe(false);
+  expect(allows({ ...chat, cwd: "C:/other" })).toBe(false);
+  mocks.send.mockClear();
+
+  const refuse = () =>
+    expect(submitRoomSession(input, target, allowed)).rejects.toThrow("local desktop target");
+  mocks.here.mockReturnValue(false);
+  await refuse();
+  mocks.here.mockReturnValue(true);
+  mocks.remote.mockReturnValue({});
+  await refuse();
+  mocks.remote.mockReturnValue(undefined);
+  mocks.run.mockReturnValue({});
+  await refuse();
+  mocks.run.mockReturnValue(null);
+  chat = { ...chat, id: "other" };
+  await refuse();
+  expect(mocks.send).not.toHaveBeenCalled();
+});
+
+it("passes the authority and target check on to every later wait", async () => {
+  let valid = true;
+  const authorize = vi.fn(allowed);
+  await submitRoomSession(input, { ...target, valid: () => valid }, authorize);
+  const { admit } = mocks.send.mock.calls[0][0];
+  await expect(admit()).resolves.toBeUndefined();
+  valid = false;
+  await expect(admit()).rejects.toThrow("authority is unavailable");
+  valid = true;
+  authorize.mockResolvedValueOnce(false);
+  await expect(admit()).rejects.toThrow("authority is unavailable");
+  // The target may lock while the authority check itself waits.
+  authorize.mockImplementationOnce(async () => {
+    valid = false;
+    return true;
+  });
+  await expect(admit()).rejects.toThrow("authority is unavailable");
+});
+
+it("sends nothing when authority ends while the chat loads", async () => {
   const authorize = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-  await expect(
-    submitRoomSession(
-      { requestId: "r", sessionId: "s", text: "work" },
-      { projectCwd: "C:/p", valid: () => true },
-      authorize,
-      deps,
-    ),
-  ).rejects.toThrow("authority is unavailable");
-  expect(submit).not.toHaveBeenCalled();
-});
-it("rejects a mismatched session even within the same project", async () => {
-  const submit = vi.fn();
-  const deps = {
-    ensureOpenSessionRef: {
-      current: vi.fn(async () => ({ id: "other", cwd: "C:/p", blocks: [] })),
-    },
-    submitSessionRef: { current: submit },
-  } as unknown as AppControlRequestDeps;
-  await expect(
-    submitRoomSession(
-      { requestId: "r", sessionId: "s", text: "work" },
-      { projectCwd: "C:/p", valid: () => true },
-      async () => true,
-      deps,
-    ),
-  ).rejects.toThrow("local desktop target");
-  expect(submit).not.toHaveBeenCalled();
-});
-it("waits for the exact stored user request before reporting acceptance", async () => {
-  let release!: (value: unknown) => void;
-  store.get.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        release = resolve;
-      }),
+  await expect(submitRoomSession(input, target, authorize)).rejects.toThrow(
+    "authority is unavailable",
   );
-  const deps = {
-    ensureOpenSessionRef: {
-      current: vi.fn(async () => ({ id: "s", cwd: "C:/p", blocks: [], busy: false })),
-    },
-    submitSessionRef: { current: vi.fn(async () => true) },
-  } as unknown as AppControlRequestDeps;
-  const result = submitRoomSession(
-    { requestId: "r", sessionId: "s", text: "work" },
-    { projectCwd: "C:/p", valid: () => true },
-    async () => true,
-    deps,
-  );
-  await vi.waitFor(() => expect(store.get).toHaveBeenCalledWith("s"));
-  let settled = false;
-  void result.then(() => {
-    settled = true;
+  expect(mocks.send).not.toHaveBeenCalled();
+});
+
+it("reports an unknown outcome when authority ends after the send", async () => {
+  const authorize = vi.fn(allowed);
+  mocks.send.mockImplementation(async () => {
+    authorize.mockResolvedValue(false);
+    return { alreadyRecorded: false, draft: false };
   });
-  await Promise.resolve();
-  expect(settled).toBe(false);
-  release({ id: "s", cwd: "C:/p", blocks: [{ role: "user", appRequestId: "r", text: "work" }] });
-  await expect(result).resolves.toMatchObject({ status: "accepted" });
+  await expect(submitRoomSession(input, target, authorize)).rejects.toBeInstanceOf(
+    AppRequestUnknownError,
+  );
+});
+
+it("reads a submission from the Host and never sends", async () => {
+  expect(await readRoomSubmission(lookup, target, allowed)).toEqual({
+    ...lookup,
+    state: "unknown",
+  });
+  mocks.read.mockResolvedValue({ receipt: {}, block: { id: "block", role: "user", text: "work" } });
+  expect(await readRoomSubmission(lookup, target, allowed)).toEqual({
+    ...lookup,
+    state: "recorded",
+    blockId: "block",
+  });
+  mocks.read.mockRejectedValue(new Error("offline"));
+  expect(await readRoomSubmission(lookup, target, allowed)).toMatchObject({ state: "unknown" });
+  expect(mocks.send).not.toHaveBeenCalled();
 });

@@ -24,6 +24,7 @@ import { normalizeNoteTags, noteTitle, type Note, type NoteUpsert } from "../../
 import type { QuickLaunch } from "../../quick-composer/model/quickComposer";
 import type { Worktree, Worktrees } from "../../source-control/model/worktrees";
 import { pathKey, sameProjectPath } from "../../../shared/lib/paths";
+import { appRequestCommandId } from "../../../shared/lib/id/appRequestId";
 import { conversationSessionPage } from "../../../shared/model/conversationSessionPage";
 import type { SplitDir } from "../../workspace/model/layout";
 import { consumeOperatorCommand } from "../../sessions/model/operatorCommand";
@@ -258,7 +259,7 @@ function startLaunch(source: Session, input: Record<string, unknown>): QuickLaun
 
 /** Preserve valid persisted request keys; bound deeper ancestry for every API. */
 async function agentRequestKey(sourceId: string, requestId: string, limit = 256): Promise<string> {
-  // Session/note IDs allow 256 characters; persisted appRequestId allows 512.
+  // Session/note IDs allow 256 characters; a request key allows 512.
   const legacy = `app-${sourceId}-${requestId}`;
   if (legacy.length <= limit) return legacy;
   const digest = await crypto.subtle.digest(
@@ -361,16 +362,18 @@ export async function handleAgentApp(
         wake?.();
       });
       try {
-        const appRequestId =
-          sentRequestId && (await agentRequestKey(source.id, sentRequestId, 512));
+        // The Host gives a request's message the request's command id.
+        const sentTurnId =
+          sentRequestId &&
+          (await appRequestCommandId(id, await agentRequestKey(source.id, sentRequestId, 512)));
         const deadline = Date.now() + (timeoutSeconds as number) * 1000;
         let interval = WAIT_POLL_MS;
         for (;;) {
           dirty = false;
           const target = await host.session(id);
           if (!target) throw new Error("Session was not found in this project");
-          const turn = sessionConversationTurn(target, appRequestId, maxChars);
-          const settled = appRequestId
+          const turn = sessionConversationTurn(target, sentTurnId, maxChars);
+          const settled = sentTurnId
             ? !!turn &&
               (!target.busy ||
                 sessionConversationTurn(target, undefined, maxChars)?.turnId !== turn.turnId)

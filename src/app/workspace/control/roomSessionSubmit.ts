@@ -1,23 +1,54 @@
 import { sameProjectPath } from "../../../features/projects/model/recents";
-import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
+import { sessionRunsHere } from "../../../features/connections/model/sessionExecutionBinding";
 import { remoteSessionProject } from "../../../features/connections/model/sessionMachineTarget";
-import { sessionDraftBlock } from "../../../features/sessions/model/session";
+import type { Session } from "../../../features/sessions/model/session";
 import { orchestrator } from "../../../features/orchestration/model/orchestration";
 import { getSession } from "../../../features/sessions/data/sessionStore";
-import type { AppControlRequestDeps } from "./useAppControlRequests";
+import { sessionsRef } from "../../../features/sessions/model/sessionsStore";
+import { AppRequestUnknownError, readAppRequest, sendAppRequest } from "./appRequest";
 
-/** Uses the same saved appRequestId owner as application session sends. */
+type RoomTarget = { projectCwd: string; valid: () => boolean };
+
+const REQUEST_ID = /^[A-Za-z0-9_-]{1,300}$/;
+
+/**
+ * A Room's authority covers the projects of this computer only, so a chat that another computer
+ * runs stays out of reach.
+ */
+function roomMayUse(session: Session, projectCwd: string): boolean {
+  return (
+    !session.orchestrationLeadId &&
+    !session.inboxAsk &&
+    !orchestrator.run(session.id) &&
+    sameProjectPath(session.cwd, projectCwd) &&
+    sessionRunsHere(session) &&
+    !remoteSessionProject(session)
+  );
+}
+
+async function roomAdmission(
+  target: RoomTarget | undefined,
+  authorize: () => Promise<boolean>,
+): Promise<RoomTarget> {
+  if (!target || !target.valid() || !(await authorize()) || !target.valid())
+    throw new Error("Assistant Room target or authority is unavailable.");
+  return target;
+}
+
+const findSession = async (id: string) =>
+  sessionsRef.current.find((session) => session.id === id) ?? (await getSession(id));
+
+/** Sends a Room message to a started chat of this computer; the Host's record is the answer. */
 export async function submitRoomSession(
   input: Record<string, unknown>,
-  target: { projectCwd: string; valid: () => boolean } | undefined,
+  room: RoomTarget | undefined,
   authorize: () => Promise<boolean>,
-  deps: Pick<AppControlRequestDeps, "ensureOpenSessionRef" | "submitSessionRef">,
 ) {
   const { requestId, sessionId, text } = input;
   if (
     Object.keys(input).some((key) => !["requestId", "sessionId", "text"].includes(key)) ||
     typeof requestId !== "string" ||
-    !/^[A-Za-z0-9_-]{1,300}$/.test(requestId) ||
+    !REQUEST_ID.test(requestId) ||
     typeof sessionId !== "string" ||
     !sessionId ||
     typeof text !== "string" ||
@@ -25,71 +56,60 @@ export async function submitRoomSession(
     text.length > 16000
   )
     throw new Error("Invalid Room session submission.");
-  if (!target || !target.valid() || !(await authorize()))
-    throw new Error("Assistant Room target or authority is unavailable.");
-  const session = await deps.ensureOpenSessionRef.current(sessionId);
-  if (!target.valid() || !(await authorize()))
-    throw new Error("Assistant Room target or authority is unavailable.");
-  if (!target.valid()) throw new Error("Assistant Room target or authority is unavailable.");
-  if (
-    !session ||
-    session.id !== sessionId ||
-    session.orchestrationLeadId ||
-    session.inboxAsk ||
-    orchestrator.run(sessionId) ||
-    !sameProjectPath(session.cwd, target.projectCwd) ||
-    hostSessionBinding(session) ||
-    remoteSessionProject(session)
-  )
+  const target = await roomAdmission(room, authorize);
+  const session = await findSession(sessionId);
+  await roomAdmission(target, authorize);
+  if (!session || session.id !== sessionId || !roomMayUse(session, target.projectCwd))
     throw new Error("Session is unavailable as a local desktop target.");
-  const previous = session.blocks.find((block) => block.appRequestId === requestId);
-  const confirm = async () => {
-    for (let attempt = 0; attempt < 100; attempt++) {
-      if (!target.valid() || !(await authorize()))
-        throw new Error("Room submission outcome is unknown; inspect the original request.");
-      const stored = await getSession(sessionId);
-      if (!target.valid() || !(await authorize()))
-        throw new Error("Room submission outcome is unknown; inspect the original request.");
-      const block = stored?.blocks.find((item) => item.appRequestId === requestId);
-      if (block) {
-        if (
-          stored?.id !== sessionId ||
-          !sameProjectPath(stored.cwd, target.projectCwd) ||
-          block.role !== "user" ||
-          block.text !== text ||
-          block.draft
-        )
-          throw new Error("Request ID belongs to a different submission.");
-        return;
-      }
-      await new Promise<void>((resolve) => setTimeout(resolve, 100));
-    }
-    throw new Error("Room submission outcome is unknown; inspect the original request.");
-  };
-  if (previous) {
-    if (previous.text !== text || previous.draft)
-      throw new Error("Request ID belongs to a different submission.");
-    await confirm();
-    return {
-      action: "workspace.sessions.submit",
-      status: "accepted",
-      requestId,
-      sessionId,
-      alreadySubmitted: true,
-    };
-  }
-  if (session.busy || sessionDraftBlock(session))
-    throw new Error("Session is busy or has an unsent draft.");
-  const accepted = await deps.submitSessionRef.current(sessionId, text, [], {
-    appRequestId: requestId,
+  const { alreadyRecorded } = await sendAppRequest({
+    session,
+    requestId,
+    text,
+    allows: (host) => roomMayUse(host, target.projectCwd),
+    admit: async () => {
+      await roomAdmission(target, authorize);
+    },
   });
-  if (!accepted) throw new Error("Session could not accept the submission.");
-  await confirm();
+  // The message is recorded, but a Room that lost its authority may not learn that.
+  await roomAdmission(target, authorize).catch((cause: unknown) => {
+    throw new AppRequestUnknownError({ cause });
+  });
   return {
     action: "workspace.sessions.submit",
     status: "accepted",
     requestId,
     sessionId,
-    alreadySubmitted: false,
+    alreadySubmitted: alreadyRecorded,
+  };
+}
+
+/** Reads whether the Host recorded a Room message. Never sends. */
+export async function readRoomSubmission(
+  input: Record<string, unknown>,
+  room: RoomTarget | undefined,
+  authorize: () => Promise<boolean>,
+) {
+  const { sessionId, submissionId } = input;
+  if (
+    Object.keys(input).some((key) => !["sessionId", "submissionId"].includes(key)) ||
+    typeof sessionId !== "string" ||
+    !sessionId ||
+    typeof submissionId !== "string" ||
+    !REQUEST_ID.test(submissionId)
+  )
+    throw new Error("Invalid Room submission lookup or unavailable authority.");
+  const target = await roomAdmission(room, authorize);
+  const session = await findSession(sessionId);
+  await roomAdmission(target, authorize);
+  if (!session || session.id !== sessionId || !roomMayUse(session, target.projectCwd))
+    throw new Error("Session is unavailable in this project.");
+  // A Host that cannot be read proves nothing either way.
+  const record = await readAppRequest(session, submissionId).catch(() => undefined);
+  await roomAdmission(target, authorize);
+  return {
+    sessionId,
+    submissionId,
+    state: record && !record.block?.draft ? "recorded" : "unknown",
+    ...(record?.block && !record.block.draft ? { blockId: record.block.id } : {}),
   };
 }
