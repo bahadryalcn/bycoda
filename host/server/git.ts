@@ -10,6 +10,7 @@ import { createHostTasksService } from "../domains/tasks/service";
 import { createTerminalService } from "../domains/terminals/service";
 import { createHostWorkService } from "../domains/work/service";
 import { composeWork } from "../work/compose";
+import type { ComposeWork } from "../sessions/owner-task";
 import { createHostBranch, hostBranches, switchHostBranch } from "../git/git-branches";
 import { withHostGitMutation } from "../git/git-mutations";
 import { generateGitText } from "../git/git-text-generation";
@@ -169,27 +170,30 @@ export function createGitRuntime(
   });
   const epicsService = createHostEpicsService({ epics: dependencies.epics });
   // One creation call routed to the existing owners; each keeps its own checks and receipts.
+  const compose: ComposeWork = (draft) =>
+    composeWork(
+      {
+        store: dependencies.engine.store,
+        tasks: dependencies.tasks,
+        epics: {
+          create: (raw) => dependencies.epics.create(raw),
+          exists: async (id) => Boolean(await dependencies.epics.read(id)),
+        },
+        automations: {
+          save: (raw) => dependencies.automations.save(raw),
+          exists: async (id) =>
+            (await dependencies.automations.list()).some((automation) => automation.id === id),
+        },
+      },
+      draft,
+    );
   const workService = createHostWorkService({
     withAuthorization: (authorized, work) =>
       dependencies.engine.store.db.withAuthorization(authorized, work),
-    compose: (draft) =>
-      composeWork(
-        {
-          store: dependencies.engine.store,
-          tasks: dependencies.tasks,
-          epics: {
-            create: (raw) => dependencies.epics.create(raw),
-            exists: async (id) => Boolean(await dependencies.epics.read(id)),
-          },
-          automations: {
-            save: (raw) => dependencies.automations.save(raw),
-            exists: async (id) =>
-              (await dependencies.automations.list()).some((automation) => automation.id === id),
-          },
-        },
-        draft,
-      ),
+    compose,
   });
+  // `createTasksRuntime` has waited for the tasks, so the owner's `/task` never waits for them.
+  dependencies.engine.composeWork = compose;
   const devServersService = createDevServersService({
     project: (id) => dependencies.engine.store.project(id),
     projects: () => dependencies.engine.store.projects(),

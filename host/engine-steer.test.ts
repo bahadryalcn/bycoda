@@ -40,6 +40,48 @@ async function running() {
   return { ...context, runId, steer, internal, command, rows, block, accept, event, internals };
 }
 
+describe("steering a command the Host runs itself", () => {
+  it("queues the owner's /task as an ordinary row", async () => {
+    const t = await running();
+    t.accept();
+    const receipt = await t.steer("s1", "/task Fix the label");
+    expect(await t.steer("s1", "/task Fix the label")).toEqual(receipt);
+    const queue = await t.queues.get(t.id);
+    expect(queue.messages.map((row) => row.id)).toEqual(["s1"]);
+    expect(queue.steerWhenReady).toBeUndefined();
+    expect(t.provider.steer).not.toHaveBeenCalled();
+  });
+
+  it("refuses the owner's /automation before it is queued", async () => {
+    const t = await running();
+    t.accept();
+    await expect(t.steer("s1", "/automation Every day")).rejects.toMatchObject({
+      code: "COMMAND_INVALID",
+    });
+    expect(await t.rows()).toEqual([]);
+    expect(t.provider.steer).not.toHaveBeenCalled();
+  });
+
+  it("steers the same text as text when no owner sent it", async () => {
+    const t = await running();
+    t.accept();
+    await t.internal("s1", "/task Fix the label");
+    await vi.waitFor(() => expect(t.provider.steer).toHaveBeenCalledOnce());
+    expect(vi.mocked(t.provider.steer!).mock.calls[0][0].text).toBe("/task Fix the label");
+  });
+
+  it("returns a row that was already marked to the queue, unsent", async () => {
+    const t = await running();
+    await t.queues.park(t.id, t.runId, { id: "row", text: "/task Fix it", attachments: [] });
+    await t.steer("s1");
+    t.accept();
+    await vi.waitFor(async () => expect((await t.queues.get(t.id)).steerWhenReady).toBeUndefined());
+    expect(await t.rows()).toContain("row");
+    expect(await t.block("row")).toBeUndefined();
+    expect(t.provider.steer).not.toHaveBeenCalled();
+  });
+});
+
 describe("steering a turn that cannot take it yet", () => {
   it("parks the steer as a queued row, then delivers it once and in place when the turn is ready", async () => {
     const t = await running();

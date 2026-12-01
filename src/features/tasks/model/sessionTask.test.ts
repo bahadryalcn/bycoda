@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSessionTask, sessionTaskDraft, taskTitleFromRequest } from "./sessionTask";
 
 const composeWork = vi.hoisted(() => vi.fn());
@@ -17,7 +18,11 @@ const session = {
   runtimeMode: "auto" as const,
 };
 
-beforeEach(() => composeWork.mockReset());
+beforeEach(() => {
+  window.localStorage.clear();
+  composeWork.mockReset();
+});
+afterEach(() => vi.restoreAllMocks());
 
 describe("sessionTaskDraft", () => {
   it("keeps the request exactly as typed and titles the task from its first line", () => {
@@ -62,5 +67,33 @@ describe("createSessionTask", () => {
     await expect(createSessionTask(session, "Retry me")).rejects.toThrow("lost reply");
     await createSessionTask(session, "Retry me");
     expect(composeWork.mock.calls[1][1]).toBe(composeWork.mock.calls[0][1]);
+  });
+
+  it("looks for the same task after a lost reply and a restart", async () => {
+    composeWork
+      .mockRejectedValueOnce(new Error("lost reply"))
+      .mockResolvedValue({ kind: "task", id: "t" });
+    await expect(createSessionTask(session, "Restart")).rejects.toThrow("lost reply");
+    const { id } = composeWork.mock.calls[0][1].creation;
+
+    vi.resetModules();
+    const restarted = await import("./sessionTask");
+    await restarted.createSessionTask(session, "Restart");
+    expect(composeWork.mock.calls[1][1]).toMatchObject({
+      request: "Restart",
+      creation: { id, attempted: true, via: "task" },
+    });
+
+    // Its result is known now, so the same words make a new task.
+    await restarted.createSessionTask(session, "Restart");
+    expect(composeWork.mock.calls[2][1].creation.id).not.toBe(id);
+  });
+
+  it("sends nothing when the receipt cannot be saved", async () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("storage is full");
+    });
+    await expect(createSessionTask(session, "No room")).rejects.toThrow("storage is full");
+    expect(composeWork).not.toHaveBeenCalled();
   });
 });

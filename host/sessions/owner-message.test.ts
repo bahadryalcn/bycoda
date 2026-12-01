@@ -1,7 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
-import { PROJECTLESS_PROJECT_ID } from "../../src/shared/model/host-contracts/projectless-sessions";
+import { expect, it, vi } from "vitest";
 import { withChatCitations } from "../../src/features/sessions/model/chatCitation";
-import type { SavedCrewAgent } from "../../src/features/crews/public/handles";
 import { createMessageReferences, expandOwnerCommand, namedReferences } from "./owner-message";
 
 const note = (slug: string, body: string) => ({ id: `id-${slug}`, slug, title: slug, body });
@@ -10,8 +8,6 @@ const none = {
   files: async () => [],
   checkServer: async () => "saved" as const,
   noteImage: async () => ({ path: "/data/a.png", mimeType: "image/png", size: 1 }),
-  crewLibrary: async () => ({ agents: [], definitions: [] }),
-  delegate: async () => undefined,
 };
 
 it("expands a work command, and only /subagents in Plan mode", () => {
@@ -81,90 +77,14 @@ it("does not list files for a text without a file reference", async () => {
 
 it("names the work items and saved servers a text refers to", () => {
   expect(
-    namedReferences("Compare @jira:SHOP-12 with @gh:acme/shop#7 on @srv:build-1. Not `@srv:x`."),
+    namedReferences("Compare @jira:SHOP-12 with @gh:acme/shop#7 on @srv:build-1.", "Checked"),
   ).toEqual([
     "Referenced work items: @jira:SHOP-12, @gh:acme/shop#7. Read their details with the inbox tools when you need them.",
-    "Saved server references (resolve by id using servers.get): build-1",
+    "Checked",
   ]);
-  expect(namedReferences("Nothing here")).toEqual([]);
-  // A checked result replaces the unchecked ids, also when it is empty.
-  expect(namedReferences("On @srv:build-1", "Checked")).toEqual(["Checked"]);
+  expect(namedReferences("Nothing here", "")).toEqual([]);
+  // Only checked servers are named.
   expect(namedReferences("On @srv:build-1", "")).toEqual([]);
-});
-
-describe("crew mentions", () => {
-  const agent = { id: "agent-1", name: "Reviewer", handle: "reviewer" } as SavedCrewAgent;
-  const definition = { id: "crew-1", name: "Release crew", agents: [agent] } as never;
-  const session = { id: "chat", projectId: "project" };
-  const setup = () => {
-    const delegate = vi.fn(async (_target: unknown, input: { requestId: string }) => input && "r1");
-    const crewLibrary = vi.fn(async () => ({ agents: [agent], definitions: [definition] }));
-    return {
-      delegate,
-      crewLibrary,
-      references: createMessageReferences({ ...none, crewLibrary, delegate }),
-    };
-  };
-
-  it("hands the message to each named member and crew, and tells the agent", async () => {
-    const { references, delegate } = setup();
-    expect(
-      await references.crews(
-        { id: "message", text: "Ask @reviewer and @release-crew, not `@reviewer`" },
-        session,
-      ),
-    ).toBe(
-      "Delegated to @reviewer (task r1); results will appear here.\nDelegated to @release-crew (run r1); results will appear here.",
-    );
-    expect(delegate.mock.calls.map(([target, input]) => [target, input])).toEqual([
-      [
-        expect.objectContaining({ kind: "member", id: "agent-1" }),
-        expect.objectContaining({
-          projectId: "project",
-          sessionId: "chat",
-          prompt: "Ask @reviewer and @release-crew, not `@reviewer`",
-        }),
-      ],
-      [expect.objectContaining({ kind: "crew", id: "crew-1" }), expect.anything()],
-    ]);
-  });
-
-  it("repeats the same valid request id for the same message only", async () => {
-    const { references, delegate } = setup();
-    const text = "Ask @reviewer and @release-crew";
-    await references.crews({ id: "message", text }, session);
-    await references.crews({ id: "message", text }, session);
-    await references.crews({ id: "other", text }, session);
-    const ids = delegate.mock.calls.map(([, input]) => input.requestId);
-    expect(ids.slice(0, 2)).toEqual(ids.slice(2, 4));
-    expect(new Set(ids).size).toBe(4);
-    // `crews.start` refuses any other shape.
-    for (const id of ids) expect(id).toMatch(/^[A-Za-z0-9_-]{1,64}$/);
-  });
-
-  it("tells the agent about a failure and still hands the rest over", async () => {
-    const { references, delegate } = setup();
-    delegate.mockRejectedValueOnce(new Error("The crew is full"));
-    expect(
-      await references.crews({ id: "message", text: "Ask @reviewer and @release-crew" }, session),
-    ).toBe(
-      "Could not delegate to @reviewer: The crew is full. Tell the owner and do not start this work yourself.\nDelegated to @release-crew (run r1); results will appear here.",
-    );
-  });
-
-  it("starts nothing without a mention, in quoted content, or outside a project", async () => {
-    const { references, delegate, crewLibrary } = setup();
-    await references.crews({ id: "message", text: "No mention" }, session);
-    await references.crews(
-      { id: "message", text: "@reviewer" },
-      { id: "chat", projectId: PROJECTLESS_PROJECT_ID },
-    );
-    expect(crewLibrary).not.toHaveBeenCalled();
-    expect(
-      await references.crews({ id: "message", text: "> @reviewer\nmail@reviewer" }, session),
-    ).toBe("");
-    expect(delegate).not.toHaveBeenCalled();
-  });
 });
 
 it("ignores references inside quoted content", async () => {

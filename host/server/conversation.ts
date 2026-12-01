@@ -64,6 +64,7 @@ export function createConversationRuntime(
       if (run.error) throw new Error(`${run.error} (run ${run.id} is on the Work board)`);
       return { id: run.id };
     },
+    notify: (id, text) => dependencies.engine.showNotice(id, text),
   });
   dependencies.engine.messageReferences = {
     ...createMessageReferences({
@@ -95,9 +96,6 @@ export function createConversationRuntime(
         }
       },
       noteImage: (asset) => noteImageFile(dirname(dependencies.engine.store.attachmentDir), asset),
-      // `crews` below replaces the one these belong to.
-      crewLibrary: async () => ({ agents: [], definitions: [] }),
-      delegate: async () => undefined,
     }),
     crews,
   };

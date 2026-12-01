@@ -3,7 +3,6 @@ import type { CrewDefinition, SavedCrewAgent } from "../../crews/public/mentions
 import {
   crewMentionTargets,
   delegationNote,
-  findCrewMentions,
   mentionSlug,
   rankCrewMentions,
   resolveCrewMentions,
@@ -115,9 +114,9 @@ describe("rankCrewMentions", () => {
   });
 });
 
-describe("findCrewMentions", () => {
+describe("resolveCrewMentions", () => {
   const targets = crewMentionTargets(source());
-  const tokens = (text: string) => findCrewMentions(text, targets).map((target) => target.token);
+  const tokens = (text: string) => resolveCrewMentions(text, targets).found.map((t) => t.token);
 
   it("resolves handles and crew tokens once each, in order", () => {
     expect(tokens("ask @dba and @data-team, then @dba again")).toEqual(["dba", "data-team"]);

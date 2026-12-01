@@ -22,6 +22,12 @@ import {
   type MessageReferences,
   type OwnerMessage,
 } from "./sessions/owner-message";
+import {
+  isHeldCommand,
+  readOwnerTask,
+  runOwnerTask,
+  type ComposeWork,
+} from "./sessions/owner-task";
 import { isStoppedConversation } from "./sessions/queue-ready";
 import { executionUserIndex } from "../src/features/sessions/model/executionTurn";
 import { HostRunWriters } from "./execution/run-writers";
@@ -111,7 +117,9 @@ import {
   RUNTIME_MODES,
   canReplaceSessionTitle,
   formatSessionTitle,
+  harnessSupportsAttachments,
   titleFromPrompt,
+  type Attachment,
   type Session,
 } from "../src/features/sessions/model/session";
 import { namedWorktreeBranch } from "../src/features/source-control/model/worktreeBranchName";
@@ -794,6 +802,8 @@ export class HostEngine {
   steerQueue?: SteerQueue;
   /** Acts on what the owner's messages refer to (`@note/…`, `@file`, `@crew`). Set by the Host's wiring. */
   messageReferences?: MessageReferences;
+  /** Creates the task of an owner's `/task`. Set by the Host's wiring once tasks have started. */
+  composeWork?: ComposeWork;
   /** The run each session has steers waiting for. In memory: no run survives a restart. */
   private readonly parkedRuns = new Map<string, string>();
   /**
@@ -2470,7 +2480,8 @@ export class HostEngine {
    * `ownerRow` is set only by the queue's drain: the id of a row the owner typed. `agentText` is
    * set only by the command service: somebody else wrote the text an owner's client sends. Only
    * the owner's own text expands commands and acts on references, never another author's.
-   * `early` is set only by this method, for the create inside a create with its first turn.
+   * `early` is set only by this method, for the create inside a create with its first turn, and
+   * by `branchSession`, for the create inside a branch.
    */
   async command(
     raw: unknown,
@@ -3021,6 +3032,60 @@ export class HostEngine {
                 if (context.length > 24_000) throw new Error("Conversation context is too long");
                 value = { ...value, session: { ...value.session, pendingContextReplay: context } };
               }
+              const taskRequest =
+                owner && command.type === "send"
+                  ? readOwnerTask(owner.text, {
+                      plan: turnIntent === "plan",
+                      attachments: attachments.length > 0,
+                      cards: !!(command.noteCard || command.handoffCard || command.inboxCard),
+                    })
+                  : undefined;
+              if (owner && taskRequest !== undefined) {
+                // No turn starts. The task, its row and the receipt commit together or not at all.
+                const { session, projectId } = value;
+                const row = await runOwnerTask(this.composeWork, {
+                  session,
+                  projectId,
+                  messageId: owner.id,
+                  blockId: command.commandId,
+                  request: taskRequest,
+                });
+                const untitled =
+                  !session.blocks.some((block) => !block.draft) &&
+                  (!session.title ||
+                    canReplaceSessionTitle(
+                      session.title,
+                      session.harness,
+                      HARNESS_LABEL[session.harness],
+                    ));
+                const saved = await this.store.save(
+                  {
+                    ...value,
+                    revision: value.revision + 1,
+                    updatedAt: Date.now(),
+                    session: {
+                      ...session,
+                      title: untitled
+                        ? titleFromPrompt(taskRequest, session.harness)
+                        : session.title,
+                      blocks: [...session.blocks.filter((block) => block.id !== draft?.id), row],
+                    },
+                  },
+                  { type: "command", command },
+                );
+                // Without a `runId`: the saved one belongs to an earlier turn.
+                const result = {
+                  commandId: command.commandId,
+                  sessionId: saved.session.id,
+                  revision: saved.revision,
+                  ...(saved.authorityGeneration === undefined
+                    ? {}
+                    : { authorityGeneration: saved.authorityGeneration }),
+                };
+                if (admission?.onAccepted) await admission.onAccepted(result);
+                await this.store.recordReceipt(signature, result);
+                return { receipt: result, saved };
+              }
               const rewindReplay =
                 command.type === "send" ? conversationReplayPrompt(value.session) : "";
               if (command.type === "send" && value.session.pendingSwitch) {
@@ -3465,6 +3530,22 @@ export class HostEngine {
                 // Fail now, before the message is accepted, on a file that is not there.
                 await resolveAttachments(this.store, command.attachments ?? []);
                 const author = this.messageAuthors.getStore();
+                // A `/task` never joins a turn: it waits as an ordinary row. A command that is
+                // refused stays with its sender.
+                if (
+                  options.ownerClient &&
+                  !options.agentText &&
+                  !author &&
+                  (!command.queued ||
+                    (await this.steerQueue.rowSource(command.sessionId, command.queued.id))
+                      .owner) &&
+                  readOwnerTask(command.text, {
+                    plan: false,
+                    attachments: !!command.attachments?.length,
+                    cards: false,
+                  }) !== undefined
+                )
+                  late = true;
                 // The Host owns the message from here on: a durable queue row that steers this
                 // run as soon as it can take it. Only an owner's client may have it run next from
                 // the queue; any other steer (delegation, the assistant, Work) is run-only, because
@@ -4171,22 +4252,48 @@ export class HostEngine {
   private async addReferences(
     prompt: string,
     owner: OwnerMessage | undefined,
-    { id, cwd }: Pick<Session, "id" | "cwd">,
+    { id, cwd, worktreeCwd, harness }: Pick<Session, "id" | "cwd" | "worktreeCwd" | "harness">,
     projectId: string,
-  ): Promise<string> {
+    /** How many files the message already has. */
+    attached: number,
+  ): Promise<{ prompt: string; images: Attachment[] }> {
     const lookup = this.messageReferences;
-    if (!owner || !lookup || /^\s*\/[A-Za-z0-9][\w.:-]*(?=\s|$)/.test(prompt)) return prompt;
+    if (!owner || !lookup || /^\s*\/[A-Za-z0-9][\w.:-]*(?=\s|$)/.test(prompt))
+      return { prompt, images: [] };
+    const folder = worktreeCwd ?? cwd;
     // The project's files and crews are extras: the message goes out without them.
     const optional = (what: string, found: Promise<string>) =>
       found.catch((error) => {
         console.warn(`Could not read the ${what} a message refers to:`, error);
         return "";
       });
-    const files = await optional("files", lookup.files(owner.text, cwd));
+    const files = await optional("files", lookup.files(owner.text, folder));
     const notes = await lookup.notes(owner.text);
+    const found = await lookup.noteImages(owner.text, attached);
+    const canAttach = harnessSupportsAttachments(harness);
+    const imageNote =
+      canAttach || !found.files.length
+        ? found.note
+        : "This provider takes no attachments, so the images of the mentioned notes were not sent. Tell the owner.";
+    const servers = await lookup.servers(owner.text, { id, cwd: folder });
     // Last: crews start work, so nothing after them may stop the message.
     const crews = await optional("crews", lookup.crews(owner, { id, projectId }));
-    return withReferences(prompt, [files, notes, ...namedReferences(owner.text), crews]);
+    return {
+      prompt: withReferences(prompt, [
+        files,
+        notes,
+        imageNote,
+        ...namedReferences(owner.text, servers),
+        crews,
+      ]),
+      images: canAttach ? found.files : [],
+    };
+  }
+
+  /** Shows the owner a status row in the running turn. */
+  showNotice(id: string, text: string): void {
+    const active = this.running.get(id);
+    if (active) this.event(id, active.runId, { type: "status", text });
   }
 
   /** The turn ended (or never started): its owner's steers stay queued, the others are dropped. */
@@ -4241,6 +4348,15 @@ export class HostEngine {
     let written = false;
     try {
       if (!current()) return "not_delivered";
+      // A row marked earlier. It goes back to the queue, whose send runs or refuses the command.
+      if (
+        ownerText &&
+        isHeldCommand(row.text, {
+          plan: row.intent === "plan",
+          attachments: !!row.attachments?.length,
+        })
+      )
+        return "not_delivered";
       const { session, projectId } = await this.store.session(id);
       const attachments = await resolveAttachments(this.store, row.attachments ?? []);
       const owner = session.blocks[executionUserIndex(session.blocks)];
@@ -4258,13 +4374,6 @@ export class HostEngine {
         },
       ]);
       progress.blockAdded = true;
-      const files = await Promise.all(
-        attachments.map(async (file) =>
-          isVisionImage(file.mimeType) && file.path && file.size <= 20 * 1024 * 1024
-            ? { ...file, data: (await readFile(file.path)).toString("base64") }
-            : file,
-        ),
-      );
       const expanded = await prepareHostSkillPrompt(
         ownerText ? expandOwnerCommand(row.text, row.intent, session.harness) : row.text,
         session.cwd,
@@ -4272,11 +4381,19 @@ export class HostEngine {
         session.id,
         session.harness,
       );
-      const prompt = await this.addReferences(
+      const { prompt, images } = await this.addReferences(
         expanded,
         ownerText ? { id: row.id, text: row.text } : undefined,
         session,
         projectId,
+        attachments.length,
+      );
+      const files = await Promise.all(
+        [...attachments, ...images].map(async (file) =>
+          isVisionImage(file.mimeType) && file.path && file.size <= 20 * 1024 * 1024
+            ? { ...file, data: (await readFile(file.path)).toString("base64") }
+            : file,
+        ),
       );
       if (!current()) return "not_delivered";
       const managedBoundary = await this.beginManagedTurn(await this.store.session(id), row.id);
@@ -5057,10 +5174,17 @@ export class HostEngine {
                       session.harness,
                     )
                   : projectChatCitationsForProvider(prompt);
-              const preparedPrompt =
+              const { prompt: preparedPrompt, images } =
                 chatOnlyHistory === undefined
-                  ? await this.addReferences(expandedPrompt, owner, session, value.projectId)
-                  : expandedPrompt;
+                  ? await this.addReferences(
+                      expandedPrompt,
+                      owner,
+                      session,
+                      value.projectId,
+                      attachments?.length ?? 0,
+                    )
+                  : { prompt: expandedPrompt, images: [] };
+              const sentFiles = images.length ? [...(attachments ?? []), ...images] : attachments;
               if (this.closing || active.cancelled) throw new Error("Turn cancelled");
               const thread = {
                 harness: session.harness,
@@ -5103,9 +5227,9 @@ export class HostEngine {
                 ...(codex && runtimeInstructions ? { runtimeInstructions } : {}),
                 // Async so a 20 MB image does not stall every other RPC.
                 attachments:
-                  attachments &&
+                  sentFiles &&
                   (await Promise.all(
-                    attachments.map(async (file) =>
+                    sentFiles.map(async (file) =>
                       isVisionImage(file.mimeType) && file.path && file.size <= 20 * 1024 * 1024
                         ? {
                             ...file,

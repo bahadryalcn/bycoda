@@ -4,8 +4,9 @@ import { HostEngine } from "../engine";
 import { HostStore } from "../store";
 import { HostTasks } from "../tasks/service";
 import { composeWork } from "../work/compose";
-import { ownerTaskDraft, readOwnerTask, runOwnerTask } from "./owner-task";
+import { isHeldCommand, ownerTaskDraft, readOwnerTask, runOwnerTask } from "./owner-task";
 import { PROJECTLESS_SCOPE } from "./projectless-scope";
+import { isTransientDrainError } from "./queue-drainer";
 
 const stores: HostStore[] = [];
 afterEach(async () => {
@@ -37,6 +38,10 @@ describe("readOwnerTask", () => {
     "/claude:task Fix it",
     "/subagents Check it",
     "/epic Rebuild it",
+    "/crew:review Check it",
+    // `owner-crews.ts` explains an incomplete one.
+    "/crew",
+    "/crew:review",
   ])("leaves %j to the turn", (text) => expect(readOwnerTask(text, plain)).toBeUndefined());
 
   it.each([
@@ -50,12 +55,24 @@ describe("readOwnerTask", () => {
   ])("refuses %j before anything is sent", (text, message) => {
     expect(() => readOwnerTask(text, message)).toThrow(HostDomainRefusalError);
   });
+
+  it("leaves /crew in Plan mode to the crew code", () =>
+    expect(readOwnerTask("/crew:review Check it", { ...plain, plan: true })).toBeUndefined());
+});
+
+it("keeps a command the Host runs or refuses out of a running turn", () => {
+  const held = (text: string, plan = false) => isHeldCommand(text, { plan, attachments: false });
+  expect(held("/task Fix it")).toBe(true);
+  expect(held("/automation Every day")).toBe(true);
+  expect(held("/epic Rebuild", true)).toBe(true);
+  expect(held("/epic Rebuild")).toBe(false);
+  expect(held("Fix it")).toBe(false);
 });
 
 describe("runOwnerTask", () => {
   const input = {
     session,
-    message: { id: "row", text: "/task Fix the label" },
+    messageId: "row",
     blockId: "command",
     request: "Fix the label",
   };
@@ -88,10 +105,20 @@ describe("runOwnerTask", () => {
         origin: { kind: "session", sessionId: "chat" },
       }),
     ]);
-    expect(first).toEqual([
-      { id: "command", role: "user", text: "/task Fix the label" },
-      expect.objectContaining({ role: "system", text: "Task created: Fix the label" }),
-    ]);
+    expect(first).toEqual({
+      id: "command",
+      role: "system",
+      notice: "info",
+      text: "Task created: Fix the label",
+    });
+  });
+
+  it("refuses with a reason the queue drain waits on until tasks have started", async () => {
+    const refused = await runOwnerTask(undefined, { ...input, projectId: "shop" }).catch(
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(HostDomainRefusalError);
+    expect(isTransientDrainError(refused)).toBe(true);
   });
 
   it("makes separate tasks for separate messages with the same text", () => {
@@ -109,7 +136,7 @@ describe("runOwnerTask", () => {
     expect(compose).not.toHaveBeenCalled();
   });
 
-  it("adds no rows when the task cannot be created", async () => {
+  it("adds no row when the task cannot be created", async () => {
     const compose = vi.fn().mockRejectedValue(new Error("No such project"));
     await expect(runOwnerTask(compose, { ...input, projectId: "shop" })).rejects.toThrow(
       "No such project",

@@ -1439,7 +1439,9 @@ it("starts a second opinion as quoted text, with its own title and a link back",
   };
   const references = {
     notes: vi.fn(async () => ""),
+    noteImages: vi.fn(async () => ({ files: [], note: "" })),
     files: vi.fn(async () => ""),
+    servers: vi.fn(async () => ""),
     crews: vi.fn(async () => ""),
   };
   engine.messageReferences = references;
