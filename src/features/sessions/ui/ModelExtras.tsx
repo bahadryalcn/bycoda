@@ -142,7 +142,8 @@ export function ModelExtrasPanel({
   harness: HarnessId;
   model: string;
   values: Record<string, string>;
-  onSettingsChange: (values: Record<string, string>) => void;
+  /** `repicked` is set when the owner picked the value that setting already has. */
+  onSettingsChange: (values: Record<string, string>, repicked?: string) => void;
   disabled?: boolean;
   /** Translated reason shown on the Reset button while the extras are locked. */
   disabledReason?: string;
@@ -186,7 +187,8 @@ export function ModelExtrasPanel({
       }
       for (const [key, entry] of Object.entries(settings))
         if (!entry && isReservedDelegationKey(key)) delete settings[key];
-      onSettingsChange(settings);
+      if (settings[setting.id] === values[setting.id]) onSettingsChange(settings, setting.id);
+      else onSettingsChange(settings);
     };
     return (
       <div
@@ -369,7 +371,7 @@ export function ModelExtras({
   harness: HarnessId;
   model: string;
   values: Record<string, string>;
-  onSettingsChange: (values: Record<string, string>) => void;
+  onSettingsChange: (values: Record<string, string>, repicked?: string) => void;
   disabled?: boolean;
   /** Translated reason the extras are locked. */
   disabledReason?: string;

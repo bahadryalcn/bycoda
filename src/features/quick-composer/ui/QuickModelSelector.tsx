@@ -40,7 +40,7 @@ type Props = {
   values: Record<string, string>;
   availableHarnesses: HarnessId[] | null;
   onChange: (model: AgentModel) => void;
-  onSettingsChange: (values: Record<string, string>) => void;
+  onSettingsChange: (values: Record<string, string>, repicked?: string) => void;
   onClose: () => void;
 };
 

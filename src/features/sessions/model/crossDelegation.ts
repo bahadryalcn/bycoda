@@ -4,6 +4,7 @@ import { isModelEnabled, modelEffortSetting, type AgentModel, type ModelSetting 
 import { modelDisplayName } from "./modelDisplayName";
 import { HARNESS_TITLE, type HarnessId } from "./session";
 import { CLAUDE_SUBAGENT_SETTINGS } from "./claudeSubagents";
+import { clearDefaultAccountId } from "../../../shared/model/helperSettings";
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
   providerAccounts,
@@ -185,10 +186,7 @@ function settledAccount(choice: DelegationChoice, input: DelegationInput): boole
   const accounts = input.source.accounts
     ? (input.source.accounts[ref.harness] ?? [])
     : providerAccounts(ref.harness);
-  const marked = accounts.filter((account) => account.isDefault);
-  return (
-    marked.length < 2 && ref.providerAccountId === (marked[0]?.id ?? DEFAULT_PROVIDER_ACCOUNT_ID)
-  );
+  return ref.providerAccountId === clearDefaultAccountId(accounts);
 }
 
 /**

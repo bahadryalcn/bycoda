@@ -2,6 +2,7 @@ import type { AgentTextMark } from "../../features/connections/model/agentText";
 import { chooseDraftTarget, draftTarget } from "../../features/connections/model/draftTarget";
 import { rememberProject, type RecentProject } from "../../features/projects/model/recents";
 import type { QuickLaunch } from "../../features/quick-composer/model/quickComposer";
+import { decidedHelpers } from "../../shared/model/helperSettings";
 import { applyQuickWorkspace } from "../../features/quick-composer/model/quickWorkspace";
 import { prepareAttachments } from "../../features/sessions/model/attachments";
 import { mergeModelSettings, resolveModel } from "../../features/sessions/model/models";
@@ -81,9 +82,17 @@ export async function acceptQuickLaunch(
     // leave behind an orphaned launch if placement fails.
     const tabId = placement ? workspace.placeSession?.(session.id, placement, launch.cwd) : tab.id;
     if (!tabId) throw new Error("The target pane is unavailable");
-    // The launch chose what it runs, so a machine's defaults only give it an account. A target
-    // that is already saved comes from the caller, or from the owner after an earlier delivery.
-    if (!draftTarget(session.id)) chooseDraftTarget(session, launch.model ? "model" : "provider");
+    // The launch chose what it runs, so a machine's defaults only give it an account and the
+    // helpers it does not name. A target that is already saved comes from the caller, or from the
+    // owner after an earlier delivery.
+    if (!draftTarget(session.id))
+      chooseDraftTarget(
+        session,
+        launch.model ? "model" : "provider",
+        undefined,
+        true,
+        decidedHelpers({}, launch.modelSettings ?? {}),
+      );
     workspace.updateSessions((sessions) => [...sessions, session]);
     if (!placement) workspace.appendTab(tab, launch.cwd);
     if (launch.reveal) {

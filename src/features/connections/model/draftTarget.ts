@@ -1,7 +1,9 @@
-import { MODEL_ROUTING_DELEGATION_KEYS } from "../../../shared/model/host-contracts/model-routing";
+import { HELPER_SETTINGS, onlyDecidedHelpers } from "../../../shared/model/helperSettings";
 import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../providers/public/providerAccounts";
 import { RUNTIME_MODES, type RuntimeMode } from "../../sessions/public/session";
 import { isRemoteProvider, type RemoteProvider } from "./protocol";
+
+export { choosesHelpers, HELPER_SETTINGS } from "../../../shared/model/helperSettings";
 
 /**
  * What an unsent conversation starts with, saved per conversation. Once it exists, a machine's
@@ -20,25 +22,29 @@ export type DraftTarget = {
   chosen?: "owner" | "model" | "provider";
   /** The account somebody chose on this machine (`null` is the default one); unset is open. */
   account?: string | null;
-  /** Nobody chose the advisor or helpers, so the machine's defaults fill them in. */
+  /**
+   * The place's defaults fill in every helper setting that is not in `helpersChosen`. `settings`
+   * never holds one of those, because a value from one place must not be used in another.
+   */
   helpersOpen?: true;
+  /** With `helpersOpen`: the helper settings somebody chose, also one they left without a value. */
+  helpersChosen?: string[];
+  /**
+   * An advisor or subagent without an account has none that somebody chose for this machine. It
+   * must get the one that is clear there, or the owner has to choose one.
+   */
+  helperAccountsOpen?: true;
 };
 
-/** Claude's own helper settings, with the value that means nobody chose one. */
-const NATIVE_HELPERS = { advisor: "default", subagentModel: "default", subagentPolicy: "fallback" };
-
-/** The settings that `helpersOpen` leaves to the machine. */
-export const HELPER_SETTINGS: readonly string[] = [
-  ...MODEL_ROUTING_DELEGATION_KEYS,
-  ...Object.keys(NATIVE_HELPERS),
-];
-
-/** Whether settings name an advisor or helpers. Turning one off is a choice too. */
-export function choosesHelpers(settings: Readonly<Record<string, string>> | undefined): boolean {
-  return (
-    MODEL_ROUTING_DELEGATION_KEYS.some((id) => settings?.[id] !== undefined) ||
-    Object.entries(NATIVE_HELPERS).some(([id, unset]) => !!settings?.[id] && settings[id] !== unset)
-  );
+/** `target` with only the helper settings in `chosen`; the rest come from each place. */
+export function withOpenHelpers(target: DraftTarget, chosen: readonly string[] = []): DraftTarget {
+  const { helpersChosen: _before, ...rest } = target;
+  return {
+    ...rest,
+    settings: onlyDecidedHelpers(target.settings, chosen),
+    helpersOpen: true,
+    ...(chosen.length ? { helpersChosen: [...chosen] } : {}),
+  };
 }
 
 const key = (chatId: string) => `bycoda.draftTarget:${chatId}`;
@@ -67,7 +73,7 @@ export function forgetDraftTarget(chatId: string): void {
 
 /**
  * Keeps the target a new conversation was made for. Its account stays open unless one is given.
- * Pass `helpersOpen` when its settings hold no defaults for the advisor and helpers yet.
+ * Pass `helpersOpen` unless all its helper settings were chosen, with the ones that were.
  */
 export function chooseDraftTarget(
   session: {
@@ -80,25 +86,34 @@ export function chooseDraftTarget(
   chosen: "model" | "provider",
   accountId?: string,
   helpersOpen = false,
+  helpersChosen: readonly string[] = [],
 ): void {
   if (!isRemoteProvider(session.harness)) return;
-  saveDraftTarget(session.id, {
+  const target: DraftTarget = {
     harness: session.harness,
     model: session.model,
     settings: session.modelSettings ?? {},
     mode: session.runtimeMode,
     chosen,
     ...(accountId ? { account: accountId === DEFAULT_PROVIDER_ACCOUNT_ID ? null : accountId } : {}),
-    ...(helpersOpen ? { helpersOpen: true as const } : {}),
-  });
+  };
+  saveDraftTarget(session.id, helpersOpen ? withOpenHelpers(target, helpersChosen) : target);
 }
 
 function parse(stored: string | null): DraftTarget | undefined {
   if (!stored) return undefined;
   try {
-    const { harness, model, settings, mode, chosen, account, helpersOpen } = JSON.parse(
-      stored,
-    ) as Record<string, unknown>;
+    const {
+      harness,
+      model,
+      settings,
+      mode,
+      chosen,
+      account,
+      helpersOpen,
+      helpersChosen,
+      helperAccountsOpen,
+    } = JSON.parse(stored) as Record<string, unknown>;
     if (
       !isRemoteProvider(harness) ||
       typeof model !== "string" ||
@@ -116,6 +131,10 @@ function parse(stored: string | null): DraftTarget | undefined {
       ...(chosen === "owner" || chosen === "model" || chosen === "provider" ? { chosen } : {}),
       ...(account === null || typeof account === "string" ? { account } : {}),
       ...(helpersOpen === true ? { helpersOpen } : {}),
+      ...(helpersOpen === true && Array.isArray(helpersChosen)
+        ? { helpersChosen: HELPER_SETTINGS.filter((id) => helpersChosen.includes(id)) }
+        : {}),
+      ...(helperAccountsOpen === true ? { helperAccountsOpen } : {}),
     };
   } catch {
     return undefined;

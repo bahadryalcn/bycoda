@@ -1,5 +1,8 @@
 import { t } from "../../../shared/i18n/core";
-import { withAdvisorOnSwitch } from "../../../shared/model/host-contracts/delegation";
+import {
+  CROSS_ADVISOR_KEY,
+  withAdvisorOnSwitch,
+} from "../../../shared/model/host-contracts/delegation";
 import {
   HOST_PROVIDER_DEFAULTS,
   type MachineProviderDefaults,
@@ -8,14 +11,16 @@ import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
   supportsProviderAccounts,
 } from "../../providers/public/providerAccounts";
+import { clearDefaultAccountId } from "../../../shared/model/helperSettings";
 import { draftTarget, saveDraftTarget, type DraftTarget } from "./draftTarget";
+import { openAdvisorOnSwitch, settleHelperAccounts, type HelperAccount } from "./helperAccounts";
 import {
   forgetMachineProviderDefaults,
   machineDraftAccount,
   readMachineProviderDefaults,
   withMachineHelpers,
 } from "./machineDraftDefaults";
-import type { HostModelCatalog, RemoteProvider } from "./protocol";
+import { isRemoteProvider, type HostModelCatalog, type RemoteProvider } from "./protocol";
 import { carryModelSettings, findRemoteModel, sameModelSettings } from "./remoteModels";
 import type { Configuration } from "./remoteSessionTypes";
 
@@ -40,7 +45,7 @@ export type ResolvedDraft = { configuration: Configuration } & (
   | { kind: "ready" }
   /** The account, or helpers nobody chose, are not known yet, or reading them failed. */
   | { kind: "reading" | "failed" }
-  /** The machine does not offer what somebody chose. */
+  /** The machine does not offer what somebody chose, or the owner has to choose an account. */
   | { kind: "refused"; reason: string }
 );
 
@@ -58,29 +63,48 @@ export function resolveDraft(
   const model = found ?? (modelChosen ? undefined : models[0]);
   const harness = model ? wanted : target.harness;
   const { account, known } = draftAccount(target, harness, defaults, place);
-  const carried = model
-    ? withAdvisorOnSwitch(
-        carryModelSettings(model.settings ?? [], target.settings),
-        {
-          harness: target.harness,
-          providerAccountId: draftAccount(target, target.harness, defaults, place).account,
-        },
-        harness,
-      )
-    : target.settings;
+  const own = model
+    ? carryModelSettings(model.settings ?? [], target.settings)
+    : { ...target.settings };
+  const left = { harness: target.harness, settings: target.settings };
+  // Only a chosen account may be saved in the advisor; any other depends on the place.
+  const opened =
+    own[CROSS_ADVISOR_KEY] !== undefined && !fixedAccount(target, target.harness, defaults)
+      ? openAdvisorOnSwitch(own, left, harness)
+      : undefined;
+  const { settings: carried, state: helperAccounts } =
+    target.helperAccountsOpen || opened
+      ? settleHelperAccounts(opened ?? own, harness, (provider) =>
+          helperAccount(provider, defaults, place),
+        )
+      : {
+          settings: withAdvisorOnSwitch(
+            own,
+            {
+              harness: target.harness,
+              providerAccountId: draftAccount(target, target.harness, defaults, place).account,
+            },
+            harness,
+          ),
+          state: "settled" as const,
+        };
   // The product defaults name a model from the catalog, so it is needed too.
   const document = defaults.kind === "ready" && place.catalog ? defaults.document : undefined;
   const settings =
     target.helpersOpen && document
-      ? withMachineHelpers(carried, {
-          document,
-          hostPath: place.hostPath,
-          projectKey: place.projectKey,
-          harness,
-          models,
-          model,
-          accountId: account === null ? DEFAULT_PROVIDER_ACCOUNT_ID : account,
-        })
+      ? withChosen(
+          withMachineHelpers(carried, {
+            document,
+            hostPath: place.hostPath,
+            projectKey: place.projectKey,
+            harness,
+            models,
+            model,
+            accountId: account === null ? DEFAULT_PROVIDER_ACCOUNT_ID : account,
+          }),
+          carried,
+          target.helpersChosen,
+        )
       : carried;
   const helpersKnown = !target.helpersOpen || defaults.kind === "none" || !!document;
   const configuration: Configuration = {
@@ -106,8 +130,76 @@ export function resolveDraft(
         "The computer that runs this conversation does not offer the chosen model. Choose another one.",
       ),
     };
-  if (known && helpersKnown) return { configuration, kind: "ready" };
+  if (helperAccounts === "unclear")
+    return {
+      configuration,
+      kind: "refused",
+      reason: t(
+        "It is not clear which account the advisor or a subagent should use on the computer that runs this conversation. Choose it again with an account, or turn it off.",
+      ),
+    };
+  if (known && helpersKnown && helperAccounts === "settled")
+    return { configuration, kind: "ready" };
   return { configuration, kind: defaults.kind === "failed" ? "failed" : "reading" };
+}
+
+/** Puts the chosen helper settings back, also one that was left without a value. */
+function withChosen(
+  filled: Record<string, string>,
+  own: Record<string, string>,
+  chosen: readonly string[] = [],
+): Record<string, string> {
+  const settings = { ...filled };
+  for (const id of chosen) {
+    const value = own[id];
+    if (value === undefined) delete settings[id];
+    else settings[id] = value;
+  }
+  return settings;
+}
+
+/**
+ * Whether the chat's account on `harness` stays when the draft moves: somebody chose it, or the
+ * machine keeps no defaults that could give another one.
+ */
+export function fixedAccount(
+  target: DraftTarget | undefined,
+  harness: string,
+  defaults: DraftDefaults,
+): boolean {
+  return defaults.kind === "none" || (target?.account !== undefined && target.harness === harness);
+}
+
+/**
+ * The account of a helper whose account nobody chose: the one a new chat on its provider gets in
+ * this project, else the machine's one clear default. It must be listed and usable there.
+ */
+function helperAccount(
+  provider: string,
+  defaults: DraftDefaults,
+  place: DraftPlace,
+): HelperAccount {
+  if (!isRemoteProvider(provider)) return "unclear";
+  if (!place.catalog || defaults.kind === "reading" || defaults.kind === "failed") return "reading";
+  const accounts =
+    provider === "claude" || provider === "codex" || provider === "grok"
+      ? (place.catalog.accounts?.[provider] ?? [])
+      : [];
+  const project =
+    defaults.kind === "ready"
+      ? machineDraftAccount({
+          document: defaults.document,
+          hostPath: place.hostPath,
+          projectKey: place.projectKey,
+          harness: provider,
+          accounts: place.catalog.accounts,
+        })
+      : undefined;
+  const id = project ?? clearDefaultAccountId(accounts);
+  const account = accounts.find((entry) => entry.id === id);
+  return account && account.status !== "signed-out" && account.status !== "disabled"
+    ? { id: account.id }
+    : "unclear";
 }
 
 /** A chosen account wins; otherwise it is the one a new chat in this project would get. */

@@ -211,6 +211,92 @@ it("takes the helpers of the account the chat runs on, else those of the provide
   expect(subagents()).toBe("[]");
 });
 
+it("puts chosen helpers over the computer's, also one that was left without a value", () => {
+  const { settings } = resolveDraft(
+    { ...open, settings: { crossAdvisor: "null" }, helpersChosen: ["crossAdvisor", "imageModels"] },
+    helpersOn("codex:home"),
+    place(),
+  ).configuration;
+  expect(settings).toEqual({ crossAdvisor: "null", crossSubagents: "[]" });
+});
+
+it("gives an open helper account only one that is clear on this computer", () => {
+  const moved: DraftTarget = {
+    ...target,
+    settings: {
+      crossAdvisor: advisorOn("codex:chosen"),
+      crossSubagents: JSON.stringify([{ harness: "claude", model: "claude:chosen" }]),
+    },
+    helperAccountsOpen: true,
+  };
+  type Account = { id: string; isDefault?: boolean; status?: "ready" | "signed-out" };
+  const resolve = (codex: Account[], state: DraftDefaults = { kind: "none" }) =>
+    resolveDraft(
+      moved,
+      state,
+      place({
+        catalog: catalog({
+          accounts: {
+            codex: codex.map((account) => ({ ...account, label: account.id })),
+            claude: [{ id: "default", label: "Main" }],
+          },
+        }),
+      }),
+    );
+  const main = { id: "default" };
+  const work = { id: "work" };
+  const advisor = (result: ReturnType<typeof resolve>) =>
+    decodeAdvisor(result.configuration.settings.crossAdvisor)?.providerAccountId;
+
+  const clear = resolve([main, { ...work, isDefault: true }]);
+  expect(clear.kind).toBe("ready");
+  expect(advisor(clear)).toBe("work");
+  expect(JSON.parse(clear.configuration.settings.crossSubagents!)).toEqual([
+    { harness: "claude", model: "claude:chosen", providerAccountId: "default" },
+  ]);
+  expect(advisor(resolve([main, work]))).toBe("default");
+  for (const accounts of [
+    [],
+    [work],
+    [{ ...main, status: "signed-out" as const }, work],
+    [
+      { ...main, isDefault: true },
+      { ...work, isDefault: true },
+    ],
+  ]) {
+    const unclear = resolve(accounts);
+    expect(unclear).toMatchObject({ kind: "refused", reason: expect.stringContaining("account") });
+    expect(advisor(unclear)).toBeUndefined();
+  }
+  // The project's own account on this computer comes first, and nothing is guessed before it.
+  const project = {
+    kind: "ready",
+    document: {
+      ...structuredClone(EMPTY_MACHINE_PROVIDER_DEFAULTS),
+      projects: { "/work/shop": { accounts: { codex: "work" } } },
+    } as MachineProviderDefaults,
+  } as const;
+  expect(advisor(resolve([main, work], project))).toBe("work");
+  expect(resolve([main, work], reading).kind).toBe("reading");
+  expect(resolve([main, work], { kind: "failed" }).kind).toBe("failed");
+  expect(resolveDraft(moved, project, place({ catalog: undefined })).kind).toBe("reading");
+});
+
+it("lets an advisor follow its Claude chat without an account of its own", () => {
+  const advisor = encodeAdvisor({ harness: "claude", model: "claude:chosen" })!;
+  const claude: DraftTarget = {
+    ...target,
+    harness: "claude",
+    model: "claude:chosen",
+    settings: { crossAdvisor: advisor },
+    helperAccountsOpen: true,
+  };
+  expect(resolveDraft(claude, home, place())).toMatchObject({
+    kind: "ready",
+    configuration: { settings: { crossAdvisor: advisor } },
+  });
+});
+
 it("uses the product's advisor and subagents when the computer saved none", () => {
   const empty: DraftDefaults = {
     kind: "ready",
