@@ -320,6 +320,14 @@ the new project; an account you chose stays only on the same computer. If the
 account cannot be read, nothing is sent and the reason is shown. After the first
 send starts, choosing another project opens a separate conversation.
 
+A first message is saved on this computer before it waits for a connection, the
+account, helpers or a usage budget. While the other computer is offline, you see
+that the message is waiting, and **Take back** stops it. Plain text returns to an
+empty message box; anything else stays in the list of unsent messages. If bycoda
+closes during the wait, the message is listed as not sent after a restart, and
+nothing sends it until you choose **Try again**. If it cannot be saved, it is not
+sent. A `!command` only goes back to the message box, where you can run it again.
+
 Use the existing Host connection and pairing workflow to reach Host conversations
 from another device; installed
 cross-device acceptance of this new local entry point is still pending.

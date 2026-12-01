@@ -66,8 +66,10 @@ export function checkFirstSend(input: FirstSendInput): FirstSendCheck | Promise<
 }
 
 async function waitForFirstSend(input: FirstSendInput): Promise<FirstSendCheck> {
+  // One limit for the whole send: a new choice during it must not start the time again.
+  const wait: SettleWait = { left: SETTLE_WAIT_MS, retried: false };
   for (let attempt = 0; attempt < 5; attempt += 1) {
-    const settled = await settledDraft(input);
+    const settled = await settledDraft(input, wait);
     if ("kind" in settled) return settled;
     const { configuration } = settled;
     const matching = matchingBudgets(input, configuration);
@@ -95,12 +97,12 @@ async function waitForFirstSend(input: FirstSendInput): Promise<FirstSendCheck> 
   };
 }
 
-async function settledDraft({
-  draft,
-  isCurrent,
-}: FirstSendInput): Promise<{ configuration: Configuration } | FirstSendCheck> {
-  let retried = false;
-  let left = SETTLE_WAIT_MS;
+type SettleWait = { left: number; retried: boolean };
+
+async function settledDraft(
+  { draft, isCurrent }: FirstSendInput,
+  wait: SettleWait,
+): Promise<{ configuration: Configuration } | FirstSendCheck> {
   for (;;) {
     if (!isCurrent()) return { kind: "stale" };
     const now = draft.read();
@@ -111,12 +113,12 @@ async function settledDraft({
       await draft.changed();
       continue;
     }
-    if (now.kind === "failed" && !retried) {
-      retried = true;
+    if (now.kind === "failed" && !wait.retried) {
+      wait.retried = true;
       draft.retry();
       continue;
     }
-    if (now.kind === "failed" || left <= 0) {
+    if (now.kind === "failed" || wait.left <= 0) {
       draft.giveUp();
       return {
         kind: "refused",
@@ -126,8 +128,8 @@ async function settledDraft({
       };
     }
     const startedAt = monotonicNow();
-    await draft.changed(left);
-    left -= elapsedSince(startedAt);
+    await draft.changed(wait.left);
+    wait.left -= elapsedSince(startedAt);
   }
 }
 

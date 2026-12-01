@@ -176,6 +176,22 @@ it("waits for the connection without using up the time to read the account", asy
   await expect(result).resolves.toMatchObject({ kind: "send" });
 });
 
+it("has one time limit, also when a new choice has to be read after a budget check", async () => {
+  budget.blocking.mockReturnValue([{}]);
+  const result = check();
+  await vi.advanceTimersByTimeAsync(10_000);
+  budget.check.mockImplementationOnce(async () => {
+    state = unknown("reading");
+    return {};
+  });
+  await change(ready({ providerAccountId: "build" }));
+  await vi.advanceTimersByTimeAsync(5_000);
+  await expect(result).resolves.toMatchObject({
+    kind: "refused",
+    reason: expect.stringContaining("account"),
+  });
+});
+
 it("sends nothing after a Stop, a newer send or a closed pane", async () => {
   const result = check();
   current = false;
