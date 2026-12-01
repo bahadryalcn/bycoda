@@ -584,6 +584,8 @@ export function remoteRequest<T>(
       }),
     ).then(
       (result) => {
+        // A successful answer proves the deletion, even if the connection changed meanwhile.
+        forgetDeletedSideQuestions(expectedEnvironment, method, params, result);
         if (!current()) {
           // A receipt the host returned is the outcome, whatever happened to the
           // connection meanwhile: turning an accepted command (a create above all)
@@ -735,7 +737,6 @@ export function sessionAccessForMachine(
       expectedEnvironmentId,
     );
     forgetDeletedRemotePage(machine?.environmentId, method, params);
-    forgetDeletedSideQuestions(machine?.environmentId, method, params);
     forgetDeletedSessionTasks(machine?.environmentId, method, params);
     return result;
   };
