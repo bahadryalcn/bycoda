@@ -484,8 +484,6 @@ export type Block = {
   bycoda?: boolean;
   /** The Plan or Orchestrator mode this user turn was sent in. */
   intent?: Extract<TurnIntent, "plan" | "orchestrate">;
-  /** Stable CLI request that submitted this turn, for safe retries. */
-  appRequestId?: string;
   /** Provider-reported token metrics for this user turn, when available. */
   turnMetrics?: TurnMetrics;
   tool?: {

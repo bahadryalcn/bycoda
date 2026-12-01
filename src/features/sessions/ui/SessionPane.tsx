@@ -366,6 +366,7 @@ type Props = SessionPaneProps & {
     plan: boolean;
     draft: boolean;
     steer?: boolean;
+    agentText?: boolean;
   };
   /** An opened host conversation whose transcript has not arrived yet. */
   remoteSessionLoading?: boolean;
@@ -392,7 +393,8 @@ function sameRemoteFeatures(a: Props["remoteFeatures"], b: Props["remoteFeatures
       a.attachments === b.attachments &&
       a.plan === b.plan &&
       a.draft === b.draft &&
-      a.steer === b.steer)
+      a.steer === b.steer &&
+      a.agentText === b.agentText)
   );
 }
 
@@ -769,6 +771,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
       !sendBlockedReason &&
       draftBlock &&
       !draftBlock.followUpDelivery &&
+      // An agent's draft stays a card: in the composer its text would look like the owner's.
+      !draftBlock.agentText &&
       !isAppRequestId(draftBlock.id)
       ? draftBlock
       : undefined,
@@ -1397,6 +1401,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       <LatestTurnAccessory
         session={stableSession}
         blocked={managed || editingLastTurn || !!sendBlockedReason}
+        agentTextSupported={stableRemoteFeatures?.agentText}
         onSubmit={composerSubmit}
         showReview={showReview}
         sessionId={session.id}
@@ -1419,6 +1424,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       managed,
       editingLastTurn,
       sendBlockedReason,
+      stableRemoteFeatures?.agentText,
       composerSubmit,
       showReview,
       session.id,
@@ -2375,6 +2381,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
           planLoading={filePlanLoading}
           pending={rewindMode}
           error={rewindError}
+          returnsPrompt={!!pendingRewind.recall}
           onCancel={() => {
             parentChanged();
             cancelRewind();
