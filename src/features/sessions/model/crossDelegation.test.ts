@@ -7,6 +7,7 @@ import {
   decodeSubagents,
   encodeAdvisor,
   encodeSubagents,
+  nativeAdvisor,
   type DelegateModelRef,
 } from "../../../shared/model/host-contracts/delegation";
 import type { AgentModel } from "./models";
@@ -631,6 +632,68 @@ describe("the account an advisor is saved with", () => {
     // A chat with another provider reads the pick as the Host's fixed default profile.
     const codex = menu(CODEX_A, [work, main], { values: { [CROSS_ADVISOR_KEY]: none } });
     expect(crossDelegationSummary(codex, { [CROSS_ADVISOR_KEY]: none })).toContain("Main");
+  });
+
+  it("saves a picked Claude account as chosen, also when its row is already selected", () => {
+    const pickAgain = (saved: DelegateModelRef, overrides: Partial<DelegationInput> = {}) => {
+      const value = encodeAdvisor(saved)!;
+      const values = { [CROSS_ADVISOR_KEY]: value };
+      const advisor = menu(CODEX_A, [work, main], { values, ...overrides });
+      const selected = advisor.options.filter((option) =>
+        delegationOptionSelected(advisor, values, option.value),
+      );
+      expect(selected.map((option) => option.value)).toEqual([value]);
+      expect(delegationNextValue(advisor, values, value)).toBe(advisorPick(advisor, value));
+      return advisorPick(advisor, value);
+    };
+    const chosen = (account: string): DelegateModelRef => ({
+      ...onAccount(CLAUDE_OPUS, account),
+      accountChosen: true,
+    });
+    // The switch picks no account, so it saves Work unmarked. Picking Work then does.
+    const started = advisorStart(menu(CODEX_A, [{ ...work, isDefault: true }, main]))!;
+    expect(decodeAdvisor(started)).toEqual(onAccount(CLAUDE_OPUS, "work"));
+    const picked = pickAgain(decodeAdvisor(started)!);
+    expect(decodeAdvisor(picked)).toEqual(chosen("work"));
+    // A Claude chat on another account: unmarked follows the chat, picked stays on Work.
+    expect(nativeAdvisor("claude", { [CROSS_ADVISOR_KEY]: started }, "personal")).toBeDefined();
+    expect(nativeAdvisor("claude", { [CROSS_ADVISOR_KEY]: picked }, "personal")).toBeUndefined();
+    const values = { [CROSS_ADVISOR_KEY]: picked };
+    const claude = menu(CLAUDE_OPUS, [work, main], { currentAccountId: "default", values });
+    expect(crossDelegationSummary(claude, values)).toContain("Work");
+    expect(advisorPick(claude, picked)).toBe(picked);
+    // Main is the row of a saved value without an account.
+    expect(decodeAdvisor(pickAgain(ref("claude", CLAUDE_OPUS.id)))).toEqual(chosen("default"));
+    // Picking a chosen row again keeps it, and other providers have no marker.
+    expect(decodeAdvisor(pickAgain(chosen("work")))).toEqual(chosen("work"));
+    const codex = onAccount(CODEX_B, "work");
+    expect(decodeAdvisor(pickAgain(codex))).toEqual(codex);
+    // The same holds for a saved model that only its own row offers.
+    const alias: DelegateModelRef = { ...ref("claude", "opus"), providerAccountId: "work" };
+    expect(decodeAdvisor(pickAgain(alias))).toEqual({ ...alias, accountChosen: true });
+    // An unavailable row names no account.
+    const gone = onAccount(CLAUDE_OPUS, "removed");
+    expect(decodeAdvisor(pickAgain(gone))).toEqual(gone);
+  });
+
+  it("leaves subagents on the account they are saved with", () => {
+    const saved = encodeSubagents([ref("claude", CLAUDE_OPUS.id)])!;
+    const values = { [CROSS_SUBAGENTS_KEY]: saved };
+    const { subagents } = settingsFor({
+      current: CODEX_A,
+      accountChoices: true,
+      source: { ...source, accounts: { claude: [work, main] } } as DelegationInput["source"],
+      values,
+    });
+    const added = delegationNextValue(
+      subagents,
+      values,
+      encodeAdvisor(onAccount(CLAUDE_SONNET, "work"))!,
+    );
+    expect(decodeSubagents(added)).toEqual([
+      ref("claude", CLAUDE_OPUS.id),
+      onAccount(CLAUDE_SONNET, "work"),
+    ]);
   });
 
   it("shows no account's status on Chat's account in defaults that many chats share", () => {
