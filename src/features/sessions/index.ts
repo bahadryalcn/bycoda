@@ -53,6 +53,7 @@ export type {
 export type { ModelSource } from "./ui/modelSource";
 export type { SessionPaneProps } from "./ui/SessionPane";
 export type * as uiSessionDiscussionPanelApi from "./public/SessionDiscussionPanel";
+export type * as subagentRelayApi from "./public/subagentRelay";
 export type * as uiChatPresentationApi from "./public/chatPresentation";
 export { loadModelPicker } from "./model/publicSurfaces";
 export { HARNESSES, HARNESS_TITLE } from "../../shared/model/harnessIdentity";

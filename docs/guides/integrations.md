@@ -71,18 +71,16 @@ available when a short or empty page still has a continuation cursor.
 The filter panel groups assignment shortcuts and Open/Closed choices side by side.
 Assignee options show people's names; the closed picker shows selected names.
 
-Settings > **Integrations** holds every external service bycoda connects to. Each card
-shows what the service supplies: **Inbox** (work items) or **Messages** (conversations
-you can reply to).
+Each service supplies work items or conversations you can reply to:
 
-| Service                                    | Supplies | How you connect                                                                                                              |
-| ------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| GitHub, GitLab, Azure DevOps, Jira, Linear | Inbox    | Token or CLI, as before                                                                                                      |
-| Email (several accounts)                   | Messages | Gmail signs in with Google or uses an app password; Yahoo, iCloud and other IMAP/SMTP servers use a password or app password |
-| Slack                                      | Messages | Sign in with Slack in your browser; a bot token is the fallback                                                              |
+| Service                                    | Supplies   | How you connect                                                                                                              |
+| ------------------------------------------ | ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| GitHub, GitLab, Azure DevOps, Jira, Linear | Work items | Token or CLI, as before                                                                                                      |
+| Email (several accounts)                   | Mail tab   | Gmail signs in with Google or uses an app password; Yahoo, iCloud and other IMAP/SMTP servers use a password or app password |
+| Slack                                      | Slack tab  | Sign in with Slack in your browser; a bot token is the fallback                                                              |
 
 Discord, Microsoft Teams and Outlook / Hotmail mail are temporarily unavailable for new
-connections. Accounts connected earlier keep appearing in Messages.
+connections. Accounts connected earlier keep their own Inbox tab.
 
 ## Social Media
 
@@ -191,11 +189,12 @@ app so other workspaces can install it.
 
 ## Reading and replying
 
-Open Inbox > **Messages** to see recent conversations from every connected account,
-newest first. Filter by account or service, search, and open a conversation to read
-it. Write a reply and press **Send** or Ctrl/Cmd+Enter. Nothing is sent without your
-click, and drafts are kept while you switch conversations. Messages refresh while the
-view is open; use the refresh button any time.
+Open Inbox > **Mail** or **Slack**. Each service has its own tab with the recent
+conversations of its accounts, newest first. Filter by account, search, and open a
+conversation to read it. Search, filter and selection are kept for each service. Write
+a reply and press **Send** or Ctrl/Cmd+Enter. Nothing is sent without your click, and
+drafts are kept while you switch conversations. Messages refresh while the view is
+open; use the refresh button any time.
 
 Credentials stay on this computer. Remove an account from its card to disconnect it
 and delete its stored credentials.

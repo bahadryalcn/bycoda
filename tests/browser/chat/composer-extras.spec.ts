@@ -174,8 +174,9 @@ for (const theme of ["light", "dark"] as const) {
       await page.locator("[data-composer-model-controls] button[aria-haspopup]").first().click();
       const panel = page.locator("[data-model-panel]");
       const slider = panel.getByRole("slider", { name: "Auto-compact window", exact: true });
+      // Nothing is saved and the thumb already rests on 200K, so Home changes nothing.
       await slider.press("Home");
-      await expect(slider).toHaveAttribute("aria-valuetext", "Default: 200K");
+      await expect(slider).toHaveAttribute("aria-valuetext", "Default");
       await slider.press("ArrowRight");
       await expect(slider).toHaveAttribute("aria-valuetext", "250K");
       await slider.press("ArrowRight");
@@ -3013,6 +3014,42 @@ for (const theme of ["light", "dark"])
 
 for (const theme of ["light", "dark"])
   for (const width of [800, 1280])
+    test(`Host side questions show every state ${theme} ${width}`, async ({ page }) => {
+      await initializeChatLayout(page);
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`/tests/browser/chat/composer-extras.html?btw-host&theme=${theme}`);
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      await page.getByRole("button", { name: "Open side questions" }).click();
+      const sheet = page.getByRole("dialog", { name: "By-the-way conversations" });
+      const screenshot = (state: string) =>
+        page.screenshot({
+          path: `temp/verification/session-interactions/btw-host-${state}-${theme}-${width}.png`,
+        });
+      await expect(sheet.getByRole("tab")).toHaveCount(4);
+
+      await sheet.getByRole("tab", { name: /Which filter is new/ }).click();
+      await expect(sheet.getByText("The price filter.")).toBeVisible();
+      await screenshot("ready");
+
+      await sheet.getByRole("tab", { name: /Where is the cart/ }).click();
+      await expect(sheet.getByText("The cart is in")).toBeVisible();
+      await screenshot("running");
+
+      await sheet.getByRole("tab", { name: /Is sorting tested/ }).click();
+      await expect(
+        sheet.getByText("The Host stopped before it could finish this answer. Try again."),
+      ).toBeVisible();
+      await screenshot("stopped");
+      await sheet.getByRole("button", { name: "Retry" }).click();
+      await expect(sheet.getByRole("button", { name: "Retry" })).toHaveCount(0);
+    });
+
+for (const theme of ["light", "dark"])
+  for (const width of [800, 1280])
     test(`picker composition keeps editor and search activation ${theme} ${width}`, async ({
       page,
     }) => {
@@ -3333,7 +3370,14 @@ for (const theme of ["dark", "light"] as const) {
     await inline.click();
     await page.keyboard.press("Control+End");
     await page.keyboard.type(" /");
-    await expect(page.locator("[data-skill-picker]")).toBeVisible();
+    const picker = page.locator("[data-skill-picker]");
+    await expect(picker).toBeVisible();
+    // Only the commands that the Host runs from the queue.
+    for (const name of ["subagents", "task", "epic", "crew"])
+      await expect(
+        picker.getByRole("option", { name: new RegExp(`^/${name}(?![:\w-])`) }),
+      ).toHaveCount(1);
+    await expect(picker.getByRole("option", { name: /^\/automation/ })).toHaveCount(0);
     await page.screenshot({ path: `temp/verification/queue-edit/skills-${theme}.png` });
     await page.keyboard.press("Escape");
     await expect(page.locator("[data-skill-picker]")).toHaveCount(0);
@@ -3347,6 +3391,23 @@ for (const theme of ["dark", "light"] as const) {
     await page.screenshot({ path: `temp/verification/queue-edit/discard-${theme}.png` });
   });
 }
+
+test("the message box lists the commands that do not act on the composer alone", async ({
+  page,
+}) => {
+  await initializeChatLayout(page);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto("/tests/browser/chat/composer-extras.html?chat-layout");
+  const editor = page.getByRole("textbox", { name: "Message", exact: true });
+  for (const name of ["subagents", "task", "epic", "automation"]) {
+    await editor.fill(`/${name}`);
+    await expect(
+      page
+        .locator("[data-skill-picker]")
+        .getByRole("option", { name: new RegExp(`^/${name}(?![:\w-])`) }),
+    ).toHaveCount(1);
+  }
+});
 
 async function pastePlainText(field: Locator, text: string, realClipboard = false) {
   if (realClipboard) {

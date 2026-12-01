@@ -219,25 +219,6 @@ type Shared = {
   onHandoff?: (sessionId: string, target: ModelTarget, turn: Block[]) => void;
   onBranchFromReply?: (sessionId: string, turn: Block[]) => void;
   onOpenBranchSource?: (sessionId: string, blockId: string) => void;
-  onBtwSubmit?: (
-    sessionId: string,
-    turn: Block[],
-    threadId: string,
-    messageId: string,
-    text: string,
-    model?: string,
-    modelSettings?: Record<string, string>,
-  ) => boolean | void;
-  onBtwRetry?: (sessionId: string, turn: Block[], threadId: string) => void;
-  onBtwDelete?: (sessionId: string, turn: Block[], threadId: string) => void;
-  onBtwStop?: (sessionId: string, turn: Block[], threadId: string) => void;
-  onBtwModelChange?: (
-    sessionId: string,
-    turn: Block[],
-    threadId: string,
-    model: string,
-    modelSettings: Record<string, string>,
-  ) => void;
   onMovePane: (
     fromId: string,
     toId: string,
@@ -342,11 +323,6 @@ function PaneTreeComponent({
   onUpdatePlan,
   onBuildPlan,
   onSecondOpinion,
-  onBtwSubmit,
-  onBtwRetry,
-  onBtwDelete,
-  onBtwStop,
-  onBtwModelChange,
   onHandoff,
   onBranchFromReply,
   onOpenBranchSource,
@@ -957,11 +933,6 @@ function PaneTreeComponent({
                           onHandoff={onHandoff}
                           onBranchFromReply={onBranchFromReply}
                           onOpenBranchSource={onOpenBranchSource}
-                          onBtwSubmit={onBtwSubmit}
-                          onBtwRetry={onBtwRetry}
-                          onBtwDelete={onBtwDelete}
-                          onBtwStop={onBtwStop}
-                          onBtwModelChange={onBtwModelChange}
                           onNewTerminal={onNewTerminal}
                           onRunProjectAction={onRunProjectAction}
                           onRunCode={onRunCode}

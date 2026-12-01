@@ -1,4 +1,11 @@
-import type { Attachment, ComposerTurnOptions, PlanBuildTarget, Session } from "../../sessions";
+import type {
+  Attachment,
+  Block,
+  ComposerTurnOptions,
+  PlanBuildTarget,
+  Session,
+} from "../../sessions";
+import type { BranchAttempt } from "./branchRequest";
 import type { HostSession } from "./protocol";
 import type { SubmitFirstRequest } from "./firstRequest";
 import type { SessionContext, SessionContextRequest } from "./contextPreview";
@@ -26,6 +33,8 @@ type RemoteActions = {
   compact: () => boolean;
   /** Context of one reply for a new conversation, made by the Host that owns this one. */
   sessionContext?: (request: SessionContextRequest) => Promise<SessionContext>;
+  /** Prepares a new conversation up to one reply, made by the Host that owns this one. */
+  branch?: (turn: readonly Block[]) => BranchAttempt;
   /** Sends the owner's message for a subagent through the Host that owns this conversation. */
   subagentMessage?: (message: SubagentMessageRequest) => Promise<SubagentMessageOutcome>;
   approve: (

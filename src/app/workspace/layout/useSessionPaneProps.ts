@@ -69,11 +69,6 @@ export interface SessionPaneDeps {
   onHandoff: P["onHandoff"];
   onBranchFromReply: P["onBranchFromReply"];
   onOpenBranchSource: P["onOpenBranchSource"];
-  onBtwSubmit: P["onBtwSubmit"];
-  onBtwRetry: P["onBtwRetry"];
-  onBtwDelete: P["onBtwDelete"];
-  onBtwStop: P["onBtwStop"];
-  onBtwModelChange: P["onBtwModelChange"];
   onNewTerminalInSession: P["onNewTerminal"];
   onRunSessionProjectAction: P["onRunProjectAction"];
   onRunSessionCode: P["onRunCode"];
@@ -139,11 +134,6 @@ export function useSessionPaneProps({
   onHandoff,
   onBranchFromReply,
   onOpenBranchSource,
-  onBtwSubmit,
-  onBtwRetry,
-  onBtwDelete,
-  onBtwStop,
-  onBtwModelChange,
   onNewTerminalInSession,
   onRunSessionProjectAction,
   onRunSessionCode,
@@ -220,11 +210,6 @@ export function useSessionPaneProps({
     onHandoff: useKeepSessionAction(onHandoff, onKeepSession)!,
     onBranchFromReply: useKeepSessionAction(onBranchFromReply, onKeepSession),
     onOpenBranchSource,
-    onBtwSubmit: useKeepSessionAction(onBtwSubmit, onKeepSession),
-    onBtwRetry: useKeepSessionAction(onBtwRetry, onKeepSession),
-    onBtwDelete: useKeepSessionAction(onBtwDelete, onKeepSession),
-    onBtwStop: useKeepSessionAction(onBtwStop, onKeepSession),
-    onBtwModelChange: useKeepSessionAction(onBtwModelChange, onKeepSession),
     onNewTerminal: onNewTerminalInSession,
     onRunProjectAction: onRunSessionProjectAction,
     onRunCode: onRunSessionCode,

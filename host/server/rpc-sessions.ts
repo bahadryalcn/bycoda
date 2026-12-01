@@ -33,6 +33,7 @@ import {
   retireDeletedSessionVisuals,
 } from "../conversation/inline-visual-retention";
 import { askSideQuestion } from "../side-chat/side-question";
+import { changeSideThreads, readSideThreads } from "../side-chat/rpc";
 import { sessionApprovalGrantsRpc } from "../approvals/session-approval-grants-rpc";
 export async function handleSessionsRpc(
   dependencies: Pick<
@@ -62,10 +63,25 @@ export async function handleSessionsRpc(
     | "readSessionView"
     | "bindQuestionUpload"
     | "scopedDesktopCall"
+    | "sideThreads"
   >,
   request: OwnerRpcRequest,
 ): Promise<void> {
   switch (request.input.method) {
+    case "sessions.sideThreads.read":
+      request.result = await readSideThreads(
+        dependencies.sideThreads,
+        request.params,
+        request.domainContext,
+      );
+      break;
+    case "sessions.sideThreads.change":
+      request.result = await changeSideThreads(
+        dependencies.sideThreads,
+        request.params,
+        request.domainContext,
+      );
+      break;
     case "sessions.sideQuestion":
       await assertDomainAuthority(request.domainContext);
       request.result = await askSideQuestion(

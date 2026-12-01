@@ -2,13 +2,7 @@ import { isUserConversation } from "../../../shared/model/host-contracts/delegat
 import { formatSessionTitle, sessionDisplayTitle, type Block, type Session } from "./session";
 
 /** Why a reply cannot be branched. Each code has one sentence in the UI. */
-export type BranchBlockedReason =
-  | "host"
-  | "managed"
-  | "removed"
-  | "loading"
-  | "approval"
-  | "unavailable";
+export type BranchBlockedReason = "removed" | "approval" | "unavailable";
 
 /** Mark kept in a branch's title so it reads apart from its source in lists and tabs. */
 export const BRANCH_TITLE_MARK = "↳";

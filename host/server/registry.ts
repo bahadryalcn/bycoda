@@ -25,6 +25,7 @@ import { clientMessageCommand } from "../sessions/client-message-id";
 import { assertDomainAuthority } from "../domains/context";
 import { SIDE_CHAT_RPC } from "../../src/shared/model/host-contracts/side-chat";
 import { askSideQuestion } from "../side-chat/side-question";
+import { changeSideThreads, readSideThreads } from "../side-chat/rpc";
 import { SubagentMessageParamsSchema } from "../../src/shared/model/host-contracts/subagent-message";
 import { sendSubagentMessage } from "../sessions/subagent-message";
 import { reportDraftPresence } from "../drafts/rpc";
@@ -74,6 +75,7 @@ export function createRegistryRuntime(
     | "persistenceService"
     | "conversationDesktop"
     | "desktop"
+    | "sideThreads"
   >,
 ) {
   const modelRouting = createHostModelRoutingService({
@@ -191,6 +193,10 @@ export function createRegistryRuntime(
       "commands.status": dependencies.commandService.status,
       "commands.dispatch": (params, context) =>
         dependencies.commandService.dispatch(clientMessageCommand(params), context),
+      "sessions.sideThreads.read": (params, context) =>
+        readSideThreads(dependencies.sideThreads, params, context),
+      "sessions.sideThreads.change": (params, context) =>
+        changeSideThreads(dependencies.sideThreads, params, context),
       "sessions.sideQuestion": async (params, context) => {
         await assertDomainAuthority(context);
         return askSideQuestion(

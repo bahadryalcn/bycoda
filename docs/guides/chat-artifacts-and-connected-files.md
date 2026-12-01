@@ -92,7 +92,9 @@ and `/automation` opens a proposal for you to review. These two start no turn,
 so you can use them while the agent works, and an attached note or inbox item
 stays in the composer. If a task can't be created, your text returns to the
 composer. If you have typed something new, the notice keeps your request and
-offers **Try again**.
+offers **Try again**. A `/task` in a queued message or sent from mobile creates a
+to-do task without starting a turn. Send `/automation` from the desktop composer; a
+queued message with it pauses the queue and shows the reason.
 
 If bycoda's command has the same name as a provider's own command, bycoda's
 command runs. To run the provider's, put its id first, for example
@@ -106,6 +108,8 @@ Backspace after a reference or Delete before it removes the whole reference.
 ## Pasted text
 
 When you paste 8,000 or more characters into a desktop chat that supports attachments, Bycoda prepares a UTF-8 file and shows a **Pasted text** card in the draft. Open the card to read the text, remove it from the draft, or use **Download** on the sent card to save a copy. A save failure shows an error and leaves the draft as it was before pasting.
+
+Text with images stays in the message box instead of becoming a file. Bycoda attaches the images that are in the clipboard and puts them where they belong in the text. If an image is not in the clipboard, or cannot be attached, its place shows **Image not attached** with its name, and a notice lists all the missing images. Bycoda never opens links or file paths from pasted text. T3 Code copies only links to the images in a message, so attach those images yourself. Image links inside code stay as text. Text too long for one message (over 250,000 characters) becomes a file when files can be attached. Its images are attached next to it, and the notice still lists the missing ones. In a free-text answer to a question, the text always stays in the answer, and each attached image's place shows its file name.
 
 ## Image attachments
 
@@ -173,7 +177,9 @@ Completed turns list their recorded file edits below the reply. Repeated edits t
 While a turn is open, **Queue message** or **Shift+Tab** saves your message for
 after that turn finishes, including while the AI waits for background commands.
 When there is nothing to queue, Shift+Tab moves focus back out of the composer.
-**Steer** sends a follow-up to the current turn instead. If a server or watcher
+**Steer** sends a follow-up to the current turn instead. Changing the model, settings,
+account or permission mode during a turn applies from the next turn and does not turn
+Steer off; a steer you type uses the current turn's settings. If a server or watcher
 keeps the turn open, queued messages keep waiting; use the queued row's **Steer**
 action to send one immediately. After the turn, while subagents it delegated still
 run, **Queue message** and **Shift+Tab** stay available: queued messages show
@@ -217,6 +223,10 @@ background work carry on. On a queued row saved for another model, provider or s
 model. With Claude, a steer is read at the next step, and subagents the turn is waiting on
 move to the background so it can be read sooner. If Claude does not read a steer at all,
 the turn still ends and you get a notice; send the message again as a new message.
+
+The conversation stays where it is when a Steer arrives: running work keeps its place, and
+the message appears below it. At the end of the chat you keep following the reply; if you
+scrolled up, your view does not move.
 
 For shared queues, the project's Host can send the next message when a desktop
 window stops making progress and the Host verifies the conversation is ready.

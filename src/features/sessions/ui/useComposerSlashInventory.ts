@@ -127,7 +127,10 @@ export function useComposerSlashInventory(input: {
       ...(canStartNewSession ? [NEW_SESSION_COMMAND, CLEAR_SESSION_COMMAND] : []),
       ...(remote
         ? [
+            // Composer hides it where the chat cannot be placed in a folder.
+            SESSION_FOLDER_COMMAND,
             ...(remotePlan ? [PLAN_COMMAND] : []),
+            ...(canSaveDraft ? [DRAFT_COMMAND] : []),
             ...HOST_WORK_COMMANDS,
             ...crewCommands,
             COMPACT_COMMAND,
@@ -139,6 +142,8 @@ export function useComposerSlashInventory(input: {
                 skill.name !== CLEAR_SESSION_COMMAND.name &&
                 (skill.kind === "native" ||
                   (skill.kind === "file" &&
+                    skill.name !== SESSION_FOLDER_COMMAND.name &&
+                    !(canSaveDraft && skill.name === DRAFT_COMMAND.name) &&
                     !HOST_WORK_COMMANDS.some((command) => command.name === skill.name))),
             ),
             ...cliCommands.slashCommands,
@@ -192,6 +197,7 @@ export function useComposerSlashInventory(input: {
       cliCommands.slashCommands,
       remote,
       remotePlan,
+      sideQuestions,
       crewCommands,
       hideOrchestrator,
       canSaveDraft,

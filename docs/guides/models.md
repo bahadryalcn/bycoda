@@ -92,7 +92,8 @@ still bind fixed models without building a model order.
     open. Each model in a group uses the model picker: change the model or account there, and
     set its effort and speed for runs on that group without changing its row in the model
     order. **Add model** opens the picker; a model that is not in the order yet is added to
-    the end of the order. **Include group** adds another group. Drag the grips or use
+    the end of the order. Picking a model adds it once and closes the picker; change its
+    effort and speed on its row. **Include group** adds another group. Drag the grips or use
     **Alt+Up** and **Alt+Down** to reorder models or included groups. Add models to a group in
     bulk from **Models & order**.
   - **Limits** holds concurrent tasks, daily agent minutes, the default maximum run time and
