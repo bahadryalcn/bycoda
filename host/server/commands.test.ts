@@ -414,4 +414,21 @@ it("refuses an older phone's Retry that repeats a subagent request as the owner'
   ).rejects.toMatchObject({ code: "CONTEXT_CHANGED", delivery: "not-sent" });
   expect(t.turns).toHaveLength(0);
   expect(await t.store.receiptStatus("phone-retry")).toBeFalsy();
+
+  // The Host took this one before. Its repeat returns the receipt.
+  const accepted = await t.engine.command({
+    type: "send",
+    commandId: "accepted-retry",
+    sessionId: t.id,
+    text,
+  });
+  await t.waitForTurnStart();
+  await expect(
+    runtime.commandService.dispatch(
+      { type: "send", commandId: "accepted-retry", sessionId: t.id, text },
+      { authorized: async () => true, principalId: "owner" },
+    ),
+  ).resolves.toEqual(accepted);
+  expect(t.turns).toHaveLength(1);
+  t.turns[0].finish();
 });
