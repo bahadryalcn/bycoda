@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   handle: vi.fn(),
   app: vi.fn(),
   send: vi.fn(),
-  confirm: vi.fn(async () => "sent"),
   locked: new Set<string>(),
 }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: mocks.listen }));
@@ -27,13 +26,14 @@ vi.mock("./appRequest", async (original) => ({
   readRequestedChat: async () => undefined,
   sendAppRequest: mocks.send,
 }));
-vi.mock("./startedChatOutcome", () => ({ confirmStartedChat: mocks.confirm }));
 vi.mock("../../../features/group-lock/model/groupLock", async (original) => ({
   ...(await original<typeof import("../../../features/group-lock/model/groupLock")>()),
   getGroupLockView: () => ({ lock: { lockedProjectKeys: mocks.locked } }),
 }));
 vi.mock("./useHistorySourceRegistration", () => ({ useHistorySourceRegistration: () => {} }));
 import { useAppControlRequests, type AppControlRequestDeps } from "./useAppControlRequests";
+import { AppRequestUnknownError } from "./appRequest";
+import type { QuickLaunchDelivery } from "../../model/quickLaunchSession";
 import { newSession } from "../../../features/sessions/model/session";
 import { resetSessionsStore } from "../../../features/sessions/model/sessionsStore";
 
@@ -80,7 +80,11 @@ it("marks every message, draft and new chat that an agent asks for", async () =>
       },
     });
     await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
-    expect(launch).toHaveBeenCalledWith(request, "new-chat", undefined, { agentText: true });
+    expect(launch).toHaveBeenCalledWith(request, "new-chat", undefined, {
+      agentText: true,
+      requireAllowed: expect.any(Function),
+      deliver: expect.any(Function),
+    });
     expect(mocks.send.mock.calls.map(([input]) => [input.draft, input.agentText])).toEqual([
       [false, true],
       [true, true],
@@ -112,7 +116,10 @@ it("checks the lock before every effect, and names nothing that is locked", asyn
   mocks.send.mockReset();
   mocks.app.mockReset();
   mocks.locked.clear();
-  const launch = vi.fn(async () => {});
+  const launch = vi.fn(
+    async (_launch: object, id: string, _placement: unknown, mark: QuickLaunchDelivery) =>
+      mark.deliver?.({ ...newSession("codex", "/shop"), id }),
+  );
   const open = vi.fn(async () => true);
   const deps = {
     launchQuickSessionRef: { current: launch },
@@ -170,13 +177,65 @@ it("checks the lock before every effect, and names nothing that is locked", asyn
 
     // Before a new chat opens its tab.
     mocks.locked.clear();
-    const start = (worktreeCwd?: string) => (actions: Actions) =>
-      actions.start({ cwd: "/shop", worktreeCwd, prompt: "Check" }, "new-chat");
+    const start =
+      (worktreeCwd?: string, cwd = "/shop") =>
+      (actions: Actions) =>
+        actions.start({ cwd, worktreeCwd, prompt: "Check" }, "new-chat");
     mocks.locked.add("/shop-wt/b");
     expect(await call("sessions.start", start("/shop-wt/b"))).toMatchObject({ ok: false });
     expect(launch).not.toHaveBeenCalled();
+    mocks.send.mockReset().mockResolvedValue({ alreadyRecorded: false, draft: false });
     expect(await call("sessions.start", start())).toEqual({ ok: true, result: "sent" });
     expect(launch).toHaveBeenCalledOnce();
+    // The launch's own id names the message, so a retry after a reload sends nothing again.
+    expect(mocks.send).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ requestId: "new-chat", text: "Check", agentText: true }),
+    );
+    const chat = newSession("codex", "/shop");
+    const block = { id: "first", role: "user" as const, text: "Other work" };
+    const { allows } = mocks.send.mock.lastCall![0];
+    expect(allows(chat)).toBe(true);
+    expect(allows({ ...chat, blocks: [block] })).toBe(false);
+    expect(allows({ ...chat, blocks: [{ ...block, text: "Check" }] })).toBe(true);
+
+    // The Host's record decides: a refusal is an error, and a lost reply stays unknown.
+    mocks.send.mockResolvedValueOnce({ alreadyRecorded: true, draft: true });
+    expect(await call("sessions.start", start())).toEqual({ ok: true, result: "draft" });
+    for (const reason of ["The budget is used up.", "The account is signed out.", "Refused."]) {
+      mocks.send.mockRejectedValueOnce(new Error(reason));
+      expect(await call("sessions.start", start())).toEqual({ ok: false, error: reason });
+    }
+    mocks.send.mockRejectedValueOnce(new AppRequestUnknownError());
+    expect(await call("sessions.start", start())).toEqual({ ok: true, result: "unknown" });
+
+    // A connected project has no record here. Its pane takes the message as before.
+    mocks.send.mockClear();
+    expect(await call("sessions.start", start(undefined, "remote://shop/project"))).toEqual({
+      ok: true,
+      result: "unknown",
+    });
+    expect(mocks.send).not.toHaveBeenCalled();
+
+    // While the tab is placed and shown, and while the message waits.
+    launch.mockImplementationOnce(async (_launch, _id, _placement, mark) => {
+      expect(mark.requireAllowed).not.toThrow();
+      mocks.locked.add("/shop");
+      mark.requireAllowed!();
+    });
+    expect(await call("sessions.start", start())).toEqual(locked);
+    expect(mocks.send).not.toHaveBeenCalled();
+    mocks.locked.clear();
+    mocks.send.mockImplementationOnce(async (input) => {
+      await input.admit();
+      mocks.locked.add("/shop-wt/b");
+      await expect(input.admit()).rejects.toThrow("locked");
+      mocks.locked.clear();
+      mocks.locked.add("/shop");
+      expect(input.allows(chat)).toBe(false);
+      await input.admit();
+    });
+    expect(await call("sessions.start", start("/shop-wt/b"))).toEqual(locked);
+    mocks.locked.clear();
 
     // A list that was read before the lock is not returned after it.
     const list = async () => {

@@ -22,7 +22,10 @@ import { getNote, loadNotes, NOTES_CHANGED_EVENT, upsertNote } from "../../../fe
 import { orchestrator } from "../../../features/orchestration/model/orchestration";
 import { sameProjectPath } from "../../../features/projects/model/recents";
 import { isRemoteProjectPath } from "../../../shared/lib/paths";
-import { remoteSessionActions } from "../../../features/connections/model/remoteSessionActions";
+import {
+  remoteSessionActions,
+  waitForRemoteSessionActions,
+} from "../../../features/connections/model/remoteSessionActions";
 import { getSession, listSessionsByProject } from "../../../features/sessions/data/sessionStore";
 import {
   sessionDraftBlock,
@@ -37,6 +40,7 @@ import {
 import { listWorktrees } from "../../../features/source-control/model/worktrees";
 import { createProjectWorktree } from "../../../features/source-control/model/remoteWorktrees";
 import type { useQuickSessionLaunch } from "../bridges/useQuickSessionLaunch";
+import type { QuickLaunchDelivery } from "../../model/quickLaunchSession";
 import type { createVoiceWorkspaceActions } from "../bridges/useVoiceWorkspaceActions";
 import { handleRoomWorkspaceAction, isRoomWorkspaceAction } from "./roomWorkspaceControl";
 import {
@@ -45,11 +49,11 @@ import {
   readStartedSession,
   sendAppRequest,
 } from "./appRequest";
+import { createRoomSession, isSubmittedRoomCreate } from "./roomSessionCreate";
 import { readRoomSubmission, submitRoomSession } from "./roomSessionSubmit";
 import { anyFolderLocked, hasOtherOwner, isChatLocked } from "./appAccess";
 import { createChatWait } from "./chatWait";
 import { findStartedChat } from "./startedChat";
-import { confirmStartedChat } from "./startedChatOutcome";
 import {
   retireVoiceGeneration,
   voiceGenerationStatus,
@@ -322,18 +326,27 @@ export function useAppControlRequests({
               throw new Error("Room browser authority changed.");
             return result;
           }
+          // Opening can change the privacy projection, which waits for every other effect to end.
+          // Its id lets it run inside this one. The target is not valid until it is done, so it is
+          // checked afterwards and not here.
+          const openForRoom = (id: string) =>
+            openChatRef.current(id, {
+              isCurrent: () => !disposed,
+              workspaceRequestId: payload.id,
+            });
           if (payload.action === "workspace.sessions.submit")
-            return submitRoomSession(payload.input, targetContext, context.authorize, (id) =>
-              // Opening can change the privacy projection, which waits for every other effect to
-              // end. Its id lets it run inside this one. The target is not valid until it is done,
-              // so it is checked afterwards and not here.
-              openChatRef.current(id, {
-                isCurrent: () => !disposed,
-                workspaceRequestId: payload.id,
-              }),
-            );
+            return submitRoomSession(payload.input, targetContext, context.authorize, openForRoom);
           if (payload.action === "workspace.sessions.submit.status")
             return readRoomSubmission(payload.input, targetContext, context.authorize);
+          if (isSubmittedRoomCreate(payload.action, payload.input))
+            return createRoomSession(
+              payload.input,
+              targetContext,
+              context.authorize,
+              workspaceActions,
+              payload.id,
+              openForRoom,
+            );
           if (isRoomWorkspaceAction(payload.action))
             return handleRoomWorkspaceAction(
               payload.action,
@@ -860,11 +873,46 @@ export function useAppControlRequests({
                 throw new Error("Request ID was already used for another session launch");
               return first.draft ? "draft" : "sent";
             }
-            await launchQuickSessionRef.current(launch, id, placement, { agentText: true });
-            // The pane only took the message. Its budget, its account or the Host can still refuse it.
-            const outcome: AppStartOutcome = local
-              ? await confirmStartedChat(() => readRequestedChat(id), launch.prompt)
-              : "unknown";
+            const requireAllowed = () => {
+              if (disposed) throw new Error("This window closed.");
+              requireUnlocked(...folders);
+            };
+            const canOpen = () => !disposed && !sourceLocked() && !anyFolderLocked(...folders);
+            // A connected computer's Host gives no record here, so its result stays unknown.
+            let outcome: AppStartOutcome = "unknown";
+            const deliver = async (session: Session) => {
+              const sent = await sendAppRequest({
+                session,
+                requestId: id,
+                text: launch.prompt,
+                draft: !!launch.draft,
+                agentText: true,
+                // The launch opened its tab. After an earlier attempt it can be asleep.
+                open: async (chatId) =>
+                  (await waitForRemoteSessionActions(chatId)) ||
+                  openChatRef.current(chatId, { isCurrent: canOpen }),
+                // A recorded request keeps its answer. No other chat's message may get it as a
+                // follow-up.
+                allows: (chat) => {
+                  const first = chat.blocks.find((block) => block.role === "user");
+                  return (
+                    usable(chat) && !hasOtherOwner(chat) && (!first || first.text === launch.prompt)
+                  );
+                },
+                admit: async () => requireAllowed(),
+              });
+              outcome = sent.draft ? "draft" : "sent";
+            };
+            const delivery: QuickLaunchDelivery = {
+              agentText: true,
+              requireAllowed,
+              ...(local ? { deliver } : {}),
+            };
+            try {
+              await launchQuickSessionRef.current(launch, id, placement, delivery);
+            } catch (error) {
+              if (!(error instanceof AppRequestUnknownError)) throw error;
+            }
             return outcome;
           },
           sessionReference: async (id) => {

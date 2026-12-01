@@ -338,6 +338,12 @@ reviewer, Crew and supervised conversations retain their existing work owners.
 A changed revision or run requires reading the target again and a new review.
 Keep the same request ID when inspecting an uncertain result; do not resend it.
 
+From a conversation, `sessions.start` returns `outcome`: `sent`, `draft` or `unknown`. `sent` and
+`draft` mean that the Host has recorded the first message. A refusal is an error. After
+`unknown`, check the chat or retry with the same request ID, which never sends the message
+again. In a connected computer's project the outcome is always `unknown`, and a retry after
+the app restarts can send the message again, so check the chat there instead.
+
 Application management tools can review sessions, workspaces, sprints, project
 organization, Git changes, preferences and provider state. Read the target first;
 mutation tools retain a request ID and show the exact operation in native owner
@@ -570,6 +576,17 @@ account with the ID `default`, even if you marked another account as the default
 another account there, choose a row that names it. In conversations with other providers,
 the Advisor switch starts with the provider's default account and shows it. If that account
 is missing, signed out or unclear, the switch stays off until you choose a model beside it.
+
+In a new chat on desktop that hasn't been sent, an advisor and subagents you didn't choose
+follow the project and computer. If you move the chat to another computer, the ones you
+chose keep their model but not their account. The same happens when you start a chat from
+Quick Composer in another computer's project. bycoda then uses that project's account or the
+one clear default there. If neither is clear, the message is not sent until you choose a
+model with an account or turn that helper off. Chats prepared before this version, and
+computers whose bycoda keeps no defaults, can keep the helpers the chat already had. A new
+chat can't move while its first send may still start it. Choosing another project then opens
+a new tab.
+
 The built-in advisor's
 consultation shows in the transcript as one step lined up with the activity rows around it:
 the provider icon, "Consulting Fable 5.2…" with the shared working shimmer while it works,
@@ -692,7 +709,7 @@ The conversation composer sends to the open subagent. While an active turn suppo
 Steer, choose Steer to reach that turn or Queue to wait. Use the attachment and
 skill controls supported by the conversation's owner. Provider-native agents that
 use the main agent as a relay show that path in the composer.
-The relay works for Claude and Codex subagents, running or finished, when the provider
+You can use the relay for Claude and Codex subagents, running or finished, when the provider
 reported their id and the conversation still uses the provider session that started
 them. The owner's Host adds one request for the main agent to the conversation: it
 steers the running turn if it can and otherwise waits in the queue, where you can remove
@@ -712,8 +729,9 @@ reason unless it was already paused. If you stopped that turn, it does not retur
 queue cannot take it, the conversation says so.
 A queued request that may have been delivered says so. You can mark it as delivered or
 discard it, but not send it again. Automatic account or model switching never continues
-a turn that carried a request, and says why. A new provider session only gets a short
-record of the message, never the instructions.
+a turn that carried a request, and says why. For a new provider session, the request itself
+becomes a short record. A replay can still contain the main agent's own tool calls, with the
+subagent's id and your text.
 Parent messages can use the existing shared queue, including for desktop Native
 conversations. Existing owner pauses, approvals, drafts and queue leases remain in
 force. Queued or steered means accepted, not that the model has read the message.

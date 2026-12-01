@@ -13,6 +13,13 @@ const host = vi.hoisted(() => ({
   send: vi.fn(),
   watch: vi.fn(),
   show: vi.fn(),
+  rows: new Map<string, unknown>(),
+}));
+vi.mock("../../../features/connections/public/localHost", async (original) => ({
+  ...(await original<typeof import("../../../features/connections/public/localHost")>()),
+  localHostSessionRow: (id: string) => host.rows.get(id),
+  refreshLocalHostSessions: async () => {},
+  whenLocalHostIndexed: async () => {},
 }));
 vi.mock("../control/messageWithoutPane", () => ({
   goesWithoutPane: host.direct,
@@ -27,6 +34,7 @@ vi.mock("../../../shared/ui/ToastRegion", async (original) => ({
 
 import { appRequestCommandId } from "../../../shared/lib/id/appRequestId";
 import { AppRequestUnknownError } from "../control/appRequest";
+import { getSession } from "../../../features/sessions/data/sessionStore";
 import { useRepairChecks, type RepairChecksDeps } from "./useRepairChecks";
 
 const request = buildCiRepairRequest({
@@ -190,6 +198,34 @@ it("sends to a sleeping or closed chat first, then opens it and follows the turn
   });
   watched.onEnded("completed");
   expect(tracked()).toMatchObject({ phase: "completed" });
+});
+
+it("repairs in a closed worktree chat, and refuses another project's chat", async () => {
+  // Like the Host's list: the row has the project folder, its summary the chat's own folder.
+  const add = (id: string, cwd: string, summary: { cwd: string; worktreeCwd?: string }) =>
+    host.rows.set(id, {
+      projectId: cwd,
+      cwd,
+      summary: { id, title: id, harness: "codex", model: "codex:test", ...summary },
+    });
+  add("named", "/shop", { cwd: "/shop-wt/a", worktreeCwd: "/shop-wt/a" });
+  add("plain", "/shop", { cwd: "/shop-wt/b" });
+  add("other", "/bakery", { cwd: "/bakery-wt/a", worktreeCwd: "/bakery-wt/a" });
+  add("inside", "/bakery", { cwd: "/shop" });
+  for (const [id, worktreeCwd] of [
+    ["named", "/shop-wt/a"],
+    ["plain", "/shop-wt/b"],
+  ]) {
+    const { start } = await setup(async () => true, await getSession(id));
+    await start();
+    expect(host.send.mock.lastCall![0].session).toMatchObject({ id, cwd: "/shop", worktreeCwd });
+    expect(isTracked(id)).toBe(true);
+  }
+  for (const id of ["other", "inside"]) {
+    const { start } = await setup(async () => true, await getSession(id));
+    await expect(start()).rejects.toThrow("Choose a chat from this project.");
+  }
+  expect(host.send).toHaveBeenCalledTimes(2);
 });
 
 it("says why a chat without a pane did not take the repair, and Retry sends it there", async () => {

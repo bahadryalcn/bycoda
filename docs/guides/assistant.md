@@ -82,14 +82,22 @@ closes.
 
 From the desktop app, the Room can also send to a chat on this computer, even
 when the chat is closed. A new chat's tab opens, and its first message uses the
-model and workspace chosen there. The chat must be idle and have no draft, and
-your Room approvals still apply. The same request is recorded only once, even
-after a reload or a lost reply. `/clear` and `/compact` cannot be sent this way.
+model and workspace chosen there. The Room can also create a chat and send its
+first message. It is reported as sent only when the Host has recorded it. If it
+is refused, the new chat stays open. If the result is unknown, the Room checks
+that chat and does not create another one. The chat must be idle and have no
+draft, and your Room approvals still apply. The same request is recorded only
+once, even after a reload or a lost reply. `/clear` and `/compact` cannot be sent
+this way.
 Chats that run on connected computers are not included. Text that the Room or an
 agent sends through the app does not count as yours, so it has none of your
-rights in that chat. Chats in a worktree of the project are included. Chats that
+rights in that chat. Text that the Room only puts into the composer becomes
+yours when you send it. Chats in a worktree of the project are included. Chats that
 other work runs, such as a task, a Crew or a subagent, are not. Agents cannot
-list, read, start or message chats in a locked group.
+list, read, start or message chats in a locked group. `sessions.message` is a
+separate tool with its own check of who owns a chat. That check covers Crews,
+tasks and their reviewers, but not yet epics, automations, subagents or chats
+that the assistant manages.
 
 Global scope does not grant every account or remote Host. In a social account's
 settings, **Assistant account access** separately permits reading and preparing

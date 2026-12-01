@@ -83,6 +83,16 @@ export function createVoiceWorkspaceActions(
   const unsupported = () => {
     throw new Error("This workspace action is not available in the current window.");
   };
+  /** Work the Assistant starts is followed automatically; a failed follow never fails the create. */
+  const followCreated = async (
+    request: Parameters<NonNullable<VoiceWorkspaceActionsDeps["onFollowCreated"]>>[0],
+  ): Promise<void> => {
+    try {
+      await read().onFollowCreated?.(request);
+    } catch (error) {
+      console.warn("Host session follow failed", error);
+    }
+  };
   async function perform(
     action: string,
     args: Record<string, unknown>,
@@ -234,11 +244,7 @@ export function createVoiceWorkspaceActions(
         typeof created === "string" ? created : created.notSubmitted,
         "created session ID",
       );
-      // Work the Assistant starts is followed automatically; a failed follow never fails the create.
-      if (submitted)
-        await Promise.resolve(
-          read().onFollowCreated?.({ sessionId, projectPath: path, prompt }),
-        ).catch((error: unknown) => console.warn("Host session follow failed", error));
+      if (submitted) await followCreated({ sessionId, projectPath: path, prompt });
       return {
         action,
         status: "accepted",
@@ -413,7 +419,7 @@ export function createVoiceWorkspaceActions(
       };
     }
   };
-  return { tools: allTools, execute };
+  return { tools: allTools, execute, followCreated };
 }
 
 export function useVoiceWorkspaceActions(deps: VoiceWorkspaceActionsDeps & VoiceSessionDeleteDeps) {
