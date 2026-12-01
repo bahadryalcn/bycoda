@@ -35,7 +35,12 @@ export type SideQuestionPorts = {
 };
 
 const READ_RETRY_MS = 3_000;
+/** How often an unconfirmed Stop reads the Host by itself. Later reads still send it. */
+const STOP_READ_TRIES = 5;
 const STORAGE_PREFIX = "bycoda.sideQuestions.v1:";
+
+const unconfirmedStop = () =>
+  t("The Host has not confirmed the stop yet. The answer may still be running.");
 
 function loadUnsent(key: string): UnsentQuestion[] {
   try {
@@ -85,6 +90,10 @@ export class SideQuestions {
     { requestId: string; sending: boolean; updatedAt: number }
   >();
   private readonly stops = new Set<string>();
+  /** Stops of questions that may be running, until a read shows whether they are. */
+  private readonly unconfirmed = new Set<string>();
+  /** How often the last pane closed or went offline. What waited through one is not sent. */
+  private closures = 0;
   private readonly deleted = new Set<string>();
   private changes: Promise<unknown> = Promise.resolve();
   private reading: Promise<boolean> | undefined;
@@ -121,6 +130,11 @@ export class SideQuestions {
     this.refresh();
     return () => {
       this.connected = this.connected.filter((entry) => entry !== ports);
+      // Not at once: a pane that only moves connects again in the same step.
+      if (!this.connected.length)
+        queueMicrotask(() => {
+          if (!this.connected.length) this.closures += 1;
+        });
     };
   }
 
@@ -136,6 +150,7 @@ export class SideQuestions {
     this.unsent.clear();
     this.retries.clear();
     this.stops.clear();
+    this.unconfirmed.clear();
     this.save();
   }
 
@@ -152,6 +167,12 @@ export class SideQuestions {
       return false;
     if (question.length > SIDE_THREAD_LIMITS.text) {
       this.ports.notify(t("This side question is too long. Shorten it and try again."));
+      return false;
+    }
+    // Its last answer may still be running. Only Retry gives up that Stop.
+    if (this.unconfirmed.has(threadId)) {
+      this.ports.notify(unconfirmedStop());
+      this.refresh();
       return false;
     }
     this.stops.delete(threadId);
@@ -177,14 +198,16 @@ export class SideQuestions {
 
   retry(threadId: string): void {
     if (this.unsent.has(threadId)) {
-      if (!this.sending.has(threadId)) this.send(threadId);
+      if (this.sending.has(threadId)) return;
+      this.dropStop(threadId);
+      this.send(threadId);
       return;
     }
     const known = this.retries.get(threadId);
     const thread = this.host.get(threadId);
     if (known?.sending || thread?.status !== "error") return;
     const { updatedAt } = thread;
-    this.stops.delete(threadId);
+    this.dropStop(threadId);
     // An earlier try with an unknown result is repeated, so the question is answered once.
     const requestId = known?.requestId ?? newRequestId();
     this.retries.set(threadId, { requestId, sending: true, updatedAt });
@@ -196,23 +219,27 @@ export class SideQuestions {
       requestId,
     }).then(
       async () => {
-        await this.read();
-        this.retries.delete(threadId);
+        // Until a read shows it, a Retry repeats this request instead of starting another run.
+        if (await this.read()) this.retries.delete(threadId);
+        else {
+          this.retries.set(threadId, { requestId, sending: false, updatedAt });
+          this.keepStop(threadId);
+        }
         this.sendStops();
         this.publish();
         this.follow();
       },
       async (error: unknown) => {
         const notSent = error instanceof NotSentError;
-        // An earlier try with an unknown result may be running. Stop that one.
-        if (notSent && this.stops.has(threadId)) await this.read();
-        if (notSent || classifyCommandFailure(error) === "uncertain")
+        await this.confirmStop(threadId);
+        const changed = this.host.get(threadId)?.updatedAt !== updatedAt;
+        if (!changed && (notSent || classifyCommandFailure(error) === "uncertain"))
           this.retries.set(threadId, { requestId, sending: false, updatedAt });
         else this.retries.delete(threadId);
-        this.stops.delete(threadId);
         // The owner ended it, so there is nothing to report. The failed question is still there.
         if (notSent) this.publish();
         else this.failed(error);
+        this.follow();
       },
     );
   }
@@ -238,7 +265,7 @@ export class SideQuestions {
         if (this.unsent.get(threadId) === unsent) this.unsent.delete(threadId);
         this.host.delete(threadId);
         this.retries.delete(threadId);
-        this.stops.delete(threadId);
+        this.dropStop(threadId);
         this.save();
         this.publish();
       },
@@ -279,18 +306,19 @@ export class SideQuestions {
       .then(
         async () => {
           // Kept until the Host's own copy has arrived, so the question never disappears.
-          if (!(await this.read())) return;
+          if (!(await this.read())) {
+            this.keepStop(threadId);
+            return;
+          }
           if (this.unsent.get(threadId) === entry) this.unsent.delete(threadId);
         },
         async (error: unknown) => {
           const notSent = error instanceof NotSentError;
-          // An earlier try with an unknown result may be running. Stop that one.
-          if (notSent && this.stops.has(threadId)) await this.read();
+          await this.confirmStop(threadId);
           entry.error = errorText(error);
           // A refused request gets a new id. An unsent or unknown one is repeated as it is.
           if (!notSent && classifyCommandFailure(error) !== "uncertain")
             entry.request = { ...entry.request, requestId: newRequestId() };
-          this.stops.delete(threadId);
         },
       )
       .finally(() => {
@@ -302,17 +330,38 @@ export class SideQuestions {
       });
   }
 
+  private dropStop(threadId: string): void {
+    this.stops.delete(threadId);
+    this.unconfirmed.delete(threadId);
+  }
+
+  /** The Host may be answering, but it could not be read. A Stop waits for the next good read. */
+  private keepStop(threadId: string): void {
+    if (this.stops.has(threadId)) this.unconfirmed.add(threadId);
+  }
+
+  /** After a failed send: this or an earlier try may be running, and `apply` stops it then. */
+  private async confirmStop(threadId: string): Promise<void> {
+    if (!this.stops.has(threadId)) return;
+    if (await this.read()) this.dropStop(threadId);
+    else this.keepStop(threadId);
+  }
+
   private sendStops(): void {
     for (const threadId of this.stops) {
       const thread = this.host.get(threadId);
       const runId = thread?.status === "running" ? thread.runId : undefined;
       if (!runId) {
         // Nothing runs and nothing is on its way, so there is nothing left to stop.
-        if (!this.sending.has(threadId) && !this.retries.get(threadId)?.sending)
+        if (
+          !this.sending.has(threadId) &&
+          !this.retries.get(threadId)?.sending &&
+          !this.unconfirmed.has(threadId)
+        )
           this.stops.delete(threadId);
         continue;
       }
-      this.stops.delete(threadId);
+      this.dropStop(threadId);
       void this.inOrder((ports) =>
         this.change(ports, { action: "stop", sessionId: this.sessionId, threadId, runId }),
       ).then(
@@ -337,13 +386,19 @@ export class SideQuestions {
 
   /** Every question and retry, the only changes that can cost money, leaves here. */
   private sendInOrder(request: Ask | Retry): Promise<SideThreadsChangeResult> {
+    const { closures } = this;
     return this.inOrder(async (first) => {
       const blocked = await first.budgetBlock();
       if (blocked) throw Object.assign(new Error(blocked), { delivery: "not-sent" });
       // It waited for its turn and the budgets. Nothing may wait between this and the request.
       const { ports } = this;
       const { threadId } = request;
-      if (!ports || this.stops.has(threadId) || this.deleted.has(threadId))
+      if (
+        !ports ||
+        closures !== this.closures ||
+        this.stops.has(threadId) ||
+        this.deleted.has(threadId)
+      )
         throw new NotSentError(t("This side question was not sent."));
       return this.change(ports, request);
     });
@@ -424,18 +479,30 @@ export class SideQuestions {
       if (!retry.sending && host.get(threadId)?.updatedAt !== retry.updatedAt)
         this.retries.delete(threadId);
     this.save();
+    this.unconfirmed.clear();
     this.sendStops();
     this.publish();
   }
 
-  /** Streams running answers with held reads. Nothing is read while nothing runs. */
+  /**
+   * Streams running answers with held reads. Nothing is read while nothing runs, except a few
+   * times for a Stop that is not confirmed.
+   */
   private follow(): void {
     if (this.following) return;
     this.following = true;
     const run = async () => {
-      while (this.ports && [...this.host.values()].some(({ status }) => status === "running"))
-        if (!(await this.read(SIDE_THREAD_LIMITS.waitMs)))
+      let tries = 0;
+      while (this.ports) {
+        const stopping = this.unconfirmed.size > 0;
+        if (
+          ![...this.host.values()].some(({ status }) => status === "running") &&
+          !(stopping && tries++ < STOP_READ_TRIES)
+        )
+          break;
+        if (!(await this.read(stopping ? 0 : SIDE_THREAD_LIMITS.waitMs)))
           await new Promise((resolve) => setTimeout(resolve, READ_RETRY_MS));
+      }
     };
     void run()
       .catch((error: unknown) => console.warn("Following side questions failed:", error))
@@ -462,6 +529,9 @@ export class SideQuestions {
       threads.set(thread.id, {
         ...(thread as unknown as SideQuestionThread),
         ...(retrying ? { status: "running", error: undefined, errorCode: undefined } : {}),
+        ...(this.unconfirmed.has(thread.id) && thread.status !== "running"
+          ? { status: "error", error: unconfirmedStop(), errorCode: undefined }
+          : {}),
       });
     }
     for (const [threadId, { request, createdAt, error }] of this.unsent) {
@@ -476,7 +546,7 @@ export class SideQuestions {
         modelSettings: request.modelSettings ?? base?.modelSettings,
         updatedAt: createdAt,
         status: this.sending.has(threadId) ? "running" : "error",
-        error,
+        error: this.unconfirmed.has(threadId) ? unconfirmedStop() : error,
         errorCode: undefined,
         messages: [
           ...(base?.messages ?? []),

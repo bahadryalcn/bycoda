@@ -7,6 +7,7 @@ import {
   copySessionTaskRecords,
   forgetAttempt,
   forgetDeletedSessionTasks,
+  keepRecordsOnDiscard,
   readFinished,
   readReceipt,
   readRequestState,
@@ -127,7 +128,7 @@ it("removes every copy of a finished attempt, but not a later attempt's record",
 
   copySessionTaskRecords("chat", "tab");
   expect(readReceipt(tab, NOW)).toMatchObject({ receipt: { id: "request-b" } });
-  undoAttempt(tab, "request-a", undefined);
+  undoAttempt([tab], "request-a", new Map());
   expect(readReceipt(tab, NOW)).toMatchObject({ receipt: { id: "request-b" } });
 });
 
@@ -150,6 +151,32 @@ it("tells finished attempts apart, and drops them with their chat and after 24 h
   expect(readFinished(keys)).toMatchObject(task);
   cleanReceipts(NOW + RECEIPT_LIFETIME_MS);
   expect(readFinished(keys)).toBeUndefined();
+});
+
+it("undoes each key on its own and leaves another attempt's record", async () => {
+  const tab = await receiptKey("tab", "Fix it");
+  const chat = await receiptKey("chat", "Fix it");
+  const other = await receiptKey("other", "Fix it");
+  const earlier = JSON.stringify({ at: NOW, ...sent, id: "request-old" });
+  for (const key of [tab, chat]) saveReceipt(key, sent, NOW);
+  saveReceipt(other, { ...sent, id: "request-b" }, NOW);
+  undoAttempt([chat, tab, other], "request-a", new Map([[chat, earlier]]));
+  expect(readReceipt(chat, NOW)).toMatchObject({ receipt: { id: "request-old" } });
+  expect(readReceipt(tab, NOW)).toBeUndefined();
+  expect(readReceipt(other, NOW)).toMatchObject({ receipt: { id: "request-b" } });
+});
+
+it.each(["tab", "chat"])("keeps a discarded chat's records for its tab (%s)", async (tabId) => {
+  saveReceipt(await receiptKey("chat", "Fix it"), sent);
+  const done = keepRecordsOnDiscard("chat", tabId);
+  forgetDeletedSessionTasks("env", "sessions.delete", { sessionId: "chat" });
+  done();
+  const key = await receiptKey(tabId, "Fix it");
+  expect(readReceipt(key)?.kind).toBe("sent");
+
+  // A later deletion is an ordinary one.
+  forgetDeletedSessionTasks("env", "sessions.delete", { sessionId: tabId });
+  expect(readReceipt(key)).toBeUndefined();
 });
 
 it("counts only deletions after the mark", () => {

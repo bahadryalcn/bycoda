@@ -417,6 +417,104 @@ describe("createSessionTask", () => {
     expect(await createSessionTask(session, "No room")).toEqual(created("No room"));
   });
 
+  /** A send that waits for its project lookup, and then for its reply. */
+  const heldSend = () => {
+    const project = deferred<void>();
+    const reply = deferred<{ kind: "task"; id: string }>();
+    composeWork.mockImplementationOnce(async (_: unknown, __: unknown, save?: BeforeSend) => {
+      await project.promise;
+      save?.(TARGET, "env");
+      return reply.promise;
+    });
+    return { project, reply };
+  };
+  const remove = (sessionId: string) =>
+    forgetDeletedSessionTasks("env", "sessions.delete", { sessionId });
+
+  it.each([
+    ["before", "tab"],
+    ["after", "tab"],
+    // A local chat has its tab's id.
+    ["before", session.id],
+    ["after", session.id],
+  ])("finds a send saved %s its discarded chat was deleted, in tab %s", async (order, tab) => {
+    const { project, reply } = heldSend();
+    const sent = expect(createSessionTask(session, "Discard", { earlierId: tab })).rejects.toThrow(
+      "lost reply",
+    );
+    await vi.waitFor(() => expect(composeWork).toHaveBeenCalledOnce());
+    copySessionTaskRecords(session.id, tab);
+    if (order === "after") remove(session.id);
+    project.resolve();
+    await vi.waitFor(() => expect(records()).toBeGreaterThan(0));
+    if (order === "before") remove(session.id);
+    reply.reject(lost);
+    await sent;
+
+    composeWork.mockResolvedValueOnce({ kind: "task", id: "work-a", recovered: true });
+    const again = await createSessionTask({ ...session, id: tab }, "Discard", { earlierId: tab });
+    expect(again).toMatchObject({ kind: "existing", taskId: "work-a" });
+    expect(creation(1)).toMatchObject({ id: creation(0).id, attempted: true });
+    expect(records()).toBe(0);
+  });
+
+  it("finds an earlier send when its chat is discarded during the retry's lookup", async () => {
+    composeWork.mockImplementationOnce(sends(lost));
+    await expect(createSessionTask(session, "Lookup")).rejects.toThrow("lost reply");
+    const { project, reply } = heldSend();
+    const retry = expect(
+      createSessionTask(session, "Lookup", { earlierId: "tab" }),
+    ).rejects.toThrow("lost reply");
+    await vi.waitFor(() => expect(composeWork).toHaveBeenCalledTimes(2));
+    remove(session.id);
+    project.resolve();
+    reply.reject(lost);
+    await retry;
+
+    composeWork.mockImplementationOnce(sends(lost));
+    await expect(createSessionTask({ ...session, id: "tab" }, "Lookup")).rejects.toThrow();
+    expect(creation(2).id).toBe(creation(0).id);
+  });
+
+  it("restores the chat and the tab after a send that certainly never left", async () => {
+    const unsent = Object.assign(new Error("Machine is unreachable"), { delivery: "not-sent" });
+    composeWork.mockImplementationOnce(sends(unsent));
+    const tab = { earlierId: "tab" };
+    await expect(createSessionTask(session, "Both keys", tab)).rejects.toThrow("unreachable");
+    expect(records()).toBe(0);
+
+    const createNew = await askAbout("Both keys");
+    composeWork.mockImplementationOnce(sends(unsent)).mockImplementation(sends(lost));
+    await expect(createSessionTask(session, "Both keys", { ...tab, createNew })).rejects.toThrow(
+      "unreachable",
+    );
+    for (const id of ["tab", session.id])
+      await expect(createSessionTask({ ...session, id }, "Both keys")).rejects.toThrow();
+    expect(creation(3).id).not.toBe(creation(1).id);
+    expect(creation(4).id).toBe(creation(1).id);
+    expect(creation(5).id).toBe(creation(1).id);
+  });
+
+  it("sends nothing and keeps no part when only one record can be saved", async () => {
+    const real = Storage.prototype.setItem;
+    let saves = 0;
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      saves += 1;
+      if (saves > 1) throw new Error("storage is full");
+      real.call(this, key, value);
+    });
+    composeWork.mockImplementation(sends(lost));
+    await expect(createSessionTask(session, "Half", { earlierId: "tab" })).rejects.toThrow(
+      "storage is full",
+    );
+    full.mockRestore();
+    expect(records()).toBe(0);
+  });
+
   it("leaves no record when the chat is deleted during the send", async () => {
     composeWork.mockImplementation(async (_: unknown, __: unknown, save?: BeforeSend) => {
       forgetDeletedSessionTasks("env", "sessions.delete", { sessionId: session.id });
