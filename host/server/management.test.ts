@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { beginOperatorRun } from "../operator/operator-access";
 import { createManagementRuntime, sessionFullAccessCoversInbox } from "./management";
 
 type Dependencies = Parameters<typeof createManagementRuntime>[0];
@@ -26,14 +27,23 @@ function runtime(
   blocks: unknown[] = [],
 ) {
   const call = vi.fn(async () => ({ approved: false, operationHash: "a".repeat(64) }));
+  const store = {
+    project: async () => ({ cwd: "/repo" }),
+    db: { prepare: () => ({ get: async () => undefined }) },
+  };
   const dependencies = {
     crews: {},
     assistant: { request: vi.fn(), profile },
-    engine: { store: { project: async () => ({ cwd: "/repo" }) } },
-    featureSession: async () => ({ projectId: "p", session: { runtimeMode, blocks } }),
+    engine: { store },
+    featureSession: async () => ({
+      projectId: "p",
+      status: "running",
+      runId: "run",
+      session: { id: "s", runtimeMode, blocks },
+    }),
     conversationDesktop: { call },
   } as unknown as Dependencies;
-  return { approve: createManagementRuntime(dependencies).approveManagementOperation, call };
+  return { approve: createManagementRuntime(dependencies).approveManagementOperation, call, store };
 }
 
 const autoApproved = {
@@ -117,27 +127,39 @@ describe("management approval in a coding session", () => {
     expect(call).toHaveBeenCalledOnce();
   });
 
-  it("lets Operator answer only its own list, and only in a chat where the owner turned it on", async () => {
-    const on = [{ id: "m1", role: "user", text: "sort the chats", bycoda: true }];
-    const operator = runtime("supervised", undefined, on);
-    await expect(
-      operator.approve(operation("sessions.draft"), session, async () => true),
-    ).resolves.toEqual({ ...autoApproved, approvedBy: "sessionOperator" });
+  it("lets Operator answer only its own list, and only in the run the owner started with it", async () => {
+    const folder = operation("projects.organization.patch", { change: { kind: "folderCreate" } });
+    const operator = runtime("supervised");
+    beginOperatorRun(operator.store, "s", "run", true);
+    await expect(operator.approve(folder, session, async () => true)).resolves.toEqual({
+      ...autoApproved,
+      approvedBy: "sessionOperator",
+    });
     expect(operator.call).not.toHaveBeenCalled();
-    await expect(
-      operator.approve(operation("sessions.draft"), session, async () => false),
-    ).rejects.toThrow("Conversation authority revoked.");
-    for (const action of ["desktop.act", "git.push", "social.send", "providers.quota.refresh"])
+    await expect(operator.approve(folder, session, async () => false)).rejects.toThrow(
+      "Conversation authority revoked.",
+    );
+    const other = [
+      "desktop.act",
+      "git.push",
+      "social.send",
+      "sessions.draft",
+      "workspaces.prepare",
+    ];
+    for (const action of other)
       await expect(
         operator.approve(operation(action), session, async () => true),
       ).resolves.toMatchObject({ approved: false });
-    expect(operator.call).toHaveBeenCalledTimes(4);
+    expect(operator.call).toHaveBeenCalledTimes(other.length);
 
-    const off = runtime("supervised");
-    await expect(
-      off.approve(operation("sessions.draft"), session, async () => true),
-    ).resolves.toMatchObject({ approved: false });
-    expect(off.call).toHaveBeenCalledOnce();
+    // A mark an old app, an import or a branch left in the transcript gives nothing.
+    const marked = runtime("supervised", undefined, [
+      { id: "m1", role: "user", text: "/operator sort the chats", bycoda: true },
+    ]);
+    await expect(marked.approve(folder, session, async () => true)).resolves.toMatchObject({
+      approved: false,
+    });
+    expect(marked.call).toHaveBeenCalledOnce();
   });
 
   it("never approves after the session authority was revoked", async () => {

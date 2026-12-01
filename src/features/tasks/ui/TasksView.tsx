@@ -341,15 +341,36 @@ function TasksContent({
   const [sprintFilter, setSprintFilter] = useRetainedState(`${viewStateKey}:sprint`, "");
   const [sourceFilter, setSourceFilter] = useRetainedState(`${viewStateKey}:source`, "all");
   const [crewFilter, setCrewFilter] = useRetainedState(`${viewStateKey}:crew`, "all");
+  const [epicFilter, setEpicFilter] = useRetainedState(`${viewStateKey}:epic`, ALL_EPICS);
   const boardRequest = usePendingWorkBoardRequest();
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Applies a Crews or assistant link (a source or crew filter) once per request; the filters live in retained stores, so they are set after commit.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Applies a Crews, assistant or chat link (a source, crew or epic filter) once per request; the filters live in retained stores, so they are set after commit.
   useEffect(() => {
     if (!boardRequest) return;
     setSourceFilter(boardRequest.source ?? "all");
     setCrewFilter(boardRequest.crewId ?? "all");
-    setRetainedSection("backlog");
+    if (boardRequest.epic) {
+      setProjectFilter("all");
+      setSearchQuery("");
+      setStatusFilter("all");
+      setCountFilter(null);
+      setMachineFilter("all");
+      setSprintFilter("");
+      setEpicFilter(epicKey(boardRequest.epic.machineId, boardRequest.epic.epicId));
+    }
+    setSection("backlog");
     consumeWorkBoardRequest(boardRequest);
-  }, [boardRequest, setSourceFilter, setCrewFilter, setRetainedSection]);
+  }, [
+    boardRequest,
+    setSourceFilter,
+    setCrewFilter,
+    setSearchQuery,
+    setStatusFilter,
+    setCountFilter,
+    setMachineFilter,
+    setSprintFilter,
+    setEpicFilter,
+    setSection,
+  ]);
   const discoveredProjects = board.projects;
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   // New epic and "Plan this" open the composer on Plan first; a task edit ignores it.
@@ -375,7 +396,6 @@ function TasksContent({
   const [openingSessions, setOpeningSessions] = useState(new Set<string>());
   const groupLabels = useProjectLabels();
   const boardLock = useLockOverscroll<HTMLDivElement>();
-  const [epicFilter, setEpicFilter] = useRetainedState(`${viewStateKey}:epic`, ALL_EPICS);
   const boardScroll = useRetainedScroll<HTMLDivElement>(
     `${viewStateKey}:${epicFilter}:${compactColumn}`,
     { ready: !loading },

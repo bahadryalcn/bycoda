@@ -440,6 +440,27 @@ it("applies a Crews or assistant link as the board's source filter", async () =>
   expect(button(container, "Filter")?.textContent).toContain("1");
 });
 
+it("opens exactly the epic another tool asks for, whatever the filters were", async () => {
+  host(
+    [
+      task({ id: "epic-task", title: "Epic task", epicId: "launch", status: "todo" }),
+      task({ id: "independent", title: "Independent task", status: "todo" }),
+    ],
+    ["tasks", "tasks.todo", "epics"],
+    [epic({ status: "running" })],
+  );
+  await render();
+  const search = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+  await act(async () => type(search, "independent"));
+  await act(async () =>
+    openWorkBoardAt({ epic: { machineId: "machine-local", epicId: "launch" } }),
+  );
+  await act(async () => {});
+  expect(search.value).toBe("");
+  expect(card("Epic task")).toBeTruthy();
+  expect(card("Independent task")).toBeFalsy();
+});
+
 it("opens New epic in the work composer on Plan first, with its plan options", async () => {
   host([], ["tasks", "tasks.todo", "epics", "tasks.workspaces", WORK_COMPOSE_CAPABILITY]);
   await render();

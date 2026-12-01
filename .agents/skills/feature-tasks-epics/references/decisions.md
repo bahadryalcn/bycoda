@@ -51,7 +51,9 @@ Owner request, 2026-12-01:
 and Orchestrator options.)
 
 Recorded decision: an owner's Orchestrator message becomes one epic with plan approval and final
-review. There is no second engine. The link between the message and its epic is saved in the
-transaction that accepts the message, so a retry, a lost reply or a restart never makes a second
-epic. A Stop of that turn is saved before the epic is cancelled, and a Host start finishes it.
-The conversation's own agent only reports that planning started.
+review, and starts no provider turn in the chat. There is no second engine and no second link
+table: `HostEpics.admit` writes the epic, whose origin names the chat and message, in the caller's
+transaction. The scheduler starts its planner after the commit, also after a restart. A cancelled
+epic never becomes active again, and a planner or final review run that started during the cancel
+is stopped. Deleting the chat or planning or applying a Git rewind in it is refused while such an
+epic is open. No message uses this yet.

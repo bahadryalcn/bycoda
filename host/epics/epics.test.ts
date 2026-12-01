@@ -549,6 +549,50 @@ describe("integrated final epic acceptance", () => {
       await settling;
     }
   });
+  it.each(["start", "resume"])(
+    "stops a final review whose %s lands while the epic is cancelled",
+    async (phase) => {
+      const f = await ready({}, phase === "start");
+      if (phase === "resume") {
+        const sessionId = (await f.epic()).finalAcceptance!.sessionId!;
+        f.turnOf(sessionId).finish();
+        await f.settled(sessionId);
+        const value = await f.store.session(sessionId);
+        const text =
+          "Host restarted. This turn was interrupted; inspect its work before continuing.";
+        await f.store.save(
+          {
+            ...value,
+            revision: value.revision + 1,
+            status: "interrupted",
+            session: {
+              ...value.session,
+              blocks: [...value.session.blocks, { id: "host-stop", role: "system", text }],
+            },
+          },
+          { type: "interrupted" },
+        );
+      }
+      const command = f.engine.command.bind(f.engine);
+      let accepted: { sessionId: string; runId?: string } | undefined;
+      vi.spyOn(f.engine, "command").mockImplementation(async (raw) => {
+        const result = await command(raw);
+        if (!accepted && (raw as { type?: string }).type === "send") {
+          accepted = result;
+          await f.epics.cancel("goal");
+        }
+        return result;
+      });
+      f.clock.now += MINUTE;
+      await f.tasks.tick();
+      await vi.waitFor(() => expect(accepted?.runId).toBeTruthy(), { timeout: 30000 });
+      await vi.waitFor(
+        async () => expect((await f.store.session(accepted!.sessionId)).status).not.toBe("running"),
+        { timeout: 30000 },
+      );
+      expect((await f.epic()).status).toBe("cancelled");
+    },
+  );
   it("holds done children until independent original-objective and integration proof passes", async () => {
     const f = await ready();
     const before = await f.epic();
@@ -2223,6 +2267,130 @@ describe("epic tasks", () => {
       summary: "Epic deleted by owner.",
       version: 4,
     });
+  });
+});
+describe("an epic saved with other work", () => {
+  type Fixture = Awaited<ReturnType<typeof setup>>;
+  const started = (f: Fixture, count = 1) =>
+    vi.waitFor(() => expect(f.turns).toHaveLength(count), { timeout: 30000 });
+  /** Cancels the epic right after the engine accepts its next turn, before the epic saves it. */
+  const cancelAfterNextSend = (f: Fixture) => {
+    const command = f.engine.command.bind(f.engine);
+    let accepted: { sessionId: string; runId?: string } | undefined;
+    vi.spyOn(f.engine, "command").mockImplementation(async (raw) => {
+      const result = await command(raw);
+      if (!accepted && (raw as { type?: string }).type === "send") {
+        accepted = result;
+        await f.epics.cancel("goal");
+      }
+      return result;
+    });
+    return async () => {
+      await vi.waitFor(() => expect(accepted?.runId).toBeTruthy(), { timeout: 30000 });
+      await vi.waitFor(
+        async () => expect((await f.store.session(accepted!.sessionId)).status).not.toBe("running"),
+        { timeout: 30000 },
+      );
+      await f.tasks.tick();
+      expect(await f.epic()).toMatchObject({ status: "cancelled", taskIds: [] });
+    };
+  };
+  const interrupt = async (f: Fixture, sessionId: string) => {
+    f.turnOf(sessionId).finish();
+    await f.settled(sessionId);
+    const value = await f.store.session(sessionId);
+    const text = "Host restarted. This turn was interrupted; inspect its work before continuing.";
+    await f.store.save(
+      {
+        ...value,
+        revision: value.revision + 1,
+        status: "interrupted",
+        session: {
+          ...value.session,
+          blocks: [...value.session.blocks, { id: "host-stop", role: "system", text }],
+        },
+      },
+      { type: "interrupted" },
+    );
+  };
+
+  it("is saved only with that work, and plans once after the commit", async () => {
+    const f = await setup();
+    await expect(
+      f.store.transaction(async () => {
+        await f.epics.admit(f.input());
+        throw new Error("The receipt was not saved");
+      }),
+    ).rejects.toThrow("The receipt was not saved");
+    await f.tasks.tick();
+    expect(await f.epic()).toBeUndefined();
+
+    await f.store.transaction(async () => {
+      expect(await f.epics.admit(f.input())).toMatchObject({ status: "planning", taskIds: [] });
+      expect(await f.store.sessions()).toEqual([]);
+    });
+    await started(f);
+    await f.tasks.tick();
+    expect(f.turns).toHaveLength(1);
+    expect(await f.store.sessions()).toHaveLength(1);
+    await expect(f.epics.admit(f.input())).rejects.toThrow("This epic already exists.");
+  });
+  it("plans after a restart when the Host stopped right after the commit", async () => {
+    const f = await setup();
+    const wake = vi.mocked(f.tasks.tick).mockResolvedValueOnce(undefined);
+    await f.epics.admit(f.input());
+    await vi.waitFor(() => expect(wake).toHaveBeenCalledOnce());
+    expect(f.turns).toHaveLength(0);
+    await f.tasks.tick();
+    await started(f);
+  });
+  it("does not take the admission of the request that created it", async () => {
+    const f = await setup();
+    let open = true;
+    const check = async () => {
+      if (!open) throw new Error("That request is over");
+    };
+    await f.engine.withCommandAdmission({ check }, async () => {
+      await f.epics.admit(f.input());
+      open = false;
+    });
+    await started(f);
+    expect((await f.epic()).status).toBe("planning");
+  });
+  it("starts no planner when it is cancelled first, or while the planner is prepared", async () => {
+    const f = await setup();
+    vi.mocked(f.tasks.tick).mockResolvedValueOnce(undefined);
+    await f.epics.admit(f.input());
+    await f.epics.cancel("goal");
+    await f.tasks.tick();
+    expect(await f.store.sessions()).toEqual([]);
+
+    const updateSession = f.engine.updateSession.bind(f.engine);
+    const prepared = vi.spyOn(f.engine, "updateSession").mockImplementationOnce(async (...args) => {
+      const result = await updateSession(...args);
+      await f.epics.cancel("second");
+      return result;
+    });
+    await f.epics.admit(f.input({ id: "second" }));
+    await vi.waitFor(() => expect(prepared).toHaveBeenCalled(), { timeout: 30000 });
+    await f.tasks.tick();
+    expect(await f.epic("second")).toMatchObject({ status: "cancelled" });
+    expect(f.turns).toHaveLength(0);
+  });
+  it("stops a planner that started while it was cancelled", async () => {
+    const f = await setup();
+    const stopped = cancelAfterNextSend(f);
+    await f.epics.admit(f.input());
+    await stopped();
+  });
+  it("stops a resumed planner that started while it was cancelled", async () => {
+    const f = await setup();
+    const created = await f.create();
+    await interrupt(f, created.plannerSessionId!);
+    const stopped = cancelAfterNextSend(f);
+    f.clock.now += MINUTE;
+    await f.tasks.tick();
+    await stopped();
   });
 });
 describe("epic merging and work limits", () => {

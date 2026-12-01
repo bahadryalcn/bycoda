@@ -133,7 +133,12 @@ export function createManagementRuntime(
           (await sessionFullAccessCovers(operation, () => dependencies.assistant.profile()))
         ? "sessionFullAccess"
         : source.projectId === principal.projectId &&
-            (await operatorCovers(operation, source, dependencies.featureSession))
+            (await operatorCovers(
+              dependencies.engine.store,
+              operation,
+              source,
+              dependencies.featureSession,
+            ))
           ? "sessionOperator"
           : undefined;
     if (approvedBy) {

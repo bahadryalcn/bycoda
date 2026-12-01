@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import {
   useForegroundQueryFamilyPolling,
@@ -17,7 +17,16 @@ import { EpicStatusBadge } from "./EpicStatusBadge";
 
 const SESSION_EPICS_QUERY_KEY = ["session-epics"] as const;
 
-const finished = (epic: BoardEpic) => epic.status === "done" || epic.status === "cancelled";
+/** A cancelled epic stays open until all its tasks stopped, so Cancel can be used again. */
+export const epicIsOpen = (epic: BoardEpic) =>
+  (epic.status !== "done" && epic.status !== "cancelled") || !!epic.unstoppedTaskIds?.length;
+
+const problem = (epic: BoardEpic, t: ReturnType<typeof useT>) =>
+  epic.status === "cancelled" && epicIsOpen(epic)
+    ? t("Some tasks did not stop. Cancel the epic again.")
+    : epicIsOpen(epic)
+      ? (epic.planError ?? epic.error)
+      : undefined;
 
 /** Orchestrator epics of one conversation: every open one, or else the newest finished one. */
 export function sessionEpics(epics: readonly BoardEpic[], sessionId: string): BoardEpic[] {
@@ -29,21 +38,25 @@ export function sessionEpics(epics: readonly BoardEpic[], sessionId: string): Bo
         !!epic.origin.messageId,
     )
     .sort((a, b) => b.createdAt - a.createdAt);
-  const open = own.filter((epic) => !finished(epic));
+  const open = own.filter(epicIsOpen);
   return open.length ? open : own.slice(0, 1);
 }
 
 /**
  * What a conversation's Orchestrator messages became. The Host runs the epics, so this shows the
- * same state after a reload. Plans are reviewed and approved on the Work board.
+ * same state after a reload. “Open epic” shows this epic on the Work board, with its plan to
+ * approve, its task sessions and each task's own Stop.
  */
 export function SessionEpics({
   machine,
   sessionId,
+  latestRowId,
 }: {
   machine: RemoteMachine;
   /** The conversation's id on that Host. */
   sessionId: string;
+  /** The conversation's newest info row. A new epic adds one, so a new id reads the epics again. */
+  latestRowId?: string;
 }) {
   const t = useT();
   const client = useQueryClient();
@@ -51,13 +64,24 @@ export function SessionEpics({
   const { confirm, dialog } = useConfirm();
   const [stopping, setStopping] = useState("");
   const [error, setError] = useState("");
-  useForegroundQueryFamilyPolling(SESSION_EPICS_QUERY_KEY, 15_000);
   const { data } = useQuery({
-    queryKey: [...SESSION_EPICS_QUERY_KEY, machine.id, machine.environmentId],
-    queryFn: async () => (await listBoardEpicResults([machine])).flatMap((result) => result.data),
+    queryKey: [...SESSION_EPICS_QUERY_KEY, machine.id, machine.environmentId, latestRowId ?? ""],
+    queryFn: async () => {
+      const [result] = await listBoardEpicResults([machine]);
+      const failure =
+        result?.status === "error"
+          ? (presentRemoteError(result.failure ?? result.error, { explicit: true }) ?? undefined)
+          : undefined;
+      return { epics: result?.data ?? [], failure };
+    },
+    placeholderData: keepPreviousData,
     enabled: visible,
   });
-  const epics = sessionEpics(data ?? [], sessionId);
+  const epics = sessionEpics(data?.epics ?? [], sessionId);
+  // Polls only for an open epic or after a failed read.
+  useForegroundQueryFamilyPolling(SESSION_EPICS_QUERY_KEY, 15_000, {
+    enabled: !!data?.failure || epics.some(epicIsOpen),
+  });
   if (!epics.length) return null;
 
   const stop = async (epic: BoardEpic) => {
@@ -84,15 +108,26 @@ export function SessionEpics({
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {epics.map((epic) => (
-        <div key={epic.id} className="flex min-w-0 flex-wrap items-center gap-2">
+        <div
+          key={epic.id}
+          role="group"
+          aria-label={epic.title}
+          className="flex min-w-0 flex-wrap items-center gap-2"
+        >
           <Text as="span" truncate tone="inherit" className="min-w-0 flex-1">
             {epic.title}
           </Text>
           <EpicStatusBadge status={epic.status} />
-          <Button size="xs" variant="ghost" onClick={() => openWorkBoardAt({})}>
-            {t("Open Work board")}
+          <Button
+            size="xs"
+            variant="ghost"
+            onClick={() =>
+              openWorkBoardAt({ epic: { machineId: epic.machineId, epicId: epic.id } })
+            }
+          >
+            {t("Open epic")}
           </Button>
-          {finished(epic) ? null : (
+          {epicIsOpen(epic) ? (
             <Button
               size="xs"
               variant="ghost"
@@ -106,9 +141,13 @@ export function SessionEpics({
             >
               {t("Cancel epic")}
             </Button>
-          )}
+          ) : null}
+          {problem(epic, t) ? (
+            <InlineError className="basis-full">{problem(epic, t)}</InlineError>
+          ) : null}
         </div>
       ))}
+      {data?.failure ? <InlineError>{data.failure}</InlineError> : null}
       {error ? <InlineError>{error}</InlineError> : null}
       {dialog}
     </div>

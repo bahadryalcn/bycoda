@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { BoardEpic } from "../model/epicClient";
-import { sessionEpics } from "./SessionEpics";
+import { epicIsOpen, sessionEpics } from "./SessionEpics";
 
 const epic = (id: string, status: string, createdAt: number, origin: unknown) =>
   ({ id, status, createdAt, origin }) as BoardEpic;
@@ -17,6 +17,14 @@ it("shows every open epic this conversation's messages started, newest first", (
     epic("no-origin", "running", 7, undefined),
   ];
   expect(sessionEpics(rows, "chat").map((row) => row.id)).toEqual(["run", "plan"]);
+});
+
+it("keeps a cancelled epic open while any of its tasks did not stop", () => {
+  const stuck = { ...epic("stuck", "cancelled", 1, own), unstoppedTaskIds: ["task"] };
+  const rows = [stuck, epic("newer", "done", 2, own)];
+  expect(sessionEpics(rows, "chat").map((row) => row.id)).toEqual(["stuck"]);
+  expect(epicIsOpen(stuck)).toBe(true);
+  expect(epicIsOpen({ ...stuck, unstoppedTaskIds: [] })).toBe(false);
 });
 
 it("keeps the newest result when nothing is open", () => {

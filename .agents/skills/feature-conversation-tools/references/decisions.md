@@ -136,7 +136,7 @@ that remains true for the shared browser. `headless.page` does run caller script
 selectors, but only in bykit's own isolated headless profile, which holds none of the
 owner's cookies or logins.
 
-## Operator is a standing approval for a closed list
+## Operator approves a closed list for one run
 
 Owner request, 2026-12-01:
 
@@ -146,6 +146,9 @@ Owner request, 2026-12-01:
 (Make the features that look turned off work again, and write the Host part if needed. Operator
 and Orchestrator options.)
 
-Recorded decision: Operator adds no tools and no access mode. The Host answers the approval only
-for the actions in `host/operator/operator-access.ts`, and a new action keeps its approval. Only
-the Host turns Operator on, from a message the owner sent, and never from stored text.
+Recorded decision: Operator adds no tools and no access mode, and never gives more than the owner
+gave for that run. The Host keeps the approval in memory for one run, never in a message. It
+covers only the actions in `host/operator/operator-access.ts`, and a new action keeps its
+approval. An approved message has the target's access as its limit. Drafts and
+`workspaces.prepare` are not covered: a draft has no certain origin, and preparing a workspace may
+run setup commands. When in doubt, the owner is asked. No message turns Operator on yet.
