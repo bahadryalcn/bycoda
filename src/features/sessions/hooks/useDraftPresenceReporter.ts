@@ -9,7 +9,13 @@ import {
   flushComposerDrafts,
   subscribeComposerDraftLoadState,
 } from "../data/composerDraftStore";
-import { hasUnsentComposerDraft, subscribeComposerDrafts } from "../model/draftCache";
+import {
+  hasUnsentComposerDraft,
+  subscribeComposerDraftPresence,
+  subscribeComposerDrafts,
+  UNSENT_ROW_PREFIX,
+  unsentRowIds,
+} from "../model/draftCache";
 
 export function draftPresenceChanged(
   previous: readonly string[] | undefined,
@@ -39,7 +45,8 @@ export function useDraftPresenceReporter(): void {
       reportRemote ??= connections.createRemoteDraftReporter();
       await reportRemote(
         `desktop:${getCurrentWindow().label}`,
-        connections.boundDraftSessionIds(sessionIds),
+        // Unsent messages already use the id of their chat.
+        [...connections.boundDraftSessionIds(sessionIds), ...unsentRowIds()],
       );
     };
     const known = new Set<string>();
@@ -67,10 +74,13 @@ export function useDraftPresenceReporter(): void {
           }>("composerDrafts.list");
           if (!Array.isArray(rows) || rows.some((row) => typeof row?.sessionId !== "string"))
             return;
-          for (const row of rows) known.add(row.sessionId);
+          for (const row of rows)
+            if (!row.sessionId.startsWith(UNSENT_ROW_PREFIX)) known.add(row.sessionId);
           loaded = true;
         }
-        const sessionIds = [...known].filter(hasUnsentComposerDraft).sort();
+        const sessionIds = [...new Set([...known, ...unsentRowIds()])]
+          .filter(hasUnsentComposerDraft)
+          .sort();
         void reportRemoteDrafts(sessionIds).catch(() => {});
         if (
           !draftPresenceChanged(previous, sessionIds) &&
@@ -125,6 +135,7 @@ export function useDraftPresenceReporter(): void {
       known.add(id);
       schedule();
     });
+    const unsubscribePresence = subscribeComposerDraftPresence(schedule);
     const unsubscribeLoaded = subscribeComposerDraftLoadState(schedule);
     // Returning to a visible window refreshes or retries the snapshot without waiting for a tick.
     const onVisible = () => {
@@ -145,6 +156,7 @@ export function useDraftPresenceReporter(): void {
       clearInterval(heartbeat);
       document.removeEventListener("visibilitychange", onVisible);
       unsubscribe();
+      unsubscribePresence();
       unsubscribeLoaded();
     };
   }, []);

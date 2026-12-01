@@ -225,11 +225,17 @@ as a turn. Explicitly choosing **Queue message** always waits for dispatch.
 If the Host refuses a message, or it is stopped before it is sent, and the composer cannot
 take it back, the message stays in the chat as unsent. A notice lists each unsent message,
 with its reason when bycoda knows it, plus **Try again** and **Delete message**. A later
-message never replaces it. Once saved, unsent messages are still there after you close the
-pane or restart the app. If bycoda can't save one, it stays in that window and is saved
-when the pane opens again or the machine reconnects, unless you quit first. A message that
-may have reached the Host is never listed as unsent: bycoda checks it under its original
-request and does not send it as a new message.
+message never replaces it. Each one is saved separately, and once saved it is still in its chat
+after you close the pane or restart the app. If bycoda can't save one, the notice says so. It
+stays in that window, and bycoda keeps trying to save it until you quit. If its chat doesn't
+exist yet, closing the tab would delete the message, so bycoda asks first. Deleting a chat or
+removing a computer also deletes its unsent messages.
+
+While plain text goes back to the message box, its copy in the notice is locked until the draft
+is saved. If bycoda can't confirm that, also after a restart, the copy offers only **Use this
+copy**. Check the message box, the queue and the chat first, because the message may already
+have been sent. Then use it to get **Try again** and **Delete message** back. A request that may
+have reached the Host is checked under its original id and not sent as a new message.
 
 A Steer never stops or restarts what is running: the earlier turn, its commands and its
 background work carry on. On a queued row saved for another model, provider or settings,

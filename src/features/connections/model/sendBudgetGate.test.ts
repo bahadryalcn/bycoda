@@ -13,6 +13,8 @@ import {
   getComposerAttachments,
   getComposerDraft,
   setComposerDraft,
+  getComposerMcpTags,
+  setComposerMcpTags,
 } from "../../sessions/public/draftCache";
 import { gateSendBudget, keepUnsentAsDraft } from "./sendBudgetGate";
 
@@ -73,4 +75,13 @@ it("keeps a message whose pane closed as the chat's draft, never over a newer on
   expect(getComposerDraft("newer")).toBe("typed since");
   keepUnsentAsDraft("plan", { text: "Build it", attachments: [], planBlockId: "p" });
   expect(getComposerDraft("plan")).toBeUndefined();
+});
+
+it("never replaces the connections picked for a newer message", () => {
+  const file = { id: "f" } as never;
+  const tag = { server: { name: "shop" }, token: "@mcp/shop" } as never;
+  setComposerMcpTags("tagged", [tag]);
+  expect(keepUnsentAsDraft("tagged", { text: "", attachments: [file] })).toBe(false);
+  expect(getComposerMcpTags("tagged")).toEqual([tag]);
+  expect(getComposerAttachments("tagged")).toEqual([]);
 });

@@ -68,7 +68,8 @@ import {
   Palette,
   Copy,
 } from "../../../shared/ui/icons";
-import { disconnectMachine, requestMachineEdit } from "../model/connections";
+import { requestMachineEdit } from "../model/connections";
+import { removeMachine } from "../model/removeMachine";
 import { requestMachineAdd } from "../model/machineAdd";
 import { MachineStatus, ReconnectAction } from "./ServerStatus";
 import { RemoteConnectionDetails } from "./RemoteConnectionDetails";
@@ -256,7 +257,11 @@ export function ServersView({
         try {
           if (remove) {
             if (server.kind === "ssh") await removeSshConnection(server.id);
-            else await disconnectMachine(server.id);
+            else
+              await removeMachine({
+                id: server.id,
+                environmentId: server.machine?.environmentId,
+              });
             setSelectedId((current) => (current === server.id ? undefined : current));
           } else await updateServerMetadata(server.id, { favorite: true });
           checkServer(server.id, false);
@@ -392,7 +397,7 @@ export function ServersView({
     setFailure(undefined);
     try {
       if (server.kind === "ssh") await removeSshConnection(server.id);
-      else await disconnectMachine(server.id);
+      else await removeMachine({ id: server.id, environmentId: server.machine?.environmentId });
       setSelectedId((current) => (current === server.id ? undefined : current));
     } finally {
       // A failure is thrown to the confirmation, which shows it and offers another try.

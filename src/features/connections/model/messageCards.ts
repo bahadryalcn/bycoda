@@ -35,12 +35,40 @@ export function cardsCanQueue(cards: MessageCards | undefined): boolean {
 
 /** Only the cards that are set, so they can be spread into a command or a queue row. */
 export function messageCards(from: MessageCards | undefined): MessageCards {
-  return {
-    ...(from?.inboxCard ? { inboxCard: from.inboxCard } : {}),
-    ...(from?.noteCard ? { noteCard: from.noteCard } : {}),
-    ...(from?.handoffCard ? { handoffCard: from.handoffCard } : {}),
-    ...(from?.secondOpinion ? { secondOpinion: from.secondOpinion } : {}),
-  };
+  // Every card type has a capability, so a new one cannot be left out here.
+  return Object.fromEntries(
+    (Object.keys(CAPABILITY) as (keyof MessageCards)[]).flatMap((card) =>
+      from?.[card] ? [[card, from[card]]] : [],
+    ),
+  );
+}
+
+/** The text every saved card must have. A new card type does not compile without its entry. */
+const CARD_TEXTS = {
+  inboxCard: ["provider", "kind", "identifier", "title", "url", "source", "prompt"],
+  noteCard: ["id", "slug", "title", "body"],
+  handoffCard: ["from", "to", "brief"],
+  secondOpinion: ["from", "to"],
+} as const satisfies Record<keyof MessageCards, readonly string[]>;
+
+/**
+ * Reads the cards of a saved message. Throws when one is damaged: a message must not come back
+ * without a card it was sent with.
+ */
+export function restoreMessageCards(saved: Record<string, unknown>): MessageCards {
+  const cards: Record<string, unknown> = {};
+  for (const [name, texts] of Object.entries(CARD_TEXTS)) {
+    const card = saved[name];
+    if (card === undefined) continue;
+    if (
+      !card ||
+      typeof card !== "object" ||
+      texts.some((key) => typeof (card as Record<string, unknown>)[key] !== "string")
+    )
+      throw new Error(`The saved message has a damaged ${name}.`);
+    cards[name] = card;
+  }
+  return messageCards(cards as MessageCards);
 }
 
 /** Cards go with the message they were sent with, never with a saved draft or a plan. */
@@ -88,6 +116,20 @@ export function cardsWaitForTurn(cards: MessageCards | undefined): string | unde
   if (cards?.handoffCard) return queuedHandoffWaitsForTurn();
   if (cards?.inboxCard) return queuedInboxCardWaitsForTurn();
   return cards?.noteCard ? queuedNoteWaitsForTurn() : undefined;
+}
+
+/** Whether every returned card has a free slot. A newer card of the same kind stays. */
+export function canReturnCards(
+  session: Pick<Session, "inboxCard" | "noteCard" | "handoffCard">,
+  cards: MessageCards,
+): boolean {
+  const free = <T>(attached: T | undefined, returned: T | undefined) =>
+    !attached || !returned || attached === returned;
+  return (
+    free(session.inboxCard, cards.inboxCard) &&
+    free(session.noteCard, cards.noteCard) &&
+    free(session.handoffCard, cards.handoffCard)
+  );
 }
 
 /**

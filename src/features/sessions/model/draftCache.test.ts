@@ -3,12 +3,28 @@ import {
   clearComposerDraft,
   getComposerDraft,
   getComposerMcpTags,
+  discardComposerDraft,
+  hasUnsentComposerDraft,
+  markUnsentRow,
+  resolveUnsentChats,
   setComposerDraft,
   setComposerMcpTags,
 } from "./draftCache";
 import { newMcpTag } from "./mcpPicker";
 
 describe("draftCache", () => {
+  it("counts a chat's unsent messages for its tab, and keeps them when the composer is emptied", () => {
+    resolveUnsentChats((tab) => (tab === "shop-tab" ? ["shop-chat"] : []));
+    markUnsentRow("unsent:message:shop-chat", true);
+    expect(hasUnsentComposerDraft("shop-tab")).toBe(true);
+    expect(hasUnsentComposerDraft("other-tab")).toBe(false);
+    discardComposerDraft("shop-chat");
+    expect(hasUnsentComposerDraft("shop-chat")).toBe(true);
+    clearComposerDraft("shop-chat");
+    expect(hasUnsentComposerDraft("shop-tab")).toBe(false);
+    resolveUnsentChats(() => []);
+  });
+
   it("returns undefined for a session that never had a draft", () => {
     expect(getComposerDraft("never-seen")).toBeUndefined();
   });

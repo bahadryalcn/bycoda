@@ -7,6 +7,17 @@ import { useClosePaneActions, type ClosePaneActionDeps } from "./useClosePaneAct
 import { newTab, splitPane, leafIds, leaf } from "../../../features/workspace/model/layout";
 import type { Session } from "../../../features/sessions/model/session";
 
+const unsent = vi.hoisted(() => ({
+  later: false,
+  close: undefined as (() => boolean) | undefined,
+}));
+vi.mock("../helpers/unsentClose", () => ({
+  closeUnlessUnsent: (_ids: string[], close: () => boolean) => {
+    unsent.close = close;
+    if (!unsent.later) close();
+  },
+}));
+
 function setup() {
   const active = newTab("active");
   const background = newTab("target");
@@ -39,6 +50,20 @@ function setup() {
 }
 
 describe("explicit voice pane closure", () => {
+  it("closes a pane only if it still can after the question about its message", () => {
+    unsent.later = true;
+    const { deps, background, onClosePane } = setup();
+    onClosePane("target", background.id);
+    unsent.later = false;
+    expect(leafIds(deps.tabsRef.current[1].layout)).toEqual(["target", "sibling"]);
+    deps.movingTabIds.current.add(background.id);
+    expect(unsent.close!()).toBe(false);
+    deps.movingTabIds.current.clear();
+    expect(unsent.close!()).toBe(true);
+    expect(leafIds(deps.tabsRef.current[1].layout)).toEqual(["sibling"]);
+    expect(unsent.close!()).toBe(false);
+  });
+
   it("keeps the visible project when closing its final projectless title tab", () => {
     const { deps, active } = setup();
     deps.tabCloseScope = "project";

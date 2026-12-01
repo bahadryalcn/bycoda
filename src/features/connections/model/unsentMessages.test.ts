@@ -3,12 +3,9 @@ import type { OptimisticTurn } from "./remoteSessionTypes";
 import type { HostCommand } from "./protocol";
 import {
   commandMessageId,
-  dropUnsent,
   isPlainMessage,
-  keepUnsent,
   refusedCommandTurn,
   unsentBlock,
-  type UnsentMessage,
 } from "./unsentMessages";
 
 const turn = (commandId: string, text = commandId): OptimisticTurn => ({
@@ -19,31 +16,6 @@ const turn = (commandId: string, text = commandId): OptimisticTurn => ({
   startedAt: 1,
   turnModel: { harness: "codex", model: "codex:test" } as OptimisticTurn["turnModel"],
   refused: true,
-});
-
-it("keeps every refused message of a burst with its own reason", () => {
-  let list: UnsentMessage[] = [];
-  list = keepUnsent(list, turn("one"), "The turn was stopped");
-  list = keepUnsent(list, turn("two"), "This session is busy");
-  list = keepUnsent(list, turn("three"), "The queue is full");
-  expect(list.map((item) => [item.turn.text, item.reason])).toEqual([
-    ["one", "The turn was stopped"],
-    ["two", "This session is busy"],
-    ["three", "The queue is full"],
-  ]);
-});
-
-it("updates a message that fails again in its place and drops only the one that was sent", () => {
-  let list = keepUnsent([], turn("one"), "first reason");
-  list = keepUnsent(list, turn("two"), "other");
-  list = keepUnsent(list, turn("one"), "second reason");
-  expect(list.map((item) => [item.turn.commandId, item.reason])).toEqual([
-    ["one", "second reason"],
-    ["two", "other"],
-  ]);
-  expect(dropUnsent(list, "one").map((item) => item.turn.commandId)).toEqual(["two"]);
-  expect(dropUnsent(list, "missing")).toEqual(list);
-  expect(keepUnsent(list, turn("one"), "")[0].reason).toBe("second reason");
 });
 
 it("rebuilds a refused message from its saved request, under the message's own id", () => {

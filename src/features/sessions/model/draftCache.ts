@@ -264,7 +264,7 @@ export function hasUnsentComposerDraft(sessionId: string): boolean {
   return (
     !!drafts.get(sessionId)?.trim() ||
     !!attachments.get(sessionId)?.length ||
-    unsentRows.has(sessionId)
+    hasUnsentRows(sessionId)
   );
 }
 
@@ -277,6 +277,26 @@ export function hasUnsentComposerDraft(sessionId: string): boolean {
 export const UNSENT_ROW_PREFIX = "unsent:";
 const unsentRows = new Map<string, Set<string>>();
 const unsentClearListeners = new Set<(row: string) => void>();
+const unsentChatClearListeners = new Set<(id: string) => void>();
+let chatsOfTab: (tabId: string) => readonly string[] = () => [];
+
+/** Tells which chats a tab shows: rows use the chat's id, while tab checks use the tab's. */
+export function resolveUnsentChats(resolve: (tabId: string) => readonly string[]): void {
+  chatsOfTab = resolve;
+}
+
+/** Whether a tab or chat has unsent messages. The only place that maps a tab to its chat. */
+export function hasUnsentRows(id: string): boolean {
+  return (
+    unsentRows.size > 0 &&
+    (unsentRows.has(id) || chatsOfTab(id).some((chatId) => unsentRows.has(chatId)))
+  );
+}
+
+/** The ids that have unsent messages: a chat's, or its tab's until the chat exists. */
+export function unsentRowIds(): string[] {
+  return [...unsentRows.keys()];
+}
 
 export function markUnsentRow(row: string, present: boolean): void {
   const id = row.slice(row.lastIndexOf(":") + 1);
@@ -300,10 +320,22 @@ export function clearUnsentRows(id: string): void {
     markUnsentRow(row, false);
     for (const listener of unsentClearListeners) listener(row);
   }
+  for (const listener of unsentChatClearListeners) listener(id);
+}
+
+/** Called with each chat that is gone: another window may have saved rows this one never saw. */
+export function subscribeUnsentChatClears(listener: (id: string) => void): () => void {
+  unsentChatClearListeners.add(listener);
+  return () => unsentChatClearListeners.delete(listener);
 }
 
 export function clearComposerDraft(sessionId: string, work?: PersistenceWork): void {
   clearUnsentRows(sessionId);
+  discardComposerDraft(sessionId, work);
+}
+
+/** Empties the composer only. Unsent messages are not part of it. */
+export function discardComposerDraft(sessionId: string, work?: PersistenceWork): void {
   drafts.delete(sessionId);
   mcpTags.delete(sessionId);
   attachments.delete(sessionId);

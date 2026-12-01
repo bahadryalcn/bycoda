@@ -9,6 +9,8 @@ const env = vi.hoisted(() => ({
   remoteRequest: vi.fn(),
   hasUnsentComposerDraft: vi.fn(),
   draftListener: undefined as undefined | ((id: string) => void),
+  presenceListener: undefined as undefined | (() => void),
+  unsent: [] as string[],
   drafts: new Set<string>(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: env.invoke, isTauri: () => true }));
@@ -27,6 +29,12 @@ vi.mock("../data/composerDraftStore", () => ({
 }));
 vi.mock("../model/draftCache", () => ({
   hasUnsentComposerDraft: env.hasUnsentComposerDraft,
+  UNSENT_ROW_PREFIX: "unsent:",
+  unsentRowIds: () => env.unsent,
+  subscribeComposerDraftPresence: (listener: () => void) => {
+    env.presenceListener = listener;
+    return () => {};
+  },
   subscribeComposerDrafts: vi.fn((listener: (id: string) => void) => {
     env.draftListener = listener;
     return () => {};
@@ -53,6 +61,7 @@ beforeEach(async () => {
   vi.clearAllMocks();
   hidden.value = false;
   env.drafts.clear();
+  env.unsent = [];
   env.draftListener = undefined;
   env.invoke.mockImplementation(async (command: string) => {
     if (command === "session_list_drafts") return [];
@@ -107,6 +116,14 @@ it("reports a draft edit made while hidden", async () => {
   act(() => env.draftListener?.("s2"));
   await advance(1000);
   expect(reports()).toEqual([[], ["s2"]]);
+});
+
+it("reports a chat whose only draft is an unsent message", async () => {
+  env.drafts.add("shop-chat");
+  env.unsent = ["shop-chat"];
+  act(() => env.presenceListener?.());
+  await advance(1000);
+  expect(reports()).toEqual([[], ["shop-chat"]]);
 });
 
 it("recovers the snapshot when the window becomes visible again", async () => {

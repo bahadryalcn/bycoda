@@ -1,13 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
+import { boundDraftSessionIds } from "../../connections/public/connections";
 import { localHostRequest } from "../../connections/public/localHost";
 import { createStore } from "../../../shared/lib/store";
 import {
   composerDraftOf,
   composerDraftRevision,
   markUnsentRow,
+  resolveUnsentChats,
   restoreComposerDraft,
   subscribeComposerDrafts,
-  subscribeUnsentRowClears,
+  subscribeUnsentChatClears,
   setComposerDraftSnapshot,
   UNSENT_ROW_PREFIX,
 } from "../model/draftCache";
@@ -289,6 +291,12 @@ export async function flushComposerDrafts(): Promise<void> {
   await flushDraftBatch("profile");
 }
 
+/** Saves one composer's draft. Another chat's draft cannot make it fail. */
+export async function flushComposerDraft(sessionId: string): Promise<void> {
+  if (!isPersistableId(sessionId)) throw new Error("This composer's draft cannot be saved.");
+  await flushDraftBatch([sessionId]);
+}
+
 function flushDraftBatch(scope: PersistenceScope, parent?: PersistenceWork): Promise<void> {
   // Only join slots accepted before this batch. A later slot may be queued
   // behind a new HMR module waiting on this batch; joining it would form a cycle.
@@ -357,12 +365,19 @@ export async function persistMountedComposerDraft(
   await flushComposerDraftsStrict([sessionId], parent);
 }
 
+/** Its owner also knows which messages are still moving out of the chat, so it deletes the rows. */
+async function clearUnsentChat(id: string): Promise<void> {
+  const owner = await import("../../connections/public/unsentMessageStore");
+  await owner.clearUnsentChat(id);
+}
+
 function install() {
   if (installed) return;
   installed = true;
   subscribeComposerDrafts(schedule);
-  subscribeUnsentRowClears((row) => {
-    void localHostRequest("composerDrafts.clear", { sessionId: row }).catch((error: unknown) =>
+  resolveUnsentChats((tabId) => boundDraftSessionIds([tabId]));
+  subscribeUnsentChatClears((id) => {
+    void clearUnsentChat(id).catch((error: unknown) =>
       console.warn("The unsent messages of a deleted chat could not be removed", error),
     );
   });

@@ -1,9 +1,13 @@
 import { localHostRequest } from "../public/localHost";
-import { allComposerAttachmentIds, getComposerAttachments } from "../../sessions/public/draftCache";
+import {
+  allComposerAttachmentIds,
+  getComposerAttachments,
+  UNSENT_ROW_PREFIX,
+} from "../../sessions/public/draftCache";
 import { attachmentOwnershipSourceNames, type AttachmentOwnership } from "./attachmentOwnership";
 import { durableRemoteAttachmentIds } from "./remoteOutbox";
 import { liveRemoteQueueAttachmentIds } from "./useRemoteQueue";
-import { unsentMessages, unsentRow } from "./unsentMessageStore";
+import { unsentAttachmentIds } from "./unsentMessageStore";
 
 const MAX_ATTACHMENT_ID_LENGTH = 128;
 const MAX_QUEUES = 100;
@@ -34,17 +38,20 @@ export async function desktopAttachmentInventory(
     queues.size ? savedQueues([...queues]) : Promise.resolve<Record<string, string[]>>({}),
     savedDrafts(),
   ]);
-  // Unsent messages are kept under the chat, and under the tab until the chat exists.
-  const unsent = [shellId, chatId].map((id) => unsentRow(environmentId, id));
+  // Unsent messages are kept under the chat, and under the tab until the chat exists. Each has its
+  // own row, which ends with that id.
+  const unsent = [...new Set([shellId, chatId])];
   const sources: Record<string, string[]> = {
     draft: [
       ...new Set([
         ...(drafts.get(shellId) ?? []),
         ...getComposerAttachments(shellId).map((file) => file.id),
-        ...unsent.flatMap((row) => [
-          ...(drafts.get(row) ?? []),
-          ...unsentMessages(row).flatMap(({ turn }) => turn.attachments.map((file) => file.id)),
-        ]),
+        ...[...drafts].flatMap(([row, ids]) =>
+          row.startsWith(UNSENT_ROW_PREFIX) && unsent.some((id) => row.endsWith(`:${id}`))
+            ? ids
+            : [],
+        ),
+        ...unsentAttachmentIds(unsent),
       ]),
     ],
     pending: await durableRemoteAttachmentIds(environmentId, project, shellId),

@@ -49,7 +49,6 @@ import { Plus } from "../../../shared/ui/icons";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import {
   connectMachine,
-  disconnectMachine,
   refreshRemoteMachines,
   remoteRequest,
   updateMachine,
@@ -62,6 +61,7 @@ import {
   parseMachineDraft,
 } from "../model/machineEdit";
 import { syncNow } from "../../sync/model/syncClient";
+import { removeMachine } from "../model/removeMachine";
 import { notifyRemoteRecovered, recordRemoteConnection } from "../model/remoteHealth";
 import { machineLabel } from "../model/machineIdentity";
 import type { RemoteMachine } from "../model/protocol";
@@ -385,7 +385,7 @@ ${next.error}`
           return;
         }
       }
-      await disconnectMachine(machine.id);
+      await removeMachine(machine);
       setRemoving(undefined);
       setNotice(
         revoke

@@ -24,7 +24,7 @@ import {
   hasInitializedSessionRecovery,
 } from "../../workspace/model/sessionRecovery";
 import { pathKey } from "../../../shared/lib/paths";
-import { clearComposerDraft } from "../model/draftCache";
+import { clearComposerDraft, clearUnsentRows, discardComposerDraft } from "../model/draftCache";
 import { retireToolsDraftsForSession } from "../../host-tools/toolsDraftTransfer";
 import { normalizeProjectPath } from "../../projects/public/recents";
 import { removeSessionAdditionalDirs } from "../../projects/public/additionalDirs";
@@ -441,6 +441,8 @@ export async function deleteSession(sessionId: string): Promise<void> {
   forgetLocalHostSession(sessionId);
   removeSessionAdditionalDirs(sessionId);
   clearComposerDraft(sessionId);
+  // Unsent messages use the Host's id, which can differ from this one.
+  if (owner && owner.sessionId !== sessionId) clearUnsentRows(owner.sessionId);
   retireToolsDraftsForSession(sessionId);
 }
 
@@ -483,9 +485,9 @@ export async function deleteSessionsByProject(cwd: string): Promise<number> {
   return deleted;
 }
 
-/** A blank tab that never reached the Host has no stored record to discard. */
+/** A blank tab has no stored record. Its unsent messages stay: only the saved draft was removed. */
 export async function discardDraftSessionRecord(sessionId: string): Promise<void> {
-  clearComposerDraft(sessionId);
+  discardComposerDraft(sessionId);
 }
 
 /** Changes a session's title, archive, pin or linked work item on its Host. */
