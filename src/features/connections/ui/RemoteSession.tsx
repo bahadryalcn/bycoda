@@ -278,7 +278,7 @@ import {
 } from "../model/remoteQueue";
 import { isLeaseHeld } from "../../sync/model/runLease";
 import { remoteTurnInterrupted } from "../model/remoteRecovery";
-import { forgetRemoteQueue } from "../model/useRemoteQueue";
+import { discardRemoteQueue, forgetRemoteQueue } from "../model/useRemoteQueue";
 import { useAttachmentOwnerReconcile } from "../model/useAttachmentOwnerReconcile";
 import { useQueuedSendDrain } from "../model/useQueuedSendDrain";
 import { useRemotePageCacheRestore } from "../model/useRemotePageCacheRestore";
@@ -2454,7 +2454,9 @@ function ConnectedRemoteSession({
       cachedSessionSnapshots.delete(snapshotKey(machine.id, id));
       // Takes along what was kept meanwhile. The store doesn't clear rows that are still moving.
       void unsent.move(id, shell.id).catch((error: unknown) => console.warn(error));
-      forgetRemoteQueue(id);
+      // A chat on this computer has its tab's id, so its unsent messages are the tab's.
+      if (id === shell.id) discardRemoteQueue(id);
+      else forgetRemoteQueue(id);
       if (!alive.current || version !== bindingGen.version) return;
       setSnapshot(undefined);
       rememberRemoteSession(shell.id);
@@ -5365,6 +5367,8 @@ function ConnectedRemoteSession({
     submit(text, attachments, mark, true);
   const removeDraft = (draftBlockId: string) => {
     if (!hostSession || busy || pending || !online || removingDraft) return false;
+    // A message may be waiting or being sent, and the discard could delete its chat.
+    if (preparingRef.current || sendingRef.current) return false;
     if (
       hostSession.blocks.find((block) => block.id === draftBlockId)?.followUpDelivery === "pending"
     )

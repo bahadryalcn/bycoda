@@ -42,7 +42,7 @@ export function watchChatDeletion(sessionId: string): () => void {
 }
 
 /** Keeps a chat's records if it is deleted, until the result is called. */
-export function holdRecords(sessionId: string): () => void {
+function holdRecords(sessionId: string): () => void {
   held.set(sessionId, (held.get(sessionId) ?? 0) + 1);
   return () => {
     const left = (held.get(sessionId) ?? 1) - 1;

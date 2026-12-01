@@ -111,7 +111,12 @@ import type {
 import { preloadModelPicker } from "../../sessions/ui/ModelPicker";
 import { invalidateMachineSnapshot } from "../../automations/model/machineSnapshot";
 import { ensureLocalHost, ensureLocalHostProject } from "../model/localHost";
-import { keepUnsentMessage, resetUnsentMessagesForTests } from "../model/unsentMessageStore";
+import {
+  keepUnsentMessage,
+  resetUnsentMessagesForTests,
+  syncUnsentMessages,
+  unsentMessages,
+} from "../model/unsentMessageStore";
 import {
   prefetchLocalSessionPage,
   localSessionPagePreview,
@@ -9166,6 +9171,104 @@ it.each([false, true])(
     expect(localStorage.getItem(key)).toBeNull();
   },
 );
+
+describe("discarding a local chat, which has its tab's id", () => {
+  const savedDraftChat = async () => {
+    localExecutionHost();
+    const session = await newLocalHostSession("/home/me/repo");
+    await render(session);
+    await act(async () => void transportProbe.current!.onSaveDraft!(session.id, "Later", []));
+    await vi.waitFor(() => expect(host?.session.blocks).toHaveLength(1));
+    await settle();
+    const { environmentId } = hostSessionBinding(session)!;
+    const remove = async () => {
+      let taken: boolean | undefined;
+      await act(async () => {
+        const { removeDraft } = captureRemoteSessionActions(session.id)!.actions;
+        taken = removeDraft!(host!.session.blocks[0]!.id);
+      });
+      return taken;
+    };
+    return { session, environmentId, remove };
+  };
+
+  it("keeps an unsent message with its file in the tab", async () => {
+    const { session, environmentId, remove } = await savedDraftChat();
+    const file = {
+      id: "file",
+      name: "note.txt",
+      kind: "file" as const,
+      mimeType: "text/plain",
+      size: 1,
+      path: "C:/fictional/note.txt",
+    };
+    await act(() =>
+      keepUnsentMessage(
+        environmentId,
+        session.id,
+        {
+          commandId: "unsent",
+          text: "Check the shop",
+          attachments: [file],
+          intent: "default",
+          startedAt: 1,
+          turnModel: { harness: "codex", id: gpt.id, name: gpt.name },
+          refused: true,
+        },
+        "Stopped",
+      ),
+    );
+    expect(await remove()).toBe(true);
+    await vi.waitFor(() => expect(deletedSessions).toEqual([session.id]));
+    await settle();
+    // Only what the Host's rows hold survives this.
+    resetUnsentMessagesForTests();
+    await syncUnsentMessages();
+    expect(unsentMessages(environmentId, session.id)).toMatchObject([
+      { turn: { text: "Check the shop", attachments: [{ id: "file" }] } },
+    ]);
+  });
+
+  it("is refused while a message waits for its budget check, which then goes out", async () => {
+    const { session, environmentId, remove } = await savedDraftChat();
+    let release: ((value: unknown) => void) | undefined;
+    budgetGate.rules = [{ label: "App" }];
+    budgetGate.check = () => new Promise((resolve) => (release = resolve));
+    try {
+      await act(async () => {
+        transportProbe.current!.onSubmit!(session.id, "Check the shop", []);
+      });
+      await vi.waitFor(() => expect(release).toBeDefined());
+      expect(await remove()).toBe(false);
+      expect(deletedSessions).toEqual([]);
+      expect(unsentMessages(environmentId, session.id)).toMatchObject([
+        { turn: { text: "Check the shop" } },
+      ]);
+      await act(async () => release!({}));
+      await vi.waitFor(() => expect(sentTexts()).toContain("Check the shop"));
+      await vi.waitFor(() => expect(unsentMessages(environmentId, session.id)).toEqual([]));
+    } finally {
+      budgetGate.rules = undefined;
+      budgetGate.check = undefined;
+    }
+  });
+
+  it("is refused while a message is being sent", async () => {
+    const { session, remove } = await savedDraftChat();
+    let release!: () => void;
+    dispatchDelay = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await act(async () => {
+      transportProbe.current!.onSubmit!(session.id, "Check the shop", []);
+    });
+    expect(await remove()).toBe(false);
+    expect(deletedSessions).toEqual([]);
+    dispatchDelay = undefined;
+    await act(async () => release());
+    await vi.waitFor(() => expect(sentTexts()).toContain("Check the shop"));
+  });
+});
 
 describe("a new chat about an item", () => {
   const capability = "sessions.inboxAsk.v1";

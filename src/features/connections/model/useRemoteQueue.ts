@@ -38,11 +38,16 @@ export function resetRemoteQueuesForTests(): void {
   live.clear();
 }
 
+/** A draft chat was discarded: only its queue goes. Its tab keeps what was not sent. */
+export function discardRemoteQueue(key: string): void {
+  live.delete(key);
+  for (const listener of persistedListeners) listener(key, EMPTY_REMOTE_QUEUE);
+}
+
 /** The conversation is gone: its queue goes from memory, and its unsent messages with it. */
 export function forgetRemoteQueue(key: string): void {
   clearUnsentRows(key);
-  live.delete(key);
-  for (const listener of persistedListeners) listener(key, EMPTY_REMOTE_QUEUE);
+  discardRemoteQueue(key);
 }
 
 /** Attachment ids of the queues held in memory (one conversation, or all): not saved anywhere else yet. */

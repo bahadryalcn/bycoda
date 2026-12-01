@@ -11,6 +11,7 @@ import { ATTEMPT_LIMIT_MS } from "./sessionTaskLock";
 import {
   copySessionTaskRecords,
   forgetDeletedSessionTasks,
+  keepRecordsOnDiscard,
   RECEIPT_LIFETIME_MS,
 } from "./sessionTaskReceipts";
 import { WorkTargetChangedError } from "./workComposeClient";
@@ -443,11 +444,17 @@ describe("createSessionTask", () => {
       "lost reply",
     );
     await vi.waitFor(() => expect(composeWork).toHaveBeenCalledOnce());
-    copySessionTaskRecords(session.id, tab);
-    if (order === "after") remove(session.id);
+    const recordsKept = keepRecordsOnDiscard(session.id, tab);
+    if (order === "after") {
+      remove(session.id);
+      recordsKept();
+    }
     project.resolve();
     await vi.waitFor(() => expect(records()).toBeGreaterThan(0));
-    if (order === "before") remove(session.id);
+    if (order === "before") {
+      remove(session.id);
+      recordsKept();
+    }
     reply.reject(lost);
     await sent;
 
@@ -457,6 +464,24 @@ describe("createSessionTask", () => {
     expect(creation(1)).toMatchObject({ id: creation(0).id, attempted: true });
     expect(records()).toBe(0);
   });
+
+  it.each(["before", "after"])(
+    "leaves no record of a local chat that the owner deletes %s its /task is saved",
+    async (order) => {
+      const { project, reply } = heldSend();
+      const sent = expect(
+        createSessionTask(session, "Deleted", { earlierId: session.id }),
+      ).rejects.toThrow("lost reply");
+      await vi.waitFor(() => expect(composeWork).toHaveBeenCalledOnce());
+      if (order === "before") remove(session.id);
+      project.resolve();
+      await vi.waitFor(() => expect(records()).toBeGreaterThan(0));
+      if (order === "after") remove(session.id);
+      reply.reject(lost);
+      await sent;
+      expect(records()).toBe(0);
+    },
+  );
 
   it("finds an earlier send when its chat is discarded during the retry's lookup", async () => {
     composeWork.mockImplementationOnce(sends(lost));
