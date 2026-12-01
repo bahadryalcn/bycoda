@@ -301,7 +301,15 @@ export function SearchableProjectPicker({
           />
         )}
         {compact ? null : (
-          <Text truncate size="inherit" tone="primary" weight="medium" className="min-w-0">
+          // The truncating label clips what leaves its line box, so it needs room for g and p.
+          <Text
+            truncate
+            size="inherit"
+            tone="primary"
+            weight="medium"
+            leading="tight"
+            className="min-w-0"
+          >
             {label}
           </Text>
         )}

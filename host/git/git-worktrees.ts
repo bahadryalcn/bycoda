@@ -2,11 +2,22 @@ import { hostGitExec } from "./git-exec-pool";
 import { StringDecoder } from "node:string_decoder";
 import { hostGitRepositoryKey, withHostGitMutation } from "./git-mutations";
 import { existsSync, statSync } from "node:fs";
-import { lstat, mkdir, open, readFile, readlink, realpath, stat } from "node:fs/promises";
+import {
+  cp,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  readlink,
+  realpath,
+  rename,
+  stat,
+} from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import type { WorktreeRemovalReview } from "../../src/features/source-control/model/worktrees";
 import {
+  assertNoFollowPath,
   entryMissing,
   inside,
   inventoryWorkspaceLinks,
@@ -648,11 +659,43 @@ export async function inspectHostWorktreeRemoval(
   return { ...review, state, hasReparsePoints, reparseBlocked, junctions, gone: false as const };
 }
 
+/**
+ * Moves the worktree's `temp` folder (logs, screenshots, reports) into the repository, as managed
+ * cleanup and the removed native removal do. A failure stops the removal.
+ */
+async function archiveWorktreeEvidence(cwd: string, path: string) {
+  const evidence = join(path, "temp");
+  if (await entryMissing(evidence)) return;
+  // The link's target is not part of the worktree, and Git removes only the link.
+  if ((await lstat(evidence)).isSymbolicLink()) return;
+  const { stdout } = await hostGitExec.exec(
+    "git",
+    ["rev-parse", "--git-common-dir"],
+    bufferedOptions(cwd),
+  );
+  const common = await realpath(resolve(cwd, stdout.trim()));
+  const archive = assertNoFollowPath(common, join(common, "bycoda-worktree-evidence")).target;
+  if (inside(path, archive)) throw new Error("The evidence archive is inside the worktree.");
+  await mkdir(archive, { recursive: true, mode: 0o700 });
+  const destination = join(archive, randomUUID());
+  try {
+    await rename(evidence, destination);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
+    // The worktree is on another volume.
+    await cp(evidence, destination, { recursive: true, errorOnExist: true, force: false });
+  }
+}
+
+/** `force` is set only when files would be lost: changes, untracked or ignored files. */
 export async function removeHostWorktreeDirectory(cwd: string, path: string, force: boolean) {
   try {
+    if (force) await archiveWorktreeEvidence(cwd, path);
     await hostGitExec.exec(
       "git",
       [
+        "-c",
+        "core.longpaths=true",
         "-c",
         "status.showUntrackedFiles=normal",
         "worktree",

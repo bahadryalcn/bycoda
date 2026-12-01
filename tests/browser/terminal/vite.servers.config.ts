@@ -1,8 +1,9 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { paneHostFixture } from "../support/paneHost";
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [paneHostFixture(), react(), tailwindcss()],
   build: {
     outDir: "temp/build/browser-servers",
     emptyOutDir: false,

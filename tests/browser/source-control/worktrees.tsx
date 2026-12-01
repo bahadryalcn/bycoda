@@ -205,6 +205,8 @@ Object.assign(window, {
 });
 
 // In-memory transport only. No owner host, filesystem or native deletion is reachable.
+// This computer's Host answers only inside the desktop app.
+Object.assign(globalThis, { isTauri: true });
 mockWindows("main");
 const makeTree = (name: string, branch: string, state: Partial<Worktree> = {}): Worktree => ({
   path: `/fixture/worktrees/${name}`,
@@ -270,6 +272,12 @@ mockIPC((command, args = {}) => {
         ]
       : [machine];
   if (command === "remote_set_disabled_machines") return null;
+  if (command === "desktop_worktree_terminal_check") {
+    const { path } = args as { path?: string };
+    if (!workspaces.some((workspace) => workspace.path === path))
+      throw new Error("Unknown fixture workspace folder");
+    return null;
+  }
   if (command === "git_branches") return [];
   if (command === "remote_request") {
     const { method, params = {} } = args as {

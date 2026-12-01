@@ -9,16 +9,21 @@ test("a finished session exposes guarded quick directory deletion", async ({ pag
   await remove.click();
   const dialog = page.getByRole("dialog", { name: "Delete worktree directory" });
   await expect(dialog).toContainText("conversation, branch and recovery history are retained");
-  const calls = await page.evaluate(
-    () =>
-      (
-        window as unknown as {
-          workspaceCalls: { method: string }[];
-        }
-      ).workspaceCalls,
-  );
-  expect(calls.some((call) => call.method === "workspaces.cleanup.plan")).toBe(true);
-  expect(calls.some((call) => call.method === "workspaces.cleanup.apply")).toBe(false);
+  const called = (method: string) =>
+    page.evaluate(
+      (wanted) =>
+        (
+          window as unknown as {
+            workspaceCalls: { method: string }[];
+          }
+        ).workspaceCalls.some((call) => call.method === wanted),
+      method,
+    );
+  // The preview hands unsaved editor text to the Host before it asks for the plan.
+  await expect.poll(() => called("workspaces.cleanup.plan")).toBe(true);
+  // The plan is shown once it arrived; nothing is deleted without the owner's confirmation.
+  await expect(dialog).toContainText("bbbbbbb");
+  expect(await called("workspaces.cleanup.apply")).toBe(false);
 });
 
 test("reviews exact revisions, opens commit diff, merges and retains a readable conversation after removal", async ({

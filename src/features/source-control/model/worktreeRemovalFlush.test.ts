@@ -57,6 +57,50 @@ describe("worktree removal hands pending editor text to the Host first", () => {
     expect(order).toEqual(["flush", "git_orchestration_worktree_remove"]);
   });
 
+  describe("a removal the owner reviewed", () => {
+    const reviewed = {
+      projectCwd: "/repo",
+      commonDir: "/repo/.git",
+      path: "/repo-wt",
+      branch: "b",
+      head: "h",
+      status: "",
+      unpushed: 0,
+      sessionIds: ["one", "two"],
+      hasTerminals: false,
+      hasAgents: false,
+    };
+    const remove = (current: Record<string, unknown>) => {
+      mocks.hostRequest.mockImplementation(async (method) =>
+        method === "git.worktreeRemovalReview"
+          ? { ...reviewed, ...current, token: "host-token" }
+          : { sessionIds: [], projectCwd: "/repo" },
+      );
+      return removeWorktree("/repo", "/repo-wt", false, true, reviewed);
+    };
+    const removals = () =>
+      mocks.hostRequest.mock.calls.filter(([method]) => method === "git.worktreeRemove");
+
+    it("uses the Host's token while the worktree is as approved", async () => {
+      await remove({ commonDir: "C:/repo/.git", sessionIds: ["two", "one"] });
+      expect(removals()).toMatchObject([
+        ["git.worktreeRemove", { token: "host-token", force: false }, true],
+      ]);
+    });
+
+    it.each([
+      { head: "newer" },
+      { branch: "other" },
+      { status: " M a.ts\0" },
+      { unpushed: 1 },
+      { path: "/repo-other" },
+      { sessionIds: ["one"] },
+    ])("removes nothing when the worktree changed after approval: %j", async (changed) => {
+      await expect(remove(changed)).rejects.toThrow("Worktree changed");
+      expect(removals()).toEqual([]);
+    });
+  });
+
   it("reports unsaved editor text from the Host in the review", async () => {
     mocks.invoke.mockResolvedValue({
       projectCwd: "/repo",
