@@ -19,6 +19,9 @@ Owner: "Hepsi aynı hizada olmalı", "verdiğim Work etiketi altındakilere yans
 - A phone grant for one group never shows a project that another locked or hidden group also protects, except the group's own parent.
 - Importing a workspace file or sessions, and folders added by a linked workspace's sync, file only projects that are not filed anywhere and are not the root of an existing workspace. Filing a root moves its whole workspace, with the tag and lock its projects inherit. A workspace import is refused when its root is locked or hidden.
 - A root shared by two locked workspaces stays off the phone, even with every grant: a concealed row depends on one group's grant and its parent's, so it cannot require both workspaces' grants.
+- A linked workspace's sync never takes a project out, whether the workspace is locked, hidden or open: a project unfiled while it is open would stay visible when it locks. The notice names nothing, because notification history keeps its text. Removing a root's data keeps its filing; removing a whole group unfiles its projects on purpose. Adding a project to a group files only the picked folders, and checks the group and the folders again inside the mutation.
+- Filings made by a workspace import, session import or linked sync are automatic, and are marked only on this computer (`markAutomaticFilings`). Every other filing is the owner's, including all that existed before the mark. Once this computer has read another computer's filing, an automatic one never replaces it: it takes that filing over, or waits unsent until its group exists here. Filing the project again, also in the same group, makes the filing the owner's, and it syncs. When two owner filings conflict, the normal revision check decides.
+- Limit: a linked sync can still add an open, unfiled project to a locked or hidden workspace. This hides it, but can change its tag and accounts.
 
 ## Moving an unsent chat — 2026-12-01
 

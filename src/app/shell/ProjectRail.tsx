@@ -100,8 +100,6 @@ import {
   collectRailProjects,
   isLocalProject,
   loadPinnedProjects,
-  loadRecents,
-  newProjectPaths,
   projectRailSections,
   sameProjectPath,
   savePinnedProjects,
@@ -194,6 +192,7 @@ import {
 } from "../../features/projects/model/groupGit";
 import { useLinkedGroupStatus } from "../../features/projects/model/linkedWorkspace";
 import { useGroupLock } from "../../features/group-lock/hooks/useGroupLock";
+import { getGroupLockView } from "../../features/group-lock/public/projectLock";
 import { isProjectLockedIn } from "../../features/group-lock/model/lockState";
 import type { RailSectionId } from "../../features/projects/model/railSections";
 import { CrewRailSection } from "../../features/crews/ui/CrewRailSection";
@@ -259,7 +258,8 @@ type Props = {
   onCollapse?: () => void;
   onSelectProject: (path: string) => void;
   onOpenNoProject?: () => void;
-  onOpenProject: () => void | Promise<void>;
+  /** Opens the folder picker and resolves to the folders the owner picked. */
+  onOpenProject: () => void | Promise<readonly string[]>;
   /** Lets the user pick this machine's folder for a project only another machine has. */
   onOpenSyncedProject?: (projectId: string, name: string) => void | Promise<void>;
   onRemoveProject?: (path: string, options: { purgeData: boolean }) => void | Promise<void>;
@@ -445,23 +445,18 @@ export function ProjectRail({
       }
     });
   };
-  // Detect picker additions by comparing remembered projects; cancellation changes nothing.
-  // A picker or open failure rejects into the same inline error as a failed group update.
+  // Only the picked folders are filed, not projects that sync or an import adds meanwhile.
+  // Cancelling changes nothing. A picker, open or group failure shows the same inline error.
   const handleAddProjectToGroup = (groupId: string) => {
-    const before = loadRecents().map((item) => item.path);
     setGroupMutationError(null);
     void (async () => {
-      await onOpenProject();
-      const added = newProjectPaths(
-        before,
-        loadRecents().map((item) => item.path),
-      );
-      if (added.length === 0) return;
+      const picked = (await onOpenProject()) ?? [];
+      if (picked.length === 0) return;
       await withRoomPrivacyMutation(() => {
-        changeProjectGroupMembers(groupId, added, []);
+        changeProjectGroupMembers(groupId, picked, getGroupLockView().lock);
         updateProjectGroup(groupId, (current) => ({ ...current, collapsed: false }));
       });
-      revealProject(added[added.length - 1]);
+      revealProject(picked[picked.length - 1]);
     })().catch((error: unknown) => setGroupMutationError({ groupId, details: errorText(error) }));
   };
   // Keyed by `pathKey` once per render so each row's busy check is a Set lookup, not a scan.

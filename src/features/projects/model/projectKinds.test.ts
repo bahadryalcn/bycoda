@@ -5,6 +5,7 @@ import {
   importWorkspaceGroup,
   loadProjectGroupAssignments,
   loadProjectGroups,
+  removeProjectGroupAssignment,
   saveProjectGroupAssignments,
   saveProjectGroups,
 } from "./projectGroups";
@@ -121,6 +122,22 @@ describe("project kinds", () => {
     expect(effectiveProjectKinds()).toEqual({ ...kinds, "g:/new": "work" });
     expect([...locked().lockedProjectKeys].sort()).toEqual([...keys, "g:/new"].sort());
     expect(locked().lockedGroupIds.has("shop")).toBe(true);
+  });
+
+  it("keeps the workspace's tag and lock when its root's data is removed", () => {
+    saveProjectGroups([{ ...team, lockable: true }, shop]);
+    saveProjectGroupAssignments({ "g:/shop": "team", "g:/shop/api": "shop", "g:/tools": "team" });
+    removeProjectGroupAssignment("G:/shop");
+    removeProjectGroupAssignment("G:/tools");
+    expect(loadProjectGroupAssignments()).toEqual({ "g:/shop": "team", "g:/shop/api": "shop" });
+    expect(effectiveProjectKinds()).toEqual({ "g:/shop": "work", "g:/shop/api": "work" });
+    const { lockedProjectKeys } = computeLockSnapshot({
+      groups: loadProjectGroups(),
+      assignments: loadProjectGroupAssignments(),
+      hasPassword: true,
+      unlocked: new Set(),
+    });
+    expect(lockedProjectKeys.has("g:/shop/api")).toBe(true);
   });
 
   it("gives an unfiled workspace root no tag when a file in its folder is imported", () => {

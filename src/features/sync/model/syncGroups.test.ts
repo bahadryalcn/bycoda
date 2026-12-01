@@ -4,13 +4,19 @@ import { captureLocalProjectChanges, localProjectIdsByPath } from "./syncProject
 import { localMachineId } from "./syncMachineId";
 import { rememberProject } from "../../projects/model/recents";
 import { applyPushResult, markPullCompleted, markPulled, takeOutbox } from "./syncPeerState";
+import { computeLockSnapshot } from "../../group-lock/model/lockState";
+import { effectiveProjectKinds } from "../../projects/model/projectKinds";
 import {
+  fileAutomatically,
+  fileImportedProjects,
+  importWorkspaceGroup,
   loadProjectGroupAssignments,
   loadProjectGroups,
   projectGroupParentId,
   projectGroupWorkspaceRoot,
   saveProjectGroupAssignments,
   saveProjectGroups,
+  setProjectGroupAssignment,
 } from "../../projects/model/projectGroups";
 
 function mockLocalStorage() {
@@ -263,6 +269,155 @@ describe("syncGroups", () => {
     captureLocalGroupChanges(MACHINE, { "/home/me/app": "proj-1" });
     expect(loadProjectGroupAssignments()).toEqual({ "/home/me/app": "g1" });
     expect(takeOutbox(MACHINE).some((op) => op.table === "assignment")).toBe(false);
+  });
+
+  describe("automatic filings", () => {
+    const app = "/home/me/app";
+    const ids = { [app]: "proj-1" };
+    const open = { lockedGroupIds: new Set<string>(), lockedProjectKeys: new Set<string>() };
+    const filing = (groupId: string, rev = 2) => ({
+      table: "assignment" as const,
+      id: "proj-1",
+      rev,
+      value: { projectId: "proj-1", groupId },
+    });
+    const queued = () => takeOutbox(MACHINE).filter((op) => op.table === "assignment");
+    const groups = [
+      { id: "secret", name: "Secret", collapsed: false, lockable: true, kind: "work" as const },
+      { id: "home", name: "Home", collapsed: false, kind: "personal" as const },
+    ];
+    beforeEach(() => void saveProjectGroups(groups));
+
+    const automatic: [string, () => unknown][] = [
+      [
+        "workspace import",
+        () => importWorkspaceGroup("shop", "/home/me/shop.code-workspace", [app], open),
+      ],
+      ["session import", () => fileImportedProjects("Home", [app], open.lockedGroupIds)],
+      ["linked sync", () => fileAutomatically("home", [app])],
+    ];
+    it.each(automatic)(
+      "%s keeps a filing read before the folder was known, and later moves still sync",
+      (_case, file) => {
+        applyRemoteGroupRecords(MACHINE, [filing("secret")]);
+        markPulled(MACHINE, [filing("secret")]);
+        file();
+        expect(loadProjectGroupAssignments()[app]).not.toBe("secret");
+
+        captureLocalGroupChanges(MACHINE, ids);
+        expect(loadProjectGroupAssignments()[app]).toBe("secret");
+        expect(queued()).toEqual([]);
+        expect(effectiveProjectKinds()[app]).toBe("work");
+        const { lockedProjectKeys } = computeLockSnapshot({
+          groups: loadProjectGroups(),
+          assignments: loadProjectGroupAssignments(),
+          hasPassword: true,
+          unlocked: new Set(),
+        });
+        expect(lockedProjectKeys.has(app)).toBe(true);
+
+        setProjectGroupAssignment(app, "home");
+        captureLocalGroupChanges(MACHINE, ids);
+        expect(queued()).toMatchObject([{ baseRev: 2, value: { groupId: "home" } }]);
+      },
+    );
+
+    it("sends the owner's filing, also when the owner picks the group an import used", () => {
+      markPulled(MACHINE, [filing("secret")]);
+      fileAutomatically("home", [app]);
+      setProjectGroupAssignment(app, "home");
+      captureLocalGroupChanges(MACHINE, ids);
+      expect(loadProjectGroupAssignments()[app]).toBe("home");
+      expect(queued()).toMatchObject([{ baseRev: 2, value: { groupId: "home" } }]);
+    });
+
+    it("sends an automatic filing when the Host has none, or has deleted its group", () => {
+      fileAutomatically("home", [app]);
+      captureLocalGroupChanges(MACHINE, ids);
+      expect(queued()).toMatchObject([{ baseRev: 0, value: { groupId: "home" } }]);
+
+      mockLocalStorage();
+      saveProjectGroups(groups);
+      markPulled(MACHINE, [filing("gone"), { table: "group", id: "gone", rev: 3, value: null }]);
+      fileAutomatically("home", [app]);
+      captureLocalGroupChanges(MACHINE, ids);
+      expect(queued()).toMatchObject([{ baseRev: 2, value: { groupId: "home" } }]);
+    });
+
+    it("waits for a group that does not exist here", () => {
+      markPulled(MACHINE, [filing("far")]);
+      fileAutomatically("home", [app]);
+      captureLocalGroupChanges(MACHINE, ids);
+      captureLocalGroupChanges(MACHINE, ids);
+      expect(loadProjectGroupAssignments()[app]).toBe("home");
+      expect(queued()).toEqual([]);
+
+      applyRemoteGroupRecords(MACHINE, [
+        { table: "group", id: "far", rev: 3, value: { id: "far", name: "Far", collapsed: false } },
+      ]);
+      captureLocalGroupChanges(MACHINE, ids);
+      expect(loadProjectGroupAssignments()[app]).toBe("far");
+      expect(queued()).toEqual([]);
+    });
+
+    it("keeps the owner's filing here when another computer's group is missing, and sends their next move", () => {
+      rememberProject(app);
+      captureLocalProjectChanges(MACHINE);
+      const projectIds = localProjectIdsByPath();
+      const projectId = projectIds[app];
+      const remote = { ...filing("far"), id: projectId, value: { projectId, groupId: "far" } };
+      setProjectGroupAssignment(app, "secret");
+      applyRemoteGroupRecords(MACHINE, [remote]);
+      markPulled(MACHINE, [remote]);
+      captureLocalGroupChanges(MACHINE, projectIds);
+      expect(loadProjectGroupAssignments()[app]).toBe("secret");
+      expect(queued()).toEqual([]);
+
+      setProjectGroupAssignment(app, "home");
+      captureLocalGroupChanges(MACHINE, projectIds);
+      expect(queued()).toMatchObject([{ baseRev: 2, value: { groupId: "home" } }]);
+    });
+
+    it("takes the Host's filing after a conflict, even if applying it failed the first time", () => {
+      fileAutomatically("home", [app]);
+      captureLocalGroupChanges(MACHINE, ids);
+      const sent = queued();
+      const current = filing("secret", 5);
+      applyPushResult(
+        MACHINE,
+        { rev: 5, applied: [], rejected: [{ table: "assignment", id: "proj-1", current }] },
+        sent,
+      );
+      captureLocalGroupChanges(MACHINE, ids);
+      expect(loadProjectGroupAssignments()[app]).toBe("secret");
+      expect(queued()).toEqual([]);
+    });
+
+    it("drops a waiting automatic filing once the Host's is known", () => {
+      fileAutomatically("home", [app]);
+      captureLocalGroupChanges(MACHINE, ids);
+      markPulled(MACHINE, [filing("secret", 5)]);
+      captureLocalGroupChanges(MACHINE, ids);
+      expect(loadProjectGroupAssignments()[app]).toBe("secret");
+      expect(queued()).toMatchObject([{ baseRev: 0, value: { groupId: "secret" } }]);
+    });
+
+    it("sends the owner's waiting removal before an automatic filing", () => {
+      markPulled(MACHINE, [filing("secret")]);
+      captureLocalGroupChanges(MACHINE, ids);
+      setProjectGroupAssignment(app, null);
+      captureLocalGroupChanges(MACHINE, ids);
+      fileAutomatically("home", [app]);
+      captureLocalGroupChanges(MACHINE, ids);
+      expect(queued()).toMatchObject([{ baseRev: 2, value: null }]);
+      applyPushResult(
+        MACHINE,
+        { rev: 6, applied: [{ table: "assignment", id: "proj-1", rev: 6 }], rejected: [] },
+        queued(),
+      );
+      captureLocalGroupChanges(MACHINE, ids);
+      expect(queued()).toMatchObject([{ baseRev: 6, value: { groupId: "home" } }]);
+    });
   });
 
   it("does not push a group order before the first pull", () => {

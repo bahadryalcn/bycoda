@@ -2,14 +2,14 @@ import { describe, expect, it } from "vitest";
 import { reconcileLinkedWorkspace } from "./linkedWorkspace";
 
 describe("reconcileLinkedWorkspace", () => {
-  it("adds new folders and detaches removed ones", () => {
+  it("adds new folders and reports removed ones", () => {
     const result = reconcileLinkedWorkspace({
       previous: ["G:/w/api", "G:/w/web"],
       next: ["G:/w/api", "G:/w/docs"],
       members: ["g:/w/api", "g:/w/web"],
     });
     expect(result.toAdd).toEqual(["G:/w/docs"]);
-    expect(result.toDetach).toEqual(["G:/w/web"]);
+    expect(result.unlisted).toEqual(["G:/w/web"]);
     expect(result.unchanged).toEqual(["g:/w/api"]);
     expect(result.linked).toEqual(["G:/w/api", "G:/w/docs"]);
   });
@@ -21,7 +21,7 @@ describe("reconcileLinkedWorkspace", () => {
       members: ["g:/w/old"],
     });
     expect(result.toAdd).toEqual(["G:/w/new"]);
-    expect(result.toDetach).toEqual(["G:/w/old"]);
+    expect(result.unlisted).toEqual(["G:/w/old"]);
   });
 
   it("compares Windows paths case-insensitively", () => {
@@ -31,7 +31,7 @@ describe("reconcileLinkedWorkspace", () => {
       members: ["g:/work/api"],
     });
     expect(result.toAdd).toEqual([]);
-    expect(result.toDetach).toEqual([]);
+    expect(result.unlisted).toEqual([]);
     expect(result.unchanged).toEqual(["g:/work/api"]);
   });
 
@@ -42,7 +42,7 @@ describe("reconcileLinkedWorkspace", () => {
       members: ["/srv/Api"],
     });
     expect(result.toAdd).toEqual(["/srv/api"]);
-    expect(result.toDetach).toEqual(["/srv/Api"]);
+    expect(result.unlisted).toEqual(["/srv/Api"]);
   });
 
   it("ignores duplicate folders in every input", () => {
@@ -52,18 +52,18 @@ describe("reconcileLinkedWorkspace", () => {
       members: ["g:/w/a", "g:/w/a", "g:/w/b"],
     });
     expect(result.toAdd).toEqual([]);
-    expect(result.toDetach).toEqual(["G:/w/a"]);
+    expect(result.unlisted).toEqual(["G:/w/a"]);
     expect(result.unchanged).toEqual(["g:/w/b"]);
     expect(result.linked).toEqual(["G:/w/b"]);
   });
 
-  it("never detaches projects the user added by hand", () => {
+  it("never reports projects the user added by hand", () => {
     const result = reconcileLinkedWorkspace({
       previous: ["G:/w/api"],
       next: [],
       members: ["g:/w/api", "g:/other/manual"],
     });
-    expect(result.toDetach).toEqual(["G:/w/api"]);
+    expect(result.unlisted).toEqual(["G:/w/api"]);
     expect(result.unchanged).toEqual(["g:/other/manual"]);
   });
 
@@ -74,7 +74,7 @@ describe("reconcileLinkedWorkspace", () => {
       members: [],
     });
     expect(result.toAdd).toEqual([]);
-    expect(result.toDetach).toEqual([]);
+    expect(result.unlisted).toEqual([]);
   });
 
   it("does not re-add a new folder that is already a member", () => {
@@ -95,19 +95,19 @@ describe("reconcileLinkedWorkspace", () => {
     });
     expect(result).toEqual({
       toAdd: [],
-      toDetach: [],
+      unlisted: [],
       unchanged: ["g:/w/api", "g:/x"],
       linked: ["G:/w/api"],
     });
   });
 
-  it("detaches everything listed when the file lists no folders", () => {
+  it("reports everything listed when the file lists no folders", () => {
     const result = reconcileLinkedWorkspace({
       previous: ["G:/w/api"],
       next: [],
       members: ["g:/w/api"],
     });
-    expect(result.toDetach).toEqual(["G:/w/api"]);
+    expect(result.unlisted).toEqual(["G:/w/api"]);
     expect(result.unchanged).toEqual([]);
   });
 });

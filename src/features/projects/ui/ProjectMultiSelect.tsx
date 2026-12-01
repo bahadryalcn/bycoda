@@ -119,7 +119,7 @@ export function ProjectMultiSelect({
         if (groupId == null) delete assignments[pathKey(path)];
         else assignments[pathKey(path)] = groupId;
       }
-      return saveProjectGroupAssignments(assignments);
+      return saveProjectGroupAssignments(assignments, chosen);
     }).then(
       (saved) => setError(!saved),
       () => setError(true),

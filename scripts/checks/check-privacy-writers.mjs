@@ -11,6 +11,7 @@ const storageKeys = new Set([
   "bycoda.groupLock.hiddenGroups.v1",
   "bycoda.projectGroups",
   "bycoda.projectGroupAssignments",
+
   "bycoda.recentProjects",
   "bycoda.archivedProjects",
 ]);
@@ -21,6 +22,10 @@ const guarded = new Set([
   "changeProjectGroupMembers",
   "deleteProjectGroup",
   "assignProjectsToNamedGroup",
+  "fileImportedProjects",
+  "fileAutomatically",
+  "importWorkspaceGroup",
+
   "linkProjectGroup",
   "unlinkProjectGroup",
   "rememberImportedProjects",

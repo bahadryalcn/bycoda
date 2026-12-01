@@ -76,6 +76,7 @@ import {
   projectGroupParentId,
   isWorkspaceProjectGroup,
   projectGroupWorkspaceRoot,
+  removeProjectGroupAssignment,
   saveProjectGroups,
   setProjectGroupAssignment,
   unlinkProjectGroup,
@@ -1267,7 +1268,7 @@ export function useProjectMenu({
           path={removing.path}
           onConfirm={async () => {
             await onRemoveProject?.(removing.path, { purgeData: true });
-            await withRoomPrivacyMutation(() => setProjectGroupAssignment(removing.path, null));
+            await withRoomPrivacyMutation(() => removeProjectGroupAssignment(removing.path));
             setRemoving(null);
             restoreFocus();
           }}

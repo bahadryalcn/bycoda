@@ -220,7 +220,9 @@ export function useProjectOpen({
   const pickProject = useCallback(async () => {
     // Several folders can be taken at once; each opens as its own project, and
     // the last one selected ends up focused.
-    await openProjects(await pickFolders());
+    const picked = await pickFolders();
+    await openProjects(picked);
+    return picked;
   }, [openProjects]);
 
   /**
