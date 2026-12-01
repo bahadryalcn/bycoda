@@ -1,7 +1,7 @@
 // Test double for the bykit CLI: records each call and answers like `bykit page --session`.
 // FAKE_BYKIT_LOG: file that receives one JSON line per call ({ args, cwd }).
 // FAKE_BYKIT_VERSION: version printed by --version (default 0.2.4).
-// FAKE_BYKIT_MODE: ok (default), page-error, invalid, crash, hang, big.
+// FAKE_BYKIT_MODE: ok (default), page-error, invalid, crash, hang, big, close-incomplete.
 import { appendFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
@@ -14,6 +14,12 @@ if (args[0] === "--version") {
 const session = args.find((arg) => arg.startsWith("--session="))?.slice(10) ?? "none";
 const mode = process.env.FAKE_BYKIT_MODE ?? "ok";
 if (args.includes("--close")) {
+  if (mode === "close-incomplete") {
+    console.error(
+      `error: session ${session} was not closed completely: browser processes may still be running\npid 42 is still running`,
+    );
+    process.exit(1);
+  }
   console.log(`session ${session} closed`);
   process.exit(0);
 }
