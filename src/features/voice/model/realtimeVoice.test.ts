@@ -1,7 +1,12 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
 import { RealtimeVoice, realtimeSession, VOICE_RESPONSE_TIMEOUT_MS } from "./realtimeVoice";
-import { VOICE_OUTPUT_NOTICES, VOICE_OUTPUT_RESUME_MS } from "./voiceOutputDevice";
+import {
+  VOICE_OUTPUT_NOTICES,
+  VOICE_OUTPUT_RESUME_MS,
+  VOICE_OUTPUT_SWITCH_MS,
+} from "./voiceOutputDevice";
+import { MICROPHONE_KEPT_NOTICE } from "./microphoneSwap";
 import { VOICE_TOOL_TIMEOUT_MS, type VoiceToolWait } from "./voiceRuntimeDeadline";
 import { stopMicrophone } from "./microphoneAccess";
 
@@ -3413,6 +3418,110 @@ it("tells the owner when a queued candidate is dropped instead of dropping it si
     speechLost: true,
   });
   voice.close();
+});
+
+const asked = (getUserMedia: unknown) =>
+  (getUserMedia as ReturnType<typeof vi.fn>).mock.calls.map(
+    ([constraints]) => constraints.audio.deviceId?.exact,
+  );
+
+it.each([
+  ["opens", ["desk", "usb"], ""],
+  ["cannot open", ["desk", "usb", "desk"], MICROPHONE_KEPT_NOTICE],
+])(
+  "applies a microphone chosen while another one opens, when it %s",
+  async (_name, opened, says) => {
+    const getUserMedia = setup();
+    const granted = Promise.withResolvers<typeof stream>();
+    getUserMedia.mockImplementationOnce(() => granted.promise);
+    if (says) {
+      getUserMedia.mockImplementationOnce(async () => {
+        throw new DOMException("gone", "NotFoundError");
+      });
+    }
+    const events = { ...callbacks(), microphoneNotice: vi.fn() };
+    const voice = new RealtimeVoice("openai", events, "tr");
+    const connecting = voice.connect(secret("openai"), [], { deviceId: "desk" });
+    await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce());
+    // Only the latest choice counts.
+    void voice.switchMicrophone("headset");
+    void voice.switchMicrophone("usb");
+    granted.resolve(stream);
+    await connecting;
+    expect(asked(getUserMedia)).toEqual(opened);
+    expect(events.microphoneNotice).toHaveBeenLastCalledWith(says);
+    expect(events.error).not.toHaveBeenCalled();
+    voice.close();
+  },
+);
+
+it("connects with the newer microphone when the older one cannot open", async () => {
+  const getUserMedia = setup();
+  const refused = Promise.withResolvers<typeof stream>();
+  getUserMedia.mockImplementationOnce(() => refused.promise);
+  const voice = new RealtimeVoice("openai", callbacks(), "tr");
+  const connecting = voice.connect(secret("openai"), [], { deviceId: "desk" });
+  await vi.waitFor(() => expect(getUserMedia).toHaveBeenCalledOnce());
+  void voice.switchMicrophone("usb");
+  refused.reject(new DOMException("gone", "NotFoundError"));
+  await connecting;
+  expect(asked(getUserMedia)).toEqual(["desk", "usb"]);
+  voice.close();
+});
+
+it("cuts off the reply on a stuck output and plays the next one on its replacement", async () => {
+  setup();
+  vi.useFakeTimers();
+  let hang = false;
+  vi.stubGlobal(
+    "AudioContext",
+    class extends Context {
+      setSinkId = () => (hang ? new Promise<void>(() => {}) : Promise.resolve());
+    },
+  );
+  try {
+    const events = { ...callbacks(), speakerNotice: vi.fn() };
+    const voice = new RealtimeVoice("openai", events, "tr");
+    const connecting = voice.connect(secret("openai"));
+    await vi.advanceTimersByTimeAsync(0);
+    await connecting;
+    const reply = (id: string) => {
+      voice.speak("Agent finished.");
+      sockets[0].emit({ type: "response.created", response: { id } });
+      sockets[0].emit({
+        type: "response.output_audio.delta",
+        response_id: id,
+        item_id: id,
+        content_index: 0,
+        delta: "AAA=",
+      });
+    };
+    reply("r1");
+    const player = contexts[1].createBufferSource.mock.results[0].value;
+    hang = true;
+    const { saveVoiceSettings, loadVoiceSettings } = await import("./voiceSettings");
+    saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "desk-speaker" });
+    await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
+    expect(player.stop).toHaveBeenCalled();
+    expect(contexts[1].close).toHaveBeenCalled();
+    // The model hears how much was played, on the clock of the output that played it.
+    expect(sockets[0].sent()).toContainEqual({
+      type: "conversation.item.truncate",
+      item_id: "r1",
+      content_index: 0,
+      audio_end_ms: 0,
+    });
+    expect(events.speakerNotice).toHaveBeenCalledWith(VOICE_OUTPUT_NOTICES.selected);
+    expect(events.playback).toHaveBeenLastCalledWith(false);
+    sockets[0].emit({ type: "response.done", response: { id: "r1", output: [] } });
+    reply("r2");
+    expect(contexts[2].createBufferSource).toHaveBeenCalledOnce();
+    expect(events.error).not.toHaveBeenCalled();
+    voice.close();
+  } finally {
+    localStorage.removeItem("bycoda.voice");
+    vi.useRealTimers();
+  }
 });
 
 it("ends a held long turn when the microphone is switched instead of joining it to the next turn", async () => {

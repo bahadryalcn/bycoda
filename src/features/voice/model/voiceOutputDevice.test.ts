@@ -6,6 +6,8 @@ import {
   VOICE_OUTPUT_NOTICES,
   VOICE_OUTPUT_PROBLEMS,
   VOICE_OUTPUT_RESUME_MS,
+  VOICE_OUTPUT_SWITCH_MS,
+  VoiceOutput,
 } from "./voiceOutputDevice";
 import { loadVoiceSettings, saveVoiceSettings } from "./voiceSettings";
 
@@ -27,8 +29,9 @@ const plug = (next: typeof devices) => {
 };
 /** Lets the queued device reads and switches finish. */
 const settle = async () => {
-  for (let turn = 0; turn < 30; turn++) await Promise.resolve();
+  for (let turn = 0; turn < 100; turn++) await Promise.resolve();
 };
+const never = () => new Promise<never>(() => {});
 
 beforeEach(() => {
   devices = [output("default", "speakers"), output("speakers"), output("headset")];
@@ -38,6 +41,7 @@ beforeEach(() => {
 afterEach(() => {
   localStorage.clear();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   if (original) Object.defineProperty(navigator, "mediaDevices", original);
   else Reflect.deleteProperty(navigator, "mediaDevices");
 });
@@ -54,11 +58,217 @@ function fakeContext(setSinkId: (id: Sink) => Promise<void> = async () => {}) {
   });
   return context;
 }
-const route = (context: unknown) => {
-  const reports = { problem: vi.fn(), notice: vi.fn() };
-  routeVoiceOutput(context as AudioContext, reports);
+const route = (context: unknown, avoid?: string) => {
+  const reports = { problem: vi.fn(), notice: vi.fn(), stuck: vi.fn() };
+  routeVoiceOutput(context as AudioContext, reports, avoid);
   return reports;
 };
+
+it("gives up a speaker that never opens, with its notice, and ignores its late result", async () => {
+  vi.useFakeTimers();
+  choose("headset");
+  let open = () => {};
+  const context = fakeContext(() => new Promise((resolve) => (open = resolve)));
+  const { notice, problem, stuck } = route(context);
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS - 1);
+  expect(stuck).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(stuck.mock.calls).toEqual([["headset"]]);
+  expect(notice.mock.calls).toEqual([[VOICE_OUTPUT_NOTICES.selected]]);
+  open();
+  choose("speakers");
+  await settle();
+  expect(notice).toHaveBeenCalledOnce();
+  expect(problem).not.toHaveBeenCalled();
+  expect(context.setSinkId).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["the switch to none", 1],
+  ["the switch back from none", 2],
+])("never stays silent when %s does not settle", async (_name, hangs) => {
+  vi.useFakeTimers();
+  let call = 0;
+  const context = fakeContext(() => (++call === hangs ? never() : Promise.resolve()));
+  const { notice, stuck } = route(context);
+  await settle();
+  plug([output("default", "headset"), output("headset")]);
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
+  expect(notice.mock.calls).toEqual([[VOICE_OUTPUT_NOTICES.restarted]]);
+  expect(stuck.mock.calls).toEqual([[""]]);
+});
+
+it("starts over when the default is refused after the stream was dropped", async () => {
+  const context = fakeContext(async (id) => {
+    if (id === "") throw new DOMException("no", "NotAllowedError");
+  });
+  const { problem, stuck } = route(context);
+  await settle();
+  plug([output("default", "headset"), output("headset")]);
+  await settle();
+  expect(problem.mock.calls).toEqual([[VOICE_OUTPUT_PROBLEMS.default]]);
+  expect(stuck.mock.calls).toEqual([[""]]);
+});
+
+it("bounds the fallback of a refused speaker too", async () => {
+  vi.useFakeTimers();
+  choose("headset");
+  const context = fakeContext((id) =>
+    id === "headset" ? Promise.reject(new DOMException("no", "NotAllowedError")) : never(),
+  );
+  const { notice, stuck } = route(context);
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
+  expect(notice.mock.calls).toEqual([[VOICE_OUTPUT_NOTICES.selected]]);
+  expect(stuck.mock.calls).toEqual([["headset"]]);
+});
+
+it("tries a stuck speaker again only after the devices or the choice change", async () => {
+  choose("headset");
+  const context = fakeContext();
+  route(context, "headset");
+  media.dispatchEvent(new Event("devicechange"));
+  await settle();
+  expect(context.setSinkId).not.toHaveBeenCalledWith("headset");
+  plug([...devices, output("monitor")]);
+  await settle();
+  expect(context.setSinkId).toHaveBeenLastCalledWith("headset");
+});
+
+it("switches although the device list never arrives", async () => {
+  vi.useFakeTimers();
+  media.enumerateDevices = never;
+  choose("headset");
+  const context = fakeContext();
+  route(context);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(context.setSinkId).toHaveBeenCalledWith("headset");
+});
+
+it("resumes a clock that stayed stopped when the devices change", async () => {
+  vi.useFakeTimers();
+  const context = fakeContext();
+  route(context);
+  context.to("suspended");
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_RESUME_MS);
+  context.resume.mockClear();
+  media.dispatchEvent(new Event("devicechange"));
+  expect(context.resume).toHaveBeenCalledOnce();
+});
+
+function stubContexts(setSinkId: (id: Sink) => Promise<void>) {
+  const contexts: (ReturnType<typeof fakeContext> & {
+    close: ReturnType<typeof vi.fn>;
+    volume: { value: number };
+  })[] = [];
+  vi.stubGlobal("AudioContext", function () {
+    const volume = { value: 1 };
+    const context = Object.assign(fakeContext(setSinkId), {
+      volume,
+      destination: {},
+      createGain: () => ({ connect: vi.fn(), gain: volume }),
+      createAnalyser: () => ({ connect: vi.fn() }),
+      close: vi.fn(async () => context.to("closed")),
+    });
+    contexts.push(context);
+    return context;
+  });
+  return contexts;
+}
+
+it("replaces a stuck output with one on the default, keeps it muted and closes the old one", async () => {
+  vi.useFakeTimers();
+  choose("headset");
+  let open = () => {};
+  const contexts = stubContexts(() => new Promise((resolve) => (open = resolve)));
+  const reports = { problem: vi.fn(), notice: vi.fn(), replaced: vi.fn() };
+  const voice = new VoiceOutput(false, reports);
+  voice.setMuted(true);
+  let started = false;
+  void voice.start(new AbortController().signal).then(() => (started = true));
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS - 1);
+  // Nothing starts on the default while the switch to the chosen speaker runs.
+  expect(started).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(started).toBe(true);
+  expect(reports.replaced).toHaveBeenCalledOnce();
+  expect(contexts).toHaveLength(2);
+  expect(contexts[0]!.close).toHaveBeenCalledOnce();
+  expect(contexts[1]!.volume.value).toBe(0);
+  open();
+  await settle();
+  expect(voice.context).toBe(contexts[1]);
+  expect(contexts[1]!.setSinkId).not.toHaveBeenCalled();
+  expect(voice.closed).toBe(false);
+  await voice.close();
+  expect(voice.closed).toBe(true);
+});
+
+it("uses a newer choice when the one before it gets stuck", async () => {
+  vi.useFakeTimers();
+  choose("headset");
+  const contexts = stubContexts((id) => (id === "headset" ? never() : Promise.resolve()));
+  const reports = { problem: vi.fn(), notice: vi.fn(), replaced: vi.fn() };
+  const voice = new VoiceOutput(false, reports);
+  await settle();
+  choose("speakers");
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
+  expect(contexts[1]!.setSinkId.mock.calls).toEqual([["speakers"]]);
+  expect(reports.notice.mock.calls).toEqual([[""]]);
+  await voice.close();
+});
+
+it("reports a replacement whose clock does not start", async () => {
+  vi.useFakeTimers();
+  choose("headset");
+  const contexts = stubContexts(never);
+  const reports = {
+    problem: vi.fn(),
+    notice: vi.fn(),
+    // The next context starts stopped and stays so.
+    replaced: () => {
+      const Running = AudioContext;
+      vi.stubGlobal("AudioContext", function () {
+        const context = new Running();
+        Reflect.set(context, "state", "suspended");
+        return context;
+      });
+    },
+  };
+  const voice = new VoiceOutput(false, reports);
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
+  expect(contexts[1]!.resume).toHaveBeenCalled();
+  expect(reports.problem).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_RESUME_MS);
+  expect(reports.problem.mock.calls).toEqual([[VOICE_OUTPUT_PROBLEMS.suspended]]);
+  await voice.close();
+});
+
+it("opens no new output once it is closed", async () => {
+  vi.useFakeTimers();
+  choose("headset");
+  const contexts = stubContexts(never);
+  const reports = { problem: vi.fn(), notice: vi.fn(), replaced: vi.fn() };
+  const voice = new VoiceOutput(false, reports);
+  await vi.advanceTimersByTimeAsync(1_000);
+  await voice.close();
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
+  expect(contexts).toHaveLength(1);
+  expect(reports.replaced).not.toHaveBeenCalled();
+  expect(reports.notice).not.toHaveBeenCalled();
+});
+
+it("reports a problem when a stuck output cannot be replaced", async () => {
+  vi.useFakeTimers();
+  choose("headset");
+  stubContexts(never);
+  const reports = { problem: vi.fn(), notice: vi.fn(), replaced: vi.fn() };
+  new VoiceOutput(false, reports);
+  vi.stubGlobal("AudioContext", function () {
+    throw new Error("no more contexts");
+  });
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
+  expect(reports.problem).toHaveBeenCalledWith(VOICE_OUTPUT_PROBLEMS.default);
+});
 
 it("plays on the saved output and follows later changes until the context closes", async () => {
   choose("headset");

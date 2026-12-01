@@ -3,12 +3,28 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mock = vi.hoisted(() => ({
   invoke: vi.fn(async (_command: string, _args: { text: string }) => new ArrayBuffer(8)),
-  reports: undefined as undefined | { problem: (m: string) => void; notice: (m: string) => void },
+  reports: undefined as
+    | undefined
+    | { problem: (m: string) => void; notice: (m: string) => void; replaced: () => void },
+  /** The waits of `start`, one per call. */
+  starts: [] as Promise<void>[],
 }));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true, invoke: mock.invoke }));
 vi.mock("./voiceOutputDevice", () => ({
-  routeVoiceOutput: (_context: unknown, reports: typeof mock.reports) => {
-    mock.reports = reports;
+  VoiceOutput: class {
+    context = new AudioContext();
+    gain = {};
+    constructor(_muted: boolean, reports: typeof mock.reports) {
+      mock.reports = {
+        ...reports!,
+        replaced: () => {
+          reports!.replaced();
+          this.context = new AudioContext();
+        },
+      };
+    }
+    start = async () => mock.starts.shift();
+    close = () => this.context.close();
   },
 }));
 import { playRenderedSpeech } from "./systemSpeechRender";
@@ -19,14 +35,13 @@ const close = vi.fn(async () => {});
 
 beforeEach(() => {
   sources = [];
+  mock.starts = [];
   mock.invoke.mockClear();
   close.mockClear();
   vi.stubGlobal(
     "AudioContext",
     class {
       currentTime = 0;
-      destination = {};
-      resume = async () => {};
       close = close;
       decodeAudioData = async () => ({ duration: 2 });
       createBufferSource = () => {
@@ -37,7 +52,10 @@ beforeEach(() => {
     },
   );
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 const play = (text: string, mayStart?: () => boolean, abort = new AbortController()) =>
   playRenderedSpeech(text, "en", { signal: abort.signal, notice: vi.fn(), mayStart });
@@ -50,9 +68,64 @@ it("renders a long text in parts and plays them one after another", async () => 
   expect(parts.every((part) => part.length <= 2_000)).toBe(true);
   expect(sources.map((source) => source.start.mock.calls[0]![0])).toEqual([0.05, 2.05, 4.05]);
   expect(close).not.toHaveBeenCalled();
-  sources.at(-1)!.onended!();
+  for (const source of sources) source.onended!();
   await playing!.ended;
   expect(close).toHaveBeenCalledOnce();
+});
+
+it("starts no sound before the speaker is switched", async () => {
+  let switched = () => {};
+  mock.starts = [new Promise((resolve) => (switched = resolve))];
+  const playing = play("Hello");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(sources).toEqual([]);
+  switched();
+  expect(await playing).toBeDefined();
+  expect(sources).toHaveLength(1);
+});
+
+it("plays the cut-off part again when the output is replaced, but not what already ended", async () => {
+  const playing = await play("A long briefing sentence. ".repeat(200));
+  sources[0]!.onended!();
+  mock.reports!.replaced();
+  await vi.waitFor(() => expect(sources).toHaveLength(5));
+  // The old output is gone, so its late events count for nothing.
+  for (const source of sources.slice(1, 3)) source.onended!();
+  expect(close).not.toHaveBeenCalled();
+  for (const source of sources.slice(3)) source.onended!();
+  await playing!.ended;
+});
+
+it("plays once when the output is replaced again during the restart", async () => {
+  await play("Hello");
+  let switched = () => {};
+  const waiting = new Promise<void>((resolve) => (switched = resolve));
+  mock.starts = [waiting, waiting];
+  mock.reports!.replaced();
+  mock.reports!.replaced();
+  switched();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(sources).toHaveLength(2);
+});
+
+it("gives up a render that never ends, so the caller can speak another way", async () => {
+  vi.useFakeTimers();
+  mock.invoke.mockImplementationOnce(() => new Promise(() => {}));
+  const playing = play("Hello");
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(await playing).toBeUndefined();
+  expect(sources).toEqual([]);
+});
+
+it("does not count as started when the speaker fails while it waits", async () => {
+  let switched = () => {};
+  mock.starts = [new Promise((resolve) => (switched = resolve))];
+  const playing = play("Hello");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  mock.reports!.problem("Voice playback is suspended. Start voice again.");
+  switched();
+  await expect(playing).rejects.toThrow("Voice playback is suspended.");
+  expect(sources).toEqual([]);
 });
 
 it("fails when it can no longer be heard, and only then", async () => {

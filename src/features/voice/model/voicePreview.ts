@@ -7,7 +7,7 @@ import { voicePlaybackTimeoutMs } from "./voicePlaybackDeadline";
 import { toast } from "../../../shared/ui/ToastRegion";
 import { playRenderedSpeech, shouldRenderSystemSpeech } from "./systemSpeechRender";
 import { voiceEngineMessage } from "./voiceEngineMessages";
-import { routeVoiceOutput, VOICE_OUTPUT_PROBLEMS } from "./voiceOutputDevice";
+import { VOICE_OUTPUT_NOTICES, VOICE_OUTPUT_PROBLEMS, VoiceOutput } from "./voiceOutputDevice";
 
 const SPEAKER_TOAST = "voice-preview-speaker";
 /** A preview has no call screen, so a speaker notice is a toast. */
@@ -126,23 +126,18 @@ export async function previewVoice(
         clearTimeout(timeout);
       }
       if (signal.aborted) return;
-      if (options.complete) {
-        const deadline = setTimeout(
-          () => rejectComplete(new Error("Voice preview timed out.")),
-          voicePlaybackTimeoutMs(text),
-        );
-        try {
-          await ended;
-        } finally {
-          clearTimeout(deadline);
-          close();
-          signal.removeEventListener("abort", close);
-        }
-      } else
-        setTimeout(() => {
-          voice.close();
-          signal.removeEventListener("abort", close);
-        }, 30_000);
+      // Also for a short sample: a speaker that fails while it plays is still reported.
+      const deadline = setTimeout(
+        () => rejectComplete(new Error("Voice preview timed out.")),
+        voicePlaybackTimeoutMs(text),
+      );
+      try {
+        await ended;
+      } finally {
+        clearTimeout(deadline);
+        close();
+        signal.removeEventListener("abort", close);
+      }
     } catch (error) {
       voice.close();
       throw error;
@@ -203,21 +198,16 @@ export async function previewVoice(
       fail(new Error("Voice playback failed."));
     };
     signal.addEventListener("abort", abort, { once: true });
+    if (speechSynthesis.paused) speechSynthesis.resume();
     if (!signal.aborted) speechSynthesis.speak(utterance);
-    if (options.complete) await finished;
+    await finished;
     return;
   }
-  const context = new AudioContext();
-  let lease: Awaited<ReturnType<typeof localVoiceBackend.start>>;
-  try {
-    lease = await localVoiceBackend.start(voiceRuntimeSettings(settings));
-  } catch (cause) {
-    void context.close().catch(() => {});
-    throw cause;
-  }
+  const lease = await localVoiceBackend.start(voiceRuntimeSettings(settings));
   let id: string | undefined;
   let stopped = false;
   let problem: Error | undefined;
+  let output: VoiceOutput | undefined;
   const starts = new Set<ReturnType<typeof setTimeout>>();
   let players = 0;
   let endTimer: ReturnType<typeof setTimeout> | undefined;
@@ -234,32 +224,43 @@ export async function previewVoice(
     for (const timer of starts) clearTimeout(timer);
     playback?.(false);
     void Promise.allSettled([
-      context.close(),
+      output?.close(),
       ...(id ? [localVoiceBackend.speechCancel(lease.lease, id)] : []),
       localVoiceBackend.release(lease.lease),
     ]).then(finish);
   };
   signal.addEventListener("abort", stop, { once: true });
-  routeVoiceOutput(context, {
-    notice: showSpeakerNotice,
-    problem: (message) => {
-      problem = new Error(voiceEngineMessage(message));
-      stop();
-    },
-  });
   try {
     if (signal.aborted) {
       stop();
       return;
     }
+    const failed = (message: string) => {
+      problem = new Error(voiceEngineMessage(message));
+      stop();
+    };
+    output = new VoiceOutput(false, {
+      notice: showSpeakerNotice,
+      problem: failed,
+      replaced: () => {
+        // Nothing is lost before the first sound.
+        if (players) failed(VOICE_OUTPUT_NOTICES.restarted);
+      },
+    });
     ({ id } = await localVoiceBackend.speak(lease.lease, text, code));
-    await context.resume();
-    let next = context.currentTime;
+    await output.start(signal);
+    let clock = output.context;
+    let next = 0;
     let receivedAudio = false;
     while (!signal.aborted && !stopped) {
       const chunk = await localVoiceBackend.speechNext(lease.lease, id);
       if (stopped) break;
       if (chunk.error) throw new Error(chunk.error);
+      const { context, gain } = output;
+      if (context !== clock) {
+        clock = context;
+        next = 0;
+      }
       if (chunk.audio && !signal.aborted) {
         receivedAudio = true;
         const raw = atob(chunk.audio);
@@ -275,7 +276,7 @@ export async function previewVoice(
           channel[index] = samples.getInt16(index * 2, true) / 32768;
         const source = context.createBufferSource();
         source.buffer = audio;
-        source.connect(context.destination);
+        source.connect(gain);
         const at = Math.max(next, context.currentTime);
         source.start(at);
         next = at + audio.duration;

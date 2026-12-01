@@ -2,11 +2,12 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 import { IS_WIN } from "../../../platform/tauri/platform";
 import { briefingChunks } from "./briefingChunks";
 import { voiceEngineMessage } from "./voiceEngineMessages";
-import { routeVoiceOutput } from "./voiceOutputDevice";
+import { VoiceOutput } from "./voiceOutputDevice";
 import { voiceRuntimeDeadline } from "./voiceRuntimeDeadline";
 
 /** The longest text that `voice_system_speech` renders at once. */
 const RENDER_LIMIT = 2_000;
+const RENDER_MS = 20_000;
 
 /**
  * `speechSynthesis` reports nothing when its output fails and cannot be moved to another device.
@@ -18,11 +19,20 @@ export function shouldRenderSystemSpeech(): boolean {
 }
 
 /** WAV bytes of `text` in an installed voice for `language` (two-letter code). */
-export function renderSystemSpeech(text: string, language: string): Promise<ArrayBuffer> {
-  return invoke<ArrayBuffer>("voice_system_speech", {
-    text,
-    language: /^[a-z]{2}$/.test(language) ? language : "",
-  });
+export function renderSystemSpeech(
+  text: string,
+  language: string,
+  signal: AbortSignal,
+): Promise<ArrayBuffer> {
+  return voiceRuntimeDeadline(
+    () =>
+      invoke<ArrayBuffer>("voice_system_speech", {
+        text,
+        language: /^[a-z]{2}$/.test(language) ? language : "",
+      }),
+    signal,
+    RENDER_MS,
+  );
 }
 
 /**
@@ -46,16 +56,12 @@ export async function playRenderedSpeech(
   try {
     for (const part of briefingChunks(text, RENDER_LIMIT)) {
       if (signal.aborted) return undefined;
-      if (part.trim())
-        parts.push(
-          await voiceRuntimeDeadline(() => renderSystemSpeech(part, language), signal, 20_000),
-        );
+      if (part.trim()) parts.push(await renderSystemSpeech(part, language, signal));
     }
   } catch {
     return undefined;
   }
   if (signal.aborted || !parts.length) return undefined;
-  const context = new AudioContext();
   let finish: () => void = () => {};
   let fail: (cause: unknown) => void = () => {};
   const ended = new Promise<void>((resolve, reject) => {
@@ -63,31 +69,56 @@ export async function playRenderedSpeech(
     fail = reject;
   }).finally(() => {
     signal.removeEventListener("abort", finish);
-    void context.close().catch(() => {});
+    void output.close().catch(() => {});
   });
   void ended.catch(() => {}); // The caller may only need to know that it started.
   signal.addEventListener("abort", finish, { once: true });
+  const buffers: AudioBuffer[] = [];
+  let played = 0;
+  let playing = false;
+  let restarts = 0;
+  let problem: Error | undefined;
+  /** Plays what has not ended yet. */
+  const play = () => {
+    const { context, gain } = output;
+    let at = context.currentTime + 0.05;
+    for (const buffer of buffers.slice(played)) {
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(gain);
+      source.onended = () => {
+        if (context === output.context && ++played === buffers.length) finish();
+      };
+      source.start(at);
+      at += buffer.duration;
+    }
+  };
+  const output = new VoiceOutput(false, {
+    notice,
+    problem: (message) => {
+      problem = new Error(voiceEngineMessage(message));
+      fail(problem);
+    },
+    replaced: () => {
+      // The part that was cut off starts again on the new output.
+      if (!playing) return;
+      const restart = ++restarts;
+      void output.start(signal).then(() => {
+        // Another replacement during the wait has its own restart.
+        if (restart === restarts && !signal.aborted && !problem) play();
+      }, fail);
+    },
+  });
   try {
-    routeVoiceOutput(context, {
-      notice,
-      problem: (message) => fail(new Error(voiceEngineMessage(message))),
-    });
-    await voiceRuntimeDeadline(() => context.resume(), signal, 12_000);
-    const buffers: AudioBuffer[] = [];
-    for (const part of parts) buffers.push(await context.decodeAudioData(part));
+    for (const part of parts) buffers.push(await output.context.decodeAudioData(part));
+    await output.start(signal);
+    if (problem) throw problem;
     if (signal.aborted || !mayStart()) {
       finish();
       return undefined;
     }
-    let at = context.currentTime + 0.05;
-    for (const [index, buffer] of buffers.entries()) {
-      const source = context.createBufferSource();
-      source.buffer = buffer;
-      source.connect(context.destination);
-      if (index === buffers.length - 1) source.onended = finish;
-      source.start(at);
-      at += buffer.duration;
-    }
+    playing = true;
+    play();
     return { ended };
   } catch (cause) {
     fail(cause);

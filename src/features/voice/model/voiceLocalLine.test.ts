@@ -40,6 +40,14 @@ it("still speaks on the system default when the routed output fails", async () =
   expect(speak).toHaveBeenCalledTimes(2);
 });
 
+it("starts a paused system synthesizer before it speaks", async () => {
+  render.supported = false;
+  const resume = vi.fn();
+  Object.assign(speechSynthesis, { paused: true, resume });
+  expect(await speakLocalLine("Please repeat that.", "en")).toBe(true);
+  expect(resume).toHaveBeenCalledBefore(speak);
+});
+
 it("says nothing when someone talks by the time it is ready, or without a local voice", async () => {
   render.play.mockResolvedValueOnce(undefined);
   expect(await speakLocalLine("Please repeat that.", "en", () => false)).toBe(false);

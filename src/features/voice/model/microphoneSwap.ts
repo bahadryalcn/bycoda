@@ -13,6 +13,10 @@ export function voiceMicrophoneConstraints(deviceId?: string): MediaStreamConstr
   };
 }
 
+/** The owner's choice failed, so the call goes on with another microphone. `voiceEngineMessage` translates it. */
+export const MICROPHONE_KEPT_NOTICE =
+  "The selected microphone could not be opened. Voice still uses the previous one.";
+
 export type SwappedMicrophone = {
   stream: MediaStream;
   source: MediaStreamAudioSourceNode;

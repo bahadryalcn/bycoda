@@ -3088,6 +3088,47 @@ it("keeps one reply together when the engine starts to speak in the middle of it
   expect(container.textContent).toContain("Hello world");
 });
 
+it("says when audio restarted on the default or another microphone is used, not as a failure", async () => {
+  localStorage.setItem(
+    "bycoda.voice",
+    JSON.stringify({ mode: "openai", microphoneId: "usb-microphone" }),
+  );
+  const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
+  await setup();
+  const restarted = "The speaker stopped responding. Audio was restarted on the system default.";
+  const kept = "The selected microphone could not be opened. Voice still uses the previous one.";
+  const dock = () => container.querySelector("[data-call-dock]")!;
+  const dismiss = () =>
+    act(async () =>
+      [...dock().querySelectorAll("button")].find((b) => b.textContent === "Dismiss")!.click(),
+    );
+  // Each restart can cut off a reply, so each one is shown.
+  for (let time = 0; time < 2; time++) {
+    await act(async () => mock.realtime.speakerNotice(restarted));
+    expect(dock().textContent).toContain(restarted);
+    await dismiss();
+    expect(dock().textContent).not.toContain(restarted);
+  }
+  await act(async () => mock.realtime.microphoneNotice(kept));
+  expect(dock().textContent).toContain(kept);
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  // Both share one line and are dismissed together.
+  await act(async () => mock.realtime.speakerNotice(restarted));
+  expect(dock().textContent).toContain(`${restarted} ${kept}`);
+  await dismiss();
+  expect(dock().textContent).not.toContain(restarted);
+  expect(dock().textContent).not.toContain(kept);
+  await act(async () => mock.realtime.microphoneNotice(kept));
+  await act(async () => mock.realtime.microphoneNotice(""));
+  expect(dock().textContent).not.toContain(kept);
+  await act(async () => mock.realtime.microphoneNotice(kept));
+  expect(dock().textContent).toContain(kept);
+  await act(async () =>
+    saveVoiceSettings({ ...loadVoiceSettings(), microphoneId: "desk-microphone" }),
+  );
+  expect(dock().textContent).not.toContain(kept);
+});
+
 it("tells the model why stop_work failed", async () => {
   localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
   const { render } = await setup();

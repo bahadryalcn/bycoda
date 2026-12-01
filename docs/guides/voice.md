@@ -31,8 +31,17 @@ unplugged, replies play on the system default until it returns. If the chosen sp
 cannot be opened or the system cannot switch speakers, replies play on the system
 default and the call goes on. A notice that you can dismiss says so once per speaker
 and call. Outside a call, previews and spoken briefings show it as a notification. If
-the system stops audio playback, bycoda starts it again and plays the waiting reply. If
-that fails, or the system default cannot be opened, the companion shows the error.
+a switch does not finish within 4 seconds, bycoda restarts audio on the system default
+and shows a notice. If the default itself stopped responding, the notice appears each
+time. A reply that was playing is cut off; its text stays in the conversation. To try
+that speaker again, choose another one and then choose it again, reconnect it, or start
+a new call. If the system stops audio playback, bycoda starts it again and plays the
+waiting reply. If that fails, or the system default cannot be opened, the companion
+shows the error.
+
+If you choose another microphone while voice connects or during a call, voice uses your
+latest choice. If that microphone cannot be opened, voice goes back to the previous one
+and says so.
 
 Realtime and natural local voices follow **Audio output**. In the Windows desktop app,
 so do **System voice** replies, previews, spoken briefings and the request to repeat
