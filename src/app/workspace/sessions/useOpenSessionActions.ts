@@ -118,6 +118,11 @@ export function useOpenSessionActions({
       options?: {
         preview?: boolean;
         isCurrent?: () => boolean;
+        /**
+         * The conversation does not exist here or cannot be shown. Not called when a newer
+         * request replaced this one, or when a notice already says what failed.
+         */
+        onUnavailable?: () => void;
         workspaceRequestId?: string;
         privacyToken?: PrivacyMutationToken;
       },
@@ -136,10 +141,14 @@ export function useOpenSessionActions({
       workspaceNavigation.cancel();
       const navigationCurrent = workspaceNavigation.captureRequest?.() ?? (() => true);
       const isCurrent = () => navigationCurrent() && options?.isCurrent?.() !== false;
+      const notOpened = (): false => {
+        if (request === openRequest.current && isCurrent()) options?.onUnavailable?.();
+        return false;
+      };
       let session = await ensureOpenSession(sessionId);
       if (request !== openRequest.current || !isCurrent() || !session || session.inboxAsk) {
         if (options?.privacyToken) throw new Error("Room session is unavailable.");
-        return false;
+        return notOpened();
       }
       let delegatedChild: string | undefined;
       const delegation = delegationParentOf(session);
@@ -152,7 +161,7 @@ export function useOpenSessionActions({
             // A local session's shell carries the Host's own id, so the parent is addressed directly.
             candidateIds = [delegation.parentSessionId];
           } else if (parseRemotePath(child.cwd)) {
-            if (!remoteSessionFor(child.id)) return false;
+            if (!remoteSessionFor(child.id)) return notOpened();
             candidateIds = getSessions()
               .filter(
                 (candidate) =>
@@ -162,9 +171,9 @@ export function useOpenSessionActions({
               .map((candidate) => candidate.id);
           } else candidateIds = [delegation.parentSessionId];
         } catch {
-          return false;
+          return notOpened();
         }
-        if (candidateIds.length !== 1 || candidateIds[0] === child.id) return false;
+        if (candidateIds.length !== 1 || candidateIds[0] === child.id) return notOpened();
         const parent = await ensureOpenSession(candidateIds[0]);
         if (
           request !== openRequest.current ||
@@ -175,7 +184,7 @@ export function useOpenSessionActions({
           delegationParentOf(parent) ||
           !isDelegatedChildOf(child, parent)
         )
-          return false;
+          return notOpened();
         delegatedChild = child.id;
         session = parent;
       }
@@ -194,7 +203,7 @@ export function useOpenSessionActions({
           delegationParentOf(session)
         ) {
           if (options?.privacyToken) throw new Error("Room session is unavailable.");
-          return false;
+          return notOpened();
         }
         inspectedWorkerId = sessionId;
       }

@@ -1102,6 +1102,7 @@ function Workspace({
     projectCwdRef,
     sidebarCwd,
     terminalCwd,
+    followProject,
   });
 
   const {
@@ -2125,7 +2126,8 @@ function Workspace({
   const { onBranchFromReply, onOpenBranchSource } = useBranchSession({
     sessionsRef,
     openSessionBeside,
-    openSession: (sessionId) => void onPreviewHistorySession(sessionId, { keepOpen: true }),
+    openSession: onSelectHistorySession,
+    openRemoteSession: onSelectRemoteSession,
   });
   useAutoContinue({
     sessions,
@@ -3233,6 +3235,7 @@ function Workspace({
                 onWorkspaceOutlet={setVoiceWorkspaceOutlet}
                 activeId={activeSessionId}
                 onStop={onStop}
+                onStopResult={(sessionId) => onStopRef.current(sessionId, false, undefined, true)}
               />
               {detachedSessionWindow && (!IS_MAC || liveAgents.length > 0) ? (
                 <DetachedWorkingBar agents={liveAgents} onSelectAgent={onSelectLiveAgent} />

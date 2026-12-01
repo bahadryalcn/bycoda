@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useCitedTurnHistory } from "./useCitedTurnHistory";
 import type { Block } from "../model/session";
+import { peekTranscriptJump, requestLoadedTranscriptJump } from "../model/transcriptJump";
 
 let root: Root;
 let container: HTMLDivElement;
@@ -102,4 +103,21 @@ it("retains one valid demand after development StrictMode effect replacement", a
     root.render(createElement(StrictMode, null, createElement(Harness)));
   });
   expect(props.load).toHaveBeenCalledTimes(1);
+});
+
+it("waits for the first page of a jump to loaded messages, then ends it without loading more", async () => {
+  requestLoadedTranscriptJump("source", "older-turn");
+  await render({ jump: peekTranscriptJump("source"), blocks: [] });
+  expect(peekTranscriptJump("source")).not.toBeNull();
+  await render({ blocks: [block("tail")] });
+  expect(peekTranscriptJump("source")).toBeNull();
+  expect(props.load).not.toHaveBeenCalled();
+});
+
+it("keeps a jump to a loaded message until the transcript goes there", async () => {
+  requestLoadedTranscriptJump("source", "tail");
+  const jump = peekTranscriptJump("source")!;
+  await render({ jump });
+  expect(peekTranscriptJump("source")).toEqual(jump);
+  expect(props.load).not.toHaveBeenCalled();
 });

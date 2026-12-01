@@ -287,6 +287,28 @@ it("reports whether a history conversation opened", async () => {
   expect(deps.tabsRef.current).toHaveLength(1);
 });
 
+it("says that a conversation is unavailable, but not when a newer open replaced it", async () => {
+  const onUnavailable = vi.fn();
+  await act(async () => {
+    expect(await actions.onSelectHistorySession("deleted-session", { onUnavailable })).toBe(false);
+  });
+  expect(onUnavailable).toHaveBeenCalledOnce();
+
+  onUnavailable.mockClear();
+  await act(async () => {
+    const replaced = actions.onSelectHistorySession("deleted-session", { onUnavailable });
+    expect(await actions.onSelectHistorySession(sessions[0].id, { onUnavailable })).toBe(true);
+    expect(await replaced).toBe(false);
+  });
+  expect(onUnavailable).not.toHaveBeenCalled();
+
+  currentNavigation = false;
+  await act(async () => {
+    await actions.onSelectHistorySession("deleted-session", { onUnavailable });
+  });
+  expect(onUnavailable).not.toHaveBeenCalled();
+});
+
 it("releases an in-flight reservation when navigation becomes stale", async () => {
   let resolve!: (value: (retain?: boolean) => Promise<void>) => void;
   const release = vi.fn(async () => {});
@@ -341,8 +363,10 @@ it("does not navigate for missing or cyclic parents", async () => {
         startedAt: 1,
       }),
     };
-    await act(async () => actions.onSelectHistorySession(sessions[1].id));
+    const onUnavailable = vi.fn();
+    await act(async () => actions.onSelectHistorySession(sessions[1].id, { onUnavailable }));
     expect(deps.tabsRef.current).toHaveLength(0);
+    expect(onUnavailable).toHaveBeenCalledOnce();
   }
 });
 
