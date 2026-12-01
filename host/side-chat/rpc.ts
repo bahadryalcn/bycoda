@@ -31,6 +31,8 @@ export async function changeSideThreads(
   context: HostDomainContext,
 ) {
   const change = SIDE_THREADS_RPC["sessions.sideThreads.change"].params.parse(params);
+  if ("modelSettings" in change && Object.keys(change.modelSettings ?? {}).length > 64)
+    throw new Error("Too many model settings");
   return sideThreads.change(change, authorizeRun(context));
 }
 
