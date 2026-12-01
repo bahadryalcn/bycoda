@@ -500,6 +500,10 @@ static STARTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 #[tauri::command]
 pub async fn local_host_start(app: AppHandle) -> Result<Option<Machine>, String> {
     crate::harness::run_blocking("local_host_start", move || {
+        // Service managers know only the owner's real Host, never the isolated one.
+        if crate::package_smoke::active() {
+            return Err("An isolated package smoke never starts a Host service.".into());
+        }
         let _guard = STARTING
             .try_lock()
             .map_err(|_| "This computer's host is already starting.".to_string())?;

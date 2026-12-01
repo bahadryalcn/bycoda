@@ -8,7 +8,7 @@ use std::sync::Mutex;
 mod server_terminal_restore;
 
 const WORKSPACE_SNAPSHOT_MAX_BYTES: usize = 2_000_000;
-const FILE_NAME: &str = "workspace-snapshot.json";
+pub(crate) const FILE_NAME: &str = "workspace-snapshot.json";
 
 /// Serializes read-modify-write of the snapshot file inside this process.
 static FILE_LOCK: Mutex<()> = Mutex::new(());

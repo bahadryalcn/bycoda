@@ -489,7 +489,6 @@ pub fn run() {
             package_smoke::prepare(app.handle())?;
             worktrees::block_pending_removals(app.handle())?;
             worktrees::start_removal_recovery(app.handle());
-            package_smoke::start(app.handle())?;
             control::init(app.handle())?;
             // Keep this computer's host in step with the desktop it shipped with.
             if !package_smoke::active() {

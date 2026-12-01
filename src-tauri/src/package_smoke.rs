@@ -16,6 +16,8 @@ struct Request {
     desktop_data_dir: PathBuf,
     seed_db: PathBuf,
     seed_sha256: String,
+    seed_layout: PathBuf,
+    seed_layout_sha256: String,
     proof_path: PathBuf,
     source_sha: String,
     source_fingerprint: String,
@@ -95,6 +97,7 @@ fn verified_request() -> Result<Request, String> {
         || !hex(&request.source_fingerprint, 64)
         || !hex(&request.artifact_digest, 64)
         || !hex(&request.seed_sha256, 64)
+        || !hex(&request.seed_layout_sha256, 64)
     {
         return Err("Invalid smoke identity".into());
     }
@@ -109,7 +112,7 @@ fn verified_request() -> Result<Request, String> {
         return Err("Smoke root must be a fresh named owned directory".into());
     }
     beneath(&root, &filename)?;
-    for path in [&request.home, &request.seed_db] {
+    for path in [&request.home, &request.seed_db, &request.seed_layout] {
         beneath(&root, &canonical(path)?)?;
     }
     let proof_parent = canonical(request.proof_path.parent().ok_or("Invalid proof path")?)?;
@@ -193,13 +196,30 @@ pub fn prepare(app: &tauri::AppHandle) -> Result<(), String> {
     if marker != request.nonce {
         return Err("Smoke profile ownership changed".into());
     }
-    Ok(())
+    place_layout(request, &actual)
 }
 
-/// The desktop keeps no database of its own; the Host owns the data, so there is
-/// nothing to verify here beyond the isolated profile checked in `prepare`.
-pub fn start(_app: &tauri::AppHandle) -> Result<(), String> {
-    Ok(())
+/// Places the seeded window layout where the app reads its own. The desktop keeps no
+/// conversations, so everything the layout shows must come from the isolated Host.
+fn place_layout(request: &Request, profile: &Path) -> Result<(), String> {
+    let bytes = std::fs::read(&request.seed_layout).map_err(|e| e.to_string())?;
+    if format!("{:x}", Sha256::digest(&bytes)) != request.seed_layout_sha256 {
+        return Err("Smoke layout hash mismatch".into());
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(profile.join(crate::workspace_snapshot::FILE_NAME))
+        .map_err(|e| e.to_string())?;
+    std::io::Write::write_all(&mut file, &bytes).map_err(|e| e.to_string())
+}
+
+/// The key that seals saved connections in an isolated run. The owner's credential store is
+/// outside the isolated profile, and its prompts would block an unattended machine.
+#[cfg(not(test))]
+pub(crate) fn connection_key() -> Option<[u8; 32]> {
+    let request = MODE.get()?.as_ref()?;
+    Some(Sha256::digest(request.nonce.as_bytes()).into())
 }
 
 /// Installed Tauri 2.12 Builder::on_page_load callback: injection is event-driven.
@@ -222,25 +242,63 @@ pub fn on_page_load(webview: &tauri::Webview, payload: &tauri::webview::PageLoad
 
 /// This callback has no authority outside an explicit valid isolated smoke run.
 #[tauri::command]
-pub fn package_smoke_dom_proof(
+pub async fn package_smoke_dom_proof(
+    app: tauri::AppHandle,
     window: WebviewWindow,
     nonce: String,
     session_read: bool,
     title_visible: bool,
     history_visible: bool,
+    detail: String,
 ) -> Result<(), String> {
-    let Some(Some(request)) = MODE.get() else {
-        return Err("Packaged smoke mode is inactive".into());
-    };
-    if window.label() != "main"
-        || nonce != request.nonce
-        || !session_read
-        || !title_visible
-        || !history_visible
-    {
-        return Err("Native smoke DOM proof failed".into());
+    crate::harness::run_blocking("package_smoke_dom_proof", move || {
+        let Some(Some(request)) = MODE.get() else {
+            return Err("Packaged smoke mode is inactive".into());
+        };
+        if window.label() != "main" || nonce != request.nonce {
+            return Err("Foreign smoke DOM proof".into());
+        }
+        let result = if session_read && title_visible && history_visible {
+            write_proof(&app, request)
+        } else {
+            Err("Native smoke DOM proof failed".into())
+        };
+        if let Err(error) = &result {
+            // Retained as evidence, so a timeout names the step that never completed.
+            let detail: String = detail.chars().take(500).collect();
+            eprintln!(
+                "package smoke: {error} (session {session_read}, title {title_visible}, history {history_visible}) {detail}"
+            );
+        }
+        result
+    })
+    .await
+}
+
+/// Whether a Host `sessions.get` reply is the saved conversation.
+fn holds_saved_session(reply: &Value, request: &Request) -> bool {
+    let session = &reply["session"];
+    session["id"] == request.session_id
+        && session["title"] == request.title
+        && session["blocks"]
+            .as_array()
+            .is_some_and(|blocks| blocks.iter().any(|block| block["text"] == request.history))
+}
+
+/// Reads the conversation from the Host a second time, natively and over the app's own paired
+/// link, then records which Host answered. The page's own claim is never enough.
+fn write_proof(app: &tauri::AppHandle, request: &Request) -> Result<(), String> {
+    let call = |method, params| crate::remote::local_host_call(app, method, params);
+    let host = call("environment.describe", json!({}))?;
+    let host_environment_id = host["environmentId"]
+        .as_str()
+        .filter(|id| !id.is_empty())
+        .ok_or("The Host did not identify itself")?;
+    let reply = call("sessions.get", json!({"sessionId": request.session_id}))?;
+    if !holds_saved_session(&reply, request) {
+        return Err("The Host's session differs from the old database seed".into());
     }
-    let proof = json!({"schemaVersion":1,"evidence":"native-webview-proof","nonce":nonce,"pid":std::process::id(),"sourceSha":request.source_sha,"artifactDigest":request.artifact_digest,"buildIdentity":crate::build_info::build_identity(),"desktopDataDir":request.desktop_data_dir,"sessionId":request.session_id,"sessionRead":session_read,"titleVisible":title_visible,"historyVisible":history_visible});
+    let proof = json!({"schemaVersion":1,"evidence":"native-webview-proof","nonce":request.nonce,"pid":std::process::id(),"sourceSha":request.source_sha,"artifactDigest":request.artifact_digest,"buildIdentity":crate::build_info::build_identity(),"desktopDataDir":request.desktop_data_dir,"hostEnvironmentId":host_environment_id,"sessionId":request.session_id,"sessionRead":true,"titleVisible":true,"historyVisible":true});
     use std::io::Write;
     let mut file = std::fs::OpenOptions::new()
         .write(true)
@@ -260,6 +318,61 @@ pub fn package_smoke_dom_proof(
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn request(root: &Path) -> Request {
+        Request {
+            schema_version: 1,
+            nonce: "a".repeat(64),
+            root: root.into(),
+            home: root.into(),
+            desktop_data_dir: root.into(),
+            seed_db: root.into(),
+            seed_sha256: String::new(),
+            seed_layout: root.join("layout.json"),
+            seed_layout_sha256: format!("{:x}", Sha256::digest(b"{}")),
+            proof_path: root.into(),
+            source_sha: String::new(),
+            source_fingerprint: String::new(),
+            build_id: String::new(),
+            artifact_digest: String::new(),
+            version: String::new(),
+            session_id: "saved".into(),
+            title: "Title".into(),
+            history: "History".into(),
+        }
+    }
+    #[test]
+    fn only_the_hosts_exact_saved_conversation_counts_as_read() {
+        let request = request(Path::new("root"));
+        let reply = json!({"session":{"id":"saved","title":"Title","blocks":[{"text":"History"}]}});
+        assert!(holds_saved_session(&reply, &request));
+        for (field, value) in [
+            ("id", json!("other")),
+            ("title", json!("Other")),
+            ("blocks", json!([])),
+            ("blocks", json!([{"text":"Other"}])),
+        ] {
+            let mut changed = reply.clone();
+            changed["session"][field] = value;
+            assert!(!holds_saved_session(&changed, &request));
+        }
+        assert!(!holds_saved_session(&Value::Null, &request));
+    }
+    #[test]
+    fn only_the_exact_seeded_layout_enters_the_fresh_profile_and_only_once() {
+        let root =
+            std::env::temp_dir().join(format!("bycoda-smoke-layout-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let request = request(&root);
+        let placed = root.join(crate::workspace_snapshot::FILE_NAME);
+        std::fs::write(&request.seed_layout, b"changed").unwrap();
+        assert!(place_layout(&request, &root).is_err());
+        assert!(!placed.exists());
+        std::fs::write(&request.seed_layout, b"{}").unwrap();
+        place_layout(&request, &root).unwrap();
+        assert_eq!(std::fs::read(&placed).unwrap(), b"{}");
+        assert!(place_layout(&request, &root).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn profile_and_marker_guards_reject_other_parent_existing_data_and_foreign_nonce() {
         let base = std::env::temp_dir().join(format!(

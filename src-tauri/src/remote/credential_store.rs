@@ -30,6 +30,9 @@ pub(super) fn has_legacy_tokens(records: &[Value]) -> bool {
 
 #[cfg(not(test))]
 fn key(path: &Path, create: bool) -> Result<aead::LessSafeKey, String> {
+    if let Some(bytes) = crate::package_smoke::connection_key() {
+        return make_key(&bytes);
+    }
     let scope = URL_SAFE_NO_PAD.encode(Sha256::digest(path.as_os_str().as_encoded_bytes()));
     let entry =
         keyring::Entry::new("codes.bycoda.remote-connections", &scope).map_err(|_| ERROR)?;

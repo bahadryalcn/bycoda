@@ -101,7 +101,7 @@ export function validateLocalPackageManifest(manifest, root, { allowLocal = fals
   );
   for (const [file, expected] of Object.entries(original.hostHashes ?? {}))
     assert.equal(
-      packageFile(root, `host/${safeRelative(file)}`).sha256,
+      packageFile(root, `host/${safeRelative(file)}`, "hostPayload").sha256,
       expected,
       "Immutable updater Host hashes differ",
     );
@@ -182,7 +182,12 @@ export function adaptLocalWindowsPackage({ manifestFile, output, sevenZip = "7z"
   const sourceFiles = new Map();
   for (const [relative, expected] of Object.entries(original.hostHashes ?? {})) {
     const file = `host/${safeRelative(relative)}`;
-    assert.equal(packageFile(root, file).sha256, expected, "Frozen Host payload changed");
+    // Like release packages: verbatim runtime payload (npm's `.npmrc`) may be empty.
+    assert.equal(
+      packageFile(root, file, "hostPayload").sha256,
+      expected,
+      "Frozen Host payload changed",
+    );
     sourceFiles.set(file, "hostPayload");
   }
   assert(

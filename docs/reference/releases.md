@@ -134,8 +134,13 @@ Packaging must run `scripts/build/package-smoke.mjs` with a fresh isolated home,
 Host and version-one databases. Its `packaged-native-smoke` receipt binds exact
 package bytes/build ID and requires all six checks: artifact hashes, embedded
 native identity, Host identity, old-database migration, saved-session reading and
-actual rendered history. Missing native evidence never becomes a successful
-receipt. Only that receipt may be attached to the immutable package manifest.
+actual rendered history. The isolated Host imports the old desktop database and
+upgrades its own. The packaged app then pairs with that Host through a launcher
+in the isolated home, restores the seeded window layout and renders the imported
+conversation; its native side reads the conversation from that same Host again
+before it writes the proof. The run seals the pairing with a key from its own
+nonce and never opens the system credential store. Missing native evidence never
+becomes a successful receipt. Only that receipt may be attached to the immutable package manifest.
 
 Preview publishes itself: its `publish` job runs the same publisher against its own
 in-progress run, after main CI, packages and smoke passed (owner decision,
