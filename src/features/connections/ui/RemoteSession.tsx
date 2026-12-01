@@ -368,6 +368,8 @@ export type RemoteSessionOverrides = Partial<SessionPaneProps> & {
   sendBlockedReason?: string;
   /** A message is on its way to the Host; the Send button shows progress under this name. */
   sendingLabel?: string;
+  draftUnconfirmed?: boolean;
+  fileEnvironmentId?: string;
   allowedModelHarnesses: readonly HarnessId[];
 };
 
@@ -1936,6 +1938,8 @@ function ConnectedRemoteSession({
     if (!alive.current || version !== bindingGen.version || sendingRef.current) return undefined;
     let persisted = priorPending;
     let notDispatched = false;
+    /** The Host took it, but the Stop cannot be finished. Only the owner can check that. */
+    let stopUnfinished = false;
     if (priorPending && optimistic) optimistic.saved = true;
     const owner = Symbol();
     sendingOwner.current = owner;
@@ -2133,6 +2137,7 @@ function ConnectedRemoteSession({
             command.type === "compact" ||
             (command.type === "create" && command.firstTurn?.type === "send"))
         ) {
+          stopUnfinished = true;
           throw new Error(
             t(
               "The host confirmed the stopped request without its run ID. It was kept for recovery; check the host before retrying.",
@@ -2413,7 +2418,10 @@ function ConnectedRemoteSession({
       }
       // Another computer runs a turn of this conversation: a wait, not an error.
       // The message goes to the queue and is sent when that turn is over.
-      if (!isLeaseHeld(message) && !(persisted && failureClass !== "definitive"))
+      if (
+        stopUnfinished ||
+        (!isLeaseHeld(message) && !(persisted && failureClass !== "definitive"))
+      )
         setError(describeRemoteError(reason).message);
       return undefined;
     } finally {
@@ -2730,10 +2738,21 @@ function ConnectedRemoteSession({
     generation = submissionGeneration.current,
   ) => {
     const version = bindingGen.version;
-    const refs = turn.draftBlockId
-      ? []
+    // Send draft on another author's card sends the Host's copy unchanged: no list, its own files.
+    // Otherwise the message box decides, and the draft's files it still has are already there.
+    const asSaved = !!turn.draftBlockId && (!!turn.agentText || isAppRequestId(turn.draftBlockId));
+    const savedFiles = turn.draftBlockId
+      ? hostSession?.blocks.find((block) => block.id === turn.draftBlockId)?.attachments
+      : undefined;
+    const files = turn.attachments.map((file) =>
+      savedFiles?.some(({ id }) => id === file.id)
+        ? { ...file, hostEnvironmentId: machine.environmentId }
+        : file,
+    );
+    const refs = asSaved
+      ? undefined
       : (uploaded ??
-        (await uploadRemoteAttachments(machine.id, turn.attachments, {
+        (await uploadRemoteAttachments(machine.id, files, {
           ownership,
           ownershipSource: `submit:${turn.commandId}`,
           environmentId: machine.environmentId,
@@ -2944,8 +2963,9 @@ function ConnectedRemoteSession({
   const message = (
     id: string,
     text: string,
-    commandId: string = crypto.randomUUID(),
-    attachments: RemoteAttachment[] = [],
+    commandId: string,
+    /** Unset: the Host takes the files of the draft it sends. */
+    attachments: RemoteAttachment[] | undefined,
     intent: OptimisticTurn["intent"] = "default",
     draftBlockId?: string,
     planBlockId?: string,
@@ -2954,7 +2974,7 @@ function ConnectedRemoteSession({
     from?: Pick<OptimisticTurn, "ciContext" | "agentText" | "automatic">,
   ): Extract<HostCommand, { type: "send" | "compact" }> =>
     text.trim().toLowerCase() === "/compact" &&
-    !attachments.length &&
+    !attachments?.length &&
     !draftBlockId &&
     !hasMessageCards(cards) &&
     !from?.agentText &&
@@ -2977,7 +2997,7 @@ function ConnectedRemoteSession({
           shell.pendingContextReplay !== consumedContextReplay.current
             ? { contextReplay: shell.pendingContextReplay }
             : {}),
-          attachments,
+          ...(attachments ? { attachments } : {}),
           intent,
           ...(draftBlockId ? { draftBlockId } : {}),
           ...(planBlockId ? { planBlockId } : {}),
@@ -4670,7 +4690,11 @@ function ConnectedRemoteSession({
     const receipt = recovered
       ? await run(pending, undefined, undefined, recovered)
       : await run(pending);
-    if (!receipt) return commandFailureKind(pending.commandId) === "definitive" ? "stop" : "retry";
+    // The Host's answer to a stopped request will not change, so it waits for the owner.
+    if (!receipt)
+      return commandFailureKind(pending.commandId) === "definitive" || (recovered && stopped)
+        ? "stop"
+        : "retry";
     if (receipt && pending.type === "shell")
       shellFollowUps.current.set(pending.commandId, remoteIntentAuthority(pending));
     if (receipt && pending.type === "create" && !stopped && version === bindingGen.version) {
@@ -5198,7 +5222,10 @@ function ConnectedRemoteSession({
   };
   const compact = () => {
     if (!hostSession || busy || pending || changes || !online) return false;
-    void run({ ...message(hostSession.id, "/compact"), ...remoteIntentAuthority(snapshot) });
+    void run({
+      ...message(hostSession.id, "/compact", crypto.randomUUID(), undefined),
+      ...remoteIntentAuthority(snapshot),
+    });
     return true;
   };
   const undoManaged = async (
@@ -5730,6 +5757,8 @@ function ConnectedRemoteSession({
             sessionId: activeSessionId,
           },
     sendingLabel,
+    draftUnconfirmed: !!unconfirmed?.draft,
+    fileEnvironmentId: machine.environmentId,
     sendBlockedReason:
       projectless &&
       descriptor &&

@@ -5,6 +5,7 @@ import { createSkillGroup, listSkillGroups } from "../../../src/features/skills/
 import { SessionPane, type SessionPaneProps } from "../../../src/features/sessions/ui/SessionPane";
 import { setNotesPanelOpen } from "../../../src/features/notes/notesPanel";
 import { ContextMeter } from "../../../src/features/sessions/ui/ContextMeter";
+import { answerLocalHost } from "../support/localHost";
 import { hydrateComposerDrafts } from "../../../src/features/sessions/data/composerDraftStore";
 import { ModelSourceContext } from "../../../src/features/sessions/ui/modelSource";
 import { newSession, type Block, type Session } from "../../../src/features/sessions/model/session";
@@ -160,8 +161,7 @@ const initial: Session = {
   ...(params.has("backgroundOnly")
     ? { busy: true, backgroundTasks: ["Wait for test runs to finish"], backgroundAgents: 0 }
     : {}),
-  // Without a folder the pane needs no Host, so this state is visible in a fixture.
-  ...(params.has("sendingSteer") ? { busy: true, cwd: "" } : {}),
+  ...(params.has("sendingSteer") ? { busy: true } : {}),
   blocks: params.has("sendingSteer")
     ? [
         ...baseBlocks,
@@ -380,10 +380,14 @@ applyAppearancePreferences(
   }),
 );
 Object.assign(window, {
+  // `localHostRequest` refuses to run outside the native shell.
+  isTauri: true,
   __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
   __TAURI_INTERNALS__: {
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
     invoke: async (command: string, args?: { url?: string; name?: string; data?: string }) => {
+      const host = answerLocalHost(command, args);
+      if (host !== undefined) return host;
       if (params.has("clipboardRoundTrip") && command === "write_attachment") {
         document.documentElement.dataset.clipboardImageBytes = String(
           atob(args?.data ?? "").length,

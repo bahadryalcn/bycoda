@@ -6,6 +6,7 @@ import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactN
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { basename } from "../../../platform/tauri/fs";
 import { prettyCwd } from "../../../shared/lib/paths";
+import { parseRemotePath } from "../../connections/public/remoteProjects";
 import {
   looksLikeProject,
   projectRailItemsFrom,
@@ -75,7 +76,7 @@ export function CwdPicker({
   const restoreFocus = useStableCallback(onClose);
 
   const inProject = looksLikeProject(cwd);
-  const label = prettyCwd(cwd);
+  const label = prettyCwd(parseRemotePath(cwd)?.hostPath ?? cwd);
   // Read the saved rail order on opening, including changes made while Notes is open.
   const railLayout = useProjectRailLayout();
   const projects =

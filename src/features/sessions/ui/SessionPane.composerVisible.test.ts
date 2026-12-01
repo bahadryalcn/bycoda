@@ -64,6 +64,8 @@ type PaneProps = Partial<ComponentProps<typeof SessionPane>> & {
   remoteSessionLoading?: boolean;
   remoteHistoryLoading?: boolean;
   sendingLabel?: string;
+  draftUnconfirmed?: boolean;
+  fileEnvironmentId?: string;
 };
 
 async function mount(current: Session, extra: PaneProps = {}) {
@@ -204,6 +206,107 @@ it("puts a saved draft into the message box and sends it from there", async () =
     [],
     expect.objectContaining({ draftBlockId: "saved" }),
   );
+});
+
+it("runs a shell command without sending the draft the box was tied to", async () => {
+  const onSubmit = vi.fn<SubmitMessage>(() => true);
+  const onRemoveDraft = vi.fn();
+  await mount(session([...BLOCKS, saved]), { onSubmit, onRemoveDraft });
+  await typeText("");
+  await typeText("!ls");
+  await act(async () => named("Send")!.click());
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+  expect(onSubmit.mock.calls[0]?.[1]).toBe("!ls");
+  expect(onSubmit.mock.calls[0]?.[3]).toMatchObject({ shell: true });
+  expect(onSubmit.mock.calls[0]?.[3]).not.toHaveProperty("draftBlockId");
+  // It is still saved, and nothing removes it later.
+  await mount(session([...BLOCKS, saved]), { onSubmit, onRemoveDraft });
+  expect(onRemoveDraft).not.toHaveBeenCalled();
+});
+
+it("marks a draft's files as the Host's, which sends neither their path nor their bytes", async () => {
+  const files = [
+    { id: "file", name: "note.txt", kind: "file" as const, mimeType: "text/plain", size: 5 },
+  ];
+  const onSubmit = vi.fn<SubmitMessage>(() => true);
+  await mount(session([...BLOCKS, { ...saved, attachments: files }]), {
+    onSubmit,
+    fileEnvironmentId: "shop-host",
+  });
+  await act(async () => named("Send")!.click());
+  expect(onSubmit.mock.calls[0]?.[2]).toMatchObject([
+    { id: "file", hostEnvironmentId: "shop-host" },
+  ]);
+});
+
+const cut: Block = {
+  ...saved,
+  text: "The start of a long draft…",
+  remoteContent: { revision: 4, bytes: 90_000 },
+};
+
+it("loads a cut draft first, and only then puts the whole one into the message box", async () => {
+  const onLoadRemoteBlock = vi.fn(async () => {});
+  await mount(session([...BLOCKS, cut]), { onLoadRemoteBlock });
+  expect(onLoadRemoteBlock).toHaveBeenCalledExactlyOnceWith("saved", 4);
+  expect(field().value).toBe("");
+  expect(text()).toContain("The start of a long draft…");
+  expect(composerDraftOf(id).text).toBe("");
+  await mount(session([...BLOCKS, { ...saved, text: "The whole long draft" }]), {
+    onLoadRemoteBlock,
+  });
+  expect(field().value).toBe("The whole long draft");
+  expect(onLoadRemoteBlock).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a cut draft in the chat when it cannot be loaded", async () => {
+  const onLoadRemoteBlock = vi.fn(async () => {
+    throw new Error("Host unreachable");
+  });
+  await mount(session([...BLOCKS, cut]), { onLoadRemoteBlock });
+  expect(field().value).toBe("");
+  expect(text()).toContain("The start of a long draft…");
+});
+
+it("loads a cut message in doubt before it is removed and put into the message box", async () => {
+  const doubt = { ...cut, followUpDelivery: "uncertain" as const };
+  const onLoadRemoteBlock = vi.fn(async () => {});
+  const onRemoveDraft = vi.fn(() => true);
+  await mount(session([...BLOCKS, doubt]), { onLoadRemoteBlock, onRemoveDraft });
+  expect(onLoadRemoteBlock).not.toHaveBeenCalled();
+  await act(async () => named("Put in message box")!.click());
+  expect(onLoadRemoteBlock).toHaveBeenCalledExactlyOnceWith("saved", 4);
+  expect(onRemoveDraft).not.toHaveBeenCalled();
+  expect(field().value).toBe("");
+  await mount(
+    session([...BLOCKS, { ...doubt, text: "The whole message", remoteContent: undefined }]),
+    { onLoadRemoteBlock, onRemoveDraft },
+  );
+  expect(onRemoveDraft).toHaveBeenCalledExactlyOnceWith(id, "saved");
+  expect(field().value).toBe("The whole message");
+});
+
+it("does not put a draft into the message box before the Host has it", async () => {
+  await mount(session([...BLOCKS, saved]), { draftUnconfirmed: true });
+  expect(field().value).toBe("");
+  expect(text()).toContain("Look at this later");
+  await mount(session([...BLOCKS, saved]));
+  expect(field().value).toBe("Look at this later");
+});
+
+it("removes a saved draft whose text went out as a steer, once the turn is over", async () => {
+  const onSubmit = vi.fn<SubmitMessage>(() => true);
+  const onRemoveDraft = vi.fn(() => true);
+  await mount(session([...BLOCKS, saved]), { onSubmit, onRemoveDraft });
+  expect(field().value).toBe("Look at this later");
+  // Another device starts a turn, and the owner steers it with the text in the box.
+  await mount(session([...BLOCKS, saved], { busy: true }), { onSubmit, onRemoveDraft });
+  await act(async () => (named("Send") ?? named("Queue message"))!.click());
+  expect(onSubmit.mock.calls[0]?.[1]).toBe("Look at this later");
+  expect(onSubmit.mock.calls[0]?.[3]).not.toHaveProperty("draftBlockId");
+  expect(onRemoveDraft).not.toHaveBeenCalled();
+  await mount(session([...BLOCKS, saved]), { onSubmit, onRemoveDraft });
+  expect(onRemoveDraft).toHaveBeenCalledExactlyOnceWith(id, "saved");
 });
 
 it("puts a draft saved while the pane is open back into the mounted message box", async () => {

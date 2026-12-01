@@ -9,6 +9,30 @@ vi.mock("../../../shared/ui/Popover", async () => ({
   )),
   Popover: ({ children }: { children: React.ReactNode }) => createElement("div", null, children),
 }));
+it("names a project on another machine by its folder there", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(CwdPicker, {
+          cwd: "remote://shop-host/home/me/repo",
+          recents: [],
+          onCwdChange: vi.fn(),
+        }),
+      ),
+    );
+    const trigger = host.querySelector('[aria-haspopup="menu"]')!;
+    expect(trigger.getAttribute("aria-label")).toBe("Project ~/repo");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("searches beyond the recent preview by path, chooses the filtered keyboard target, and retains new-terminal action", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");

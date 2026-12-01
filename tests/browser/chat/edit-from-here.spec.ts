@@ -66,7 +66,7 @@ for (const worktree of [false, true]) {
     await dialog(page).getByRole("button", { name: "Edit from here", exact: true }).click();
     await restored(page);
     expect((await fixture(page)).calls.map((call) => call.command)).toEqual([
-      "session_files_revert_plan",
+      "sessions.files.revertPlan",
     ]);
   });
 }
@@ -96,8 +96,8 @@ test("revert files reports reverted paths and protected conflicts before restori
   });
   const calls = (await fixture(page)).calls;
   expect(calls.map((call) => call.command)).toEqual([
-    "session_files_revert_plan",
-    "session_files_revert",
+    "sessions.files.revertPlan",
+    "sessions.files.revert",
   ]);
   expect(calls[1].args).toEqual({
     sessionId: "edit-session",
@@ -146,7 +146,7 @@ test("pending state stays inside the clicked button and prevents duplicates", as
   );
   await restored(page);
   expect(
-    (await fixture(page)).calls.filter((call) => call.command === "session_files_revert"),
+    (await fixture(page)).calls.filter((call) => call.command === "sessions.files.revert"),
   ).toHaveLength(1);
 });
 
@@ -166,12 +166,12 @@ test("conversation retry preserves successful file restoration and does not appl
   await page.keyboard.press("Escape");
   await expect(message(page)).toBeVisible();
   expect(
-    (await fixture(page)).calls.filter((call) => call.command === "session_files_revert"),
+    (await fixture(page)).calls.filter((call) => call.command === "sessions.files.revert"),
   ).toHaveLength(1);
   await confirm(page);
   await restored(page);
   expect(
-    (await fixture(page)).calls.filter((call) => call.command === "session_files_revert"),
+    (await fixture(page)).calls.filter((call) => call.command === "sessions.files.revert"),
   ).toHaveLength(1);
   expect(
     await page.evaluate(

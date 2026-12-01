@@ -35,7 +35,7 @@ import { Composer } from "./Composer";
 import { DeliveryProgressNotice } from "./DeliveryProgressNotice";
 import { RewoundHistoryDisclosure } from "./RewoundHistoryDisclosure";
 import { NoticeActionButton, TranscriptNotice } from "./TranscriptNotice";
-import { useSavedDraftProjection } from "./useSavedDraftProjection";
+import { hostFiles, useSavedDraftProjection } from "./useSavedDraftProjection";
 import {
   useParentInputClosure,
   canMutateParentInputs,
@@ -378,6 +378,10 @@ type Props = SessionPaneProps & {
   remoteSessionRetargetBlocked?: boolean;
   /** A message is on its way to the Host; the Send button shows progress under this name. */
   sendingLabel?: string;
+  /** The saved draft shown is not confirmed by the Host yet, so it is not put into the composer. */
+  draftUnconfirmed?: boolean;
+  /** The Host that has this chat and the files in it. */
+  fileEnvironmentId?: string;
   /**
    * Re-points the shell of a blank remote draft at another project of its machine (or "~" for
    * its scratch workspace). `onCwdChange` stays a no-op there: a started remote session keeps its project.
@@ -496,6 +500,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
   interruptedTurn,
   sendBlockedReason,
   sendingLabel,
+  draftUnconfirmed = false,
+  fileEnvironmentId,
   allowedModelHarnesses,
   session,
   workspaceSwitchingSessionId,
@@ -767,6 +773,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
     value: LastTurnRecall;
     quiet?: boolean;
   } | null>(null);
+  /** The message in doubt that goes back to the composer once its whole text is here. */
+  const [putBackId, setPutBackId] = useState<string>();
+  /** The saved draft whose text went out as a steer or a queued message. */
+  const [steeredDraftId, setSteeredDraftId] = useState<string>();
   // A saved draft can be sent from the composer. While it cannot, it only stays where it is.
   const draftSendable =
     visible &&
@@ -786,10 +796,35 @@ const LocalSessionPane = memo(function LocalSessionPane({
     !session.inboxAsk &&
     !session.worktreeRemoved &&
     !sendBlockedReason;
+
+  // An agent's draft stays a card: in the composer its text would look like the owner's.
+  const ownDraft =
+    draftBlock && !draftBlock.agentText && !isAppRequestId(draftBlock.id) && !draftUnconfirmed
+      ? draftBlock
+      : undefined;
+  // The Host may send only a part of a long message. Its whole text is loaded before it is edited.
+  const putBack = putBackId
+    ? stableSession.blocks.find((block) => block.id === putBackId)
+    : undefined;
+  const cutDraft = putBack?.remoteContent
+    ? putBack
+    : ownDraft?.remoteContent && draftSendable
+      ? ownDraft
+      : undefined;
+  const cutDraftId = cutDraft?.id;
+  const cutDraftRevision = cutDraft?.remoteContent?.revision;
+  const loadWholeBlock = useStableCallback(onLoadRemoteBlock);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- loads the whole saved message from the Host before it goes into the composer
+  useEffect(() => {
+    if (!cutDraftId || cutDraftRevision === undefined) return;
+    // The pane shows a failure itself, and the message stays in the conversation.
+    void Promise.resolve(loadWholeBlock?.(cutDraftId, cutDraftRevision)).catch(() =>
+      setPutBackId((current) => (current === cutDraftId ? undefined : current)),
+    );
+  }, [cutDraftId, cutDraftRevision, loadWholeBlock]);
   const savedDraftProjection = useSavedDraftProjection(
     session.id,
-    // An agent's draft stays a card: in the composer its text would look like the owner's.
-    draftBlock && !draftBlock.agentText && !isAppRequestId(draftBlock.id) ? draftBlock : undefined,
+    ownDraft?.remoteContent ? undefined : ownDraft,
     !draftSendable,
     (block) => {
       const value = userBlockRecall(block);
@@ -797,6 +832,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       if (value)
         setDraftEditSignal({ sessionId: session.id, id: crypto.randomUUID(), value, quiet: true });
     },
+    fileEnvironmentId,
   );
   const projectedDraft = savedDraftProjection.projected;
   useSyncExternalStore(
@@ -1267,6 +1303,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
         !session.busy &&
         !sendingLabel &&
         draftBlock &&
+        // A shell command is no message, so it does not send the draft.
+        !options?.shell &&
         !options?.draftBlockId
       ) {
         options = { ...options, draftBlockId: draftBlock.id };
@@ -1277,6 +1315,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
       // The owner's own message is the newest one: a page of older messages must not hide it.
       // After this event: the composer still has to let go of the text.
       if (accepted !== false) queueMicrotask(() => jumpToBottomRef.current?.());
+      // A steer or a queued message cannot name the draft, which goes once the turn is over.
+      if (accepted === true && projectedDraft && !options?.shell && !options?.draftBlockId)
+        setSteeredDraftId(draftBlock?.id);
       return accepted;
     },
   );
@@ -1393,12 +1434,33 @@ const LocalSessionPane = memo(function LocalSessionPane({
   // Editing takes the saved draft back into the composer: the card goes and its
   // text and files return as unsent input, kept and saved like any other draft.
   const editDraft = useStableCallback((block: Block) => {
-    const value = userBlockRecall(block);
+    if (block.remoteContent) {
+      setPutBackId(block.id);
+      return true;
+    }
+    const value = userBlockRecall(hostFiles(block, fileEnvironmentId));
     if (!value) return false;
     if (onRemoveDraft(session.id, block.id) === false) return false;
     setDraftEditSignal({ sessionId: session.id, id: crypto.randomUUID(), value });
     return true;
   });
+  const wholePutBack = putBack?.remoteContent ? undefined : putBack;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- finishes Put in message box once the Host's whole message is here
+  useEffect(() => {
+    if (!putBackId || !wholePutBack) return;
+    // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- The request is over, whether or not the message can go back now.
+    setPutBackId(undefined);
+    editDraft(wholePutBack);
+  }, [putBackId, wholePutBack, editDraft]);
+  const steeredDraft =
+    draftSendable && steeredDraftId && draftBlock?.id === steeredDraftId ? draftBlock : undefined;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- removes the Host's saved draft once the turn its text went into is over
+  useEffect(() => {
+    if (!steeredDraft) return;
+    // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- One attempt; a refused removal leaves the draft hidden until the next send.
+    setSteeredDraftId(undefined);
+    removeDraft(steeredDraft);
+  }, [steeredDraft, removeDraft]);
   const recalledMessageApplied = useStableCallback((id: string) => {
     acknowledgeDraftSignal(id);
     setDraftEditSignal((current) => (current?.id === id ? null : current));

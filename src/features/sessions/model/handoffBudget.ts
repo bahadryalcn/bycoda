@@ -46,6 +46,8 @@ export function handoffHistory(session: Session): HandoffHistory {
     ...(session.pendingContextReplay ? { retainedContext: session.pendingContextReplay } : {}),
     messages: session.blocks.flatMap((block) => {
       if (!["user", "assistant", "plan", "tasks"].includes(block.role)) return [];
+      // A saved draft was not sent, so it is no part of the conversation.
+      if (block.draft && !block.followUpDelivery) return [];
       // The text that is sent, so the budget counts it. Quotes become readable before the inbox
       // item is added: a quote marker inside the item is not the owner's.
       const text =
