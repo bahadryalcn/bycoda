@@ -43,7 +43,12 @@ as `handoffCard` (`sessions.handoffCard.v1`). The source does not change. A seco
 opinion works the same way, but its text is the whole request, sent at once with
 `secondOpinion` (`sessions.secondOpinion.v1`). That field marks the text as quoted:
 no command, skill or reference in it runs. It always starts its own turn. Its
-`source` adds the row that links back.
+`source` adds the row that links back. The request starts with the reviewer's task
+and ends with one fenced JSON block that holds the user's request, the reply, the
+file names and any CI text as data. The host shortens each field before it builds
+the block and marks the cut, so a long turn is never refused (at most 48,000
+characters, 20,000 of them for the reply, and 16,000 for a handoff summary). The
+preview lists at most 200 `turnBlockIds`, but its digest covers all of them.
 
 A branch is a new conversation with the source's history up to one reply. On a host
 with `sessions.branch.v1`, `commands.dispatch` takes `{type: "branch", commandId,

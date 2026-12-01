@@ -1,10 +1,10 @@
 import { foldSearchText } from "../../../shared/lib/searchFold";
-import { citationPlainText } from "./citationTokens";
+import { shownMessageText } from "./messageText";
 import type { Block } from "./session";
 
 export function transcriptBlockText(block: Block): string {
   const parts: string[] = [];
-  const text = block.role === "user" ? citationPlainText(block.text) : block.text;
+  const text = shownMessageText(block);
   if (text.trim()) parts.push(text);
   if (block.tool?.title) parts.push(block.tool.title);
   if (block.image?.name) parts.push(block.image.name);
