@@ -136,6 +136,71 @@ fn html_is_never_hidden_by_a_short_plain_text() {
     }
 }
 
+#[test]
+fn outlooks_own_plain_text_is_shown_once() {
+    let address = "<a href='mailto:ada@shop.example'>ada@shop.example</a>";
+    for (plain, html, shown) in [
+        (
+            "See you at 10. Ada ada@shop.example<mailto:ada@shop.example>",
+            format!("<p>See you at 10. Ada {address}</p>"),
+            "See you at 10.",
+        ),
+        (
+            "Write to <ada@shop.example<mailto:ada@shop.example>>, thanks",
+            format!("<p>Write to &lt;{address}&gt;, thanks</p>"),
+            "Write to",
+        ),
+        (
+            "Get Outlook for iOS<https://link.example>",
+            "<p>Get <a href='https://link.example'>Outlook for iOS</a></p>".to_string(),
+            "Outlook for iOS",
+        ),
+        (
+            "Regards [cid:image001.png@01D] Ada",
+            "<p>Regards <img src='cid:image001.png@01D'> Ada</p>".to_string(),
+            "Regards",
+        ),
+    ] {
+        let text = alternative(plain, &html);
+        assert_eq!(text.matches(shown).count(), 1, "{text}");
+    }
+}
+
+#[test]
+fn a_link_only_in_outlooks_plain_text_still_appears() {
+    for (plain, html) in [
+        ("Ada<mailto:ada@shop.example>", "<p>Ada</p><p>More</p>"),
+        (
+            "ada@shop.example<mailto:other@shop.example>",
+            "<p>ada@shop.example</p><p>More</p>",
+        ),
+        (
+            "ada@shop.example<mailto:ada@shop.example?subject=Order>",
+            "<p>ada@shop.example</p><p>More</p>",
+        ),
+        (
+            "Invoice<https://shop.example/a>",
+            "<p>Invoice</p><p>More</p>",
+        ),
+        ("[https://shop.example/logo.png]", "<p>Logo</p><p>More</p>"),
+    ] {
+        let text = alternative(plain, html);
+        assert!(text.starts_with(plain), "{text}");
+        assert!(text.ends_with("More"), "{text}");
+    }
+}
+
+/// Without a space between them, the links are one long word.
+#[test]
+fn many_joined_links_are_split_in_one_pass() {
+    let links = "a<https://shop.example/a>".repeat(30_000);
+    let text = alternative(&links, "<p>More</p>");
+    assert!(text.ends_with("a>"), "long text needs no HTML");
+    assert_eq!(super::words(&links).split_whitespace().count(), 60_000);
+    let open = "<".repeat(200_000);
+    assert_eq!(super::words(&open).trim(), "");
+}
+
 /// One search per link would take more than 10^10 steps.
 #[test]
 fn many_links_are_compared_in_one_search() {
