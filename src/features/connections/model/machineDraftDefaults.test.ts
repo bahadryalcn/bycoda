@@ -4,7 +4,17 @@ import {
   type MachineProviderDefaults,
 } from "../../../shared/model/host-contracts/provider-defaults";
 import type { AgentModel } from "../../sessions/public/models";
-import { machineDraftConfiguration } from "./machineDraftDefaults";
+import { remoteRequest } from "./connections";
+import {
+  machineDraftAccount,
+  machineDraftConfiguration,
+  readMachineProviderDefaults,
+} from "./machineDraftDefaults";
+
+vi.mock("./connections", async (original) => ({
+  ...(await original<typeof import("./connections")>()),
+  remoteRequest: vi.fn(),
+}));
 
 const model = (id: string, harness: "claude" | "codex"): AgentModel =>
   ({
@@ -118,4 +128,28 @@ describe("machineDraftConfiguration", () => {
     });
     expect(seeded?.providerAccountId).toBeUndefined();
   });
+
+  it("finds the account of a provider the project hides, if the machine lists it", () => {
+    const account = (listed: string) =>
+      machineDraftAccount({
+        document: doc({
+          projects: { "/Users/me/repo": { hidden: ["codex"], accounts: { codex: "work" } } },
+        }),
+        hostPath: "/Users/me/repo",
+        harness: "codex",
+        accounts: { codex: [{ id: listed }] },
+      });
+    expect(account("work")).toBe("work");
+    expect(account("other")).toBeUndefined();
+  });
+});
+
+it("reports a failed read instead of taking it for no defaults, and reads again", async () => {
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  vi.mocked(remoteRequest)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ state: { document: EMPTY_MACHINE_PROVIDER_DEFAULTS, version: 1 } });
+  await expect(readMachineProviderDefaults("m", "read-again")).rejects.toThrow("offline");
+  await readMachineProviderDefaults("m", "read-again").catch(() => {});
+  expect(remoteRequest).toHaveBeenCalledTimes(2);
 });

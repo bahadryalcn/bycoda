@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import { remotePendingWorktree } from "../../../features/connections/model/connections";
 import type { SessionContext } from "../../../features/connections/model/contextPreview";
+import { draftTarget } from "../../../features/connections/model/draftTarget";
 import { registerRemoteSessionActions } from "../../../features/connections/model/remoteSessionActions";
 import { newSession, type Block, type Session } from "../../../features/sessions/model/session";
 import { toast } from "../../../shared/ui/ToastRegion";
@@ -96,6 +97,15 @@ it("opens the target with the Host's summary in the source's checkout", async ()
   });
   expect(opened.title).toContain("Shop search");
   expect(remotePendingWorktree(opened.id)).toBe("/shop-filters");
+  // Nobody chose an account or helpers, so the place it runs in gives it both.
+  expect(draftTarget(opened.id)).toEqual({
+    harness: "codex",
+    model: opened.model,
+    settings: opened.modelSettings,
+    mode: "supervised",
+    chosen: "model",
+    helpersOpen: true,
+  });
   expect(dismiss).toHaveBeenCalledOnce();
 });
 

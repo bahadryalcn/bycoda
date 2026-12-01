@@ -42,7 +42,9 @@ import {
 } from "../../../features/sessions/model/checkpoint";
 import { notifyGitChanged } from "../../../platform/tauri/fs";
 import { forgetHarnessSession } from "../../../integrations/harness";
+import { t } from "../../../shared/i18n";
 import { projectName } from "../../../shared/lib/paths";
+import { toast } from "../../../shared/ui/ToastRegion";
 import type { WorktreeFocus } from "../../../features/source-control/model/worktreeFocus";
 import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
 import { remoteExecutionEnvironment } from "../../../features/connections/model/sessionMachineTarget";
@@ -132,8 +134,15 @@ export function useWorkspaceDirectoryActions({
       const current = sessionsRef.current.find((s) => s.id === sessionId);
       const previous = current?.cwd;
       // The pickers leave out locked projects; one can lock while its picker is open.
-      if (isProjectLocked(normalized)) return;
+      if (isProjectLocked(normalized)) {
+        toast.show({
+          tone: "warning",
+          message: t("That project is locked now. Unlock it to use it."),
+        });
+        return;
+      }
       if (current && previous && sameProjectPath(previous, normalized)) return;
+      // Read right before the move. Nothing below waits, so no send can start in between.
       const started = !!current && sessionStarted(current);
       // Threads stay bound to their project, and projectless ("~") threads stay in
       // No project. Switching from the composer opens a new tab instead of

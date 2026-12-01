@@ -27,6 +27,7 @@ import {
 } from "../../../features/sessions/model/session";
 import { getSession, listSessionsByProject } from "../../../features/sessions/data/sessionStore";
 import type { AgentTextMark } from "../../../features/connections/model/agentText";
+import { chooseDraftTarget } from "../../../features/connections/model/draftTarget";
 import { setComposerDraft } from "../../../features/sessions/public/draftCache";
 import {
   collectRailProjects,
@@ -219,6 +220,11 @@ export function useVoiceAppBridge(deps: Deps) {
       request.model ?? (harness === choice.harness ? choice.model : undefined),
       workerMode && runtimeModeForNewSession(harness, workerMode),
     );
+    const launches = !request.workspaceRequestId && !!(request.prompt.trim() || request.submit);
+    // Only a model the request names counts as chosen. A launch also carries a default one, so
+    // this is saved before the launch would count that one too.
+    if (request.model) chooseDraftTarget(session, "model");
+    else if (request.harness || launches) chooseDraftTarget(session, "provider");
     if (request.workspaceRequestId) {
       // A submitted request sends through the normal submit path; the Host creates the session
       // at the first turn.
@@ -233,7 +239,7 @@ export function useVoiceAppBridge(deps: Deps) {
         // The session is already open: report it instead of failing the whole create.
         if (!accepted) return { notSubmitted: session.id };
       }
-    } else if (!request.prompt.trim() && !request.submit) {
+    } else if (!launches) {
       latest.current.appendEmpty(session);
     } else {
       await latest.current.launch(

@@ -12,8 +12,9 @@ from the Host about every second while idle and faster while you type or the
 shell prints. Closing the terminal ends the shell on the Host.
 
 **New terminal** in a chat's project menu opens in the terminal dock, in the chat's
-worktree if it has one, otherwise in its project. It is hidden for a chat without a
-project on another computer.
+worktree if it has one, otherwise in its project. In a split with several projects,
+it opens in the dock of that chat's project and shows that project. It is hidden for
+a chat without a project on another computer.
 
 ## Run commands from chat
 

@@ -27,7 +27,8 @@ import {
   loadSessionAdditionalDirs,
   saveSessionAdditionalDirs,
 } from "../../../features/projects/model/additionalDirs";
-import { beginActiveSubmit, endActiveSubmit } from "../../../features/sessions/model/activeSubmits";
+import { beginSend } from "../../../features/connections/model/sendInProgress";
+import { toast } from "../../../shared/ui/ToastRegion";
 import * as groupLock from "../../../features/group-lock/model/groupLock";
 
 const effects = vi.hoisted(() => ({
@@ -380,24 +381,28 @@ it("moves an unsent Host draft in place and leaves the old project's workspace b
 it("opens a new tab instead of moving a draft whose first send is being prepared", async () => {
   const source = hostSession(false);
   await mount(source);
-  beginActiveSubmit(source.id, 1);
+  const endSend = beginSend(source.id);
   try {
     await act(async () => directory.onCwdChange(source.id, "G:/beta"));
   } finally {
-    endActiveSubmit(source.id, 1);
+    endSend();
   }
   expectHostUntouched(source);
   expect(deps.appendTab).toHaveBeenCalledOnce();
 });
 
-it("ignores a project that locked while its picker was open", async () => {
+it("says that a project locked while its picker was open, without naming it", async () => {
+  const show = vi.spyOn(toast, "show").mockReturnValue("locked");
   const locked = vi.spyOn(groupLock, "isProjectLocked").mockReturnValue(true);
   const source = hostSession(false);
   try {
     await mount(source);
     await act(async () => directory.onCwdChange(source.id, "G:/beta"));
+    expect(show).toHaveBeenCalledOnce();
+    expect(show.mock.calls[0][0].message).not.toContain("beta");
   } finally {
     locked.mockRestore();
+    show.mockRestore();
   }
   expectHostUntouched(source);
   expect(deps.sessionsRef.current).toHaveLength(1);

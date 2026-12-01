@@ -131,6 +131,37 @@ export function machineProjectSettings(
   return groups.length ? [...groups.reverse(), own].reduce(layer, {}) : own;
 }
 
+/** The account a project starts this provider on; undefined follows the machine's default. */
+export function machineProjectAccount(
+  project: MachineProjectProviderSettings,
+  harness: HarnessId,
+): string | undefined {
+  return (
+    project.accounts?.[harness] ??
+    (project.defaultHarness === harness ? project.defaultAccount : undefined)
+  );
+}
+
+/** The extras a new conversation on this provider starts with, from product to project. */
+export function machineProviderExtras(input: {
+  document: MachineProviderDefaults;
+  hostPath: string | undefined;
+  harness: HarnessId;
+  /** The machine's model catalog for this provider. */
+  models: readonly MachineModel[];
+  accountId?: string;
+}): Record<string, string> {
+  const { document, harness, models, accountId } = input;
+  const account = accountId ? document.accounts[harness]?.[accountId] : undefined;
+  const project = machineProjectSettings(document, input.hostPath).defaults?.[harness];
+  return [document.global[harness]?.extras, account?.extras, project?.extras].reduce<
+    Record<string, string>
+  >(
+    (base, override) => mergeProviderExtras(harness, base, override),
+    productProviderDefaults(harness, models, accountId).extras ?? {},
+  );
+}
+
 function findModel(models: readonly MachineModel[], id: string) {
   return models.find((model) => model.id === id || model.nativeId === id);
 }
@@ -157,9 +188,7 @@ export function resolveMachineSessionChoice(input: {
   const harness = preferred ?? input.available.find((entry) => !hidden.has(entry));
   if (!harness) return undefined;
   const catalog = input.models(harness);
-  const accountId =
-    project.accounts?.[harness] ??
-    (project.defaultHarness === harness ? project.defaultAccount : undefined);
+  const accountId = machineProjectAccount(project, harness);
   const account = accountId ? document.accounts[harness]?.[accountId] : undefined;
   const model = [
     project.models?.[harness],
@@ -173,9 +202,13 @@ export function resolveMachineSessionChoice(input: {
   const product = productProviderDefaults(harness, catalog, accountId);
   const global = document.global[harness];
   const projectDefaults = project.defaults?.[harness];
-  const extras = [global?.extras, account?.extras, projectDefaults?.extras].reduce<
-    Record<string, string>
-  >((base, override) => mergeProviderExtras(harness, base, override), product.extras ?? {});
+  const extras = machineProviderExtras({
+    document,
+    hostPath: input.hostPath,
+    harness,
+    models: catalog,
+    accountId,
+  });
   const defaults: MachineProviderSessionDefaults = {
     ...(global?.effort ? { effort: global.effort } : {}),
     ...(global?.runtimeMode ? { runtimeMode: global.runtimeMode } : {}),

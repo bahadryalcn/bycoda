@@ -15,11 +15,6 @@ export function draftCreateRequestKey(creationKey: string): string {
   return `${creationKey}:request`;
 }
 
-/** Marks a draft whose model is already chosen, so the machine's defaults leave it alone. */
-export function draftSeededKey(environmentId: string, shellId: string, projectCwd: string): string {
-  return `bycoda.remoteDraftSeeded:${environmentId}:${shellId}:${projectCwd}`;
-}
-
 /**
  * Gives a conversation that moves to another folder its own create request. A conversation on
  * this computer keeps its id when it moves, and that id is also its first request id. If the
