@@ -57,9 +57,13 @@ export function createEditorDraftHost(
       return receipt(payload);
     }
     if (method === "editorDrafts.clear") {
-      const { documentId, revision } = EditorDraftsClearParamsSchema.parse(params);
+      const { documentId, revision, payloadDigest } = EditorDraftsClearParamsSchema.parse(params);
       const row = rows.get(documentId);
-      if (!row || (revision !== undefined && row.payload.revision > revision))
+      if (
+        !row ||
+        row.payload.revision !== revision ||
+        (await receipt(row.payload)).payloadDigest !== payloadDigest
+      )
         return { cleared: false };
       rows.delete(documentId);
       hooks.cleared?.(row.payload);

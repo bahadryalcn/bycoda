@@ -1,6 +1,9 @@
 import { pathKey } from "../../../shared/lib/paths";
 import type { LockSnapshot } from "../../group-lock/model/lockState";
 
+/** The window name of a draft the Host keeps: it belongs to no window. */
+export const HOST_WINDOW_LABEL = "host";
+
 /** A local Native row locator; never a filesystem receipt or migration grant. */
 export type RecoveredEditorDraft = Readonly<{
   version: 1;

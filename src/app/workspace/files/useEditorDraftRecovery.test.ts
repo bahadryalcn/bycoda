@@ -92,6 +92,24 @@ it("retains a single pending initial catalog through StrictMode and publishes me
   expect(result.records).toEqual([row()]);
   expect(result.loading).toBe(false);
 });
+it("loads the list again until a Host that was still starting answers", async () => {
+  vi.useFakeTimers();
+  try {
+    bridge.list.mockReset().mockRejectedValue(new Error("Host is starting"));
+    await mount();
+    expect(result.error).toContain("Host is starting");
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(bridge.list).toHaveBeenCalledTimes(2);
+    bridge.list.mockResolvedValue(page());
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(result.records).toEqual([row()]);
+    expect(result.error).toBeNull();
+    await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    expect(bridge.list).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
 it("keeps the previous catalog when a later pagination refresh fails", async () => {
   await mount();
   bridge.list

@@ -544,6 +544,20 @@ describe("Native editor full capture ownership", () => {
     (console.warn as unknown as { mockRestore(): void }).mockRestore();
   });
 
+  it("fails a worktree flush while an oversized edit has no copy, until it is saved or closed", async () => {
+    const f = nativeFixture();
+    await f.doc.ready;
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    f.doc.capture(input("x".repeat(2 * 1024 * 1024 + 1)));
+    await expect(f.manager.flush()).rejects.toMatchObject({ code: "capacity" });
+    f.doc.capture(input("short again"));
+    await f.manager.flush();
+    f.doc.capture(input("x".repeat(2 * 1024 * 1024 + 1)));
+    f.doc.dispose();
+    await f.manager.flush();
+    vi.mocked(console.warn).mockRestore();
+  });
+
   it("rebases only after exact conflict resolution, preserving the external row until a fresh full capture", async () => {
     const f = nativeFixture();
     await f.doc.ready;

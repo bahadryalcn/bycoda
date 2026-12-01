@@ -1,4 +1,5 @@
 import { localHostRequest } from "../../connections/public/localHost";
+import { HOST_WINDOW_LABEL as WINDOW_LABEL } from "../model/editorDraftRecovery";
 
 /**
  * The editor draft managers speak a small command set (open, read, put, clear, inventory,
@@ -38,7 +39,6 @@ type Metadata = Receipt & {
 
 const STORE_INSTANCE = "00000000-0000-4000-8000-000000000001";
 const WINDOW_INCARNATION = "00000000-0000-4000-8000-000000000002";
-const WINDOW_LABEL = "host";
 const encoder = new TextEncoder();
 
 async function sha(text: string): Promise<string> {
@@ -108,6 +108,29 @@ const written = new Map<string, { payload: Payload; receipt: Receipt }>();
  * first write fails afterwards still finds the record it replaces and can be written again.
  */
 const saved = new Map<string, { metadata: Metadata; payload: Payload }>();
+/** Documents whose stored draft was read once, so a write knows what it replaces. */
+const opened = new Set<string>();
+const START_RETRY_MS = 2000;
+const START_WAIT_MS = 60_000;
+
+/**
+ * An editor restored with the window can ask before the Host has started. Without this answer no
+ * edit of that file is ever stored, so the first read waits for the Host.
+ */
+async function readStored(documentId: string): Promise<Payload | null> {
+  const tries = opened.has(documentId) ? 0 : START_WAIT_MS / START_RETRY_MS;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const stored = await localHostRequest<Payload | null>("editorDrafts.read", { documentId });
+      opened.add(documentId);
+      return stored;
+    } catch (error) {
+      if (attempt >= tries) throw error;
+      await new Promise((resolve) => setTimeout(resolve, START_RETRY_MS));
+    }
+  }
+}
+
 /** The recovery list explains this refusal as "this copy changed". */
 const CONFLICT = "NATIVE_EDITOR_DRAFT_REVISION_CONFLICT";
 
@@ -120,7 +143,7 @@ export async function hostEditorDraftInvoke<T>(
       return { ...answer, ownerEpoch: await ownerEpoch() } as T;
     case "native_editor_draft_read_current": {
       const { documentId } = args.document as { documentId: string };
-      const stored = await localHostRequest<Payload | null>("editorDrafts.read", { documentId });
+      const stored = await readStored(documentId);
       if (!stored) return { ...answer, record: saved.get(documentId) ?? null } as T;
       const payload = ordered(stored);
       const receipt = await receiptOf(payload);
@@ -146,11 +169,18 @@ export async function hostEditorDraftInvoke<T>(
         saved.get(payload.documentId)?.payload.revision === expectedRevision
           ? null
           : expectedRevision;
-      const receipt = await localHostRequest<Receipt>(
-        "editorDrafts.put",
-        { ...payload, expectedRevision: expected },
-        true,
-      );
+      const put = (replaces: number | null) =>
+        localHostRequest<Receipt>(
+          "editorDrafts.put",
+          { ...payload, expectedRevision: replaces },
+          true,
+        );
+      const receipt = await put(expected).catch(async (error) => {
+        // The replaced draft can be gone (saved in another window, another Host data folder).
+        // Nothing is stored then, so this text starts it again instead of staying unprotected.
+        if (expected === null || (await readStored(payload.documentId)) !== null) throw error;
+        return put(null);
+      });
       saved.delete(payload.documentId);
       written.set(payload.documentId, { payload, receipt });
       return { ...answer, record: await metadataOf(payload, receipt, "retained") } as T;
@@ -178,7 +208,7 @@ export async function hostEditorDraftInvoke<T>(
         throw new Error(CONFLICT);
       const { cleared } = await localHostRequest<{ cleared: boolean }>(
         "editorDrafts.clear",
-        { documentId, revision },
+        { documentId, revision, payloadDigest },
         true,
       );
       // Nothing removed: either an earlier answer was lost, or the Host holds newer unsaved text.

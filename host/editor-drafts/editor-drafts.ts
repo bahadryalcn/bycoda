@@ -158,12 +158,18 @@ export class EditorDrafts {
     }
   }
 
-  async clear(documentId: string, revision?: number): Promise<{ cleared: boolean }> {
+  async clear(
+    documentId: string,
+    revision: number,
+    payloadDigest: string,
+  ): Promise<{ cleared: boolean }> {
     await this.ready;
     return await this.store.transaction(async () => {
       const result = await this.store.db
-        .prepare("DELETE FROM editor_drafts WHERE document_id=? AND (? IS NULL OR revision<=?)")
-        .run(documentId, revision ?? null, revision ?? null);
+        .prepare(
+          "DELETE FROM editor_drafts WHERE document_id=? AND revision=? AND payload_digest=?",
+        )
+        .run(documentId, revision, payloadDigest);
       return { cleared: Number(result.changes) > 0 };
     });
   }

@@ -42,8 +42,9 @@ export const EditorDraftsPutParamsSchema = EditorDraftPayloadSchema.extend({
 export const EditorDraftsReadParamsSchema = z.strictObject({ documentId: IdentifierSchema });
 export const EditorDraftsClearParamsSchema = z.strictObject({
   documentId: IdentifierSchema,
-  /** Clears only when the stored draft is not newer than this revision. */
-  revision: SafeCounterSchema.optional(),
+  revision: SafeCounterSchema,
+  /** Clears only this exact draft: revisions start again after a save. */
+  payloadDigest: DigestSchema,
 });
 export const EditorDraftsInventoryParamsSchema = z.strictObject({});
 export const EditorDraftsHideParamsSchema = z.strictObject({

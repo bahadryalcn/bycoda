@@ -187,6 +187,8 @@ type DocumentState = {
   initialized: boolean;
   latest?: Captured;
   uncertain?: Captured;
+  /** The newest edit, when it is too large to be copied to the Host. */
+  uncopied?: Captured;
   pending?: Job;
   jobs: Set<Job>;
   tail: Promise<void>;
@@ -755,6 +757,7 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
           if (bytes > 64 * 1024 * 1024) invalid = new EditorDraftPersistenceError("capacity");
         }
         if (!invalid) doc.latest = value;
+        doc.uncopied = undefined;
         if (doc.restoreBoundary !== undefined && value.sequence > doc.restoreBoundary)
           doc.restoreBoundary = undefined;
         let job: Job | undefined;
@@ -767,6 +770,7 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
           console.warn(
             `[editor-draft] capture skipped (${invalid.code}); recovery copy is not kept`,
           );
+          doc.uncopied = value;
           // The unsent older capture would otherwise be stored as if it were this document.
           const older = doc.pending;
           if (older) {
@@ -876,6 +880,7 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
         const captured = captures.get(ticket);
         if (!captured || captured.doc !== doc)
           throw new EditorDraftPersistenceError("invalid-capture");
+        if (doc.uncopied === captured.value) doc.uncopied = undefined;
         if (state.saveReports >= 64 || doc.reports.size >= 32)
           throw new EditorDraftPersistenceError("capacity");
         state.saveReports++;
@@ -1066,7 +1071,11 @@ function implementManager(options: ManagerOptions, state: RetainedState) {
     },
     async flush() {
       await flushJobs();
-      for (const doc of documents.values()) if (doc.error) throw doc.error;
+      for (const doc of documents.values()) {
+        if (doc.error) throw doc.error;
+        // Too large for a copy: the Host cannot see this open text, so it must not be removed.
+        if (doc.uncopied && !doc.disposed) throw new EditorDraftPersistenceError("capacity");
+      }
     },
   };
 }

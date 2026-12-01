@@ -84,6 +84,15 @@ describe("file recovery pane summaries", () => {
     expect(search.getAttribute("placeholder")).toBe("Filter by file name or window");
   });
 
+  it("names the window of a copy, and nothing for a copy the Host keeps", async () => {
+    const ofHost = { ...row("b.ts", true), windowLabel: "host" };
+    await render([row("a.ts", true, 2), ofHost]);
+    const [named, plain] = [...container.querySelectorAll("li")].map((item) => item.textContent);
+    expect(named).toContain("main · ");
+    expect(plain).not.toContain("host");
+    expect(plain).not.toContain(" · ");
+  });
+
   it("lets the narrowed list and its empty state report a filter, with no extra status line", async () => {
     await render([row("alpha.ts", true), ...many(8)]);
     expect(container.querySelectorAll("li")).toHaveLength(9);
