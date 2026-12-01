@@ -1,5 +1,5 @@
 import { t } from "../../../shared/i18n/core";
-import type { Session } from "./session";
+import { isSavedDraft, type Session } from "./session";
 
 /** Why `/clear` cannot run now, in words for the person; undefined when it can. */
 export function clearConversationBlocker(session: Session): string | undefined {
@@ -42,7 +42,8 @@ export function clearConversation(session: Session): Session {
       (session.blocks.some((block) => block.role === "user") || session.rewindHistory?.length)
         ? "current"
         : undefined),
-    blocks: [],
+    // What nobody sent yet is no part of the conversation.
+    blocks: session.blocks.filter(isSavedDraft),
     providerSessionId: undefined,
     pendingSwitch: undefined,
     pendingContextReplay: undefined,

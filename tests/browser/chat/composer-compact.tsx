@@ -125,7 +125,6 @@ const initial: Session = {
   id: sessionId,
   title: "Composer reading mode",
   branch: params.has("workspaceChips") ? "main" : undefined,
-  ...(params.has("remote-origin") ? { adoptedBase: { count: 0, chain: "fixture" } } : {}),
   ...(params.has("goal")
     ? {
         busy: true,
@@ -328,7 +327,6 @@ function Fixture() {
     onWorkspaceModeChange: noop,
     onWorktreeBaseChange: noop,
     onModelChange: (_id, harness, model) => setSession((value) => ({ ...value, harness, model })),
-    ...(params.has("remote-origin") ? { onSessionMachineChange: () => {} } : {}),
     onModelSettingsChange: noop,
     onRuntimeModeChange: (_id, runtimeMode) => setSession((value) => ({ ...value, runtimeMode })),
     onSubmit: () => {

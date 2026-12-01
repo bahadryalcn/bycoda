@@ -6521,6 +6521,24 @@ describe("the saved draft a message sends", () => {
     },
   );
 
+  it("stays when the message has a card, which goes out with that message", async () => {
+    await openDraft();
+    const card = { id: "note-a", slug: "review", title: "Review", body: "Check the shop" };
+    await act(async () =>
+      expect(
+        remoteOverrides.onSubmit!("shell", "With a note", [], {
+          draftBlockId: "saved",
+          noteCard: card,
+        }),
+      ).toBe(true),
+    );
+    await vi.waitFor(() => expect(sends()).toMatchObject([{ noteCard: card }]));
+    expect(sends()[0]).not.toHaveProperty("draftBlockId");
+    await vi.waitFor(() =>
+      expect(host!.session.blocks.filter((block) => block.draft)).toMatchObject([{ id: "saved" }]),
+    );
+  });
+
   it("leaves an agent's draft sent from its card as the Host has it", async () => {
     await openDraft({ agentText: true });
     await act(async () =>

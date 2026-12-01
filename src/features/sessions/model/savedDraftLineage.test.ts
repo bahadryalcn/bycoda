@@ -42,7 +42,9 @@ describe("saved draft editing lineage", () => {
       sourceDraftDigest: "original-content",
     });
     setComposerDraftSnapshot(sessionId, empty);
+    // An emptied box no longer holds the draft, but it is not filled with it again by itself.
     expect(composerDraftOf(sessionId)).toMatchObject({ text: "", sourceDraftId: "turn" });
+    expect(composerDraftOf(sessionId).sourceDraftDigest).toBeUndefined();
     clearComposerDraft(sessionId);
     expect(composerDraftOf(sessionId).sourceDraftId).toBeUndefined();
     setComposerDraftSnapshot(sessionId, { ...empty, sourceDraftId: "another" });

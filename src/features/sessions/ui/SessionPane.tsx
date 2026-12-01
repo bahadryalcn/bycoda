@@ -35,6 +35,8 @@ import { Composer } from "./Composer";
 import { DeliveryProgressNotice } from "./DeliveryProgressNotice";
 import { RewoundHistoryDisclosure } from "./RewoundHistoryDisclosure";
 import { NoticeActionButton, TranscriptNotice } from "./TranscriptNotice";
+import { consumeOperatorCommand } from "../model/operatorCommand";
+import { isClearSessionCommand } from "../model/newSessionCommand";
 import { hostFiles, useSavedDraftProjection } from "./useSavedDraftProjection";
 import {
   useParentInputClosure,
@@ -214,7 +216,6 @@ import {
 } from "./LiveSessionBlocks";
 import type { HostSession } from "../../connections";
 import { useAdoptedSteerSupport } from "../../connections/public/remoteCapabilities";
-import { RemoteOriginMark, remoteOrigin } from "./RemoteOriginMark";
 import { SharedQueueRecoveryNotice } from "../../connections/public/SharedQueueRecoveryNotice";
 export type SessionPaneProps = {
   session: Session;
@@ -773,10 +774,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
     value: LastTurnRecall;
     quiet?: boolean;
   } | null>(null);
-  /** The message in doubt that goes back to the composer once its whole text is here. */
-  const [putBackId, setPutBackId] = useState<string>();
-  /** The saved draft whose text went out as a steer or a queued message. */
-  const [steeredDraftId, setSteeredDraftId] = useState<string>();
+  /** The saved message that is sent or put into the composer once its whole text is here. */
+  const [wanted, setWanted] = useState<{ id: string; action: "send" | "edit" }>();
   // A saved draft can be sent from the composer. While it cannot, it only stays where it is.
   const draftSendable =
     visible &&
@@ -803,11 +802,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
       ? draftBlock
       : undefined;
   // The Host may send only a part of a long message. Its whole text is loaded before it is edited.
-  const putBack = putBackId
-    ? stableSession.blocks.find((block) => block.id === putBackId)
-    : undefined;
-  const cutDraft = putBack?.remoteContent
-    ? putBack
+  const wantedBlock = wanted && stableSession.blocks.find((block) => block.id === wanted.id);
+  const cutDraft = wantedBlock?.remoteContent
+    ? wantedBlock
     : ownDraft?.remoteContent && draftSendable
       ? ownDraft
       : undefined;
@@ -819,7 +816,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
     if (!cutDraftId || cutDraftRevision === undefined) return;
     // The pane shows a failure itself, and the message stays in the conversation.
     void Promise.resolve(loadWholeBlock?.(cutDraftId, cutDraftRevision)).catch(() =>
-      setPutBackId((current) => (current === cutDraftId ? undefined : current)),
+      setWanted((current) => (current?.id === cutDraftId ? undefined : current)),
     );
   }, [cutDraftId, cutDraftRevision, loadWholeBlock]);
   const savedDraftProjection = useSavedDraftProjection(
@@ -1299,15 +1296,31 @@ const LocalSessionPane = memo(function LocalSessionPane({
     ) => {
       if (!dockComposer) captureComposerLaunch();
       if (
+        draftBlock &&
         projectedDraft &&
         !session.busy &&
         !sendingLabel &&
-        draftBlock &&
-        // A shell command is no message, so it does not send the draft.
+        // A command is another message and leaves the draft alone. So does one with a card
+        // (RemoteSession).
         !options?.shell &&
+        !isClearSessionCommand(text) &&
+        !consumeOperatorCommand(text).matched &&
         !options?.draftBlockId
       ) {
-        options = { ...options, draftBlockId: draftBlock.id };
+        const { onSendRejected } = options ?? {};
+        options = {
+          ...options,
+          draftBlockId: draftBlock.id,
+          ...(onSendRejected
+            ? {
+                onSendRejected: () => {
+                  const restored = onSendRejected();
+                  if (restored) savedDraftProjection.tie();
+                  return restored;
+                },
+              }
+            : {}),
+        };
       }
       const accepted = original
         ? rootMutation(() => onSubmitProp(session.id, text, attachments, options), original)
@@ -1315,9 +1328,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
       // The owner's own message is the newest one: a page of older messages must not hide it.
       // After this event: the composer still has to let go of the text.
       if (accepted !== false) queueMicrotask(() => jumpToBottomRef.current?.());
-      // A steer or a queued message cannot name the draft, which goes once the turn is over.
-      if (accepted === true && projectedDraft && !options?.shell && !options?.draftBlockId)
-        setSteeredDraftId(draftBlock?.id);
+      else if (options?.draftBlockId) queueMicrotask(savedDraftProjection.tie);
       return accepted;
     },
   );
@@ -1425,17 +1436,23 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const rewindMessage = useStableCallback((block: Block, action: "return" | "edit") =>
     requestMessageRewind(block, action),
   );
-  const sendDraft = useStableCallback((block: Block) =>
-    onSubmit(session.id, block.text, block.attachments ?? [], {
-      draftBlockId: block.id,
-    }),
-  );
+  const sendDraft = useStableCallback((block: Block) => {
+    if (block.remoteContent) {
+      setWanted({ id: block.id, action: "send" });
+      return true;
+    }
+    return onSubmit(session.id, block.text, block.attachments ?? [], { draftBlockId: block.id });
+  });
   const removeDraft = useStableCallback((block: Block) => onRemoveDraft(session.id, block.id));
-  // Editing takes the saved draft back into the composer: the card goes and its
-  // text and files return as unsent input, kept and saved like any other draft.
+  // Puts the owner's saved draft into the composer, or takes a message in doubt out of the
+  // conversation: its text and files return as unsent input.
   const editDraft = useStableCallback((block: Block) => {
     if (block.remoteContent) {
-      setPutBackId(block.id);
+      setWanted({ id: block.id, action: "edit" });
+      return true;
+    }
+    if (block.id === ownDraft?.id) {
+      savedDraftProjection.putBack(block);
       return true;
     }
     const value = userBlockRecall(hostFiles(block, fileEnvironmentId));
@@ -1444,23 +1461,15 @@ const LocalSessionPane = memo(function LocalSessionPane({
     setDraftEditSignal({ sessionId: session.id, id: crypto.randomUUID(), value });
     return true;
   });
-  const wholePutBack = putBack?.remoteContent ? undefined : putBack;
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- finishes Put in message box once the Host's whole message is here
+  const wantedWhole = wantedBlock?.remoteContent ? undefined : wantedBlock;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- finishes Send draft or Put in message box once the Host's whole message is here
   useEffect(() => {
-    if (!putBackId || !wholePutBack) return;
-    // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- The request is over, whether or not the message can go back now.
-    setPutBackId(undefined);
-    editDraft(wholePutBack);
-  }, [putBackId, wholePutBack, editDraft]);
-  const steeredDraft =
-    draftSendable && steeredDraftId && draftBlock?.id === steeredDraftId ? draftBlock : undefined;
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- removes the Host's saved draft once the turn its text went into is over
-  useEffect(() => {
-    if (!steeredDraft) return;
-    // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- One attempt; a refused removal leaves the draft hidden until the next send.
-    setSteeredDraftId(undefined);
-    removeDraft(steeredDraft);
-  }, [steeredDraft, removeDraft]);
+    if (!wanted || !wantedWhole) return;
+    // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- The request is over, whether or not it can be done now.
+    setWanted(undefined);
+    if (wanted.action === "send") sendDraft(wantedWhole);
+    else editDraft(wantedWhole);
+  }, [wanted, wantedWhole, sendDraft, editDraft]);
   const recalledMessageApplied = useStableCallback((id: string) => {
     acknowledgeDraftSignal(id);
     setDraftEditSignal((current) => (current?.id === id ? null : current));
@@ -1667,7 +1676,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
           },
         }
       : undefined;
-  const origin = remoteSession ? undefined : remoteOrigin(session);
   const ownerComposer = (
     <Composer
       notices={composerNotices}
@@ -1719,12 +1727,10 @@ const LocalSessionPane = memo(function LocalSessionPane({
         remoteExecutionEnvironment(session) ?? session.hostBinding?.environmentId
       }
       machinePicker={
-        !embedded && !managed && (origin || (!session.inboxAsk && onSessionMachineChange))
+        !embedded && !managed && !session.inboxAsk && onSessionMachineChange
           ? (locked) => {
               const selectMachine =
                 !locked &&
-                !session.inboxAsk &&
-                onSessionMachineChange &&
                 !remoteSessionStarted &&
                 !remoteSessionRetargetBlocked &&
                 !session.hostBinding?.created &&
@@ -1734,19 +1740,13 @@ const LocalSessionPane = memo(function LocalSessionPane({
                   ? (environmentId: string | undefined) =>
                       onSessionMachineChange(session.id, environmentId)
                   : undefined;
-              if (origin && !selectMachine) return <RemoteOriginMark origin={origin} />;
-              const picker = (
+              return (
                 <SessionMachinePicker
                   environmentId={remoteExecutionEnvironment(session)}
                   returnFocusRef={composerReturnFocus(paneRef)}
                   projectMachines={projectMachines}
                   onSelect={selectMachine}
                 />
-              );
-              return origin ? (
-                <RemoteOriginMark origin={origin}>{picker}</RemoteOriginMark>
-              ) : (
-                picker
               );
             }
           : undefined
@@ -2282,8 +2282,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
                         onAddToChat={addSelectionToChat}
                         onSaveNote={notesEnabled ? saveNote : undefined}
                         onSendDraft={draftBlock ? sendDraft : undefined}
-                        onEditDraft={showOwnerComposer ? editDraft : undefined}
-                        onRemoveDraft={draftBlock ? removeDraft : undefined}
+                        onEditDraft={showOwnerComposer && !draftUnconfirmed ? editDraft : undefined}
+                        onRemoveDraft={draftBlock && !draftUnconfirmed ? removeDraft : undefined}
                         onSaveSelectionNote={notesEnabled ? saveSelectionNote : undefined}
                         onOpenFile={onOpenFile}
                         onOpenDiff={onOpenDiff}

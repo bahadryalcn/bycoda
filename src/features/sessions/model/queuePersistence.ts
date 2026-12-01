@@ -40,6 +40,8 @@ function persistableAttachment(file: Attachment): Attachment {
   }
   if (file.externalPayload && !file.data && !file.missing)
     return { ...base, externalPayload: true };
+  // The Host has the file, so its id is enough to send it.
+  if (file.hostEnvironmentId && !file.missing) return base;
   // Nothing on disk and nothing small enough to keep: it cannot come back.
   return { ...base, missing: true };
 }

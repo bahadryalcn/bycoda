@@ -43,7 +43,7 @@ function evaluateFailedTurn(session: Session):
     session.inboxAsk ||
     session.editingQueuedMessageId ||
     rowsBesideReports(session.queuedMessages ?? []).length ||
-    session.blocks.some((block) => block.draft)
+    session.blocks.some((block) => block.draft && block.followUpDelivery)
   )
     return null;
   const last = lastUserTurnStartIndex(session.blocks);

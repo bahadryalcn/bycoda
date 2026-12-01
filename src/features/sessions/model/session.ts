@@ -1055,14 +1055,16 @@ export function sessionNeedsInput(session: Session): boolean {
   );
 }
 
+/** Whether a block is a message nobody sent. A steer in delivery is also a `draft`, but was sent. */
+export const isSavedDraft = (block: Pick<Block, "role" | "draft" | "followUpDelivery">): boolean =>
+  block.role === "user" && !!block.draft && !block.followUpDelivery;
+
 /**
  * The single unsent user turn held by a session, when present. A steer the Host is writing, or is
  * not sure about, also has `draft` set, but it was sent: it is no saved draft.
  */
 export function sessionDraftBlock(session: Pick<Session, "blocks">): Block | undefined {
-  return session.blocks.find(
-    (block) => block.role === "user" && block.draft && !block.followUpDelivery,
-  );
+  return session.blocks.find(isSavedDraft);
 }
 
 /** Remove one saved draft without disturbing the conversation before it. */

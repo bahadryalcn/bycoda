@@ -214,6 +214,7 @@ import {
   buildConversationReplay,
   conversationReplayPrompt,
   rewindConversationBeforeMessage,
+  withCurrentDrafts,
 } from "../src/features/sessions/model/conversationRewind";
 import { conversationRewindStrategy } from "../src/features/sessions/model/conversationRewindStrategy";
 import {
@@ -511,7 +512,8 @@ function parseCommandBody(input: unknown): HostCommand {
         !inboxCard &&
         !handoffCard &&
         attachments.length === 0 &&
-        !(v.type === "send" && v.draftBlockId !== undefined))
+        // Without a list the draft's own files are sent.
+        !(v.type === "send" && v.draftBlockId !== undefined && v.attachments === undefined))
     )
       throw new Error("Invalid prompt");
     if (
@@ -1530,7 +1532,7 @@ export class HostEngine {
           const session = rescued
             ? {
                 ...latest.session,
-                blocks: rescued.value.session.blocks,
+                blocks: withCurrentDrafts(rescued.value.session.blocks, latest.session.blocks),
                 rewindHistory: rescued.value.session.rewindHistory,
                 providerSessionId: undefined,
                 pendingContextReplay:

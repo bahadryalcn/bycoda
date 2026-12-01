@@ -959,10 +959,12 @@ Failed compaction keeps the last valid reading.
 A saved draft's text and attachments are in the normal composer, on every machine,
 while the original saved turn is kept until submission is accepted. Opening never
 sends it. Newer composer input is not overwritten: the saved turn stays in the chat
-as **Draft** and moves to the composer once that is empty and no turn runs. Clearing
-the draft in the composer stays cleared after reopening. Sending takes the text and
-files as they are in the composer, and other messages leave the saved turn alone. Only a draft that an agent
-wrote has **Remove draft** and **Send draft**. A message being sent is a normal
+as **Draft** and moves to the composer once that is empty and no turn runs. Sending
+takes the text and files as they are in the composer. If you clear the composer, it no
+longer holds the draft: the draft shows in the chat with **Put in message box** and
+**Remove draft**, and what you type next is another message. Commands, messages with a
+card and messages to a running turn leave the saved turn alone, as do rewinding and
+`/clear`. A draft that an agent wrote has **Send draft** instead. A message being sent is a normal
 message with **Sending…**, its progress is on the Send button, and the composer stays
 in place. A message whose delivery is uncertain keeps its recovery actions.
 If session ownership cannot be loaded, the saved source remains available with Retry.

@@ -2,7 +2,12 @@
 import { StrictMode, act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { clearComposerDraft, composerDraftOf, setComposerDraftSnapshot } from "../model/draftCache";
+import {
+  clearComposerDraft,
+  composerDraftOf,
+  setComposerDraft,
+  setComposerDraftSnapshot,
+} from "../model/draftCache";
 import type { Block } from "../model/session";
 import { useSavedDraftProjection } from "./useSavedDraftProjection";
 import { Composer } from "./Composer";
@@ -39,7 +44,6 @@ vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 function Probe({ sessionId, draft }: { sessionId: string; draft?: Block }) {
   const result = useSavedDraftProjection(sessionId, draft);
   return createElement("div", {
-    "data-ready": String(result.ready),
     "data-projected": String(result.projected),
     "data-failed": String(result.failed),
     onClick: result.retry,
@@ -47,7 +51,7 @@ function Probe({ sessionId, draft }: { sessionId: string; draft?: Block }) {
 }
 function ComposerProbe({ sessionId, draft }: { sessionId: string; draft?: Block }) {
   const projection = useSavedDraftProjection(sessionId, draft);
-  return projection.ready
+  return projection.projected
     ? createElement(Composer, {
         sessionId,
         focused: false,
@@ -55,7 +59,7 @@ function ComposerProbe({ sessionId, draft }: { sessionId: string; draft?: Block 
         model: "",
         runtimeMode: "supervised",
         executionCwd: "/repo",
-        initialDraft: projection.initialDraft,
+        initialDraft: composerDraftOf(sessionId).text,
         hideTopBar: true,
         onFocus: vi.fn(),
         onCwdChange: vi.fn(),
@@ -85,7 +89,7 @@ it("seeds once across StrictMode replay and remount with exact attachment identi
   );
   expect(composerDraftOf("projection-a").text).toBe("saved text");
   expect(composerDraftOf("projection-a").attachments).toEqual(block.attachments);
-  expect(host.firstElementChild?.getAttribute("data-ready")).toBe("true");
+  expect(host.firstElementChild?.getAttribute("data-projected")).toBe("true");
   await act(async () =>
     root.render(createElement(Probe, { sessionId: "projection-b", draft: block })),
   );
@@ -122,7 +126,7 @@ it("keeps newer input and attachments instead of replacing them", async () => {
   expect(host.firstElementChild?.getAttribute("data-projected")).toBe("false");
 });
 
-it("keeps a deliberately cleared projection empty on remount", async () => {
+it("ends the tie when the box is emptied, and then neither refills nor sends the draft", async () => {
   await act(async () =>
     root.render(createElement(Probe, { sessionId: "projection-a", draft: block })),
   );
@@ -138,13 +142,17 @@ it("keeps a deliberately cleared projection empty on remount", async () => {
     root.render(createElement(Probe, { sessionId: "projection-a", draft: block })),
   );
   expect(composerDraftOf("projection-a").text).toBe("");
-  expect(host.firstElementChild?.getAttribute("data-projected")).toBe("true");
+  // The draft shows in the conversation again, also after something else is typed.
+  expect(host.firstElementChild?.getAttribute("data-projected")).toBe("false");
+  await act(async () => setComposerDraft("projection-a", "another message"));
+  expect(host.firstElementChild?.getAttribute("data-projected")).toBe("false");
 });
 
 it.each([
   { ...block, text: "changed" },
-  { ...block, attachments: [{ ...block.attachments![0], path: "/other.txt" }] },
-  { ...block, attachments: [{ ...block.attachments![0], data: "different" }] },
+  { ...block, attachments: [{ ...block.attachments![0], id: "other" }] },
+  { ...block, attachments: [{ ...block.attachments![0], size: 6 }] },
+  { ...block, attachments: [] },
 ])("does not associate edited input with a changed source", async (changed) => {
   await act(async () =>
     root.render(createElement(Probe, { sessionId: "projection-a", draft: block })),
@@ -154,6 +162,24 @@ it.each([
   );
   expect(host.firstElementChild?.getAttribute("data-projected")).toBe("false");
   expect(composerDraftOf("projection-a").attachments[0].path).toBe("/file.txt");
+});
+
+it("knows the Host's copy of a draft saved here, which has no path and no bytes", async () => {
+  const saved = { ...block, attachments: [{ ...block.attachments![0], data: "bytes" }] };
+  await act(async () =>
+    root.render(createElement(Probe, { sessionId: "projection-a", draft: saved })),
+  );
+  const { path: _path, data: _data, ...hostFile } = saved.attachments[0];
+  await act(async () =>
+    root.render(
+      createElement(Probe, {
+        sessionId: "projection-a",
+        draft: { ...saved, attachments: [hostFile] },
+      }),
+    ),
+  );
+  expect(host.firstElementChild?.getAttribute("data-projected")).toBe("true");
+  expect(composerDraftOf("projection-a").attachments[0]).toMatchObject({ path: "/file.txt" });
 });
 
 it("puts a new saved draft into an empty composer that held an earlier one", async () => {

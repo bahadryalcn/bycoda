@@ -8,6 +8,7 @@ import {
   withoutMissingAttachments,
 } from "./queuePersistence";
 import type { Attachment, QueuedMessage } from "./session";
+import { persistableDraft, restoreDraft, settleRestoredDraft } from "./draftPersistence";
 import { MESSAGE_AUTHORS } from "./messageAuthors.test-support";
 
 function file(patch: Partial<Attachment> = {}): Attachment {
@@ -89,6 +90,24 @@ it("persists a shared attachment's host identity and does not probe its path on 
     throw new Error("Foreign paths must not be inspected locally");
   };
   expect(await markMissingAttachments(restored, probe)).toBe(restored);
+});
+
+it("keeps a file that only the Host has through a save and a restore", async () => {
+  const file: Attachment = {
+    id: "host-file",
+    name: "note.txt",
+    mimeType: "text/plain",
+    kind: "file",
+    size: 5,
+    hostEnvironmentId: "shop-host",
+  };
+  const draft = { text: "Look at this", attachments: [file], mcpTags: [], sourceDraftId: "saved" };
+  const restored = restoreDraft(JSON.parse(JSON.stringify(persistableDraft(draft))))!;
+  const settled = await settleRestoredDraft(restored, async () => new Set());
+  expect(settled).toMatchObject({ dropped: [], draft: { attachments: [file] } });
+  // One that was lost before stays lost.
+  const lost = persistableDraft({ ...draft, attachments: [{ ...file, missing: true }] });
+  expect(lost?.attachments).toMatchObject([{ missing: true }]);
 });
 
 describe("persistableQueue", () => {
