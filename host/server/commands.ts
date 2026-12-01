@@ -70,9 +70,11 @@ export function createCommandsRuntime(
       // The Host's own record of paired devices. A principal is never judged by its text.
       isOwnerDevice: async (principalId) =>
         !!(await dependencies.engine.store.deviceAuthorityByHash(principalId)),
-      isAgentDraft: async (sessionId, blockId) =>
+      isAgentDraft: async (sessionId, blockId, text) =>
         (await dependencies.engine.store.session(sessionId)).session.blocks.some(
-          (block) => block.id === blockId && writtenByAgent(block),
+          // Spaces around the text are no change: sending a draft can trim them.
+          (block) =>
+            block.id === blockId && writtenByAgent(block) && block.text.trim() === text.trim(),
         ),
       persistenceReady: () => dependencies.engine.store.db.persistenceHealth().state === "ready",
       validateCommand: (command) => {

@@ -138,13 +138,18 @@ let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
 type Retry = Parameters<typeof RetryFailedTurn>[0];
 /** The owner plus the one notice that shows its Retry beside the reason. */
-const view = (session: Retry["session"], onSubmit: Retry["onSubmit"], blocked?: boolean) =>
+const view = (
+  session: Retry["session"],
+  onSubmit: Retry["onSubmit"],
+  blocked?: boolean,
+  agentTextSupported?: boolean,
+) =>
   act(() =>
     root.render(
       createElement(
         Fragment,
         null,
-        createElement(RetryFailedTurn, { session, onSubmit, blocked }),
+        createElement(RetryFailedTurn, { session, onSubmit, blocked, agentTextSupported }),
         ...session.blocks
           .filter((block) => block.notice === "error")
           .map((block) =>
@@ -315,20 +320,44 @@ it.each([
   ["a known author", { author: { kind: "task", id: "t", name: "Shop", reason: "kickoff" } }],
   ["only the Host's mark", { agentText: true }],
 ] as [string, Partial<Block>][])(
-  "never sends an agent's text again as the owner's, and says why: %s",
+  "marks the retry of a turn with an agent's text, if the Host keeps the mark: %s",
   (_name, mark) => {
     const prompt: Block = { id: "user", role: "user", text: "/epic Plan the shop @reviewer" };
-    const onSubmit = vi.fn();
     const started = { ...chat(), blocks: [{ ...prompt, ...mark }, blocks[1]] };
-    expect(failedTurnRetry(started)).toBeNull();
-    view(started, onSubmit);
-    expect(host.querySelector("button")).toBeNull();
-    expect(host.querySelector("[data-retry-failed-turn]")).toBeNull();
-    expect(host.textContent).toContain("can’t be retried as yours");
-    // One agent message steered into the owner's turn is enough.
     const steered: Block = { ...prompt, ...mark, id: "steer", continuationOf: "user" };
-    expect(failedTurnRetry({ ...chat(), blocks: [blocks[0], steered, blocks[1]] })).toBeNull();
-    expect(onSubmit).not.toHaveBeenCalled();
+    // One agent message steered into the owner's turn is enough.
+    const joined = { ...chat(), blocks: [blocks[0], steered, blocks[1]] };
+    const retryButton = () =>
+      host.querySelector<HTMLButtonElement>("[data-retry-failed-turn] button");
+    for (const session of [started, joined]) {
+      const onSubmit = vi.fn();
+      view(session, onSubmit, false, false);
+      expect(host.querySelector("[data-retry-failed-turn]")).toBeNull();
+      expect(host.textContent).toContain("can’t be retried as yours");
+      // The Host has not said yet what it supports: neither Retry nor a reason that may be wrong.
+      view(session, onSubmit);
+      expect(host.querySelector("[data-retry-failed-turn]")).toBeNull();
+      expect(host.textContent).not.toContain("can’t be retried as yours");
+      expect(onSubmit).not.toHaveBeenCalled();
+      view(session, onSubmit, false, true);
+      expect(host.textContent).not.toContain("can’t be retried as yours");
+      act(() => retryButton()!.click());
+      expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("/epic Plan the shop @reviewer"),
+        expect.any(Array),
+        expect.objectContaining({ agentText: true }),
+      );
+      // A refusal frees the button again.
+      act(() => void onSubmit.mock.calls[0][2].onSendRejected());
+      act(() => retryButton()!.click());
+      expect(onSubmit).toHaveBeenCalledTimes(2);
+      act(() => void onSubmit.mock.calls[1][2].onSendRejected());
+    }
+    // The owner's own turn needs neither the mark nor the capability.
+    const own = vi.fn();
+    view(chat(), own, false, false);
+    act(() => retryButton()!.click());
+    expect(own.mock.calls[0][2]).not.toHaveProperty("agentText");
   },
 );
 

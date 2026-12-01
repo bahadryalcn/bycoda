@@ -311,3 +311,67 @@ it("holds a result for a Stop that arrives after its turn ended well, and only o
   await t.dispatch(stop);
   expect((await t.queues.get(t.id)).status).toBe("active");
 });
+
+it.each([
+  ["unchanged by the owner's device", "device", "Check the shop", true],
+  ["unchanged except for spaces", "device", " Check the shop\n", true],
+  ["changed by the owner's device", "device", "Check the shop and the cart", false],
+  ["changed by another caller", "management:other", "Check the shop and the cart", true],
+] as const)(
+  "decides who wrote an agent's draft, also after a lost reply: %s",
+  async (_name, caller, text, agents) => {
+    const t = await setup();
+    const value = await t.store.session(t.id);
+    await t.store.save(
+      {
+        ...value,
+        revision: value.revision + 1,
+        session: {
+          ...value.session,
+          blocks: [
+            {
+              id: "draft",
+              role: "user",
+              text: "Check the shop",
+              draft: true,
+              author: { kind: "delegation", runId: "r", title: "Child", reason: "message" },
+            },
+          ],
+        },
+      },
+      { type: "test.seed" },
+    );
+    const ownerDirective = vi.fn(async () => {});
+    const { commandService } = createCommandsRuntime({
+      engine: t.engine,
+      readSessionView: (id: string) => t.store.session(id),
+      featureMeta: async (id: string) => ({ session: (await t.store.session(id)).session }),
+      touchSessionWorkspace: async () => {},
+      questionBinding: async () => undefined,
+      attachmentOwnership: {},
+      sessionQueues: t.queues,
+      queueDrainer: { kick: () => {} },
+      crews: { ownerDirective },
+    } as never);
+    const device = createHash("sha256")
+      .update((await t.store.issueDevice("Desktop", "desktop")).token)
+      .digest("hex");
+    const command = vi.spyOn(t.engine, "command");
+    const send = () =>
+      commandService.dispatch(
+        { type: "send", commandId: "sent", sessionId: t.id, text, draftBlockId: "draft" },
+        { authorized: async () => true, principalId: caller === "device" ? device : caller },
+      );
+    const receipt = await send();
+    expect(command.mock.calls[0][2]).toEqual({
+      ownerClient: true,
+      ...(agents ? { agentText: true } : {}),
+    });
+    await t.waitForTurnStart();
+    // The app sends the same command again. The draft is gone, and nothing may act twice.
+    expect(await send()).toEqual(receipt);
+    expect(t.turns).toHaveLength(1);
+    expect(ownerDirective).toHaveBeenCalledTimes(agents ? 0 : 1);
+    t.turns[0].finish();
+  },
+);

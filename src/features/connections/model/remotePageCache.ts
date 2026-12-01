@@ -113,6 +113,7 @@ function safeBlock(value: unknown): Block | undefined {
     "noteCard",
     "inboxCard",
     "ciContext",
+    "author",
     "agentText",
     "interjection",
     "shell",

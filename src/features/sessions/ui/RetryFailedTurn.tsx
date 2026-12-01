@@ -12,7 +12,10 @@ import { sessionErrorPresentation } from "../model/sessionErrorPresentation";
 import { rowsBesideReports } from "../model/subagentReports";
 import type { Attachment, ComposerTurnOptions, Session } from "../model/session";
 
-type RetryBlock = "not-sent" | "agent-text" | "unsupported" | "attachments-missing";
+type RetryBlock = "not-sent" | "unsupported" | "attachments-missing";
+
+/** `agentText` marks the retry of a turn in which the owner did not write all of the text. */
+type RetryOptions = ComposerTurnOptions & { agentText?: true };
 
 function evaluateFailedTurn(session: Session):
   | {
@@ -21,6 +24,7 @@ function evaluateFailedTurn(session: Session):
         attachments: Attachment[];
         errorId: string;
         intent?: ComposerTurnOptions["intent"];
+        agentText?: true;
       };
     }
   | { blocked: RetryBlock; errorId: string }
@@ -77,8 +81,6 @@ function evaluateFailedTurn(session: Session):
   ) {
     return null;
   }
-  // Sent from here it would count as the owner's, so commands and references in it would act.
-  if (sent.some(writtenByAgent)) return { blocked: "agent-text", errorId: error.id };
   if (
     sent[0] !== user ||
     sent.some(
@@ -105,6 +107,8 @@ function evaluateFailedTurn(session: Session):
       attachments,
       errorId: error.id,
       intent: user.intent,
+      // Without the mark it would count as the owner's, so commands and references would act.
+      ...(sent.some(writtenByAgent) ? { agentText: true as const } : {}),
       ...(inboxCard ? { inboxCard } : {}),
     },
   };
@@ -119,7 +123,7 @@ export function failedTurnRetry(session: Session) {
 type RetrySubmit = (
   text: string,
   attachments: Attachment[],
-  options?: ComposerTurnOptions,
+  options?: RetryOptions,
 ) => boolean | void;
 
 /** Sends the retry; a rejection or a throw releases the button before it propagates. */
@@ -129,6 +133,7 @@ function submitRetry(
     text: string;
     attachments: Attachment[];
     intent?: ComposerTurnOptions["intent"];
+    agentText?: true;
     inboxCard?: InboxComposerCard;
   },
   release: () => boolean,
@@ -137,6 +142,7 @@ function submitRetry(
     if (
       onSubmit(retry.text, retry.attachments, {
         ...(retry.intent ? { intent: retry.intent } : {}),
+        ...(retry.agentText ? { agentText: true as const } : {}),
         ...(retry.inboxCard ? { inboxCard: retry.inboxCard } : {}),
         onSendRejected: release,
       }) === false
@@ -149,8 +155,9 @@ function submitRetry(
 }
 
 /**
- * What a failure notice shows beside its reason. Without `retry` it says that an agent wrote the
- * message. Absent when the turn cannot be resent for another reason.
+ * What a failure notice shows beside its reason. Without `retry` it says that the owner did not
+ * write all of the text: the Host cannot keep the mark. Absent when the turn cannot be resent for
+ * another reason, or while the Host has not said what it supports.
  */
 export type FailedTurnRecovery = {
   errorId: string;
@@ -193,29 +200,26 @@ export function useFailedTurnRecovery(errorId: string | undefined): FailedTurnRe
 export function RetryFailedTurn({
   session,
   blocked,
+  agentTextSupported,
   onSubmit,
 }: {
   session: Session;
   blocked?: boolean;
-  onSubmit: (
-    text: string,
-    attachments: Attachment[],
-    options?: ComposerTurnOptions,
-  ) => boolean | void;
+  /** Whether the Host keeps the mark of text the owner did not write; undefined until it says so. */
+  agentTextSupported?: boolean;
+  onSubmit: RetrySubmit;
 }) {
   const [submitted, setSubmitted] = useState<string | null>(null);
   const submitting = useRef<string | null>(null);
   const evaluated = evaluateFailedTurn(session);
   const result = blocked || !evaluated || !("retry" in evaluated) ? null : evaluated;
-  const agentErrorId =
-    !blocked && evaluated && "blocked" in evaluated && evaluated.blocked === "agent-text"
-      ? evaluated.errorId
-      : undefined;
-  const errorId = result?.retry.errorId ?? agentErrorId;
+  const needsMark = !!result?.retry.agentText;
+  const canRetry = !needsMark || agentTextSupported === true;
+  const errorId = needsMark && agentTextSupported === undefined ? undefined : result?.retry.errorId;
   const key = errorId ? `${session.id}:${errorId}` : undefined;
   const pending = !!key && submitted === key;
   const retry = useStableCallback(() => {
-    if (!result || !key) return;
+    if (!result || !key || !canRetry) return;
     if (submitting.current === key) return;
     const release = () => {
       if (submitting.current === key) submitting.current = null;
@@ -231,8 +235,8 @@ export function RetryFailedTurn({
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- registers the current retry action in the recovery store while mounted
   useEffect(() => {
     if (!errorId) return;
-    publishRecovery(errorId, { errorId, pending, ...(agentErrorId ? {} : { retry }) });
+    publishRecovery(errorId, { errorId, pending, ...(canRetry ? { retry } : {}) });
     return () => publishRecovery(errorId, null);
-  }, [errorId, agentErrorId, pending, retry]);
+  }, [errorId, canRetry, pending, retry]);
   return null;
 }

@@ -611,23 +611,43 @@ describe("command domain admission", () => {
     await service.dispatch(send, { ...auth, principalId: "management:other" });
     expect(vi.mocked(ports.execution.command).mock.calls[0][2]).toEqual({ agentText: true });
   });
-  it("sends an agent's draft as the agent's, and its retry too", async () => {
+  it("sends an agent's unchanged draft as the agent's, also after a lost reply", async () => {
+    const { service, ports, receipt, auth } = setup();
+    const command = { ...send, draftBlockId: "draft" };
+    vi.mocked(ports.execution.isAgentDraft).mockResolvedValue(true);
+    await service.dispatch(command, auth);
+    expect(ports.execution.isAgentDraft).toHaveBeenLastCalledWith("s", "draft", send.text);
+    // The first send removed the draft, so nothing is left to compare.
+    vi.mocked(ports.repository.receiptStatus).mockResolvedValue(receipt);
+    vi.mocked(ports.execution.isAgentDraft).mockResolvedValue(false);
+    await service.dispatch(command, auth);
+    for (const call of vi.mocked(ports.execution.command).mock.calls)
+      expect(call[2]).toEqual({ agentText: true });
+    expect(ports.execution.command).toHaveBeenCalledTimes(2);
+    expect(ports.crews.ownerDirective).not.toHaveBeenCalled();
+    expect(ports.queue.resumeReports).not.toHaveBeenCalled();
+  });
+  it("sends a draft that the owner changed as theirs, and acts once for its retry", async () => {
     const { service, ports, receipt, auth } = setup();
     const command = { ...send, draftBlockId: "draft" };
     await service.dispatch(command, auth);
     expect(vi.mocked(ports.execution.command).mock.calls[0][2]).toEqual({ agentText: false });
-    expect(ports.crews.ownerDirective).toHaveBeenCalledOnce();
-    expect(ports.queue.resumeReports).toHaveBeenCalledOnce();
-    vi.mocked(ports.execution.isAgentDraft).mockResolvedValue(true);
-    await service.dispatch(command, auth);
-    expect(ports.execution.isAgentDraft).toHaveBeenLastCalledWith("s", "draft");
     vi.mocked(ports.repository.receiptStatus).mockResolvedValue(receipt);
-    vi.mocked(ports.execution.isAgentDraft).mockResolvedValue(false);
-    await service.dispatch(command, auth);
-    for (const call of vi.mocked(ports.execution.command).mock.calls.slice(1))
-      expect(call[2]).toEqual({ agentText: true });
+    await expect(service.dispatch(command, auth)).resolves.toEqual(receipt);
     expect(ports.crews.ownerDirective).toHaveBeenCalledOnce();
     expect(ports.queue.resumeReports).toHaveBeenCalledOnce();
+  });
+  it("keeps a changed draft the agent's for any other caller, or with the mark", async () => {
+    const { service, ports, auth } = setup();
+    const command = { ...send, draftBlockId: "draft" };
+    for (const principalId of ["crew:run", "management:other", "unknown", undefined])
+      await service.dispatch(command, { ...auth, principalId });
+    await service.dispatch({ ...command, agentText: true }, auth);
+    expect(ports.execution.command).toHaveBeenCalledTimes(5);
+    for (const call of vi.mocked(ports.execution.command).mock.calls)
+      expect(call[2]).toEqual({ agentText: true });
+    expect(ports.crews.ownerDirective).not.toHaveBeenCalled();
+    expect(ports.queue.resumeReports).not.toHaveBeenCalled();
   });
   it("never lets an agent clear the conversation", async () => {
     const { service, ports, auth } = setup();
@@ -637,6 +657,16 @@ describe("command domain admission", () => {
         service.dispatch({ ...send, text: "/clear", ...mark }, auth),
       ).rejects.toMatchObject({ code: "COMMAND_INVALID", delivery: "not-sent" });
     expect(ports.execution.clearConversation).not.toHaveBeenCalled();
+  });
+  it("clears the conversation for a draft only when the owner's device changed it", async () => {
+    const { service, ports, auth } = setup();
+    const clear = { ...send, text: "/clear", draftBlockId: "draft" };
+    await expect(
+      service.dispatch(clear, { ...auth, principalId: "management:other" }),
+    ).rejects.toMatchObject({ code: "COMMAND_INVALID", delivery: "not-sent" });
+    expect(ports.execution.clearConversation).not.toHaveBeenCalled();
+    await service.dispatch(clear, auth);
+    expect(ports.execution.clearConversation).toHaveBeenCalledOnce();
   });
   it("keeps an automatic message the owner's, but it does not end their pause", async () => {
     const { service, ports, auth } = setup();
