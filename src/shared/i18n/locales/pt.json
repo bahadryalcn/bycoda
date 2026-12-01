@@ -15639,5 +15639,6 @@
   "Model and effort": "Modelo e esforço",
   "Use the inherited value": "Usar o valor herdado",
   "Default effort": "Esforço padrão",
-  "The saved account no longer exists, so {p0} is used. Choose an account.": "A conta salva não existe mais, então {p0} é usada. Escolha uma conta."
+  "The saved account no longer exists, so {p0} is used. Choose an account.": "A conta salva não existe mais, então {p0} é usada. Escolha uma conta.",
+  "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.": "O Git não confia nesta pasta porque ela pertence a outro usuário, por isso as alterações deste chat não podem ser registradas."
 }

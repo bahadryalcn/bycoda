@@ -15639,5 +15639,6 @@
   "Model and effort": "Modell und Aufwand",
   "Use the inherited value": "Übernommenen Wert verwenden",
   "Default effort": "Standardaufwand",
-  "The saved account no longer exists, so {p0} is used. Choose an account.": "Das gespeicherte Konto ist nicht mehr vorhanden, daher wird {p0} verwendet. Wählen Sie ein Konto."
+  "The saved account no longer exists, so {p0} is used. Choose an account.": "Das gespeicherte Konto ist nicht mehr vorhanden, daher wird {p0} verwendet. Wählen Sie ein Konto.",
+  "Git doesn't trust this folder because another user owns it, so changes in this chat can't be recorded.": "Git vertraut diesem Ordner nicht, weil er einem anderen Benutzer gehört. Änderungen in diesem Chat können daher nicht aufgezeichnet werden."
 }
