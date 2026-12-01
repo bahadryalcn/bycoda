@@ -180,7 +180,7 @@ describe("Composer question focus", () => {
       });
       const translate = [
         ...document.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button'),
-      ].find((button) => button.textContent?.includes(action))!;
+      ].find((button) => button.getAttribute("aria-label") === action)!;
       expect(translate).toBeDefined();
       expect(run).not.toHaveBeenCalled();
       await act(async () => translate.click());
@@ -235,7 +235,7 @@ describe("Composer question focus", () => {
       });
       const button = [
         ...document.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button'),
-      ].find((candidate) => candidate.textContent?.includes("Translate to English"));
+      ].find((candidate) => candidate.getAttribute("aria-label") === "Translate to English");
       expect(button).toBeDefined();
       return button!;
     });
@@ -283,7 +283,7 @@ describe("Composer question focus", () => {
     });
     const translate = [
       ...document.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button'),
-    ].find((button) => button.textContent?.includes(action))!;
+    ].find((button) => button.getAttribute("aria-label") === action)!;
     await act(async () => translate.click());
     await act(async () => {
       textarea.value = "Changed draft";

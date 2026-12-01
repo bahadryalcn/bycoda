@@ -144,7 +144,7 @@ it("supports textarea keyboard selection and omits disabled note actions", async
     await wait();
   });
   expect(toolbar()?.textContent).toContain("Add to chat");
-  expect(toolbar()?.textContent).not.toContain("Add to notes");
+  expect(toolbar()?.querySelector('button[aria-label="Add to notes"]')).toBeNull();
   await act(async () => action("Add to chat").click());
   expect((onAdd.mock.calls[0][0] as CustomEvent).detail.text).toBe("selected");
   await act(async () => {

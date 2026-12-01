@@ -18,7 +18,9 @@ const root = createRoot(host);
 async function click(label: string) {
   await act(async () => {
     [...document.querySelectorAll("button")]
-      .find((button) => button.textContent === label)!
+      .find(
+        (button) => button.textContent === label || button.getAttribute("aria-label") === label,
+      )!
       .click();
   });
 }

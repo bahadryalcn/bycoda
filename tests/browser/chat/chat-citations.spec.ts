@@ -341,6 +341,8 @@ for (const width of [1280, 800]) {
       const menuBox = await menu.boundingBox();
       expect(sourceBox).not.toBeNull();
       expect(menuBox).not.toBeNull();
+      // Copy and Add citation keep labels; the other actions are icon buttons, so the tray stays small.
+      expect(menuBox!.width).toBeLessThan(380);
       expect(menuBox!.x).toBeGreaterThanOrEqual(0);
       expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(width);
       expect(

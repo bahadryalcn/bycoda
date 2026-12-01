@@ -49,7 +49,7 @@ it("offers plan selection actions, quotes only the selection and saves its sourc
   };
   const action = (label: string) =>
     Array.from(document.querySelectorAll<HTMLButtonElement>('[role="toolbar"] button')).find(
-      (button) => button.textContent?.includes(label),
+      (button) => button.getAttribute("aria-label") === label,
     )!;
   try {
     await render();

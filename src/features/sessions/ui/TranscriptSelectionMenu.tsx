@@ -22,6 +22,7 @@ import { Popover } from "../../../shared/ui/Popover";
 import {
   FloatingButtonGroup,
   type FloatingButtonGroupAction,
+  type FloatingButtonGroupItem,
 } from "../../../shared/ui/FloatingButtonGroup";
 import { resolveTranscriptSelection, type TranscriptSelection } from "../model/transcriptSelection";
 import { sameRect } from "../model/selectionGeometry";
@@ -292,7 +293,11 @@ export function TranscriptSelectionMenu({
       void run(id, onSelect);
     },
   });
+  // The two most used actions, Copy and the add action, keep a text label. Every other action is an
+  // icon button: its label is the accessible name and the hover hint, and a translate button shows
+  // its target glyph. One divider separates the two groups.
   const items: FloatingButtonGroupAction[] = [];
+  const iconActions: FloatingButtonGroupAction[] = [];
   items.push({
     ...action(
       "copy",
@@ -300,6 +305,7 @@ export function TranscriptSelectionMenu({
       copied === selectionKey ? <Check /> : <Copy />,
       () => {},
     ),
+    reserveLabels: [t("Copied")],
     onSelect: () =>
       void run(
         "copy",
@@ -342,12 +348,16 @@ export function TranscriptSelectionMenu({
       },
     });
   for (const extra of extraActions ?? [])
-    items.push(action(extra.id, extra.label, extra.icon, () => extra.onSelect(selection.text)));
+    iconActions.push(
+      action(extra.id, extra.label, extra.icon, () => extra.onSelect(selection.text)),
+    );
   if (onTranslate) {
     if (allowReprompt)
-      items.push(action("reprompt", t("Reprompt"), <Sparkles />, () => onTranslate("reprompt")));
+      iconActions.push(
+        action("reprompt", t("Reprompt"), <Sparkles />, () => onTranslate("reprompt")),
+      );
     for (const target of targets?.text === selection.text ? targets.values : []) {
-      items.push(
+      iconActions.push(
         action(
           `translate-${target}`,
           target === "en" ? t("Translate to English") : t("Translate to Chinese"),
@@ -360,9 +370,15 @@ export function TranscriptSelectionMenu({
     }
   }
   if (onAddToNotes)
-    items.push(
+    iconActions.push(
       action("notes", t("Add to notes"), <FilePlusCorner />, () => onAddToNotes(selection.text)),
     );
+  const actionIds = [...items, ...iconActions].map(({ id }) => id);
+  const toolbarItems: FloatingButtonGroupItem[] = [
+    ...items,
+    ...(iconActions.length > 0 ? [{ type: "separator" as const, id: "icon-actions" }] : []),
+    ...iconActions.map((item) => ({ ...item, iconOnly: true })),
+  ];
 
   if (citationDraft?.open && citationDraft.sessionId === sessionId) {
     const closeComment = () => {
@@ -467,13 +483,13 @@ export function TranscriptSelectionMenu({
       <div ref={rail} className={styles.rail}>
         <FloatingButtonGroup
           label={t("Selected text actions")}
-          items={items}
+          items={toolbarItems}
           orientation="horizontal"
           size="sm"
           preserveSelection
           className={styles.toolbar}
         />
-        {items.map(({ id }) =>
+        {actionIds.map((id) =>
           errors[id] ? (
             <InlineError key={id} inset="row">
               {id === "notes" ? t("Could not save note. ") : t("Could not complete this action. ")}

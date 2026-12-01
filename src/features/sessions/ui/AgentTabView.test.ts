@@ -1,4 +1,3 @@
-import { visibleSessionTestText } from "./sessionUiTestText";
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -125,11 +124,10 @@ it.each(["worker", "main"])("offers the correct selection actions in %s chat", a
     );
     const toolbar = document.querySelector('[aria-label="Selected text actions"]');
     expect(toolbar).not.toBeNull();
-    expect(toolbar!.textContent).toContain("Add to notes");
+    // Notes is an icon button, so find it by its accessible name.
+    const notes = toolbar!.querySelector<HTMLButtonElement>('button[aria-label="Add to notes"]')!;
+    expect(notes).not.toBeNull();
     expect(toolbar!.textContent!.includes("Add to chat")).toBe(view === "main");
-    const notes = [...toolbar!.querySelectorAll("button")].find(
-      (button) => visibleSessionTestText(button) === "Add to notes",
-    )!;
     await act(async () => notes.click());
     if (view === "main") expect(save).toHaveBeenCalledWith("Keep this sentence");
     else

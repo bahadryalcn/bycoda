@@ -148,7 +148,7 @@ implemented change to your project. Unsupported clients retain the source result
 
 Select text in a message to open actions beside the selection. The menu uses frosted glass when blur is available. **Copy** copies the excerpt. **Reprompt** is available only for your own messages; translation remains available on replies too.
 
-Selection actions stay on one row. In a narrow window, scroll the action row horizontally or use its arrow keys to reach the remaining actions.
+Copy and Add citation show their names. Reprompt, Translate and Add to notes are icon buttons; hold the pointer over one to read its name. A translate button shows its target language as EN or 中. Selection actions stay on one row. In a narrow window, scroll the action row horizontally or use its arrow keys to reach the remaining actions.
 
 Use **Add citation** to attach the excerpt to your next message, with an optional comment. The reference appears above the writing area, and a `[quote1]` token is placed at your cursor so you can refer to it inside a sentence, the way `[image1]` refers to an attached image. Further citations become `[quote2]`, `[quote3]` and so on; removing a reference removes its token and renumbers the rest. In the sent message the token shows as a pill that highlights the quoted source. Reference labels show the first six words, with an ellipsis for longer text; unusually long words are also shortened. The full quote remains available in its tooltip and details. You can edit its comment, copy the excerpt, or remove the reference. Draft recovery keeps the quote and comment together. Sending includes the literal excerpt, your comment, and the source message identity as read-only context.
 
