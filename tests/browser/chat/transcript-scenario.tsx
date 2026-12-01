@@ -16,6 +16,7 @@ import { SessionPane, type SessionPaneProps } from "../../../src/features/sessio
 import { ModelSourceContext } from "../../../src/features/sessions/ui/modelSource";
 import { AgentTranscript } from "../../../src/features/sessions/ui/AgentTranscript";
 import { branchBlockedReason } from "../../../src/features/sessions/model/conversationBranch";
+import type { OriginPlace } from "../../../src/features/sessions/model/originPlace";
 import { newSession, type Block, type Session } from "../../../src/features/sessions/model/session";
 import { registerRemoteSessionActions } from "../../../src/features/connections/model/remoteSessionActions";
 import { useBranchSession } from "../../../src/app/workspace/sessions/useBranchSession";
@@ -681,6 +682,7 @@ function BranchFixture() {
               sessionId: branchSource.id,
               blockId: branchedReply,
               title: "Shop search",
+              place: (q.get("place") as OriginPlace | null) ?? undefined,
             },
           },
           ...branchSource.blocks.slice(0, end + 1),

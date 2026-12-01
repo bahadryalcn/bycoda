@@ -3,10 +3,14 @@ import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Eye, GitBranch, Replace } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
+import { ORIGIN_PLACE_NOTES } from "../model/originPlace";
 import type { Block } from "../model/session";
 import { TranscriptBranchContext } from "./transcriptBranchContext";
 
-/** First row of a session made from another one's reply: its source, with a way back to it. */
+/**
+ * First row of a session made from another one's reply: its source, with a way back to it, and
+ * where it works when its files can differ from the source's.
+ */
 export function BranchOriginRow({
   origin,
   embedded = false,
@@ -51,6 +55,11 @@ export function BranchOriginRow({
           </Text>
         )}
       </Text>
+      {origin.place ? (
+        <Text as="p" size="secondary" tone="secondary">
+          {t(ORIGIN_PLACE_NOTES[origin.place])}
+        </Text>
+      ) : null}
     </div>
   );
 }

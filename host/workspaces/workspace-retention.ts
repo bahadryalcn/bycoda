@@ -20,11 +20,15 @@ import {
 
 export const WORKSPACE_RETENTION_INTERVAL_MS = 60 * 60 * 1000;
 
-/** Eligibility never changes lifecycle: idle time alone cannot abandon work. */
+/**
+ * Eligibility never changes lifecycle: idle time alone cannot abandon work. An `unused` workspace
+ * was never given to a conversation, so it only skips the waiting period.
+ */
 export function workspaceRetentionEligibility(
   workspace: ManagedWorkspace,
   policy: WorkspacePolicy,
   now = Date.now(),
+  unused = false,
 ): { eligible: boolean; dueAt?: number; reason?: string } {
   if (workspace.directoryState === "removed")
     return { eligible: false, reason: "Directory removed" };
@@ -34,6 +38,7 @@ export function workspaceRetentionEligibility(
   if (period === "never") return { eligible: false, reason: "Retention is Never" };
   if (!Number.isFinite(period) || period <= 0)
     return { eligible: false, reason: "Invalid retention policy" };
+  if (unused) return { eligible: true };
   const transition =
     workspace.state === "finished"
       ? workspace.finishedAt
@@ -60,6 +65,8 @@ export interface WorkspaceRetentionDependencies {
   policy(workspace: ManagedWorkspace): Promise<WorkspacePolicy>;
   removal: Pick<WorkspaceRemovalService, "plan" | "apply">;
   sourceClean?(workspace: ManagedWorkspace): Promise<boolean>;
+  /** Prepared for a conversation that was refused, and never used. */
+  unused?(workspace: ManagedWorkspace): Promise<boolean>;
   retryDeferredRemovals?(): Promise<void>;
   now?: () => number;
   onError?: (error: unknown) => void;
@@ -67,6 +74,9 @@ export interface WorkspaceRetentionDependencies {
 
 export function createWorkspaceRetentionScheduler(deps: WorkspaceRetentionDependencies) {
   const now = deps.now ?? Date.now;
+  const eligible = async (workspace: ManagedWorkspace, policy: WorkspacePolicy) =>
+    workspaceRetentionEligibility(workspace, policy, now(), await deps.unused?.(workspace))
+      .eligible;
   let timer: ReturnType<typeof setInterval> | undefined;
   let pending: Promise<unknown> = Promise.resolve();
   const enqueue = <T>(operation: () => Promise<T>): Promise<T> => {
@@ -85,7 +95,7 @@ export function createWorkspaceRetentionScheduler(deps: WorkspaceRetentionDepend
         try {
           const workspace = await deps.get(candidate.id);
           const policy = await deps.policy(workspace);
-          if (!workspaceRetentionEligibility(workspace, policy, now()).eligible) continue;
+          if (!(await eligible(workspace, policy))) continue;
           if (deps.sourceClean && !(await deps.sourceClean(workspace)))
             throw new Error("Cleanup blocked: uncommitted changes");
           const plan = await deps.removal.plan({
@@ -96,10 +106,7 @@ export function createWorkspaceRetentionScheduler(deps: WorkspaceRetentionDepend
           if (plan.blockers.length) throw new Error(plan.blockers.join("; "));
           const fresh = await deps.get(workspace.id);
           const freshPolicy = await deps.policy(fresh);
-          if (
-            fresh.revision !== workspace.revision ||
-            !workspaceRetentionEligibility(fresh, freshPolicy, now()).eligible
-          ) {
+          if (fresh.revision !== workspace.revision || !(await eligible(fresh, freshPolicy))) {
             throw new Error("Workspace changed during cleanup planning");
           }
           const receipt = await deps.removal.apply(

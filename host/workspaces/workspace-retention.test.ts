@@ -150,6 +150,22 @@ describe("retention eligibility", () => {
     pinnedPolicy.pinned = true;
     expect(workspaceRetentionEligibility(workspace(), pinnedPolicy, now).eligible).toBe(false);
   });
+  it("removes an unused workspace without the wait, but keeps every other rule", () => {
+    const unused = (changes: Partial<ManagedWorkspace> = {}, settings = policy()) =>
+      workspaceRetentionEligibility(
+        workspace({ lastActivityAt: now, ...changes }),
+        settings,
+        now,
+        true,
+      ).eligible;
+    expect(unused()).toBe(true);
+    expect(unused({ pinned: true })).toBe(false);
+    expect(unused({ state: "active" })).toBe(false);
+    expect(unused({ directoryState: "removed" })).toBe(false);
+    const settings = policy();
+    settings.retention.idle = "never";
+    expect(unused({}, settings)).toBe(false);
+  });
   it("blocks missing lifecycle timestamps and invalid periods", () => {
     expect(
       workspaceRetentionEligibility(workspace({ state: "finished" }), policy(), now).eligible,
