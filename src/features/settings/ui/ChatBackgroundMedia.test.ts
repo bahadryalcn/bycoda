@@ -7,7 +7,7 @@ import { ChatBackgroundMedia } from "./ChatBackgroundMedia";
 
 const motion = vi.hoisted(() => ({ enabled: true, reduced: false, windowActive: true }));
 vi.mock("../model/decorativeMotion", () => ({
-  useDecorativeMotionEnabled: () => motion.enabled,
+  useBackgroundPlaybackEnabled: () => motion.enabled,
   useSystemReducedMotion: () => motion.reduced,
   useBackgroundMotionVisible: () => motion.windowActive,
 }));

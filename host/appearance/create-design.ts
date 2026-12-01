@@ -22,22 +22,8 @@ import { THREE_RUNTIME_DESCRIPTION } from "../../src/features/settings/data/back
 
 type Params = z.infer<typeof AppearanceCreateDesignParamsSchema>;
 type Runner = typeof runHarnessTextPrompt;
-const active = new Map<string, AbortController>();
-const cancelled = new Map<string, number>();
-function requestKey(requestId: string, owner: string) {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(requestId))
-    throw new Error("Invalid creation request id");
-  return `${owner}:${requestId}`;
-}
-
-export function cancelAppearanceDesign(requestId: string, owner: string) {
-  const key = requestKey(requestId, owner);
-  active.get(key)?.abort(new Error("Design creation cancelled"));
-  for (const [id, expires] of cancelled) if (expires < Date.now()) cancelled.delete(id);
-  if (cancelled.size >= 128) cancelled.delete(cancelled.keys().next().value!);
-  cancelled.set(key, Date.now() + 60_000);
-  return { cancelled: true };
-}
+/** Bounds the model's turn. It runs in a Host job, so no request waits for it. */
+const SCENE_TIMEOUT_MS = 600_000;
 
 export function sceneCreationPrompt(prompt: string, previousSource?: string) {
   return [
@@ -55,95 +41,72 @@ export function sceneCreationPrompt(prompt: string, previousSource?: string) {
   ].join("\n");
 }
 
-/** Isolated provider work. Results are untrusted drafts; no active appearance mutation exists here. */
+/**
+ * Isolated provider work. Results are untrusted drafts; no active appearance mutation exists here.
+ * `generation-jobs.ts` owns ids, limits, cancellation and authority.
+ */
 export async function createAppearanceDesign(
   params: Params,
-  owner: string,
   run: Runner = runHarnessTextPrompt,
-  ownerSignal?: AbortSignal,
+  signal: AbortSignal = AbortSignal.timeout(SCENE_TIMEOUT_MS),
 ) {
-  const key = requestKey(params.requestId, owner);
-  // A pre-start cancellation is consumed here so its key never lingers for the 60s expiry.
-  const cancelledUntil = cancelled.get(key) ?? 0;
-  cancelled.delete(key);
-  if (cancelledUntil > Date.now()) throw new Error("Design creation cancelled");
-  if (
-    active.has(key) ||
-    active.size >= 8 ||
-    [...active.keys()].filter((id) => id.startsWith(`${owner}:`)).length >= 2
-  )
-    throw new Error("A design creation is already running. Wait or cancel it first.");
-  const controller = new AbortController();
-  active.set(key, controller);
-  const signal = AbortSignal.any([
-    controller.signal,
-    AbortSignal.timeout(210_000),
-    ...(ownerSignal ? [ownerSignal] : []),
-  ]);
-  try {
-    signal.throwIfAborted();
-    if (params.kind === "image") {
-      if (params.prompt.length > 600)
-        throw new Error("Image prompts must be at most 600 characters");
-      const result = await generateAppearanceBackgroundImage(
-        { prompt: params.prompt, provider: params.imageProvider ?? "codex" },
-        undefined,
-        signal,
-      );
-      signal.throwIfAborted();
-      return { kind: "image" as const, name: "Background", path: result.path };
-    }
-    if (params.kind === "motion") {
-      const result = await generateThemeSuggestions(
-        { ...params, prompt: `A motion preset: ${params.prompt}` },
-        run,
-        signal,
-      );
-      signal.throwIfAborted();
-      const suggestion = result.suggestions[0];
-      return { kind: "motion" as const, name: suggestion.name, motion: suggestion };
-    }
-    registerBuiltinHarnesses();
-    const harness = params.harness as HarnessId;
-    if (!canRunHarnessTextPrompt(harness))
-      throw new Error("Selected model does not support text actions");
-    const model = resolveModel(harness, params.model);
-    const cwd = join(tmpdir(), "bycoda-scene-design");
-    await mkdir(cwd, { recursive: true, mode: 0o700 });
-    const output = await run({
-      harness,
-      model: nativeModelId(model),
-      modelSettings: mergeModelSettings(model, params.modelSettings),
-      providerAccountId: params.providerAccountId,
-      cwd,
-      intent: "plan",
-      ephemeral: true,
-      timeoutMs: 180_000,
-      maxOutputChars: 160_000,
+  signal.throwIfAborted();
+  if (params.kind === "image") {
+    const result = await generateAppearanceBackgroundImage(
+      { prompt: params.prompt, provider: params.imageProvider ?? "codex" },
+      undefined,
       signal,
-      prompt: sceneCreationPrompt(params.prompt, params.previousSource),
-    });
+    );
     signal.throwIfAborted();
-    const raw = extractThemeJson(output) as Record<string, unknown> | null;
-    if (
-      !raw ||
-      typeof raw.html !== "string" ||
-      !raw.html.trim() ||
-      raw.html.length > 120_000 ||
-      typeof raw.name !== "string" ||
-      !raw.name.trim() ||
-      raw.name.length > 160
-    )
-      throw new Error("The model returned no usable scene. Try again or revise the prompt.");
-    const { THREE_RUNTIME } =
-      await import("../../src/features/settings/data/backgrounds/three-runtime.generated");
-    return {
-      kind: "scene" as const,
-      name: truncateGraphemes(raw.name.trim(), 40),
-      html: packOfflineScene(raw.html, THREE_RUNTIME),
-    };
-  } finally {
-    active.delete(key);
-    cancelled.delete(key);
+    return { kind: "image" as const, name: "Background", path: result.path };
   }
+  if (params.kind === "motion") {
+    const result = await generateThemeSuggestions(
+      { ...params, prompt: `A motion preset: ${params.prompt}` },
+      run,
+      signal,
+    );
+    signal.throwIfAborted();
+    const suggestion = result.suggestions[0];
+    return { kind: "motion" as const, name: suggestion.name, motion: suggestion };
+  }
+  registerBuiltinHarnesses();
+  const harness = params.harness as HarnessId;
+  if (!canRunHarnessTextPrompt(harness))
+    throw new Error("Selected model does not support text actions");
+  const model = resolveModel(harness, params.model);
+  const cwd = join(tmpdir(), "bycoda-scene-design");
+  await mkdir(cwd, { recursive: true, mode: 0o700 });
+  const output = await run({
+    harness,
+    model: nativeModelId(model),
+    modelSettings: mergeModelSettings(model, params.modelSettings),
+    providerAccountId: params.providerAccountId,
+    cwd,
+    intent: "plan",
+    ephemeral: true,
+    timeoutMs: SCENE_TIMEOUT_MS,
+    maxOutputChars: 160_000,
+    signal,
+    prompt: sceneCreationPrompt(params.prompt, params.previousSource),
+  });
+  signal.throwIfAborted();
+  const raw = extractThemeJson(output) as Record<string, unknown> | null;
+  if (
+    !raw ||
+    typeof raw.html !== "string" ||
+    !raw.html.trim() ||
+    raw.html.length > 120_000 ||
+    typeof raw.name !== "string" ||
+    !raw.name.trim() ||
+    raw.name.length > 160
+  )
+    throw new Error("The model returned no usable scene. Try again or revise the prompt.");
+  const { THREE_RUNTIME } =
+    await import("../../src/features/settings/data/backgrounds/three-runtime.generated");
+  return {
+    kind: "scene" as const,
+    name: truncateGraphemes(raw.name.trim(), 40),
+    html: packOfflineScene(raw.html, THREE_RUNTIME),
+  };
 }

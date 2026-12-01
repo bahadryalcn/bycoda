@@ -1,7 +1,8 @@
 import { useEffect, useRef } from "react";
 import "./LiveBackgroundCanvas.css";
 import {
-  decorativeMotionEnabled,
+  backgroundPlaybackEnabled,
+  prefersReducedMotion,
   subscribeDecorativeMotion,
   backgroundMotionVisible,
 } from "../model/decorativeMotion";
@@ -95,6 +96,7 @@ export function LiveBackgroundCanvas({
   speech = -1,
   activity = speech,
   demoSpeech = false,
+  draft = false,
   still = false,
   className = "",
 }: {
@@ -104,6 +106,8 @@ export function LiveBackgroundCanvas({
   speech?: number;
   activity?: number;
   demoSpeech?: boolean;
+  /** Plays a design that is not applied yet, whatever the saved choice. Reduced motion still wins. */
+  draft?: boolean;
   /** Paints one frame and never starts the loop; used for picker thumbnails. */
   still?: boolean;
   className?: string;
@@ -206,7 +210,8 @@ export function LiveBackgroundCanvas({
       idleFor = 0;
     };
     // Refresh on gate notifications, not every frame (the snapshot reads storage).
-    let animate = decorativeMotionEnabled();
+    const playing = () => (draft ? !prefersReducedMotion() : backgroundPlaybackEnabled());
+    let animate = playing();
     // Keep the last painted frame while the window is hidden or minimized (or unfocused,
     // when "Pause backgrounds when unfocused" is on).
     let windowVisible = backgroundMotionVisible();
@@ -302,7 +307,7 @@ export function LiveBackgroundCanvas({
     };
     updateLoopRef.current = updateLoop;
     const syncMotion = () => {
-      animate = decorativeMotionEnabled();
+      animate = playing();
       windowVisible = backgroundMotionVisible();
       updateLoop();
     };
@@ -372,7 +377,7 @@ export function LiveBackgroundCanvas({
       unsubscribe();
       updateLoopRef.current = null;
     };
-  }, [effect, demoSpeech, still]);
+  }, [effect, demoSpeech, draft, still]);
 
   if (effect === "none") return null;
   return (

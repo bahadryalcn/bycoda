@@ -1,21 +1,13 @@
 import { surfaceAttributes } from "../../../../../shared/ui/Surface";
-import { useThemeGeneratorModel } from "./useThemeGeneratorModel";
-import { useEffect, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { ErrorDetails } from "../../../../../shared/ui/ErrorDetails";
 import { Button } from "../../../../../shared/ui/Button";
 import { ImageLightbox } from "../../../../../shared/ui/ImageLightbox";
-import { Check, Dices, RefreshCw, Sparkles } from "../../../../../shared/ui/icons";
+import { Check, Dices, RefreshCw } from "../../../../../shared/ui/icons";
 import { MediaToolbarButton } from "../../../../../shared/ui/MediaToolbar";
-import { Divider } from "../../../../../shared/ui/Divider";
-import { randomThemePrompt } from "../../../model/themePromptIdeas";
 import { Text } from "../../../../../shared/ui/Text";
-import { TextField } from "../../../../../shared/ui/TextField";
-import { canRunHarnessTextPrompt } from "../../../../../integrations/harness";
-import { AppearanceModelPicker } from "./AppearanceModelPicker";
-import { DesignStudioButton } from "./DesignStudioButton";
 import {
-  addBackgroundLibraryImage,
   libraryImageSrc,
   loadCurrentLibraryImageId,
   subscribeBackgroundLibrary,
@@ -29,37 +21,35 @@ import {
   type ThemeSuggestionArea,
 } from "../../../model/themeSuggestions";
 import { SettingsFeedback } from "../../../../../shared/ui/settings";
-import { ImageProviderButton } from "./ImageProviderButton";
-import { ThemeGenerationActivity } from "./ThemeGenerationActivity";
 import {
-  beginGenerationJob,
-  isActiveGeneration,
-  readGenerationJobs,
-  useGenerationJobs,
-} from "./themeGenerationJobs";
+  isActiveJob,
+  readAppearanceJobs,
+  startAppearanceJob,
+  useAppearanceJobs,
+} from "../../../runtime/appearanceJobs";
+import { replaceSuggestions } from "../../../runtime/deliverAppearanceJob";
+import { useThemeGeneratorModel } from "./useThemeGeneratorModel";
 import { applyDrawnImageTuning, applyThemeSuggestion } from "./applyThemeSuggestion";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import {
-  requestBackgroundImage,
-  requestThemeSuggestions,
   themeSuggestionFailureDetail,
   type BackgroundImageProvider,
-  type ThemeSuggestionParams,
 } from "./themeSuggestionRequest";
-import {
-  generatorSession,
-  readGeneratorValue,
-  useGeneratorState,
-  writeGeneratorValue,
-} from "./themeGeneratorSession";
+import { generatorSession, readGeneratorValue, useGeneratorState } from "./themeGeneratorSession";
 import "./ThemeControls.css";
-import { isImeComposition } from "../../../../../shared/lib/keyboard";
 
 /** The image state of one suggestion chip: drawing, ready (with the stored file) or failed. */
 export type ChipImage =
   | { status: "loading" }
   | { status: "done"; image: BackgroundLibraryImage }
   | { status: "error"; detail: string };
+
+/** The drawn image shown large, with the card it was drawn for. */
+export type LookPreview = {
+  image: BackgroundLibraryImage;
+  name: string;
+  look?: { batch: number; index: number };
+};
 
 /**
  * The image state behind choosing a chip: a drawing in flight ("wait"), a finished one to review
@@ -93,68 +83,27 @@ const areaLabel = (area: ThemeSuggestionArea) => {
  */
 export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings }) {
   useLocale();
-  const [preview, setPreview] = useState<{
-    image: BackgroundLibraryImage;
-    name: string;
-    candidate?: { suggestion: ThemeSuggestion; index: number; batch: number };
-  } | null>(null);
+  const [preview, setPreview] = useGeneratorState<LookPreview | null>("lookPreview", null);
   const [applyingImage, setApplyingImage] = useGeneratorState<string | null>("applyingImage", null);
   const currentImageId = useSyncExternalStore(
     subscribeBackgroundLibrary,
     loadCurrentLibraryImageId,
   );
   // Everything below survives closing Settings (see themeGeneratorSession.ts).
-  const [prompt, setPrompt] = useGeneratorState("prompt", "");
   const [choice] = useThemeGeneratorModel();
-  const [suggestions, setSuggestions] = useGeneratorState<ThemeSuggestion[]>("suggestions", []);
-  const jobs = useGenerationJobs();
-  const busy = jobs.some((job) => job.kind === "themes" && isActiveGeneration(job));
-  const [withImage, setWithImage] = useGeneratorState("withImage", false);
+  const [suggestions] = useGeneratorState<ThemeSuggestion[]>("suggestions", []);
+  const jobs = useAppearanceJobs();
+  const [withImage] = useGeneratorState("withImage", false);
   const [, setLookName] = useGeneratorState("selectedLookName", "");
-  const [imageProvider, setImageProvider] = useGeneratorState<BackgroundImageProvider>(
-    "imageProvider",
-    "codex",
-  );
+  const [imageProvider] = useGeneratorState<BackgroundImageProvider>("imageProvider", "codex");
   const [imageFailure, setImageFailure] = useGeneratorState<string | null>("imageFailure", null);
   /** Image state per suggestion index; cleared when the suggestions change. */
-  const [chipImages, setChipImages] = useGeneratorState<Record<number, ChipImage>>(
-    "chipImages",
-    {},
-  );
+  const [chipImages] = useGeneratorState<Record<number, ChipImage>>("chipImages", {});
   const [selectedIndex, setSelectedIndex] = useGeneratorState<number | null>("selectedIndex", null);
   /** Counters live in the session (not refs) so work that finishes after closing still checks them. */
   const session = generatorSession;
   // Background work applies through the newest mounted Appearance, or the last one if closed.
   useEffect(() => session.bindAppearance(appearance), [session, appearance]);
-  const available = canRunHarnessTextPrompt(choice.harness);
-  const trimmed = prompt.trim();
-
-  const generate = async (params: ThemeSuggestionParams) => {
-    if (readGenerationJobs().some((job) => job.kind === "themes" && isActiveGeneration(job)))
-      return;
-    const job = beginGenerationJob({ kind: "themes", name: params.prompt }, () =>
-      startGenerate(params),
-    );
-    try {
-      const next = await requestThemeSuggestions(params, job.generation);
-      if (!(await job.acceptResult())) return;
-      if (next.length === 0) throw new Error(t("The model returned no usable theme."));
-      resetChips();
-      writeGeneratorValue("suggestionPrompt", params.prompt, "");
-      setSuggestions(next);
-      job.done();
-    } catch (error) {
-      if (await job.acceptResult()) job.fail(error);
-    }
-  };
-
-  const resetChips = () => {
-    session.bumpBatch();
-    session.invalidateImageIntent();
-    setSelectedIndex(null);
-    setChipImages({});
-    setImageFailure(null);
-  };
 
   /** Puts a drawn library image in place and tunes it so text stays readable. */
   const applyImage = async (image: BackgroundLibraryImage, suggestion: ThemeSuggestion) => {
@@ -187,57 +136,28 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
       );
   };
 
-  const isDrawing = (index: number, batch: number, requests = readGenerationJobs()) =>
+  const isDrawing = (index: number, batch: number, requests = readAppearanceJobs()) =>
     requests.some(
-      (job) =>
-        job.kind === "image" &&
-        job.batch === batch &&
-        job.index === index &&
-        isActiveGeneration(job),
+      (job) => job.look?.batch === batch && job.look.index === index && isActiveJob(job),
     );
 
-  /** Keep the last candidate on its card until a replacement has been saved to the library. */
-  const drawImage = async (
-    suggestion: ThemeSuggestion,
-    index: number,
-    batch: number,
-    imagePrompt: string,
-    provider: BackgroundImageProvider,
-  ) => {
-    if (isDrawing(index, batch)) return;
-    const job = beginGenerationJob(
-      { kind: "image", name: suggestion.name, provider, batch, index },
-      () => startImage(suggestion, index, batch, imagePrompt, provider),
-    );
-    let image: BackgroundLibraryImage;
-    try {
-      const path = await requestBackgroundImage({ prompt: imagePrompt, provider }, job.generation);
-      if (!(await job.acceptResult())) return;
-      job.saving();
-      image = await addBackgroundLibraryImage(path, {
-        source: "generated",
-        prompt: imagePrompt,
-      });
-    } catch (error) {
-      if (await job.acceptResult()) job.fail(error);
-      return;
-    }
-    job.done(image);
-    if (batch !== session.batch()) return;
-    setChipImages((current) => ({ ...current, [index]: { status: "done", image } }));
-  };
-
-  const startImage = (
-    suggestion: ThemeSuggestion,
-    index: number,
-    batch = session.batch(),
-    imagePrompt = suggestion.imagePrompt ??
-      `${readGeneratorValue("suggestionPrompt", "") || suggestion.name}, ${suggestion.accent}`,
-    provider = imageProvider,
-  ) => {
+  /** The last image stays on its card until the job store has saved a replacement. */
+  const startImage = (suggestion: ThemeSuggestion, index: number) => {
+    const batch = session.batch();
     setImageFailure(null);
-    drawImage(suggestion, index, batch, imagePrompt, provider).catch((error: unknown) =>
-      setImageFailure(themeSuggestionFailureDetail(error)),
+    if (isDrawing(index, batch)) return;
+    startAppearanceJob(
+      {
+        kind: "image",
+        name: suggestion.name,
+        prompt:
+          suggestion.imagePrompt ??
+          `${readGeneratorValue("suggestionPrompt", "") || suggestion.name}, ${suggestion.accent}`,
+        harness: choice.harness,
+        model: choice.model,
+        imageProvider,
+      },
+      { look: { batch, index } },
     );
   };
 
@@ -267,104 +187,19 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
 
   const random = () => {
     const next = randomThemeSuggestions();
-    resetChips();
-    writeGeneratorValue("suggestionPrompt", "", "");
-    setSuggestions(next);
+    replaceSuggestions(next, "");
     const first = next[0];
     if (first) choose(first, 0);
   };
 
-  const startGenerate = (params: ThemeSuggestionParams) => {
-    generate(params).catch((error: unknown) =>
-      setImageFailure(themeSuggestionFailureDetail(error)),
-    );
-  };
-
-  const submit = () => {
-    if (!trimmed || !available) return;
-    startGenerate({
-      prompt: trimmed,
-      harness: choice.harness,
-      model: choice.model,
-      modelSettings: choice.modelSettings,
-      providerAccountId: choice.providerAccountId,
-    });
-  };
-
-  const rollPrompt = () => setPrompt(randomThemePrompt(prompt));
-
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "Enter" && !isImeComposition(event.nativeEvent)) submit();
-  };
-
   const batch = session.batch();
-  const previewCandidate = preview?.candidate?.batch === batch ? preview?.candidate : undefined;
+  // An image drawn for an older list is only shown; its card is gone.
+  const previewIndex = preview?.look?.batch === batch ? preview.look.index : undefined;
+  const previewLook = previewIndex === undefined ? undefined : suggestions[previewIndex];
   const applying = applyingImage !== null || appearance.chatBackgroundBusy;
-  const currentImageIds = new Set(
-    Object.values(chipImages).flatMap((image) => (image.status === "done" ? [image.image.id] : [])),
-  );
 
   return (
     <div className="theme-generator">
-      <div className="theme-generator-compose">
-        <div className="theme-generator-prompt">
-          <TextField
-            fieldClassName="theme-generator-input"
-            label={t("Describe a theme")}
-            value={prompt}
-            placeholder={t("For example “midnight ocean” or “warm kiln”")}
-            onChange={(event) => setPrompt(event.target.value)}
-            onKeyDown={onKeyDown}
-            endAdornment={
-              <Button
-                iconOnly
-                label={t("Random prompt")}
-                size="sm"
-                variant="ghost"
-                onClick={rollPrompt}
-              >
-                <Dices />
-              </Button>
-            }
-          />
-        </div>
-        <div className="theme-generator-bar">
-          <div className="theme-generator-config">
-            <AppearanceModelPicker />
-            <ImageProviderButton
-              value={withImage ? imageProvider : "none"}
-              onChange={(value) => {
-                if (value === "none") session.invalidateImageIntent();
-                setWithImage(value !== "none");
-                if (value !== "none") setImageProvider(value);
-              }}
-            />
-            <DesignStudioButton
-              appearance={appearance}
-              kind="image"
-              label={t("Create background")}
-            />
-            <DesignStudioButton appearance={appearance} label={t("Saved designs")} />
-          </div>
-          <Button
-            variant="primary"
-            tone="accent"
-            size="sm"
-            loading={busy}
-            disabled={!trimmed || !available || busy}
-            disabledReason={
-              available
-                ? undefined
-                : t("Choose a model that supports text actions to generate a theme.")
-            }
-            startIcon={<Sparkles />}
-            onClick={submit}
-          >
-            {t("Generate themes")}
-          </Button>
-        </div>
-      </div>
-      <Divider />
       <div className="theme-generator-looks-head">
         <Text weight="medium">{t("Looks")}</Text>
         <Button
@@ -438,7 +273,7 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
                         setPreview({
                           image: image.image,
                           name: suggestion.name,
-                          candidate: { suggestion, index, batch },
+                          look: { batch, index },
                         });
                       }}
                     >
@@ -511,20 +346,6 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
           {t("Could not use the generated image.")}
         </SettingsFeedback>
       ) : null}
-      {suggestions.length > 0 && jobs.length > 0 ? <Divider /> : null}
-      <ThemeGenerationActivity
-        jobs={jobs}
-        currentImageIds={currentImageIds}
-        onPreview={(image, job) => {
-          const suggestion = job.batch === batch ? suggestions[job.index] : undefined;
-          setImageFailure(null);
-          setPreview({
-            image,
-            name: job.name,
-            candidate: suggestion ? { suggestion, index: job.index, batch } : undefined,
-          });
-        }}
-      />
       {preview ? (
         <ImageLightbox
           src={libraryImageSrc(preview.image)}
@@ -532,13 +353,13 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
           notice={imageFailure ?? undefined}
           onClose={() => setPreview(null)}
           actions={
-            previewCandidate ? (
+            previewLook && previewIndex !== undefined ? (
               <>
                 <MediaToolbarButton
                   label={t("Change image")}
-                  disabled={isDrawing(previewCandidate.index, batch, jobs)}
+                  disabled={isDrawing(previewIndex, batch, jobs)}
                   onClick={() => {
-                    startImage(previewCandidate.suggestion, previewCandidate.index);
+                    startImage(previewLook, previewIndex);
                     setPreview(null);
                   }}
                 >
@@ -548,7 +369,7 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
                   label={currentImageId === preview.image.id ? t("In use") : t("Use image")}
                   disabled={applying || currentImageId === preview.image.id}
                   loading={applyingImage === preview.image.id}
-                  onClick={() => applyCandidate(preview.image, previewCandidate.suggestion)}
+                  onClick={() => applyCandidate(preview.image, previewLook)}
                 >
                   <Check className="icon-sm" />
                 </MediaToolbarButton>

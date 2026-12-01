@@ -2,15 +2,7 @@ import { z } from "zod";
 import { WIRE_UUID_V4_PATTERN } from "./schemas";
 import { SessionProviderSchema } from "./session-commands";
 
-const AppearanceGenerationIdSchema = z.string().regex(WIRE_UUID_V4_PATTERN);
-
-export const AppearanceCancelGenerationParamsSchema = z.strictObject({
-  generationId: AppearanceGenerationIdSchema,
-});
-
-export const AppearanceCancelGenerationResultSchema = z.strictObject({
-  cancelled: z.boolean(),
-});
+const AppearanceJobIdSchema = z.string().regex(WIRE_UUID_V4_PATTERN);
 
 /** A text-only model chosen in Settings; the Host runs one isolated prompt with it. */
 export const AppearanceThemeSuggestionsParamsSchema = z.strictObject({
@@ -20,7 +12,6 @@ export const AppearanceThemeSuggestionsParamsSchema = z.strictObject({
   modelSettings: z.record(z.string(), z.string()).optional(),
   /** bycoda provider account profile; absent means the provider's own default login. */
   providerAccountId: z.string().min(1).max(80).optional(),
-  generationId: AppearanceGenerationIdSchema.optional(),
 });
 
 const HexColorSchema = z.string().min(7).max(7);
@@ -70,32 +61,19 @@ export const AppearanceThemeSuggestionsResultSchema = z.strictObject({
 });
 
 /** A text-only model writes one gradient for the workspace background; the Host validates it too. */
-export const AppearanceBackgroundSuggestionsParamsSchema =
-  AppearanceThemeSuggestionsParamsSchema.omit({
-    generationId: true,
-  });
+export const AppearanceBackgroundSuggestionsParamsSchema = AppearanceThemeSuggestionsParamsSchema;
 
 export const AppearanceBackgroundSuggestionsResultSchema = z.strictObject({
   gradient: AppearanceBackgroundSuggestionSchema,
 });
 
 /**
- * One background image drawn by the provider's native image generation (Codex ImageGen, or Gemini
- * when the Host has an image model configured). The Host returns a validated file it wrote; the
- * desktop copies it into its own background store.
+ * What one design generation needs; the job around it owns the id, status and cancellation. An
+ * image is drawn by the provider's native image generation (Codex ImageGen, or Gemini when the
+ * Host has an image model configured). The Host returns a validated file it wrote, and the desktop
+ * copies it into its own background store.
  */
-export const AppearanceBackgroundImageParamsSchema = z.strictObject({
-  prompt: z.string().min(1).max(600),
-  provider: z.enum(["codex", "gemini"]),
-  generationId: AppearanceGenerationIdSchema.optional(),
-});
-
-export const AppearanceBackgroundImageResultSchema = z.strictObject({
-  path: z.string().min(1).max(4096),
-});
-
 export const AppearanceCreateDesignParamsSchema = AppearanceThemeSuggestionsParamsSchema.extend({
-  requestId: z.string().min(36).max(36),
   kind: z.enum(["image", "scene", "motion"]),
   prompt: z.string().min(1).max(2000),
   previousSource: z.string().max(120_000).optional(),
@@ -108,7 +86,41 @@ export const AppearanceCreateDesignResultSchema = z.strictObject({
   html: z.string().max(2_097_152).optional(),
   motion: AppearanceThemeSuggestionSchema.optional(),
 });
-export const AppearanceCancelDesignParamsSchema = z.strictObject({
-  requestId: z.string().min(36).max(36),
+
+/**
+ * One AI generation the Host owns. The client picks `jobId`, so a repeated start (a lost reply, a
+ * reconnect) finds the running job instead of paying for a second one.
+ */
+export const AppearanceJobStartParamsSchema = AppearanceCreateDesignParamsSchema.extend({
+  jobId: AppearanceJobIdSchema,
+  kind: z.enum(["themes", "image", "scene", "motion"]),
+  /** Short label for status rows and the toast. */
+  name: z.string().min(1).max(160),
 });
-export const AppearanceCancelDesignResultSchema = z.strictObject({ cancelled: z.boolean() });
+
+export const AppearanceJobSchema = z.strictObject({
+  jobId: AppearanceJobIdSchema,
+  kind: z.enum(["themes", "image", "scene", "motion"]),
+  name: z.string().min(1).max(160),
+  prompt: z.string().min(1).max(2000),
+  imageProvider: z.enum(["codex", "gemini"]).optional(),
+  status: z.enum(["running", "done", "failed", "cancelled"]),
+  startedAt: z.number(),
+  error: z.string().max(1000).optional(),
+});
+
+export const AppearanceJobParamsSchema = z.strictObject({ jobId: AppearanceJobIdSchema });
+export const AppearanceJobListParamsSchema = z.strictObject({});
+export const AppearanceJobListResultSchema = z.strictObject({
+  jobs: z.array(AppearanceJobSchema).max(64),
+});
+/** Read apart from the list, because a scene can be 2 MiB. Exactly one field is set. */
+export const AppearanceJobResultSchema = z.strictObject({
+  suggestions: z.array(AppearanceThemeSuggestionSchema).max(3).optional(),
+  design: AppearanceCreateDesignResultSchema.optional(),
+});
+/** Status after the cancel: a job that finished first stays finished; `null` is an unknown job. */
+export const AppearanceJobCancelResultSchema = z.strictObject({
+  status: z.enum(["running", "done", "failed", "cancelled"]).nullable(),
+});
+export const AppearanceJobDismissResultSchema = z.strictObject({ dismissed: z.boolean() });

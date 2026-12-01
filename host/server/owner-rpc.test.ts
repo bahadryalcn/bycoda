@@ -229,7 +229,9 @@ it("gives long-running methods a deadline beyond their client's and owner comman
   expect(ownerRpcDeadlineMs("machine.changes", { waitMs: 10_000 })).toBe(120_000);
   expect(ownerRpcDeadlineMs("git.action", {})).toBe(640_000);
   expect(ownerRpcDeadlineMs("git.switch", {})).toBe(480_000);
-  expect(ownerRpcDeadlineMs("appearance.backgroundImage", {})).toBe(280_000);
+  // Appearance generations are Host jobs: starting one is an ordinary short call.
+  expect(ownerRpcDeadlineMs("appearance.jobs.start", {})).toBe(120_000);
+  expect(ownerRpcDeadlineMs("assistant.builder.avatarGenerate", {})).toBe(280_000);
   expect(ownerRpcDeadlineMs("devices.capture", {})).toBe(220_000);
   expect(ownerRpcDeadlineMs("browser.setup", {})).toBe(1_260_000);
   expect(ownerRpcDeadlineMs("generic_acp_install", {})).toBe(375_000);

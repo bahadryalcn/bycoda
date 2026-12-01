@@ -550,7 +550,7 @@ export const HOST_RPC_METHODS = Object.freeze({
   ),
   ...socialNativeMethods(nativeServiceOperation),
   "native.services.workspace.format": nativeServiceOperation("native.services.workspace.format"),
-  ...generatorMethods(control),
+  ...generatorMethods(control, read),
   "models.list": {
     ...read(ModelsListParamsSchema, ModelsListResultSchema),
     requiredCapability: "transport.ws.models.v1",

@@ -1,94 +1,91 @@
 import {
-  AppearanceCreateDesignParamsSchema,
-  AppearanceCancelDesignParamsSchema,
-  AppearanceBackgroundImageParamsSchema,
   AppearanceBackgroundSuggestionsParamsSchema,
-  AppearanceCancelGenerationParamsSchema,
-  AppearanceThemeSuggestionsParamsSchema,
+  AppearanceJobListParamsSchema,
+  AppearanceJobParamsSchema,
+  AppearanceJobStartParamsSchema,
 } from "../../src/shared/model/host-contracts/appearance";
-import { generateAppearanceBackgroundImage } from "../appearance/background-image";
 import { generateBackgroundSuggestion } from "../appearance/background-suggestions";
-import { generateThemeSuggestions } from "../appearance/theme-suggestions";
-import { createAppearanceDesign, cancelAppearanceDesign } from "../appearance/create-design";
+import { AppearanceJobs } from "../appearance/generation-jobs";
+import type { ServerBindings } from "./bindings";
 import type { OwnerRpcRequest } from "./owner-rpc-context";
 
-const activeGenerations = new Map<string, AbortController>();
+/** One per Host process. */
+const jobs = new AppearanceJobs();
 
-/** Correlate cancellation only within the credential that started the generation. */
-async function runGeneration<T>(
-  request: OwnerRpcRequest,
-  generationId: string | undefined,
-  run: (signal?: AbortSignal) => Promise<T>,
-): Promise<T> {
-  const requestSignal = request.domainContext.signal;
-  if (!generationId) return run(requestSignal);
-  const key = `${request.tokenHash}:${generationId}`;
-  if (activeGenerations.has(key)) throw new Error("Appearance generation is already running.");
-  const controller = new AbortController();
-  activeGenerations.set(key, controller);
-  try {
-    return await run(
-      requestSignal ? AbortSignal.any([requestSignal, controller.signal]) : controller.signal,
-    );
-  } finally {
-    activeGenerations.delete(key);
-  }
+type Dependencies = {
+  readonly engine: {
+    readonly store: Pick<
+      ServerBindings["engine"]["store"],
+      "authenticated" | "subscribeAuthorizationChanges"
+    >;
+  };
+};
+
+/**
+ * A job outlives its request, so it follows the credential itself: revoking the device that
+ * started it, or stopping the Host, aborts the provider work.
+ */
+function watchAuthority(dependencies: Dependencies, request: OwnerRpcRequest) {
+  return (abort: () => void) => {
+    const { store } = dependencies.engine;
+    const check = () =>
+      void store.authenticated(request.token).then(
+        (valid) => {
+          if (!valid) abort();
+        },
+        () => abort(),
+      );
+    const release = store.subscribeAuthorizationChanges(check);
+    // `closing` is a live getter, so it still reports a Host stop after the reply was sent.
+    const monitor = setInterval(() => {
+      if (request.closing) abort();
+    }, 500);
+    monitor.unref?.();
+    // A revocation between the request's own check and this subscription must not be missed.
+    check();
+    return () => {
+      clearInterval(monitor);
+      release();
+    };
+  };
 }
 
-export async function handleAppearanceRpc(_dependencies: unknown, request: OwnerRpcRequest) {
+export async function handleAppearanceRpc(dependencies: Dependencies, request: OwnerRpcRequest) {
   switch (request.input.method) {
-    case "appearance.createDesign": {
-      const controller = new AbortController();
-      const abort = () => controller.abort(new Error("Creation authority disconnected"));
-      request.response.once("close", abort);
-      const monitor = setInterval(() => {
-        if (request.pollState.revoked || request.closing) abort();
-      }, 500);
-      try {
-        request.result = await createAppearanceDesign(
-          AppearanceCreateDesignParamsSchema.parse(request.params),
-          request.tokenHash,
-          undefined,
-          controller.signal,
-        );
-      } finally {
-        clearInterval(monitor);
-        request.response.off("close", abort);
-      }
+    case "appearance.jobs.start":
+      request.result = jobs.start(
+        AppearanceJobStartParamsSchema.parse(request.params),
+        request.tokenHash,
+        watchAuthority(dependencies, request),
+      );
       break;
-    }
-    case "appearance.cancelDesign":
-      request.result = cancelAppearanceDesign(
-        AppearanceCancelDesignParamsSchema.parse(request.params).requestId,
+    case "appearance.jobs.list":
+      AppearanceJobListParamsSchema.parse(request.params);
+      request.result = jobs.list(request.tokenHash);
+      break;
+    case "appearance.jobs.result":
+      request.result = jobs.result(
+        AppearanceJobParamsSchema.parse(request.params).jobId,
         request.tokenHash,
       );
       break;
-    case "appearance.themeSuggestions": {
-      const params = AppearanceThemeSuggestionsParamsSchema.parse(request.params);
-      request.result = await runGeneration(request, params.generationId, (signal) =>
-        generateThemeSuggestions(params, undefined, signal),
+    case "appearance.jobs.cancel":
+      request.result = jobs.cancel(
+        AppearanceJobParamsSchema.parse(request.params).jobId,
+        request.tokenHash,
       );
       break;
-    }
+    case "appearance.jobs.dismiss":
+      request.result = jobs.dismiss(
+        AppearanceJobParamsSchema.parse(request.params).jobId,
+        request.tokenHash,
+      );
+      break;
     case "appearance.backgroundSuggestions":
       request.result = await generateBackgroundSuggestion(
         AppearanceBackgroundSuggestionsParamsSchema.parse(request.params),
       );
       break;
-    case "appearance.backgroundImage": {
-      const params = AppearanceBackgroundImageParamsSchema.parse(request.params);
-      request.result = await runGeneration(request, params.generationId, (signal) =>
-        generateAppearanceBackgroundImage(params, undefined, signal),
-      );
-      break;
-    }
-    case "appearance.cancelGeneration": {
-      const { generationId } = AppearanceCancelGenerationParamsSchema.parse(request.params);
-      const controller = activeGenerations.get(`${request.tokenHash}:${generationId}`);
-      controller?.abort();
-      request.result = { cancelled: Boolean(controller) };
-      break;
-    }
     default:
       throw new Error("Unsupported host method");
   }

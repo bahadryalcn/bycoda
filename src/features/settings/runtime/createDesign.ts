@@ -1,8 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { z } from "zod";
 import { t } from "../../../shared/i18n";
-import { remoteRequest } from "../../connections/public/connections";
-import { isLocalSyncMachine } from "../../connections/public/localSync";
-import type { RemoteMachine } from "../../connections";
 import type { DesignDraft, DesignKind } from "../model/designs";
 import { captureAppearanceSnapshot } from "../model/appearanceSnapshot";
 import { authoredSceneSource, packOfflineScene } from "../model/designSource";
@@ -10,46 +8,46 @@ import {
   saveChatBackgroundFrom,
   validateChatBackgroundMedia,
 } from "../../projects/public/chatBackground";
-import type { ThemeSuggestion } from "../model/themeSuggestions";
-import { AppearanceCreateDesignResultSchema } from "../../../shared/model/host-contracts/appearance";
+import { loadMotionChoice } from "../model/decorativeMotion";
+import { parseThemeSuggestions } from "../model/themeSuggestions";
+import type { AppearanceCreateDesignResultSchema } from "../../../shared/model/host-contracts/appearance";
 
-async function localMachine() {
-  const machine = (await invoke<RemoteMachine[]>("remote_machines"))?.find(isLocalSyncMachine);
-  if (!machine) throw new Error(t("Local host unavailable"));
-  return machine;
-}
-
-export async function cancelDesignCreation(requestId: string) {
-  const machine = await localMachine();
-  await remoteRequest(machine.id, "appearance.cancelDesign", { requestId });
-}
-
-export async function createDesign(params: {
-  requestId: string;
-  kind: DesignKind;
-  prompt: string;
-  harness: string;
-  model: string;
-  modelSettings?: Record<string, string>;
-  providerAccountId?: string;
-  previousSource?: string;
-  imageProvider?: "codex" | "gemini";
-}): Promise<DesignDraft> {
-  const machine = await localMachine();
-  const result = AppearanceCreateDesignResultSchema.parse(
-    await remoteRequest(machine.id, "appearance.createDesign", params),
-  );
+/** Turns a finished job's result into a draft. Its media is stored; no preference changes. */
+export async function designDraftFromResult(
+  params: { kind: DesignKind; prompt: string },
+  result: z.infer<typeof AppearanceCreateDesignResultSchema>,
+): Promise<DesignDraft> {
   const current = captureAppearanceSnapshot();
   if (result.kind !== params.kind) throw new Error(t("The model returned a different design type"));
   if (params.kind === "motion") {
-    const motion = (result.motion as ThemeSuggestion | undefined)?.motion;
-    if (!motion || !Object.keys(motion).length)
+    const suggestion = parseThemeSuggestions([result.motion])[0];
+    const motion = suggestion?.motion;
+    const scene = suggestion?.background?.liveScene;
+    const intensity = suggestion?.background?.liveIntensity;
+    if (!scene && !(motion && Object.keys(motion).length))
       throw new Error(t("The model returned no motion preset"));
     return {
       kind: "motion",
       name: result.name,
       prompt: params.prompt,
-      look: { motion: { ...current.motion!, ...motion } },
+      look: {
+        motion: {
+          ...current.motion!,
+          ...motion,
+          // Without its own switch a preset follows the owner's choice, not the automatic
+          // fallback of a fast display. One that brings a scene is meant to move.
+          decorative: motion?.decorative ?? ((!!scene && scene !== "none") || loadMotionChoice()),
+        },
+        ...(scene
+          ? {
+              live: {
+                scene,
+                intensity:
+                  intensity === undefined ? (current.live?.intensity ?? 0.3) : intensity / 100,
+              },
+            }
+          : {}),
+      },
     };
   }
   const path = result.html

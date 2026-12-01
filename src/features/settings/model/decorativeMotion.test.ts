@@ -6,6 +6,8 @@ import {
   DECORATIVE_MOTION_KEY,
   decorativeMotionEnabled,
   audioFeedbackMotionEnabled,
+  backgroundPlaybackEnabled,
+  loadMotionChoice,
   loadDecorativeMotionEnabled,
   noteDisplayRefreshRate,
   loadFollowSystemMotionEnabled,
@@ -227,6 +229,20 @@ describe("high refresh displays", () => {
     reduced = false;
     vi.spyOn(document, "hidden", "get").mockReturnValue(true);
     expect(audioFeedbackMotionEnabled()).toBe(false);
+  });
+
+  it("plays a chosen background at 240 Hz but honors an explicit off and reduced motion", () => {
+    subscribe();
+    noteDisplayRefreshRate(240);
+    expect(decorativeMotionEnabled()).toBe(false);
+    expect(loadMotionChoice()).toBe(true);
+    expect(backgroundPlaybackEnabled()).toBe(true);
+    reduced = true;
+    expect(backgroundPlaybackEnabled()).toBe(false);
+    reduced = false;
+    saveDecorativeMotionEnabled(false);
+    expect(loadMotionChoice()).toBe(false);
+    expect(backgroundPlaybackEnabled()).toBe(false);
   });
 
   it("turns decorative motion off by default at 120 Hz and above unless the user chose it", () => {

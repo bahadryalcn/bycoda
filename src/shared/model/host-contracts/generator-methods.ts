@@ -11,14 +11,16 @@ import {
 } from "./assistant-builder";
 
 /**
- * Host commands that run one isolated model or image generation call: Appearance themes and the
- * assistant profile builder. Never retried, so a slow generation cannot double-spend.
+ * Host commands that run isolated model or image generation calls. Appearance generations are
+ * jobs: start answers at once and the Host owns the work. The assistant profile builder waits for
+ * one call. No start is retried, so a slow generation cannot double-spend.
  */
 export function generatorMethods(
   control: (paramsSchema: z.ZodType, resultSchema: z.ZodType) => HostRpcMethodDefinition,
+  read: (paramsSchema: z.ZodType, resultSchema: z.ZodType) => HostRpcMethodDefinition,
 ) {
   return {
-    ...appearanceMethods(control),
+    ...appearanceMethods(control, read),
     "assistant.builder.interview": {
       ...control(AssistantProfileInterviewParamsSchema, AssistantProfileInterviewResultSchema),
       responseTimeoutMs: 100_000,

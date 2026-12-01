@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { chatBackgroundKind } from "../../../shared/lib/chatBackgroundKind";
 import {
   useBackgroundMotionVisible,
-  useDecorativeMotionEnabled,
+  useBackgroundPlaybackEnabled,
   useSystemReducedMotion,
 } from "../model/decorativeMotion";
 import { t } from "../../../shared/i18n";
@@ -33,7 +33,7 @@ function BackgroundMedia({
   className = "",
   style,
 }: BackgroundMediaProps) {
-  const motion = useDecorativeMotionEnabled();
+  const motion = useBackgroundPlaybackEnabled();
   const reduced = useSystemReducedMotion();
   // False only while unfocused with "Pause backgrounds when unfocused" on: the still frame shows.
   const windowActive = useBackgroundMotionVisible();

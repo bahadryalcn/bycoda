@@ -6,6 +6,7 @@ import { ContributePrompt } from "../../../features/projects/ui/ContributePrompt
 import { HarnessUpdateNotice } from "../../../features/providers/ui/HarnessUpdateNotice";
 import { ReminderNotices } from "../../../features/sessions/ui/ReminderNotices";
 import type { useSessionReminders } from "../../../features/notifications/hooks/useSessionReminders";
+import { AppearanceStudioHost } from "../../../features/settings/public/DesignStudio";
 import { PolicyUpdateNotice } from "../../../features/settings/ui/PolicyUpdateNotice";
 import { ToastRegion } from "../../../shared/ui/ToastRegion";
 import { logToastAnnouncement } from "../../../features/notifications/model/notificationLog";
@@ -37,6 +38,7 @@ export function WorkspaceNotices({ sessionReminders }: WorkspaceNoticesProps) {
       <PhoneAccountConnect />
       <ContributePrompt />
       <WindowTransferNotice />
+      <AppearanceStudioHost />
       <ToastRegion onRecord={logToastAnnouncement} insets={{ "top-center": 48, "top-end": 48 }} />
     </>
   );

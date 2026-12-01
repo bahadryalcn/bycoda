@@ -10,11 +10,7 @@ import { InterfaceSection } from "./appearance/sections/InterfaceSection";
 import { TypographySection } from "./appearance/sections/TypographySection";
 import { MotionSection } from "./appearance/sections/MotionSection";
 import { ChatSection } from "./appearance/sections/ChatSection";
-import {
-  AppearanceGenerationDialog,
-  AppearanceGenerationLauncher,
-  useAppearanceGenerationPanel,
-} from "./appearance/controls/AppearanceGenerationPanel";
+import { AppearanceGenerationLauncher } from "./appearance/controls/AppearanceGenerationPanel";
 import { observeResize } from "../../../shared/lib/observeResize";
 import "./AppearanceSettings.css";
 
@@ -44,7 +40,7 @@ export function AppearancePage({
   const revealed = useContext(RevealedSetting);
   const root = useRef<HTMLDivElement>(null);
   const generator = useRef<HTMLDivElement>(null);
-  const generationPanel = useAppearanceGenerationPanel();
+
   // Keep sticky typography samples below the measured Appearance toolbar.
   useLayoutEffect(() => {
     const element = generator.current;
@@ -120,7 +116,7 @@ export function AppearancePage({
       label: t("Typography"),
       content: <TypographySection appearance={appearance} />,
     },
-    { id: "motion", label: t("Motion"), content: <MotionSection appearance={appearance} /> },
+    { id: "motion", label: t("Motion"), content: <MotionSection /> },
   ] as const;
   return (
     <div className="appearance-settings" ref={root}>
@@ -167,7 +163,7 @@ export function AppearancePage({
               </Tab>
             ))}
           </TabList>
-          <AppearanceGenerationLauncher panel={generationPanel} />
+          <AppearanceGenerationLauncher />
         </div>
         {sections.map(({ id, content }) => (
           <TabPanel key={id} value={id} keepMounted data-appearance-section={id}>
@@ -177,7 +173,6 @@ export function AppearancePage({
           </TabPanel>
         ))}
       </Tabs>
-      <AppearanceGenerationDialog panel={generationPanel} appearance={appearance} />
     </div>
   );
 }

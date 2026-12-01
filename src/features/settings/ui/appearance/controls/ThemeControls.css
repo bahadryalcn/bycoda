@@ -95,8 +95,8 @@
 }
 
 /*
- * Two blocks: compose (prompt, then model, image and the primary action on one row) and looks
- * (heading with the model-free shuffle, then the result tiles). Generation activity follows.
+ * Looks: a heading with the model-free shuffle, then the result tiles. The studio owns the
+ * description, the model and the generation activity above them.
  */
 .theme-generator {
   display: grid;
@@ -104,30 +104,12 @@
   inline-size: 100%;
   min-inline-size: 0;
 }
-.theme-generator-compose {
-  display: grid;
-  gap: 0.5rem;
-  min-inline-size: 0;
-}
-.theme-generator-prompt,
-.theme-generator-input {
-  inline-size: 100%;
-  min-inline-size: 0;
-}
-.theme-generator-bar,
 .theme-generator-looks-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.375rem 0.5rem;
-  min-inline-size: 0;
-}
-.theme-generator-config {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem;
   min-inline-size: 0;
 }
 .theme-generation-activity,

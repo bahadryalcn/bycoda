@@ -200,13 +200,7 @@ export function BackgroundSection({ appearance }: { appearance: AppearanceSettin
               <Group
                 id="live-background"
                 title={t("Live background")}
-                action={
-                  <DesignStudioButton
-                    appearance={appearance}
-                    kind="scene"
-                    label={t("Create scene")}
-                  />
-                }
+                action={<DesignStudioButton kind="scene" label={t("Create scene")} />}
                 modified={
                   effect !== LIVE_BACKGROUND_DEFAULT ||
                   intensity !== LIVE_BACKGROUND_INTENSITY_DEFAULT
@@ -299,9 +293,7 @@ export function ChatBackgroundCard({ appearance }: { appearance: AppearanceSetti
     <Group
       id="chat-background"
       title={t("Chat background")}
-      action={
-        <DesignStudioButton appearance={appearance} kind="image" label={t("Create background")} />
-      }
+      action={<DesignStudioButton kind="image" label={t("Create background")} />}
       description={t(
         "Images, videos and HTML scenes stay on this device. Ask in chat to create or revise a scene, then apply it.",
       )}

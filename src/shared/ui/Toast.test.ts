@@ -563,3 +563,48 @@ it("shows the same toast once with a repeat count and restarts its time", async 
     vi.unstubAllGlobals();
   }
 });
+
+it("runs the action from a card click, but not from its controls", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const onClick = vi.fn();
+  const onDismiss = vi.fn();
+  const render = (actionOnCardClick: boolean) =>
+    act(() =>
+      root.render(
+        createElement(Toast, {
+          tone: "info",
+          message: "Working",
+          durationMs: null,
+          action: { label: "Open", onClick },
+          actionOnCardClick,
+          onDismiss,
+        }),
+      ),
+    );
+  const card = () => document.querySelector<HTMLElement>('[data-toast-tone="info"]')!;
+  const press = (label: string) =>
+    [...card().querySelectorAll("button")]
+      .find((button) => button.textContent === label || button.ariaLabel === label)!
+      .click();
+  try {
+    render(false);
+    act(() => card().click());
+    expect(onClick).not.toHaveBeenCalled();
+    render(true);
+    act(() => card().click());
+    expect(onClick).toHaveBeenCalledOnce();
+    // The button runs it once, not once more through the card.
+    act(() => press("Open"));
+    expect(onClick).toHaveBeenCalledTimes(2);
+    act(() => press("Dismiss notice"));
+    expect(onDismiss).toHaveBeenCalledOnce();
+    expect(onClick).toHaveBeenCalledTimes(2);
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
