@@ -1,21 +1,40 @@
+import { withTimeout } from "../../../shared/lib/withTimeout";
 import { RealtimeVoice } from "./realtimeVoice";
 import { realtimeSecret } from "./realtimeVoiceClient";
 import { localVoiceBackend } from "./localVoiceClient";
-import { voiceRuntimeSettings, type VoiceSettings } from "./voiceSettings";
+import {
+  loadVoiceSettings,
+  subscribeVoiceSettings,
+  voiceRuntimeSettings,
+  type VoiceSettings,
+} from "./voiceSettings";
 import { voiceLanguageCode } from "../../../shared/model/voice-realtime/voiceLanguage";
 import { voicePlaybackTimeoutMs } from "./voicePlaybackDeadline";
 import { toast } from "../../../shared/ui/ToastRegion";
 import { playRenderedSpeech, shouldRenderSystemSpeech } from "./systemSpeechRender";
 import { voiceEngineMessage } from "./voiceEngineMessages";
-import { VOICE_OUTPUT_NOTICES, VOICE_OUTPUT_PROBLEMS, VoiceOutput } from "./voiceOutputDevice";
+import { VOICE_OUTPUT_PROBLEMS, VoiceOutput } from "./voiceOutputDevice";
+import { t } from "../../../shared/i18n";
 
 const SPEAKER_TOAST = "voice-preview-speaker";
-/** A preview has no call screen, so a speaker notice is a toast. */
-function showSpeakerNotice(message: string) {
-  if (message)
-    toast.show({ id: SPEAKER_TOAST, tone: "warning", title: voiceEngineMessage(message) });
-  else toast.dismiss(SPEAKER_TOAST);
+let stopWatchingChoice = () => {};
+/** A preview has no call screen, so a speaker notice is a toast. It leaves with the choice. */
+function showSpeakerNotice(message: string, choice: string) {
+  stopWatchingChoice();
+  stopWatchingChoice = () => {};
+  if (!message) {
+    toast.dismiss(SPEAKER_TOAST);
+    return;
+  }
+  toast.show({ id: SPEAKER_TOAST, tone: "warning", title: voiceEngineMessage(message) });
+  stopWatchingChoice = subscribeVoiceSettings(() => {
+    if ((loadVoiceSettings().speakerOutputId ?? "") !== choice) showSpeakerNotice("", choice);
+  });
 }
+const previewCutOff = () =>
+  new Error(t("The speaker had a problem, so the preview stopped. Try again."));
+/** How long a finished preview waits for its output to close. It is already silent. */
+const CLOSE_MS = 2_000;
 
 /** Output-only preview. Never acquires a microphone or grants tools. */
 export async function previewVoice(
@@ -61,6 +80,12 @@ export async function previewVoice(
       if (responseDone && !playing) completed();
     };
     void received.catch(() => {}); // A connect failure can precede the playback wait.
+    const stopWith = (failure: Error) => {
+      // First, because closing ends the playback, which looks like success.
+      fail(failure);
+      rejectComplete(failure);
+      voice.close();
+    };
     const voice = new RealtimeVoice(
       provider,
       {
@@ -80,14 +105,11 @@ export async function previewVoice(
         },
         tool: async () => ({ error: "Tools are disabled during voice preview." }),
         speakerNotice: showSpeakerNotice,
+        replyCutOff: () => stopWith(previewCutOff()),
         error: (message, fatal) => {
           // A preview that cannot be heard has failed, also while its connection is fine.
-          if (fatal || Object.values<string>(VOICE_OUTPUT_PROBLEMS).includes(message)) {
-            const failure = new Error(voiceEngineMessage(message));
-            voice.close();
-            fail(failure);
-            rejectComplete(failure);
-          }
+          if (fatal || Object.values<string>(VOICE_OUTPUT_PROBLEMS).includes(message))
+            stopWith(new Error(voiceEngineMessage(message)));
         },
       },
       code,
@@ -224,7 +246,7 @@ export async function previewVoice(
     for (const timer of starts) clearTimeout(timer);
     playback?.(false);
     void Promise.allSettled([
-      output?.close(),
+      output && withTimeout(output.close(), CLOSE_MS, "Audio output"),
       ...(id ? [localVoiceBackend.speechCancel(lease.lease, id)] : []),
       localVoiceBackend.release(lease.lease),
     ]).then(finish);
@@ -235,16 +257,16 @@ export async function previewVoice(
       stop();
       return;
     }
-    const failed = (message: string) => {
-      problem = new Error(voiceEngineMessage(message));
+    const failed = (cause: Error) => {
+      problem = cause;
       stop();
     };
     output = new VoiceOutput(false, {
       notice: showSpeakerNotice,
-      problem: failed,
+      problem: (message) => failed(new Error(voiceEngineMessage(message))),
       replaced: () => {
         // Nothing is lost before the first sound.
-        if (players) failed(VOICE_OUTPUT_NOTICES.restarted);
+        if (players) failed(previewCutOff());
       },
     });
     ({ id } = await localVoiceBackend.speak(lease.lease, text, code));

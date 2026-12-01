@@ -114,9 +114,12 @@ export async function openMicrophone(
     return stream;
   } catch (cause) {
     release?.();
+    // The caller ended this attempt, so nothing is wrong with the microphone.
+    if (signal?.aborted) throw cause;
     if (cause instanceof MicrophoneBusyError && !wake) {
+      // This lock belongs to bycoda, so closing other apps would not help.
       cause.message = t(
-        "The microphone could not start. Close other apps using it, check the input device in system sound settings, then try again.",
+        "bycoda is already using the microphone. Stop the other voice or recording, then try again.",
       );
       throw cause;
     }

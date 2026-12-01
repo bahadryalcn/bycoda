@@ -15,12 +15,9 @@ import {
 import { errorText } from "../../../shared/lib/errors";
 import { removeSpeechFillers, speechTranscript } from "./voiceTranscript";
 import type { TranscriptUtterance } from "./liveTranscript";
-import {
-  MICROPHONE_KEPT_NOTICE,
-  swapMicrophone,
-  voiceMicrophoneConstraints,
-} from "./microphoneSwap";
-import { openMicrophone, stopMicrophone } from "./microphoneAccess";
+import { MICROPHONE_KEPT_NOTICE, openVoiceMicrophone, swapMicrophone } from "./microphoneSwap";
+import { stopMicrophone } from "./microphoneAccess";
+import { VOICE_MICROPHONE_STEP_MS, voiceConnectionStep } from "./voiceConnectionStep";
 import { t } from "../../../shared/i18n";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { renderSystemSpeech, shouldRenderSystemSpeech } from "./systemSpeechRender";
@@ -38,11 +35,23 @@ type Callbacks = {
   partial?: (utterance: TranscriptUtterance | undefined) => void;
   state: (state: "speaking" | "transcribing" | "listening") => void;
   error: (message: string, fatal?: boolean) => void;
-  /** Replies play, but not on the chosen speaker; empty once they do. */
-  speakerNotice?: (message: string) => void;
+  /** See `VoiceOutputReports`. */
+  speakerNotice?: (message: string, choice: string) => void;
+  /** The rest of a reply could not be played. */
+  replyCutOff?: () => void;
   /** `MICROPHONE_KEPT_NOTICE`, or empty once the chosen microphone is open. */
-  microphoneNotice?: (message: string) => void;
+  microphoneNotice?: (message: string, choice: string) => void;
   playback?: (active: boolean) => void;
+};
+
+/** A piece of speech on the output. `offset` is how much of it earlier outputs played. */
+type SpeechPart = {
+  buffer: AudioBuffer;
+  epoch: number;
+  lead: number;
+  offset: number;
+  start: number;
+  ended: () => void;
 };
 
 /** New speech needed before the current turn is recognized again for display. */
@@ -83,6 +92,9 @@ export class LocalVoice {
   private microphoneSwap: Promise<void> = Promise.resolve();
   /** The open microphone. `conversation.deviceId` is the owner's latest choice. */
   private openDeviceId?: string;
+  /** Counts the owner's choices; each is tried once. */
+  private microphoneChoice = 0;
+  private triedMicrophone = 0;
   private capture?: AudioWorkletNode;
   private vad?: VoiceVad;
   private info?: LocalVoiceInfo;
@@ -104,7 +116,9 @@ export class LocalVoice {
   private binding?: SpeechBinding;
   private playbackEpoch = 0;
   private speechId?: string;
-  private playback = new Set<AudioBufferSourceNode>();
+  private playback = new Map<AudioBufferSourceNode, SpeechPart>();
+  /** Speech that waits until a replaced output can play, in order. */
+  private held?: SpeechPart[];
   private playbackStarts = new Map<AudioBufferSourceNode, ReturnType<typeof setTimeout>>();
   private playbackActive = false;
   /** Natural sentences are synthesized one after another (the Host speaks one at a time). */
@@ -143,14 +157,21 @@ export class LocalVoice {
         return;
       }
       const open = () => {
+        this.triedMicrophone = this.microphoneChoice;
         this.openDeviceId = this.conversation.deviceId;
-        return openMicrophone(voiceMicrophoneConstraints(this.openDeviceId), {
-          signal: this.lifetime.signal,
-        });
+        return openVoiceMicrophone(this.openDeviceId, this.lifetime.signal, (opening) =>
+          voiceConnectionStep(
+            "microphone",
+            "local",
+            opening,
+            VOICE_MICROPHONE_STEP_MS,
+            t("Voice could not start: microphone did not respond."),
+          ),
+        );
       };
       this.stream = await open().catch((cause: unknown) => {
         // The owner may have chosen another one because this one does not work.
-        if (this.closed || this.conversation.deviceId === this.openDeviceId) throw cause;
+        if (this.closed || this.microphoneChoice === this.triedMicrophone) throw cause;
         return open();
       });
       if (this.closed) {
@@ -204,7 +225,7 @@ export class LocalVoice {
       this.source.connect(this.capture);
       this.capture.connect(this.audio.destination);
       // Another one may have been chosen while this one was opening.
-      await this.switchMicrophone(this.conversation.deviceId);
+      await this.applyMicrophone();
       if (this.closed) return;
       this.heartbeat = setInterval(() => {
         if (this.info && !this.closed)
@@ -547,44 +568,90 @@ export class LocalVoice {
       problem: (message) => {
         if (!this.closed) this.callbacks.error(message);
       },
-      notice: (message) => {
-        if (!this.closed) this.callbacks.speakerNotice?.(message);
+      notice: (message, choice) => {
+        if (!this.closed) this.callbacks.speakerNotice?.(message, choice);
       },
       replaced: () => {
-        // A reply that plays is cut off. One that has not started plays on the new output.
-        if (this.playback.size) this.silence();
-        this.nextTime = undefined;
+        this.holdPlayback();
       },
     }));
   }
 
+  /** Moves speech that was not played yet from the old output to its replacement. */
+  private holdPlayback() {
+    const output = this.output!;
+    const now = output.context.currentTime;
+    for (const timer of this.playbackStarts.values()) clearTimeout(timer);
+    this.playbackStarts.clear();
+    const held: SpeechPart[] = [];
+    for (const [source, part] of this.playback) {
+      source.onended = null;
+      source.stop();
+      source.disconnect();
+      part.offset += Math.max(0, now - part.start);
+      if (part.offset < part.buffer.duration) held.push(part);
+      else part.ended();
+    }
+    this.playback.clear();
+    this.nextTime = undefined;
+    // The first wait also covers an output that is replaced while it lasts.
+    if (this.held) return;
+    this.held = held;
+    void output
+      .start(this.lifetime.signal)
+      .then(() => {
+        // `silence` empties it, so speech that was stopped during the wait never starts again.
+        for (const part of this.held ?? []) this.startPart(output, part);
+        this.held = undefined;
+        if (!this.playback.size) this.setPlayback(false);
+      })
+      .catch(() => {
+        // The output reports why it cannot play.
+        const lost = (this.held?.length ?? 0) + this.playback.size;
+        this.held = undefined;
+        if (this.closed || !lost) return;
+        this.silence();
+        this.callbacks.replyCutOff?.();
+      });
+  }
+
   /** Queues `buffer` after earlier audio; resolves when it finished playing or was stopped. */
   private schedule(output: VoiceOutput, buffer: AudioBuffer, epoch: number, lead: number) {
+    let ended = () => {};
+    const finished = new Promise<void>((resolve) => {
+      ended = resolve;
+    });
+    const part = { buffer, epoch, lead, offset: 0, start: 0, ended };
+    if (this.held) this.held.push(part);
+    else this.startPart(output, part);
+    return finished;
+  }
+
+  private startPart(output: VoiceOutput, part: SpeechPart) {
+    const { buffer, epoch, lead } = part;
     const { context, gain } = output;
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.connect(gain);
-    this.playback.add(source);
-    const finished = new Promise<void>((resolve) => {
-      source.onended = () => {
-        resolve();
-        const timer = this.playbackStarts.get(source);
-        if (timer !== undefined) clearTimeout(timer);
-        this.playbackStarts.delete(source);
-        source.disconnect();
-        this.playback.delete(source);
-        if (epoch === this.playbackEpoch && !this.playback.size) this.setPlayback(false);
-      };
-    });
+    this.playback.set(source, part);
+    source.onended = () => {
+      part.ended();
+      const timer = this.playbackStarts.get(source);
+      if (timer !== undefined) clearTimeout(timer);
+      this.playbackStarts.delete(source);
+      source.disconnect();
+      this.playback.delete(source);
+      if (epoch === this.playbackEpoch && !this.playback.size) this.setPlayback(false);
+    };
     // Continue right after queued audio; after a gap, buffer again against underruns.
     const start =
       this.nextTime !== undefined && this.nextTime > context.currentTime
         ? this.nextTime
         : context.currentTime + lead;
-    source.start(start);
+    part.start = start;
+    source.start(start, part.offset);
     this.watchPlaybackStart(source, context, start, epoch);
-    this.nextTime = start + buffer.duration;
-    return finished;
+    this.nextTime = start + buffer.duration - part.offset;
   }
 
   /**
@@ -684,11 +751,26 @@ export class LocalVoice {
   /** Moves capture to another microphone without ending the conversation. */
   switchMicrophone(deviceId: string | undefined): Promise<void> {
     this.conversation.deviceId = deviceId;
+    this.microphoneChoice++;
+    return this.applyMicrophone();
+  }
+
+  private applyMicrophone(): Promise<void> {
     this.microphoneSwap = this.microphoneSwap.then(async () => {
       // Before the capture exists, `connect` applies the latest choice itself.
       if (this.closed || !this.audio || !this.stream || !this.source || !this.capture) return;
+      const choice = this.microphoneChoice;
       const previous = this.openDeviceId;
       const wanted = this.conversation.deviceId;
+      const notice = (message: string) => {
+        // A newer choice is tried next and gives its own notice.
+        if (choice === this.microphoneChoice)
+          this.callbacks.microphoneNotice?.(message, wanted ?? "");
+      };
+      // Every queued switch uses the latest choice, so the others have nothing left to do.
+      if (choice !== this.triedMicrophone || previous === wanted) notice("");
+      if (choice === this.triedMicrophone) return;
+      this.triedMicrophone = choice;
       if (previous === wanted) return;
       this.vad?.reset();
       this.clearPartial();
@@ -712,7 +794,7 @@ export class LocalVoice {
         this.stream = next.stream;
         this.source = next.source;
         this.openDeviceId = next.deviceId;
-        this.callbacks.microphoneNotice?.(next.deviceId === wanted ? "" : MICROPHONE_KEPT_NOTICE);
+        if (next.deviceId !== wanted) notice(MICROPHONE_KEPT_NOTICE);
       } catch {
         if (this.closed) return;
         this.close();
@@ -733,7 +815,8 @@ export class LocalVoice {
     for (const timer of this.playbackStarts.values()) clearTimeout(timer);
     this.playbackStarts.clear();
     this.setPlayback(false);
-    for (const source of this.playback) {
+    if (this.held) this.held = [];
+    for (const source of this.playback.keys()) {
       source.stop();
       source.disconnect();
     }

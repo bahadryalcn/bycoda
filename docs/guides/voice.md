@@ -29,19 +29,32 @@ the screen releases capture and removes the recording.
 operating system, also when its default changes during a call. If the chosen device is
 unplugged, replies play on the system default until it returns. If the chosen speaker
 cannot be opened or the system cannot switch speakers, replies play on the system
-default and the call goes on. A notice that you can dismiss says so once per speaker
-and call. Outside a call, previews and spoken briefings show it as a notification. If
-a switch does not finish within 4 seconds, bycoda restarts audio on the system default
-and shows a notice. If the default itself stopped responding, the notice appears each
-time. A reply that was playing is cut off; its text stays in the conversation. To try
+default and the call goes on. A notice that you can dismiss says so once, until that
+speaker plays or you choose another one. It goes away when it is no longer true.
+Outside a call, previews and spoken briefings show it as a notification. If a switch
+does not finish within 4 seconds, bycoda restarts audio on the system default and shows
+a notice. If the default itself had the problem, the notice appears each time. To try
 that speaker again, choose another one and then choose it again, reconnect it, or start
-a new call. If the system stops audio playback, bycoda starts it again and plays the
-waiting reply. If that fails, or the system default cannot be opened, the companion
-shows the error.
+a new call.
+
+After such a restart, replies in local voices that bycoda plays itself, rendered
+previews and briefings, and the request to repeat lost speech continue where they
+stopped. OpenAI and Grok replies cannot continue. The rest of their audio is dropped,
+their text stays in the conversation, and a notice says so each time. Natural and cloud
+previews stop with a message. If the system stops audio playback, bycoda starts it again
+and plays the waiting reply. If that fails, or the system default cannot be opened, the
+companion shows the error.
+
+Muting the microphone or speaker, ending voice, **Stop speaking**, your recognized
+words or a new reply stop the request to repeat lost speech. It does not continue on
+another speaker while you talk.
 
 If you choose another microphone while voice connects or during a call, voice uses your
-latest choice. If that microphone cannot be opened, voice goes back to the previous one
-and says so.
+latest choice and tries it once. If it cannot be opened, or does not open within 15
+seconds during a call, voice goes back to the previous one and says so. Choose it again
+to try it again. While voice connects, a microphone may take up to 60 seconds, for
+example while you answer the permission request. If bycoda itself already uses the
+microphone, the message says so.
 
 Realtime and natural local voices follow **Audio output**. In the Windows desktop app,
 so do **System voice** replies, previews, spoken briefings and the request to repeat

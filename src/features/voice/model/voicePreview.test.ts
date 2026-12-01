@@ -113,10 +113,10 @@ it("starts a paused synthesizer and reports a system sample that fails while it 
   utterance.onerror();
   await expect(result).rejects.toThrow("Voice playback failed.");
 });
-it("fails a natural preview whose output is replaced while it plays", async () => {
+it("says that a natural preview stopped, also when its old output never closes", async () => {
   vi.useFakeTimers();
   const start = vi.fn();
-  const close = vi.fn(async () => {});
+  const close = vi.fn(() => new Promise<void>(() => {}));
   vi.stubGlobal(
     "AudioContext",
     class {
@@ -124,7 +124,7 @@ it("fails a natural preview whose output is replaced while it plays", async () =
       currentTime = 0;
       destination = {};
       addEventListener = () => {};
-      createGain = () => ({ connect: vi.fn(), gain: { value: 1 } });
+      createGain = () => ({ connect: vi.fn(), disconnect: vi.fn(), gain: { value: 1 } });
       createAnalyser = () => ({});
       setSinkId = () => new Promise(() => {});
       resume = async () => {};
@@ -144,11 +144,11 @@ it("fails a natural preview whose output is replaced while it plays", async () =
     new AbortController().signal,
     vi.fn(),
   );
-  const failed = expect(result).rejects.toThrow(VOICE_OUTPUT_NOTICES.restarted);
+  const failed = expect(result).rejects.toThrow("so the preview stopped");
   await vi.advanceTimersByTimeAsync(10);
   expect(start).toHaveBeenCalledOnce();
   saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "desk-speaker" });
-  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS + 1_000);
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS + 3_000);
   await failed;
   expect(close).toHaveBeenCalledOnce();
   expect(mock.release).toHaveBeenCalledWith("preview");
@@ -181,7 +181,7 @@ it("shows a speaker notice and goes on, but fails when it cannot be heard", asyn
     { complete: true },
   );
   await vi.waitFor(() => expect(mock.speak).toHaveBeenCalled());
-  mock.callbacks.speakerNotice(VOICE_OUTPUT_NOTICES.selected);
+  mock.callbacks.speakerNotice(VOICE_OUTPUT_NOTICES.selected, "");
   expect(show).toHaveBeenCalledWith(
     expect.objectContaining({ tone: "warning", title: VOICE_OUTPUT_NOTICES.selected }),
   );
@@ -189,8 +189,39 @@ it("shows a speaker notice and goes on, but fails when it cannot be heard", asyn
   mock.callbacks.error(VOICE_OUTPUT_PROBLEMS.default, false);
   await expect(result).rejects.toThrow(VOICE_OUTPUT_PROBLEMS.default);
   expect(mock.close).toHaveBeenCalled();
-  mock.callbacks.speakerNotice("");
+  mock.callbacks.speakerNotice("", "");
   show.mockRestore();
+});
+it("takes a speaker notice away when the choice changes", async () => {
+  const dismiss = vi.spyOn(toast, "dismiss");
+  const abort = new AbortController();
+  const result = previewVoice(settings, "tr-TR", "Arif", abort.signal, vi.fn());
+  await vi.waitFor(() => expect(mock.speak).toHaveBeenCalled());
+  saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "desk-speaker" });
+  mock.callbacks.speakerNotice(VOICE_OUTPUT_NOTICES.selected, "desk-speaker");
+  expect(dismiss).not.toHaveBeenCalled();
+  saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "" });
+  expect(dismiss).toHaveBeenCalledOnce();
+  abort.abort();
+  await result;
+  dismiss.mockRestore();
+});
+it.each([
+  ["its reply was cut off", () => mock.callbacks.replyCutOff(), "so the preview stopped"],
+  [
+    "it cannot be heard",
+    () => mock.callbacks.error(VOICE_OUTPUT_PROBLEMS.default, false),
+    VOICE_OUTPUT_PROBLEMS.default,
+  ],
+])("fails a cloud preview when %s, although closing ends the playback", async (_n, stop, says) => {
+  const result = previewVoice(settings, "tr-TR", "Arif", new AbortController().signal, vi.fn());
+  await vi.waitFor(() => expect(mock.speak).toHaveBeenCalled());
+  mock.close.mockImplementationOnce(() => mock.callbacks.playback(false));
+  mock.callbacks.playback(true);
+  mock.callbacks.replyDone();
+  stop();
+  await expect(result).rejects.toThrow(says);
+  expect(mock.close).toHaveBeenCalled();
 });
 it("plays a rendered system voice on the routed output and waits for its end", async () => {
   const speak = vi.fn();
@@ -301,7 +332,7 @@ it("natural completion waits for queued playback to end and releases its existin
       currentTime = 0;
       destination = {};
       addEventListener = () => {};
-      createGain = () => ({ connect: vi.fn(), gain: { value: 1 } });
+      createGain = () => ({ connect: vi.fn(), disconnect: vi.fn(), gain: { value: 1 } });
       createAnalyser = () => ({});
       resume = async () => {};
       close = close;

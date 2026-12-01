@@ -58,10 +58,9 @@ function fakeContext(setSinkId: (id: Sink) => Promise<void> = async () => {}) {
   });
   return context;
 }
-const route = (context: unknown, avoid?: string) => {
+const route = (context: unknown, previous?: { choice: string; notice?: string }) => {
   const reports = { problem: vi.fn(), notice: vi.fn(), stuck: vi.fn() };
-  routeVoiceOutput(context as AudioContext, reports, avoid);
-  return reports;
+  return { ...reports, ...routeVoiceOutput(context as AudioContext, reports, previous) };
 };
 
 it("gives up a speaker that never opens, with its notice, and ignores its late result", async () => {
@@ -73,12 +72,11 @@ it("gives up a speaker that never opens, with its notice, and ignores its late r
   await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS - 1);
   expect(stuck).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1);
-  expect(stuck.mock.calls).toEqual([["headset"]]);
-  expect(notice.mock.calls).toEqual([[VOICE_OUTPUT_NOTICES.selected]]);
+  expect(stuck.mock.calls).toEqual([["headset", VOICE_OUTPUT_NOTICES.selected]]);
   open();
   choose("speakers");
   await settle();
-  expect(notice).toHaveBeenCalledOnce();
+  expect(notice).not.toHaveBeenCalled();
   expect(problem).not.toHaveBeenCalled();
   expect(context.setSinkId).toHaveBeenCalledOnce();
 });
@@ -90,12 +88,11 @@ it.each([
   vi.useFakeTimers();
   let call = 0;
   const context = fakeContext(() => (++call === hangs ? never() : Promise.resolve()));
-  const { notice, stuck } = route(context);
+  const { stuck } = route(context);
   await settle();
   plug([output("default", "headset"), output("headset")]);
   await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
-  expect(notice.mock.calls).toEqual([[VOICE_OUTPUT_NOTICES.restarted]]);
-  expect(stuck.mock.calls).toEqual([[""]]);
+  expect(stuck.mock.calls).toEqual([["", VOICE_OUTPUT_NOTICES.restarted]]);
 });
 
 it("starts over when the default is refused after the stream was dropped", async () => {
@@ -106,8 +103,9 @@ it("starts over when the default is refused after the stream was dropped", async
   await settle();
   plug([output("default", "headset"), output("headset")]);
   await settle();
-  expect(problem.mock.calls).toEqual([[VOICE_OUTPUT_PROBLEMS.default]]);
-  expect(stuck.mock.calls).toEqual([[""]]);
+  // It is a problem only if the replacement fails too.
+  expect(problem).not.toHaveBeenCalled();
+  expect(stuck.mock.calls).toEqual([["", VOICE_OUTPUT_NOTICES.restarted]]);
 });
 
 it("bounds the fallback of a refused speaker too", async () => {
@@ -116,16 +114,59 @@ it("bounds the fallback of a refused speaker too", async () => {
   const context = fakeContext((id) =>
     id === "headset" ? Promise.reject(new DOMException("no", "NotAllowedError")) : never(),
   );
-  const { notice, stuck } = route(context);
+  const { stuck } = route(context);
   await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
-  expect(notice.mock.calls).toEqual([[VOICE_OUTPUT_NOTICES.selected]]);
-  expect(stuck.mock.calls).toEqual([["headset"]]);
+  expect(stuck.mock.calls).toEqual([["headset", VOICE_OUTPUT_NOTICES.selected]]);
+});
+
+it("gives each refused speaker its own notice and withdraws it with the choice", async () => {
+  choose("headset");
+  const context = fakeContext(async (id) => {
+    if (id) throw new DOMException("no", "NotAllowedError");
+  });
+  const { notice } = route(context);
+  await settle();
+  choose("speakers");
+  await settle();
+  choose("");
+  await settle();
+  expect(notice.mock.calls).toEqual([
+    [VOICE_OUTPUT_NOTICES.selected, "headset"],
+    ["", "speakers"],
+    [VOICE_OUTPUT_NOTICES.selected, "speakers"],
+    ["", ""],
+  ]);
+});
+
+it("does nothing more once it is stopped, also when its context stays open", async () => {
+  vi.useFakeTimers();
+  let call = 0;
+  let dropped = () => {};
+  const context = fakeContext(() =>
+    ++call === 1 ? new Promise<void>((resolve) => (dropped = resolve)) : Promise.resolve(),
+  );
+  const { stop, notice, problem, stuck } = route(context);
+  await settle();
+  plug([output("default", "headset"), output("headset")]);
+  await settle();
+  expect(context.setSinkId).toHaveBeenCalledOnce();
+  context.to("suspended");
+  context.resume.mockClear();
+  stop();
+  dropped();
+  choose("headset");
+  plug([output("default", "speakers"), output("speakers")]);
+  context.to("suspended");
+  await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS + VOICE_OUTPUT_RESUME_MS);
+  expect(context.setSinkId).toHaveBeenCalledOnce();
+  for (const report of [context.resume, notice, problem, stuck])
+    expect(report).not.toHaveBeenCalled();
 });
 
 it("tries a stuck speaker again only after the devices or the choice change", async () => {
   choose("headset");
   const context = fakeContext();
-  route(context, "headset");
+  route(context, { choice: "headset" });
   media.dispatchEvent(new Event("devicechange"));
   await settle();
   expect(context.setSinkId).not.toHaveBeenCalledWith("headset");
@@ -158,14 +199,17 @@ it("resumes a clock that stayed stopped when the devices change", async () => {
 function stubContexts(setSinkId: (id: Sink) => Promise<void>) {
   const contexts: (ReturnType<typeof fakeContext> & {
     close: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
     volume: { value: number };
   })[] = [];
   vi.stubGlobal("AudioContext", function () {
     const volume = { value: 1 };
+    const disconnect = vi.fn();
     const context = Object.assign(fakeContext(setSinkId), {
       volume,
+      disconnect,
       destination: {},
-      createGain: () => ({ connect: vi.fn(), gain: volume }),
+      createGain: () => ({ connect: vi.fn(), disconnect, gain: volume }),
       createAnalyser: () => ({ connect: vi.fn() }),
       close: vi.fn(async () => context.to("closed")),
     });
@@ -193,6 +237,9 @@ it("replaces a stuck output with one on the default, keeps it muted and closes t
   expect(reports.replaced).toHaveBeenCalledOnce();
   expect(contexts).toHaveLength(2);
   expect(contexts[0]!.close).toHaveBeenCalledOnce();
+  // It is silent even if it never closes.
+  expect(contexts[0]!.disconnect).toHaveBeenCalledBefore(contexts[0]!.close);
+  expect(reports.notice.mock.calls).toEqual([[VOICE_OUTPUT_NOTICES.selected, "headset"]]);
   expect(contexts[1]!.volume.value).toBe(0);
   open();
   await settle();
@@ -213,8 +260,41 @@ it("uses a newer choice when the one before it gets stuck", async () => {
   choose("speakers");
   await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
   expect(contexts[1]!.setSinkId.mock.calls).toEqual([["speakers"]]);
-  expect(reports.notice.mock.calls).toEqual([[""]]);
+  expect(reports.notice.mock.calls).toEqual([["", "speakers"]]);
   await voice.close();
+});
+
+it("only gives a notice when the dropped default is refused and its replacement works", async () => {
+  const contexts = stubContexts(async (id) => {
+    if (id === "") throw new DOMException("no", "NotAllowedError");
+  });
+  const reports = { problem: vi.fn(), notice: vi.fn(), replaced: vi.fn() };
+  const voice = new VoiceOutput(false, reports);
+  await settle();
+  plug([output("default", "headset"), output("headset")]);
+  await settle();
+  expect(contexts).toHaveLength(2);
+  expect(reports.problem).not.toHaveBeenCalled();
+  expect(reports.notice.mock.calls).toEqual([[VOICE_OUTPUT_NOTICES.restarted, ""]]);
+  await voice.close();
+});
+
+it("is silent and reacts to nothing once it is closed, also when closing never finishes", async () => {
+  const contexts = stubContexts(async () => {});
+  const reports = { problem: vi.fn(), notice: vi.fn(), replaced: vi.fn() };
+  const voice = new VoiceOutput(false, reports);
+  await settle();
+  contexts[0]!.close.mockImplementation(never);
+  void voice.close();
+  expect(contexts[0]!.disconnect).toHaveBeenCalledBefore(contexts[0]!.close);
+  choose("headset");
+  plug([output("default", "headset"), output("headset")]);
+  await settle();
+  expect(contexts[0]!.setSinkId).not.toHaveBeenCalled();
+  expect(reports.notice).not.toHaveBeenCalled();
+  expect(voice.closed).toBe(false);
+  void voice.close();
+  expect(contexts[0]!.close).toHaveBeenCalledOnce();
 });
 
 it("reports a replacement whose clock does not start", async () => {
@@ -240,6 +320,8 @@ it("reports a replacement whose clock does not start", async () => {
   expect(reports.problem).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_RESUME_MS);
   expect(reports.problem.mock.calls).toEqual([[VOICE_OUTPUT_PROBLEMS.suspended]]);
+  // Nothing plays, so the notice about the default is no longer true.
+  expect(reports.notice).toHaveBeenLastCalledWith("", "headset");
   await voice.close();
 });
 
@@ -262,12 +344,16 @@ it("reports a problem when a stuck output cannot be replaced", async () => {
   choose("headset");
   stubContexts(never);
   const reports = { problem: vi.fn(), notice: vi.fn(), replaced: vi.fn() };
-  new VoiceOutput(false, reports);
+  const voice = new VoiceOutput(false, reports);
   vi.stubGlobal("AudioContext", function () {
     throw new Error("no more contexts");
   });
   await vi.advanceTimersByTimeAsync(VOICE_OUTPUT_SWITCH_MS);
   expect(reports.problem).toHaveBeenCalledWith(VOICE_OUTPUT_PROBLEMS.default);
+  expect(reports.notice).not.toHaveBeenCalled();
+  await expect(voice.start(new AbortController().signal)).rejects.toThrow(
+    VOICE_OUTPUT_PROBLEMS.default,
+  );
 });
 
 it("plays on the saved output and follows later changes until the context closes", async () => {
@@ -317,7 +403,7 @@ it("falls back while the chosen output is gone and uses it again when it returns
   expect(context.setSinkId).toHaveBeenLastCalledWith("headset");
   // The speaker list already says that a missing device is unavailable.
   expect(problem).not.toHaveBeenCalled();
-  expect(notice.mock.calls.flat().filter(Boolean)).toEqual([]);
+  expect(notice.mock.calls.filter(([message]) => message)).toEqual([]);
 });
 
 it("never lets a slow failure undo a newer choice", async () => {
@@ -350,12 +436,12 @@ it("gives one notice for a refused speaker, withdraws it, and reports a dead def
   await settle();
   media.dispatchEvent(new Event("devicechange"));
   await settle();
-  expect(notice.mock.calls).toEqual([[VOICE_OUTPUT_NOTICES.selected]]);
+  expect(notice.mock.calls).toEqual([[VOICE_OUTPUT_NOTICES.selected, "headset"]]);
   expect(problem).not.toHaveBeenCalled();
   blockHeadset = false;
   media.dispatchEvent(new Event("devicechange"));
   await settle();
-  expect(notice).toHaveBeenLastCalledWith("");
+  expect(notice).toHaveBeenLastCalledWith("", "headset");
   blockHeadset = true;
   blockDefault = true;
   choose("speakers");
@@ -370,7 +456,7 @@ it("says so when the platform cannot play on the chosen output", async () => {
   expect(notice).not.toHaveBeenCalled();
   choose("headset");
   await settle();
-  expect(notice.mock.calls).toEqual([[VOICE_OUTPUT_NOTICES.unsupported]]);
+  expect(notice.mock.calls).toEqual([[VOICE_OUTPUT_NOTICES.unsupported, "headset"]]);
   expect(problem).not.toHaveBeenCalled();
 });
 

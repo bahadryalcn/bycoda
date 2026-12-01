@@ -45,9 +45,9 @@ export async function playRenderedSpeech(
   language: string,
   options: {
     signal: AbortSignal;
-    /** One of `VOICE_OUTPUT_NOTICES`, or empty once the chosen speaker plays. */
-    notice: (message: string) => void;
-    /** Asked last, right before the sound. */
+    /** See `VoiceOutputReports`. */
+    notice: (message: string, choice: string) => void;
+    /** Asked last, right before the sound, also when it continues on a replaced output. */
     mayStart?: () => boolean;
   },
 ): Promise<{ ended: Promise<void> } | undefined> {
@@ -69,29 +69,53 @@ export async function playRenderedSpeech(
     fail = reject;
   }).finally(() => {
     signal.removeEventListener("abort", finish);
+    halt();
     void output.close().catch(() => {});
   });
   void ended.catch(() => {}); // The caller may only need to know that it started.
   signal.addEventListener("abort", finish, { once: true });
   const buffers: AudioBuffer[] = [];
-  let played = 0;
+  let sources: AudioBufferSourceNode[] = [];
+  /** Seconds of all parts that were played on replaced outputs. */
+  let position = 0;
+  /** When the sound starts on the current output's clock, once it is scheduled. */
+  let startedAt: number | undefined;
   let playing = false;
   let restarts = 0;
   let problem: Error | undefined;
-  /** Plays what has not ended yet. */
+  /** Stops the sound and keeps its position. */
+  const halt = () => {
+    for (const source of sources) {
+      source.onended = null;
+      source.stop();
+      source.disconnect();
+    }
+    sources = [];
+    if (startedAt !== undefined) position += Math.max(0, output.context.currentTime - startedAt);
+    startedAt = undefined;
+  };
+  /** Plays from the position to the end. */
   const play = () => {
     const { context, gain } = output;
     let at = context.currentTime + 0.05;
-    for (const buffer of buffers.slice(played)) {
+    let skip = position;
+    startedAt = at;
+    for (const buffer of buffers) {
+      if (skip >= buffer.duration) {
+        skip -= buffer.duration;
+        continue;
+      }
       const source = context.createBufferSource();
       source.buffer = buffer;
       source.connect(gain);
-      source.onended = () => {
-        if (context === output.context && ++played === buffers.length) finish();
-      };
-      source.start(at);
-      at += buffer.duration;
+      source.start(at, skip);
+      at += buffer.duration - skip;
+      skip = 0;
+      sources.push(source);
     }
+    const last = sources[sources.length - 1];
+    if (last) last.onended = () => finish();
+    else finish();
   };
   const output = new VoiceOutput(false, {
     notice,
@@ -100,12 +124,15 @@ export async function playRenderedSpeech(
       fail(problem);
     },
     replaced: () => {
-      // The part that was cut off starts again on the new output.
       if (!playing) return;
+      halt();
+      if (!mayStart()) return finish();
       const restart = ++restarts;
       void output.start(signal).then(() => {
         // Another replacement during the wait has its own restart.
-        if (restart === restarts && !signal.aborted && !problem) play();
+        if (restart !== restarts || signal.aborted || problem) return;
+        if (mayStart()) play();
+        else finish();
       }, fail);
     },
   });

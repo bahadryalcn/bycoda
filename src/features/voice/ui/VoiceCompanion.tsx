@@ -452,6 +452,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   // Not an error: the call works, only on another speaker.
   const [speakerNotice, setSpeakerNotice] = useState({ text: "", device: "" });
   const [microphoneNotice, setMicrophoneNotice] = useState({ text: "", device: "" });
+  const [replyCutOff, setReplyCutOff] = useState(false);
   /** The speakers this call has already given a notice about, across its reconnects. */
   const noticedSpeakers = useRef(new Set<string>());
   const ownerSpeech = useRef("");
@@ -1141,6 +1142,16 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const [reconnect] = useState(() => new VoiceReconnectScheduler());
   const stableTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** Stops the app's own spoken line, which plays outside the voice engine. */
+  const localLine = useRef<AbortController | null>(null);
+  function stopLocalLine() {
+    localLine.current?.abort();
+    localLine.current = null;
+  }
+  function stopSpeaking() {
+    stopLocalLine();
+    client.current?.silence();
+  }
   /** Outcomes of tool calls that finished after their provider session closed. */
   const droppedTools = useRef<VoiceDroppedTool[]>([]);
   const recentTurns = useRef<
@@ -1152,6 +1163,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const narrationClosure = useRef<Promise<void>>(Promise.resolve());
   const retirementKeys = useRef(new Map<RealtimeVoice | LocalVoice, Set<string>>());
   function closeVoiceRuntime() {
+    stopLocalLine();
     const runtime = client.current;
     narrationAbort.current?.abort();
     const narration = narrationPlayback.current;
@@ -3429,10 +3441,21 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       voice.cancelNotice();
       const language = voiceLanguageCode(languageLock) ?? locale.split("-")[0];
       const wanted = () => generation.current === epoch && lostSpeech.current;
+      stopLocalLine();
+      const stop = new AbortController();
+      localLine.current = stop;
+      let started = false;
       void voiceLostSpeechLine(language)
         .then(async (line) => {
           if (!wanted()) return;
-          const spoken = await speakLocalLine(line, language, () => wanted() && voice.quiet);
+          // Also asked when the line continues after its speaker had a problem.
+          const spoken = await speakLocalLine(
+            line,
+            language,
+            stop.signal,
+            () => generation.current === epoch && (started || lostSpeech.current) && voice.quiet,
+          );
+          started = spoken;
           if (!wanted()) return;
           if (spoken) lostSpeech.current = false;
           // Someone started to talk while the line was prepared.
@@ -3449,18 +3472,22 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   function dismissDeviceNotices() {
     dismissSpeakerNotice();
     setMicrophoneNotice({ text: "", device: "" });
+    setReplyCutOff(false);
   }
-  function noteMicrophone(epoch: number, value: string) {
+  function noteMicrophone(epoch: number, value: string, device: string) {
     if (generation.current !== epoch) return;
-    const device = loadVoiceSettings().microphoneId ?? "";
     setMicrophoneNotice({ text: value && voiceEngineMessage(value), device });
   }
-  /** One notice per speaker and call, but each restart has its own; an empty text withdraws it. */
-  function noteSpeaker(epoch: number, value: string) {
+  /**
+   * One notice per speaker until it plays or the choice changes, also after a reconnect, but each
+   * restart has its own. An empty text withdraws it.
+   */
+  function noteSpeaker(epoch: number, value: string, device: string) {
     if (generation.current !== epoch) return;
-    const device = loadVoiceSettings().speakerOutputId ?? "";
-    if (!value) dismissSpeakerNotice();
-    else if (value === VOICE_OUTPUT_NOTICES.restarted || !noticedSpeakers.current.has(device)) {
+    if (!value) {
+      noticedSpeakers.current.clear();
+      dismissSpeakerNotice();
+    } else if (value === VOICE_OUTPUT_NOTICES.restarted || !noticedSpeakers.current.has(device)) {
       noticedSpeakers.current.add(device);
       setSpeakerNotice({ text: voiceEngineMessage(value), device });
     }
@@ -3611,6 +3638,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
             carryWork(text);
             unansweredTurn.current = text;
             lostSpeech.current = false;
+            // The owner's words are answered next, so the request to repeat them is over.
+            stopLocalLine();
+            setReplyCutOff(false);
             void spokenLanguage.current!.record(text).catch(() => {});
             rememberTurn("user", text);
             const history = activeHistoryBinding.current,
@@ -3631,6 +3661,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           return () => captureTurn(snapshot);
         },
         playback: (active) => {
+          // A reply and the app's own line never talk over each other.
+          if (generation.current === epoch && active) stopLocalLine();
           if (generation.current === epoch && voiceDisclosureCurrent()) setPlayback(active);
         },
         tool: (name, args, wait) => realtimeTool(name, args, epoch, undefined, wait),
@@ -3661,8 +3693,11 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           if (fatal) close();
           setError(voiceEngineMessage(value));
         },
-        speakerNotice: (value) => noteSpeaker(epoch, value),
-        microphoneNotice: (value) => noteMicrophone(epoch, value),
+        speakerNotice: (value, device) => noteSpeaker(epoch, value, device),
+        replyCutOff: () => {
+          if (generation.current === epoch) setReplyCutOff(true);
+        },
+        microphoneNotice: (value, device) => noteMicrophone(epoch, value, device),
       },
       locale.split("-")[0],
       audioLevel,
@@ -4059,6 +4094,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
               lastSpokenCode.current;
             void spokenLanguage.current!.record(result.text, result.language).catch(() => {});
           }
+          setReplyCutOff(false);
           void onSpeech(result.text, binding, epoch);
         },
         partial: (utterance) => {
@@ -4076,8 +4112,11 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
             setError(voiceEngineMessage(value));
           }
         },
-        speakerNotice: (value) => noteSpeaker(epoch, value),
-        microphoneNotice: (value) => noteMicrophone(epoch, value),
+        speakerNotice: (value, device) => noteSpeaker(epoch, value, device),
+        replyCutOff: () => {
+          if (generation.current === epoch) setReplyCutOff(true);
+        },
+        microphoneNotice: (value, device) => noteMicrophone(epoch, value, device),
       },
       voiceLanguageCode(languageLock) ?? locale.split("-")[0],
       voiceRuntimeSettings(loadVoiceSettings()),
@@ -4133,12 +4172,15 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   // detached window mirrors this text, so it keeps sampling while the main window is hidden.
   const hearingInput = useVoiceHearing(audioLevel, status === "live" && !muted, detached);
   function toggleMute() {
+    // A muted owner wants quiet, and one who unmutes is about to talk.
+    stopLocalLine();
     setLastAdmittedSpeechAt(null);
     client.current?.mute(!muted);
     setMuted(!muted);
   }
   function beginPushToTalk() {
     if (status !== "live" || !mutedRef.current || !client.current?.beginPushToTalk()) return false;
+    stopLocalLine();
     pushToTalkHeld.current = true;
     setMuted(false);
     return true;
@@ -4164,6 +4206,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   });
   function toggleSpeaker() {
     speakerMutedRef.current = !speakerMutedRef.current;
+    if (speakerMutedRef.current) stopLocalLine();
     if (speakerMutedRef.current && briefingAbort.current && !briefingAbort.current.signal.aborted) {
       briefingAbort.current.abort();
       setPlayback(false);
@@ -4222,7 +4265,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     } else if (command === "beginPushToTalk") beginPushToTalk();
     else if (command === "endPushToTalk") endPushToTalk();
     else if (command === "cancelPushToTalk") cancelPushToTalk();
-    else if (command === "silence") client.current?.silence();
+    else if (command === "silence") stopSpeaking();
     else if (command === "dismissError") setError("");
     else if (command === "dismissSpeakerNotice") dismissDeviceNotices();
     else if (command === "disconnect") close();
@@ -4250,6 +4293,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const bodyVisible = jobReviewVisible && historyScopeVisible;
   useLayoutEffect(() => {
     if (!bodyVisible) {
+      stopLocalLine();
       client.current?.silence();
       if (status === "live" || status === "connecting" || status === "reconnecting")
         stopCapture("ready", true);
@@ -4262,6 +4306,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const shownDeviceNotice =
     status === "live" || status === "reconnecting"
       ? [
+          replyCutOff && t("The reply was cut off. Ask again."),
           speakerNotice.device === (settings.speakerOutputId ?? "") && speakerNotice.text,
           microphoneNotice.device === (settings.microphoneId ?? "") && microphoneNotice.text,
         ]
@@ -4826,7 +4871,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         }}
         onToggleMute={toggleMute}
         onToggleSpeaker={toggleSpeaker}
-        onSilence={() => client.current?.silence()}
+        onSilence={stopSpeaking}
         onFinish={() => client.current?.finishTurn()}
         onManualChange={setManualTurnEnd}
       />

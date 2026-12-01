@@ -1,5 +1,6 @@
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
+  VOICE_RETIREMENT_MS,
   registerVoiceGenerationRetirement,
   retireVoiceGeneration,
   recordVoiceGenerationClosure,
@@ -13,6 +14,9 @@ import {
 const native = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true, invoke: native.invoke }));
 const source = { environmentId: "host", threadId: "room" };
+afterEach(() => {
+  vi.useRealTimers();
+});
 const input = (generationKey: string) => ({
   generationKey,
   requestId: "retire",
@@ -173,6 +177,24 @@ it("waits actual runtime settlement and coalesces retirement without reconnectin
   expect(await first).toEqual({ retired: true, generationKey: "runtime" });
   await duplicate;
   expect(await retireVoiceGeneration(input("runtime"), source)).toMatchObject({ retired: true });
+  expect(retire).toHaveBeenCalledOnce();
+});
+it("answers when a closure never finishes, certifies nothing, and accepts it when it is late", async () => {
+  vi.useFakeTimers();
+  const settled = Promise.withResolvers<void>();
+  const retire = vi.fn(() => settled.promise);
+  registerVoiceGenerationRetirement("hung-runtime", () => source, retire);
+  for (let request = 0; request < 2; request++) {
+    const refused = expect(retireVoiceGeneration(input("hung-runtime"), source)).rejects.toThrow(
+      "timed out",
+    );
+    await vi.advanceTimersByTimeAsync(VOICE_RETIREMENT_MS);
+    await refused;
+  }
+  settled.resolve();
+  await expect(retireVoiceGeneration(input("hung-runtime"), source)).resolves.toMatchObject({
+    retired: true,
+  });
   expect(retire).toHaveBeenCalledOnce();
 });
 it("cannot attest an unknown generation, another Room or failed runtime cleanup", async () => {

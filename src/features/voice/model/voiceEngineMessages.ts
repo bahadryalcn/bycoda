@@ -61,8 +61,8 @@ const engineSentences = (): [string, string][] => [
     t("This system cannot switch speakers. Replies play on the system default."),
   ],
   [
-    "The speaker stopped responding. Audio was restarted on the system default.",
-    t("The speaker stopped responding. Audio was restarted on the system default."),
+    "The speaker had a problem. Audio was restarted on the system default.",
+    t("The speaker had a problem. Audio was restarted on the system default."),
   ],
   [
     "The selected microphone could not be opened. Voice still uses the previous one.",
