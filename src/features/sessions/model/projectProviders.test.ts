@@ -10,6 +10,7 @@ import {
   setProjectProviderAccount,
   projectProviderSettingsPersisted,
   projectProvidersRevision,
+  storedProjectAccountId,
   rebaseProjectProviders,
   setProjectSessionDefaults,
   setProjectDefaultModel,
@@ -148,6 +149,18 @@ describe("group provider settings", () => {
   afterEach(() => {
     setProjectGroupChainReader(undefined);
     vi.unstubAllGlobals();
+  });
+
+  it("uses the nearest account over one pinned in an outer group", () => {
+    setProjectDefaultProvider(groupProviderKey("outer"), "claude", "claude:a", "a");
+    setProjectProviderAccount(groupProviderKey("inner"), "claude", "b");
+    expect(storedProjectAccountId("/repo/a", "claude")).toBe("b");
+    setProjectProviderAccount("/repo/a", "claude", "c");
+    expect(storedProjectAccountId("/repo/a", "claude")).toBe("c");
+    expect(loadProjectProviderSettings("/repo/a")).toMatchObject({
+      defaultHarness: "claude",
+      defaultAccount: "c",
+    });
   });
 
   it("resolves project over nearest group over outer group, field by field", () => {

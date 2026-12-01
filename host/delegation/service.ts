@@ -816,7 +816,8 @@ export class ConversationDelegation {
     const account = ref.providerAccountId;
     if (!account && isProfileProvider(ref.harness)) {
       const implicit = await this.deps.implicitAccounts?.();
-      if (implicit && !implicit[ref.harness])
+      // Without a name the run uses the original sign-in, so that must be the owner's account.
+      if (implicit && implicit[ref.harness] !== "default")
         throw new Error(
           `It is not clear which ${ref.harness} account ${ref.model} should use. Ask the owner to choose its account in the conversation's helper settings.`,
         );

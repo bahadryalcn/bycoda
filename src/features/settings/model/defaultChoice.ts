@@ -287,5 +287,7 @@ export function withDefaultEffort(
     ? draft.accounts[accountDraftKey(harness, inAccount)]
     : draft.providers[harness];
   const next = { ...overlaySessionDefaults(stored, change), effort: effort ?? undefined };
-  return withChange(draft, slot, recordSessionDefaults(change, stored, next));
+  const result = withChange(draft, slot, recordSessionDefaults(change, stored, next));
+  // Automatic must not fall back to the provider's level under the account's own.
+  return inAccount && effort === null ? withDefaultEffort(result, targets, choice, null) : result;
 }

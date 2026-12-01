@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { mapDefaultsToProviders, type DefaultsProviderSupport } from "./providerDefaultsMapping";
+import {
+  defaultsSource,
+  mapDefaultsToProviders,
+  type DefaultsProviderSupport,
+} from "./providerDefaultsMapping";
 import { withAutoCompactSettings, withAutoCompactToggle } from "../../sessions/model/autoCompact";
 
 it("copies compaction only to providers that offer the exact control and threshold", () => {
@@ -157,4 +161,21 @@ it("copies the source's saved values with the edit, so every provider ends up as
     runtimeMode: "full-access",
   });
   expect(mapped.draft.providers.claude).toEqual({ extras: { crossSubagents: "[]" } });
+});
+
+it("copies the edited provider and keeps a pending edit over another provider's saved value", () => {
+  const card = { accounts: {}, providers: { claude: { effort: "high" } } };
+  expect(defaultsSource(card, "antigravity", "claude")).toBe("claude");
+  const both = {
+    accounts: {},
+    providers: { ...card.providers, codex: { runtimeMode: "full-access" } },
+  };
+  expect(defaultsSource(both, "codex", "claude")).toBe("codex");
+  const result = mapDefaultsToProviders(
+    both,
+    "codex",
+    [{ harness: "claude", effort: ["low", "high"], permissions: ["full-access"], extras: [] }],
+    { effort: "low" },
+  );
+  expect(result.draft.providers.claude).toEqual({ effort: "high", runtimeMode: "full-access" });
 });

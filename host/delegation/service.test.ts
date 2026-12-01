@@ -1399,6 +1399,19 @@ describe("continuations and multi-wait", () => {
   const reply = (runId: unknown, requestId = "answer", message = "Use option B") =>
     call("agents.reply", { runId, requestId, message });
 
+  it("never continues a run without an account on a sign-in the owner does not list", async () => {
+    setup({ subagents: [claudeSonnet] });
+    const first = await delegate("first");
+    host.finish(String(first.sessionId), "Which option?");
+    const before = [...host.commandsOf("configure"), ...host.commandsOf("send")].length;
+    deps.implicitAccounts = async () => ({ claude: "work" });
+    await expect(reply(first.runId)).rejects.toThrow("which claude account");
+    expect([...host.commandsOf("configure"), ...host.commandsOf("send")]).toHaveLength(before);
+    // While the original sign-in is listed, it is the account the run was started on.
+    deps.implicitAccounts = async () => ({ claude: "default" });
+    expect(await reply(first.runId, "listed")).toMatchObject({ status: "running" });
+  });
+
   it.each(["succeeded", "failed", "cancelled"])(
     "continues a %s child with context and idempotent receipts",
     async (status) => {
