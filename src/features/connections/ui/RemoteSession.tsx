@@ -3002,12 +3002,13 @@ function ConnectedRemoteSession({
         ? undefined
         : parseShellCommand(text);
     if (shellCommand) return runShell(shellCommand, options);
+    // A choice made during the turn (`changes`) waits for the next one. A steer joins the running
+    // turn on that turn's own settings, so a waiting choice never turns Steer off.
     if (
       busy &&
       remoteCanSteer &&
       queue.loaded &&
       online &&
-      !changes &&
       !sending &&
       !pending &&
       !preparingRef.current &&
@@ -4572,7 +4573,7 @@ function ConnectedRemoteSession({
       questionAttachments: !!descriptor?.capabilities.includes("sessions.questionAttachments"),
       plan: !!descriptor?.capabilities.includes("sessions.plan"),
       draft: !!descriptor?.capabilities.includes("sessions.draft"),
-      steer: remoteCanSteer && !changes,
+      steer: remoteCanSteer,
     },
     remoteSessionLoading: !!sessionId && !hostSession && !session.blocks.length,
     remoteSessionStarted: !!sessionId,
