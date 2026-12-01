@@ -148,7 +148,7 @@ export function buildSecondOpinionPrompt(input: {
   const files = input.files.map((path) => path.trim()).filter(Boolean);
 
   const sections = [
-    `Give a second opinion on work ${fromTitle} just finished in this same working copy. The files are already on disk.`,
+    `Give a second opinion on work ${fromTitle} just finished in this project. Your checkout may be a different one. If it does not have that work, say so and stop; do not recreate it.`,
     "Review that work: what is wrong, what is missing, and what you would have done differently. Fix anything you agree is broken or incomplete. If you would leave it, say so and stop. Do not redo the task from scratch unless the work is actually wrong. Read the listed files before changing anything.",
     `## User request\n${request ? limitSection(request, USER_LIMIT) : "(no user message on this turn)"}`,
   ];

@@ -327,6 +327,7 @@ export function createEnvironmentRuntime(
         "notes.sessionFilter.v1",
         "sessions.noteContext.v1",
         "sessions.handoffCard.v1",
+        "sessions.secondOpinion.v1",
         "sessions.ciContext.v1",
         "history.import.desktop.v1",
         "projects.organization.desktop.v1",

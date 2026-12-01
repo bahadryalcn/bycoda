@@ -7,7 +7,6 @@ import {
   type ComposerTurnOptions,
   type LinkedWorkItem,
   type PlanBuildTarget,
-  type SecondOpinionMeta,
 } from "../../../features/sessions/model/session";
 import { type FollowUpBehavior } from "../../../features/settings/model/settings";
 import { type SubmissionAcceptance } from "../../model/submissionAcceptance";
@@ -20,8 +19,6 @@ export type LinkedWorkItemPanelState = {
 
 export type SubmitOptions = ComposerTurnOptions & {
   sharedQueueClaimed?: boolean;
-
-  secondOpinion?: SecondOpinionMeta;
   followUpBehavior?: FollowUpBehavior;
   noteCard?: NoteComposerCard;
   handoffCard?: HandoffComposerCard;

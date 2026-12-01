@@ -596,7 +596,9 @@ type HostCommandBody =
       intent?: "default" | "plan" | "build";
       draftBlockId?: string;
       planBlockId?: string;
-      secondOpinion?: SecondOpinionMeta;
+      /** The text is a second-opinion request, not the owner's words: nothing named in it runs
+       * (capability `sessions.secondOpinion.v1`, also needed for `source`). */
+      secondOpinion?: import("../../sessions").ComposerTurnOptions["secondOpinion"];
       /** Explicitly reviewed note snapshot; only metadata appears on the user block. */
       noteCard?: import("../../notes/notes").NoteComposerCard;
       /** Summary of the conversation this one continues (capability `sessions.handoffCard.v1`).

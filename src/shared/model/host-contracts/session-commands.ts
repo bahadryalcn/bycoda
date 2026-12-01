@@ -92,6 +92,10 @@ export const SecondOpinionSchema = z.strictObject({
   request: text.optional(),
   files: SafeCounterSchema.max(40).optional(),
   kind: z.literal("handoff").optional(),
+  /** The Host conversation and reply it reviews; the new conversation links back to it. */
+  source: z
+    .strictObject({ sessionId: IdentifierSchema, blockId: IdentifierSchema, title: text })
+    .optional(),
 });
 export const UserQuestionReplySchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("skipped") }),

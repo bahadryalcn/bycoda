@@ -2,10 +2,12 @@ import { rememberRemotePendingWorktree } from "../../../features/connections/mod
 import type { SessionContext } from "../../../features/connections/model/contextPreview";
 import { HANDOFF_TITLE, buildHandoffComposerCard } from "../../../features/sessions/model/handoff";
 import { mergeModelSettings, resolveModel } from "../../../features/sessions/model/models";
+import { SECOND_OPINION_TITLE } from "../../../features/sessions/model/secondOpinion";
 import {
   formatSessionTitle,
   newSession,
   type ModelTarget,
+  type SentSecondOpinion,
   type Session,
 } from "../../../features/sessions/model/session";
 
@@ -32,6 +34,25 @@ export function sessionFromContext(
   // The pane reads the Host's path from here, for this computer and for a connected Host.
   if (context.checkout) rememberRemotePendingWorktree(session.id, context.checkout.cwd);
   return session;
+}
+
+/** The conversation a second opinion opens, and the request it starts with. */
+export function secondOpinionSession(
+  source: Session,
+  target: ModelTarget,
+  context: SessionContext,
+): { session: Session; text: string; secondOpinion: SentSecondOpinion } {
+  const { contextText, secondOpinion } = context.preview;
+  // Without it the Host would read the quoted reply as the owner's own words.
+  if (!secondOpinion) throw new Error("The Host did not return a second-opinion request.");
+  return {
+    session: {
+      ...sessionFromContext(source, target, context),
+      title: formatSessionTitle(target.harness, SECOND_OPINION_TITLE),
+    },
+    text: contextText,
+    secondOpinion: { ...secondOpinion, source: context.source },
+  };
 }
 
 /** The conversation a handoff opens, with the unsent summary attached to it. */

@@ -1,7 +1,9 @@
 import { expect, it } from "vitest";
 import { newSession } from "../../sessions/model/session";
 import {
+  cardsCanQueue,
   cardsWaitForTurn,
+  contextCapability,
   hasMessageCards,
   hostTakesCards,
   messageCardBlock,
@@ -51,6 +53,24 @@ it("shows the handoff without its summary and names why it waits", () => {
   expect(cardsWaitForTurn({ handoffCard })).toMatch(/handoff/);
   expect(cardsWaitForTurn({ noteCard })).toMatch(/note/);
   expect(cardsWaitForTurn({})).toBeUndefined();
+});
+
+it("marks a second opinion, keeps its link out of the block and never queues it", () => {
+  const meta = { from: "claude" as const, to: "codex" as const, files: 2 };
+  const secondOpinion = {
+    ...meta,
+    source: { sessionId: "host-chat", blockId: "reply", title: "Shop search" },
+  };
+  expect(submittedCards({ secondOpinion }, { asDraft: false })).toEqual({ secondOpinion });
+  expect(messageCardBlock({ secondOpinion })).toEqual({ secondOpinion: meta });
+  expect(cardsCanQueue({ secondOpinion })).toBe(false);
+  expect(cardsCanQueue({ noteCard, handoffCard })).toBe(true);
+  // A Host without this would read the quoted reply as the owner's words.
+  expect(hostTakesCards({ capabilities: ["sessions.contextual"] }, { secondOpinion })).toBe(false);
+  expect(
+    hostTakesCards({ capabilities: [contextCapability("secondOpinion")] }, { secondOpinion }),
+  ).toBe(true);
+  expect(contextCapability("handoff")).toBe("sessions.handoffCard.v1");
 });
 
 it("returns a copy of each card and keeps a newer one", () => {

@@ -84,6 +84,8 @@ export type ComposerTurnOptions = {
   /** Overrides the session's card; undefined when an earlier send already carries it. */
   noteCard?: NoteComposerCard;
   handoffCard?: HandoffComposerCard;
+  /** Marks the text as a second-opinion request, which the Host wrote from another reply. */
+  secondOpinion?: SentSecondOpinion;
   /** CI repair instructions and evidence: the model reads them instead of the visible text. */
   ciContext?: string;
   /** Called once when the turn this message starts has ended, while its pane is open. */
@@ -173,6 +175,12 @@ export type SecondOpinionMeta = {
   files?: number;
   /** Split-pane continue. Default is a second-opinion review. */
   kind?: "handoff";
+};
+
+/** A second opinion as its message sends it. `source` is the Host conversation and reply it
+ * reviews: the new conversation links back to it, and the message itself does not show it. */
+export type SentSecondOpinion = SecondOpinionMeta & {
+  source?: { sessionId: string; blockId: string; title: string };
 };
 
 /** A mid-turn interjection the harness asked to surface, e.g. OMP advisor notes. */
@@ -516,9 +524,14 @@ export type Block = {
   noteCard?: NoteCardMeta;
   /** Provider, account and model switches folded into one row; system blocks only. */
   modelSwitch?: import("./modelSwitchHistory").ModelSwitchMeta;
-  /** First row of a branched or handed-off session: the source session and reply it was made
-   * from; system blocks only. A handoff names the Host session. */
-  branchOrigin?: { sessionId: string; blockId: string; title: string; kind?: "handoff" };
+  /** First row of a session made from another one's reply: that session and reply; system blocks
+   * only. A handoff or second opinion names the Host session. */
+  branchOrigin?: {
+    sessionId: string;
+    blockId: string;
+    title: string;
+    kind?: "handoff" | "secondOpinion";
+  };
   /** Exact CI repair instructions and evidence supplied with this user turn. */
   ciContext?: string;
   /** Mid-turn interjection chrome; system blocks only. Body lives in text. */

@@ -319,6 +319,26 @@ for (const light of [true, false])
 
 for (const light of [true, false])
   for (const width of [800, 1280])
+    test(`second opinion request and source ${light ? "light" : "dark"} ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(
+        `/tests/browser/sessions/session-usability.html?secondOpinion${light ? "&light" : ""}`,
+      );
+      await expect(page.getByText("Second opinion on Shop search", { exact: true })).toBeVisible();
+      await expect(page.getByText("2 files", { exact: false })).toBeVisible();
+      // The card stands for the request the Host wrote.
+      await expect(page.getByText("Give a second opinion on the shop search.")).toHaveCount(0);
+      await expect(page.getByText("The price filter misses an empty range.")).toBeVisible();
+      await page.screenshot({
+        path: `temp/verification/sessions-callers/second-opinion-request-${light ? "light" : "dark"}-${width}.png`,
+      });
+    });
+
+for (const light of [true, false])
+  for (const width of [800, 1280])
     test(`sessions caller visual ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
