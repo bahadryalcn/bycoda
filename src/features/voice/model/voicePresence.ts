@@ -54,6 +54,23 @@ export async function readNativeVoicePresence(minutes: number): Promise<VoicePre
 }
 
 type PresenceListener = (presence: VoicePresence) => void;
+
+/**
+ * Whether the computer is locked or another account is in front. False where this cannot be
+ * read: macOS reports only a lock, not idle time, and Linux reports neither.
+ */
+export async function readComputerLocked(): Promise<boolean> {
+  if (!("__TAURI_INTERNALS__" in window)) return false;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return (
+      await withTimeout(invoke<UserPresence>("get_user_presence"), 3000, "Computer lock state")
+    ).locked;
+  } catch {
+    return false;
+  }
+}
+
 type SharedPresencePoll = {
   listeners: Set<PresenceListener>;
   last?: VoicePresence;

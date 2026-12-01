@@ -5,6 +5,7 @@ import { ArrowUp, ListEnd, Square } from "../../../shared/ui/icons";
 export function ComposerAction({
   busy,
   submitting = null,
+  finishing = false,
   disabled = false,
   hasValue,
   allowBusySubmit = true,
@@ -21,6 +22,8 @@ export function ComposerAction({
   busy: boolean;
   /** Submission can wait for attachments independently of the running turn. */
   submitting?: "send" | "queue" | null;
+  /** The submission still waits for the last dictated words. */
+  finishing?: boolean;
   disabled?: boolean;
   hasValue: boolean;
   allowBusySubmit?: boolean;
@@ -40,6 +43,7 @@ export function ComposerAction({
 }) {
   const t = useT();
   const label = labelProp ?? t("Send");
+  const submittingLabel = finishing ? t("Finishing…") : t("Sending…");
   const busyLabel =
     followUpAction && (followUpAction === "steer" ? t("Steer") : t("Queue message"));
   if (disabled && !busy && !submitting) {
@@ -74,7 +78,7 @@ export function ComposerAction({
                 shortcut={queueShortcut}
                 data-usage-guide="queue-button"
                 loading={submitting === "queue"}
-                loadingLabel={t("Sending…")}
+                loadingLabel={submittingLabel}
                 disabled={submitting === "send"}
                 disabledReason={t("Wait for the current action to finish.")}
                 onClick={onQueue}
@@ -94,7 +98,7 @@ export function ComposerAction({
               aria-description={queueIsPrimary ? undefined : busyLabel}
               data-usage-guide={queueIsPrimary ? "queue-button" : undefined}
               loading={queueIsPrimary ? !!submitting : submitting === "send"}
-              loadingLabel={t("Sending…")}
+              loadingLabel={submittingLabel}
               disabled={!queueIsPrimary && submitting === "queue"}
               disabledReason={t("Wait for the current action to finish.")}
               startIcon={
@@ -150,7 +154,7 @@ export function ComposerAction({
           shortcut={queueShortcut}
           data-usage-guide="queue-button"
           loading={submitting === "queue"}
-          loadingLabel={t("Sending…")}
+          loadingLabel={submittingLabel}
           disabled={submitting === "send"}
           disabledReason={t("Wait for the current action to finish.")}
           onClick={onQueue}
@@ -169,7 +173,7 @@ export function ComposerAction({
         disabled={sendDisabled}
         disabledReason={sendDisabled ? blockedReason : undefined}
         loading={submitting === "send"}
-        loadingLabel={t("Sending…")}
+        loadingLabel={submittingLabel}
         onClick={onSend}
         aria-description={sendDisabled ? undefined : blockedReason}
       >

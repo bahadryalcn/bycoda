@@ -355,9 +355,11 @@ import {
   selectedComposerAttachments,
   applyMentionDeletion,
   insertDictatedText,
+  keepDictatedText,
 } from "./composerTextareaEdit";
 import { installAttachmentSelectionPolicy } from "./attachmentSelectionPolicy";
-import { DictationButton } from "../../voice/ui/DictationButton";
+import { useSendAfterDictation } from "./useSendAfterDictation";
+import { DictationButton, type DictationHandle } from "../../voice/ui/DictationButton";
 import { useEditingLastTurn } from "./useEditingLastTurn";
 import {
   useAttachmentSink,
@@ -861,6 +863,7 @@ export const Composer = memo(function Composer({
   const pasteGenerationRef = useRef(0);
   const pasteFailuresRef = useRef(0);
   const sendIntentRef = useRef(0);
+  const dictationRef = useRef<DictationHandle>(null);
   /** Pasted and dropped files still reading when Send is pressed. */
   const pasteFlightRef = useRef<Promise<void> | null>(null);
   const submitLockRef = useRef<symbol | null>(null);
@@ -2329,7 +2332,7 @@ export const Composer = memo(function Composer({
   useLayoutEffect(() => {
     parentInputRef.current = parentChanged;
   }, [parentChanged]);
-  const submit = (value: string, queue = false) => {
+  const submitNow = (value: string, queue = false) => {
     if (!canMutateDraft()) return;
     if (submitLockRef.current) return;
     if (disabled || worktreeRemoved || workspaceActionBlocked || sendHeldReason) {
@@ -2383,6 +2386,27 @@ export const Composer = memo(function Composer({
         t,
       }),
     );
+  };
+  const { waitForDictation, finishing } = useSendAfterDictation({
+    field: ref,
+    dictation: dictationRef,
+    identity: () => parentChanged.identity(),
+    // Stop changes the first number; clearing or replacing the draft changes the second.
+    intent: () => `${sendIntentRef.current}:${pasteGenerationRef.current}`,
+    send: (queue) => submitNow(ref.current?.value ?? "", queue),
+  });
+  const submit = (value: string, queue = false) => {
+    // A send that cannot start must not stop dictation; `submitNow` says why it is blocked.
+    const canStart =
+      canMutateDraft() &&
+      !submitLockRef.current &&
+      !disabled &&
+      !worktreeRemoved &&
+      !workspaceActionBlocked &&
+      !sendHeldReason;
+    // Wait before the submit lock: it can make the draft refuse the final text.
+    if (canStart && waitForDictation(queue)) return;
+    submitNow(value, queue);
   };
   const completeSubmit = (submittedValue: string, queue = false, original?: ParentAdmission) => {
     const value = ref.current?.value ?? submittedValue;
@@ -4416,7 +4440,7 @@ export const Composer = memo(function Composer({
                   syncTokensFromTextarea(el);
                 }}
               />
-              <ComposerDictationPreview field={ref} />
+              <ComposerDictationPreview field={ref} chat={sessionId} />
             </div>
             {draftActions && attachments.length === 0 ? (
               <div className="mt-1.5">{draftActions}</div>
@@ -4635,19 +4659,26 @@ export const Composer = memo(function Composer({
                 />
               ) : null}
               <DictationButton
+                ref={dictationRef}
                 sessionId={sessionId}
                 projectId={projectKey(cwd)}
                 editorRef={ref}
                 disabled={disabled}
-                onText={(text, final, run) => {
-                  if (ref.current && canMutateDraft())
-                    insertDictatedText(ref.current, text, final, run);
+                onText={(text, final, run, raw) => {
+                  const el = ref.current;
+                  if (!el) return;
+                  if (canMutateDraft()) insertDictatedText(el, text, final, run, raw);
+                  // The draft cannot change now. Final text waits for Insert.
+                  else keepDictatedText(el, text, final, run);
                 }}
                 onError={setPasteError}
               />
               <ComposerAction
                 busy={busy}
-                submitting={submission?.sessionId === sessionId ? submission?.action : null}
+                submitting={
+                  finishing ?? (submission?.sessionId === sessionId ? submission?.action : null)
+                }
+                finishing={finishing !== null}
                 disabled={disabled || workspaceActionBlocked}
                 hasValue={hasValue && !worktreeRemoved}
                 allowBusySubmit={allowBusySubmit}

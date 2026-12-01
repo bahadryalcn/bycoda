@@ -7,6 +7,7 @@ const mock = vi.hoisted(() => ({
   start: vi.fn(async () => {}),
   stop: vi.fn(async () => {}),
   cancel: vi.fn(),
+  finishForSend: vi.fn(async () => ({ complete: true })),
   args: [] as unknown[],
 }));
 vi.mock("../model/dictation", () => ({
@@ -18,9 +19,10 @@ vi.mock("../model/dictation", () => ({
     start = mock.start;
     stop = mock.stop;
     cancel = mock.cancel;
+    finishForSend = mock.finishForSend;
   },
 }));
-import { DictationButton } from "./DictationButton";
+import { DictationButton, type DictationHandle } from "./DictationButton";
 import { loadVoiceSettings, saveVoiceSettings } from "../model/voiceSettings";
 import * as activity from "../model/dictationActivity";
 
@@ -368,4 +370,28 @@ it("always unloads the idle local model after five minutes", async () => {
   const { button } = await render();
   await act(async () => button()!.click());
   expect(mock.args[1]).toMatchObject({ idleUnloadMinutes: 5 });
+});
+
+it("passes the recognized text on and lets a message wait for the last words", async () => {
+  saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true });
+  const ref: { current: DictationHandle | null } = { current: null };
+  const { button, onText } = await render({ ref });
+  // There is nothing to wait for while dictation is off.
+  expect(ref.current!.finish()).toBeUndefined();
+  await act(async () => button()!.click());
+  await act(async () => mock.callbacks.state("listening"));
+  await act(async () =>
+    mock.callbacks.utterance({
+      id: "one",
+      source: "microphone",
+      text: "Hello please",
+      raw: "Hello um please",
+      final: true,
+    }),
+  );
+  expect(onText).toHaveBeenCalledWith("Hello please", true, "one", "Hello um please");
+  await act(async () => {
+    expect(await ref.current!.finish()).toEqual({ complete: true });
+  });
+  expect(mock.finishForSend).toHaveBeenCalledOnce();
 });

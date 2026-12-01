@@ -78,6 +78,40 @@ for (const theme of ["light", "dark"])
       });
     });
 
+    test(`keeps dictated text that was not placed ${theme} ${width}`, async ({ page }) => {
+      const output = join(process.cwd(), "temp/verification/dictation-live-text");
+      await mkdir(output, { recursive: true });
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(
+        `/tests/browser/voice/dictation-permissions.html?theme=${theme}&surface=live-text&kept`,
+      );
+      const field = page.getByRole("textbox", { name: "Message", exact: true });
+      const kept = page.locator("[data-kept-dictation]");
+      await expect(kept).toContainText("Then check the new orders in the shop.");
+      const notice = page.getByText(/so the message was not sent/);
+      await expect(notice).toBeVisible();
+      // The fade layer takes its place over the text from being right after the field.
+      await expect(page.locator("textarea + [data-composer-dictation-preview]")).toHaveCount(1);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+        ),
+      ).toBe(true);
+      await page.screenshot({
+        path: join(output, `${theme}-${width}-kept.png`),
+        animations: "disabled",
+      });
+      await page.getByRole("button", { name: "Dismiss", exact: true }).click();
+      await expect(notice).toHaveCount(0);
+      await kept.getByRole("button", { name: /^Insert dictated text:/ }).focus();
+      await page.keyboard.press("Enter");
+      await expect(kept).toHaveCount(0);
+      await expect(field).toBeFocused();
+      await expect(field).toHaveValue(
+        "Please open the shop and check the orders Then check the new orders in the shop.",
+      );
+    });
+
     test(`dictation key and hold time settings ${theme} ${width}`, async ({ page }) => {
       const output = join(process.cwd(), "temp/verification/dictation-live-text");
       await mkdir(output, { recursive: true });

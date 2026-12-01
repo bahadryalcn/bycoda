@@ -21,7 +21,18 @@ pub(crate) fn session_locked() -> bool {
     platform_presence().map_or(true, |presence| presence.locked)
 }
 
-#[cfg(not(windows))]
+/// macOS reports only the lock, so `supported` stays false: the idle time is unknown, and an
+/// unlocked Mac does not prove that anyone is there.
+#[cfg(target_os = "macos")]
+fn platform_presence() -> Result<UserPresence, String> {
+    Ok(UserPresence {
+        idle_ms: 0,
+        locked: mac_session::locked(),
+        supported: false,
+    })
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 fn platform_presence() -> Result<UserPresence, String> {
     Ok(UserPresence {
         idle_ms: 0,
@@ -100,6 +111,78 @@ fn platform_presence() -> Result<UserPresence, String> {
         locked,
         supported: true,
     })
+}
+
+/// Reads the description of this login session. It contains no input, windows or screen
+/// content and should need no permission.
+#[cfg(target_os = "macos")]
+mod mac_session {
+    use std::ffi::{c_char, c_void, CStr};
+
+    type Ref = *const c_void;
+    const UTF8: u32 = 0x0800_0100;
+    const NUMBER_INT: isize = 9;
+
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGSessionCopyCurrentDictionary() -> Ref;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFStringCreateWithCString(allocator: Ref, text: *const c_char, encoding: u32) -> Ref;
+        fn CFDictionaryGetValue(dictionary: Ref, key: Ref) -> Ref;
+        fn CFGetTypeID(value: Ref) -> usize;
+        fn CFBooleanGetTypeID() -> usize;
+        fn CFBooleanGetValue(value: Ref) -> u8;
+        fn CFNumberGetTypeID() -> usize;
+        fn CFNumberGetValue(number: Ref, kind: isize, value: *mut c_void) -> u8;
+        fn CFRelease(value: Ref);
+    }
+
+    /// Locked, or another account is in front. An unreadable state is not a lock.
+    pub(super) fn locked() -> bool {
+        // SAFETY: the dictionary may be null, and this function owns and releases it.
+        unsafe {
+            let session = CGSessionCopyCurrentDictionary();
+            if session.is_null() {
+                return false;
+            }
+            // The lock key is usually missing while the session is unlocked.
+            let locked = flag(session, c"CGSSessionScreenIsLocked") == Some(true)
+                || flag(session, c"kCGSSessionOnConsoleKey") == Some(false);
+            CFRelease(session);
+            locked
+        }
+    }
+
+    /// # Safety
+    /// `session` must be a live dictionary.
+    unsafe fn flag(session: Ref, name: &CStr) -> Option<bool> {
+        // SAFETY: the key is released here. The value belongs to the dictionary, and its
+        // type is checked before it is read.
+        unsafe {
+            let key = CFStringCreateWithCString(std::ptr::null(), name.as_ptr(), UTF8);
+            if key.is_null() {
+                return None;
+            }
+            let value = CFDictionaryGetValue(session, key);
+            CFRelease(key);
+            if value.is_null() {
+                return None;
+            }
+            let kind = CFGetTypeID(value);
+            if kind == CFBooleanGetTypeID() {
+                return Some(CFBooleanGetValue(value) != 0);
+            }
+            if kind != CFNumberGetTypeID() {
+                return None;
+            }
+            let mut number: i32 = 0;
+            (CFNumberGetValue(value, NUMBER_INT, (&raw mut number).cast()) != 0)
+                .then_some(number != 0)
+        }
+    }
 }
 
 #[cfg(any(windows, test))]

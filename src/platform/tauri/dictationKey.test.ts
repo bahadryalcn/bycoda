@@ -1,7 +1,9 @@
-import { beforeEach, expect, it, vi } from "vitest";
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+type Args = { id: number; trigger?: string; renew?: boolean };
 const native = vi.hoisted(() => ({
-  invoke: vi.fn(async (_command: string, _args: { id: number }) => {}),
+  invoke: vi.fn<(command: string, args: Args) => Promise<unknown>>(),
   handlers: new Set<(event: { payload: unknown }) => void>(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
@@ -12,61 +14,149 @@ vi.mock("./listenWindow", () => ({
   },
 }));
 
-import { watchDictationKey } from "./dictationKey";
+import { watchDictationKey, watchSleep } from "./dictationKey";
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-const send = (id: number, signal: string) =>
-  native.handlers.forEach((handler) => handler({ payload: { id, signal } }));
+const stops: (() => void)[] = [];
+const settle = () => vi.advanceTimersByTimeAsync(0);
+const send = (id: number, signal: string, at = Date.now()) =>
+  native.handlers.forEach((handler) => handler({ payload: { id, signal, at } }));
+/** Every request as `command trigger`, with `renew` marked. */
+const calls = () =>
+  native.invoke.mock.calls.map(([command, { trigger, renew }]) =>
+    [command.replace("dictation_key_", ""), trigger, renew && "renew"].filter(Boolean).join(" "),
+  );
+const idOf = (index: number) => native.invoke.mock.calls[index][1].id;
+function watch(trigger: string, signals = vi.fn(), failed = vi.fn()) {
+  const stop = watchDictationKey(trigger, 400, signals, failed);
+  stops.push(stop);
+  return stop;
+}
 
 beforeEach(() => {
-  native.invoke.mockClear();
-  native.handlers.clear();
+  vi.useFakeTimers();
+  vi.spyOn(document, "hasFocus").mockReturnValue(true);
+  native.invoke.mockReset();
+  native.invoke.mockResolvedValue(true);
+});
+afterEach(async () => {
+  for (const stop of stops.splice(0)) stop();
+  await settle();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 it("delivers only the events of its own request, until it stops", async () => {
   const signals = vi.fn();
-  const stop = watchDictationKey("CapsLock", 400, signals, vi.fn());
+  const stop = watch("CapsLock", signals);
   await settle();
-  const { id } = native.invoke.mock.calls[0][1];
+  const id = idOf(0);
   expect(native.invoke).toHaveBeenCalledWith("dictation_key_watch", {
     trigger: "CapsLock",
     holdMs: 400,
     id,
+    renew: false,
   });
   send(id - 1, "hold");
   send(id, "press");
-  expect(signals.mock.calls).toEqual([["press"]]);
+  send(id, "hold");
+  send(id, "suspended");
+  expect(signals.mock.calls).toEqual([["press"], ["hold"]]);
   stop();
   stop();
   send(id, "hold");
   await settle();
-  expect(signals).toHaveBeenCalledOnce();
-  expect(native.invoke.mock.calls.slice(1)).toEqual([["dictation_key_unwatch", { id }]]);
+  expect(signals).toHaveBeenCalledTimes(2);
+  expect(calls()).toEqual(["watch CapsLock", "unwatch"]);
 });
 
-it("keeps requests in order and skips one that stopped before it began", async () => {
-  watchDictationKey("CapsLock", 400, vi.fn(), vi.fn())();
-  const stop = watchDictationKey("Command+Control", 400, vi.fn(), vi.fn());
+it("refuses a hold that is too old or from the future, but never a press that stops", async () => {
+  const signals = vi.fn();
+  watch("CapsLock", signals);
   await settle();
-  expect(native.invoke.mock.calls.map(([command]) => command)).toEqual([
-    "dictation_key_unwatch",
-    "dictation_key_watch",
-  ]);
-  expect(native.invoke.mock.calls[0][1].id).toBeLessThan(native.invoke.mock.calls[1][1].id);
+  send(idOf(0), "hold", Date.now() - 10_000);
+  send(idOf(0), "hold", Date.now() + 10_000);
+  expect(signals).not.toHaveBeenCalled();
+  send(idOf(0), "press", Date.now() - 10_000);
+  send(idOf(0), "hold", Date.now() - 1_000);
+  expect(signals.mock.calls).toEqual([["press"], ["hold"]]);
+});
+
+it("never asks for a key that stopped before its request began", async () => {
+  watch("CapsLock")();
+  watch("Command+Control");
+  await settle();
+  expect(calls()).toEqual(["watch Command+Control"]);
+});
+
+it("renews the key only while it is wanted", async () => {
+  const stop = watch("CapsLock");
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(calls()).toEqual(["watch CapsLock", "watch CapsLock renew", "watch CapsLock renew"]);
+  expect(idOf(1)).toBe(idOf(0));
   stop();
-  await settle();
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(calls().slice(3)).toEqual(["unwatch"]);
 });
 
-it("reports a refused key and still accepts the next request", async () => {
+it("asks again for a lost key only while its window has the focus", async () => {
+  watch("CapsLock");
+  await settle();
+  // Another window has the key now; this one must not take it back.
+  vi.mocked(document.hasFocus).mockReturnValue(false);
+  native.invoke.mockResolvedValueOnce(false);
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(calls()).toEqual(["watch CapsLock", "watch CapsLock renew"]);
+  vi.mocked(document.hasFocus).mockReturnValue(true);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(calls().slice(2)).toEqual(["watch CapsLock"]);
+});
+
+it("gives the key back when recording ends, and nothing replaces the recorder", async () => {
+  watch("CapsLock");
+  await settle();
+  const cancelRecording = watch("Record");
+  await settle();
+  watch("Command+Control");
+  await settle();
+  expect(calls()).toEqual(["watch CapsLock", "watch Record"]);
+  cancelRecording();
+  await settle();
+  expect(calls().slice(2)).toEqual(["watch Command+Control"]);
+});
+
+it("reports a refused key and asks for the older key again", async () => {
+  watch("CapsLock");
+  await settle();
   const refused = vi.fn();
   native.invoke.mockRejectedValueOnce("Windows did not allow the dictation key");
-  const first = watchDictationKey("CapsLock", 400, vi.fn(), refused);
+  watch("Record", vi.fn(), refused);
   await settle();
   expect(refused).toHaveBeenCalledExactlyOnceWith("Windows did not allow the dictation key");
-  first();
-  const second = watchDictationKey("CapsLock", 400, vi.fn(), vi.fn());
+  expect(calls()).toEqual(["watch CapsLock", "watch Record", "unwatch", "watch CapsLock"]);
+});
+
+it("reports sleep without a key, beside a key, and not after it stops", async () => {
+  const slept = vi.fn();
+  watch("CapsLock");
+  const stop = watchSleep(slept);
   await settle();
-  expect(native.invoke).toHaveBeenLastCalledWith("dictation_key_watch", expect.anything());
-  second();
+  expect(calls()).toEqual(["watch CapsLock", "watch Sleep"]);
+  send(idOf(0), "suspended");
+  expect(slept).not.toHaveBeenCalled();
+  send(idOf(1), "suspended");
+  expect(slept).toHaveBeenCalledOnce();
+  stop();
+  send(idOf(1), "suspended");
   await settle();
+  expect(slept).toHaveBeenCalledOnce();
+  expect(native.invoke).toHaveBeenLastCalledWith("dictation_key_unwatch", { id: idOf(1) });
+});
+
+it("ignores that a system has no sleep notice", async () => {
+  native.invoke.mockRejectedValueOnce("This dictation key works only on Windows");
+  const stop = watchSleep(vi.fn());
+  await settle();
+  stop();
+  await settle();
+  expect(calls()).toEqual(["watch Sleep"]);
 });

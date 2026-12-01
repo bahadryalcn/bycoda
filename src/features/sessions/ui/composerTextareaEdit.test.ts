@@ -2,10 +2,15 @@
 import { expect, it, vi } from "vitest";
 import {
   dictationPreviewRange,
+  dictatedTextHeld,
+  holdDictationDuringComposition,
   insertAtCaret,
   insertDictatedText,
+  insertKeptDictation,
+  keepDictatedText,
   subscribeDictationPreview,
 } from "./composerTextareaEdit";
+import { dictationBox } from "./dictatedText";
 
 function textarea(value: string, start: number, end = start) {
   const el = document.createElement("textarea");
@@ -86,7 +91,7 @@ it("never inserts partial text again after the owner edits, deletes or sends it"
   insertDictatedText(el, "world again", false, "one");
   expect(el.value).toBe("Hello World");
   // Only words that were never on screen are added.
-  insertDictatedText(el, "world again", true, "one");
+  insertDictatedText(el, "world again", true, "one", "world again");
   expect(el.value).toBe("Hello World again");
 
   const sent = textarea("", 0);
@@ -106,4 +111,99 @@ it("reports the faded range until the text is final", () => {
   expect(dictationPreviewRange(el)).toBeUndefined();
   expect(changed).toHaveBeenCalledTimes(2);
   stop();
+});
+
+it.each([
+  ["Japanese", "今日は", "今日はいい天気です", "いい天気です"],
+  ["Chinese", "我想买", "我想买一本书", "一本书"],
+])(
+  "adds the later words of one phrase after the owner cleared it: %s",
+  (_name, shown, final, rest) => {
+    const el = textarea("", 0);
+    insertDictatedText(el, shown, false, "one");
+    el.value = "";
+    insertDictatedText(el, final, true, "one", final);
+    expect(el.value).toBe(rest);
+    expect(dictationBox(el).kept).toEqual([]);
+  },
+);
+
+it("keeps the whole final text when it cannot be placed, and inserts it with one action", () => {
+  const el = textarea("", 0);
+  insertDictatedText(el, "um so um I think", false, "one");
+  el.value = "Later";
+  el.setSelectionRange(0, 5);
+  insertDictatedText(el, "so I think we should go", true, "one", "um so um I think we should go");
+  expect(el.value).toBe("Later");
+  expect(dictationBox(el).kept).toEqual([{ id: "one", text: "so I think we should go" }]);
+  el.readOnly = true;
+  expect(insertKeptDictation(el, "one")).toBe(false);
+  el.readOnly = false;
+  // The owner's selection is never replaced.
+  expect(insertKeptDictation(el, "one")).toBe(true);
+  expect(el.value).toBe("Later so I think we should go");
+  expect(dictationBox(el).kept).toEqual([]);
+  expect(insertKeptDictation(el, "one")).toBe(false);
+});
+
+it("inserts kept text after the partial text of a running phrase, which still settles", () => {
+  const el = textarea("", 0);
+  keepDictatedText(el, "kept words", true, "old");
+  insertDictatedText(el, "open the", false, "new");
+  el.setSelectionRange(4, 4);
+  insertKeptDictation(el, "old");
+  expect(el.value).toBe("open the kept words");
+  insertDictatedText(el, "open the shop", true, "new", "open the shop");
+  expect(el.value).toBe("open the shop kept words");
+});
+
+it("keeps final text while the draft is locked unless the same words are in it", () => {
+  const el = textarea("", 0);
+  insertDictatedText(el, "open", false, "one");
+  keepDictatedText(el, "open the", false, "one");
+  keepDictatedText(el, "open", true, "one");
+  expect(dictationBox(el).kept).toEqual([]);
+  expect(dictationPreviewRange(el)).toBeUndefined();
+  keepDictatedText(el, "the shop", true, "two");
+  expect(dictationBox(el).kept).toEqual([{ id: "two", text: "the shop" }]);
+});
+
+it("changes nothing during IME input, then applies the latest text in spoken order", () => {
+  vi.useFakeTimers();
+  const el = textarea("", 0);
+  const release = holdDictationDuringComposition(el);
+  insertDictatedText(el, "open", false, "one");
+  el.dispatchEvent(new Event("compositionstart"));
+  el.value = "open に";
+  el.setSelectionRange(6, 6);
+  const input = vi.fn();
+  el.addEventListener("input", input);
+  insertDictatedText(el, "open the", false, "one");
+  insertDictatedText(el, "open the shop", true, "one", "open the shop");
+  insertDictatedText(el, "and", false, "two");
+  insertDictatedText(el, "and wait", false, "two");
+  expect(el.value).toBe("open に");
+  expect(input).not.toHaveBeenCalled();
+  expect(dictatedTextHeld(el)).toBe(true);
+  el.dispatchEvent(new Event("compositionend"));
+  // A new composition right away still holds the text.
+  el.dispatchEvent(new Event("compositionstart"));
+  vi.advanceTimersByTime(1_000);
+  expect(el.value).toBe("open に");
+  el.dispatchEvent(new Event("compositionend"));
+  vi.advanceTimersByTime(100);
+  expect(el.value).toBe("open the shop に and wait");
+  expect(dictatedTextHeld(el)).toBe(false);
+  release();
+  vi.useRealTimers();
+});
+
+it("keeps held text when its message box closes during IME input", () => {
+  const el = textarea("", 0);
+  const release = holdDictationDuringComposition(el);
+  el.dispatchEvent(new Event("compositionstart"));
+  insertDictatedText(el, "open the shop", true, "one", "open the shop");
+  release();
+  expect(el.value).toBe("");
+  expect(dictationBox(el).kept).toEqual([{ id: "one", text: "open the shop" }]);
 });

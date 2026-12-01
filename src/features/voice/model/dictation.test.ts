@@ -321,8 +321,9 @@ it("previews the phrase in progress and replaces it with the final text at the p
   dictation.cancel();
 });
 
-it("uses cloud recognition without a local recognizer and reports provider errors", async () => {
+it("uses cloud recognition when no local recognizer is installed and reports provider errors", async () => {
   const events = setup();
+  backend.start.mockRejectedValueOnce(new Error("Voice setup is incomplete"));
   backend.cloudTranscribe
     .mockResolvedValueOnce({ text: "bulut cümlesi" })
     .mockRejectedValueOnce(new Error("OpenAI is not signed in."));
@@ -336,7 +337,7 @@ it("uses cloud recognition without a local recognizer and reports provider error
   );
   await dictation.start();
   await vi.waitFor(() => expect(events.state).toHaveBeenLastCalledWith("listening"));
-  expect(backend.start).not.toHaveBeenCalled();
+  expect(backend.start).toHaveBeenCalledExactlyOnceWith({ natural: true }, true);
   speak();
   pause();
   await vi.waitFor(() => expect(events.text).toHaveBeenCalledWith("bulut cümlesi", true));
@@ -369,6 +370,79 @@ it("uploads a long cloud phrase once at its pause instead of previewing it", asy
   expect(backend.cloudTranscribe).toHaveBeenCalledTimes(1);
   expect(events.text.mock.calls).toEqual([["uzun bulut cümlesi", true]]);
   dictation.cancel();
+});
+
+it("previews a cloud phrase on this computer and bills the provider once", async () => {
+  const events = setup();
+  backend.transcribe.mockResolvedValue({ text: "open the shop", language: "en" });
+  backend.cloudTranscribe.mockResolvedValueOnce({ text: "Open the shop now." });
+  const dictation = new Dictation(events, "en", { natural: false }, undefined, "xai");
+  await dictation.start();
+  await vi.waitFor(() => expect(events.state).toHaveBeenLastCalledWith("listening"));
+  speak(20);
+  await vi.waitFor(() => expect(events.text).toHaveBeenCalledWith("open the shop", false));
+  expect(backend.cloudTranscribe).not.toHaveBeenCalled();
+  pause();
+  await vi.waitFor(() => expect(events.text).toHaveBeenLastCalledWith("Open the shop now.", true));
+  expect(backend.cloudTranscribe).toHaveBeenCalledOnce();
+  // The final text replaces the preview of the same utterance.
+  expect(new Set(events.utterance.mock.calls.map(([{ id }]) => id)).size).toBe(1);
+  await dictation.stop();
+  expect(backend.release).toHaveBeenCalledWith("dictation");
+});
+
+it("passes the recognized text beside the processed one", async () => {
+  const events = setup();
+  backend.transcribe.mockResolvedValueOnce({ text: "Hello um please", language: "en" });
+  const dictation = new Dictation(events, "en", undefined, undefined, "local", undefined, {
+    removeFillers: true,
+  });
+  await dictation.start();
+  speak();
+  await dictation.stop();
+  expect(events.utterance).toHaveBeenLastCalledWith(
+    expect.objectContaining({ text: "Hello please", raw: "Hello um please", final: true }),
+  );
+});
+
+it("tells a waiting message whether it has all the words", async () => {
+  const start = async () => {
+    const dictation = new Dictation(setup(), "en");
+    await dictation.start();
+    speak();
+    return dictation;
+  };
+  backend.transcribe.mockResolvedValueOnce({ text: "open the shop", language: "en" });
+  expect(await (await start()).finishForSend()).toEqual({ complete: true, problem: undefined });
+
+  backend.transcribe.mockRejectedValueOnce(new Error("worker failed"));
+  expect(await (await start()).finishForSend()).toEqual({
+    complete: true,
+    problem: "Speech recognition failed. Please try again.",
+  });
+
+  backend.transcribe.mockResolvedValueOnce({ text: "open", language: "en" });
+  const cancelled = await start();
+  const result = cancelled.finishForSend();
+  cancelled.cancel();
+  expect(await result).toMatchObject({ complete: false });
+});
+
+it("stops after a gap in the audio, because the computer slept", async () => {
+  const events = setup();
+  const dictation = new Dictation(events, "en");
+  await dictation.start();
+  const now = vi.spyOn(Date, "now");
+  now.mockReturnValue(1_000_000);
+  pause();
+  now.mockReturnValue(1_009_000);
+  pause();
+  expect(track.stop).not.toHaveBeenCalled();
+  now.mockReturnValue(1_030_000);
+  pause();
+  expect(track.stop).toHaveBeenCalled();
+  now.mockRestore();
+  await dictation.stop();
 });
 
 it("retains quiet recording when silence filtering is disabled", async () => {

@@ -131,6 +131,7 @@ import { useVoicePanelDrag } from "./companion/useVoicePanelDrag";
 import { clampVoicePosition, voiceContext, voiceTarget } from "../model/voiceSession";
 import styles from "./VoiceCompanion.module.css";
 import {
+  dictationRuntimeSettings,
   loadVoiceSettings,
   saveVoiceSettings,
   useVoiceSettings,
@@ -3677,6 +3678,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           provider === "openai" &&
           saved.manualTurnEnd !== true &&
           saved.experimentalSemanticVad === true,
+        // The same settings as dictation, so both can use the recognizer at the same time.
+        localPreview: dictationRuntimeSettings(saved),
       },
     );
     client.current = voice;

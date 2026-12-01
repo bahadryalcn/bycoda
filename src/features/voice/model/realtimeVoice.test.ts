@@ -10,6 +10,25 @@ import { MICROPHONE_KEPT_NOTICE } from "./microphoneSwap";
 import { VOICE_TOOL_TIMEOUT_MS, type VoiceToolWait } from "./voiceRuntimeDeadline";
 import { stopMicrophone } from "./microphoneAccess";
 
+const localPreview = vi.hoisted(() => ({
+  show: undefined as ((text: string) => void) | undefined,
+  created: vi.fn(),
+  next: vi.fn(),
+  close: vi.fn(),
+}));
+vi.mock("./localPreview", () => ({
+  LocalPreview: class {
+    constructor(...args: unknown[]) {
+      localPreview.created(...args);
+    }
+    update(_rate: number, _speech: unknown, show: (text: string) => void) {
+      localPreview.show = show;
+    }
+    next = localPreview.next;
+    close = localPreview.close;
+  },
+}));
+
 const track = { stop: vi.fn(), enabled: true, onended: null as null | (() => void) };
 const stream = {
   getTracks: () => [track],
@@ -409,6 +428,77 @@ it.each(["openai", "xai"] as const)(
     voice.close();
   },
 );
+
+async function localWords(provider: "openai" | "xai") {
+  setup();
+  localPreview.show = undefined;
+  const events = { ...callbacks(), partial: vi.fn() };
+  const voice = new RealtimeVoice(provider, events, "en", undefined, undefined, "", "auto", {
+    localPreview: { natural: false },
+  });
+  await voice.connect(secret(provider));
+  pushFrame(new Int16Array(1024));
+  localPreview.show!("open the");
+  return { voice, events, socket: sockets[0], shown: () => events.partial.mock.lastCall?.[0] };
+}
+
+it.each(["openai", "xai"] as const)(
+  "shows local words during speech and accepts only the %s transcript",
+  async (provider) => {
+    const { voice, events, socket, shown } = await localWords(provider);
+    expect(shown()).toMatchObject({ text: "open the", final: false });
+    const { id } = shown();
+    // An unrelated provider event does not remove them.
+    socket.emit({ type: "rate_limits.updated" });
+    expect(shown()).toMatchObject({ id, text: "open the" });
+    candidateInput(socket, "input1");
+    // The provider's first piece is shorter than the words on screen.
+    socket.emit({
+      type: "conversation.item.input_audio_transcription.delta",
+      item_id: "input1",
+      delta: "open",
+    });
+    // Words of the next speech must not replace the turn that waits.
+    localPreview.show!("something else");
+    expect(shown()).toMatchObject({ id, text: "open the" });
+    expect(events.transcript).not.toHaveBeenCalled();
+    expect(events.turnStart).not.toHaveBeenCalled();
+    socket.emit({
+      type: "conversation.item.input_audio_transcription.completed",
+      item_id: "input1",
+      transcript: "Open the shop",
+    });
+    expect(shown()).toBeUndefined();
+    expect(events.transcript).toHaveBeenCalledExactlyOnceWith("Open the shop");
+    localPreview.show!("next words");
+    expect(shown()).toMatchObject({ text: "next words" });
+    expect(shown().id).not.toBe(id);
+    localPreview.close.mockClear();
+    voice.close();
+    expect(shown()).toBeUndefined();
+    expect(localPreview.close).toHaveBeenCalledOnce();
+  },
+);
+
+it("removes local words when muted and when the turn has no words", async () => {
+  const { voice, events, socket, shown } = await localWords("xai");
+  voice.mute(true);
+  expect(shown()).toBeUndefined();
+  localPreview.show!("late words");
+  expect(shown()).toBeUndefined();
+  voice.mute(false);
+  localPreview.show!("open the");
+  candidateInput(socket, "input1");
+  expect(shown()).toMatchObject({ text: "open the" });
+  socket.emit({
+    type: "conversation.item.input_audio_transcription.completed",
+    item_id: "input1",
+    transcript: "",
+  });
+  expect(shown()).toBeUndefined();
+  expect(events.transcript).not.toHaveBeenCalled();
+  voice.close();
+});
 
 it.each(["mute", "failure", "close"] as const)("removes partial words on %s", async (reason) => {
   setup();

@@ -11,18 +11,20 @@ import { t } from "../../../shared/i18n";
 import { processDictationText, type DictationProcessingOptions } from "./dictationProcessing";
 import { reportDictationLanguage } from "./dictationActivity";
 import type { TranscriptUtterance } from "./liveTranscript";
+import { LocalPreview, PREVIEW_SECONDS } from "./localPreview";
 import { acceptedVoiceLanguage } from "../../../shared/model/voice-realtime/voiceSpokenLanguage";
 
 const noop = () => {};
-/** New speech (seconds) before the next live preview of the phrase in progress.
- * Local only: cloud engines transcribe each phrase once, since every preview is billed. */
-const PREVIEW_SECONDS = 0.9;
 /** A forgotten microphone closes after this much audio without any recognized words. */
 const SILENT_STOP_SECONDS = 120;
 /** Longest wait for the last captured block when dictation stops. */
 const DRAIN_MS = 150;
+/** Audio arrives many times a second. A longer gap means the computer slept. */
+const CAPTURE_GAP_MS = 10_000;
 
 export type DictationState = "idle" | "starting" | "listening" | "finishing";
+/** `complete` is false when pending words were cancelled; `problem` is a failure while ending. */
+export type DictationResult = { complete: boolean; problem?: string };
 type Callbacks = {
   /**
    * Recognized speech in spoken order. A partial utterance is replaced by the next
@@ -38,8 +40,9 @@ type Callbacks = {
 /**
  * Microphone-to-text for the composer, with the local recognizer (no natural
  * speech) or a cloud speech-to-text provider through the Host. With the local
- * recognizer a phrase in progress is previewed about every second; cloud phrases are
- * not previewed. Each pause ends the phrase, which is transcribed and handed over at
+ * recognizer a phrase in progress is previewed about every second. With a provider, the
+ * installed local recognizer makes the preview if there is one, and the provider's text is
+ * the final one. Each pause ends the phrase, which is transcribed and handed over at
  * once; stopping transcribes the unfinished phrase.
  */
 export class Dictation {
@@ -61,6 +64,13 @@ export class Dictation {
   /** Set once stop begins: no more capture, only the rest of the text. */
   private ending = false;
   private stopping?: Promise<void>;
+  /** Whether everything that was said got its final text. */
+  private complete = false;
+  /** A failure since `finishForSend` was called. */
+  private problem?: string;
+  /** Live words while a provider makes the final text. */
+  private localPreview?: LocalPreview;
+  private lastFrameAt?: number;
   private drained?: () => void;
   /** The utterance being spoken now. */
   private utteranceId: string = crypto.randomUUID();
@@ -120,6 +130,8 @@ export class Dictation {
       const backend = this.engine !== "local" ? Promise.resolve("") : this.startLocal();
       this.backend = backend;
       backend.catch((cause) => this.fail(cause));
+      if (this.engine !== "local" && this.config)
+        this.localPreview = new LocalPreview(this.config, this.language);
       const stream = await openMicrophone(
         {
           audio: {
@@ -154,6 +166,7 @@ export class Dictation {
         if (!event.data) return this.drained?.();
         const frame = new Int16Array(event.data);
         if (!frame.length) return;
+        if (this.sleptSinceLastFrame()) return void this.stop().catch(noop);
         let squares = 0;
         for (const sample of frame) squares += (sample / 32768) ** 2;
         if (!this.ending) this.callbacks.level?.(Math.min(1, Math.sqrt(squares / frame.length)));
@@ -186,8 +199,21 @@ export class Dictation {
 
   private microphoneLost() {
     if (this.ended()) return;
-    this.callbacks.error(t("The microphone was disconnected. Dictation stopped."));
+    this.reportProblem(t("The microphone was disconnected. Dictation stopped."));
     void this.stop().catch(noop);
+  }
+
+  private reportProblem(message: string) {
+    this.problem = message;
+    this.callbacks.error(message);
+  }
+
+  /** Uses the wall clock: on some systems the monotonic clock stops during sleep. */
+  private sleptSinceLastFrame() {
+    const last = this.lastFrameAt;
+    const now = Date.now();
+    this.lastFrameAt = now;
+    return last !== undefined && now - last > CAPTURE_GAP_MS && !this.ended();
   }
 
   private stopWhenSilent(seconds: number) {
@@ -198,12 +224,18 @@ export class Dictation {
     }
     this.withoutWords += seconds;
     if (this.withoutWords < SILENT_STOP_SECONDS || this.ended()) return;
-    this.callbacks.error(t("Dictation stopped after 2 minutes without speech."));
+    this.reportProblem(t("Dictation stopped after 2 minutes without speech."));
     void this.stop().catch(noop);
   }
 
-  private report(id: string, text: string, final: boolean) {
-    const utterance: TranscriptUtterance = { id, source: "microphone", text, final };
+  private report(id: string, text: string, final: boolean, raw?: string) {
+    const utterance: TranscriptUtterance = {
+      id,
+      source: "microphone",
+      text,
+      final,
+      ...(raw !== undefined && { raw }),
+    };
     if (!final) this.partial = utterance;
     else if (this.partial?.id === id) this.partial = undefined;
     if (text) this.withoutWords = 0;
@@ -212,7 +244,8 @@ export class Dictation {
 
   /** When no final text can come, the words on screen stay as they are. */
   private keepPartial(id = this.partial?.id) {
-    if (this.partial && this.partial.id === id) this.report(id, this.partial.text, true);
+    if (this.partial && this.partial.id === id)
+      this.report(id, this.partial.text, true, this.partial.text);
   }
 
   private startLocal() {
@@ -253,18 +286,22 @@ export class Dictation {
    * a finished phrase is pending, so previews never delay or reorder final text.
    */
   private preview(rate: number) {
-    // Cloud previews would re-upload and bill the whole phrase so far every step
-    // (quadratic in phrase length); the phrase is transcribed once at its pause.
-    if (this.engine !== "local") return;
-    if (this.ended() || !this.ready || this.previewing || this.finals) return;
-    // The buffer is copied only once enough new speech has accumulated.
-    const needed = this.previewed + rate * PREVIEW_SECONDS;
-    const audio =
-      this.processing.silenceFilter !== false
-        ? this.vad?.current(needed)
-        : this.rawLength >= needed
-          ? this.rawAudio()
-          : undefined;
+    if (this.ended() || !this.ready || this.finals) return;
+    // A provider would bill the whole phrase so far again at every step, so its phrases
+    // are sent once, at the pause, and only the local recognizer makes previews.
+    if (this.engine !== "local") {
+      const id = this.utteranceId;
+      this.localPreview?.update(
+        rate,
+        (needed) => this.phraseAudio(needed),
+        (text) => {
+          if (!this.ended() && !this.finals) this.report(id, text, false);
+        },
+      );
+      return;
+    }
+    if (this.previewing) return;
+    const audio = this.phraseAudio(this.previewed + rate * PREVIEW_SECONDS);
     if (!audio) return;
     this.previewed = audio.length;
     this.previewing = true;
@@ -279,6 +316,12 @@ export class Dictation {
       .finally(() => {
         this.previewing = false;
       });
+  }
+
+  /** The phrase in progress, copied only once it is at least `needed` samples long. */
+  private phraseAudio(needed: number) {
+    if (this.processing.silenceFilter !== false) return this.vad?.current(needed);
+    return this.rawLength >= needed ? this.rawAudio() : undefined;
   }
 
   private rawAudio() {
@@ -301,7 +344,7 @@ export class Dictation {
   private fail(cause: unknown) {
     if (this.closed) return;
     this.cancel();
-    this.callbacks.error(errorText(cause).trim() || t("Dictation could not start."));
+    this.reportProblem(errorText(cause).trim() || t("Dictation could not start."));
   }
 
   private transcribe(audio: Int16Array, rate: number) {
@@ -313,6 +356,7 @@ export class Dictation {
     this.utteranceId = crypto.randomUUID();
     this.phrase++;
     this.previewed = 0;
+    this.localPreview?.next();
     this.finals++;
     this.queue = this.queue.then(async () => {
       try {
@@ -342,17 +386,15 @@ export class Dictation {
           } catch {
             // Keep the recognized phrase when cleanup is unavailable; never lose speech.
             if (!this.closed)
-              this.callbacks.error(
-                t("Dictation cleanup failed. The original transcript was kept."),
-              );
+              this.reportProblem(t("Dictation cleanup failed. The original transcript was kept."));
           }
         }
         // Delivered even when empty, so a preview of no real speech is removed.
-        if (!this.closed) this.report(id, text, true);
+        if (!this.closed) this.report(id, text, true, raw);
       } catch (cause) {
         if (!this.closed) {
           this.keepPartial(id);
-          this.callbacks.error(
+          this.reportProblem(
             this.engine === "local"
               ? t("Speech recognition failed. Please try again.")
               : errorText(cause).trim() || t("Speech recognition failed. Please try again."),
@@ -371,6 +413,18 @@ export class Dictation {
     return (this.stopping ??= this.finish());
   }
 
+  /** Stops for a message that waits for the last words, and says whether it has them all. */
+  async finishForSend(): Promise<DictationResult> {
+    // Earlier problems were already shown to the owner.
+    this.problem = undefined;
+    await this.stop();
+    return this.result();
+  }
+
+  private result(): DictationResult {
+    return { complete: this.complete, problem: this.problem };
+  }
+
   private async finish() {
     this.callbacks.state("finishing");
     this.callbacks.level?.(0);
@@ -382,6 +436,7 @@ export class Dictation {
     if (this.processing.silenceFilter === false) this.flushRaw(this.audioRate);
     else this.vad?.flush();
     await this.queue;
+    this.complete = !this.closed;
     this.cancel();
   }
 
@@ -411,6 +466,7 @@ export class Dictation {
     this.rawChunks = [];
     this.rawLength = 0;
     this.stopHeartbeat();
+    this.localPreview?.close();
     this.release();
     this.callbacks.state("idle");
   }

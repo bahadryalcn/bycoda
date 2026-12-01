@@ -107,6 +107,9 @@ fn on_failure(
     browser: Option<BrowserView>,
     args: &ICoreWebView2ProcessFailedEventArgs,
 ) {
+    // First and for every failure, also when recovery is not possible: a failed page cannot
+    // give its key back. A page that still works asks for it again. This never waits.
+    crate::dictation_key::window_gone(label);
     let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
     // SAFETY: `args` is a live COM object and `kind` outlives the call.
     if unsafe { args.ProcessFailedKind(&mut kind) }.is_err() {

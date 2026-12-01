@@ -1,0 +1,141 @@
+// @vitest-environment happy-dom
+import { act, createElement, useImperativeHandle, type ComponentProps, type Ref } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+type Result = { complete: boolean; problem?: string };
+type OnText = (text: string, final: boolean, utterance: string, raw?: string) => void;
+const dictation = vi.hoisted(() => ({
+  on: true,
+  finish: vi.fn(),
+  end: (_result: { complete: boolean; problem?: string }) => {},
+  onText: (() => {}) as (text: string, final: boolean, utterance: string, raw?: string) => void,
+}));
+vi.mock("@tauri-apps/api/webview", () => ({
+  getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
+}));
+vi.mock("../../source-control/hooks/useProjectBranches", () => ({
+  useProjectBranchesState: () => ({
+    branches: { current: "main", detached: false, branches: [] },
+    settled: true,
+  }),
+}));
+vi.mock("../../voice/ui/DictationButton", () => ({
+  DictationButton: ({ ref, onText }: { ref: Ref<unknown>; onText: OnText }) => {
+    dictation.onText = onText;
+    useImperativeHandle(ref, () => ({
+      finish: () => {
+        if (!dictation.on) return undefined;
+        dictation.finish();
+        return new Promise<Result>((resolve) => {
+          dictation.end = resolve;
+        });
+      },
+    }));
+    return null;
+  },
+}));
+
+import { Composer } from "./Composer";
+
+let container: HTMLDivElement;
+let root: Root;
+const onSubmit = vi.fn((..._args: unknown[]) => true);
+const field = () => container.querySelector("textarea")!;
+const say = (text: string, final: boolean, raw = text) =>
+  act(async () => dictation.onText(text, final, "one", raw));
+const pressEnter = () =>
+  act(async () => {
+    field().dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+    );
+  });
+const end = (result: Result) =>
+  act(async () => {
+    dictation.end(result);
+    await new Promise((resolve) => setTimeout(resolve));
+  });
+
+async function render(props: Partial<ComponentProps<typeof Composer>> = {}) {
+  await act(async () =>
+    root.render(
+      createElement(Composer, {
+        focused: true,
+        harness: "claude",
+        model: "m",
+        runtimeMode: "supervised",
+        executionCwd: "/repo",
+        sessionId: "s1",
+        hideProjectPicker: true,
+        hideBranchPicker: true,
+        onFocus: () => {},
+        onCwdChange: () => {},
+        onModelChange: () => {},
+        onRuntimeModeChange: () => {},
+        onSubmit: onSubmit as never,
+        ...props,
+      }),
+    ),
+  );
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  dictation.on = true;
+  vi.clearAllMocks();
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  container = document.createElement("div");
+  document.body.append(container);
+  root = createRoot(container);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  container.remove();
+  vi.unstubAllGlobals();
+});
+
+it("finishes dictation and sends the final text exactly once", async () => {
+  await render();
+  await say("open the", false);
+  await pressEnter();
+  await pressEnter();
+  expect(dictation.finish).toHaveBeenCalledOnce();
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(container.querySelector('[aria-label="Finishing…"]')).not.toBeNull();
+  await say("open the shop.", true);
+  await end({ complete: true });
+  expect(onSubmit).toHaveBeenCalledOnce();
+  expect(onSubmit.mock.calls[0][0]).toBe("open the shop.");
+});
+
+it("keeps the draft and says why when the last words fail", async () => {
+  await render();
+  await say("open the", false);
+  await pressEnter();
+  await end({ complete: true, problem: "Grok is offline." });
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(field().value).toBe("open the");
+  expect(container.textContent).toContain("Grok is offline. The message was not sent.");
+});
+
+it("does not stop dictation for a send that is blocked", async () => {
+  await render({ sendHeldReason: "The shop Host is offline." });
+  await say("open the", false);
+  await pressEnter();
+  expect(dictation.finish).not.toHaveBeenCalled();
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("The shop Host is offline.");
+});
+
+it("matches the recognized text after an edit instead of adding the words again", async () => {
+  await render();
+  await say("open the", false);
+  await act(async () => {
+    field().value = "close the";
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await say("open the shop", true);
+  expect(field().value.match(/shop/g)).toHaveLength(1);
+  expect(field().value).not.toContain("open the");
+  expect(container.querySelector("[data-kept-dictation]")).toBeNull();
+});

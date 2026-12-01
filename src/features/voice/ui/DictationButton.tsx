@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 import { useKeybindingShortcut } from "../../settings/public/useKeybindingShortcut";
 import {
   DICTATION_COMMAND,
@@ -13,24 +13,31 @@ import { shouldHandleGlobalEscape } from "../../../shared/ui/overlay";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Mic } from "../../../shared/ui/icons";
 import { useLocale, useT } from "../../../shared/i18n";
-import { Dictation, type DictationState } from "../model/dictation";
+import { Dictation, type DictationResult, type DictationState } from "../model/dictation";
 import { reportDictation } from "../model/dictationActivity";
-import { dictationLanguage, useVoiceSettings, voiceRuntimeSettings } from "../model/voiceSettings";
+import {
+  dictationLanguage,
+  dictationRuntimeSettings,
+  useVoiceSettings,
+} from "../model/voiceSettings";
 import { DictationOptions } from "./DictationOptions";
 import styles from "./DictationButton.module.css";
 
-/** The local model stays loaded this long after dictation stops; no setting owns it. */
-const IDLE_UNLOAD_MINUTES = 5;
+export type DictationHandle = {
+  /** Stops for a message that waits for the last words; undefined when dictation is off. */
+  finish: () => Promise<DictationResult> | undefined;
+};
 
 /**
  * Composer microphone: speech is recognized on this computer (the voice
- * companion's local installation) or by the chosen cloud provider. With local
- * recognition the phrase in progress appears where the caret is and is corrected when
- * it ends; cloud phrases appear after each pause. `onText` receives the utterance id, so
- * partial text is replaced only by the text of the same utterance.
+ * companion's local installation) or by the chosen cloud provider. The local recognizer,
+ * when installed, shows the phrase in progress where the caret is, and the chosen engine's
+ * text replaces it when the phrase ends. `onText` receives the utterance id, so partial text
+ * is replaced only by the text of the same utterance, and the final text as it was recognized.
  * While it listens off screen (another tab or view), the workspace footer shows it.
  */
 export function DictationButton({
+  ref,
   sessionId,
   projectId,
   editorRef,
@@ -38,12 +45,13 @@ export function DictationButton({
   onText,
   onError,
 }: {
+  ref?: Ref<DictationHandle>;
   /** Session whose message box receives the text, named by the off-screen indicator. */
   sessionId?: string;
   projectId?: string;
   editorRef?: RefObject<HTMLTextAreaElement | null>;
   disabled?: boolean;
-  onText: (text: string, final: boolean, utterance: string) => void;
+  onText: (text: string, final: boolean, utterance: string, raw?: string) => void;
   onError: (message: string) => void;
 }) {
   const t = useT();
@@ -65,6 +73,7 @@ export function DictationButton({
   const active = state !== "idle";
 
   useEffect(() => () => dictation.current?.cancel(), []);
+  useImperativeHandle(ref, () => ({ finish: () => dictation.current?.finishForSend() }), []);
   // A hidden pane keeps its composer mounted, so dictation can outlive the view.
   useEffect(() => {
     const element = visual.current;
@@ -98,17 +107,10 @@ export function DictationButton({
     if (dictation.current) return;
     setFailed(false);
     setHeard("");
-    // The default local path can share the companion's existing recognizer.
-    const sharesCompanion =
-      settings.enabled &&
-      settings.mode === "local" &&
-      !settings.dictationLocalModelPath &&
-      settings.dictationLanguage === "auto" &&
-      settings.dictationSilenceFilter;
     const next = new Dictation(
       {
-        utterance: ({ id, text, final }) => {
-          latest.current.onText(text, final, id);
+        utterance: ({ id, text, final, raw }) => {
+          latest.current.onText(text, final, id, raw);
           if (!final || !text) return;
           setHeard(text);
           setFailed(false);
@@ -133,17 +135,7 @@ export function DictationButton({
         },
       },
       dictationLanguage(settings, locale),
-      {
-        ...voiceRuntimeSettings({ ...settings, natural: sharesCompanion && settings.natural }),
-        idleUnloadMinutes: IDLE_UNLOAD_MINUTES,
-        ...(!sharesCompanion && {
-          dictationLanguage: settings.dictationLanguage,
-          dictationSilenceFilter: settings.dictationSilenceFilter,
-        }),
-        ...(settings.dictationLocalModelPath
-          ? { whisperPath: settings.dictationLocalModelPath, whisperExact: true }
-          : {}),
-      },
+      dictationRuntimeSettings(settings),
       settings.microphoneId,
       settings.dictationEngine,
       settings.dictationEngine === "local"

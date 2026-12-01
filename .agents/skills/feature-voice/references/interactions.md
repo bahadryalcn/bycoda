@@ -89,8 +89,11 @@ tools; bridge cannot invent management sessions.
 
 Dictation uses composer draft/selection owner, preserving IME, attachments and cancellation;
 no implicit send. Partial text replaces only its own unedited range with the same utterance id,
-keeps the owner's caret and is never announced. Edited, deleted or sent partial text is not
-inserted again. Cloud dictation (OpenAI/xAI/OpenRouter) goes through local-only
+keeps the owner's caret and is never announced. After an edit, only final words that match
+safely and were never shown are added (`dictatedText.ts`); otherwise the full final text is
+kept for Insert or Dismiss. Text waits during IME input. Cloud dictation
+(OpenAI/xAI/OpenRouter) gets live words only from the installed local recognizer
+(`localPreview.ts`); its final text goes through local-only
 Host `voice.cloud.transcribe`; credentials stay on the Host and errors report status only. Companion/dictation default off independently. Legacy missing dictation
 inherits prior companion choice. Recognition-only setup works with companion off, preserving
 reply voice and Python/model paths; `natural:false` skips Host TTS dependencies. Switches

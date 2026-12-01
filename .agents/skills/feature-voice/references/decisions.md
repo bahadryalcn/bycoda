@@ -114,3 +114,10 @@ Source references identify the original card's provenance; they are not acceptan
   Windows hook is limited to Caps Lock and Win combinations while needed. Partial text has
   its own utterance id and never reaches tools, history or accepted speech. Utterances have
   an audio source and an open speaker field.
+  Review consequence: dictated words are never dropped or repeated unseen. Final text is
+  matched by grapheme with what was shown, and kept for Insert or Dismiss when that is not
+  safe. Nothing changes during IME input. Send stops dictation, waits a limited time and
+  sends once, or keeps the draft and says why. Beside a cloud provider, only an installed
+  local recognizer may make live words; the provider's text stays final, with no second
+  bill and no download. The Windows hook thread alone owns the key, under a short lease
+  that its window renews.

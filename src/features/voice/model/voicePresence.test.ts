@@ -6,6 +6,7 @@ import {
   classifyVoicePresence,
   deriveCapturePresence,
   markAcceptedVoiceSpeech,
+  readComputerLocked,
   readNativeVoicePresence,
   subscribeVoicePresence,
 } from "./voicePresence";
@@ -133,4 +134,13 @@ it("accepted speech postpones idle sleep and is reported to the Host; no speech 
   expect(deriveCapturePresence("idle", "present", at, 10, at + 9 * 60_000)).toBe("active");
   expect(deriveCapturePresence("idle", "present", null, 10, at + 9 * 60_000)).toBe("idle");
   expect(takeVoiceActivityReport()).toBeGreaterThanOrEqual(0);
+});
+it("reads a lock where the idle time is unknown, without claiming presence", async () => {
+  expect(await readComputerLocked()).toBe(false);
+  Object.assign(window, { __TAURI_INTERNALS__: {} });
+  invoke.mockResolvedValue({ idleMs: 0, locked: true, supported: false });
+  expect(await readComputerLocked()).toBe(true);
+  expect(await readNativeVoicePresence(10)).toBe("unknown");
+  invoke.mockRejectedValue(new Error("unavailable"));
+  expect(await readComputerLocked()).toBe(false);
 });

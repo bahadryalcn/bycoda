@@ -10,6 +10,8 @@ export type TranscriptUtterance = {
   speaker?: string;
   text: string;
   final: boolean;
+  /** Final dictation text as it was recognized, before the dictionary, cleanup or translation. */
+  raw?: string;
 };
 
 /**

@@ -291,6 +291,31 @@ export function voiceRuntimeSettings(value: VoiceSettings): VoiceRuntimeConfig {
   };
 }
 
+/** The local model stays loaded this long after dictation stops; no setting owns it. */
+const DICTATION_IDLE_UNLOAD_MINUTES = 5;
+
+/** The local recognizer for dictation: its own text, or live words beside a provider. */
+export function dictationRuntimeSettings(value: VoiceSettings): VoiceRuntimeConfig {
+  // The default local path can share the companion's existing recognizer.
+  const sharesCompanion =
+    value.enabled &&
+    value.mode === "local" &&
+    !value.dictationLocalModelPath &&
+    value.dictationLanguage === "auto" &&
+    value.dictationSilenceFilter;
+  return {
+    ...voiceRuntimeSettings({ ...value, natural: sharesCompanion && value.natural }),
+    idleUnloadMinutes: DICTATION_IDLE_UNLOAD_MINUTES,
+    ...(!sharesCompanion && {
+      dictationLanguage: value.dictationLanguage,
+      dictationSilenceFilter: value.dictationSilenceFilter,
+    }),
+    ...(value.dictationLocalModelPath
+      ? { whisperPath: value.dictationLocalModelPath, whisperExact: true }
+      : {}),
+  };
+}
+
 /**
  * Language sent with each dictation phrase. Cloud APIs treat it as the output
  * language and translate other speech into it, so Automatic sends none there;

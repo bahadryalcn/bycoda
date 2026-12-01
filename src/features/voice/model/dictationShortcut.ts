@@ -1,4 +1,4 @@
-import { watchDictationKey } from "../../../platform/tauri/dictationKey";
+import { watchDictationKey, watchSleep } from "../../../platform/tauri/dictationKey";
 import { IS_MAC } from "../../../platform/tauri/platform";
 import { errorText } from "../../../shared/lib/errors";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
@@ -11,7 +11,7 @@ import {
   subscribeKeybindings,
 } from "../../settings/public/settings";
 import { activeDictations, subscribeDictations } from "./dictationActivity";
-import { subscribeVoicePresence } from "./voicePresence";
+import { readComputerLocked } from "./voicePresence";
 import { loadVoiceSettings, subscribeVoiceSettings } from "./voiceSettings";
 
 export const DICTATION_COMMAND = "Voice: Dictate";
@@ -92,7 +92,9 @@ function attach(): () => void {
     armed = !stopDictation() && !!focusedTarget();
   };
   const hold = () => {
-    const target = armed && !activeDictations().length ? focusedTarget() : undefined;
+    // The box stays the active element after its window loses the focus.
+    const allowed = armed && document.hasFocus() && !activeDictations().length;
+    const target = allowed ? focusedTarget() : undefined;
     cancel();
     target?.start();
   };
@@ -187,11 +189,7 @@ function attach(): () => void {
       holdMs,
       (signal) => {
         if (signal === "press") press();
-        else if (signal === "hold") hold();
-        else {
-          reset();
-          stopDictation();
-        }
+        else hold();
       },
       (error) => {
         // Try again at the next focus change instead of leaving the key dead.
@@ -239,19 +237,33 @@ function attach(): () => void {
   };
 }
 
-/** While dictation is on: closes the microphone when the computer is locked or has slept. */
+/**
+ * While dictation is on: closes the microphone when the computer is locked or sleeps. The
+ * sleep notice needs no key listener, so it works with every dictation key. Where there is
+ * no notice, the time gap and the gap in the audio (see `Dictation`) find the sleep later.
+ */
 function stopWhenAway(): () => void {
-  const unsubscribe = subscribeVoicePresence(0, (presence) => {
-    if (presence === "away") stopDictation();
-  });
+  let stopped = false;
+  let reading = false;
+  const readLock = async () => {
+    if (reading) return;
+    reading = true;
+    const locked = await readComputerLocked();
+    reading = false;
+    if (locked && !stopped) stopDictation();
+  };
+  const unwatchSleep = watchSleep(() => stopDictation());
   let last = Date.now();
+  void readLock();
   const check = setInterval(() => {
     const now = Date.now();
     if (now - last > SLEEP_GAP_MS) stopDictation();
     last = now;
+    void readLock();
   }, 5_000);
   return () => {
+    stopped = true;
     clearInterval(check);
-    unsubscribe();
+    unwatchSleep();
   };
 }
