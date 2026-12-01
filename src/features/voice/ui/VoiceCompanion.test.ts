@@ -456,6 +456,8 @@ afterEach(async () => {
 });
 const a = { id: "a", title: "Alpha", cwd: "/a", blocks: [], busy: true } as unknown as Session;
 const b = { id: "b", title: "Beta", cwd: "/b", blocks: [] } as unknown as Session;
+/** The chat took the work, which does not say that its Host accepted it. */
+const taken = { accepted: true, verification: expect.stringContaining("can still be refused") };
 async function setup(initial = a, initialSessions = [a, b], start = true) {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   container = document.createElement("div");
@@ -1093,12 +1095,12 @@ it.each(["local", "openai"] as const)(
       accepted: false,
     });
     expect(onSubmit).not.toHaveBeenCalled();
-    expect(await execute("submit_work", { text: "Fix login and verify saved settings." })).toEqual({
-      accepted: true,
-    });
-    expect(await execute("submit_work", { text: "Fix login and verify saved settings." })).toEqual({
-      accepted: true,
-    });
+    expect(await execute("submit_work", { text: "Fix login and verify saved settings." })).toEqual(
+      taken,
+    );
+    expect(await execute("submit_work", { text: "Fix login and verify saved settings." })).toEqual(
+      taken,
+    );
     expect(
       await execute("submit_work", { text: "Rephrased: repair login and preserve settings." }),
     ).toMatchObject({ accepted: false });
@@ -1118,7 +1120,7 @@ it("cancels deferred cloud handoff when a newer accepted turn replaces its targe
   });
   expect(await obsolete).toEqual({ accepted: false });
   expect(onSubmit).not.toHaveBeenCalled();
-  expect(await mock.realtime.tool("submit_work", { text: "Fix Beta" })).toEqual({ accepted: true });
+  expect(await mock.realtime.tool("submit_work", { text: "Fix Beta" })).toEqual(taken);
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith("b", "Fix Beta");
 });
 
@@ -1139,7 +1141,7 @@ it("keeps the true cloud receipt when a newer turn arrives after dispatch began"
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", "Fix Alpha");
   mock.realtime.captureTurn()();
   delivered(true);
-  expect(await pending).toEqual({ accepted: true });
+  expect(await pending).toEqual(taken);
   expect(onSubmit).toHaveBeenCalledTimes(1);
 });
 it("discards a pending side reply only when newer speech is accepted", async () => {
@@ -1340,9 +1342,7 @@ it("uses the cloud companion for Grok Voice and routes its tools through the sam
   );
   expect(await mock.realtime.tool("session_context", {})).toMatchObject({ title: "Alpha" });
   await acceptCloudSpeech("Fix login");
-  expect(await mock.realtime.tool("submit_work", { text: " Fix login " })).toEqual({
-    accepted: true,
-  });
+  expect(await mock.realtime.tool("submit_work", { text: " Fix login " })).toEqual(taken);
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith("a", "Fix login");
   expect(await mock.realtime.tool("submit_work", { text: "" })).toMatchObject({ accepted: false });
   await act(() => mock.realtime.transcript("durdur"));
@@ -2392,9 +2392,7 @@ it.each(["submit_work", "workspace.sessions.submit", "workspace.sessions.create"
     });
     await act(async () => {
       if (submit === "submit_work") {
-        expect(await mock.realtime.tool(submit, { text: "Run the build" })).toEqual({
-          accepted: true,
-        });
+        expect(await mock.realtime.tool(submit, { text: "Run the build" })).toEqual(taken);
       } else {
         const receipt = {
           action: submit,
