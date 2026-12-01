@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { carryCrossDelegation } from "../../../shared/model/host-contracts/delegation";
 import {
   HOST_PROVIDER_DEFAULTS,
   MachineProviderDefaultsSchema,
@@ -8,12 +9,16 @@ import {
 } from "../../../shared/model/host-contracts/provider-defaults";
 import {
   machinePathKey,
+  machineProjectAccount,
+  machineProjectSettings,
+  machineProviderExtras,
   resolveMachineSessionChoice,
 } from "../../../shared/model/machineProviderDefaults";
 import type { AgentModel } from "../../sessions/public/models";
 import type { HarnessId, RuntimeMode } from "../../sessions";
 import { applySessionDefaults } from "../../sessions/public/providerSessionDefaults";
 import { loadOwnProjectProviderSettings } from "../../sessions/public/projectProviders";
+import { HELPER_SETTINGS } from "./draftTarget";
 import type { RemoteProvider } from "./protocol";
 import { remoteRequest } from "./connections";
 import { carryModelSettings, findRemoteModel } from "./remoteModels";
@@ -26,26 +31,40 @@ import { carryModelSettings, findRemoteModel } from "./remoteModels";
 
 // A few drafts in a row share one read; a change on the machine shows within this window.
 const FRESH_MS = 30_000;
-const cache = new Map<string, { at: number; read: Promise<MachineProviderDefaults | null> }>();
+const cache = new Map<string, { at: number; read: Promise<MachineProviderDefaults> }>();
 
-export function loadMachineProviderDefaults(
+/** Reads a machine's defaults; rejects when it cannot answer, so nobody takes that for none. */
+export function readMachineProviderDefaults(
+  machineId: string,
+  environmentId: string,
+): Promise<MachineProviderDefaults> {
+  const cached = cache.get(environmentId);
+  if (cached && performance.now() - cached.at < FRESH_MS) return cached.read;
+  const read = remoteRequest(
+    machineId,
+    "providerDefaults.get",
+    {},
+    false,
+    false,
+    environmentId,
+  ).then((result) => ProviderDefaultsGetResultSchema.parse(result).state.document);
+  const entry = { at: performance.now(), read };
+  cache.set(environmentId, entry);
+  read.catch((error: unknown) => {
+    if (cache.get(environmentId) === entry) cache.delete(environmentId);
+    console.warn("Reading the machine's provider defaults failed", error);
+  });
+  return read;
+}
+
+// shortcut: kept only for RemoteSession's use below, delete it together with that.
+function loadMachineProviderDefaults(
   machineId: string,
   environmentId: string,
   capabilities: readonly string[] | undefined,
 ): Promise<MachineProviderDefaults | null> {
   if (!capabilities?.includes(HOST_PROVIDER_DEFAULTS)) return Promise.resolve(null);
-  const cached = cache.get(environmentId);
-  if (cached && performance.now() - cached.at < FRESH_MS) return cached.read;
-  const read = remoteRequest(machineId, "providerDefaults.get", {}, false, false, environmentId)
-    .then((result) => ProviderDefaultsGetResultSchema.parse(result).state.document)
-    .catch((error: unknown) => {
-      cache.delete(environmentId);
-      // A draft still opens with this desktop's choice when the machine cannot answer.
-      console.warn("Reading the machine's provider defaults failed", error);
-      return null;
-    });
-  cache.set(environmentId, { at: performance.now(), read });
-  return read;
+  return readMachineProviderDefaults(machineId, environmentId).catch(() => null);
 }
 
 /** Drops a machine's cached defaults after this device changed them. */
@@ -113,24 +132,11 @@ export function machineDraftConfiguration(input: {
   projectKey?: string;
   providers: readonly RemoteProvider[];
   models: (harness: RemoteProvider) => readonly AgentModel[];
-  accounts?: Partial<Record<RemoteProvider, readonly { id: string }[]>>;
+  accounts?: ListedAccounts;
   sticky: { harness: HarnessId; model: string } | null;
 }): MachineDraftConfiguration | undefined {
-  let document = input.document;
-  const folder =
-    input.hostPath && input.hostPath !== "~" ? machinePathKey(input.hostPath) : undefined;
-  if (folder && input.projectKey && !document.projects[folder]) {
-    const earlier = ProjectProviderSettingsSchema.safeParse(
-      loadOwnProjectProviderSettings(input.projectKey),
-    );
-    if (earlier.success && Object.keys(earlier.data).length)
-      document = MachineProviderDefaultsSchema.parse({
-        ...document,
-        projects: { ...document.projects, [folder]: earlier.data },
-      });
-  }
   const choice = resolveMachineSessionChoice({
-    document,
+    document: withEarlierProject(input),
     hostPath: input.hostPath,
     available: input.providers,
     models: (harness) => input.models(harness as RemoteProvider),
@@ -142,9 +148,7 @@ export function machineDraftConfiguration(input: {
   const catalog = input.models(harness);
   const model = (choice.model ? findRemoteModel(catalog, choice.model) : undefined) ?? catalog[0];
   if (!model) return undefined;
-  const accounts = input.accounts?.[harness];
-  const accountListed =
-    choice.accountId && (!accounts || accounts.some((account) => account.id === choice.accountId));
+  const accountId = listedAccount(choice.accountId, harness, input.accounts);
   return {
     harness,
     model: model.id,
@@ -154,6 +158,86 @@ export function machineDraftConfiguration(input: {
       choice.defaults,
     ),
     ...(choice.defaults.runtimeMode ? { mode: choice.defaults.runtimeMode } : {}),
-    ...(accountListed ? { providerAccountId: choice.accountId } : {}),
+    ...(accountId ? { providerAccountId: accountId } : {}),
   };
+}
+
+/**
+ * The account a new conversation in this folder starts `harness` on: the same rule as
+ * `machineDraftConfiguration`, for a provider that is already settled, even one the project hides.
+ */
+export function machineDraftAccount(input: {
+  document: MachineProviderDefaults;
+  hostPath: string | undefined;
+  projectKey?: string;
+  harness: RemoteProvider;
+  accounts?: ListedAccounts;
+}): string | undefined {
+  const project = machineProjectSettings(withEarlierProject(input), input.hostPath);
+  return listedAccount(
+    machineProjectAccount(project, input.harness),
+    input.harness,
+    input.accounts,
+  );
+}
+
+/**
+ * `settings` with the advisor and helpers that a new conversation in this folder starts `harness`
+ * with. Without a `model` to check them against, Claude's own helper settings stay as they are.
+ */
+export function withMachineHelpers(
+  settings: Record<string, string>,
+  input: {
+    document: MachineProviderDefaults;
+    hostPath: string | undefined;
+    projectKey?: string;
+    harness: RemoteProvider;
+    models: readonly AgentModel[];
+    model?: AgentModel;
+    /** Unset when the project sets none, as for a new conversation. */
+    accountId?: string;
+  },
+): Record<string, string> {
+  const extras = Object.fromEntries(
+    Object.entries(machineProviderExtras({ ...input, document: withEarlierProject(input) })).filter(
+      ([id]) => HELPER_SETTINGS.includes(id),
+    ),
+  );
+  return input.model
+    ? applySessionDefaults(input.model, settings, { extras })
+    : carryCrossDelegation(extras, { ...settings });
+}
+
+type ListedAccounts = Partial<Record<RemoteProvider, readonly { id: string }[]>>;
+
+/** An account the machine does not list is left out, so its Host uses the default one. */
+function listedAccount(
+  accountId: string | undefined,
+  harness: RemoteProvider,
+  accounts: ListedAccounts | undefined,
+): string | undefined {
+  const listed = accounts?.[harness];
+  return accountId && (!listed || listed.some((account) => account.id === accountId))
+    ? accountId
+    : undefined;
+}
+
+function withEarlierProject(input: {
+  document: MachineProviderDefaults;
+  hostPath: string | undefined;
+  projectKey?: string;
+}): MachineProviderDefaults {
+  const { document } = input;
+  const folder =
+    input.hostPath && input.hostPath !== "~" ? machinePathKey(input.hostPath) : undefined;
+  if (!folder || !input.projectKey || document.projects[folder]) return document;
+  const earlier = ProjectProviderSettingsSchema.safeParse(
+    loadOwnProjectProviderSettings(input.projectKey),
+  );
+  return earlier.success && Object.keys(earlier.data).length
+    ? MachineProviderDefaultsSchema.parse({
+        ...document,
+        projects: { ...document.projects, [folder]: earlier.data },
+      })
+    : document;
 }

@@ -4,10 +4,12 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import { remotePendingWorktree } from "../../../features/connections/model/connections";
 import type { SessionContext } from "../../../features/connections/model/contextPreview";
+import { draftTarget } from "../../../features/connections/model/draftTarget";
 import { registerRemoteSessionActions } from "../../../features/connections/model/remoteSessionActions";
 import { newSession, type Block, type Session } from "../../../features/sessions/model/session";
 import { newTab } from "../../../features/workspace/model/layout";
 import { toast } from "../../../shared/ui/ToastRegion";
+import { sessionFromContext } from "./handoffSession";
 import { useSecondOpinion, type SecondOpinionDeps } from "./useSecondOpinion";
 
 const target = { harness: "codex" as const, model: "codex:test", modelSettings: {} };
@@ -106,6 +108,9 @@ it("opens the reviewer first, then sends the Host's request once", async () => {
   expect(session.title).toContain("Second opinion");
   expect(remotePendingWorktree(session.id)).toBe("/shop-filters");
   expect(openWhenSent).toEqual([session.id]);
+  const saved = draftTarget(session.id);
+  expect(saved).toMatchObject({ harness: "codex", model: session.model, chosen: "model" });
+  expect(saved).not.toHaveProperty("account");
   expect(submit).toHaveBeenCalledExactlyOnceWith(
     session.id,
     context.preview.contextText,
@@ -113,6 +118,19 @@ it("opens the reviewer first, then sends the Host's request once", async () => {
     expect.objectContaining({ secondOpinion: { ...secondOpinion, source: context.source } }),
   );
   expect(show.mock.calls.every(([options]) => options.tone === "info")).toBe(true);
+});
+
+it("leaves the helpers open unless the target chose any, also for the source's own model", () => {
+  const source = newSession("claude", "/shop");
+  const saved = (modelSettings: Record<string, string>, from: Session = source) =>
+    draftTarget(sessionFromContext(from, { ...target, modelSettings }, context).id);
+  expect(saved({})).toMatchObject({ helpersOpen: true });
+  // The menu never copies the source's settings, so the same model needs them too.
+  expect(saved({}, { ...source, harness: "codex", model: target.model })).toMatchObject({
+    helpersOpen: true,
+  });
+  for (const choice of [{ crossAdvisor: "null" }, { crossSubagents: "[]" }, { advisor: "off" }])
+    expect(saved(choice as Record<string, string>)).not.toHaveProperty("helpersOpen");
 });
 
 it("never shares a managed workspace or needs a project", async () => {

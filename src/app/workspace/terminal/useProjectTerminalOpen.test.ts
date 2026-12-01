@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import type { ProjectTerminalDock } from "../../../features/projects/model/projectTerminal";
+import * as groupLock from "../../../features/group-lock/model/groupLock";
 import { useProjectTerminalOpen, type ProjectTerminalOpenDeps } from "./useProjectTerminalOpen";
 
 const toasts = vi.hoisted(() => ({ show: vi.fn() }));
@@ -146,6 +147,7 @@ it("opens a chat's terminal only in the dock, and never replaces the chat", asyn
       setComposerFocused: () => {},
       setSessions,
       setTabs,
+      followProject: () => {},
       sessionsRef: {
         current: [
           { id: "here", cwd: projectCwd, worktreeCwd: "C:/trees/shop-1", blocks: [] },
@@ -181,6 +183,85 @@ it("opens a chat's terminal only in the dock, and never replaces the chat", asyn
     act(() => actions.onNewTerminalInSession("here"));
     expect(docks[0].pane.files).toEqual([expect.objectContaining({ cwd: "C:/trees/shop-1" })]);
     expect(setSessions).not.toHaveBeenCalled();
+    expect(setTabs).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
+});
+
+it("opens a chat's terminal in its own project's dock and shows it, in a split of several projects", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  toasts.show.mockClear();
+  const root = createRoot(document.createElement("div"));
+  const shop = "C:/work/shop";
+  const projectCwdRef = { current: shop };
+  const followProject = vi.fn();
+  const setTabs = vi.fn();
+  let docks: ProjectTerminalDock[] = [];
+  let actions!: ReturnType<typeof useProjectTerminalOpen>;
+  function Consumer() {
+    actions = useProjectTerminalOpen({
+      projectCwd: projectCwdRef.current,
+      projectCwdRef,
+      terminalCwd: shop,
+      setComposerFocused: () => {},
+      setTabs,
+      followProject,
+      sessionsRef: {
+        current: [
+          { id: "shop", cwd: shop, blocks: [] },
+          { id: "blog", cwd: "C:/work/blog", worktreeCwd: "C:/trees/blog-1", blocks: [] },
+          { id: "ssh", cwd: "remote://owner/work/shop", blocks: [] },
+          { id: "host", cwd: "remote://url-only/work/shop", blocks: [] },
+        ],
+      },
+      dock: {
+        setProjectTerminals: (
+          update: (previous: ProjectTerminalDock[]) => ProjectTerminalDock[],
+        ) => {
+          docks = update(docks);
+        },
+        setProjectTerminalFocused: () => {},
+        lastDockSideRef: { current: "bottom" },
+        projectTerminalsRef: { current: docks },
+      },
+    } as unknown as ProjectTerminalOpenDeps);
+    return null;
+  }
+  const open = (id: string) => {
+    act(() => actions.onNewTerminalInSession(id));
+    return docks.at(-1)!;
+  };
+  try {
+    await act(async () => root.render(createElement(Consumer)));
+    const blog = open("blog");
+    expect(blog.projectPath).toBe("C:/work/blog");
+    expect(blog.pane.files).toEqual([expect.objectContaining({ cwd: "C:/trees/blog-1" })]);
+    expect(followProject).toHaveBeenLastCalledWith("C:/work/blog");
+
+    // A remote folder never opens a shell here, whatever project is on screen.
+    const ssh = open("ssh");
+    expect(ssh.projectPath).toBe("remote://owner/work/shop");
+    expect(ssh.sshShells?.[ssh.pane.activeFileId]).toMatchObject({ connectionId: "saved-ssh" });
+    const host = open("host");
+    expect(host.hostShells?.[host.pane.activeFileId]).toEqual({
+      projectCwd: "remote://url-only/work/shop",
+    });
+
+    // The local chat keeps its own dock while a remote project is on screen.
+    projectCwdRef.current = "remote://owner/work/shop";
+    await act(async () => root.render(createElement(Consumer)));
+    expect(open("shop").projectPath).toBe(shop);
+    expect(followProject).toHaveBeenLastCalledWith(shop);
+
+    const locked = vi.spyOn(groupLock, "isProjectLocked").mockReturnValue(true);
+    followProject.mockClear();
+    act(() => actions.onNewTerminalInSession("blog"));
+    locked.mockRestore();
+    expect(docks).toHaveLength(4);
+    expect(docks[0].pane.files).toHaveLength(1);
+    expect(followProject).not.toHaveBeenCalled();
     expect(setTabs).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadRecents, rememberProject } from "../../features/projects/model/recents";
+import { draftTarget, saveDraftTarget } from "../../features/connections/model/draftTarget";
 import { ProjectNotFoundError } from "../../features/projects/model/projectLocationError";
 import { launchReceiver } from "../../features/quick-composer/model/launchDelivery";
 import type { QuickLaunch } from "../../features/quick-composer/model/quickComposer";
@@ -153,6 +154,33 @@ it("starts the first turn in the mode picked in the floating composer", async ()
   expect(workspace.submit).toHaveBeenCalledWith("quick-session", request.prompt, [], {
     intent: "orchestrate",
   });
+});
+
+it("keeps the model or provider the launch chose, and leaves its account open", async () => {
+  const chosen = setup();
+  chosen.request.model = "codex:test";
+  await acceptQuickLaunch(chosen.request, "with-model", chosen.workspace);
+  const { model } = chosen.state.sessions.find((session) => session.id === "with-model")!;
+  expect(draftTarget("with-model")).toMatchObject({ harness: "codex", model, chosen: "model" });
+  expect(draftTarget("with-model")).not.toHaveProperty("account");
+
+  const open = setup();
+  await acceptQuickLaunch(open.request, "provider-only", open.workspace);
+  expect(draftTarget("provider-only")).toMatchObject({ harness: "codex", chosen: "provider" });
+});
+
+it("does not replace a target that was saved before the launch arrived", async () => {
+  const { request, workspace } = setup();
+  const saved = {
+    harness: "claude" as const,
+    model: "claude:test",
+    settings: {},
+    mode: "supervised" as const,
+    chosen: "owner" as const,
+  };
+  saveDraftTarget("again", saved);
+  await acceptQuickLaunch(request, "again", workspace);
+  expect(draftTarget("again")).toEqual(saved);
 });
 
 it("starts the first turn in the session named by the delivery", async () => {

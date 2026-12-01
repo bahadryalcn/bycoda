@@ -1,24 +1,25 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import type { RemoteMachine } from "../../../features/connections/model/protocol";
 import {
   rememberRemotePendingWorktree,
   remotePendingWorktree,
 } from "../../../features/connections/model/connections";
-import { useDraftChoice } from "../../../features/connections/model/draftChoice";
 import {
   draftCreateRequestKey,
   draftCreationKey,
-  draftSeededKey,
 } from "../../../features/connections/model/draftCreation";
+import {
+  draftTarget,
+  saveDraftTarget,
+  type DraftTarget,
+} from "../../../features/connections/model/draftTarget";
 import {
   replaceLocalHostProjects,
   setLocalHostMachine,
 } from "../../../features/connections/model/localHostState";
 import { remotePath } from "../../../features/connections/model/remoteProjects";
-import type { Configuration } from "../../../features/connections/model/remoteSessionTypes";
+import { beginSend } from "../../../features/connections/model/sendInProgress";
 import {
   hostSessionBinding,
   saveHostSessionBinding,
@@ -28,29 +29,13 @@ import { canMoveDraft, leaveDraftPlace, moveDraft } from "./draftMove";
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true, invoke: vi.fn() }));
 
-const choice: Configuration = {
+const choice: DraftTarget = {
   harness: "claude",
   model: "claude:opus-4.6",
   settings: { effort: "high" },
   mode: "auto-accept-edits",
-  providerAccountId: "old-account",
+  chosen: "model",
 };
-let cleanup: (() => void) | undefined;
-
-/** Mounts what a draft's pane publishes. */
-function showChoice(session: Session) {
-  const root = createRoot(document.createElement("div"));
-  act(() =>
-    root.render(
-      createElement(function Pane() {
-        useDraftChoice(session.id, choice);
-        return null;
-      }),
-    ),
-  );
-  cleanup = () => act(() => root.unmount());
-}
-
 /** An unsent local draft with the owner its pane records. */
 function localDraft(): Session {
   const draft = newSession("codex", "G:/work/shop");
@@ -58,7 +43,6 @@ function localDraft(): Session {
 }
 
 beforeEach(() => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
   setLocalHostMachine({
     id: "m",
@@ -69,12 +53,6 @@ beforeEach(() => {
     { id: "shop", cwd: "G:/work/shop", name: "shop" },
     { id: "blog", cwd: "G:/work/blog", name: "blog" },
   ]);
-});
-
-afterEach(() => {
-  cleanup?.();
-  cleanup = undefined;
-  vi.unstubAllGlobals();
 });
 
 it("gives a moved draft the new project's owner and keeps its id", () => {
@@ -99,21 +77,49 @@ it("never moves a draft the Host has", () => {
   expect(canMoveDraft(sent)).toBe(false);
 });
 
-it("keeps the shown model and settings, but not the old project's account", () => {
+it("keeps the chosen target and leaves its account open, there and back", () => {
+  let draft = localDraft();
+  saveDraftTarget(draft.id, choice);
+  for (const cwd of ["G:/work/blog", remotePath("build", "/work/shop"), "G:/work/shop"]) {
+    const moved = moveDraft(draft, cwd);
+    expect(moved).toMatchObject({
+      harness: "claude",
+      model: "claude:opus-4.6",
+      modelSettings: { effort: "high" },
+      runtimeMode: "auto-accept-edits",
+      providerAccountId: undefined,
+    });
+    leaveDraftPlace(draft, moved);
+    expect(draftTarget(draft.id)).toEqual(choice);
+    draft = moved;
+  }
+});
+
+it("keeps a chosen account on the same computer only", () => {
   const draft = localDraft();
-  showChoice(draft);
-  expect(moveDraft(draft, remotePath("build", "/work/shop"))).toMatchObject({
-    harness: "claude",
-    model: "claude:opus-4.6",
-    modelSettings: expect.objectContaining({ effort: "high" }),
-    runtimeMode: "auto-accept-edits",
-    providerAccountId: undefined,
-  });
-  const local = moveDraft(draft, "G:/work/blog");
-  expect(local).toMatchObject({ harness: "claude", model: "claude:opus-4.6" });
-  expect(local.providerAccountId).not.toBe("old-account");
-  leaveDraftPlace(draft, local);
-  expect(localStorage.getItem(draftSeededKey("home", draft.id, "G:/work/blog"))).toBe("1");
+  saveDraftTarget(draft.id, { ...choice, account: "picked" });
+  const blog = moveDraft(draft, "G:/work/blog");
+  leaveDraftPlace(draft, blog);
+  expect(blog.providerAccountId).toBe("picked");
+  expect(draftTarget(draft.id)?.account).toBe("picked");
+  const build = moveDraft(blog, remotePath("build", "/work/shop"));
+  leaveDraftPlace(blog, build);
+  expect(build.providerAccountId).toBeUndefined();
+  expect(draftTarget(draft.id)).toEqual(choice);
+});
+
+it("takes the new place's defaults when the draft has no target yet", () => {
+  const draft = localDraft();
+  leaveDraftPlace(draft, moveDraft(draft, remotePath("build", "/work/shop")));
+  expect(draftTarget(draft.id)).toBeUndefined();
+});
+
+it("never moves a draft while a pane is sending its first message", () => {
+  const draft = localDraft();
+  const end = beginSend(draft.id);
+  expect(canMoveDraft(draft)).toBe(false);
+  end();
+  expect(canMoveDraft(draft)).toBe(true);
 });
 
 it("clears the picked worktree and replaces a create request the Host refused", () => {

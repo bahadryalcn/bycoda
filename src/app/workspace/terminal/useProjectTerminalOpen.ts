@@ -14,8 +14,10 @@ import {
 import {
   canOpenTerminalIn,
   isLocalProject,
+  normalizeProjectPath,
   sameProjectPath,
 } from "../../../features/projects/model/recents";
+import { isProjectLocked } from "../../../features/group-lock/model/groupLock";
 import { parseRemotePath } from "../../../features/connections/public/remoteProjects";
 import { useRemoteMachines } from "../../../features/connections/public/connections";
 import type { RemoteCodeRun } from "../../../features/terminal/public/codeExecution";
@@ -50,6 +52,8 @@ export interface ProjectTerminalOpenDeps {
   projectCwdRef: MutableRefObject<string>;
   sidebarCwd: string;
   terminalCwd: string;
+  /** Puts a project on screen without changing the open tab. */
+  followProject: (cwd: string | null | undefined) => void;
 }
 
 /** Opens terminals: the project dock first, otherwise a pane or workspace tab. */
@@ -68,11 +72,13 @@ export function useProjectTerminalOpen(deps: ProjectTerminalOpenDeps) {
     projectCwdRef,
     sidebarCwd,
     terminalCwd,
+    followProject,
   } = deps;
   const { setProjectTerminals, setProjectTerminalFocused, lastDockSideRef, projectTerminalsRef } =
     dock;
   const remoteProject = parseRemotePath(projectCwd);
-  const { machines } = useRemoteMachines(!!remoteProject);
+  // A chat in a split can be on another machine than the project on screen.
+  const { machines } = useRemoteMachines();
   // Saved SSH opens a native shell; otherwise the project's Host runs one itself.
   const remoteTerminalAvailable = !!remoteProject;
 
@@ -83,9 +89,14 @@ export function useProjectTerminalOpen(deps: ProjectTerminalOpenDeps) {
   }, [setComposerFocused, setProjectTerminalFocused]);
 
   const openProjectTerminal = useCallback(
-    (cwd: string, profile?: string, terminalId?: string) => {
-      const workdir = cwd || projectCwdRef.current;
-      const projectPath = projectCwdRef.current;
+    (
+      cwd: string,
+      profile?: string,
+      terminalId?: string,
+      /** The project whose dock it opens in; otherwise the one on screen. */
+      projectPath = projectCwdRef.current,
+    ) => {
+      const workdir = cwd || projectPath;
       const remote = parseRemotePath(projectPath);
       const remoteWorkdir = parseRemotePath(workdir);
       const machine =
@@ -243,8 +254,19 @@ export function useProjectTerminalOpen(deps: ProjectTerminalOpenDeps) {
       const session = sessionsRef.current.find((entry) => entry.id === sessionId);
       if (!session || session.worktreeRemoved) return;
       const cwd = sessionTerminalCwd(session);
+      // In a split with several projects, the one on screen can be another chat's. A chat without
+      // a project has no dock of its own, so it uses the one on screen.
+      const project = session.cwd === "~" ? undefined : normalizeProjectPath(session.cwd);
       // Only the dock: a chat's terminal never takes the place of a chat.
-      if (cwd && openProjectTerminal(cwd)) return;
+      if (
+        cwd &&
+        !(project && isProjectLocked(project)) &&
+        openProjectTerminal(cwd, undefined, undefined, project)
+      ) {
+        // Only the project on screen shows its dock. The open tab stays.
+        followProject(project);
+        return;
+      }
       toast.show({
         tone: "warning",
         message: t(
@@ -252,7 +274,7 @@ export function useProjectTerminalOpen(deps: ProjectTerminalOpenDeps) {
         ),
       });
     },
-    [openProjectTerminal, sessionsRef],
+    [followProject, openProjectTerminal, sessionsRef],
   );
 
   const onRunSessionProjectAction = useCallback(

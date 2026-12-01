@@ -2,25 +2,30 @@ import {
   remoteSessionFor,
   rememberRemotePendingWorktree,
 } from "../../../features/connections/model/connections";
-import { draftChoice } from "../../../features/connections/model/draftChoice";
+import { renewDraftCreateRequest } from "../../../features/connections/model/draftCreation";
 import {
-  draftSeededKey,
-  renewDraftCreateRequest,
-} from "../../../features/connections/model/draftCreation";
+  draftTarget,
+  forgetDraftTarget,
+  saveDraftTarget,
+  type DraftTarget,
+} from "../../../features/connections/model/draftTarget";
 import {
   isLocalProjectCwd,
   localHostIdentity,
 } from "../../../features/connections/model/localHostState";
 import { remoteCreateIntent } from "../../../features/connections/model/remoteCreateIntent";
+import { sendInProgress } from "../../../features/connections/model/sendInProgress";
 import {
   forgetUnsentHostSessionBinding,
   hostExecutionProject,
   hostSessionBinding,
 } from "../../../features/connections/model/sessionExecutionBinding";
-import { remoteSessionProject } from "../../../features/connections/model/sessionMachineTarget";
+import {
+  remoteExecutionEnvironment,
+  remoteSessionProject,
+} from "../../../features/connections/model/sessionMachineTarget";
 import { removeSessionAdditionalDirs } from "../../../features/projects/model/additionalDirs";
 import { isBlankSession } from "../../../features/projects/model/projectReturn";
-import { hasActiveSubmit } from "../../../features/sessions/model/activeSubmits";
 import { firstEnabledHarness } from "../../../features/sessions/model/models";
 import { projectDefaultAccountId } from "../../../features/sessions/model/projectProviders";
 import {
@@ -39,7 +44,7 @@ export function sessionStarted(session: Session): boolean {
     !!session.providerSessionId ||
     !!remoteSessionFor(session.id) ||
     !!remoteCreateIntent(session.id) ||
-    hasActiveSubmit(session.id)
+    sendInProgress(session.id)
   );
 }
 
@@ -58,16 +63,18 @@ export function canMoveDraft(session: Session): boolean {
 
 /**
  * The session as it is in `cwd`. It keeps its id, so its draft, cards and citations stay with it,
- * and it keeps the model, settings and permissions its pane shows when the new place can use
- * them. The account, workspace, branch and folders follow the new project. `environmentId` names
- * the machine of a session without a project; undefined means this computer.
+ * and it keeps its saved model, settings and permissions. The workspace, branch and folders
+ * follow the new project, and so does the account unless somebody chose it on the same machine.
+ * `environmentId` names the machine of a session without a project; undefined means this computer.
  */
 export function moveDraft(session: Session, cwd: string, environmentId?: string): Session {
   const base = retargetSessionToProject(session, cwd);
-  const choice = keptChoice(session, cwd, environmentId);
-  const providerAccountId = runsHere(cwd, environmentId)
+  const choice = keptTarget(session, cwd, environmentId);
+  const projectAccount = runsHere(cwd, environmentId)
     ? projectDefaultAccountId(cwd, choice?.harness ?? base.harness)
     : undefined;
+  const providerAccountId =
+    choice?.account === undefined ? projectAccount : (choice.account ?? undefined);
   return {
     ...base,
     ...(choice
@@ -100,6 +107,10 @@ export function leaveDraftPlace(session: Session, moved: Session): void {
   forgetUnsentHostSessionBinding(session.id);
   rememberRemotePendingWorktree(session.id);
   removeSessionAdditionalDirs(session.id);
+  // Nothing says that the new place's defaults were used, so its account is still open.
+  const kept = keptTarget(session, moved.cwd, moved.remoteExecutionEnvironmentId);
+  if (kept) saveDraftTarget(moved.id, kept);
+  else forgetDraftTarget(moved.id);
   const target = hostExecutionProject(moved) ?? remoteSessionProject(moved);
   const here = runsHere(moved.cwd, moved.remoteExecutionEnvironmentId);
   const environmentId =
@@ -107,9 +118,6 @@ export function leaveDraftPlace(session: Session, moved: Session): void {
   if (!environmentId) return;
   try {
     renewDraftCreateRequest(environmentId, moved);
-    // The kept model is a choice, so the new machine's defaults must not replace it.
-    if (keptChoice(session, moved.cwd, moved.remoteExecutionEnvironmentId))
-      localStorage.setItem(draftSeededKey(environmentId, moved.id, target?.cwd ?? moved.cwd), "1");
   } catch (error) {
     console.warn("Could not save the moved draft's place", error);
   }
@@ -122,13 +130,29 @@ function runsHere(cwd: string, environmentId: string | undefined): boolean {
   );
 }
 
-/** The pane's choice, unless the new project on this computer does not offer its provider. */
-function keptChoice(session: Session, cwd: string, environmentId: string | undefined) {
-  const choice = draftChoice(session.id);
-  if (!choice) return undefined;
-  // Another computer's Host checks the choice against its own models when the pane opens there.
-  return !runsHere(cwd, environmentId) ||
-    firstEnabledHarness(cwd, choice.harness) === choice.harness
-    ? choice
-    : undefined;
+/**
+ * The saved target as it is in the new place. Without one, or when a project on this computer
+ * hides a provider nobody chose, the new place's defaults apply. Accounts differ between
+ * machines, so a chosen one is open again on another machine.
+ */
+function keptTarget(
+  session: Session,
+  cwd: string,
+  environmentId: string | undefined,
+): DraftTarget | undefined {
+  const target = draftTarget(session.id);
+  if (!target) return undefined;
+  if (
+    !target.chosen &&
+    runsHere(cwd, environmentId) &&
+    firstEnabledHarness(cwd, target.harness) !== target.harness
+  )
+    return undefined;
+  const here = localHostIdentity()?.environmentId;
+  const from = remoteExecutionEnvironment(session) ?? here;
+  const to =
+    remoteExecutionEnvironment({ cwd, remoteExecutionEnvironmentId: environmentId }) ?? here;
+  if (from === to) return target;
+  const { account: _account, ...open } = target;
+  return open;
 }

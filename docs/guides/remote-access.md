@@ -313,8 +313,11 @@ and the ordinary new-conversation action keep their current execution behavior.
 It does not migrate an existing conversation.
 
 Before its first send, a conversation can move to another project. Its draft stays,
-and so do its model and settings when the new project offers that provider. The
-account, workspace and additional folders follow the new project. After the first
+and so does a provider, model, settings or access that was chosen for it. If the
+new computer does not offer the chosen provider or model, the message is not sent
+until you choose another one. The workspace, additional folders and account follow
+the new project; an account you chose stays only on the same computer. If the
+account cannot be read, nothing is sent and the reason is shown. After the first
 send starts, choosing another project opens a separate conversation.
 
 Use the existing Host connection and pairing workflow to reach Host conversations

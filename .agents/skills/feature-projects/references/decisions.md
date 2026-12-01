@@ -17,3 +17,14 @@ Owner: "Hepsi aynı hizada olmalı", "verdiğim Work etiketi altındakilere yans
 - Lists show a workspace root under its workspace. If several workspaces share the root, only where it is filed decides.
 - Importing a workspace file reuses only the workspace linked to that file, or the one open synced workspace without a local file that matches both its folder and its name. Filing by name uses only open, ordinary groups. A locked or hidden group is never reused, and its projects are not opened, renamed or moved by a workspace import.
 - A phone grant for one group never shows a project that another locked or hidden group also protects, except the group's own parent.
+- Importing a workspace file or sessions, and folders added by a linked workspace's sync, file only projects that are not filed anywhere and are not the root of an existing workspace. Filing a root moves its whole workspace, with the tag and lock its projects inherit. A workspace import is refused when its root is locked or hidden.
+- A root shared by two locked workspaces stays off the phone, even with every grant: a concealed row depends on one group's grant and its parent's, so it cannot require both workspaces' grants.
+
+## Moving an unsent chat — 2026-12-01
+
+Owner: "Yazı alanındaki proje seçici ve içindeki "Yeni terminal"" and "Bunları yeniden çalışır hale getir, gerekiyorsa Host tarafını da yaz."
+
+- Every local chat has a Host owner before its first send, so only a created or starting chat counts as started. A started chat never moves. Every pane reads one shared "send in progress" state, and the move reads it right before it changes anything.
+- An unsent chat keeps its id when it moves. Its owner, workspace and folders come from the new project. Machine defaults never replace a target somebody chose (provider, model, settings and access), and the chat refuses to send what the Host does not offer.
+- An account nobody chose is never saved: it comes from the project and computer the chat is in. A chosen account stays only on the same computer. An account that is still unknown is never sent as the default one. An advisor and helpers that nobody chose for a second opinion or handoff come from the same place; any choice, also Off, keeps all of them.
+- New terminal in a chat opens in the dock of that chat's project, also in a split.

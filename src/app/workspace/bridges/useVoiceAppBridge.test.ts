@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { createVoiceToolSessionOwner, registerVoiceToolSessionSource } from "./useVoiceAppBridge";
 import { useVoiceAppBridge } from "./useVoiceAppBridge";
 import { voiceRailProjects } from "./useVoiceAppBridge";
+import { draftTarget } from "../../../features/connections/model/draftTarget";
 import { getComposerDraft } from "../../../features/sessions/public/draftCache";
 import { NOTHING_LOCKED } from "../../../features/group-lock/model/lockState";
 import { pathKey } from "../../../shared/lib/paths";
@@ -284,7 +285,7 @@ describe("sessions the voice assistant creates", () => {
     }
     const call = launch.mock.calls[0] as unknown[] | undefined;
     if (!call) throw new Error("no launch " + JSON.stringify(out));
-    return call[0] as { runtimeMode?: string };
+    return { ...(call[0] as { runtimeMode?: string; model?: string }), id: String(call[1]) };
   }
   afterEach(() => {
     assistantMock.profile = undefined;
@@ -334,7 +335,11 @@ describe("sessions the voice assistant creates", () => {
     }
   });
 
-  async function roomCreate(onSubmit: () => Promise<boolean>, submit = true) {
+  async function roomCreate(
+    onSubmit: () => Promise<boolean>,
+    submit = true,
+    choice: { harness?: string; model?: string } = {},
+  ) {
     setHarnessAvailability(
       Object.fromEntries(HARNESSES.map((id) => [id, true])) as Parameters<
         typeof setHarnessAvailability
@@ -364,6 +369,7 @@ describe("sessions the voice assistant creates", () => {
           requestId: "r1",
           prompt: "Build a snake game\nwith scores",
           submit,
+          ...choice,
         },
         "room-1",
       );
@@ -371,6 +377,26 @@ describe("sessions the voice assistant creates", () => {
       await act(async () => root.unmount());
     }
   }
+
+  it("keeps only what the request chose for the new conversation", async () => {
+    const created = async (choice?: { harness?: string; model?: string }) =>
+      draftTarget(String((await roomCreate(async () => true, true, choice)).sessionId));
+    expect(await created({ harness: "codex", model: "codex:test" })).toMatchObject({
+      harness: "codex",
+      chosen: "model",
+    });
+    expect(await created({ harness: "codex" })).toMatchObject({
+      harness: "codex",
+      chosen: "provider",
+    });
+    expect(await created()).toBeUndefined();
+  });
+
+  it("does not count the default model a launch carries as chosen", async () => {
+    const launched = await createSubmitted("codex");
+    expect(launched.model).toEqual(expect.any(String));
+    expect(draftTarget(launched.id)).toMatchObject({ harness: "codex", chosen: "provider" });
+  });
 
   it("leaves unsent text in the new conversation's composer", async () => {
     const onSubmit = vi.fn(async () => true);
