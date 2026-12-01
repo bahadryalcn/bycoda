@@ -106,15 +106,27 @@ it("comes to rest while muted and after an error, and only then", () => {
   for (const state of ["muted", "connected", "error"] as const) {
     const orb = createVoiceOrb();
     run(orb, "assistant", 1, 0.2);
-    expect(orb.still()).toBe(false);
+    expect(orb.still("assistant", true)).toBe(false);
     run(orb, state, 3);
-    expect(orb.still()).toBe(true);
+    expect(orb.still(state, true)).toBe(true);
+    // A state that has just changed still has to be drawn.
+    expect(orb.still(state === "error" ? "muted" : "error", true)).toBe(false);
     const shape = key(orb);
     run(orb, state, 1);
     expect(key(orb)).toBe(shape);
     run(orb, "listening", FRAME);
-    expect(orb.still()).toBe(false);
+    expect(orb.still("listening", true)).toBe(false);
   }
+});
+
+it("rests only once the idle shape is reached", () => {
+  const orb = createVoiceOrb();
+  run(orb, "assistant", 1, 0.2);
+  expect(orb.resting("off", true)).toBe(false);
+  run(orb, "off", 3);
+  expect(orb.resting("off", true)).toBe(true);
+  expect(orb.still("off", true)).toBe(false);
+  expect(orb.resting("listening", true)).toBe(false);
 });
 
 it("maps loudness to 0 to 1 and ignores noise and bad values", () => {

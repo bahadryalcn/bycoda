@@ -18,11 +18,13 @@ vi.mock("../../../../platform/tauri/privacySettings", () => ({ openPrivacySettin
 import {
   VoiceErrorNotice,
   voiceErrorDetail,
+  voiceErrorReason,
   voiceErrorTitle,
   voiceTitledError,
 } from "./VoiceErrorNotice";
 import { VoiceCompanionView, type VoiceCompanionViewProps } from "./VoiceCompanionView";
 import { microphoneBlockedMessage } from "../../model/microphoneAccess";
+import { VOICE_OUTPUT_PROBLEMS } from "../../model/voiceOutputDevice";
 
 let root: Root | undefined;
 let element: HTMLDivElement | undefined;
@@ -68,22 +70,48 @@ it.each(["mac", "win", "linux", "browser"] as const)(
   },
 );
 
-it("keeps raw transport text behind Details and Dismiss as a quiet button beside it", async () => {
+const render = async (error: string, onDismiss = vi.fn()) => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   element = document.createElement("div");
   document.body.append(element);
   root = createRoot(element);
+  await act(async () => root!.render(createElement(VoiceErrorNotice, { error, onDismiss })));
+  return element;
+};
+const hasDetails = (scope: Element) =>
+  [...scope.querySelectorAll("button")].some((button) => button.textContent?.startsWith("Details"));
+
+it("shows a short raw reason directly, with Dismiss as a quiet button", async () => {
   const onDismiss = vi.fn();
   const error = "Realtime connection closed unexpectedly";
-  await act(async () => root!.render(createElement(VoiceErrorNotice, { error, onDismiss })));
-  expect(element.textContent).not.toContain(error);
-  const buttons = [...element.querySelectorAll("button")];
-  expect(buttons.some((button) => button.textContent?.startsWith("Details"))).toBe(true);
+  const notice = await render(error, onDismiss);
+  expect(notice.textContent).toContain(error);
+  expect(hasDetails(notice)).toBe(false);
+  const buttons = [...notice.querySelectorAll("button")];
   expect(buttons.filter((button) => button.dataset.buttonVariant === "primary")).toHaveLength(0);
   const dismiss = buttons.find((button) => button.textContent === "Dismiss")!;
   expect(dismiss.dataset.buttonVariant).toBe("ghost");
   await act(async () => dismiss.click());
   expect(onDismiss).toHaveBeenCalledOnce();
+});
+
+it("shows the first line of a long raw error and keeps the rest behind Details", async () => {
+  const notice = await render("socket hang up\n    at connect (shop.js:1)");
+  expect(notice.textContent).toContain("socket hang up");
+  expect(notice.textContent).not.toContain("at connect");
+  expect(hasDetails(notice)).toBe(true);
+});
+
+it.each([
+  ...Object.values(VOICE_OUTPUT_PROBLEMS),
+  "Microphone lost.",
+  "Voice input cleanup was not confirmed. Start voice again.",
+  "Select a session and speak again.",
+  "The floating voice window could not open.",
+])("says %s as the title itself, with nothing behind Details", async (error) => {
+  expect(voiceErrorTitle(error)).toBe(error);
+  expect(voiceErrorReason(error)).toBe("");
+  expect(hasDetails(await render(error))).toBe(false);
 });
 
 const noop = () => {};
@@ -161,13 +189,14 @@ it("states the real reason on the status line instead of Ready to connect", asyn
   expect(view.textContent).not.toContain("Voice needs attention");
 });
 
-it("keeps an unknown error generic on the status line with its raw text behind Details", async () => {
+it("shows an unknown error's own text under the generic status line", async () => {
   const view = await renderView({ error: "socket hang up" });
   const visible = view.cloneNode(true) as HTMLElement;
   // The assertive live region is read aloud only; it carries the raw text.
   visible.querySelectorAll('[role="alert"]').forEach((node) => node.remove());
   expect(visible.textContent).toContain("Voice needs attention");
-  expect(visible.textContent).not.toContain("socket hang up");
+  expect(visible.textContent).toContain("socket hang up");
+  expect(hasDetails(view)).toBe(false);
   expect(visible.textContent).not.toContain("Ready to connect");
 });
 

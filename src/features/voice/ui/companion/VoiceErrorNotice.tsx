@@ -1,15 +1,18 @@
 import { Text } from "../../../../shared/ui/Text";
 import { t } from "../../../../shared/i18n";
+import { truncateGraphemes } from "../../../../shared/lib/text/truncate";
 import { Button } from "../../../../shared/ui/Button";
 import { ErrorDetails } from "../../../../shared/ui/ErrorDetails";
 import { TriangleAlert } from "../../../../shared/ui/icons";
 import { isMicrophoneBlocked } from "../../model/microphoneAccess";
 import { voiceError } from "../../model/voiceAssistantNotices";
+import { isVoiceEngineSentence } from "../../model/voiceEngineMessages";
 import { hostFailureSentence } from "../../model/voiceHostFailure";
+import { voiceTurnChoiceFailedText } from "../../model/voiceTurnPolicy";
 import { isVoiceSetupError, VoiceRecoveryAction } from "../MicrophoneRecoveryAction";
 
-/** Errors whose text is already the owner's next step; every other error is a technical detail. */
-export function isActionableVoiceError(error: string | undefined) {
+/** Errors whose text is already the owner's next step, so Reconnect is not. */
+function isActionableVoiceError(error: string) {
   return (
     error === t("Conversation was not saved. Retry.") ||
     error ===
@@ -17,18 +20,28 @@ export function isActionableVoiceError(error: string | undefined) {
   );
 }
 
-/** Connection failures the voice engine already words for the owner; Reconnect is their next step. */
-function isConnectionSentence(error: string) {
-  return [
-    t("Voice connection failed. Start voice again."),
-    t("Voice connection closed."),
-    t("Voice connection permission denied."),
-    t("Voice connection is too slow. Start voice again."),
-    t("Voice response timed out. Start voice again."),
-    t("Local voice disconnected. Start voice again."),
-    t("Voice could not connect."),
-    t("Couldn’t connect voice. Try again."),
-  ].includes(error);
+/** Failures the app already words for the owner: the sentence itself is the title. */
+function isAppSentence(error: string) {
+  return (
+    isVoiceEngineSentence(error) ||
+    error === voiceTurnChoiceFailedText() ||
+    [
+      t("Voice could not connect."),
+      t("Couldn’t connect voice. Try again."),
+      t("Local voice could not start."),
+      t("Voice could not start: the assistant did not respond."),
+      t("Voice could not start: the conversation did not respond."),
+      t("Voice runtime registration was not confirmed."),
+      t("Conversation history is unavailable."),
+      t("No local voice is available for this language. The reply is shown here."),
+      t("Select a session and speak again."),
+      t("That session is no longer available."),
+      t("Availability change was not confirmed."),
+      t("The stop request could not be confirmed. Check the Room."),
+      t("The floating voice window could not open."),
+      t("Voice window could not connect. Return to the app and retry."),
+    ].includes(error)
+  );
 }
 
 /** Failures named by their own sentence: the first line is that title, the raw cause follows. */
@@ -50,6 +63,13 @@ export function voiceErrorDetail(error: string) {
   return title && error.length > title.length ? error.slice(title.length + 1) : error;
 }
 
+/** The first line of an error without a sentence of its own. It is shown, never only in Details. */
+export function voiceErrorReason(error: string) {
+  return voiceErrorTitle(error) === t("Voice needs attention")
+    ? truncateGraphemes(error.trim().split("\n", 1)[0]!.trim(), 240)
+    : "";
+}
+
 /** Whether Reconnect (start the call again) is a sensible next step for this error. */
 export function canReconnectVoiceError(error: string) {
   return !isVoiceSetupError(error) && !isActionableVoiceError(error);
@@ -57,13 +77,13 @@ export function canReconnectVoiceError(error: string) {
 
 /**
  * What the status line and the header mark call the error: the next step itself, a mapped
- * sentence for a known Host or connection failure, or the generic attention line for raw text.
+ * sentence for a known failure, or the generic attention line for raw text.
  */
 export function voiceErrorTitle(error: string) {
   const own = ownTitle(error);
   if (own) return own;
   if (isVoiceSetupError(error)) return t("Voice setup is needed");
-  if (isActionableVoiceError(error) || isConnectionSentence(error)) return error;
+  if (isActionableVoiceError(error) || isAppSentence(error)) return error;
   if (isMicrophoneBlocked(error)) return t("Microphone access is blocked.");
   return hostFailureSentence(error) ?? t("Voice needs attention");
 }
@@ -89,28 +109,47 @@ export function VoiceErrorMark({ error, onShow }: { error: string; onShow: () =>
   );
 }
 
+/** Details, only when there is more technical text than the title and the reason show. */
+export function VoiceErrorDetails({ error }: { error: string }) {
+  const title = voiceErrorTitle(error);
+  return error.trim() !== title && error.trim() !== voiceErrorReason(error) ? (
+    <ErrorDetails title={title} detail={voiceErrorDetail(error)} />
+  ) : null;
+}
+
 /**
- * The detail row under the status line, which already names the error through
- * `voiceErrorTitle`: raw transport text behind Details, the recovery action and a quiet Dismiss,
- * side by side. Reconnect is the call dock's one primary button, not repeated here.
+ * The rows under the status line, which already names the error through `voiceErrorTitle`: its
+ * reason, then the recovery action and a quiet Dismiss. Reconnect is the call dock's one primary
+ * button, not repeated here.
  */
 export function VoiceErrorNotice({ error, onDismiss }: { error: string; onDismiss: () => void }) {
-  const title = voiceErrorTitle(error);
   const setup = isVoiceSetupError(error);
   const blocked = isMicrophoneBlocked(error);
-  // Sentences the owner can act on as written have no technical detail to hide.
-  const showDetails = !setup && !blocked && title !== error;
+  const reason = voiceErrorReason(error);
   return (
-    <Text as="div" size="caption" tone="inherit" className="flex flex-col gap-2">
+    <Text
+      as="div"
+      size="caption"
+      tone="inherit"
+      className="flex flex-col items-center gap-2 text-center"
+    >
       {blocked ? (
         // The owner's next step is the full sentence: show it, no raw detail to hide.
         <Text as="p" size="inherit" tone="secondary" className="break-words select-text">
           {/* oxlint-disable-next-line bycoda/no-raw-error-text -- the blocked-microphone message is our own translated instruction, not a caught exception */}
           {error}
         </Text>
-      ) : null}
+      ) : setup ? null : (
+        <>
+          {reason ? (
+            <Text as="p" size="inherit" tone="secondary" className="break-words select-text">
+              {reason}
+            </Text>
+          ) : null}
+          <VoiceErrorDetails error={error} />
+        </>
+      )}
       <div className="flex flex-wrap items-center justify-center gap-2">
-        {showDetails ? <ErrorDetails title={title} detail={voiceErrorDetail(error)} /> : null}
         <VoiceRecoveryAction message={error} />
         <Button variant="ghost" onClick={onDismiss}>
           {t("Dismiss")}

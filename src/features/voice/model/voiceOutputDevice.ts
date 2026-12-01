@@ -4,13 +4,24 @@ type SinkContext = AudioContext & {
   setSinkId?: (sinkId: string | { type: "none" }) => Promise<void>;
 };
 
-/** Why replies may not be heard; `voiceEngineMessage` translates them for the owner. */
-export const VOICE_OUTPUT_PROBLEMS = {
+/** Replies are heard, but not on the chosen speaker. `voiceEngineMessage` translates these texts. */
+export const VOICE_OUTPUT_NOTICES = {
   selected: "The selected speaker could not be opened. Replies play on the system default.",
   unsupported: "This system cannot switch speakers. Replies play on the system default.",
+} as const;
+
+/** Replies cannot be heard. */
+export const VOICE_OUTPUT_PROBLEMS = {
   default: "The system default speaker could not be opened. Check it, then start voice again.",
   suspended: "Voice playback is suspended. Start voice again.",
 } as const;
+
+export type VoiceOutputReports = {
+  /** One of `VOICE_OUTPUT_PROBLEMS`. */
+  problem: (message: string) => void;
+  /** One of `VOICE_OUTPUT_NOTICES`, or empty once the chosen speaker plays. */
+  notice: (message: string) => void;
+};
 
 /** How long a stopped audio clock may take to run again before the owner is told. */
 export const VOICE_OUTPUT_RESUME_MS = 3_000;
@@ -38,12 +49,9 @@ async function readOutputs() {
  *   it returns.
  * - An audio clock that the system stopped is started again.
  *
- * `onProblem` gets one of `VOICE_OUTPUT_PROBLEMS` when none of this is enough, once per problem.
+ * `reports` hears what none of this could solve, once until it is solved.
  */
-export function routeVoiceOutput(
-  context: AudioContext,
-  onProblem: (message: string) => void = () => {},
-): void {
+export function routeVoiceOutput(context: AudioContext, reports: VoiceOutputReports): void {
   const sink = context as SinkContext;
   // A new context already plays on the system default.
   let applied: string | undefined = "";
@@ -52,10 +60,10 @@ export function routeVoiceOutput(
   let resumeTimer: ReturnType<typeof setTimeout> | undefined;
   let started = context.state === "running";
   const closed = () => context.state === "closed";
-  const report = (message: string) => {
+  const report = (kind: keyof VoiceOutputReports, message: string) => {
     if (closed() || reported === message) return;
     reported = message;
-    onProblem(message);
+    reports[kind](message);
   };
 
   const apply = async (devicesChanged: boolean) => {
@@ -63,7 +71,7 @@ export function routeVoiceOutput(
     if (closed()) return;
     const saved = loadVoiceSettings().speakerOutputId ?? "";
     if (typeof sink.setSinkId !== "function") {
-      if (saved) report(VOICE_OUTPUT_PROBLEMS.unsupported);
+      if (saved) report("notice", VOICE_OUTPUT_NOTICES.unsupported);
       return;
     }
     // A missing device is already marked unavailable in the speaker lists.
@@ -78,14 +86,15 @@ export function routeVoiceOutput(
       await sink.setSinkId(target);
       applied = target;
       reported = undefined;
+      if (target && !closed()) reports.notice("");
     } catch {
       applied = undefined;
       try {
         await sink.setSinkId("");
         applied = "";
-        if (target) report(VOICE_OUTPUT_PROBLEMS.selected);
+        if (target) report("notice", VOICE_OUTPUT_NOTICES.selected);
       } catch {
-        report(VOICE_OUTPUT_PROBLEMS.default);
+        report("problem", VOICE_OUTPUT_PROBLEMS.default);
       }
     }
   };
@@ -94,7 +103,7 @@ export function routeVoiceOutput(
   const schedule = (devicesChanged: boolean) => {
     queue = queue
       .then(() => (closed() ? undefined : apply(devicesChanged)))
-      .catch(() => report(VOICE_OUTPUT_PROBLEMS.default));
+      .catch(() => report("problem", VOICE_OUTPUT_PROBLEMS.default));
   };
   const onSettings = () => schedule(false);
   const onDevices = () => schedule(true);
@@ -110,13 +119,15 @@ export function routeVoiceOutput(
       started = true;
       clearTimeout(resumeTimer);
       resumeTimer = undefined;
+      // The next stop is a new problem.
+      if (reported === VOICE_OUTPUT_PROBLEMS.suspended) reported = undefined;
       return;
     }
     // Before the first start the caller resumes the context under its own deadline.
     if (!started || resumeTimer !== undefined) return;
     resumeTimer = setTimeout(() => {
       resumeTimer = undefined;
-      if (context.state !== "running") report(VOICE_OUTPUT_PROBLEMS.suspended);
+      if (context.state !== "running") report("problem", VOICE_OUTPUT_PROBLEMS.suspended);
     }, VOICE_OUTPUT_RESUME_MS);
     // The timer above reports a resume that never takes effect.
     void context.resume().catch(() => {});
@@ -134,9 +145,9 @@ export type VoiceOutput = { gain: GainNode; meter: AnalyserNode };
 export function openVoiceOutput(
   context: AudioContext,
   muted: boolean,
-  onProblem: (message: string) => void,
+  reports: VoiceOutputReports,
 ): VoiceOutput {
-  routeVoiceOutput(context, onProblem);
+  routeVoiceOutput(context, reports);
   const gain = context.createGain();
   gain.gain.value = muted ? 0 : 1;
   const meter = context.createAnalyser();

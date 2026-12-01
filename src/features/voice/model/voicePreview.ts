@@ -4,7 +4,18 @@ import { localVoiceBackend } from "./localVoiceClient";
 import { voiceRuntimeSettings, type VoiceSettings } from "./voiceSettings";
 import { voiceLanguageCode } from "../../../shared/model/voice-realtime/voiceLanguage";
 import { voicePlaybackTimeoutMs } from "./voicePlaybackDeadline";
-import { routeVoiceOutput } from "./voiceOutputDevice";
+import { toast } from "../../../shared/ui/ToastRegion";
+import { playRenderedSpeech, shouldRenderSystemSpeech } from "./systemSpeechRender";
+import { voiceEngineMessage } from "./voiceEngineMessages";
+import { routeVoiceOutput, VOICE_OUTPUT_PROBLEMS } from "./voiceOutputDevice";
+
+const SPEAKER_TOAST = "voice-preview-speaker";
+/** A preview has no call screen, so a speaker notice is a toast. */
+function showSpeakerNotice(message: string) {
+  if (message)
+    toast.show({ id: SPEAKER_TOAST, tone: "warning", title: voiceEngineMessage(message) });
+  else toast.dismiss(SPEAKER_TOAST);
+}
 
 /** Output-only preview. Never acquires a microphone or grants tools. */
 export async function previewVoice(
@@ -68,11 +79,14 @@ export async function previewVoice(
           } else checkEnd();
         },
         tool: async () => ({ error: "Tools are disabled during voice preview." }),
+        speakerNotice: showSpeakerNotice,
         error: (message, fatal) => {
-          if (fatal) {
+          // A preview that cannot be heard has failed, also while its connection is fine.
+          if (fatal || Object.values<string>(VOICE_OUTPUT_PROBLEMS).includes(message)) {
+            const failure = new Error(voiceEngineMessage(message));
             voice.close();
-            fail(new Error(message));
-            rejectComplete(new Error(message));
+            fail(failure);
+            rejectComplete(failure);
           }
         },
       },
@@ -142,6 +156,20 @@ export async function previewVoice(
       .find((voice) => voice.localService && voice.lang.toLowerCase().split("-")[0] === code);
     if (!speaker)
       throw new Error("No local voice is available for this language. The reply is shown here.");
+    if (shouldRenderSystemSpeech()) {
+      const playing = await playRenderedSpeech(text, code, { signal, notice: showSpeakerNotice });
+      if (signal.aborted) return;
+      if (playing) {
+        played();
+        playback?.(true);
+        try {
+          await playing.ended;
+        } finally {
+          playback?.(false);
+        }
+        return;
+      }
+    }
     const utterance = new SpeechSynthesisUtterance(text);
     let finish: () => void = () => {};
     let fail: (error: Error) => void = () => {};
@@ -180,7 +208,6 @@ export async function previewVoice(
     return;
   }
   const context = new AudioContext();
-  routeVoiceOutput(context);
   let lease: Awaited<ReturnType<typeof localVoiceBackend.start>>;
   try {
     lease = await localVoiceBackend.start(voiceRuntimeSettings(settings));
@@ -190,6 +217,7 @@ export async function previewVoice(
   }
   let id: string | undefined;
   let stopped = false;
+  let problem: Error | undefined;
   const starts = new Set<ReturnType<typeof setTimeout>>();
   let players = 0;
   let endTimer: ReturnType<typeof setTimeout> | undefined;
@@ -212,6 +240,13 @@ export async function previewVoice(
     ]).then(finish);
   };
   signal.addEventListener("abort", stop, { once: true });
+  routeVoiceOutput(context, {
+    notice: showSpeakerNotice,
+    problem: (message) => {
+      problem = new Error(voiceEngineMessage(message));
+      stop();
+    },
+  });
   try {
     if (signal.aborted) {
       stop();
@@ -221,8 +256,9 @@ export async function previewVoice(
     await context.resume();
     let next = context.currentTime;
     let receivedAudio = false;
-    while (!signal.aborted) {
+    while (!signal.aborted && !stopped) {
       const chunk = await localVoiceBackend.speechNext(lease.lease, id);
+      if (stopped) break;
       if (chunk.error) throw new Error(chunk.error);
       if (chunk.audio && !signal.aborted) {
         receivedAudio = true;
@@ -272,9 +308,11 @@ export async function previewVoice(
         break;
       }
     }
-    if (options.complete) await finished;
+    // Also for a short preview: a speaker that fails while it plays is still reported.
+    await finished;
+    if (problem) throw problem;
   } catch (error) {
     stop();
-    throw error;
+    throw problem ?? error;
   }
 }

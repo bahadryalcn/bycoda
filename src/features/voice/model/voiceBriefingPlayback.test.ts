@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
-import { briefingChunks, previewBriefing } from "./voiceBriefingPlayback";
+import { briefingChunks } from "./briefingChunks";
+import { previewBriefing } from "./voiceBriefingPlayback";
 import { previewVoice } from "./voicePreview";
 import type { VoiceSettings } from "./voiceSettings";
 

@@ -105,3 +105,12 @@ Source references identify the original card's provenance; they are not acceptan
   Started work has one row per session or job. A setting the open connection cannot take
   reconnects the call instead of ending it. The orb follows measured sound, its face has a
   switch (on by default), and muted and failed calls are still.
+
+- 2026-12-01, owner note for release 0.7.41 (translated):
+
+  > Dictation should start by holding a key, by default. I should also be able to assign keys such as Caps Lock or Ctrl+Win. I should not have to keep holding it: it stays on when I let go and stops when I press again. In dictation and the voice assistant, my words appear live, faded until final. A note taker may come later; do not build it now, but do not block it.
+
+  Consequence: a short press never starts dictation. The key works only in bycoda; the
+  Windows hook is limited to Caps Lock and Win combinations while needed. Partial text has
+  its own utterance id and never reaches tools, history or accepted speech. Utterances have
+  an audio source and an open speaker field.

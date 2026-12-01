@@ -205,3 +205,37 @@ it("keeps the compact pill to icon-only microphone, speaker and End plus one Mor
   ]);
   expect(header.textContent).not.toContain("End call");
 });
+
+it("shows a speaker notice beside the call, never as a failure", async () => {
+  const { emitTo } = await import("@tauri-apps/api/event");
+  const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
+  const speakerNotice = "This system cannot switch speakers. Replies play on the system default.";
+  saveVoiceSettings({ ...loadVoiceSettings(), compact: false });
+  await act(async () => root.render(createElement(VoiceOverlayWindow, { owner: "main" })));
+  await show({ speakerNotice });
+  expect(host.textContent).toContain(speakerNotice);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.querySelector("main")?.getAttribute("data-surface-frame")).not.toBe("danger");
+  const dismiss = [...host.querySelectorAll("button")].find((b) => b.textContent === "Dismiss")!;
+  vi.mocked(emitTo).mockClear();
+  await act(async () => dismiss.click());
+  expect(JSON.stringify(vi.mocked(emitTo).mock.calls)).toContain("dismissSpeakerNotice");
+  await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), compact: true }));
+  await show({ speakerNotice });
+  expect(host.textContent).toContain(speakerNotice);
+});
+
+it("says what failed in the alert itself", async () => {
+  const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
+  saveVoiceSettings({ ...loadVoiceSettings(), compact: false });
+  await act(async () => root.render(createElement(VoiceOverlayWindow, { owner: "main" })));
+  const suspended = "Voice playback is suspended. Start voice again.";
+  const alert = () => host.querySelector('[role="alert"]')!.textContent;
+  await show({ error: suspended });
+  expect(alert()).toContain(suspended);
+  expect(alert()).not.toContain("Voice needs attention");
+  expect(host.textContent).not.toContain("Details");
+  await show({ error: "socket hang up" });
+  expect(alert()).toContain("Voice needs attention: socket hang up");
+  expect(host.textContent).not.toContain("Details");
+});

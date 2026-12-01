@@ -1086,12 +1086,8 @@ test("voice surface computed probe", async ({ page }) => {
     const focus = await panel.evaluate((el) => getComputedStyle(el).borderTopColor);
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.error("fixture error"));
     await expect(panel.getByText("Voice needs attention", { exact: true })).toBeVisible();
-    await expect(panel.getByText("fixture error", { exact: true })).toHaveCount(0);
-    await panel.getByRole("button", { name: "Details: Voice needs attention" }).click();
-    const details = page.getByRole("dialog", { name: "Details: Voice needs attention" });
-    await expect(details.getByText("fixture error", { exact: true })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(details).toHaveCount(0);
+    await expect(panel.getByText("fixture error", { exact: true })).toBeVisible();
+    await expect(panel.getByRole("button", { name: /^Details/ })).toHaveCount(0);
     await panel.getByRole("button", { name: "Compact voice companion" }).click();
     await expect(panel.locator("[data-voice-error]")).toBeVisible();
     const danger = await panel.evaluate((el) => getComputedStyle(el).borderTopColor);

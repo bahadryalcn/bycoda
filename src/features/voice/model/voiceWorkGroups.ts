@@ -27,8 +27,12 @@ function urgency(entry: VoiceWorkEntry) {
 /**
  * One entry per piece of work. The ledger records every tool call, so creating a session and then
  * writing to it, or retrying a call, leaves several records of the same work. Records that share a
- * session or a job are one. A record with neither joins the work its request started in that
- * project. The result is newest first.
+ * session or a job are one. A record with neither joins the linked work its request started in
+ * that project, or an unlinked record of the identical call.
+ *
+ * A failure is never part of other work, which could hide it: a failed call keeps its own row, and
+ * work that failed later is one row only with records of exactly the same work. The result is
+ * newest first.
  */
 export function uniqueVoiceWork(entries: readonly VoiceWorkEntry[]): VoiceWorkEntry[] {
   const requestKey = (entry: VoiceWorkEntry) =>
@@ -36,8 +40,27 @@ export function uniqueVoiceWork(entries: readonly VoiceWorkEntry[]): VoiceWorkEn
   const isProject = (entry: VoiceWorkEntry) => voiceWorkKind(entry) === "project";
   const isLinked = (entry: VoiceWorkEntry) =>
     !isProject(entry) && entry.sessionIds.length + entry.jobIds.length > 0;
+  const isSameCall = (a: VoiceWorkEntry, b: VoiceWorkEntry) =>
+    Boolean(a.fingerprint) &&
+    a.fingerprint === b.fingerprint &&
+    a.action === b.action &&
+    a.title === b.title;
+  const failures = new Map<string, VoiceWorkEntry[]>();
+  const others: VoiceWorkEntry[] = [];
+  for (const entry of entries) {
+    const key =
+      entry.status === "failed"
+        ? entry.id
+        : entry.progress !== "failed"
+          ? undefined
+          : isLinked(entry)
+            ? JSON.stringify([[...entry.sessionIds].sort(), [...entry.jobIds].sort()])
+            : entry.id;
+    if (key === undefined) others.push(entry);
+    else failures.set(key, [...(failures.get(key) ?? []), entry]);
+  }
   let groups: VoiceWorkEntry[][] = [];
-  for (const entry of entries.filter(isLinked)) {
+  for (const entry of others.filter(isLinked)) {
     const matches = groups.filter((group) =>
       group.some(
         (other) =>
@@ -49,19 +72,21 @@ export function uniqueVoiceWork(entries: readonly VoiceWorkEntry[]): VoiceWorkEn
     groups = groups.filter((group) => !matches.includes(group));
     groups.push([...matches.flat(), entry]);
   }
-  for (const entry of entries.filter((item) => !isLinked(item))) {
+  for (const entry of others.filter((item) => !isLinked(item))) {
     const group = entry.request
       ? groups.find((candidate) =>
           candidate.some(
             (other) =>
-              isProject(other) === isProject(entry) && requestKey(other) === requestKey(entry),
+              isProject(other) === isProject(entry) &&
+              requestKey(other) === requestKey(entry) &&
+              (isLinked(other) || isSameCall(other, entry)),
           ),
         )
       : undefined;
     if (group) group.push(entry);
     else groups.push([entry]);
   }
-  return groups
+  return [...groups, ...failures.values()]
     .map((group) => {
       if (group.length === 1) return group[0]!;
       const records = [...group].sort((a, b) => b.startedAt - a.startedAt);

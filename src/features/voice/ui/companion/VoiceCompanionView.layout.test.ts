@@ -147,6 +147,30 @@ it("opens the actions from the compact mark of a waiting action", async () => {
   expect(details(view)!.getAttribute("data-voice-details-tab")).toBe("actions");
 });
 
+it("keeps a speaker notice in the dock and reads it aloud when compact", async () => {
+  const onDismissSpeakerNotice = vi.fn();
+  const speakerNotice = "This system cannot switch speakers. Replies play on the system default.";
+  const view = await render({
+    status: "live",
+    statusText: "Listening",
+    speakerNotice,
+    onDismissSpeakerNotice,
+  });
+  const dock = view.querySelector("[data-call-dock]")!;
+  expect(dock.textContent).toContain(speakerNotice);
+  expect(view.querySelector('[role="alert"]')).toBeNull();
+  expect(view.querySelector("[data-call-stage]")!.textContent).toContain("Listening");
+  const dismiss = [...dock.querySelectorAll("button")].find(
+    (button) => button.textContent === "Dismiss",
+  )!;
+  await act(async () => dismiss.click());
+  expect(onDismissSpeakerNotice).toHaveBeenCalledOnce();
+  await view.update({ compact: true });
+  expect(view.querySelector("[data-voice-error]")).toBeNull();
+  expect(view.querySelector(".sr-only")).not.toBeNull();
+  expect(view.textContent).toContain(speakerNotice);
+});
+
 it("hides the details while a question is open and keeps the action's Stop waiting", async () => {
   const view = await render({ fullScreen: true, toolActivities: [waitingAction] });
   await press(view, "Conversation");

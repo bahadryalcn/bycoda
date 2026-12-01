@@ -27,11 +27,18 @@ the screen releases capture and removes the recording.
 
 **Audio output** chooses where spoken replies play. **System default** follows the
 operating system, also when its default changes during a call. If the chosen device is
-unplugged, replies play on the system default until it returns. If a speaker cannot be
-opened or the system cannot switch speakers, the companion says so. If the system stops
-audio playback, bycoda starts it again and plays the waiting reply; if that fails, the
-companion shows an error. On Windows the desktop app renders **System voice** replies
-itself so they follow the same rules; elsewhere they play on the system default.
+unplugged, replies play on the system default until it returns. If the chosen speaker
+cannot be opened or the system cannot switch speakers, replies play on the system
+default and the call goes on. A notice that you can dismiss says so once per speaker
+and call. Outside a call, previews and spoken briefings show it as a notification. If
+the system stops audio playback, bycoda starts it again and plays the waiting reply. If
+that fails, or the system default cannot be opened, the companion shows the error.
+
+Realtime and natural local voices follow **Audio output**. In the Windows desktop app,
+so do **System voice** replies, previews, spoken briefings and the request to repeat
+lost speech. System voices play on the system default on macOS, on Linux and in the
+browser. On Windows they do so only when bycoda cannot render the text itself, or when
+the request to repeat lost speech cannot play on the chosen speaker.
 
 With the cursor in a message box, **hold** the dictation key to start dictation. It is
 Ctrl+Shift+M on Windows and Linux, or Command+Shift+M on macOS, at first. Dictation stays
@@ -181,7 +188,7 @@ when the network comes back. A stable minute restores the quick attempts.
 A change of **Experimental OpenAI turn detection** during a call also reconnects it at
 once, with the conversation and the mute state kept. **Reconnecting…** shows until the
 new setting is active. Changing the voice provider, reply voice or language ends the
-call.
+call. If the change cuts you off while you speak, the assistant asks you to repeat it.
 If the connection dropped before your last request was answered, the assistant
 says so after reconnecting and asks whether to continue instead of repeating it.
 If what you were saying never reached the provider, it asks you to repeat only
@@ -532,6 +539,8 @@ then starts voice talk as an explicit action of yours.
 The expanded companion and floating window show recent tool activity with the
 tool, target, elapsed wait and observed outcome. **Stop waiting** releases voice
 from a pending result; it does not certify that the underlying action stopped.
+A failed action shows its reason. Newer actions never push failures out of the list,
+which keeps the last 20 and all different ones.
 The action list places each tool name above its status, with elapsed time aligned
 on the right. Long names and uncertain-result guidance wrap within their row.
 An uncertain action keeps its request identity for a status check. A late result
@@ -823,11 +832,14 @@ shown in the app and says why if it fails.
 **Work started by voice** lists only real work, grouped by project with the
 project's icon: each row shows its live state (**Working**, **Waiting on you**,
 **Stalled**, **Failed**, **Finished**) and when it changed. Finished rows older than
-six hours move behind **Show older**. The session picker lists projects first, each
+six hours move behind **Show older**. A failed call keeps its own row beside other work
+of the same request or session, for 24 hours. The session picker lists projects first, each
 with **New session in this project** and its sessions with their status. The header
 always names the current target; in **All projects** it shows where new work goes, or
 **Project will be asked** when the assistant will ask. When voice fails, the status
 line names the reason and offers one action (such as **Reconnect**). If the
+reason is the technical text of another program, its first line is shown below and
+**Details** holds the rest. If the
 connection drops while you speak, the assistant asks you to repeat what it missed.
 
 With **Full access** saved under Settings, Assistant, Access (standing permission
@@ -846,7 +858,7 @@ exception keeps the SSH dialog, because a remote command could do anything.
 
 **Experimental OpenAI turn detection** is off by default. In automatic mode it
 sends microphone frames continuously to OpenAI while listening and uses semantic
-turn detection. Reconnect voice after changing it. Manual turn ending and push
+turn detection. Changing it during a call reconnects voice. Manual turn ending and push
 to talk cannot be combined with this experiment. Local speech onset and a matching
 completed transcript remain required before a response. This setting grants no
 background microphone permission.

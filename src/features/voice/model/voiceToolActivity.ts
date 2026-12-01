@@ -1,4 +1,5 @@
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
+import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { getVoiceApprovalPort, VOICE_TOOL_TIMEOUT_MS } from "./voiceRuntimeDeadline";
 
 export type VoiceToolActivityEntry = {
@@ -11,7 +12,20 @@ export type VoiceToolActivityEntry = {
   elapsedMs?: number;
   state: "running" | "waiting-owner" | "returned" | "uncertain" | "failed";
   outcome?: string;
+  /** Why it failed. */
+  reason?: string;
 };
+
+/** Finished calls with the same key are one row: the same action, target and result. */
+export function voiceActivityKey(entry: VoiceToolActivityEntry) {
+  return JSON.stringify([
+    entry.name,
+    entry.target,
+    entry.projectPath,
+    entry.state,
+    entry.reason ?? "",
+  ]);
+}
 
 /** Observation only. Cancellation never claims to reverse an already dispatched effect. */
 export class VoiceToolActivity {
@@ -25,16 +39,21 @@ export class VoiceToolActivity {
       this.entries.filter((entry) => entry.state === "uncertain").slice(-20),
     );
     const recentFinished = new Set(
-      this.entries
-        .filter((entry) => entry.state === "returned" || entry.state === "failed")
-        .slice(-5),
+      this.entries.filter((entry) => entry.state === "returned").slice(-5),
     );
+    // Every different failure stays. Only the repeats of one are bounded.
+    const failed = this.entries.filter((entry) => entry.state === "failed");
+    const failures = new Set([
+      ...failed.slice(-20),
+      ...new Map(failed.map((entry) => [voiceActivityKey(entry), entry])).values(),
+    ]);
     this.entries = this.entries.filter(
       (entry) =>
         entry.state === "running" ||
         entry.state === "waiting-owner" ||
         recentUnknown.has(entry) ||
-        recentFinished.has(entry),
+        recentFinished.has(entry) ||
+        failures.has(entry),
     );
     this.changed([...this.entries]);
   }
@@ -115,14 +134,19 @@ export class VoiceToolActivity {
             result && typeof result === "object" ? (result as Record<string, unknown>) : {};
           const receiptState = typeof value.state === "string" ? value.state : value.status;
           const uncertain = ["uncertain", "unknown", "pending"].includes(String(receiptState));
+          const failed =
+            value.error ||
+            value.hostToolsError ||
+            receiptState === "failed" ||
+            receiptState === "rejected";
+          const reason = [value.error, value.hostToolsError].find(
+            (item): item is string => typeof item === "string" && Boolean(item.trim()),
+          );
           Object.assign(entry, {
-            state: uncertain
-              ? "uncertain"
-              : value.error || value.hostToolsError || receiptState === "failed"
-                ? "failed"
-                : "returned",
+            state: uncertain ? "uncertain" : failed ? "failed" : "returned",
             elapsedMs: elapsedSince(entry.startedAt),
             outcome: typeof receiptState === "string" ? receiptState : undefined,
+            reason: !uncertain && reason ? truncateGraphemes(reason.trim(), 300) : undefined,
           });
           this.publish();
           return result;

@@ -10,7 +10,8 @@ import { t } from "../../../shared/i18n";
 import { formatDuration } from "../../../shared/i18n/format";
 import { elapsedSince } from "../../../shared/lib/time/timestamps";
 import { subscribeVoiceSecond } from "../model/voicePresentationTimers";
-import type { VoiceToolActivityEntry } from "../model/voiceToolActivity";
+import { hostFailureSentence } from "../model/voiceHostFailure";
+import { voiceActivityKey, type VoiceToolActivityEntry } from "../model/voiceToolActivity";
 import styles from "./VoiceToolActivityPanel.module.css";
 
 const statusLabels = (): Record<VoiceToolActivityEntry["state"], string> => ({
@@ -39,14 +40,14 @@ const isLive = (entry: VoiceToolActivityEntry) =>
 
 /**
  * The rows of the action list: live actions first, then finished ones with the newest first.
- * Finished calls with the same action, target and result are one row with a count. Live actions
- * are never merged, because each has its own Stop waiting.
+ * Finished calls with the same action, target, result and reason are one row with a count. Live
+ * actions are never merged, because each has its own Stop waiting.
  */
 function actionRows(entries: readonly VoiceToolActivityEntry[]) {
   const rows = entries.filter(isLive).map((entry) => ({ entry, count: 1 }));
   const finished = new Map<string, { entry: VoiceToolActivityEntry; count: number }>();
   for (const entry of entries.filter((item) => !isLive(item)).reverse()) {
-    const key = JSON.stringify([entry.name, entry.target, entry.projectPath, entry.state]);
+    const key = voiceActivityKey(entry);
     const row = finished.get(key);
     if (row) row.count++;
     else finished.set(key, { entry, count: 1 });
@@ -166,6 +167,18 @@ export function VoiceToolActivityList({
                 >
                   {statusLabels()[entry.state]}
                 </Text>
+                {entry.state === "failed" && entry.reason ? (
+                  <Text
+                    as="div"
+                    size="caption"
+                    tone="secondary"
+                    leading="normal"
+                    wrap="anywhere"
+                    className="select-text"
+                  >
+                    {hostFailureSentence(entry.reason) ?? entry.reason}
+                  </Text>
+                ) : null}
                 {entry.target && !shared ? (
                   <Text as="div" size="caption" tone="muted" wrap="anywhere">
                     {entry.target}

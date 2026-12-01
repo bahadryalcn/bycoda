@@ -527,6 +527,13 @@ createRoot(document.getElementById("root")!).render(
                   },
                   { id: "failed", name: "desktop.windows.focus", state: "failed", elapsedMs: 3000 },
                   {
+                    id: "stop",
+                    name: "workspace.sessions.stop",
+                    state: "failed",
+                    reason: "The shop session did not stop.",
+                    elapsedMs: 3000,
+                  },
+                  {
                     id: "long",
                     name: "workspace.sessions.anextremelylongunbrokentoolidentifierthatmustwrapwithoutoverlappingduration",
                     state: "returned",

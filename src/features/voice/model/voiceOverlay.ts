@@ -34,6 +34,8 @@ export type VoiceOverlayState = {
   message: string;
   error: string;
   notice?: string;
+  /** Replies play, but not on the chosen speaker. The call itself works. */
+  speakerNotice?: string;
   manualTurnEnd?: boolean;
   choice?: VoiceChoice | null;
   jobReview?: VoiceJobReviewState | null;
@@ -52,6 +54,7 @@ export const VOICE_OVERLAY_COMMANDS = [
   "automaticTurnEnd",
   "silence",
   "dismissError",
+  "dismissSpeakerNotice",
   "disconnect",
   "dock",
   "close",

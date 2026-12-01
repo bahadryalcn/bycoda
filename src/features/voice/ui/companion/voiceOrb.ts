@@ -271,8 +271,10 @@ export type VoiceOrb = {
   step(seconds: number, state: VoiceCallArtworkState, rms: number, face: boolean): void;
   /** Goes straight to the still picture of `state`, for reduced motion and the first frame. */
   settle(state: VoiceCallArtworkState, face: boolean): void;
-  /** Whether nothing moves any more, so the frame loop can stop. */
-  still(): boolean;
+  /** Whether the shape of `state` is reached and does not move, so the frame loop can stop. */
+  still(state: VoiceCallArtworkState, face: boolean): boolean;
+  /** Whether only the slow drift of the idle shape is left, so fewer frames look the same. */
+  resting(state: VoiceCallArtworkState, face: boolean): boolean;
   paint(context: CanvasRenderingContext2D, size: number, ink: string): void;
 };
 
@@ -298,6 +300,9 @@ export function createVoiceOrb(): VoiceOrb {
   let target: Shape = "rest";
   let time = 2.4;
   let level = 0;
+  // `target` belongs to the last step, so a state that has just changed is not reached yet.
+  const reached = (state: VoiceCallArtworkState, face: boolean) =>
+    orbShape(state, face) === target && weights[target] === 1 && level === 0;
 
   return {
     step(seconds, state, rms, face) {
@@ -322,7 +327,8 @@ export function createVoiceOrb(): VoiceOrb {
       time = 2.4;
       level = 0;
     },
-    still: () => (target === "muted" || target === "error") && weights[target] === 1 && level === 0,
+    still: (state, face) => reached(state, face) && (target === "muted" || target === "error"),
+    resting: (state, face) => reached(state, face) && target === "rest",
     paint(context, size, ink) {
       const center = size / 2;
       const radius = size * 0.4;

@@ -507,6 +507,20 @@ it("emergency stop uses captured explicit owner intent immediately without a mod
     expect(voiceOwnerRequestedStopAll(text)).toBe(false);
 });
 it("stops a bound session only when the owner names the work", async () => {
+  const { voiceSessionStopTool } = await import("./voiceAssistantControls");
+  const stop = vi.fn(async () => {});
+  expect(await voiceSessionStopTool("durdur", stop)).toEqual({ error: expect.any(String) });
+  expect(stop).not.toHaveBeenCalled();
+  expect(await voiceSessionStopTool("stop the work", stop)).toEqual({
+    accepted: true,
+    status: "stop_requested",
+  });
+  stop.mockRejectedValueOnce(new Error("The Host did not answer."));
+  const failed = await voiceSessionStopTool("stop the work", stop);
+  expect(failed).toMatchObject({ status: "failed", error: "The Host did not answer." });
+  expect(failed).not.toHaveProperty("accepted");
+});
+it("understands which spoken stops name the work", async () => {
   const { voiceOwnerRequestedSessionStop } = await import("./voiceAssistantControls");
   for (const text of [
     "durdur",
