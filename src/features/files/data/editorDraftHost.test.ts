@@ -41,7 +41,8 @@ async function answer(method: string, params: Record<string, unknown> = {}) {
     };
   }
   if (method === "editorDrafts.clear") {
-    if (!row || row.revision > (params.revision as number)) return { cleared: false };
+    if (row?.revision !== params.revision || params.payloadDigest !== hash(JSON.stringify(row)))
+      return { cleared: false };
     return { cleared: rows.delete(documentId) };
   }
   if (method === "editorDrafts.hide") {
@@ -165,6 +166,53 @@ it("reports a save whose first answer was lost", async () => {
   await expect(doc.reportSaved(capture)).rejects.toThrow("The answer was lost.");
   expect((await doc.reportSaved(capture)).state).toBe("save-reported");
   expect(rows.size).toBe(0);
+});
+
+it("does not clear text whose revisions started again in another window", async () => {
+  const doc = bind("restarted");
+  await doc.ready;
+  await doc.capture(edit("first")).persisted;
+  const capture = doc.capture(edit("saved text"));
+  await capture.persisted;
+  rows.set("restarted", draft("restarted", "other window", 1));
+  await expect(doc.reportSaved(capture)).rejects.toThrow("REVISION_CONFLICT");
+  expect(rows.get("restarted")?.text).toBe("other window");
+});
+
+it("stores an edit again when the draft it replaces is gone from the Host", async () => {
+  const doc = bind("vanished");
+  await doc.ready;
+  await doc.capture(edit("first")).persisted;
+  rows.clear();
+  await doc.capture(edit("second")).persisted;
+  expect(rows.get("vanished")?.text).toBe("second");
+  // Text that is there is never replaced this way.
+  rows.set("vanished", draft("vanished", "other window", 9));
+  await expect(doc.capture(edit("third")).persisted).rejects.toThrow("conflict");
+  expect(rows.get("vanished")?.text).toBe("other window");
+});
+
+it("stores edits made before the Host has started, and still sees the earlier draft", async () => {
+  vi.useFakeTimers();
+  try {
+    rows.set("late-old", draft("late-old", "earlier text"));
+    host.request.mockRejectedValue(new Error("The Host is not reachable."));
+    const fresh = bind("late-new");
+    const old = bind("late-old");
+    const typed = fresh.capture(edit("typed early")).persisted;
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(rows.has("late-new")).toBe(false);
+    host.request.mockImplementation(answer);
+    await vi.advanceTimersByTimeAsync(4000);
+    vi.useRealTimers();
+    await typed;
+    expect(rows.get("late-new")?.text).toBe("typed early");
+    expect(fresh.observe().error).toBeUndefined();
+    expect((await old.ready).initializationDecisionRequired).toBe(true);
+    expect(old.observe().currentDraft?.payload.text).toBe("earlier text");
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("keeps edits after a save when their first write fails", async () => {

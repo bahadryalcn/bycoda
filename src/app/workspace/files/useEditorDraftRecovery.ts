@@ -84,6 +84,14 @@ export function useEditorDraftRecovery(dependencies: Dependencies) {
       mounted.current = false;
     };
   }, [refresh]);
+  // The Host can still be starting when the window opens; a list that never loads would leave the
+  // recovery control hidden, so a failed first read is tried again until it answers.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- retries the Host's draft list on a timer
+  useEffect(() => {
+    if (!error || records.length) return;
+    const timer = setInterval(() => void refresh(), 5000);
+    return () => clearInterval(timer);
+  }, [error, records, refresh]);
   const restore = useCallback(
     (record: EditorDraftRecoveryMetadata): Promise<void> => {
       if (!available || !mounted.current || !latest.current.allowPath(record.path))

@@ -211,8 +211,8 @@ export async function handleDesktopRecordsRpc(
       );
       break;
     case EDITOR_DRAFTS_CLEAR_METHOD: {
-      const { documentId, revision } = EditorDraftsClearParamsSchema.parse(params);
-      request.result = await dependencies.editorDrafts.clear(documentId, revision);
+      const { documentId, revision, payloadDigest } = EditorDraftsClearParamsSchema.parse(params);
+      request.result = await dependencies.editorDrafts.clear(documentId, revision, payloadDigest);
       break;
     }
     case EDITOR_DRAFTS_INVENTORY_METHOD:

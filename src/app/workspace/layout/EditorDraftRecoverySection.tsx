@@ -18,6 +18,7 @@ import {
   type useEditorDraftRecovery,
 } from "../files/useEditorDraftRecovery";
 import type { EditorDraftRecoveryMetadata } from "../../../features/files/data/editorDraftRecovery";
+import { HOST_WINDOW_LABEL } from "../../../features/files/model/editorDraftRecovery";
 import { errorText } from "../../../shared/lib/errors";
 import { useMinuteNow } from "../../../shared/hooks/useMinuteNow";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
@@ -48,7 +49,11 @@ export function EditorDraftRecoverySection({ recovery, records }: EditorDraftRec
   const scoped = mode === "all" ? candidates : unsaved;
   const needle = query.trim().toLocaleLowerCase();
   const rows = scoped
-    .filter((row) => `${row.path} ${row.windowLabel}`.toLocaleLowerCase().includes(needle))
+    .filter((row) =>
+      (row.windowLabel === HOST_WINDOW_LABEL ? row.path : `${row.path} ${row.windowLabel}`)
+        .toLocaleLowerCase()
+        .includes(needle),
+    )
     .sort((a, b) => b.updatedAt - a.updatedAt || a.path.localeCompare(b.path));
   const confirmHide = async (row: EditorDraftRecoveryMetadata) => {
     const hidden = await confirm({
@@ -153,7 +158,8 @@ export function EditorDraftRecoverySection({ recovery, records }: EditorDraftRec
                             }
                           />
                         ) : null}
-                        {row.windowLabel} · {formatRelative(row.updatedAt, now)}
+                        {row.windowLabel === HOST_WINDOW_LABEL ? null : `${row.windowLabel} · `}
+                        {formatRelative(row.updatedAt, now)}
                       </Text>
                       {failed ? (
                         <InlineError>

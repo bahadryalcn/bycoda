@@ -108,11 +108,14 @@ describe("editor drafts", () => {
     expect(await drafts.hide("doc-1", 3, "0".repeat(64))).toEqual({ hidden: false });
     expect(await drafts.hide("doc-1", 3, payloadDigest)).toEqual({ hidden: true });
     expect((await drafts.inventory()).drafts).toHaveLength(0);
-    await drafts.put({ ...payload(4), expectedRevision: 3 });
+    const saved = await drafts.put({ ...payload(4), expectedRevision: 3 });
     expect((await drafts.inventory()).drafts).toHaveLength(1);
     // A save of an older revision must not drop newer unsaved text.
-    expect(await drafts.clear("doc-1", 3)).toEqual({ cleared: false });
-    expect(await drafts.clear("doc-1", 4)).toEqual({ cleared: true });
+    expect(await drafts.clear("doc-1", 3, payloadDigest)).toEqual({ cleared: false });
+    // Nor text whose revisions started again after another window saved.
+    expect(await drafts.clear("doc-1", 4, payloadDigest)).toEqual({ cleared: false });
+    expect(await drafts.clear("doc-1", 5, saved.payloadDigest)).toEqual({ cleared: false });
+    expect(await drafts.clear("doc-1", 4, saved.payloadDigest)).toEqual({ cleared: true });
     expect(await drafts.read("doc-1")).toBeNull();
   });
 
