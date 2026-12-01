@@ -111,6 +111,42 @@ for (const theme of themes) {
       await expect(design).toHaveCount(0);
     });
 
+    for (const [source, row, text] of [
+      ["email", /Your order has shipped/, "Siparişiniz hazır 🎉"],
+      ["slack", /#design-reviews/, "🟢 Build passed"],
+    ] as const) {
+      test(`${source} content is readable (${suffix})`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 800 });
+        await page.goto(`${fixture}?view=messages&source=${source}&theme=${theme}`, {
+          waitUntil: "domcontentloaded",
+        });
+        const list = page.getByRole("list", { name: "Conversations" });
+        await list.getByRole("button", { name: row }).click();
+        await expect(page.getByText(text)).toBeVisible();
+        await capture(page, `j-content-${source}-${suffix}`, false);
+      });
+    }
+
+    for (const [source, name] of [
+      ["email", "mail"],
+      ["slack", "Slack"],
+    ] as const) {
+      for (const [state, text] of [
+        ["empty", "No conversations yet."],
+        ["disconnected", `No ${name} account connected`],
+      ] as const) {
+        test(`${source} ${state} state (${suffix})`, async ({ page }) => {
+          await page.setViewportSize({ width, height: 800 });
+          await page.goto(
+            `${fixture}?view=messages&source=${source}&state=${state}&theme=${theme}`,
+            { waitUntil: "domcontentloaded" },
+          );
+          await expect(page.getByText(text)).toBeVisible();
+          await capture(page, `k-${state}-${source}-${suffix}`, false);
+        });
+      }
+    }
+
     test(`messages list and thread (${suffix})`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 800 });
       await page.goto(`${fixture}?view=messages&theme=${theme}`, { waitUntil: "domcontentloaded" });

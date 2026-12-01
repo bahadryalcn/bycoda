@@ -25,10 +25,12 @@ import "../../../src/styles/index.css";
 // ?view=settings&tab=email|slack renders Settings > Integrations (Discord and Teams are
 // paused, so their saved accounts appear only in the Inbox),
 // ?view=messages&source=email|slack|discord|teams renders that Inbox source (its tabs switch).
+// &state=empty shows no conversations and &state=disconnected no connected account.
 // ?theme=light|dark.
 const params = new URLSearchParams(location.search);
 const view = params.get("view") === "messages" ? "messages" : "settings";
 const tab = params.get("tab") ?? "email";
+const state = params.get("state");
 applyThemePreference(params.get("theme") === "light" ? "light" : "dark");
 
 const now = Date.now();
@@ -46,7 +48,7 @@ const account = (
   label,
   identity,
   config,
-  connected: true,
+  connected: state !== "disconnected",
   createdAt: minutes(60 * 24 * 30),
   updatedAt: minutes(60 * 24),
 });
@@ -254,6 +256,14 @@ const roadmapMessages: ThreadMessage[] = [
   },
 ];
 
+// Text as the native parsers return it, already decoded.
+const decodedBodies: Record<string, string> = {
+  shipped:
+    "Siparişiniz hazır 🎉\n\n- Çay\n- Şeker\n\nKargoyu izleyin <https://shop.example.com/kargo?id=48213>",
+  design:
+    "🟢 Build passed\n@Marco Rossi, see the notes <https://example.com/notes> in #shop\nRun `shop_build` first:\n```a = 1\nb = 2```\nBranch: main",
+};
+
 function threadMessages(accountId: string, threadId: string): ThreadMessage[] {
   if (threadId === "roadmap") return roadmapMessages;
   const source = threads.find((item) => item.accountId === accountId && item.id === threadId);
@@ -262,7 +272,7 @@ function threadMessages(accountId: string, threadId: string): ThreadMessage[] {
       id: `${threadId}-1`,
       threadId,
       author: source?.participants[0] ?? "Someone",
-      body: source?.preview ?? "",
+      body: decodedBodies[threadId] ?? source?.preview ?? "",
       at: source?.updatedAt ?? now,
       outbound: false,
       attachments: [],
@@ -279,6 +289,7 @@ mockIPC(
       case "messaging_list_accounts":
         return view === "messages" ? messagingAccounts : settingsAccounts;
       case "messaging_list_threads":
+        if (state === "empty") return [];
         if (args.accountId === "email-old")
           throw new Error("IMAP login failed: the server rejected the saved app password.");
         return threads.filter((item) => item.accountId === args.accountId);

@@ -1,35 +1,69 @@
 //! Slack message content (blocks, mrkdwn and legacy attachments) as readable plain text.
+use super::emoji::{emoji_codes, unicode_emoji};
 use super::{non_empty, valid_user_id};
 use serde_json::Value;
 
 /// Display names by user or channel ID.
 pub(super) type Names<'a> = &'a dyn Fn(&str) -> Option<String>;
 
-/// What Slack itself shows: the blocks, else `text`, else legacy attachments. An app's `text`
-/// is only a notification summary when blocks exist.
+/// What Slack itself shows: the blocks, else `text`, then the attachments. An app's `text` is
+/// only a notification summary when blocks exist.
 pub(super) fn message_text(raw: &Value, names: Names) -> String {
     let text = raw.get("text").and_then(Value::as_str).unwrap_or("");
     let (blocks, complete) = blocks_text(raw.get("blocks"), names);
-    if !blocks.is_empty() && (complete || text.trim().is_empty()) {
-        return blocks;
+    let main = if !blocks.is_empty() && (complete || text.trim().is_empty()) {
+        blocks
+    } else {
+        mrkdwn_to_plain(text, names)
+    };
+    let mut parts = vec![main];
+    for attachment in items(raw.get("attachments")) {
+        // A preview of a link in the message; a shared message has its own flag.
+        let unfurl = ["from_url", "original_url"]
+            .iter()
+            .any(|key| non_empty(attachment.get(*key)).is_some())
+            && attachment.get("is_share").and_then(Value::as_bool) != Some(true);
+        if unfurl && !parts[0].trim().is_empty() {
+            continue;
+        }
+        for part in attachment_parts(attachment, names) {
+            if !parts.contains(&part) {
+                parts.push(part);
+            }
+        }
     }
-    if !text.trim().is_empty() {
-        return mrkdwn_to_plain(text, names);
+    join(parts.into_iter(), "\n")
+}
+
+/// The attachment's own parts in Slack's order, or its `fallback` when it has none.
+fn attachment_parts(attachment: &Value, names: Names) -> Vec<String> {
+    let mrkdwn = |value: &Value, key: &str| {
+        non_empty(value.get(key))
+            .map(|text| mrkdwn_to_plain(&text, names))
+            .unwrap_or_default()
+    };
+    let title = mrkdwn(attachment, "title");
+    let title = match non_empty(attachment.get("title_link")) {
+        Some(url) if !title.is_empty() => link(&decode_entities(&url), &title),
+        _ => title,
+    };
+    let mut parts = vec![
+        mrkdwn(attachment, "pretext"),
+        title,
+        mrkdwn(attachment, "text"),
+        blocks_text(attachment.get("blocks"), names).0,
+    ];
+    parts.extend(items(attachment.get("fields")).map(|field| {
+        join(
+            [mrkdwn(field, "title"), mrkdwn(field, "value")].into_iter(),
+            ": ",
+        )
+    }));
+    parts.retain(|part| !part.trim().is_empty());
+    if parts.is_empty() {
+        parts.push(mrkdwn(attachment, "fallback"));
     }
-    join(
-        items(raw.get("attachments")).filter_map(|attachment| {
-            non_empty(attachment.get("text"))
-                .map(|text| mrkdwn_to_plain(&text, names))
-                .or_else(|| {
-                    let (blocks, _) = blocks_text(attachment.get("blocks"), names);
-                    Some(blocks).filter(|blocks| !blocks.is_empty())
-                })
-                .or_else(|| {
-                    non_empty(attachment.get("fallback")).map(|text| mrkdwn_to_plain(&text, names))
-                })
-        }),
-        "\n",
-    )
+    parts
 }
 
 /// Text for the conversation list: links show only their label.
@@ -192,6 +226,8 @@ fn rich_text(element: &Value, names: Names) -> String {
             .map(|line| format!("> {line}"))
             .collect::<Vec<_>>()
             .join("\n"),
+        // The same markers as code in mrkdwn.
+        Some("rich_text_preformatted") => format!("```{}```", inline().trim_end_matches('\n')),
         _ => {
             let text = inline();
             // Sections end with a line break that the join between them already adds.
@@ -207,7 +243,7 @@ fn rich_text_part(part: &Value, names: Names) -> String {
         let name = names(id).unwrap_or_else(|| id.to_string());
         format!("{prefix}{name}")
     };
-    match field("type") {
+    let text = match field("type") {
         "text" => field("text").to_string(),
         "link" => link(field("url"), field("text")),
         "user" => named('@', field("user_id")),
@@ -219,6 +255,12 @@ fn rich_text_part(part: &Value, names: Names) -> String {
         "date" => field("fallback").to_string(),
         "color" => field("value").to_string(),
         _ => field("text").to_string(),
+    };
+    let code = part.pointer("/style/code").and_then(Value::as_bool) == Some(true);
+    if code && !text.is_empty() {
+        format!("`{text}`")
+    } else {
+        text
     }
 }
 
@@ -240,61 +282,6 @@ fn link(url: &str, label: &str) -> String {
     } else {
         label.to_string()
     }
-}
-
-// ---- Emoji ----
-
-/// `1f44b-1f3fd` as the character it names.
-fn unicode_emoji(codes: &str) -> Option<String> {
-    codes
-        .split('-')
-        .map(|code| {
-            u32::from_str_radix(code, 16)
-                .ok()
-                .and_then(char::from_u32)
-                .filter(|c| !c.is_control())
-        })
-        .collect()
-}
-
-/// Replaces `:tada:` codes; a workspace's own emoji and unknown codes stay as they are.
-fn emoji_codes(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find(':') {
-        out.push_str(&rest[..start]);
-        let after = &rest[start + 1..];
-        let code = after
-            .find(|c: char| !(c.is_ascii_alphanumeric() || "_+-'".contains(c)))
-            .filter(|end| *end > 0 && after[*end..].starts_with(':'))
-            .map(|end| &after[..end]);
-        let skin_tone = code.and_then(|code| match code {
-            "skin-tone-2" => Some('\u{1f3fb}'),
-            "skin-tone-3" => Some('\u{1f3fc}'),
-            "skin-tone-4" => Some('\u{1f3fd}'),
-            "skin-tone-5" => Some('\u{1f3fe}'),
-            "skin-tone-6" => Some('\u{1f3ff}'),
-            _ => None,
-        });
-        if let (Some(code), Some(tone)) = (code, skin_tone) {
-            // The modifier replaces the emoji presentation selector of the character before it.
-            if out.ends_with('\u{fe0f}') {
-                out.pop();
-            }
-            out.push(tone);
-            rest = &after[code.len() + 1..];
-        } else if let Some((code, emoji)) =
-            code.and_then(|code| Some((code, emojis::get_by_shortcode(code)?)))
-        {
-            out.push_str(emoji.as_str());
-            rest = &after[code.len() + 1..];
-        } else {
-            out.push(':');
-            rest = after;
-        }
-    }
-    out.push_str(rest);
-    out
 }
 
 // ---- mrkdwn ----

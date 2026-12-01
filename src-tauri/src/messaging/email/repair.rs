@@ -1,7 +1,8 @@
 //! Makes incomplete or slightly malformed mail decodable. `mail-parser` returns a part's still
 //! encoded bytes when its closing boundary is missing (every cut preview, some senders) or
 //! when its quoted-printable or base64 data is invalid, so both are fixed before parsing.
-use mail_parser::{Encoding, Message as Parsed, MessageParser, MessagePart, MimeHeaders, PartType};
+use super::flat::Flat;
+use mail_parser::{Message as Parsed, MimeHeaders};
 use std::borrow::Cow;
 use std::ops::Range;
 
@@ -9,17 +10,20 @@ use std::ops::Range;
 type Edits = Vec<(Range<usize>, Vec<u8>)>;
 
 /// Returns `raw` ready for the parser. `cut` marks a message fetched only up to a byte limit.
-pub(super) fn repair(raw: &[u8], cut: bool) -> Cow<'_, [u8]> {
-    let mut message = Cow::Borrowed(if cut { without_cut_tail(raw) } else { raw });
+/// Every pass works on a `Flat` message, so an edit cannot bring nested messages back.
+pub(super) fn repair(raw: &[u8], cut: bool) -> Flat<'_> {
+    let raw = if cut { without_cut_tail(raw) } else { raw };
+    let mut message = Flat::new(Cow::Borrowed(raw), cut);
     // Boundaries first: without them the parser cannot tell where a damaged part ends.
     let passes: [fn(&[u8], &Parsed, &mut Edits); 2] = [boundary_edits, part_edits];
     for find in passes {
         let mut edits = Edits::new();
-        if let Some(parsed) = MessageParser::default().parse(&*message) {
-            find(&message, &parsed, &mut edits);
+        if let Some(parsed) = message.parse() {
+            find(message.raw(), &parsed, &mut edits);
         }
         if !edits.is_empty() {
-            message = Cow::Owned(apply(&message, edits));
+            let edited = apply(message.raw(), edits);
+            message = Flat::new(Cow::Owned(edited), message.cut);
         }
     }
     message
@@ -57,21 +61,10 @@ fn without_cut_tail(raw: &[u8]) -> &[u8] {
     }
 }
 
-/// Calls `visit` for every part whose offsets refer to the fetched bytes; parts inside a
-/// transfer-encoded message do not.
-fn visit_parts(parsed: &Parsed, visit: &mut dyn FnMut(&MessagePart)) {
-    for part in &parsed.parts {
-        visit(part);
-        if let (PartType::Message(nested), Encoding::None) = (&part.body, part.encoding) {
-            visit_parts(nested, visit);
-        }
-    }
-}
-
 /// Ends every multipart that started but has no closing delimiter.
 fn boundary_edits(raw: &[u8], parsed: &Parsed, edits: &mut Edits) {
     let mut declared: Vec<(usize, Vec<u8>)> = Vec::new();
-    visit_parts(parsed, &mut |part| {
+    for part in &parsed.parts {
         let boundary = part
             .content_type()
             .filter(|content_type| content_type.ctype().eq_ignore_ascii_case("multipart"))
@@ -80,7 +73,7 @@ fn boundary_edits(raw: &[u8], parsed: &Parsed, edits: &mut Edits) {
         if let Some(boundary) = boundary {
             declared.push((part.offset_body as usize, boundary.as_bytes().to_vec()));
         }
-    });
+    }
     declared.sort_by_key(|(start, _)| *start);
     let mut declared = declared.into_iter().peekable();
     // Enclosing multiparts, outermost first, and whether their first delimiter was seen.
@@ -127,7 +120,7 @@ fn closing(open: impl DoubleEndedIterator<Item = (Vec<u8>, bool)>) -> Vec<u8> {
 
 /// Joins split encoded words in part headers and fixes part bodies the parser cannot decode.
 fn part_edits(raw: &[u8], parsed: &Parsed, edits: &mut Edits) {
-    visit_parts(parsed, &mut |part| {
+    for part in &parsed.parts {
         let body_start = part.offset_body as usize;
         let header = part.offset_header as usize..body_start;
         if let Some(Cow::Owned(joined)) = raw.get(header.clone()).map(join_encoded_words) {
@@ -143,7 +136,7 @@ fn part_edits(raw: &[u8], parsed: &Parsed, edits: &mut Edits) {
                 edits.push((body, fixed));
             }
         }
-    });
+    }
 }
 
 fn valid_body(body: &[u8], encoding: &str) -> Option<Vec<u8>> {

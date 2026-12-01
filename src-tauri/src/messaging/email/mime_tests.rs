@@ -41,6 +41,76 @@ fn html_to_text_handles_broken_markup() {
     assert_eq!(html_to_text("Text <a href=\"https://shop.exam"), "Text");
 }
 
+/// Each input has 300,000 repeats, so work that grows with the square of the input takes
+/// more than 10^10 steps.
+#[test]
+fn html_to_text_stays_linear_for_crafted_html() {
+    const REPEATS: usize = 300_000;
+    html_to_text(&"<a \">\" ".repeat(REPEATS));
+    html_to_text(&"<style></style>".repeat(REPEATS));
+    let nested = format!(
+        "{}{}",
+        "<a href=https://shop.example/a>x".repeat(REPEATS),
+        "</a>".repeat(REPEATS)
+    );
+    assert!(html_to_text(&nested).starts_with("x <https://shop.example/a>x <"));
+    for piece in ["<", "&", "<!--", "</", "<script>", "href =", "\u{200b}\n"] {
+        html_to_text(&piece.repeat(REPEATS));
+    }
+}
+
+#[test]
+fn html_to_text_survives_unbalanced_quotes_and_style_case() {
+    assert_eq!(
+        html_to_text("<p title=it's>One</p><STYLE>x</Style><b>Two</b>"),
+        "One\nTwo"
+    );
+}
+
+fn alternative(plain: &str, html: &str) -> String {
+    let raw = format!(
+        "Content-Type: multipart/alternative; boundary=b1\r\n\r\n\
+         --b1\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{plain}\r\n\
+         --b1\r\nContent-Type: text/html; charset=utf-8\r\n\r\n{html}\r\n--b1--\r\n"
+    );
+    body_text(
+        &MessageParser::default().parse(raw.as_bytes()).unwrap(),
+        false,
+    )
+}
+
+#[test]
+fn html_replaces_a_plain_text_that_only_points_to_it() {
+    let news = "Siparişiniz hazırlandı ve yarın kargoya veriliyor. ".repeat(8);
+    for stub in [
+        "View this online: https://shop.example/mail",
+        "Bu e-postayı tarayıcıda görüntüleyin\r\nhttps://shop.example/mail",
+        "https://shop.example/mail",
+    ] {
+        // The HTML may repeat the line.
+        for intro in [stub, ""] {
+            let text = alternative(stub, &format!("<p>{intro}</p><p>{news}</p>"));
+            assert!(text.contains(news.trim()), "{stub}: {text}");
+        }
+    }
+    let no_link = "Your mail program cannot show this message.";
+    let text = alternative(no_link, &format!("<p>{news}</p>"));
+    assert_eq!(text, news.trim());
+}
+
+#[test]
+fn a_short_message_stays_when_its_html_has_a_long_footer() {
+    let footer = "This message is confidential and only for its recipient. ".repeat(8);
+    for plain in [
+        "Tamam, yarın görüşürüz.",
+        "*Tamam*, belge burada: https://shop.example/a",
+    ] {
+        let html = format!("<p>{}</p><p>{footer}</p>", plain.replace('*', ""));
+        assert_eq!(alternative(plain, &html), plain);
+    }
+    assert_eq!(alternative("Tamam", "<p>Evet, olur.</p>"), "Tamam");
+}
+
 #[test]
 fn html_entities_cover_names_and_old_numeric_codes() {
     assert_eq!(

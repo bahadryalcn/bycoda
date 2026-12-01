@@ -1,5 +1,6 @@
 //! Email provider: IMAP (read-only, INBOX) and SMTP replies over rustls.
 mod config;
+mod flat;
 mod imap;
 mod mime;
 mod net;
@@ -10,6 +11,7 @@ mod threads;
 use super::types::{now_ms, Account, Message, MessagePage, Provider, Secret, Thread};
 use config::{Credential, EmailConfig};
 use imap::{parse_internal_date, Fetched, Imap};
+use mail_parser::PartType;
 use serde_json::Value;
 use smtp::Smtp;
 use std::collections::HashMap;
@@ -25,6 +27,12 @@ const THREAD_PAGE_SIZE: usize = 50;
 const MAX_MESSAGE_BYTES: u64 = 2 * 1024 * 1024;
 /// Enough to reach the text behind the style block of most HTML-only newsletters.
 const PREVIEW_BYTES: usize = 16 * 1024;
+/// Second try for a mail whose HTML text starts after `PREVIEW_BYTES`.
+const LONG_PREVIEW_BYTES: usize = 96 * 1024;
+/// A cut mail whose preview has fewer characters gets the second try.
+const SHORT_PREVIEW_CHARS: usize = 200;
+/// The parser's work on crafted encoded words grows with the square of the header size.
+const MAX_HEADER_BYTES: usize = 64 * 1024;
 /// More than a list row shows; the row cuts between graphemes, which this limit does not.
 const PREVIEW_CHARS: usize = 320;
 const MAX_BODY_CHARS: usize = 200_000;
@@ -273,6 +281,7 @@ fn scan(imap: &mut Imap, window: u32) -> Result<Scan, String> {
     let mut headers = Vec::with_capacity(fetched.len());
     for message in fetched {
         let header = message.section("BODY[HEADER").unwrap_or_default();
+        let header = &header[..header.len().min(MAX_HEADER_BYTES)];
         let header = repair::join_encoded_words(header).into_owned();
         let internal = message
             .internal_date
@@ -298,41 +307,55 @@ fn scan(imap: &mut Imap, window: u32) -> Result<Scan, String> {
 
 /// Short previews for the given summaries from the first bytes of their text. Best effort.
 fn previews(imap: &mut Imap, scan: &Scan, indexes: &[usize]) -> HashMap<u32, String> {
-    if indexes.is_empty() {
-        return HashMap::new();
-    }
-    let uids: Vec<u32> = indexes
-        .iter()
-        .map(|index| scan.summaries[*index].uid)
-        .collect();
-    let Ok(fetched) = imap.fetch(&format!(
-        "UID FETCH {} (UID BODY.PEEK[TEXT]<0.{PREVIEW_BYTES}>)",
-        uid_set(&uids)
-    )) else {
-        return HashMap::new();
-    };
-    let header_by_uid: HashMap<u32, &[u8]> = indexes
+    let mut previews = HashMap::new();
+    let mut pending: HashMap<u32, &[u8]> = indexes
         .iter()
         .map(|index| (scan.summaries[*index].uid, scan.headers[*index].as_slice()))
         .collect();
-    fetched
-        .iter()
-        .filter_map(|message| {
-            let header = header_by_uid.get(&message.uid)?;
-            let preview = preview(header, message.section("BODY[TEXT]")?);
-            (!preview.is_empty()).then_some((message.uid, preview))
-        })
-        .collect()
+    for limit in [PREVIEW_BYTES, LONG_PREVIEW_BYTES] {
+        if pending.is_empty() {
+            break;
+        }
+        let uids: Vec<u32> = pending.keys().copied().collect();
+        let Ok(fetched) = imap.fetch(&format!(
+            "UID FETCH {} (UID BODY.PEEK[TEXT]<0.{limit}>)",
+            uid_set(&uids)
+        )) else {
+            break;
+        };
+        let mut unfinished = HashMap::new();
+        for message in &fetched {
+            let (Some(header), Some(text)) =
+                (pending.get(&message.uid), message.section("BODY[TEXT]"))
+            else {
+                continue;
+            };
+            let (preview, needs_more) = preview(header, text, limit);
+            if !preview.is_empty() {
+                previews.insert(message.uid, preview);
+            }
+            if needs_more {
+                unfinished.insert(message.uid, *header);
+            }
+        }
+        pending = unfinished;
+    }
+    previews
 }
 
-/// Preview of one message from its header block and the first `PREVIEW_BYTES` of its text.
-fn preview(header: &[u8], text: &[u8]) -> String {
-    let cut = text.len() >= PREVIEW_BYTES;
+/// Preview of one message from its header block and the first `limit` bytes of its text, and
+/// whether its HTML was cut before enough of its text.
+fn preview(header: &[u8], text: &[u8], limit: usize) -> (String, bool) {
     let raw = [header, text].concat();
-    let raw = repair::repair(&raw, cut);
-    threads::parse_headers(&raw)
-        .map(|parsed| threads::preview_text(&mime::body_text(&parsed, cut), PREVIEW_CHARS))
-        .unwrap_or_default()
+    let raw = repair::repair(&raw, text.len() >= limit);
+    let Some(parsed) = raw.parse() else {
+        return Default::default();
+    };
+    let preview = threads::preview_text(&mime::body_text(&parsed, raw.cut), PREVIEW_CHARS);
+    let needs_more = raw.cut
+        && preview.chars().count() < SHORT_PREVIEW_CHARS
+        && matches!(parsed.parts.last(), Some(part) if matches!(part.body, PartType::Html(_)));
+    (preview, needs_more)
 }
 
 fn uid_set(uids: &[u32]) -> String {
@@ -412,7 +435,8 @@ fn full_message(
         .or(summary.size)
         .is_some_and(|size| size <= MAX_MESSAGE_BYTES);
     let raw = repair::repair(raw, !complete);
-    let parsed = threads::parse_headers(&raw);
+    let complete = !raw.cut;
+    let parsed = raw.parse();
     let mut body = parsed
         .as_ref()
         .map(|parsed| mime::body_text(parsed, !complete))

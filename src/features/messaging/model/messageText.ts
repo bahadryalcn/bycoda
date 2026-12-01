@@ -4,22 +4,25 @@ export type MessageTextPart =
 
 const URL_PATTERN = /\bhttps?:\/\/[^\s<>"'`]+/gi;
 // Sentence punctuation that usually follows a link rather than belonging to it.
-const TRAILING = /[.,;:!?)\]}]+$/;
+const TRAILING = ".,;:!?)]}";
 
+/** One pass from the end: a link from an untrusted message can be very long. */
 function trimTrailing(url: string): string {
-  let result = url;
-  for (;;) {
-    const match = TRAILING.exec(result);
-    if (!match) return result;
-    const tail = match[0];
-    // Keep a closing parenthesis that balances one inside the link (Wikipedia-style URLs).
-    if (tail.startsWith(")")) {
-      const opens = (result.match(/\(/g) ?? []).length;
-      const closes = (result.match(/\)/g) ?? []).length;
-      if (opens >= closes) return result;
-    }
-    result = result.slice(0, -1);
+  let unopened = 0;
+  for (const char of url) {
+    if (char === "(") unopened -= 1;
+    else if (char === ")") unopened += 1;
   }
+  let end = url.length;
+  while (end > 0 && TRAILING.includes(url[end - 1])) {
+    if (url[end - 1] === ")") {
+      // Keep a closing parenthesis that balances one inside the link (Wikipedia-style URLs).
+      if (unopened <= 0) break;
+      unopened -= 1;
+    }
+    end -= 1;
+  }
+  return url.slice(0, end);
 }
 
 /** Splits plain message text into text and http(s) link parts. Nothing else is interpreted. */

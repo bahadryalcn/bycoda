@@ -131,6 +131,14 @@ fn decodes_iso_8859_and_quoted_printable_subjects() {
     assert_eq!(summary.from.unwrap().label(), "Bob");
 }
 
+/// Work that grows with the square of the input takes more than 10^10 steps here.
+#[test]
+fn subject_prefixes_are_read_in_linear_time() {
+    let subject = format!("{}Plan", "[x]".repeat(300_000));
+    assert_eq!(normalize_subject(&subject), "plan");
+    assert_eq!(normalize_subject("Re[2]: YNT: Plan: b"), "plan: b");
+}
+
 #[test]
 fn previews_skip_quotes_and_cap_length() {
     let body = "Thanks, see below.\n\nOn Mon, Ada wrote:\n> old text\n> more";
