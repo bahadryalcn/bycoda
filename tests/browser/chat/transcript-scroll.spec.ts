@@ -102,6 +102,114 @@ test("finishing an anchored reply brings the latest turn back to the composer ed
   await expect.poll(bottomGap).toBeLessThan(48);
 });
 
+type SteerFixture = {
+  steerFixtureStream: (id: string) => void;
+  replyToFixtureSteer: (id: string, text: string) => void;
+};
+
+test("a steer keeps the running turn in place and adds no empty space", async ({ page }) => {
+  await page.goto("/tests/browser/chat/transcript.html?streaming&anchor");
+  const scroller = page.locator(".agent-transcript");
+  const owner = scroller.locator("[data-transcript-turn='stream-user']");
+  const reply = owner.locator("[data-transcript-reply]");
+  await expect(owner).toHaveClass(/transcript-turn-anchor/);
+  // Positions on screen: the window of turns drops its oldest one when a turn is added, which
+  // changes the raw offset and height together without moving anything in view.
+  const geometry = () =>
+    scroller.evaluate((el) => ({
+      distance: el.scrollHeight - el.clientHeight - el.scrollTop,
+      prompt: el.querySelector("[data-transcript-turn='stream-user']")!.getBoundingClientRect().top,
+    }));
+  // The first prompt's own entrance and the page of earlier turns settle first.
+  await expect(scroller.locator(".transcript-turn")).toHaveCount(20);
+  await expect
+    .poll(async () => {
+      const first = await geometry();
+      await page.waitForTimeout(300);
+      return JSON.stringify(first) === JSON.stringify(await geometry());
+    })
+    .toBe(true);
+  await owner.evaluate((node) => node.setAttribute("data-kept-turn", ""));
+  await reply.evaluate((node) => node.setAttribute("data-kept-reply", ""));
+  const before = await geometry();
+
+  for (const id of ["steer-1", "steer-2"]) {
+    await page.evaluate(
+      (value) => (window as unknown as SteerFixture).steerFixtureStream(value),
+      id,
+    );
+    const steer = scroller.locator(`[data-transcript-turn='${id}']`);
+    await expect(steer).toBeInViewport();
+    const after = await geometry();
+    expect(after.distance).toBeLessThanOrEqual(1);
+    expect(Math.abs(after.prompt - before.prompt)).toBeLessThanOrEqual(1);
+    // It sits right under the work above it, and no entrance animation plays.
+    const gap = await steer.evaluate(
+      (node) =>
+        node.getBoundingClientRect().top -
+        node.previousElementSibling!.lastElementChild!.getBoundingClientRect().bottom,
+    );
+    expect(gap).toBeLessThan(24);
+    await expect(steer).not.toHaveAttribute("data-prompt-rise");
+  }
+  await expect(scroller.locator("[data-kept-turn] [data-kept-reply]")).toHaveCount(1);
+
+  // Still at the end: the reply to the steer is followed once it outgrows the view.
+  await page.evaluate(() =>
+    (window as unknown as SteerFixture).replyToFixtureSteer(
+      "steer-reply",
+      "A long answer.\n\n".repeat(60),
+    ),
+  );
+  await expect
+    .poll(() => scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop))
+    .toBeLessThanOrEqual(1);
+  expect((await geometry()).prompt).toBeLessThan(before.prompt - 200);
+});
+
+test("a steer does not move a reader who scrolled up", async ({ page }) => {
+  await page.goto("/tests/browser/chat/transcript.html?streaming&anchor");
+  const scroller = page.locator(".agent-transcript");
+  await expect(scroller.locator(".transcript-turn")).toHaveCount(20);
+  await scroller.hover();
+  await page.mouse.wheel(0, -600);
+  await expect(page.locator("[data-jump-pill]")).toHaveCount(1);
+  const place = () =>
+    scroller.evaluate((el) => {
+      const turn = el.querySelector("[data-reader-place]");
+      return { top: el.scrollTop, row: turn?.getBoundingClientRect().top };
+    });
+  await expect
+    .poll(async () => {
+      const first = (await place()).top;
+      await page.waitForTimeout(300);
+      return first === (await place()).top;
+    })
+    .toBe(true);
+  await scroller.evaluate((el) => {
+    const top = el.getBoundingClientRect().top;
+    const turns = [...el.querySelectorAll<HTMLElement>("[data-transcript-turn]")];
+    turns
+      .find((turn) => turn.getBoundingClientRect().bottom > top)!
+      .setAttribute("data-reader-place", "");
+  });
+  const before = await place();
+
+  for (const id of ["steer-1", "steer-2"]) {
+    await page.evaluate(
+      (value) => (window as unknown as SteerFixture).steerFixtureStream(value),
+      id,
+    );
+    await expect(scroller.locator(`[data-transcript-turn='${id}']`)).toHaveCount(1);
+    const after = await place();
+    expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(1);
+    expect(Math.abs(after.row! - before.row!)).toBeLessThanOrEqual(1);
+  }
+  // Both steers stay mounted although the reader's window of turns is held.
+  await expect(scroller.locator("[data-transcript-turn='steer-1']")).toHaveCount(1);
+  await expect(page.locator("[data-jump-pill]")).toHaveCount(1);
+});
+
 test("scrolling settled history keeps the scroll range fixed", async ({ page }) => {
   await page.goto("/tests/browser/chat/transcript.html");
   const scroller = page.locator(".agent-transcript");

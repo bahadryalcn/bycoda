@@ -86,6 +86,7 @@ import {
   useState,
   type ComponentProps,
   type ContextType,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { TranscriptRetentionContext } from "./TranscriptPool";
@@ -184,6 +185,7 @@ import {
   lastActivityIndex,
   isQuestionAnswer,
   isAdvisorBlock,
+  isActivityBlock,
   isProseBlock,
   hasTurnCopyText,
   turnCopyText,
@@ -435,7 +437,9 @@ function AgentTranscriptComponent({
   const transcriptLayout = useTranscriptLayout();
   // The active turn fills the viewport until its reply settles.
   const anchorTurn = useTranscriptAnchor() && !!busy;
-  const lastUserId = lastUserBlockId(blocks, managed);
+  const lastUserBlock = turnUserBlock(blocks, managed);
+  // A steer joins the run its prompt started; it is never a new prompt to scroll to.
+  const lastUserId = lastUserBlock?.continuationOf ?? lastUserBlock?.id;
   const currentModelName = useResolvedModelName(harness, model);
   const blockingQuestion = pendingQuestion && questionBehavior === "blocking";
   const [scanCache] = useState(() => new BlockScanCache());
@@ -464,6 +468,7 @@ function AgentTranscriptComponent({
   const follow = useTranscriptFollow({
     visible,
     lastUserId,
+    steerId: lastUserBlock?.continuationOf ? lastUserBlock.id : undefined,
     onPromptChange: introducePrompt,
     onJumpToBottomChange,
     onJumpToBottomReady: registerBottomJump,
@@ -553,6 +558,9 @@ function AgentTranscriptComponent({
         renderedTurns.push({ turn, index });
     });
   const latestIndex = turns.length - 1;
+  // The running turn and the steers sent into it are one run: none of it settles before it ends.
+  const runStart = runStartIndex(turns);
+  const runId = turns[runStart]?.[0].id;
   if (
     latestIndex >= lastVisibleTurn &&
     (busy ||
@@ -560,10 +568,11 @@ function AgentTranscriptComponent({
       editingLastTurn ||
       latestTurnAccessory ||
       !!backgroundTasks?.length ||
-      !!backgroundAgents) &&
-    !renderedTurns.some((entry) => entry.index === latestIndex)
+      !!backgroundAgents)
   )
-    renderedTurns.push({ turn: turns[latestIndex], index: latestIndex });
+    for (let index = busy ? runStart : latestIndex; index <= latestIndex; index++)
+      if (!renderedTurns.some((entry) => entry.index === index))
+        renderedTurns.push({ turn: turns[index], index });
   renderedTurns.sort((a, b) => a.index - b.index);
   const hasHiddenNewerTurns =
     lastVisibleTurn < turns.length &&
@@ -790,8 +799,11 @@ function AgentTranscriptComponent({
           {renderedTurns.map(({ turn, index }, turnIndex) => {
             const turnNumber = index + 1;
             const isLastTurn = turnNumber === turns.length;
-            const settled = !(busy && isLastTurn);
+            const settled = !(busy && index >= runStart);
             const live = visible && !settled && !preparingHandoff;
+            // One turn shows the run's status: the run's first, where its clock already is, or
+            // the last while the dock owns the clock.
+            const showsStatus = live && index === (liveStatusInDock ? latestIndex : runStart);
             const turnId = turn[0].id;
             // A failed handoff stands alone before the prompt it failed to start. That prompt's
             // error notice (with Retry) already says so, so the divider would only repeat it.
@@ -802,19 +814,20 @@ function AgentTranscriptComponent({
             )
               return null;
             const runHarness = turnHarnesses?.[turnIndex] ?? harness;
-            const activity = live
-              ? deriveTurnActivity({
-                  t,
-                  turn,
-                  responded:
-                    !!runOwner?.continuationOf ||
-                    (runOwner?.startedAt != null && runOwner.durationMs == null),
-                  provider: runHarness ? HARNESS_TITLE[runHarness] : undefined,
-                  retryMessage,
-                  preparing: preparingTurn,
-                  waiting: waitingForApproval || pendingQuestion || !!backgroundTasks?.length,
-                })
-              : null;
+            const activity =
+              live && isLastTurn
+                ? deriveTurnActivity({
+                    t,
+                    turn,
+                    responded:
+                      !!runOwner?.continuationOf ||
+                      (runOwner?.startedAt != null && runOwner.durationMs == null),
+                    provider: runHarness ? HARNESS_TITLE[runHarness] : undefined,
+                    retryMessage,
+                    preparing: preparingTurn,
+                    waiting: waitingForApproval || pendingQuestion || !!backgroundTasks?.length,
+                  })
+                : null;
             const activityOwnsClock = !!activity && !activity.afterSilence && liveStatusInDock;
             return (
               <Turn
@@ -832,17 +845,21 @@ function AgentTranscriptComponent({
                 settled={settled}
                 live={live}
                 activeTurnVisible={visible && !settled}
+                workMovedOn={!settled && turns.slice(index + 1).some(hasTurnOutput)}
                 isLastTurn={isLastTurn}
+                runId={!settled && index > runStart ? runId : undefined}
                 turnHarness={turnHarnesses?.[turnIndex]}
                 clockStart={
-                  live ? scanCache.clockStart(blocks, turnUserBlock(turn, managed)) : undefined
+                  showsStatus
+                    ? scanCache.clockStart(blocks, turnUserBlock(turn, managed))
+                    : undefined
                 }
                 currentModelName={live ? currentModelName : undefined}
-                waitingForApproval={live && waitingForApproval}
-                pendingQuestion={live && blockingQuestion}
-                liveStatusInDock={live && liveStatusInDock}
-                backgroundTasks={live ? backgroundTasks : undefined}
-                backgroundAgents={live ? backgroundAgents : undefined}
+                waitingForApproval={showsStatus && waitingForApproval}
+                pendingQuestion={showsStatus && blockingQuestion}
+                statusElsewhere={live && (liveStatusInDock || !showsStatus)}
+                backgroundTasks={showsStatus ? backgroundTasks : undefined}
+                backgroundAgents={showsStatus ? backgroundAgents : undefined}
                 activityPhase={activity?.phase}
                 activityLabel={activity?.label}
                 activityAfterSilence={activity?.afterSilence}
@@ -1035,7 +1052,11 @@ type TurnProps = {
   settled: boolean;
   live: boolean;
   activeTurnVisible: boolean;
+  /** A later turn of the same run already has output, so this turn's last work group is over. */
+  workMovedOn: boolean;
   isLastTurn: boolean;
+  /** The first turn of the run, when this turn is a steer sent into it while it runs. */
+  runId?: string;
   /** One-based position in the whole transcript, not in the visible window. */
   /** The provider that produced the turn, resolved for the whole transcript. */
   turnHarness?: HarnessId;
@@ -1043,7 +1064,8 @@ type TurnProps = {
   currentModelName?: string;
   waitingForApproval: boolean;
   pendingQuestion: boolean;
-  liveStatusInDock: boolean;
+  /** The run's clock shows in the dock or on another turn of the run. */
+  statusElsewhere: boolean;
   backgroundTasks?: string[];
   backgroundAgents?: number;
   /** The live turn's activity line, while visible rows do not say what it is doing. */
@@ -1112,13 +1134,15 @@ const Turn = memo(function Turn({
   settled,
   live,
   activeTurnVisible,
+  workMovedOn,
   isLastTurn,
+  runId,
   turnHarness,
   clockStart,
   currentModelName,
   waitingForApproval,
   pendingQuestion,
-  liveStatusInDock,
+  statusElsewhere,
   backgroundTasks,
   backgroundAgents,
   activityPhase,
@@ -1189,8 +1213,9 @@ const Turn = memo(function Turn({
   // groups then, not when the turn finally settles, so the collapse
   // never lands under the text you have already started reading.
   const answering =
-    foldedAt >= 0 &&
-    items.slice(foldedAt + 1).some((item) => item.type === "block" && isProseBlock(item.block));
+    workMovedOn ||
+    (foldedAt >= 0 &&
+      items.slice(foldedAt + 1).some((item) => item.type === "block" && isProseBlock(item.block)));
   const workStillRunning = activityStillRunning(turn);
   // New turns carry immutable model provenance. Legacy turns do not,
   // so omit their model instead of rewriting history from the picker.
@@ -1212,7 +1237,7 @@ const Turn = memo(function Turn({
   // it again here would be two lines telling the same story.
   // With the clock in the dock, the line says what the work was; the model
   // that did it trails as a quiet tag rather than standing in for a title.
-  const foldInDock = live && liveStatusInDock && !waitingForApproval;
+  const foldInDock = live && statusElsewhere && !waitingForApproval;
   const foldTitle: ReactNode = foldInDock ? (
     settledWorkSummaryLine(folded)
   ) : live ? (
@@ -1232,7 +1257,7 @@ const Turn = memo(function Turn({
     settledWorkSummaryLine(folded)
   );
   const showFoldLine =
-    (live && (!liveStatusInDock || waitingForApproval)) || durationMs != null || !!fold;
+    (live && (!statusElsewhere || waitingForApproval)) || durationMs != null || !!fold;
   // It sits where the work starts, from before there is any: the row
   // is there from the first token, so nothing shoves the answer down
   // when the turn folds.
@@ -1254,7 +1279,7 @@ const Turn = memo(function Turn({
       />
     ) : item.type === "activity" ? (
       itemIndex === initialThinkingAt ? (
-        <InitialThinking key={item.blocks[0].id} live={activeTurnVisible} embedded />
+        <InitialThinking key={item.blocks[0].id} live={activeTurnVisible && isLastTurn} embedded />
       ) : (
         <ActivityPhases
           key={item.blocks[0].id}
@@ -1373,7 +1398,7 @@ const Turn = memo(function Turn({
       // List every value the row factory/renderItem reads here, or the row goes stale.
       [
         item, index, rail, tail, pinnedItem(item, index), isCurrentItem(item),
-        cwd, live, activeTurnVisible, settled,
+        cwd, live, activeTurnVisible, isLastTurn, settled,
         index === initialThinkingAt,
         !activeTurnVisible || index < foldedAt || (answering && !workStillRunning),
         allowMountReveal && item.type === "block" && !seenOutput.has(item.block.id),
@@ -1509,6 +1534,10 @@ const Turn = memo(function Turn({
     <div
       key={turn[0].id}
       data-transcript-turn={turnId}
+      data-transcript-run={runId}
+      // A steer's turn mounts with room to spare, so the browser cannot clamp the offset before
+      // `syncTranscriptViewport` writes the exact space. React does not write this value again.
+      style={anchorPrompt && runId ? STEER_RESERVE : undefined}
       className={`transcript-turn flex min-w-0 flex-col${
         isLastTurn ? " transcript-turn-live" : ""
       }${anchorPrompt && userBlock ? " transcript-turn-anchor" : ""}`}
@@ -2945,8 +2974,17 @@ function WorkFoldLine({
   );
 }
 
-function lastUserBlockId(blocks: Block[], managed = false): string | undefined {
-  return turnUserBlock(blocks, managed)?.id;
+const STEER_RESERVE = { "--transcript-viewport": "100vh" } as CSSProperties;
+
+/** Index of the turn that started the latest run; the turns after it are steers sent into it. */
+function runStartIndex(turns: Block[][]): number {
+  let index = turns.length - 1;
+  while (index > 0 && turns[index][0].continuationOf) index--;
+  return index;
+}
+
+function hasTurnOutput(turn: Block[]): boolean {
+  return turn.some((block) => isProseBlock(block) || isActivityBlock(block));
 }
 
 function turnUserBlock(blocks: Block[], managed = false): Block | undefined {

@@ -31,7 +31,19 @@ export function pinToBottom(el: HTMLElement | null) {
 /** Bottom padding of each transcript's inner column, read once per resize. */
 const viewportPadding = new WeakMap<Element, number>();
 
-/** Keep the live turn's min-height in lockstep with the visible transcript. */
+/** How far `turn` starts below its run's first turn, or `undefined` while that one is not mounted. */
+function offsetInRun(turn: HTMLElement, run: string): number | undefined {
+  let first = turn.previousElementSibling as HTMLElement | null;
+  while (first && first.dataset.transcriptTurn !== run)
+    first = first.previousElementSibling as HTMLElement | null;
+  return first ? turn.getBoundingClientRect().top - first.getBoundingClientRect().top : undefined;
+}
+
+/**
+ * Keep the live run's reserved height in lockstep with the visible transcript. The run as a
+ * whole fills the view: after a steer its last turn reserves only what the turns above it leave,
+ * so the run keeps its height and the steer adds no empty space.
+ */
 export function syncTranscriptViewport(el: HTMLElement | null, refreshPadding = false) {
   if (!el || el.clientHeight <= 0) return;
   const inner = el.firstElementChild as HTMLElement | null;
@@ -45,13 +57,17 @@ export function syncTranscriptViewport(el: HTMLElement | null, refreshPadding = 
       pad = cached;
     }
   }
-  const next = `${Math.max(0, el.clientHeight - pad)}px`;
+  const viewport = el.clientHeight - pad;
   // Written on the anchored turn, never on the scroller: there the property is
   // inherited by every element of the transcript, so each frame of a panel drag
   // restyled all of it.
   const anchors = el.getElementsByClassName("transcript-turn-anchor");
   for (let index = 0; index < anchors.length; index++) {
-    const style = (anchors[index] as HTMLElement).style;
+    const turn = anchors[index] as HTMLElement;
+    const run = turn.dataset.transcriptRun;
+    const above = run ? (offsetInRun(turn, run) ?? viewport) : 0;
+    const next = `${Math.max(0, viewport - above)}px`;
+    const style = turn.style;
     if (style.getPropertyValue("--transcript-viewport") !== next)
       style.setProperty("--transcript-viewport", next);
   }

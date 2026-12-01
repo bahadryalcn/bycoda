@@ -70,6 +70,7 @@ function Fixture() {
   const [parked, setParked] = useState(false);
   const streaming = new URLSearchParams(location.search).has("streaming");
   const [streamText, setStreamText] = useState("Streaming response");
+  const [steers, setSteers] = useState<Block[]>([]);
   const [running, setRunning] = useState(true);
   const [showJump, setShowJump] = useState(false);
   const jumpToBottom = useRef<(() => void) | null>(null);
@@ -79,6 +80,13 @@ function Fixture() {
   useEffect(() => {
     Object.assign(window, {
       appendFixtureStream: (text: string) => setStreamText((value) => value + text),
+      steerFixtureStream: (id: string) =>
+        setSteers((value) => [
+          ...value,
+          { id, role: "user", text: `Follow-up ${id}.`, continuationOf: "stream-user" },
+        ]),
+      replyToFixtureSteer: (id: string, text: string) =>
+        setSteers((value) => [...value, { id, role: "assistant", text }]),
       finishFixtureStream: () => setRunning(false),
       savedFixtureNotes: [] as string[],
       parkTranscript: () => {
@@ -104,6 +112,7 @@ function Fixture() {
                 durationMs: running ? undefined : 1200,
               },
               { id: "stream-reply", role: "assistant", text: streamText },
+              ...steers,
             ]
           : rewind
             ? [
