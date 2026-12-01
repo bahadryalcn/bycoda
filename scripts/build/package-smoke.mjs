@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { createServer } from "node:net";
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -121,9 +122,12 @@ export function seedOldDatabases(root) {
     host = join(home, ".bycoda-host"),
     seed = join(root, "seed");
   for (const path of [project, home, host, seed]) mkdirSync(path, { recursive: true });
+  // The Host must import the desktop conversation and keep its own one.
   const sessionId = "package-smoke-saved-session",
     title = "Package smoke saved conversation",
-    history = "Retained history from an isolated version-one database.";
+    history = "Retained history from an isolated version-one database.",
+    hostSessionId = "package-smoke-host-session",
+    hostHistory = "Retained history from an isolated version-one Host database.";
   const blocks = [
     { id: "smoke-user", role: "user", text: "Keep this saved conversation available." },
     { id: "smoke-assistant", role: "assistant", text: history },
@@ -139,6 +143,7 @@ export function seedOldDatabases(root) {
     blocks,
   };
   const file = join(seed, "bycoda.db"),
+    layout = join(seed, "workspace-snapshot.json"),
     db = new DatabaseSync(file);
   try {
     db.exec(`CREATE TABLE schema_migrations(version INTEGER PRIMARY KEY,applied_at INTEGER NOT NULL);
@@ -174,6 +179,7 @@ export function seedOldDatabases(root) {
       projectTerminals: [],
     };
     db.prepare("INSERT INTO workspace_snapshot VALUES(1,?,1000)").run(JSON.stringify(snapshot));
+    writeFileSync(layout, JSON.stringify(snapshot), { flag: "wx" });
   } finally {
     db.close();
   }
@@ -186,14 +192,19 @@ export function seedOldDatabases(root) {
       .prepare("INSERT INTO projects VALUES(?,?,?)")
       .run("smoke-project", project, "Package smoke project");
     hostDb.prepare("INSERT INTO sessions VALUES(?,?,?)").run(
-      sessionId,
+      hostSessionId,
       "smoke-project",
       JSON.stringify({
         projectId: "smoke-project",
         revision: 1,
         status: "idle",
         updatedAt: 1000,
-        session,
+        session: {
+          ...session,
+          id: hostSessionId,
+          title: "Package smoke Host conversation",
+          blocks: [blocks[0], { ...blocks[1], text: hostHistory }],
+        },
       }),
     );
   } finally {
@@ -205,13 +216,85 @@ export function seedOldDatabases(root) {
     host,
     seedDb: file,
     seedSha256: digest(readFileSync(file)),
+    layout,
+    layoutSha256: digest(readFileSync(layout)),
     sessionId,
     title,
     history,
+    hostSessionId,
+    hostHistory,
   };
 }
 
-export function validateNativeProof(proof, request, manifest, pid) {
+/** The launcher an installed Host has; the app pairs with this computer's Host through it. */
+export function writeHostLauncher(hostDirectory, hostNode, hostEntry, platform = process.platform) {
+  const bin = join(hostDirectory, "bin"),
+    windows = platform === "win32",
+    file = join(bin, windows ? "bycoda-host.cmd" : "bycoda-host");
+  for (const path of [hostNode, hostEntry])
+    assert(windows || !/['\r\n]/.test(path), "The smoke launcher cannot quote this path");
+  // Relative like the installed one: cmd would misread a profile path that is not ASCII.
+  const local = (path) => `%~dp0${relative(bin, path)}`;
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(
+    file,
+    windows
+      ? `@echo off\r\nsetlocal DisableDelayedExpansion\r\n"${local(hostNode)}" "${local(hostEntry)}" %*\r\nexit /b %errorlevel%\r\n`
+      : `#!/bin/sh\nexec '${hostNode}' '${hostEntry}' "$@"\n`,
+    { flag: "wx" },
+  );
+  if (!windows) chmodSync(file, 0o755);
+  return file;
+}
+
+/**
+ * Proves both version-one databases survived: the Host upgraded its own and, with a durable
+ * receipt, copied the desktop's. Returns null while the import has not finished.
+ */
+export function readMigratedHost(seed) {
+  const db = new DatabaseSync(join(seed.host, "host.db"), { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout=5000");
+    const receipt =
+      db.prepare("SELECT 1 FROM sqlite_master WHERE name='desktop_import_receipts'").get() &&
+      db.prepare("SELECT counts FROM desktop_import_receipts WHERE source=?").get(seed.seedDb);
+    if (!receipt) return null;
+    const counts = JSON.parse(receipt.counts);
+    assert(
+      counts.sessions === 1 &&
+        counts.sessionsFailed === 0 &&
+        counts.sessionsDiverged === 0 &&
+        counts.recordsFailed === 0,
+      `The old desktop database was not imported completely: ${receipt.counts}`,
+    );
+    assert(
+      db
+        .prepare("PRAGMA table_info(sessions)")
+        .all()
+        .some((column) => column.name === "summary"),
+      "Old Host database was not migrated",
+    );
+    for (const [id, history] of [
+      [seed.sessionId, seed.history],
+      [seed.hostSessionId, seed.hostHistory],
+    ]) {
+      const row = db.prepare("SELECT snapshot FROM sessions WHERE id=?").get(id);
+      assert(row, `Saved session ${id} is missing after the migration`);
+      assert(
+        JSON.parse(row.snapshot).session.blocks.some((block) => block.text === history),
+        `History of ${id} changed during the migration`,
+      );
+    }
+    return {
+      imported: counts,
+      environmentId: db.prepare("SELECT value FROM metadata WHERE key='environmentId'").get().value,
+    };
+  } finally {
+    db.close();
+  }
+}
+
+export function validateNativeProof(proof, request, manifest, pid, hostEnvironmentId) {
   assert(
     proof?.schemaVersion === 1 && proof.evidence === "native-webview-proof",
     "Missing real native WebView proof",
@@ -236,13 +319,14 @@ export function validateNativeProof(proof, request, manifest, pid) {
     resolve(request.desktopDataDir),
     "Unexpected native data profile",
   );
+  assert(
+    hostEnvironmentId && proof.hostEnvironmentId === hostEnvironmentId,
+    "The native app read another Host",
+  );
   assert.equal(proof.sessionId, request.sessionId, "Wrong saved native session");
   assert(
-    proof.migrationVersion > 1 &&
-      proof.sessionRead === true &&
-      proof.titleVisible === true &&
-      proof.historyVisible === true,
-    "Native migration/session/history proof incomplete",
+    proof.sessionRead === true && proof.titleVisible === true && proof.historyVisible === true,
+    "Native session/history proof incomplete",
   );
   return proof;
 }
@@ -394,6 +478,8 @@ export async function main(args = process.argv.slice(2)) {
       desktopDataDir,
       seedDb: seed.seedDb,
       seedSha256: seed.seedSha256,
+      seedLayout: realpathSync(seed.layout),
+      seedLayoutSha256: seed.layoutSha256,
       proofPath: join(runtime, "native-proof.json"),
       sourceSha: manifest.source.sha,
       sourceFingerprint: manifest.buildIdentity.sourceFingerprint,
@@ -412,8 +498,9 @@ export async function main(args = process.argv.slice(2)) {
     Object.assign(env, {
       BYCODA_PACKAGE_SMOKE_REQUEST: requestPath,
       BYCODA_PACKAGE_SMOKE_NONCE: nonce,
-      BYCODA_DESKTOP_DB: join(desktopDataDir, "bycoda.db"),
+      BYCODA_DESKTOP_DB: seed.seedDb,
     });
+    writeHostLauncher(seed.host, hostNode, hostEntry);
     const port = await reservePort();
     const host = launch(
       hostNode,
@@ -449,26 +536,13 @@ export async function main(args = process.argv.slice(2)) {
       resolve(hostEntry),
       "The packaged Host entry differs from the copied payload",
     );
-    const migratedHost = new DatabaseSync(join(seed.host, "host.db"), { readOnly: true });
-    try {
-      assert(
-        migratedHost
-          .prepare("PRAGMA table_info(sessions)")
-          .all()
-          .some((column) => column.name === "summary"),
-        "Old Host database was not migrated",
-      );
-      const retained = JSON.parse(
-        migratedHost.prepare("SELECT snapshot FROM sessions WHERE id=?").get(seed.sessionId)
-          .snapshot,
-      );
-      assert(
-        retained.session.blocks.some((block) => block.text === seed.history),
-        "Old Host history changed during startup",
-      );
-    } finally {
-      migratedHost.close();
-    }
+    const migrated = await waitUntil(() => readMigratedHost(seed), host);
+    assert.equal(
+      digest(readFileSync(seed.seedDb)),
+      seed.seedSha256,
+      "The old desktop database was changed by its import",
+    );
+    report.checks.oldDatabaseMigrated = true;
     const native = launch(
       join(payload, manifest.components.launcher.path),
       ["--package-smoke"],
@@ -482,7 +556,7 @@ export async function main(args = process.argv.slice(2)) {
         existsSync(request.proofPath) ? JSON.parse(readFileSync(request.proofPath, "utf8")) : null,
       native,
     );
-    validateNativeProof(proof, request, manifest, native.pid);
+    validateNativeProof(proof, request, manifest, native.pid, migrated.environmentId);
     assert(
       host.exitCode === null &&
         host.signalCode === null &&
@@ -498,14 +572,14 @@ export async function main(args = process.argv.slice(2)) {
       "Host identity changed while the native history was rendered",
     );
     report.checks.embeddedNativeIdentity = true;
-    report.checks.oldDatabaseMigrated = true;
     report.checks.savedSessionRead = true;
     report.checks.historyRendered = true;
     report.proof = {
       native: request.proofPath,
       nativePid: native.pid,
       hostPid: host.pid,
-      migrationVersion: proof.migrationVersion,
+      hostEnvironmentId: migrated.environmentId,
+      imported: migrated.imported,
     };
     report.status = "passed";
   } catch (error) {
