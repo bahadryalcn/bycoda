@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { AppRequestUnknownError } from "../control/appRequest";
 import {
   createVoiceWorkspaceActions,
   type VoiceSessionDeleteDeps,
@@ -295,6 +296,19 @@ describe("voice workspace owner actions", () => {
       await execute("workspace.sessions.submit", { ...args, text: "my exact request" }),
     ).toMatchObject({ status: "accepted", sessionId: "first" });
     expect(onSubmit).toHaveBeenCalledWith("first", "my exact request");
+  });
+
+  it("reports work that may have been sent as uncertain, and a refusal with its reason", async () => {
+    const onSubmit = vi.fn().mockRejectedValueOnce(new AppRequestUnknownError());
+    const { execute } = setup({ onSubmit });
+    expect(await execute("workspace.sessions.submit", { ...args, text: "one" })).toMatchObject({
+      status: "uncertain",
+      error: expect.stringContaining("outcome is unknown"),
+    });
+    onSubmit.mockRejectedValueOnce(new Error("Session is busy"));
+    expect(
+      await execute("workspace.sessions.submit", { ...args, requestId: "again", text: "one" }),
+    ).toMatchObject({ status: "rejected", error: "Session is busy" });
   });
 
   it("coalesces identical in-flight retries and rejects request ID reuse with another payload", async () => {

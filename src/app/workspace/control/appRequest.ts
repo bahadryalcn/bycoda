@@ -1,8 +1,12 @@
 import {
+  loadRemoteCapabilities,
+  remoteMachineFor,
   remoteRequest,
+  remoteSessionFor,
   sessionExecutionClientForMachine,
 } from "../../../features/connections/model/connections";
 import { refreshLocalHostSessions } from "../../../features/connections/model/localHost";
+import { isMachineEnabled } from "../../../features/connections/model/machineEnabled";
 import type { HostSession } from "../../../features/connections/model/protocol";
 import { classifyCommandFailure } from "../../../features/connections/model/remoteCommandRetry";
 import {
@@ -14,10 +18,11 @@ import {
   gateSendBudget,
   sendBudgetIdentity,
 } from "../../../features/connections/model/sendBudgetGate";
+import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
 import {
-  hostSessionBinding,
-  type HostSessionBinding,
-} from "../../../features/connections/model/sessionExecutionBinding";
+  remoteSessionProject,
+  remoteSessionProjectKey,
+} from "../../../features/connections/model/sessionMachineTarget";
 import { isClearSessionCommand } from "../../../features/sessions/model/newSessionCommand";
 import {
   sessionDraftBlock,
@@ -30,6 +35,7 @@ import { loadResumeAtReset } from "../../../features/settings/model/settings";
 import { blockingUsageBudgets } from "../../../features/usage/public/sendBudgetGate";
 import { errorText } from "../../../shared/lib/errors";
 import { appRequestCommandId } from "../../../shared/lib/id/appRequestId";
+import { HOST_ADDITIONAL_DIRS_CAPABILITY } from "../../../shared/model/host-contracts/session-additional-dirs";
 import type { CommandReceipt } from "../../../shared/model/host-contracts/session-commands";
 
 /** The request may have been sent. Nothing may send it again as a new request. */
@@ -43,13 +49,55 @@ export class AppRequestUnknownError extends Error {
 /** The Host's record of a request. `block` is missing once the message left the conversation. */
 export type AppRequestRecord = { receipt: CommandReceipt; block?: Block };
 
-async function startedBinding(session: Session): Promise<HostSessionBinding | undefined> {
-  if (!hostSessionBinding(session)?.created) await refreshLocalHostSessions();
-  const binding = hostSessionBinding(session);
-  return binding?.created ? binding : undefined;
+/** Where the Host keeps a started chat. */
+type StartedChat = {
+  machineId: string;
+  environmentId: string;
+  sessionId: string;
+  projectId: string;
+  /** The project key of this chat's saved, unconfirmed messages. */
+  outboxKey: string;
+  /** The chat runs on a connected computer. */
+  connected: boolean;
+};
+
+async function connectedBinding(session: Session): Promise<StartedChat | undefined> {
+  const project = remoteSessionProject(session);
+  const sessionId = remoteSessionFor(session.id);
+  if (!project || !sessionId) return undefined;
+  const machine = await remoteMachineFor(project.environmentId);
+  if (!machine || !isMachineEnabled(project.environmentId))
+    throw new Error("The computer that runs this chat is not connected.");
+  return {
+    machineId: machine.id,
+    environmentId: project.environmentId,
+    sessionId,
+    projectId: project.projectId,
+    outboxKey: remoteSessionProjectKey(session),
+    connected: true,
+  };
 }
 
-function readSession(binding: HostSessionBinding): Promise<HostSession> {
+async function startedBinding(
+  session: Session,
+  connected = false,
+): Promise<StartedChat | undefined> {
+  if (connected && remoteSessionProject(session)) return connectedBinding(session);
+  if (!hostSessionBinding(session)?.created) await refreshLocalHostSessions();
+  const binding = hostSessionBinding(session);
+  if (!binding?.created) return undefined;
+  const { machineId, environmentId, sessionId, projectId } = binding;
+  return {
+    machineId,
+    environmentId,
+    sessionId,
+    projectId,
+    outboxKey: session.cwd,
+    connected: false,
+  };
+}
+
+function readSession(binding: StartedChat): Promise<HostSession> {
   return remoteRequest<HostSession>(
     binding.machineId,
     "sessions.get",
@@ -60,13 +108,21 @@ function readSession(binding: HostSessionBinding): Promise<HostSession> {
   );
 }
 
-const clientFor = (binding: HostSessionBinding) =>
+const clientFor = (binding: StartedChat) =>
   sessionExecutionClientForMachine(binding.machineId, binding.environmentId, true);
 
 /** The Host's current copy of a started chat. A chat without a pane has no other transcript. */
-export async function readStartedSession(session: Session): Promise<HostSession | undefined> {
-  const binding = await startedBinding(session);
+export async function readStartedSession(
+  session: Session,
+  connected = false,
+): Promise<HostSession | undefined> {
+  const binding = await startedBinding(session, connected);
   return binding ? readSession(binding) : undefined;
+}
+
+/** Whether the chat's Host has it. Throws when that cannot be found out. */
+export async function isStartedChat(session: Session, connected = false): Promise<boolean> {
+  return !!(await startedBinding(session, connected));
 }
 
 /**
@@ -79,7 +135,7 @@ export async function readRequestedChat(id: string): Promise<Session | undefined
 }
 
 async function readRecord(
-  binding: HostSessionBinding,
+  binding: StartedChat,
   commandId: string,
 ): Promise<AppRequestRecord | undefined> {
   const receipt = await clientFor(binding).commandStatus(commandId);
@@ -94,8 +150,9 @@ async function readRecord(
 export async function readAppRequest(
   session: Session,
   requestId: string,
+  connected = false,
 ): Promise<AppRequestRecord | undefined> {
-  const binding = await startedBinding(session);
+  const binding = await startedBinding(session, connected);
   return binding && readRecord(binding, await appRequestCommandId(binding.sessionId, requestId));
 }
 
@@ -104,6 +161,13 @@ export type AppRequestInput = {
   requestId: string;
   text: string;
   draft?: boolean;
+  /** CI repair instructions that the model reads instead of the text. */
+  ciContext?: string;
+  /**
+   * Also reaches a chat on a connected computer. Only for the owner's own messages. Their project
+   * is checked by its Host id, because a folder has another path on another computer.
+   */
+  connected?: boolean;
   /** Says whether the Host's own copy of the chat may still take this request. */
   allows: (session: Session) => boolean;
   /** Checked after every wait, and last of all directly before the message leaves. Throws to refuse. */
@@ -119,11 +183,11 @@ export type AppRequestInput = {
 export async function sendAppRequest(
   input: AppRequestInput,
 ): Promise<{ alreadyRecorded: boolean; draft: boolean }> {
-  const { session, requestId, text, draft = false, allows, admit } = input;
+  const { session, requestId, text, draft = false, ciContext, allows, admit } = input;
   // The Host runs these instead of recording a message.
   if (isClearSessionCommand(text) || /^\s*\/compact\s*$/i.test(text))
     throw new Error("Chat commands cannot be sent this way.");
-  const binding = await startedBinding(session);
+  const binding = await startedBinding(session, input.connected);
   await admit();
   if (!binding) throw new Error("This chat has not started. Send its first message in the app.");
   const commandId = await appRequestCommandId(binding.sessionId, requestId);
@@ -145,7 +209,11 @@ export async function sendAppRequest(
   const readFree = async () => {
     const host = await readSession(binding);
     await admit();
-    if (host.session.id !== binding.sessionId || !allows(host.session))
+    if (
+      host.session.id !== binding.sessionId ||
+      (input.connected && host.projectId !== binding.projectId) ||
+      !allows(host.session)
+    )
       throw new Error("Session is unavailable in this project.");
     if (host.status === "running" || sessionDraftBlock(host.session))
       throw new Error("Session is busy or has an unsent draft.");
@@ -168,13 +236,24 @@ export async function sendAppRequest(
   }
   // A composer message that the Host has not confirmed yet goes first.
   const { command: pending } = await readDurableRemoteCommand(
-    session.cwd,
+    binding.outboxKey,
     binding.environmentId,
     binding.sessionId,
     session.id,
   );
   if (pending) throw new Error("Session is busy with an earlier message.");
   const contextReplay = draft ? undefined : session.pendingContextReplay;
+  // This computer's Host has the app's version. A connected one can be older and refuse new fields.
+  const capabilities = binding.connected
+    ? await loadRemoteCapabilities(binding.environmentId)
+    : undefined;
+  const supports = (capability: string) =>
+    !binding.connected || !!capabilities?.includes(capability);
+  if (
+    (contextReplay && !supports("sessions.contextReplay.v1")) ||
+    (ciContext && !supports("sessions.ciContext.v1"))
+  )
+    throw new Error("Update the Host to preserve this conversation's context before sending.");
   const base = {
     ...remoteIntentAuthority(host),
     commandId,
@@ -192,8 +271,11 @@ export async function sendAppRequest(
             ...base,
             intent: "default",
             resumeAtReset: loadResumeAtReset(),
-            additionalDirs: remoteSessionAdditionalDirs(session.id, session.cwd),
+            ...(supports(HOST_ADDITIONAL_DIRS_CAPABILITY)
+              ? { additionalDirs: remoteSessionAdditionalDirs(session.id, binding.outboxKey) }
+              : {}),
             ...(contextReplay ? { contextReplay } : {}),
+            ...(ciContext ? { ciContext } : {}),
           },
     );
     if (receipt?.commandId !== commandId || receipt.sessionId !== binding.sessionId)

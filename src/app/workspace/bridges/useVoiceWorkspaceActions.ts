@@ -14,6 +14,7 @@ import {
 } from "../../../features/voice/model/voiceWorkspaceActions";
 
 import { APP_UI_SETTINGS, APP_UI_VIEWS } from "../../model/appUiControl";
+import { AppRequestUnknownError } from "../control/appRequest";
 import { createVoiceInspect } from "../../../features/voice/model/voiceWorkspaceInspect";
 
 /** Files and terminal are panels, not destinations; every other view comes from the registry. */
@@ -294,7 +295,19 @@ export function createVoiceWorkspaceActions(
           target.worktreeRemoved
         )
           throw new Error("The session is not ready for work.");
-        const accepted = await (deps.onSubmit ?? unsupported)(id, clean(args.text, "text", 16000));
+        const work = clean(args.text, "text", 16000);
+        let accepted: boolean;
+        try {
+          accepted = await (deps.onSubmit ?? unsupported)(id, work);
+        } catch (error) {
+          if (!(error instanceof AppRequestUnknownError)) throw error;
+          return {
+            ...base,
+            status: "uncertain",
+            error: error.message,
+            next: "Tell the owner that the work may have been sent. Read the session before sending it again, and then use exactly the same text.",
+          };
+        }
         return { ...base, status: accepted ? "accepted" : "rejected", accepted };
       }
       case "workspace.sessions.stop":

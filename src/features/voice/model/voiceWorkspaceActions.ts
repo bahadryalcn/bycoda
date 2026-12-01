@@ -29,7 +29,8 @@ export type VoiceWorkspaceSession = {
 };
 
 export type VoiceWorkspaceResult = {
-  status: "completed" | "accepted" | "cancelled" | "rejected";
+  /** `uncertain`: the work may have been sent, so it must not be sent again as new work. */
+  status: "completed" | "accepted" | "cancelled" | "rejected" | "uncertain";
   action: string;
   sessionId?: string;
   projectPath?: string;

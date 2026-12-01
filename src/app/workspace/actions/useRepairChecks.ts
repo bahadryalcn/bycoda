@@ -11,6 +11,8 @@ import { CiRepairStartError } from "../../../features/inbox/model/ciRepairError"
 import { trackCiRepair } from "../../../features/inbox/model/ciRepairTracking";
 import { type SidebarTabId } from "../../../features/settings/model/appearance";
 import type { useSubmitSession } from "../sessions/submit/useSubmitSession";
+import { goesWithoutPane, sendWithoutPane } from "../control/messageWithoutPane";
+import { watchRequestedTurn } from "../control/requestedTurn";
 
 export interface RepairChecksDeps {
   ensureOpenSession: (sessionId: string) => Promise<Session | null>;
@@ -68,6 +70,30 @@ export function useRepairChecks(deps: RepairChecksDeps): {
           "This chat is busy. Choose another chat or start a new one.",
         );
       }
+      // A chat without a pane takes the repair from here: its new pane cannot send before it has
+      // loaded, so waiting for it could lose the repair.
+      let requestId: string | undefined;
+      if (session) {
+        const { prompt, target } = request;
+        const message = {
+          session,
+          text: request.text,
+          ciContext: prompt,
+          occasion: JSON.stringify(target),
+        };
+        if (await goesWithoutPane(message))
+          requestId = await sendWithoutPane({
+            ...message,
+            allows: (host) => !host.inboxAsk && !host.orchestrationLeadId,
+          });
+      }
+      if (session && requestId) {
+        const sent = { session, requestId };
+        trackCiRepair(cwd, request, session.id, (settle) => {
+          watchRequestedTurn(sent.session, sent.requestId, settle);
+          return true;
+        });
+      }
       if (!session) {
         session = {
           ...newDefaultSession(cwd, sessionDefaults?.runtimeMode),
@@ -87,6 +113,7 @@ export function useRepairChecks(deps: RepairChecksDeps): {
       setSidebarTab("sessions", cwd);
       // The chat's pane sends the message, so the chat opens first.
       await onSelectHistorySession(session.id);
+      if (requestId) return;
       let ended: TurnOutcome | undefined;
       let finish: ((outcome: TurnOutcome) => void) | undefined;
       const accepted = await submitWhenOpen(session.id, request.text, [], {
