@@ -328,7 +328,7 @@ it("image models: a checklist under Custom, Off stores an empty list, Automatic 
   expect(onChange).toHaveBeenLastCalledWith("");
 });
 
-it("advisor: the switch never chooses an account, and keeps one the owner chose a level up", () => {
+it("advisor: asks for a model when no account is clear, and keeps one chosen a level up", () => {
   const onAccount = {
     harness: "claude" as const,
     model: "claude:fable",
@@ -355,7 +355,17 @@ it("advisor: the switch never chooses an account, and keeps one the owner chose 
     act(() => container.querySelector<HTMLButtonElement>('[role="switch"]')!.click());
   };
   turnOn();
-  expect(onChange).toHaveBeenLastCalledWith(encodeAdvisor(onAccount));
+  expect(onChange).not.toHaveBeenCalled();
+  const toggle = container.querySelector<HTMLButtonElement>('[role="switch"]')!;
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(toggle.disabled).toBe(true);
+  const picker = container.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"]')!;
+  expect(picker.getAttribute("aria-label")).toBe("Advisor model: Choose a model");
+  expect(picker.disabled).toBe(false);
+  act(() => picker.click());
+  act(() => document.querySelector<HTMLElement>('[role="option"]')!.click());
+  expect(onChange).toHaveBeenLastCalledWith(chosen);
+  onChange.mockClear();
   turnOn(chosen);
   expect(onChange).toHaveBeenLastCalledWith(chosen);
 });

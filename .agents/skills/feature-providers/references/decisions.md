@@ -191,9 +191,13 @@ effect, so a saved account alone proves no choice: only a row that names a Claud
 `accountChosen`, and defaults, smart setup and the advisor's switch never do. Without it a Claude
 chat's advisor is built in on whichever account the chat uses (`advisorFollowsChat`), so an
 account switch rewrites nothing. Outside Claude a saved account still counts and none means
-`default`; a "Chat's account" pick keeps the account its menu is for, and a chat that leaves
-Claude keeps the account its advisor really ran on (`withAdvisorOnSwitch`). The note states the
-context difference only, no cost or caching advantage.
+`default`. A "Chat's account" pick saves no account in any layer or form (`advisorPick`), so
+another page's account is never used. Outside one account's own defaults its row shows no
+account's sign-in state. The switch (`advisorStart`) keeps an inherited account the owner chose.
+Otherwise it uses the chat's account in Claude chats and the Host's default account elsewhere; if
+that account is unclear, the owner must pick. A chat that leaves Claude keeps the account its
+advisor really ran on (`withAdvisorOnSwitch`). The note states the context difference only, no
+cost or caching advantage.
 
 ## History for Bycoda-managed delegates
 
