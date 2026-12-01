@@ -68,7 +68,9 @@ source title or branch name during preparation is also `CONTEXT_CHANGED`.
 
 A side question (`/btw`) belongs to a conversation but changes nothing in it: no turn,
 queue row, provider conversation or status. On a host with `sessions.sideThreads.v1`,
-the host stores the side threads and runs each answer with read-only access.
+the host stores the side threads and runs each answer with its provider's read-only
+limits. A question that is stopped, deleted or left by its last pane before it was
+sent must not be sent.
 
 - `sessions.sideThreads.change` asks, retries, stops, deletes or changes the model.
   The host runs each `requestId` once. After an unknown outcome, repeat the same
@@ -85,7 +87,16 @@ the host stores the side threads and runs each answer with read-only access.
   host's shutdown cut off reads as an error with the code `interrupted`.
 
 `sessions.sideQuestion`, which phones use, stores nothing. Its wait and answer share
-one 120-second limit. A question that expires while it waits never starts a run.
+one 120-second limit. A question that expires while it waits never starts a run. It
+has no request id, so the host compares the device, conversation, question and
+`history`. An equal request joins the running answer, and for 120 seconds after a
+success it gets the same answer. Add each received answer to `history`, so that the
+same question asked again is a new request. Answers are kept in memory only, and
+failures are not kept. After a restart, a failure or that time, a resend runs again.
+
+A dropped connection ends neither kind of question. Shutdown, a deleted conversation
+or a removed worktree ends both: one that waits never starts, and one that runs is
+stopped.
 
 Writes are serialized through the owning host's `commands.dispatch` and existing
 provider rules. A second client does not gain permission to start another agent.

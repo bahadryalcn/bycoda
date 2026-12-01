@@ -30,6 +30,19 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
+/** Holds one step of a test until it is released. */
+function held() {
+  let arrive!: () => void;
+  let release!: () => void;
+  const reached = new Promise<void>((resolve) => (arrive = resolve));
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const wait = () => {
+    arrive();
+    return released;
+  };
+  return { reached, release, wait };
+}
+
 const history = (): Block[] => [
   { id: "u1", role: "user", text: "Add filters to the shop", startedAt: 1, durationMs: 5 },
   { id: "a1", role: "assistant", text: "Filters added." },
@@ -257,11 +270,88 @@ describe("side questions on the Host", () => {
     await t.side.change(t.ask(1), allow);
     await t.started(1);
     await t.store.deleteSession(t.id, undefined, { staleRunning: true });
-    await vi.waitFor(() => expect(t.runs[0]!.input.signal.aborted).toBe(true), 3_000);
+    // At the commit, without a wait.
+    expect(t.runs[0]!.input.signal.aborted).toBe(true);
     await t.side.close();
     const rows = await t.store.db.prepare("SELECT count(*) AS count FROM side_threads").get();
     expect(Number(rows!.count)).toBe(0);
     await expect(t.create().read({ sessionId: t.id }, allow)).rejects.toThrow(/not found/);
+  });
+
+  it("refuses a question when the shutdown begins during its last access check", async () => {
+    const t = await setupSide();
+    const gate = held();
+    let checks = 0;
+    // The third check is the last one before the change commits.
+    const question = t.side.change(t.ask(1), async () => {
+      if (++checks === 3) await gate.wait();
+    });
+    const refused = expect(question).rejects.toBeInstanceOf(HostDomainRefusalError);
+    await gate.reached;
+    const closing = t.side.close();
+    gate.release();
+    await refused;
+    await closing;
+    expect(t.run).not.toHaveBeenCalled();
+
+    // Nothing was saved, so the same request runs after the restart.
+    const restarted = t.create();
+    expect((await t.read(restarted)).ids).toEqual([]);
+    expect(await restarted.change(t.ask(1), allow)).toEqual({ status: "running" });
+    await t.started(1);
+  });
+
+  it.each(["chat", "thread", "shutdown"] as const)(
+    "never asks the provider when the %s ends during the check before its start",
+    async (end) => {
+      const t = await setupSide();
+      const gate = held();
+      let checks = 0;
+      // Three checks belong to the change. The fourth is the one before the provider starts.
+      await t.side.change(t.ask(1), async () => {
+        if (++checks === 4) await gate.wait();
+      });
+      await gate.reached;
+      if (end === "chat") await t.store.deleteSession(t.id, undefined, { staleRunning: true });
+      else if (end === "thread")
+        await t.side.change({ action: "delete", sessionId: t.id, threadId: THREAD }, allow);
+      const closing = end === "shutdown" ? t.side.close() : undefined;
+      gate.release();
+      await (closing ?? t.side.close());
+      expect(t.run).not.toHaveBeenCalled();
+    },
+  );
+
+  it("starts no waiting phone question when the shutdown frees the places", async () => {
+    const t = await setupSide();
+    await t.side.change(t.ask(1), allow);
+    await t.side.change(
+      t.ask(2, { threadId: uuid(2), requestId: uuid(102), messageId: uuid(202) }),
+      allow,
+    );
+    await t.started(2);
+    const waiting = t.side.phone.ask(
+      { sessionId: t.id, question: "Why?" },
+      { id: "phone", authorize: allow },
+    );
+    const refused = expect(waiting).rejects.toThrow(/stopped before/);
+    await t.side.close();
+    await refused;
+    expect(t.run).toHaveBeenCalledTimes(2);
+    for (const { input } of t.runs) expect(input.signal.aborted).toBe(true);
+  });
+
+  it("stops and explains when the worktree is removed and the chat stays", async () => {
+    const t = await setupSide();
+    await t.side.change(t.ask(1), allow);
+    await t.started(1);
+    await t.save({ worktreeRemoved: true });
+    await t.status("error");
+    expect(t.runs[0]!.input.signal.aborted).toBe(true);
+    expect(await t.thread()).toMatchObject({
+      errorCode: "workingDirectoryRequired",
+      messages: [{ text: "Question 1?" }],
+    });
   });
 
   it.each([

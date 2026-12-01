@@ -192,6 +192,8 @@ async function promptOnLive(
           session.turnDone = resolve;
           session.turnFailed = reject;
         });
+        // It can fail while the prompt request is pending. The race below still gets the error.
+        void turnPromise.catch(() => undefined);
 
         const failOriginal = session.turnFailed;
         // The setup requests above took time. Nothing may wait between this and the prompt.
@@ -201,11 +203,15 @@ async function promptOnLive(
           void abortOriginal().catch(() => undefined);
         });
 
-        await writer.request(buildPiPrompt({ text: input.prompt }), timeoutMs);
-        if (session.turnEndPending) finishTurn(session);
-
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
+          // A Stop also ends the wait for the reply to the prompt.
+          const cancelled = abort.promise ? [abort.promise] : [];
+          await Promise.race([
+            writer.request(buildPiPrompt({ text: input.prompt }), timeoutMs),
+            ...cancelled,
+          ]);
+          if (session.turnEndPending) finishTurn(session);
           await Promise.race([
             turnPromise,
             new Promise<void>((_, reject) => {
@@ -214,7 +220,7 @@ async function promptOnLive(
                 timeoutMs,
               );
             }),
-            ...(abort.promise ? [abort.promise] : []),
+            ...cancelled,
           ]);
         } finally {
           abort.detach();

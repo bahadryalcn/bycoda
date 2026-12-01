@@ -20,6 +20,8 @@ export function abortTextPromptRace(
     signal.addEventListener("abort", handler, { once: true });
     if (signal.aborted) handler();
   });
+  // The abort can come before the caller waits for it. A caller that does still gets the error.
+  void promise.catch(() => undefined);
   return {
     promise,
     detach: () => {

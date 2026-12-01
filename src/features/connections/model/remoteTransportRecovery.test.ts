@@ -1,7 +1,13 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { loadRemoteSession, remoteRequest, sessionAccessForMachine } from "./connections";
+import {
+  adoptRemoteMachineInventory,
+  loadRemoteSession,
+  remoteRequest,
+  sessionAccessForMachine,
+} from "./connections";
+import { invalidateConnection } from "./remoteLifecycle";
 import type { HostSession } from "./protocol";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -149,3 +155,52 @@ it("clears unsent side questions only after the worktree removal that deleted th
     localStorage.removeItem(key("elsewhere"));
   }
 });
+
+it.each(["a late answer", "a changed connection", "another environment"] as const)(
+  "clears only the side questions of the Host that was asked, with %s",
+  async (change) => {
+    const key = (environmentId: string) => `bycoda.sideQuestions.v1:${environmentId}:in-worktree`;
+    const machine = {
+      id: "shop-machine",
+      name: "Shop",
+      endpoint: "",
+      environmentId: "shop-host",
+      ssh: { target: "me@shop", remotePort: 3774 },
+    };
+    adoptRemoteMachineInventory([machine]);
+    localStorage.setItem(key("shop-host"), "[]");
+    localStorage.setItem(key("other-host"), "[]");
+    let answer: ((value: unknown) => void) | undefined;
+    vi.mocked(invoke).mockImplementation(async (_command, input) =>
+      (input as { method?: string } | undefined)?.method === "git.worktreeRemove"
+        ? new Promise((resolve) => (answer = resolve))
+        : null,
+    );
+    try {
+      const request = remoteRequest("shop-machine", "git.worktreeRemove", {
+        keepSessions: false,
+      }).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(localStorage.getItem(key("shop-host"))).toBe("[]");
+
+      if (change === "a changed connection") invalidateConnection("shop-host");
+      else if (change === "another environment")
+        adoptRemoteMachineInventory([{ ...machine, environmentId: "other-host" }]);
+      answer!({ sessionIds: ["in-worktree"], projectCwd: "/shop" });
+
+      // The answer still proves the deletion, even where the caller no longer gets it.
+      if (change === "a late answer") expect(await request).toBeUndefined();
+      else expect(await request).toBeInstanceOf(Error);
+      expect(localStorage.getItem(key("shop-host"))).toBeNull();
+      expect(localStorage.getItem(key("other-host"))).toBe("[]");
+    } finally {
+      adoptRemoteMachineInventory([]);
+      localStorage.removeItem(key("shop-host"));
+      localStorage.removeItem(key("other-host"));
+    }
+  },
+);

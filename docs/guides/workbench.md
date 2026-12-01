@@ -1045,13 +1045,19 @@ during an answer, or the answer takes longer than three minutes, the question
 stays with **Retry**. A question that could not be sent also stays, on this
 device. Usage budgets that block new turns also block side questions.
 
+If you stop a question before it is sent, or close the last pane of its chat, it
+is not sent and its text stays. Once the Host has accepted a question, closing the
+pane does not stop it. Deleting its chat or removing its worktree does. If a phone
+repeats the same question within two minutes of its answer because the reply was
+lost, it gets that answer again.
+
 Claude, Codex, OpenCode, Pi and OMP can answer side questions. Cursor and Grok
 cannot, because bycoda cannot limit them to reading.
 
 Claude gets only Read, Grep and Glob, without MCP servers or its ordinary hooks;
 Codex uses its read-only sandbox; OpenCode gets a rule that denies its tools; and
-Pi and OMP start with tools, extensions and MCP turned off, while Pi also ignores
-the project's own Pi settings. These limits cover the agent's tools, but not, for
+Pi and OMP start with tools, extensions and MCP turned off. Pi also ignores the
+project's own Pi settings, but OMP still reads the project's. These limits cover the agent's tools, but not, for
 example, hooks managed by an organization or plugins that run their own code.
 
 If your version of Claude Code, Pi or OMP cannot be limited to reading, the

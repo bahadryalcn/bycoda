@@ -192,6 +192,33 @@ it.each([
   },
 );
 
+it.each([
+  ["pi", runPiTextPrompt],
+  ["omp", runOmpTextPrompt],
+] as const)("ends a stopped %s run whose prompt gets no reply", async (_, run) => {
+  const unhandled = vi.fn();
+  process.on("unhandledRejection", unhandled);
+  try {
+    const controller = new AbortController();
+    mocks.request.mockImplementation((request: { type: string }) =>
+      request.type === "prompt" ? new Promise(() => undefined) : Promise.resolve({ data: {} }),
+    );
+    const result = run({ cwd: "/repo", prompt: "Why?", signal: controller.signal });
+    const stopped = expect(result).rejects.toThrow("By-the-way request cancelled");
+    await waitFor(
+      () => mocks.request.mock.calls.some(([request]) => request.type === "prompt"),
+      "prompt",
+    );
+    controller.abort();
+    await stopped;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(mocks.request.mock.calls.some(([request]) => request.type === "abort")).toBe(true);
+    expect(unhandled).not.toHaveBeenCalled();
+  } finally {
+    process.off("unhandledRejection", unhandled);
+  }
+});
+
 const READ_ONLY = { nativeTools: "read-only" };
 const startedProcesses = () =>
   processConstructions.operations.filter(({ kind }) => kind === "spawn");

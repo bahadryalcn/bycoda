@@ -82,6 +82,22 @@ describe("host shutdown drains", () => {
     expect(closing.pendingDrains()).toEqual(["decisionModels"]);
   });
 
+  it("stops side questions before anything else closes", async () => {
+    const order: string[] = [];
+    const runtime = await createLifecycleRuntime(
+      dependenciesWith({
+        sideThreads: { close: () => void order.push("sideThreads") },
+        websocket: { close: () => void order.push("websocket") },
+        queueDrainer: { close: () => void order.push("queueDrainer") },
+      }) as never,
+      () => undefined,
+    );
+    const closing = runtime.closeResources();
+    expect(order[0]).toBe("sideThreads");
+    await closing;
+    expect(order).toHaveLength(3);
+  });
+
   it("settles with no pending drains when everything closes", async () => {
     const runtime = await createLifecycleRuntime(dependenciesWith({}) as never, () => undefined);
     const closing = runtime.closeResources();
