@@ -1,14 +1,15 @@
 import { useContext, useState, type ReactNode } from "react";
 import { t, useLocale } from "../../../../shared/i18n";
-import { SearchableSelect } from "../../../../shared/ui/SearchableSelect";
 import { isPausedMessagingProvider, MessagingProviderMark } from "../../../messaging";
 import { INBOX_PROVIDERS, inboxProviderMark } from "../InboxSettings";
 import { JiraSettings } from "../JiraSettings";
 import { Group, RevealedSetting } from "../../../../shared/ui/settings";
 import { DiscordSettings } from "./DiscordSettings";
 import { EmailAccountsSettings } from "./EmailAccountsSettings";
+import { ServiceRow } from "./ServiceRow";
 import { SlackSettings } from "./SlackSettings";
 import { TeamsSettings } from "./TeamsSettings";
+import { loadingSummary, useServiceSummaries } from "./useServiceSummaries";
 import "./IntegrationsSettings.css";
 
 type Integration = {
@@ -73,55 +74,70 @@ export const INTEGRATIONS = ALL_INTEGRATIONS.filter((item) => !isPausedMessaging
 
 const integrationFor = (id: string | null) => INTEGRATIONS.find((item) => item.id === id)?.id;
 
+/**
+ * Every service at once, each as one row with its connection state; a row opens its settings in
+ * place, one at a time. Opened rows stay mounted so their drafts survive closing and opening
+ * another row. A Settings search or link that names a service opens that row.
+ */
 export function IntegrationsPage() {
   useLocale();
   const revealed = useContext(RevealedSetting);
-  // Cards stay mounted once opened, so their drafts survive tab changes.
+  const { summaries, refresh } = useServiceSummaries();
   const [selection, setSelection] = useState(() => {
-    const initial = integrationFor(revealed) ?? INTEGRATIONS[0]!.id;
-    return { active: initial, revealed, visited: new Set([initial]) };
+    const initial = integrationFor(revealed) ?? null;
+    return { open: initial, revealed, visited: new Set(initial ? [initial] : []) };
   });
-  let active = selection.active;
+  let open = selection.open;
   let visited = selection.visited;
   // Resolve an external Settings search before its scroll/focus effect runs.
-  // Manual tab changes remain independent until the search target changes.
+  // Manual toggles remain independent until the search target changes.
   if (selection.revealed !== revealed) {
-    active = integrationFor(revealed) ?? active;
-    visited = visited.has(active) ? visited : new Set([...visited, active]);
-    setSelection({ active, revealed, visited });
+    open = integrationFor(revealed) ?? open;
+    visited = open && !visited.has(open) ? new Set([...visited, open]) : visited;
+    setSelection({ open, revealed, visited });
   }
-  const setActive = (next: string) =>
+  const setOpen = (id: string, next: boolean) => {
     setSelection((current) => ({
       ...current,
-      active: next,
-      visited: current.visited.has(next) ? current.visited : new Set([...current.visited, next]),
+      open: next ? id : current.open === id ? null : current.open,
+      visited:
+        next && !current.visited.has(id) ? new Set([...current.visited, id]) : current.visited,
     }));
+    // The panel may have changed the connection; read it again once it closes or opens.
+    refresh().catch(() => undefined);
+  };
 
   return (
     <div className="inbox-settings integrations-settings">
       <div className="settings-topics">
-        <SearchableSelect
-          label={t("Services")}
-          value={active}
-          onChange={setActive}
-          options={INTEGRATIONS.map((item) => ({
-            value: item.id,
-            label: item.name(),
-            icon: item.icon,
-            keywords: item.description(),
-          }))}
-        />
-        {INTEGRATIONS.map((item) => (
-          <div key={item.id} hidden={active !== item.id}>
-            <div className="settings-topics">
-              <Group layout="full" id={item.id} title={t("Connection")} info={item.description()}>
-                {active === item.id || visited.has(item.id)
-                  ? item.render(active === item.id)
-                  : null}
-              </Group>
-            </div>
-          </div>
-        ))}
+        <ul className="service-list" aria-label={t("Services")}>
+          {INTEGRATIONS.map((item) => (
+            <li key={item.id}>
+              <ServiceRow
+                id={item.id}
+                name={item.name()}
+                icon={item.icon}
+                summary={summaries[item.id] ?? loadingSummary()}
+                open={open === item.id}
+                onOpenChange={(next) => setOpen(item.id, next)}
+                onRetry={() => {
+                  refresh().catch(() => undefined);
+                }}
+              >
+                {visited.has(item.id) ? (
+                  <Group
+                    layout="full"
+                    id={item.id}
+                    title={t("Connection")}
+                    info={item.description()}
+                  >
+                    {item.render(open === item.id)}
+                  </Group>
+                ) : null}
+              </ServiceRow>
+            </li>
+          ))}
+        </ul>
       </div>
     </div>
   );

@@ -75,24 +75,25 @@ for (const theme of ["light", "dark"])
       await page.goto(
         `/tests/browser/settings/settings.html?section=integrations&collectionMessaging=1&theme=${theme}&lang=en`,
       );
-      await page.getByRole("button", { name: /^Services:/ }).click();
-      await page.getByRole("option", { name: "Email", exact: true }).click();
-      await expect(page.getByText("Work email")).toBeVisible();
+      await page.locator('[data-service="email"] > summary').click();
+      await expect(
+        page.getByRole("region", { name: "Connection", exact: true }).getByText("Work email"),
+      ).toBeVisible();
       await page
         .getByRole("region", { name: "Connection", exact: true })
         .filter({ hasText: "Work email" })
         .screenshot({ path: `${dir}/email-context-${theme}-${width}.png` });
-      await page.getByRole("button", { name: /^Services:/ }).click();
-      await page.getByRole("option", { name: "Slack", exact: true }).click();
-      await expect(page.getByText("Work Slack")).toBeVisible();
+      await page.locator('[data-service="slack"] > summary').click();
+      await expect(
+        page.getByRole("region", { name: "Connection", exact: true }).getByText("Work Slack"),
+      ).toBeVisible();
       await page
         .getByRole("region", { name: "Connection", exact: true })
         .screenshot({ path: `${dir}/slack-context-${theme}-${width}.png` });
       await page.goto(
         `/tests/browser/settings/settings.html?section=integrations&collectionLinear=1&theme=${theme}&lang=en`,
       );
-      await page.getByRole("button", { name: /^Services:/ }).click();
-      await page.getByRole("option", { name: "Linear", exact: true }).click();
+      await page.locator('[data-service="linear"] > summary').click();
       await expect(page.getByText("Engineering", { exact: true })).toBeVisible();
       await page
         .getByRole("region", { name: "Connection", exact: true })
@@ -100,8 +101,7 @@ for (const theme of ["light", "dark"])
       await page.goto(
         `/tests/browser/settings/settings.html?section=integrations&collectionJira=1&theme=${theme}&lang=en`,
       );
-      await page.getByRole("button", { name: /^Services:/ }).click();
-      await page.getByRole("option", { name: "Jira", exact: true }).click();
+      await page.locator('[data-service="jira"] > summary').click();
       await expect(page.getByText("Engineering board", { exact: true })).toBeVisible();
       const jira = page.getByRole("region", { name: "Connection", exact: true });
       await expect(jira.locator(".settings-collection")).toHaveCount(2);

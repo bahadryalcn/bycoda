@@ -22,7 +22,7 @@ async function openSettings(page: Page, tab: string, theme: string, width: numbe
   await page.goto(`${fixture}?view=settings&tab=${tab}&theme=${theme}`, {
     waitUntil: "domcontentloaded",
   });
-  await expect(page.getByRole("button", { name: /^Services: (Email|Slack)$/ })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Services" })).toBeVisible();
 }
 
 test.beforeAll(async () => {
@@ -71,13 +71,17 @@ for (const theme of themes) {
       await capture(page, `c-slack-${suffix}`);
     });
 
-    test(`integrations offer only email and Slack (${suffix})`, async ({ page }) => {
-      await openSettings(page, "email", theme, width);
-      await page.getByRole("button", { name: /^Services:/ }).click();
-      await expect(page.getByRole("option", { name: "Email", exact: true })).toBeVisible();
-      await expect(page.getByRole("option", { name: "Slack", exact: true })).toBeVisible();
-      await expect(page.getByRole("option", { name: "Discord" })).toHaveCount(0);
-      await expect(page.getByRole("option", { name: "Microsoft Teams" })).toHaveCount(0);
+    test(`services list shows every service at once (${suffix})`, async ({ page }) => {
+      // No tab names a service, so every row starts closed.
+      await openSettings(page, "none", theme, width);
+      const services = page.getByRole("list", { name: "Services" });
+      await expect(services.locator('[data-service="email"]')).toBeVisible();
+      await expect(services.locator('[data-service="slack"]')).toBeVisible();
+      await expect(services.locator('[data-service="discord"]')).toHaveCount(0);
+      await expect(services.locator('[data-service="teams"]')).toHaveCount(0);
+      // Every service shows its connection state without opening anything.
+      await expect(services.getByText("Connected")).not.toHaveCount(0);
+      await capture(page, `h-services-${suffix}`);
     });
 
     test(`messages list and thread (${suffix})`, async ({ page }, testInfo) => {
