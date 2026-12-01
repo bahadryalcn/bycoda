@@ -40,6 +40,35 @@ it("sends what waits before it lists, so the newest backup is on the list", asyn
   ]);
 });
 
+it.each(["{broken", "{}", "null", '[null,{"environmentId":"room"}]'])(
+  "sets an unreadable value aside instead of blocking saves: %s",
+  async (raw) => {
+    localStorage.setItem("bycoda.assistant.draft-backups", raw);
+    keepDraftBackup(room, "new text");
+    await sendDraftBackups();
+    expect(saved()).toEqual(["new text"]);
+    const aside = Object.keys(localStorage).map((key) => localStorage.getItem(key));
+    expect(aside).toEqual([raw]);
+  },
+);
+
+it("keeps the readable backups next to an unreadable one", async () => {
+  const good = { ...room, text: "good", savedAt: 1 };
+  localStorage.setItem("bycoda.assistant.draft-backups", JSON.stringify([good, null]));
+  await sendDraftBackups();
+  expect(saved()).toEqual(["good"]);
+  expect(localStorage.length).toBe(1);
+});
+
+it("keeps the unreadable value in place when it cannot be set aside", () => {
+  localStorage.setItem("bycoda.assistant.draft-backups", "{broken");
+  vi.spyOn(localStorage, "setItem").mockImplementation(() => {
+    throw new Error("quota");
+  });
+  expect(() => keepDraftBackup(room, "text")).toThrow("quota");
+  expect(localStorage.getItem("bycoda.assistant.draft-backups")).toBe("{broken");
+});
+
 it("refuses instead of losing text when storage is full, and skips blank text", () => {
   keepDraftBackup(room, "  \n");
   expect(localStorage.length).toBe(0);

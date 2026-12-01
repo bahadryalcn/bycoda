@@ -11,6 +11,7 @@ import {
   readlink,
   realpath,
   rename,
+  rm,
   stat,
 } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -697,7 +698,11 @@ export async function inspectHostWorktreeRemoval(
  * Moves the worktree's `temp` folder (logs, screenshots, reports) into the repository, as managed
  * cleanup and the removed native removal do. A failure stops the removal.
  */
-async function archiveWorktreeEvidence(cwd: string, path: string) {
+async function archiveWorktreeEvidence(
+  cwd: string,
+  path: string,
+  beforeCopy: () => Promise<() => Promise<void>>,
+) {
   const evidence = join(path, "temp");
   if (await entryMissing(evidence)) return;
   // The link's target is not part of the worktree, and Git removes only the link.
@@ -716,15 +721,30 @@ async function archiveWorktreeEvidence(cwd: string, path: string) {
     await rename(evidence, destination);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EXDEV") throw error;
-    // The worktree is on another volume.
-    await cp(evidence, destination, { recursive: true, errorOnExist: true, force: false });
+    // The worktree is on another volume. A copy can take minutes, in which files may change.
+    try {
+      const assertUnchanged = await beforeCopy();
+      await cp(evidence, destination, { recursive: true, errorOnExist: true, force: false });
+      await assertUnchanged();
+    } catch (reason) {
+      await rm(destination, { recursive: true, force: true });
+      throw reason;
+    }
   }
 }
 
-/** `force` is set only when files would be lost: changes, untracked or ignored files. */
-export async function removeHostWorktreeDirectory(cwd: string, path: string, force: boolean) {
+/**
+ * `force` is set only when files would be lost: changes, untracked or ignored files. When the
+ * archive must be copied, `beforeCopy` notes the state and returns the check for after the copy.
+ */
+export async function removeHostWorktreeDirectory(
+  cwd: string,
+  path: string,
+  force: boolean,
+  beforeCopy: () => Promise<() => Promise<void>>,
+) {
   try {
-    if (force) await archiveWorktreeEvidence(cwd, path);
+    if (force) await archiveWorktreeEvidence(cwd, path, beforeCopy);
     await hostGitExec.exec(
       "git",
       [

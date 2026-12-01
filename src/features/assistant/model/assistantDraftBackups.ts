@@ -15,7 +15,30 @@ type Backup = Thread & { text: string; savedAt: number };
 
 function waiting(): Backup[] {
   const raw = localStorage.getItem(WAITING);
-  return raw ? (JSON.parse(raw) as Backup[]) : [];
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    parsed = null;
+  }
+  const good = Array.isArray(parsed) ? parsed.filter(isBackup) : [];
+  if (Array.isArray(parsed) && good.length === parsed.length) return good;
+  // Never blocks a save or the window's close, and is never deleted. Throws while it cannot be kept.
+  localStorage.setItem(`${WAITING}.unreadable-${crypto.randomUUID()}`, raw);
+  if (good.length) localStorage.setItem(WAITING, JSON.stringify(good));
+  else localStorage.removeItem(WAITING);
+  return good;
+}
+
+function isBackup(value: unknown): value is Backup {
+  const backup = value as Partial<Backup> | null;
+  return (
+    typeof backup?.environmentId === "string" &&
+    typeof backup.threadId === "string" &&
+    typeof backup.text === "string" &&
+    Number.isFinite(backup.savedAt)
+  );
 }
 
 /** Keeps the text before anything replaces it. Throws when it could not be kept. */

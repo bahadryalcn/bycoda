@@ -189,7 +189,17 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
           throw new Error("Confirm removal of ignored local files.");
         if ((current.status || expected.managedPreservationRequired) && !force)
           throw new Error("Worktree has uncommitted changes.");
-        const mutate = async (assertLease: () => void, junctions: readonly Link[]) => {
+        const assertIdle = async (seen: { hasTerminals: boolean; hasAgents: boolean }) => {
+          if (seen.hasTerminals || seen.hasAgents)
+            throw new Error("Stop active terminals and agents before removing the worktree.");
+          // Unsaved text may have reached the Host in the meantime.
+          await assertNoUnsavedDrafts(deps.editorDrafts, current.path);
+        };
+        const mutate = async (
+          assertLease: () => void,
+          junctions: readonly Link[],
+          leasedState: string,
+        ) => {
           await authorize();
           assertLease();
           if (expected.managed) {
@@ -209,6 +219,28 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
               current.projectCwd,
               current.path,
               force === true && (!!current.status || current.ignoredEntryCount > 0),
+              async () => {
+                const read = async () => {
+                  const seen = await inspect(false);
+                  if (seen.gone) throw new Error(changed);
+                  return seen;
+                };
+                let state = leasedState;
+                if (junctions.length) {
+                  // Detaching them changed the state, so note the one the copy starts from.
+                  const start = await read();
+                  if (start.status !== current.status || start.head !== current.head)
+                    throw new Error(changed);
+                  state = start.state;
+                }
+                return async () => {
+                  const seen = await read();
+                  await assertIdle(seen);
+                  if (seen.state !== state) throw new Error(changed);
+                  await authorize();
+                  assertLease();
+                };
+              },
             );
           }
         };
@@ -228,12 +260,9 @@ async function worktreeRemoval(deps: GitRemovalBindings, request: OwnerRpcReques
               leased.state !== current.state
             )
               throw new Error(changed);
-            if (leased.hasTerminals || leased.hasAgents)
-              throw new Error("Stop active terminals and agents before removing the worktree.");
             if (!workspace && leased.reparseBlocked) throw new Error(reparseBlocker);
-            // Unsaved text may have reached the Host while the lease was being granted.
-            await assertNoUnsavedDrafts(deps.editorDrafts, leased.path);
-            await mutate(assertLease, leased.junctions);
+            await assertIdle(leased);
+            await mutate(assertLease, leased.junctions, leased.state);
           },
           async () => current.projectCwd,
           // Clean proof (checked above, re-bound by `leased.state`): nothing for force to delete,
