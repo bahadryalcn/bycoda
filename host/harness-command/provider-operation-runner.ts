@@ -5,6 +5,9 @@ import type {
   ProviderOperation,
   ProviderOperationProgress,
 } from "../../src/shared/model/host-contracts/provider-operation";
+import { HarnessLoginError } from "../../src/integrations/harness/core/authErrors";
+import { errorText } from "../../src/shared/lib/errors";
+import { createProviderAccountProfile } from "../providers/provider-accounts";
 import type { ProviderOperationRunner } from "./provider-operations";
 
 /**
@@ -50,8 +53,30 @@ export const hostProviderOperationRunner: ProviderOperationRunner = async (
           });
       };
       const unsubscribe = subscribeSignInInstructions(report);
+      let undoProfile: (() => Promise<void>) | null = null;
       try {
+        if (operation.createProfile && operation.accountId)
+          undoProfile = await createProviderAccountProfile(
+            operation.harness,
+            operation.accountId,
+          ).catch((error: unknown) => {
+            throw new HarnessLoginError(
+              "profileFailed",
+              operation.harness,
+              "Could not create the account folder on the host computer.",
+              { detail: errorText(error) },
+            );
+          });
+        signal.throwIfAborted();
         await loginHarness(operation.harness, operation.accountId, signal);
+      } catch (error) {
+        // The sign-in waits for its CLI to stop, unless stopping it failed (`stopFailed`). An empty
+        // profile left behind would let a conversation run in it, so a failed or cancelled
+        // sign-in takes back the folder it created.
+        await undoProfile?.().catch((reason: NodeJS.ErrnoException) =>
+          console.warn("[host] could not remove an unfinished account folder:", reason.code),
+        );
+        throw error;
       } finally {
         unsubscribe();
       }

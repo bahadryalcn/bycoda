@@ -1,4 +1,4 @@
-import { readFile, readdir, realpath, stat, symlink, lstat } from "node:fs/promises";
+import { readFile, readdir, realpath, stat, symlink, lstat, mkdir, rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { desktopDataDirs } from "./desktop-data-dirs";
@@ -213,6 +213,49 @@ export async function providerAccountDir(
   return null;
 }
 
+/**
+ * Creates the managed profile folder of an account the owner is signing in to from the accounts
+ * UI. Only that explicit action may call this: a conversation whose account is missing must be
+ * refused by `providerAccountEnvironment`, never given an empty profile. Returns the undo for a
+ * folder this call created, or `null` when nothing was created. Thrown errors never name a path
+ * (a filesystem failure is reported by its code).
+ */
+export async function createProviderAccountProfile(
+  provider: string,
+  accountId: string,
+  givenRoots?: string[],
+): Promise<(() => Promise<void>) | null> {
+  if (!isProfileProvider(provider) || !ACCOUNT_ID.test(accountId))
+    throw new Error("Invalid provider account ID");
+  // The default profile is the CLI's own home; a linked terminal profile belongs to the user.
+  if (accountId === DEFAULT_ACCOUNT_ID || accountId.startsWith(TERMINAL_PREFIX)) return null;
+  const roots = givenRoots ?? (await desktopDataDirs());
+  if (await providerAccountDir(provider, accountId, roots)) return null;
+  const root = roots[0];
+  if (!root) throw new Error("The bycoda data folder was not found");
+  try {
+    let parent = await realpath(root);
+    // One level at a time: a link in between would put the profile outside the data folder.
+    for (const name of ["provider-accounts", provider]) {
+      parent = join(parent, name);
+      await mkdir(parent).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== "EEXIST") throw error;
+      });
+      const info = await lstat(parent);
+      if (info.isSymbolicLink() || !info.isDirectory())
+        throw new Error("The provider accounts folder is not a regular folder");
+    }
+    const dir = join(parent, accountId);
+    await mkdir(dir, { mode: 0o700 });
+    // Windows can keep a just-stopped CLI's files locked for a moment.
+    return () => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code) throw new Error(code);
+    throw error;
+  }
+}
+
 /** Added accounts get a link to the user's shared custom agents, as on the desktop. */
 async function linkSharedAgents(shared: string, dir: string): Promise<void> {
   const source = join(shared, "agents");
@@ -248,7 +291,7 @@ export async function providerAccountEnvironment(
   const dir = await providerAccountDir(provider, id, roots);
   if (!dir)
     throw new Error(
-      `This conversation's ${profile.label} account is not available on the host computer. Add it in bycoda's Accounts settings there, or choose another account.`,
+      `This ${profile.label} account is not available on the host computer. Sign in to it or add it in bycoda's Accounts settings there, or choose another account.`,
     );
   if (!id.startsWith(TERMINAL_PREFIX)) {
     const [variable, folder] = profile.shared;

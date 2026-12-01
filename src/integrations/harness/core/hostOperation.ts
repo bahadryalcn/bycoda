@@ -19,6 +19,7 @@ const LOGIN_ERROR_CODES: readonly HarnessLoginErrorCode[] = [
   "exited",
   "timedOut",
   "spawnFailed",
+  "profileFailed",
 ];
 
 export type HostOperationOptions = {

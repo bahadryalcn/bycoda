@@ -210,6 +210,35 @@ it("explains invalid names when adding an account", () => {
   }
 });
 
+it("shows the real cause of a failed sign-in instead of a general save failure", () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    act(() =>
+      root.render(
+        createElement(ProviderAccountEditor, {
+          editor: { provider: "claude", accountId: "new", label: "Shop", adding: true },
+          working: false,
+          submitError: "Claude Code sign-in timed out. Please try again.",
+          onLabel: vi.fn(),
+          onCancel: vi.fn(),
+          onSubmit: vi.fn(),
+        }),
+      ),
+    );
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Claude Code sign-in timed out. Please try again.",
+    );
+    expect(container.textContent).not.toContain("Could not save this account.");
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("adds an existing sign-in by name without a browser step", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");

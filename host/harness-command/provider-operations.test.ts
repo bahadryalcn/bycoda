@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +32,7 @@ const folder = () => {
 afterEach(() => {
   for (const path of folders.splice(0)) rmSync(path, { recursive: true, force: true });
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 const start = (operation: unknown) =>
@@ -52,6 +53,7 @@ describe("provider operation commands are validated before anything runs", () =>
       { ...login, argv: ["--version"] },
       { name: "auth.login", harness: "opencode" },
       { name: "auth.login", harness: "codex", accountId: "../other" },
+      { ...login, createProfile: false },
       { name: "text.run", harness: "claude", cwd: "remote://env/repo", prompt: "Hi" },
       { name: "text.run", harness: "claude", cwd: "/repo\0", prompt: "Hi" },
       { name: "text.run", harness: "claude", cwd: "/repo", prompt: "" },
@@ -237,6 +239,66 @@ describe("the Host's operation runner", () => {
       error: { name: "AbortError" },
     });
     expect(adapters.login).toHaveBeenCalledWith("codex", "work", expect.any(AbortSignal));
+    host.close();
+  });
+
+  it("creates a new account's folder before sign-in, keeps it on success and takes it back on failure", async () => {
+    const root = folder();
+    vi.stubEnv("BYCODA_DESKTOP_DB", "");
+    vi.stubEnv("BYCODA_DESKTOP_DATA_DIR", root);
+    const dir = join(root, "provider-accounts", "claude", "account-new");
+    const operation = {
+      name: "auth.login",
+      harness: "claude",
+      accountId: "account-new",
+    };
+    const seen: boolean[] = [];
+    const outcomes = [
+      new HarnessLoginError("timedOut", "claude", "Timed out."),
+      new DOMException("Sign-in cancelled", "AbortError"),
+      undefined,
+      // Signing in again with an existing folder must never delete that folder.
+      new HarnessLoginError("exited", "claude", "Exited."),
+    ];
+    adapters.login.mockImplementation(async () => {
+      seen.push(existsSync(dir));
+      const failure = outcomes.shift();
+      if (failure) throw failure;
+    });
+    const host = service();
+    const states: string[] = [];
+    const left: boolean[] = [];
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const job = await run(host, { ...operation, createProfile: true });
+      states.push((await job.poll(0, 5_000)).state);
+      left.push(existsSync(dir));
+    }
+    expect(seen).toEqual([true, true, true, true]);
+    expect(states).toEqual(["failed", "failed", "done", "failed"]);
+    expect(left).toEqual([false, false, true, true]);
+    host.close();
+  });
+
+  it("never creates a folder for a conversation's sign-in and reports a folder it cannot create", async () => {
+    const root = folder();
+    vi.stubEnv("BYCODA_DESKTOP_DB", "");
+    vi.stubEnv("BYCODA_DESKTOP_DATA_DIR", root);
+    adapters.login.mockResolvedValue(undefined);
+    const host = service();
+    const conversation = await run(host, login);
+    expect((await conversation.poll(0, 5_000)).state).toBe("done");
+    expect(existsSync(join(root, "provider-accounts"))).toBe(false);
+
+    adapters.login.mockClear();
+    writeFileSync(join(root, "provider-accounts"), "not a folder");
+    const blocked = await run(host, { ...login, createProfile: true });
+    const answer = await blocked.poll(0, 5_000);
+    expect(answer).toMatchObject({
+      state: "failed",
+      error: { name: "HarnessLoginError", code: "profileFailed", harness: "codex" },
+    });
+    expect(JSON.stringify(answer)).not.toContain("bycoda-provider-ops-");
+    expect(adapters.login).not.toHaveBeenCalled();
     host.close();
   });
 

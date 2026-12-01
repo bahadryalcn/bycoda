@@ -6,7 +6,9 @@ export type HarnessLoginErrorCode =
   | "stopFailed"
   | "exited"
   | "timedOut"
-  | "spawnFailed";
+  | "spawnFailed"
+  /** The Host could not create the new account's profile folder. */
+  | "profileFailed";
 
 /**
  * A failed provider CLI sign-in. `message` stays the English sentence for logs and tests;

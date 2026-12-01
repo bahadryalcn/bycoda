@@ -137,5 +137,7 @@ it("does not publish an account cancelled during identity verification and waits
   );
   cleaned();
   await cancelled;
-  expect(loginHarness).toHaveBeenCalledWith("codex", account.id, controller.signal);
+  expect(loginHarness).toHaveBeenCalledWith("codex", account.id, controller.signal, {
+    createProfile: true,
+  });
 });

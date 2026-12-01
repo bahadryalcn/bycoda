@@ -98,6 +98,15 @@ it("maps each login code and keeps only redacted provider text as detail", () =>
     presentProviderAccountError(new HarnessLoginError("stopFailed", "codex", "raw"), "signIn")
       .summary,
   ).toBe("Could not stop sign-in. Please try again.");
+  expect(
+    presentProviderAccountError(
+      new HarnessLoginError("profileFailed", "claude", "raw", { detail: "EACCES" }),
+      "save",
+    ),
+  ).toEqual({
+    summary: "Could not create the account folder on the host computer.",
+    detail: "EACCES",
+  });
 });
 
 it("never shows an unknown error's text as the sentence and bounds and redacts it as detail", () => {
