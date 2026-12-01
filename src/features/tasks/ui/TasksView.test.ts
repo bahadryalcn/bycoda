@@ -461,6 +461,17 @@ it("opens exactly the epic another tool asks for, whatever the filters were", as
   expect(card("Independent task")).toBeFalsy();
 });
 
+it("clears the filters for a task another tool opens", async () => {
+  host([task({ id: "made", title: "Made from chat", status: "todo" })], ["tasks", "tasks.todo"]);
+  await render();
+  const search = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+  await act(async () => type(search, "something else"));
+  await act(async () => openWorkBoardAt({ task: { machineId: "machine-local", taskId: "made" } }));
+  await act(async () => {});
+  expect(search.value).toBe("");
+  expect(card("Made from chat")).toBeTruthy();
+});
+
 it("opens New epic in the work composer on Plan first, with its plan options", async () => {
   host([], ["tasks", "tasks.todo", "epics", "tasks.workspaces", WORK_COMPOSE_CAPABILITY]);
   await render();

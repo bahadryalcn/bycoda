@@ -299,9 +299,14 @@ it("turns a queued row into the host's own commands", () => {
   expect(() => queueRowCommands("s", row("x", { text: "/clear" }) as never, session)).toThrow(
     /desktop/,
   );
-  expect(() =>
-    queueRowCommands("s", row("x", { intent: "orchestrate" }) as never, session),
-  ).toThrow(/desktop/);
+  const orchestrate = { intent: "orchestrate" };
+  expect(queueRowCommands("s", row("o", orchestrate) as never, session)).toEqual([
+    expect.objectContaining({ type: "send", text: "o", ...orchestrate }),
+  ]);
+  for (const text of ["/clear", "/compact"])
+    expect(() =>
+      queueRowCommands("s", row("x", { text, ...orchestrate }) as never, session),
+    ).toThrow(/desktop/);
 });
 
 it("retains the queued authority on every command instead of adopting a newer owner", () => {

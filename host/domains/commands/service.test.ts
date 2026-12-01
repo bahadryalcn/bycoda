@@ -736,7 +736,7 @@ describe("command domain admission", () => {
       expect(call[2]).toEqual({ agentText: true });
     expect(ports.crews.ownerDirective).not.toHaveBeenCalled();
   });
-  it.each(["content", "attachments", "intent", "model"])(
+  it.each(["content", "attachments", "intent", "Orchestrator", "model"])(
     "blocks queued %s changes before adoption",
     async (change) => {
       const { service, ports, queue, command, auth } = queuedSetup();
@@ -744,6 +744,8 @@ describe("command domain admission", () => {
       if (change === "content") row.text = "changed";
       if (change === "attachments") row.attachments.push({ id: "file", size: 5 });
       if (change === "intent") row.intent = "plan";
+      // Sent as a normal message, it would start a turn instead of an epic.
+      if (change === "Orchestrator") row.intent = "orchestrate";
       if (change === "model") {
         row.modelTarget = { harness: "codex", model: "other", modelSettings: {} };
         vi.mocked(ports.queue.sameModelTarget).mockReturnValue(false);

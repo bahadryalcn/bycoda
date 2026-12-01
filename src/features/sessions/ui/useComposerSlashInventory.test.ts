@@ -129,6 +129,62 @@ it.each([true, false])(
   },
 );
 
+/** Every listed name in a Host conversation, as `kind:name`. */
+async function listed(
+  skills: unknown[],
+  patch: Partial<Parameters<typeof useComposerSlashInventory>[0]>,
+) {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  catalog.skills = skills;
+  let names: string[] = [];
+  function Probe() {
+    names = useComposerSlashInventory({
+      harness: "codex",
+      executionCwd: "/repo",
+      pickerOpen: true,
+      remote: true,
+      remotePlan: true,
+      hideOrchestrator: false,
+      canStartNewSession: false,
+      canSaveDraft: false,
+      canResumeProviderSession: false,
+      slashTrigger: undefined,
+      slashQuery: "",
+      ...patch,
+    }).rankedSkills.map((entry) => `${entry.kind}:${entry.name}`);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  await act(async () => root.render(createElement(Probe)));
+  await act(async () => root.unmount());
+  return names;
+}
+
+it.each([true, false])(
+  "lists /mcp in a Host conversation only on this computer (%s)",
+  async (mcpHere) => {
+    const mcp = (names: string[]) => names.filter((name) => name.endsWith(":mcp"));
+    expect(mcp(await listed([], { mcpHere }))).toEqual(mcpHere ? ["builtin:mcp"] : []);
+    expect(mcp(await listed([skill("mcp")], { mcpHere }))).toEqual([
+      mcpHere ? "builtin:mcp" : "file:mcp",
+    ]);
+  },
+);
+
+it("lists /orchestrator once, and no skill named like an available mode", async () => {
+  const skills = ["operator", "mono", "bycoda", "orchestrator"].map(skill);
+  const modes = async (patch: Parameters<typeof listed>[1]) =>
+    (await listed(skills, patch)).filter((name) =>
+      ["operator", "mono", "bycoda", "orchestrator"].includes(name.split(":")[1]),
+    );
+  expect(await modes({ remoteOperator: true, remoteOrchestrator: true })).toEqual([
+    "builtin:orchestrator",
+  ]);
+  const files = ["file:bycoda", "file:mono", "file:operator", "file:orchestrator"];
+  expect((await modes({})).sort()).toEqual(files);
+  expect((await modes({ remoteOrchestrator: true, hideOrchestrator: true })).sort()).toEqual(files);
+});
+
 it.each([true, false])(
   "lists the folder and draft commands once in a Host conversation (canSaveDraft: %s)",
   async (canSaveDraft) => {

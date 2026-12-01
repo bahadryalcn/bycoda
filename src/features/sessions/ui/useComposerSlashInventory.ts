@@ -50,6 +50,11 @@ export function useComposerSlashInventory(input: {
   pickerOpen: boolean;
   remote: boolean;
   remotePlan: boolean;
+  /** The chat's Host runs these modes. Operator is picked in the Mode menu, so it isn't listed. */
+  remoteOperator?: boolean;
+  remoteOrchestrator?: boolean;
+  /** The chat runs on this computer, whose MCP servers the picker lists. */
+  mcpHere?: boolean;
   /** This chat can take side questions right now, so the menu offers `/btw`. */
   sideQuestions?: boolean;
   hideOrchestrator: boolean;
@@ -67,6 +72,9 @@ export function useComposerSlashInventory(input: {
     pickerOpen,
     remote,
     remotePlan,
+    remoteOperator = false,
+    remoteOrchestrator = false,
+    mcpHere = false,
     sideQuestions = false,
     hideOrchestrator,
     canStartNewSession,
@@ -130,7 +138,9 @@ export function useComposerSlashInventory(input: {
             // Composer hides it where the chat cannot be placed in a folder.
             SESSION_FOLDER_COMMAND,
             ...(remotePlan ? [PLAN_COMMAND] : []),
+            ...(remoteOrchestrator && !hideOrchestrator ? [ORCHESTRATOR_COMMAND] : []),
             ...(canSaveDraft ? [DRAFT_COMMAND] : []),
+            ...(mcpHere ? [MCP_COMMAND] : []),
             ...HOST_WORK_COMMANDS,
             ...crewCommands,
             COMPACT_COMMAND,
@@ -138,12 +148,21 @@ export function useComposerSlashInventory(input: {
             ...skills.filter(
               (skill) =>
                 !(sideQuestions && skill.name === BTW_COMMAND.name) &&
+                !(
+                  remoteOperator && [OPERATOR_COMMAND.name, "mono", "bycoda"].includes(skill.name)
+                ) &&
+                !(
+                  remoteOrchestrator &&
+                  !hideOrchestrator &&
+                  skill.name === ORCHESTRATOR_COMMAND.name
+                ) &&
                 skill.name !== NEW_SESSION_COMMAND.name &&
                 skill.name !== CLEAR_SESSION_COMMAND.name &&
                 (skill.kind === "native" ||
                   (skill.kind === "file" &&
                     skill.name !== SESSION_FOLDER_COMMAND.name &&
                     !(canSaveDraft && skill.name === DRAFT_COMMAND.name) &&
+                    !(mcpHere && skill.name === MCP_COMMAND.name) &&
                     !HOST_WORK_COMMANDS.some((command) => command.name === skill.name))),
             ),
             ...cliCommands.slashCommands,
@@ -197,6 +216,9 @@ export function useComposerSlashInventory(input: {
       cliCommands.slashCommands,
       remote,
       remotePlan,
+      remoteOperator,
+      remoteOrchestrator,
+      mcpHere,
       sideQuestions,
       crewCommands,
       hideOrchestrator,

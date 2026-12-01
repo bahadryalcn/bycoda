@@ -1870,6 +1870,36 @@ test("a long model name truncates without hiding or overlapping any narrow compo
   }
 });
 
+test("a Host chat shows Operator and Orchestrator only as the Host allows", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+  const menu = page.getByRole("menu", { name: "Mode", exact: true });
+  const open = async (modes: string) => {
+    await page.goto(`/tests/browser/chat/composer-extras.html?chat-layout&remote${modes}`);
+    await page.getByRole("button", { name: "Mode", exact: true }).click();
+    await expect(menu).toBeVisible();
+  };
+  for (const width of [1280, 800]) {
+    await page.setViewportSize({ width, height: 900 });
+    await open("");
+    await expect(menu.getByText("Plan mode", { exact: true })).toBeVisible();
+    await expect(menu.getByText("Operator", { exact: true })).toHaveCount(0);
+    await expect(menu.getByText("Orchestrator", { exact: true })).toHaveCount(0);
+
+    await open("&work-modes=off");
+    for (const name of ["Operator", "Orchestrator"]) {
+      const row = menu.locator("button").filter({ hasText: `to use ${name}.` });
+      await expect(row).toBeDisabled();
+    }
+
+    await open("&work-modes=on");
+    await menu.getByText("Operator", { exact: true }).click();
+    const off = page.getByRole("button", { name: "Turn off Operator", exact: true });
+    await off.focus();
+    await page.keyboard.press("Enter");
+    await expect(off).toHaveCount(0);
+  }
+});
+
 test("model picker names and selects accounts and session shows its active agent", async ({
   page,
 }, testInfo) => {

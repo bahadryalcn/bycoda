@@ -55,5 +55,6 @@ review, and starts no provider turn in the chat. There is no second engine and n
 table: `HostEpics.admit` writes the epic, whose origin names the chat and message, in the caller's
 transaction. The scheduler starts its planner after the commit, also after a restart. A cancelled
 epic never becomes active again, and a planner or final review run that started during the cancel
-is stopped. Deleting the chat or planning or applying a Git rewind in it is refused while such an
-epic is open. No message uses this yet.
+is stopped. Deleting, clearing, rewinding or editing the chat is refused while such an epic is
+open. A started Git rewind can finish. The engine refuses Orchestrator messages while `workModes`
+is off, until its capability is announced.

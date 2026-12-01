@@ -1691,6 +1691,160 @@ describe("Composer question focus", () => {
     expect(document.querySelector('[aria-label="Turn off Operator"]')).toBeNull();
   });
 
+  describe("Operator and Orchestrator in a Host chat", () => {
+    const features = { attachments: true, plan: true, draft: false, steer: true };
+    const off = { operator: "Update Operator", orchestrator: "Update Orchestrator" };
+    type Reasons = { operator?: string; orchestrator?: string } | undefined;
+    const render = async (modeReasons: Reasons, props: Record<string, unknown> = {}) => {
+      const onSubmit = vi.fn((..._args: unknown[]) => true);
+      const rerender = (reasons: Reasons) =>
+        act(async () =>
+          root.render(
+            createElement(Composer, {
+              focused: true,
+              harness: "claude",
+              model: "claude-sonnet",
+              runtimeMode: "supervised",
+              executionCwd: "/repo",
+              remoteSession: true,
+              remoteFeatures: { ...features, modeReasons: reasons },
+              hideProjectPicker: true,
+              hideBranchPicker: true,
+              onFocus: vi.fn(),
+              onCwdChange: vi.fn(),
+              onModelChange: vi.fn(),
+              onRuntimeModeChange: vi.fn(),
+              onSubmit,
+              ...props,
+            }),
+          ),
+        );
+      await rerender(modeReasons);
+      const textarea = document.querySelector("textarea")!;
+      const type = (value: string) =>
+        act(async () => {
+          textarea.value = value;
+          textarea.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      const send = async (value: string) => {
+        await type(value);
+        await act(async () =>
+          document.querySelector<HTMLButtonElement>('[aria-label="Send"]')!.click(),
+        );
+        return onSubmit.mock.lastCall;
+      };
+      const option = async (label: string) => {
+        if (!document.querySelector("[data-composer-mode-menu]"))
+          await act(async () =>
+            container.querySelector<HTMLButtonElement>('[aria-label="Mode"]')!.click(),
+          );
+        return Array.from(
+          document.querySelectorAll<HTMLButtonElement>("[data-composer-mode-menu] button"),
+        ).find((button) => button.textContent?.includes(label));
+      };
+      const pick = async (label: string) => {
+        const button = await option(label);
+        await act(async () => button!.click());
+      };
+      const pill = (label: string) =>
+        document.querySelector<HTMLButtonElement>(`[aria-label="Turn off ${label}"]`);
+      return { onSubmit, rerender, textarea, type, send, option, pick, pill };
+    };
+
+    it("hides both, and shows no pill for a typed command, without the Host's answer", async () => {
+      const t = await render(undefined);
+      expect(await t.option("Plan mode")).toBeDefined();
+      expect(await t.option("Operator")).toBeUndefined();
+      expect(await t.option("Orchestrator")).toBeUndefined();
+      for (const text of ["/operator sort", "/orchestrator ship it"]) {
+        await t.type(text);
+        expect(t.pill("Operator")).toBeNull();
+        expect(t.pill("Orchestrator mode")).toBeNull();
+        expect(await t.send(text)).toMatchObject([text, [], { intent: "default" }]);
+      }
+    });
+
+    it("shows why a mode is off, and each one depends only on its own reason", async () => {
+      const t = await render(off);
+      expect((await t.option("Operator"))?.textContent).toContain("Update Operator");
+      expect((await t.option("Operator"))?.disabled).toBe(true);
+      expect((await t.option("Orchestrator"))?.disabled).toBe(true);
+      await t.rerender({ operator: off.operator });
+      expect((await t.option("Operator"))?.disabled).toBe(true);
+      expect((await t.option("Orchestrator"))?.disabled).toBe(false);
+    });
+
+    it("keeps Operator on after a send until its pill turns it off", async () => {
+      const t = await render({});
+      await t.pick("Operator");
+      for (const text of ["sort the chats", "now the folders"]) {
+        expect(await t.send(text)).toMatchObject([`/operator ${text}`, [], { intent: "default" }]);
+        expect(t.pill("Operator")).not.toBeNull();
+      }
+      await act(async () => t.pill("Operator")!.click());
+      expect(await t.send("hello")).toMatchObject(["hello", [], { intent: "default" }]);
+    });
+
+    it("does not turn Operator back on for a returned message after it was turned off", async () => {
+      const t = await render({});
+      await t.pick("Operator");
+      const call = await t.send("sort the chats");
+      await act(async () => t.pill("Operator")!.click());
+      const options = call![2] as { onSendRejected: () => boolean };
+      await act(async () => {
+        options.onSendRejected();
+      });
+      expect(t.textarea.value).toBe("sort the chats");
+      expect(t.pill("Operator")).toBeNull();
+    });
+
+    it("covers one message with a typed command", async () => {
+      const t = await render({});
+      await t.type("/operator sort");
+      expect(t.pill("Operator")).not.toBeNull();
+      expect(await t.send("/operator sort")).toMatchObject(["/operator sort"]);
+      expect(t.pill("Operator")).toBeNull();
+      expect(await t.send("/orchestrator ship it")).toMatchObject([
+        "ship it",
+        [],
+        { intent: "orchestrate" },
+      ]);
+      expect(t.pill("Orchestrator mode")).toBeNull();
+    });
+
+    it.each([
+      ["Operator", "Operator"],
+      ["Orchestrator", "Orchestrator mode"],
+    ])("never sends a picked %s as a normal message when it goes away", async (label, name) => {
+      const t = await render({});
+      await t.pick(label);
+      expect(t.pill(name)).not.toBeNull();
+      for (const reasons of [off, undefined]) {
+        await t.rerender(reasons);
+        expect(t.pill(name)).toBeNull();
+      }
+      await t.send("ship it");
+      expect(t.onSubmit).not.toHaveBeenCalled();
+      expect(t.textarea.value).toBe("ship it");
+      expect(container.textContent).toContain("it is now off");
+      // The owner's next Send is a normal message, and the mode stays off.
+      expect(await t.send("ship it")).toMatchObject(["ship it", [], { intent: "default" }]);
+      await t.rerender({});
+      expect(t.pill(name)).toBeNull();
+    });
+
+    it("keeps Orchestrator out of a chat that hides it", async () => {
+      const t = await render({}, { hideOrchestrator: true });
+      expect(await t.option("Operator")).toBeDefined();
+      expect(await t.option("Orchestrator")).toBeUndefined();
+      expect(await t.send("/orchestrator ship it")).toMatchObject([
+        "/orchestrator ship it",
+        [],
+        { intent: "default" },
+      ]);
+    });
+  });
+
   it("clears the parent draft and image before submit so a remounting composer stays empty", async () => {
     let parentDraft = "Ship the empty-state fix";
     const sessionId = "first-send-with-image";

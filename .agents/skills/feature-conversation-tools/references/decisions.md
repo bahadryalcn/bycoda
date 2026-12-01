@@ -151,4 +151,7 @@ gave for that run. The Host keeps the approval in memory for one run, never in a
 covers only the actions in `host/operator/operator-access.ts`, and a new action keeps its
 approval. An approved message has the target's access as its limit. Drafts and
 `workspaces.prepare` are not covered: a draft has no certain origin, and preparing a workspace may
-run setup commands. When in doubt, the owner is asked. No message turns Operator on yet.
+run setup commands. When in doubt, the owner is asked. The engine checks the limit when a message
+starts a run and before a steer, and ends the approval before text the owner did not write joins
+the run. Both modes stay off (`workModes` in `host/engine.ts`) until their capabilities are
+announced.

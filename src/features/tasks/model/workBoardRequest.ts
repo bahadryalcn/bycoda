@@ -12,6 +12,8 @@ export type WorkBoardTarget = {
   crewId?: string;
   /** One epic. The board clears its other filters, so the epic is in view. */
   epic?: { machineId: string; epicId: string };
+  /** One task. The board clears its other filters and opens the task. */
+  task?: { machineId: string; taskId: string };
 };
 export type WorkBoardRequest = WorkBoardTarget & { nonce: number };
 

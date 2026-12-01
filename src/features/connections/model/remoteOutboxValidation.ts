@@ -97,7 +97,7 @@ export function validCommand(value: unknown, followup = false): value is HostCom
                 a.size >= 0,
             ))) &&
         (value.intent === undefined ||
-          ["default", "plan", "build"].includes(value.intent as string)) &&
+          ["default", "plan", "build", "orchestrate"].includes(value.intent as string)) &&
         optionalString(value.draftBlockId) &&
         optionalString(value.planBlockId) &&
         optionalString(value.expectedPlanText) &&

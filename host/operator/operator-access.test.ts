@@ -111,6 +111,24 @@ it("gives nothing for old marks and command text in the transcript", async () =>
   expect(await covers(folder, target(), chat({}, { blocks }))).toBe(false);
 });
 
+it("covers nothing when a message of the current run holds an agent's text", async () => {
+  beginOperatorRun(store, "chat", "run", true);
+  const start = { id: "m2", role: "user", text: "/operator sort" };
+  const steer = { id: "m3", role: "user", text: "Check", continuationOf: "m2" };
+  const run = (...blocks: object[]) => covers(folder, target(), chat({}, { blocks }));
+  const agent = { agentText: true };
+  // Only messages of the current run count.
+  expect(await run({ id: "m1", role: "user", text: "Old", ...agent }, start, steer)).toBe(true);
+  expect(await run({ ...start, ...agent })).toBe(false);
+  expect(await run(start, { ...steer, ...agent })).toBe(false);
+  expect(await run(start, { ...steer, author: author() })).toBe(false);
+  // A saved draft is not in the run. A steer that is still being delivered is.
+  expect(await run(start, { id: "d", role: "user", text: "x", draft: true, ...agent })).toBe(true);
+  expect(await run(start, { ...steer, draft: true, followUpDelivery: "pending", ...agent })).toBe(
+    false,
+  );
+});
+
 it("covers nothing if an agent joins the run during the check", async () => {
   beginOperatorRun(store, "chat", "run", true);
   const source = chat();

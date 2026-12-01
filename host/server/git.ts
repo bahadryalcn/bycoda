@@ -172,7 +172,7 @@ export function createGitRuntime(
   // One creation call routed to the existing owners; each keeps its own checks and receipts.
   const composeWith =
     (createEpic: (raw: unknown) => Promise<{ id: string }>): ComposeWork =>
-    (draft) =>
+    (draft, options) =>
       composeWork(
         {
           store: dependencies.engine.store,
@@ -188,6 +188,7 @@ export function createGitRuntime(
           },
         },
         draft,
+        options,
       );
   const compose = composeWith((raw) => dependencies.epics.create(raw));
   const workService = createHostWorkService({
