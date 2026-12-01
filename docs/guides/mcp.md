@@ -18,9 +18,11 @@ Provider controls include **Enabled**, the file path, **Edit provider JSON**, an
 **Remove** for Claude Code. Edits save to the same provider file. If the file changes
 after you open it, reload it and apply your edits again.
 
-**Session startup** below the list chooses **When needed** (a server starts the first
-time a session uses one of its tools) or **With every session** (all servers start when
-a session opens).
+**Session startup** below the list applies to new sessions on the selected computer.
+**Start MCP servers** chooses **When needed** (a server starts the first time a session
+uses one of its tools) or **With every session** (all servers start when a session
+opens). A line under the name shows what the current choice does. To start just one
+server with every session, open it and turn on **Start with every session**.
 
 Settings > MCP opens in **Global** view. Choose a **Computer** to see its machine-wide
 provider configuration. The list starts on **This computer**. Switch to **Project**

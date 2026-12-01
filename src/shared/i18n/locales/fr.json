@@ -12005,8 +12005,6 @@
   "Starts with session": "Démarre avec la session",
   "Session startup": "Démarrage de session",
   "Start MCP servers": "Démarrer les serveurs MCP",
-  "When needed: a server starts the first time a session uses one of its tools.": "Au besoin : un serveur démarre la première fois qu'une session utilise l'un de ses outils.",
-  "With every session: all servers start when a session opens.": "Avec chaque session : tous les serveurs démarrent à l'ouverture d'une session.",
   "Open a server to start just that one with every session.": "Ouvrez un serveur pour ne démarrer que celui-ci avec chaque session.",
   "When needed": "Au besoin",
   "With every session": "Avec chaque session",
@@ -15406,5 +15404,7 @@
   "Finish or cancel the open automation proposal first.": "Terminez ou annulez d’abord la proposition d’automatisation ouverte.",
   "Task created: {p0}": "Tâche créée : {p0}",
   "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "Votre réponse est trop longue. Retirez {p0} caractères pour l’envoyer. Votre texte est conservé.",
-  "Could not create the account folder on the host computer.": "Impossible de créer le dossier du compte sur l’ordinateur hôte."
+  "Could not create the account folder on the host computer.": "Impossible de créer le dossier du compte sur l’ordinateur hôte.",
+  "A server starts the first time a session uses one of its tools.": "Un serveur démarre la première fois qu’une session utilise l’un de ses outils.",
+  "All servers start when a session opens.": "Tous les serveurs démarrent à l’ouverture d’une session."
 }

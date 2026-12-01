@@ -12009,8 +12009,6 @@
   "Starts with session": "Oturumla başlar",
   "Session startup": "Oturum başlangıcı",
   "Start MCP servers": "MCP sunucularını başlat",
-  "When needed: a server starts the first time a session uses one of its tools.": "İhtiyaç olduğunda: Bir sunucu, oturum araçlarından birini ilk kez kullandığında başlar.",
-  "With every session: all servers start when a session opens.": "Her oturumla birlikte: Oturum açıldığında tüm sunucular başlar.",
   "Open a server to start just that one with every session.": "Yalnızca bu sunucuyu her oturumla başlatmak için sunucuyu açın.",
   "When needed": "İhtiyaç olduğunda",
   "With every session": "Her oturumla",
@@ -15406,5 +15404,7 @@
   "Finish or cancel the open automation proposal first.": "Önce açık otomasyon önerisini tamamlayın veya iptal edin.",
   "Task created: {p0}": "Görev oluşturuldu: {p0}",
   "Your answer is too long. Remove {p0} characters to send it. Your text is kept.": "Yanıtın çok uzun. Göndermek için {p0} karakter sil. Metnin korunuyor.",
-  "Could not create the account folder on the host computer.": "Hesap klasörü Host bilgisayarında oluşturulamadı."
+  "Could not create the account folder on the host computer.": "Hesap klasörü Host bilgisayarında oluşturulamadı.",
+  "A server starts the first time a session uses one of its tools.": "Bir sunucu, bir oturum araçlarından birini ilk kez kullandığında başlar.",
+  "All servers start when a session opens.": "Bir oturum açıldığında tüm sunucular başlar."
 }

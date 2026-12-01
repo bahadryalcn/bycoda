@@ -27,6 +27,22 @@ for (const theme of ["light", "dark"])
       await expect(detail.getByText("Not signed in", { exact: true })).toBeVisible();
     });
 
+for (const width of [1280, 800, 480])
+  test(`MCP Session startup row stays one row at ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/tests/browser/settings/mcp-servers.html");
+    const group = page.getByRole("region", { name: "Session startup" });
+    await expect(group.getByText("Applies to new sessions on This computer.")).toBeVisible();
+    await expect(
+      group.getByText("A server starts the first time a session uses one of its tools."),
+    ).toBeVisible();
+    // The old help paragraphs must not sit in the heading row.
+    await expect(group.getByText("Open a server to start just that one")).toHaveCount(0);
+    await group.getByRole("button", { name: "Start MCP servers: When needed" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("option", { name: "With every session" })).toBeVisible();
+  });
+
 test("MCP without a profile keeps the signed-in state", async ({ page }) => {
   await page.goto("/tests/browser/settings/mcp-servers.html?noProfile");
   await page.getByRole("button", { name: "Open linear" }).click();
