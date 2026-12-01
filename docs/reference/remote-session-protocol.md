@@ -57,6 +57,27 @@ provider conversations stay with the source. The first message gives the model t
 bounded replay that a rewind uses. The branch never shares a managed workspace; it
 shares any other checkout and is refused when that checkout is gone.
 
+A side question (`/btw`) belongs to a conversation but changes nothing in it: no turn,
+queue row, provider conversation or status. On a host with `sessions.sideThreads.v1`,
+the host stores the side threads and runs each answer with read-only access.
+
+- `sessions.sideThreads.change` asks, retries, stops, deletes or changes the model.
+  The host runs each `requestId` once. After an unknown outcome, repeat the same
+  request. After a refusal, use a new `requestId` and keep the `messageId`. A stop
+  names its `runId`, so a late one cannot end a newer run.
+- `sessions.sideThreads.read` returns `{epoch, revision, ids, threads, live}`. Send
+  the last `epoch` and `revision` back (as `afterRevision`) to get only what changed,
+  and `waitMs` (at most 8 seconds) to wait for a change. `ids` lists every side thread
+  that exists, so a missing one was deleted. `threads` holds whole threads. While only
+  an answer grows, `live` holds that run's `pendingBlocks` instead. Put them on the
+  stored thread only when its `runId` matches. After a host restart the epoch is new,
+  and everything comes back.
+- A run stops after 180 seconds, including its wait for a free place. One that the
+  host's shutdown cut off reads as an error with the code `interrupted`.
+
+`sessions.sideQuestion`, which phones use, stores nothing. Its wait and answer share
+one 120-second limit. A question that expires while it waits never starts a run.
+
 Writes are serialized through the owning host's `commands.dispatch` and existing
 provider rules. A second client does not gain permission to start another agent.
 Existing queue/busy behavior applies when the host is occupied. The remote queue

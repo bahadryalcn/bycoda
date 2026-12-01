@@ -1,5 +1,6 @@
 import { processConstructions } from "../processConstruction.testSupport";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { ReadOnlyUnsupportedError } from "../../core/nativeToolLimits";
 
 const mocks = vi.hoisted(() => ({
   resolve: vi.fn(async () => ({ path: "/fake/claude" })),
@@ -8,11 +9,22 @@ const mocks = vi.hoisted(() => ({
   kill: vi.fn(),
   hold: false,
   callbacks: new Map<string, (line: string) => void>(),
+  exits: new Map<string, (code: number | null) => void>(),
+  stderr: new Map<string, (line: string) => void>(),
 }));
 vi.mock("../../core/child", () =>
   processConstructions.mock({
     resolveClaudeBinary: mocks.resolve,
-    watchChild: (child: string, line: (value: string) => void) => mocks.callbacks.set(child, line),
+    watchChild: (
+      child: string,
+      line: (value: string) => void,
+      exit: (code: number | null) => void,
+      stderr?: (value: string) => void,
+    ) => {
+      mocks.callbacks.set(child, line);
+      mocks.exits.set(child, exit);
+      if (stderr) mocks.stderr.set(child, stderr);
+    },
     unwatchChild: (child: string) => mocks.callbacks.delete(child),
     spawnChild: async (...args: unknown[]) => {
       mocks.spawn(...args);
@@ -43,6 +55,8 @@ beforeEach(() => {
   processConstructions.reset();
   vi.clearAllMocks();
   mocks.callbacks.clear();
+  mocks.exits.clear();
+  mocks.stderr.clear();
   mocks.hold = false;
   mocks.resolve.mockReset().mockResolvedValue({ path: "/fake/claude" });
 });
@@ -461,7 +475,7 @@ it("parses brace-heavy utility tool deltas once without changing original utilit
   await expect(pending).resolves.toBe("done");
 });
 
-it("removes every tool that can change something from a read-only run, in its own process", async () => {
+it("gives a read-only run only the reading tools, in its own process", async () => {
   const input = { cwd: "/repo", prompt: "Why?", model: "sonnet", intent: "plan" as const };
   await runClaudeTextPrompt(input);
   await runClaudeTextPrompt({ ...input, modelSettings: { nativeTools: "read-only" } });
@@ -470,7 +484,40 @@ it("removes every tool that can change something from a read-only run, in its ow
   expect(mocks.spawn).toHaveBeenCalledTimes(2);
   const [ordinary, readOnly] = mocks.spawn.mock.calls.map((call) => call[2] as string[]);
   expect(ordinary).not.toContain("--disallowedTools");
+  expect(ordinary).not.toContain("--tools");
   expect(readOnly).toContain("--disallowedTools");
   for (const tool of ["Bash", "PowerShell", "Edit", "Write", "Workflow"])
     expect(readOnly).toContain(tool);
+  // Exactly these, so a tool that a later CLI adds stays out too.
+  const tools = readOnly.indexOf("--tools");
+  expect(readOnly[tools + 1]).toBe("Read,Grep,Glob");
+  // The option takes several values, so the next argument must be another option.
+  expect(readOnly[tools + 2]).toMatch(/^--/);
+  expect(readOnly.filter((arg) => arg === "--tools")).toHaveLength(1);
+  expect(readOnly).toContain("--strict-mcp-config");
+  expect(readOnly[readOnly.indexOf("--mcp-config") + 1]).toBe('{"mcpServers":{}}');
+  expect(readOnly).not.toContain("--allowedTools");
+});
+
+it("says why when the CLI refuses the read-only limit, and never runs without it", async () => {
+  mocks.hold = true;
+  const pending = runClaudeTextPrompt({
+    cwd: "/repo",
+    prompt: "Why?",
+    model: "sonnet",
+    intent: "plan",
+    modelSettings: { nativeTools: "read-only" },
+  }).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  await vi.waitFor(() => expect(mocks.write).toHaveBeenCalledOnce());
+  const child = mocks.write.mock.calls[0]![0] as string;
+  mocks.stderr.get(child)!("error: unknown option '--tools'");
+  mocks.exits.get(child)!(1);
+
+  const error = await pending;
+  expect(error).toBeInstanceOf(ReadOnlyUnsupportedError);
+  expect((error as Error).message).toContain("Update Claude Code");
+  expect(mocks.spawn).toHaveBeenCalledOnce();
 });

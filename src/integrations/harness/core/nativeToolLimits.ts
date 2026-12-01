@@ -9,6 +9,14 @@ export const NATIVE_TOOLS_READ_ONLY = "read-only";
 export const nativeReadOnly = (settings: Readonly<Record<string, string>> | undefined): boolean =>
   settings?.[NATIVE_TOOLS_KEY] === NATIVE_TOOLS_READ_ONLY;
 
+/** The installed CLI cannot enforce a read-only run, so the run ends without an answer. */
+export class ReadOnlyUnsupportedError extends Error {
+  constructor(label: string) {
+    super(`This ${label} version cannot be limited to reading. Update ${label} and try again.`);
+    this.name = "ReadOnlyUnsupportedError";
+  }
+}
+
 /**
  * Set by the Host on a delegated child's provider input (`host/delegation/child-native.ts`):
  * the child starts only bycoda's own MCP servers, never the owner's other configured ones.

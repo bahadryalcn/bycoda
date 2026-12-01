@@ -4,6 +4,7 @@ import {
   SIDE_THREADS_CAPABILITY,
   SIDE_THREADS_RPC,
   SIDE_THREAD_LIMITS,
+  SideThreadsReadResultSchema,
   type SideThreadsChange,
 } from "./side-threads";
 
@@ -52,6 +53,23 @@ describe("side thread contracts", () => {
       { action: "send", ...target },
     ])
       expect(change.safeParse(value).success).toBe(false);
+  });
+
+  it("sends a live answer with its run and nothing else of the thread", () => {
+    const update = { threadId, runId: threadId, pendingBlocks: [{ id: "answer" }] };
+    const result = (live: unknown[]) => ({
+      epoch: "epoch",
+      revision: 1,
+      ids: [threadId],
+      threads: [],
+      live,
+    });
+    expect(SideThreadsReadResultSchema.parse(result([update]))).toEqual(result([update]));
+    for (const value of [
+      { ...update, messages: [] },
+      { ...update, runId: undefined },
+    ])
+      expect(SideThreadsReadResultSchema.safeParse(result([value])).success).toBe(false);
   });
 
   it("keeps a held read below the response limit", () => {

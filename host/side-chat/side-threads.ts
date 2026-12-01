@@ -14,6 +14,7 @@ import {
   type Session,
 } from "../../src/features/sessions/model/session";
 import { groupTurns } from "../../src/features/sessions/model/transcriptActivity";
+import { ReadOnlyUnsupportedError } from "../../src/integrations/harness/core/nativeToolLimits";
 import { registerBuiltinHarnesses } from "../../src/integrations/harness/core/register";
 import { runHarnessTextPrompt } from "../../src/integrations/harness/core/registry";
 import type { HarnessEvent } from "../../src/integrations/harness/core/types";
@@ -65,6 +66,10 @@ type Run = {
 const refuse = (message: string) =>
   new HostDomainRefusalError("CONTEXT_CHANGED", "conflict", false, message);
 
+/** The value JSON would carry: no undefined fields, and no sharing with the live run. */
+const wireBlocks = (run: Run) =>
+  JSON.parse(JSON.stringify(run.blocks)) as SideThreadsReadResult["live"][number]["pendingBlocks"];
+
 /** A hash, so deleting a side question leaves no copy of its text in the receipts. */
 const requestDigest = (change: SideThreadsChange) =>
   createHash("sha256").update(JSON.stringify(change)).digest("hex");
@@ -98,8 +103,14 @@ export class SideThreads {
   private readonly threads: SideThreadStore;
   private readonly epoch = randomUUID();
   private revision = 0;
-  /** Per chat: the revision of its last change and of each changed thread, in this epoch. */
-  private readonly revisions = new Map<string, { latest: number; threads: Map<string, number> }>();
+  /**
+   * Per chat, in this epoch: the revision of its last change, and of each thread's last change.
+   * Streamed text counts in `live` only, so it does not send the stored messages again.
+   */
+  private readonly revisions = new Map<
+    string,
+    { latest: number; stored: Map<string, number>; live: Map<string, number> }
+  >();
   private readonly runs = new Map<string, Run>();
   /** Threads whose streamed text waits for the next wake-up, with their chat. */
   private readonly streamed = new Map<string, string>();
@@ -143,15 +154,23 @@ export class SideThreads {
     await this.requireSession(sessionId);
     // Taken before the rows: a change in between comes back again, and none is missed.
     const revision = latest();
-    const changed = new Map(this.revisions.get(sessionId)?.threads);
+    const changes = this.revisions.get(sessionId);
+    const stored = new Map(changes?.stored);
+    const streamed = new Map(changes?.live);
     const ids = (await this.threads.sizes(sessionId)).map(({ id }) => id);
     const threads: SideThread[] = [];
+    const live: SideThreadsReadResult["live"] = [];
     for (const id of ids) {
-      if (after !== undefined && (changed.get(id) ?? 0) <= after) continue;
+      if (after !== undefined && (stored.get(id) ?? 0) <= after) {
+        // A run that just ended is missing here. Its end is a stored change of its own.
+        const run = (streamed.get(id) ?? 0) > after ? this.runOf(sessionId, id) : undefined;
+        if (run) live.push({ threadId: id, runId: run.id, pendingBlocks: wireBlocks(run) });
+        continue;
+      }
       const thread = await this.threads.get(sessionId, id);
       if (thread) threads.push(this.present(thread));
     }
-    return { epoch: this.epoch, revision, ids, threads };
+    return { epoch: this.epoch, revision, ids, threads, live };
   }
 
   /** A repeated request id changes nothing again. It returns the current state. */
@@ -357,7 +376,9 @@ export class SideThreads {
         outcome = {
           error: run.timedOut
             ? new BtwThreadError("timedOut", "The side question took too long.")
-            : error,
+            : error instanceof ReadOnlyUnsupportedError
+              ? new BtwThreadError("providerOutdated", error.message)
+              : error,
         };
       }
       // Stopped, deleted or shutting down: whatever ended this run already decided its result.
@@ -413,7 +434,7 @@ export class SideThreads {
       run.source.model,
       run.messageId,
     );
-    this.bump(run.sessionId, run.threadId, STREAM_WAKE_MS);
+    this.bumpLive(run);
   }
 
   /** The assistant message for `text`, or for what has arrived so far. Nothing if that is empty. */
@@ -483,28 +504,38 @@ export class SideThreads {
   private present(stored: StoredSideThread): SideThread {
     const thread: LiveSideThread = this.settled(stored);
     const run = thread.runId ? this.runs.get(thread.runId) : undefined;
-    // The same value JSON would carry: no undefined fields, and no sharing with the live run.
     return JSON.parse(
-      JSON.stringify(run ? { ...thread, pendingBlocks: run.blocks } : thread),
+      JSON.stringify(run ? { ...thread, pendingBlocks: wireBlocks(run) } : thread),
     ) as SideThread;
   }
 
-  private bump(sessionId: string, threadId: string, delayMs = 0): void {
-    if (delayMs && !this.closed) {
-      // The revision moves with the wake-up, so held reads see streamed text in steps.
-      this.streamed.set(threadId, sessionId);
-      this.wake ??= setTimeout(() => {
-        this.wake = undefined;
-        const streamed = [...this.streamed];
-        this.streamed.clear();
-        for (const [thread, session] of streamed) this.bump(session, thread);
-      }, delayMs);
-      this.wake.unref?.();
-      return;
-    }
-    const entry = this.revisions.get(sessionId) ?? { latest: 0, threads: new Map() };
+  private runOf(sessionId: string, threadId: string): Run | undefined {
+    return [...this.runs.values()].find(
+      (run) =>
+        run.sessionId === sessionId && run.threadId === threadId && !run.controller.signal.aborted,
+    );
+  }
+
+  private bumpLive(run: Run): void {
+    // The revision moves with the wake-up, so held reads see streamed text in steps.
+    this.streamed.set(run.threadId, run.sessionId);
+    this.wake ??= setTimeout(() => {
+      this.wake = undefined;
+      const streamed = [...this.streamed];
+      this.streamed.clear();
+      for (const [thread, session] of streamed) this.bump(session, thread, "live");
+    }, STREAM_WAKE_MS);
+    this.wake.unref?.();
+  }
+
+  private bump(sessionId: string, threadId: string, change: "stored" | "live" = "stored"): void {
+    const entry = this.revisions.get(sessionId) ?? {
+      latest: 0,
+      stored: new Map<string, number>(),
+      live: new Map<string, number>(),
+    };
     entry.latest = ++this.revision;
-    entry.threads.set(threadId, entry.latest);
+    entry[change].set(threadId, entry.latest);
     this.revisions.set(sessionId, entry);
     this.signal.notify();
   }

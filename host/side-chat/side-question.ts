@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { SideQuestionParamsSchema } from "../../src/shared/model/host-contracts/side-chat";
 import { buildBtwPrompt } from "../../src/features/sessions/model/btw";
+import { BtwThreadError } from "../../src/features/sessions/model/btwError";
 import type { Session } from "../../src/features/sessions/model/session";
 import { registerBuiltinHarnesses } from "../../src/integrations/harness/core/register";
 import { runHarnessTextPrompt } from "../../src/integrations/harness/core/registry";
@@ -9,9 +10,17 @@ import { acquireHostSlot, releaseHostSlot } from "./run-slots";
 
 type Params = z.output<typeof SideQuestionParamsSchema>;
 
+/** Waiting for a free place and answering together, below the 150 s response limit. */
 export const SIDE_QUESTION_TIMEOUT_MS = 120_000;
 export const SIDE_QUESTION_BUSY_MESSAGE = "A side question is already running for this session.";
 const sessionsInFlight = new Set<string>();
+
+type Ports = {
+  session(sessionId: string): Promise<{ session: Session }>;
+  authorize(): Promise<void>;
+  run?: typeof runHarnessTextPrompt;
+  deadlineMs?: number;
+};
 
 /**
  * Answers one by-the-way question from a snapshot of the session, exactly like the desktop side thread:
@@ -20,37 +29,46 @@ const sessionsInFlight = new Set<string>();
  */
 export async function askSideQuestion(
   params: Params,
-  ports: {
-    session(sessionId: string): Promise<{ session: Session }>;
-    authorize(): Promise<void>;
-    run?: typeof runHarnessTextPrompt;
-  },
+  ports: Ports,
   signal?: AbortSignal,
 ): Promise<{ answer: string }> {
   // One question per session at a time: a retry or double tap gets a clear refusal, not a second provider run.
   if (sessionsInFlight.has(params.sessionId)) throw new Error(SIDE_QUESTION_BUSY_MESSAGE);
   sessionsInFlight.add(params.sessionId);
+  // Not every transport passes a signal, so this deadline also ends the wait for a place.
+  // A question that expires there never starts a run.
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  signal?.addEventListener("abort", cancel, { once: true });
+  if (signal?.aborted) cancel();
+  let timedOut = false;
+  const deadline = setTimeout(() => {
+    timedOut = !controller.signal.aborted;
+    cancel();
+  }, ports.deadlineMs ?? SIDE_QUESTION_TIMEOUT_MS);
   try {
     // Waiting for a slot happens before the snapshot is read, so a queued question still reads the current transcript.
-    await acquireHostSlot(signal);
+    await acquireHostSlot(controller.signal);
     try {
-      return await answerSideQuestion(params, ports, signal);
+      return await answerSideQuestion(params, ports, controller.signal);
     } finally {
       releaseHostSlot();
     }
+  } catch (error) {
+    if (timedOut)
+      throw new BtwThreadError("timedOut", "The side question took too long. Try again.");
+    throw error;
   } finally {
+    clearTimeout(deadline);
+    signal?.removeEventListener("abort", cancel);
     sessionsInFlight.delete(params.sessionId);
   }
 }
 
 async function answerSideQuestion(
   params: Params,
-  ports: {
-    session(sessionId: string): Promise<{ session: Session }>;
-    authorize(): Promise<void>;
-    run?: typeof runHarnessTextPrompt;
-  },
-  signal?: AbortSignal,
+  ports: Ports,
+  signal: AbortSignal,
 ): Promise<{ answer: string }> {
   registerBuiltinHarnesses();
   const { session } = await ports.session(params.sessionId);
@@ -80,6 +98,7 @@ async function answerSideQuestion(
     },
   });
   await ports.authorize();
+  signal.throwIfAborted();
   const answer = await (ports.run ?? runHarnessTextPrompt)({
     ...input,
     prompt,

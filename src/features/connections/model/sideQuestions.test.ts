@@ -5,7 +5,7 @@ import {
   type SideThread,
   type SideThreadsChange,
 } from "../../../shared/model/host-contracts/side-threads";
-import { SideQuestions } from "./sideQuestions";
+import { SideQuestions, forgetDeletedSideQuestions, sideQuestionsFor } from "./sideQuestions";
 
 const uuid = (value: number) => `00000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
 const THREAD = uuid(1);
@@ -48,6 +48,7 @@ function setup(existing: SideThread[] = []) {
         revision: host.revision,
         ids: [...host.threads.keys()],
         threads: [...host.threads.values()],
+        live: [],
       };
     }
     const change = SideThreadsChangeParamsSchema.parse(params);
@@ -194,7 +195,7 @@ it("sends nothing that a usage budget blocks, for a question or a retry", async 
     other.connect({
       request: (async (method: string) =>
         method === "sessions.sideThreads.read"
-          ? { epoch: "epoch", revision: 1, ids: [THREAD], threads: [failedThread()] }
+          ? { epoch: "epoch", revision: 1, ids: [THREAD], threads: [failedThread()], live: [] }
           : failed.host.changes.push({} as never)) as never,
       budgetBlock: failed.budgetBlock,
       notify: failed.notify,
@@ -270,6 +271,91 @@ it("keeps working for the other pane when one of two panes closes", async () => 
   second();
   expect(chat.ask(THREAD, MESSAGE, "Why?", {})).toBe(true);
   await vi.waitFor(() => expect(t.host.changes).toHaveLength(1));
+});
+
+it("adds live answers to the stored thread, but not those of another run", async () => {
+  const running: SideThread = { ...failedThread(), status: "running", runId: RUN };
+  const block = (text: string) => ({ id: "answer", role: "assistant", text });
+  const update = (runId: string, text: string) => ({
+    threadId: THREAD,
+    runId,
+    pendingBlocks: [block(text)],
+  });
+  const done: SideThread = { ...failedThread(), status: "ready", updatedAt: 2 };
+  const results = [
+    { threads: [running], live: [] },
+    { threads: [], live: [update(RUN, "Because")] },
+    { threads: [], live: [update(uuid(77), "Wrong run")] },
+    { threads: [done], live: [] },
+  ];
+  const seen: unknown[] = [];
+  const chat = new SideQuestions("environment", "live");
+  chat.subscribe(() => seen.push(chat.getSnapshot()[0]));
+  let reads = 0;
+  disconnects.push(
+    chat.connect({
+      request: (async () => ({
+        epoch: "epoch",
+        revision: reads + 1,
+        ids: [THREAD],
+        ...results[Math.min(reads++, results.length - 1)],
+      })) as never,
+      budgetBlock: async () => undefined,
+      notify: vi.fn(),
+    }),
+  );
+  await shows(chat, "ready");
+  expect(seen).toHaveLength(4);
+  // The stored question stays while only the answer moves.
+  for (const thread of seen)
+    expect(thread).toMatchObject({ messages: [{ id: MESSAGE, text: "Why?" }] });
+  for (const thread of seen.slice(1, 3))
+    expect(thread).toMatchObject({ status: "running", pendingBlocks: [block("Because")] });
+  expect(seen[3]).not.toHaveProperty("pendingBlocks");
+});
+
+it("forgets saved text and the open chat when the conversation is deleted", async () => {
+  const t = setup();
+  let fail!: (error: Error) => void;
+  const ports = {
+    request: ((method: string) =>
+      method === "sessions.sideThreads.read"
+        ? Promise.resolve({ epoch: "epoch", revision: 1, ids: [], threads: [], live: [] })
+        : new Promise((_, reject) => (fail = reject))) as never,
+    budgetBlock: t.budgetBlock,
+    notify: t.notify,
+  };
+  const open = (sessionId: string) => {
+    const chat = sideQuestionsFor("environment", sessionId);
+    disconnects.push(chat.connect(ports));
+    chat.ask(THREAD, MESSAGE, "Why?", {});
+    return chat;
+  };
+  const deleted = open("deleted-chat");
+  const failDeleted = await vi.waitFor(() => {
+    expect(fail).toBeTypeOf("function");
+    return fail;
+  });
+  open("other-chat");
+  expect(saved.size).toBe(2);
+
+  forgetDeletedSideQuestions("environment", "sessions.archive", { sessionId: "deleted-chat" });
+  expect(saved.size).toBe(2);
+  forgetDeletedSideQuestions("environment", "sessions.delete", { sessionId: "deleted-chat" });
+  expect([...saved.keys()]).toEqual(["bycoda.sideQuestions.v1:environment:other-chat"]);
+  expect(sideQuestionsFor("environment", "deleted-chat")).not.toBe(deleted);
+
+  // A late failure of the question does not save its text again.
+  failDeleted(new Error("The outcome is unknown."));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect([...saved.keys()]).toEqual(["bycoda.sideQuestions.v1:environment:other-chat"]);
+  expect(deleted.getSnapshot()).toEqual([]);
+  expect(deleted.ask(THREAD, MESSAGE, "Again?", {})).toBe(false);
+
+  // Text saved before this start goes too, although no pane opened its chat.
+  saved.set("bycoda.sideQuestions.v1:environment:unopened", "[]");
+  forgetDeletedSideQuestions("environment", "sessions.delete", { sessionId: "unopened" });
+  expect(saved.size).toBe(1);
 });
 
 it("takes nothing while the machine is not connected", () => {

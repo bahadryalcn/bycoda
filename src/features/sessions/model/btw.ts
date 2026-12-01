@@ -13,18 +13,12 @@ import { resolveModel } from "./models";
 
 /**
  * Harnesses with an isolated text runner suitable for read-only side
- * conversations. fx, Hermes, and Antigravity do not expose one yet. Grok's
- * `dontAsk` mode still runs every tool the owner's own rules allow, so its
- * text run cannot be kept read-only.
+ * conversations. fx, Hermes, and Antigravity do not expose one yet. Cursor's
+ * Ask mode is a provider setting, not a limit. Grok's `dontAsk` mode still
+ * runs every tool the owner's own rules allow. Neither text run can be kept
+ * read-only.
  */
-export const BTW_HARNESSES: readonly HarnessId[] = [
-  "claude",
-  "codex",
-  "cursor",
-  "opencode",
-  "pi",
-  "omp",
-];
+export const BTW_HARNESSES: readonly HarnessId[] = ["claude", "codex", "opencode", "pi", "omp"];
 
 export function supportsBtwHarness(harness: HarnessId | undefined): harness is HarnessId {
   return harness != null && BTW_HARNESSES.includes(harness);

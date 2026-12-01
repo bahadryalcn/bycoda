@@ -12,10 +12,14 @@ import { continueAfterFailure, settledTail } from "../../../../shared/lib/promis
 import { modelsFor, nativeModelId } from "../../../../features/sessions/model/models";
 import {
   createChildProcessHandle,
+  execChild,
+  inspectHarnessBinary,
   spawnChild,
   watchChild,
   type ChildProcessHandle,
 } from "../../core/child";
+import { nativeReadOnly, ReadOnlyUnsupportedError } from "../../core/nativeToolLimits";
+import { supportsOmpReadOnlyText } from "../omp/ompCompaction";
 import { PiRpc } from "./piClient";
 import { OMP_FLAVOR, PI_FLAVOR, type PiFlavor } from "./piFlavor";
 import {
@@ -26,6 +30,7 @@ import {
   buildPiSpawnArgs,
   isAgentSettled,
   isPiThinkingLevel,
+  supportsPiReadOnlyText,
 } from "./piProtocol";
 import { abortTextPromptRace } from "../../core/abortTextPrompt";
 import type { HarnessEvent, HarnessOperationContext } from "../../core/types";
@@ -273,6 +278,24 @@ async function ensureLive(
   return startLive(flavor, cwd, model, modelSettings, operationContext, retirement);
 }
 
+/** Checked before the process starts, so nothing is asked when the limit is missing. */
+async function assertReadOnlySupport(flavor: PiFlavor, path: string, cwd: string): Promise<void> {
+  const supported =
+    flavor.id === "omp"
+      ? supportsOmpReadOnlyText((await inspectHarnessBinary("omp")).version)
+      : supportsPiReadOnlyText(
+          await execChild(
+            path,
+            ["--no-extensions", "--no-mcp", "--no-approve", "--help"],
+            cwd,
+            "pi",
+            null,
+            "utility",
+          ),
+        );
+  if (!supported) throw new ReadOnlyUnsupportedError(flavor.label);
+}
+
 async function startLive(
   flavor: PiFlavor,
   cwd: string,
@@ -338,12 +361,15 @@ async function startLive(
 
     await stopping;
     const { path } = await flavor.resolveBinary();
+    const readOnly = nativeReadOnly(modelSettings);
+    if (readOnly) await assertReadOnlySupport(flavor, path, cwd);
     if (state.starting !== textProcess) throw new Error(`${flavor.label} text startup cancelled`);
     await spawnChild(
       textProcess,
       path,
       buildPiSpawnArgs(flavor, {
         isolated: true,
+        readOnly,
         model,
       }),
       cwd,
@@ -438,6 +464,8 @@ function modelSettingsKey(settings?: Record<string, string>): string {
   return JSON.stringify({
     thinking: settings?.thinking,
     fast: settings?.fast,
+    // A process started without the check for this limit is never reused for it.
+    readOnly: nativeReadOnly(settings),
   });
 }
 

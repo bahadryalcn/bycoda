@@ -4,6 +4,7 @@ import type { Block, Session } from "../../src/features/sessions/model/session";
 import {
   NATIVE_TOOLS_KEY,
   NATIVE_TOOLS_READ_ONLY,
+  ReadOnlyUnsupportedError,
 } from "../../src/integrations/harness/core/nativeToolLimits";
 import type { HarnessEvent } from "../../src/integrations/harness/core/types";
 import {
@@ -264,6 +265,7 @@ describe("side questions on the Host", () => {
   });
 
   it.each([
+    ["cursor", "providerUnsupported", { harness: "cursor" }],
     ["grok", "providerUnsupported", { harness: "grok" }],
     ["fx", "providerUnsupported", { harness: "fx" }],
     ["no folder", "workingDirectoryRequired", { cwd: "~", scratchWorkspace: undefined }],
@@ -323,6 +325,63 @@ describe("side questions on the Host", () => {
     await t.side.change(t.ask(1, { turnId: "removed" }), allow);
     await t.status("error");
     expect(await t.thread()).toMatchObject({ errorCode: "turnUnavailable" });
+  });
+
+  it("names an outdated CLI that cannot be limited to reading, and keeps the question", async () => {
+    const t = await setupSide();
+    await t.side.change(t.ask(1), allow);
+    await t.started(1);
+    t.runs[0]!.reject(new ReadOnlyUnsupportedError("Claude Code"));
+    await t.status("error");
+    expect(await t.thread()).toMatchObject({
+      errorCode: "providerOutdated",
+      messages: [{ text: "Question 1?" }],
+    });
+  });
+
+  it("sends only the live answer while it streams, and the whole thread for other changes", async () => {
+    const t = await setupSide();
+    const readAfter = async (seen: { epoch: string; revision: number }) =>
+      SideThreadsReadResultSchema.parse(
+        await t.side.read(
+          { sessionId: t.id, epoch: seen.epoch, afterRevision: seen.revision, waitMs: 5_000 },
+          allow,
+        ),
+      );
+    await t.side.change(t.ask(1), allow);
+    await t.started(1);
+    const first = await t.read();
+    const { runId } = first.threads[0]!;
+
+    const held = readAfter(first);
+    t.runs[0]!.input.onEvent({ type: "message.delta", text: "Because" } as HarnessEvent);
+    const streamed = await held;
+    expect(streamed.threads).toEqual([]);
+    expect(streamed.ids).toEqual([THREAD]);
+    expect(streamed.live).toMatchObject([
+      { threadId: THREAD, runId, pendingBlocks: [{ text: "Because" }] },
+    ]);
+    expect(JSON.stringify(streamed)).not.toContain("Question 1?");
+
+    // A client that missed more than streamed text, or knows nothing yet, gets the whole thread.
+    for (const seen of [
+      { epoch: first.epoch, revision: 0 },
+      { epoch: "older", revision: streamed.revision },
+    ]) {
+      const whole = await readAfter(seen);
+      expect(whole.live).toEqual([]);
+      expect(whole.threads).toMatchObject([
+        { runId, messages: [{ text: "Question 1?" }], pendingBlocks: [{ text: "Because" }] },
+      ]);
+    }
+
+    t.runs[0]!.resolve("Because of the shop.");
+    await t.status("ready");
+    const done = await readAfter(streamed);
+    expect(done.live).toEqual([]);
+    expect(done.threads).toMatchObject([{ status: "ready" }]);
+    expect(done.threads[0]!.messages).toHaveLength(2);
+    expect(done.threads[0]).not.toHaveProperty("pendingBlocks");
   });
 
   it("returns only what changed, and everything again for another epoch", async () => {

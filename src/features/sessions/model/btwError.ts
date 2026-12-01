@@ -17,6 +17,8 @@ export const BTW_ERROR_CODES = [
   "emptyAnswer",
   /** This provider has no text run that is sure to change nothing. */
   "providerUnsupported",
+  /** The installed CLI is too old to be limited to reading. */
+  "providerOutdated",
   /** The answer took longer than the Host allows. */
   "timedOut",
 ] as const;
@@ -81,6 +83,10 @@ export function presentBtwThreadErrorWith(
       return t("{p0} returned an empty side answer.", { p0: providerTitle });
     case "providerUnsupported":
       return t("{p0} cannot answer side questions with read-only access.", { p0: providerTitle });
+    case "providerOutdated":
+      return t("This version of {p0} cannot be limited to reading. Update it and try again.", {
+        p0: providerTitle,
+      });
     case "timedOut":
       return t("This answer took too long and was stopped. Try again.");
     case undefined:

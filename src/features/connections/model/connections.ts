@@ -80,6 +80,7 @@ import { startPerformanceSpan } from "../../../shared/lib/performanceTrace";
 import { TimeoutError, withTimeout } from "../../../shared/lib/withTimeout";
 import { queueRemoteSummaryCache } from "./remoteSummaryCache";
 import { forgetDeletedRemotePage } from "./remotePageCache";
+import { forgetDeletedSideQuestions } from "./sideQuestions";
 import { isLocalSyncMachine } from "./localSync";
 import {
   localHostIdentity,
@@ -733,6 +734,7 @@ export function sessionAccessForMachine(
       expectedEnvironmentId,
     );
     forgetDeletedRemotePage(machine?.environmentId, method, params);
+    forgetDeletedSideQuestions(machine?.environmentId, method, params);
     return result;
   };
   return kind === "local" ? localHostSessionAccess(request) : remoteHostSessionAccess(request);

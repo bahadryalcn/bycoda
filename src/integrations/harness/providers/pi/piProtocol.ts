@@ -137,6 +137,8 @@ export function buildPiSpawnArgs(
     noExtensions?: boolean;
     /** Titles and other one-shot prompts: no tools, skills, or project context. */
     isolated?: boolean;
+    /** With `isolated`, on Pi: also turns off MCP by name (see `supportsPiReadOnlyText`). */
+    readOnly?: boolean;
     /** Delegated scratch session: no model tools or ambient resources. */
     chatOnlyCwd?: string;
     /** Managed native history location. Pass the same directory when resuming. */
@@ -163,6 +165,7 @@ export function buildPiSpawnArgs(
   if (!input.chatOnlyCwd && (input.isolated || input.noExtensions)) args.push("--no-extensions");
   if (input.isolated) {
     args.push(...flavor.isolateFlags);
+    if (input.readOnly && flavor.id === "pi") args.push("--no-mcp");
   } else if (input.plan && !input.chatOnlyCwd) {
     args.push("--tools", flavor.planTools.join(","));
   }
@@ -184,12 +187,17 @@ export const PI_CHAT_ONLY_FLAGS = [
   "--no-approve",
 ] as const;
 
+const helpLists = (help: string, flags: readonly string[]) =>
+  flags.every((flag) => new RegExp(`(?:^|\\s)${flag}(?=[\\s,=<]|$)`, "m").test(help));
+
 /** Refuse older CLIs before any prompt when one of the isolation switches is absent. */
 export function supportsPiChatOnly(help: string): boolean {
-  return [...PI_CHAT_ONLY_FLAGS, "--system-prompt", "--session-dir", "--session"].every((flag) =>
-    new RegExp(`(?:^|\\s)${flag}(?=[\\s,=<]|$)`, "m").test(help),
-  );
+  return helpLists(help, [...PI_CHAT_ONLY_FLAGS, "--system-prompt", "--session-dir", "--session"]);
 }
+
+/** Each of these switches off one source of tools: built-in ones, extensions, MCP and skills. */
+export const supportsPiReadOnlyText = (help: string): boolean =>
+  helpLists(help, ["--no-tools", "--no-extensions", "--no-mcp", "--no-skills"]);
 
 export function parsePiModelRef(nativeId: string | undefined): PiModelRef | null {
   if (!nativeId) return null;
