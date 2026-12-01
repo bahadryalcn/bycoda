@@ -143,8 +143,10 @@ describe("runSyncCycle", () => {
   });
 
   it("stops paging with a visible error when the checkpoint cannot be saved", async () => {
-    const storage = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
-      throw new Error("quota");
+    const write = localStorage.setItem;
+    const storage = vi.spyOn(localStorage, "setItem").mockImplementation((key, value) => {
+      if (key.startsWith("bycoda.sync.peer")) throw new Error("quota");
+      write.call(localStorage, key, value);
     });
     const log = vi.spyOn(console, "warn").mockImplementation(() => {});
     const request = vi.fn(async () => ({
@@ -217,8 +219,11 @@ describe("runSyncCycle", () => {
         return request;
       },
     });
-    const storage = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
-      throw new DOMException("Full", "QuotaExceededError");
+    const write = localStorage.setItem;
+    // Group details still need their own small entries; only the checkpoint does not fit.
+    const storage = vi.spyOn(localStorage, "setItem").mockImplementation((key, value) => {
+      if (key.startsWith("bycoda.sync.peer")) throw new DOMException("Full", "QuotaExceededError");
+      write.call(localStorage, key, value);
     });
     const log = vi.spyOn(console, "warn").mockImplementation(() => {});
     let revision = 8;
@@ -694,7 +699,7 @@ describe("sync status", () => {
       () => ["stop-settled"],
       () => request,
     );
-    expect(request).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1));
     const stopped = loop.stop();
     let drained = false;
     void stopped.then(() => {

@@ -32,7 +32,7 @@ export function buildConversationReplay(blocks: Block[]): string {
       // Blocks are cut below, so a quote is only named. A fence could lose its closing line.
       const text =
         block.role === "user"
-          ? quotedMessageText({ ...block, text: citationPlainText(block.text) })
+          ? quotedMessageText({ ...block, text: block.text && citationPlainText(block.text) })
           : quotedMessageText(block);
       if (text) content.push(text);
     }

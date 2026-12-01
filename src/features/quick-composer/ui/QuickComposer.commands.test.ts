@@ -8,6 +8,7 @@ import { quickNativeReply } from "../model/nativeQuickLaunch.fixture";
 import { createQuickComposerClosureRuntime } from "../model/quickComposerClosure";
 import { createMountedComposerRegistry } from "../../sessions/data/composerClosure";
 import { PersistenceDrainRegistry } from "../../sessions/data/persistenceDrain";
+import { openErrorDetails } from "../../sessions/ui/errorDetails.fixture";
 
 const native = vi.hoisted(() => ({
   shown: () => {},
@@ -306,7 +307,9 @@ it.each(["Enter", "Tab"])(
     await key("Enter");
     expect(invoke).not.toHaveBeenCalledWith("quick_composer_submit_intent", expect.anything());
     expect(prompt.value).toBe("/operator list my notes");
-    expect(container.textContent).toContain("Operator and Orchestrator are not available here.");
+    expect(openErrorDetails(container)).toContain(
+      "Operator and Orchestrator are not available here.",
+    );
   },
 );
 
@@ -390,7 +393,9 @@ it("lists the modes it can start, keeps a refused /orchestrator and launches Dra
   await key("Enter");
   expect(invoke).not.toHaveBeenCalledWith("quick_composer_submit_intent", expect.anything());
   expect(prompt.value).toBe("/orchestrator ship it");
-  expect(container.textContent).toContain("Operator and Orchestrator are not available here.");
+  expect(openErrorDetails(container)).toContain(
+    "Operator and Orchestrator are not available here.",
+  );
 
   input("/draft remember this");
   expect(container.textContent).toContain("Save draft");

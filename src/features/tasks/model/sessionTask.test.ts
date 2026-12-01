@@ -409,7 +409,7 @@ describe("createSessionTask", () => {
       send();
       return { kind: "task", id: "work-a" };
     });
-    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    const full = vi.spyOn(localStorage, "setItem").mockImplementation(() => {
       throw new Error("storage is full");
     });
     await expect(createSessionTask(session, "No room")).rejects.toThrow("storage is full");
@@ -521,9 +521,9 @@ describe("createSessionTask", () => {
   });
 
   it("sends nothing and keeps no part when only one record can be saved", async () => {
-    const real = Storage.prototype.setItem;
+    const real = localStorage.setItem;
     let saves = 0;
-    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+    const full = vi.spyOn(localStorage, "setItem").mockImplementation(function (
       this: Storage,
       key: string,
       value: string,

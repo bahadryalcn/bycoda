@@ -142,7 +142,7 @@ describe("claude steering", () => {
     await expect(refused).rejects.toMatchObject({ name: "ProviderSessionChangedError" });
     await expect(refused).rejects.toBeInstanceOf(TurnNotReadyError);
     expect(sent).toEqual(before);
-    result();
+    await stopClaudeSession("s1");
     await turn;
   });
 

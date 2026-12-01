@@ -158,7 +158,8 @@ it("keeps a speaker notice in the dock and reads it aloud when compact", async (
   });
   const dock = view.querySelector("[data-call-dock]")!;
   expect(dock.textContent).toContain(speakerNotice);
-  expect(view.querySelector('[role="alert"]')).toBeNull();
+  // The live region for failures is always there and stays empty.
+  expect(view.querySelector('[role="alert"]')?.textContent ?? "").toBe("");
   expect(view.querySelector("[data-call-stage]")!.textContent).toContain("Listening");
   const dismiss = [...dock.querySelectorAll("button")].find(
     (button) => button.textContent === "Dismiss",

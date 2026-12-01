@@ -1,8 +1,8 @@
 import { t } from "../../../shared/i18n/core";
 import { captureDraft, type CapturedDraft } from "../../../shared/lib/draftRestore";
+import { editDraftText } from "./attachmentDraftEdit";
 import { MAX_ATTACHMENTS, MAX_EMBED_BYTES } from "./attachments";
 import { mayHavePastedImages, pastedTextLength } from "./pastedImages";
-import { editDraftText } from "./queuedMessageEdit";
 import type { Attachment } from "./session";
 
 /** A text field needs about 0.3 s for this much text, and the time grows quickly above it. */

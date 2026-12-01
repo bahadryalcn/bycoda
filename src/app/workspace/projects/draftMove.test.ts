@@ -179,7 +179,7 @@ describe("the advisor and subagents of a moved draft", () => {
     saveDraftTarget(draft.id, { ...choice, account: "picked", settings });
     const key = Object.keys(localStorage).find((id) => id.startsWith("bycoda.draftTarget:"))!;
     expect(localStorage.getItem(key)).toContain("picked");
-    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation((id) => {
+    const full = vi.spyOn(localStorage, "setItem").mockImplementation((id) => {
       if (id === key) throw new Error("QuotaExceededError");
     });
     try {

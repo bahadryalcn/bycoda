@@ -6,7 +6,6 @@ import { registerClosingEditor } from "../../features/files/model/editorClose";
 import { flushComposerDrafts } from "../../features/sessions/data/composerDraftStore";
 import { forgetHarnessSession } from "../../integrations/harness/core/registry";
 import { forgetWindowChildren } from "../../integrations/harness/core/child";
-import { reportDictation } from "../../features/voice/model/dictationActivity";
 import { newSession } from "../../features/sessions/model/session";
 import { newTab, splitPane } from "../../features/workspace/model/layout";
 import {
@@ -617,6 +616,7 @@ describe("remembering the terminal dock side across restarts", () => {
   it("saves a quit only after the last dictated words reached the draft", async () => {
     const state = dockWorkspace("right");
     const { handleQuitRequested, setQuitWorkspace } = await import("./appLifecycle");
+    const { reportDictation } = await import("../../features/voice/model/dictationActivity");
     const flush = vi.fn();
     const release = setQuitWorkspace(
       () => state.sessions,
@@ -634,8 +634,7 @@ describe("remembering the terminal dock side across restarts", () => {
     reportDictation(owner, { state: "listening", visible: true, stop });
     try {
       const quitting = handleQuitRequested();
-      await Promise.resolve();
-      expect(stop).toHaveBeenCalledOnce();
+      await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
       expect(flush).not.toHaveBeenCalled();
       finish();
       await quitting;

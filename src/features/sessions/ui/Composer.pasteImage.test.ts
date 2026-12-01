@@ -987,7 +987,7 @@ describe("pasted text with images", () => {
       }
       await waitForAttachments(1);
       await settle();
-      expect(field.value).toMatch(/^B \[Image 1/);
+      expect(field.value).toMatch(/^B \[Image.1/);
       await send();
       expect(submit.mock.calls[0][1]).toMatchObject([{ path: "/attachments/1.png" }]);
     },
@@ -1035,7 +1035,8 @@ it("keeps a pending paste, but stops its Send, when a message comes back", async
   await waitForAttachments(1);
   await settle();
   expect(submit).not.toHaveBeenCalled();
-  expect(field.value).toContain("Check the shop\n\nlook");
+  // The image goes where the caret is: after the returned text, before the draft.
+  expect(field.value).toMatch(/^Check the shop \[Image.1[^\]]*\]\s*\n\nlook$/);
 });
 
 it("reports why a clipboard image could not be attached", async () => {

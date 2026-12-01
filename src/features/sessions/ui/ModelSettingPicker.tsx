@@ -145,6 +145,9 @@ export function ModelSettingPicker({
             <ModelAccountNumber account={option} />
             {!bulk ? option.accountLabel : null}
           </span>
+        ) : option.followsChat && !bulk ? (
+          // It has no number of its own, but must differ from the rows with a named account.
+          option.accountLabel
         ) : undefined,
       description: reason ? (
         <Text size="inherit" tone="inherit" wrap="anywhere">

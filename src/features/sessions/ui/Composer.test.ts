@@ -1820,15 +1820,13 @@ describe("Composer question focus", () => {
       // With the pill on, the added command must leave indented code as code.
       const picked = await render({});
       await picked.pick("Operator");
-      expect(await picked.send("    @crews:docs Go")).toMatchObject([
-        "/operator     @crews:docs Go",
-      ]);
+      expect((await picked.send("    @crews:docs Go"))?.[0]).toBe("/operator     @crews:docs Go");
       await act(async () => picked.pill("Operator")!.click());
 
       const t = await render({});
       await t.type("/operator sort");
       expect(t.pill("Operator")).not.toBeNull();
-      expect(await t.send("/operator sort")).toMatchObject(["/operator sort"]);
+      expect((await t.send("/operator sort"))?.[0]).toBe("/operator sort");
       expect(t.pill("Operator")).toBeNull();
       expect(await t.send("/orchestrator ship it")).toMatchObject([
         "ship it",

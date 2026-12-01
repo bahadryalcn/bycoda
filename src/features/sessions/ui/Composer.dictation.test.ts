@@ -144,7 +144,13 @@ it("does not stop dictation for a send that is blocked", async () => {
 });
 
 it.each([
-  ["image", { "text/html": '<p>Look</p><img src="https://shop.example/a.png">' }],
+  [
+    "image",
+    {
+      "text/plain": "Look",
+      "text/html": '<p>Look</p><img src="https://shop.example/a.png">',
+    },
+  ],
   ["long text", { "text/plain": "shop ".repeat(20_000) }],
 ])("cancels a Send that waits for dictation when a pasted %s fails", async (_name, data) => {
   await render();

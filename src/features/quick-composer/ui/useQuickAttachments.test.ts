@@ -224,8 +224,9 @@ it("keeps a deleted paste's image out of the next paste's place", async () => {
     writes[0].resolve("/tmp/first.png");
     await vi.waitFor(() => expect(writes).toHaveLength(2));
     writes[1].resolve("/tmp/second.png");
-    await vi.waitFor(() => expect(api.files).toHaveLength(1));
   });
+  // React applies the files when `act` ends.
+  await vi.waitFor(() => expect(api.files).toHaveLength(1));
   expect(api.files).toMatchObject([{ path: "/tmp/second.png" }]);
   expect(field.value).not.toContain("not attached");
 });
@@ -245,8 +246,8 @@ it("saves text too long for a message as a file when its only image link is code
       preventDefault: vi.fn(),
     } as never);
     expect(field.value).toBe("[Text not attached: Pasted text.txt]");
-    await vi.waitFor(() => expect(api.files).toHaveLength(1));
   });
+  await vi.waitFor(() => expect(api.files).toHaveLength(1));
   expect(api.files).toMatchObject([{ name: "Pasted text.txt" }]);
   expect(field.value).not.toContain("not attached");
 });

@@ -182,7 +182,7 @@ it.each(["composer", "queue"] as const)(
       expect(waiting.defaultPrevented).toBe(true);
       expect(field.value).toBe("@item-42");
       act(() => answer(42));
-      expect(field.value).toBe("@item-42.ts ");
+      expect(field.value).toBe("@src/item-42.ts ");
       await type("@item-40");
       await act(async () => {
         field.dispatchEvent(enter());

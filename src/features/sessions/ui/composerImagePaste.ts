@@ -12,7 +12,7 @@ import {
   type PastedImageText,
 } from "../model/pastedImages";
 import { placePastedText, type PastedTextAttachment } from "../model/pastedTextAttachment";
-import { editDraftText } from "../model/queuedMessageEdit";
+import { editDraftText } from "../model/attachmentDraftEdit";
 import type { Attachment } from "../model/session";
 import type { ComposerFeedback } from "./ComposerNotices";
 import { applyTextareaEdit } from "./composerTextareaEdit";

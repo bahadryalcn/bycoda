@@ -93,7 +93,7 @@ describe("inbox sessions", () => {
     expect(workspaceFromResumed([session])).toBeNull();
   });
 
-  it("keeps temporary conversations out of history and live-agent lists even when awaiting approval", () => {
+  it("keeps an idle discussion out of the lists and shows one that works or awaits approval", () => {
     const session = {
       ...newSession("codex", "/project"),
       inboxAsk: context,
@@ -109,9 +109,16 @@ describe("inbox sessions", () => {
       ],
     };
     const staleHistory = [summaryFromSession(session)];
-    expect(historyWithLiveSessions(staleHistory, [session], session.cwd)).toEqual([]);
-    expect(liveAgentsFromSessions([session], new Set([session.id]))).toEqual([]);
-    expect(hiddenApprovalNotices([session], "", [], true)).toEqual([]);
+    const listed = historyWithLiveSessions(staleHistory, [session], session.cwd);
+    expect(listed.map(({ id }) => id)).toEqual([session.id]);
+    const agents = liveAgentsFromSessions([session], new Set());
+    expect(agents.map(({ id }) => id)).toEqual([session.id]);
+    expect(hiddenApprovalNotices([session], "", [], true)).toHaveLength(1);
+
+    // The Host's list leaves an idle discussion out.
+    const idle = { ...session, busy: false, blocks: session.blocks.slice(0, 1) };
+    expect(historyWithLiveSessions([], [idle], idle.cwd)).toEqual([]);
+    expect(liveAgentsFromSessions([idle], new Set([idle.id]))).toEqual([]);
   });
 
   it("omits Ask from workspace snapshots and restart recovery", () => {

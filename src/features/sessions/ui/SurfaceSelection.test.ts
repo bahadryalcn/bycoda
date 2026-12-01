@@ -21,8 +21,8 @@ const onAdd = vi.fn();
 const wait = () => new Promise((resolve) => setTimeout(resolve, 40));
 const toolbar = () => document.querySelector('[role="toolbar"]');
 const action = (name: string) =>
-  Array.from(toolbar()?.querySelectorAll("button") ?? []).find((button) =>
-    button.textContent?.includes(name),
+  Array.from(toolbar()?.querySelectorAll("button") ?? []).find(
+    (button) => button.textContent?.includes(name) || button.getAttribute("aria-label") === name,
   )!;
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

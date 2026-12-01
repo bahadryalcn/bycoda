@@ -146,7 +146,8 @@ it("shows a failure once: in the list, or in the notice when the composer took t
   kept.hasKeptTask.mockReturnValue(true);
   await send(() => true);
   expect(kept.keepTask).toHaveBeenCalledOnce();
-  expect(commands.taskNotice).toMatchObject({ detail: "Task store is closed", retry: undefined });
+  expect(commands.taskNotice).toMatchObject({ detail: "Task store is closed" });
+  expect(commands.taskNotice?.retry).toBeUndefined();
 });
 
 it("keeps the text in the notice when no list can take it", async () => {

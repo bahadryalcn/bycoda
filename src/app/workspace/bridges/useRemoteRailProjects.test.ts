@@ -58,7 +58,7 @@ async function mount(sessions: Session[], visibleRecents = [{ path: project }]) 
     current = useRemoteRailProjects({
       visibleRecents,
       sessionRecovery: null,
-      lockSnapshot: {} as never,
+      lockSnapshot: { lockedGroupIds: new Set(), lockedProjectKeys: new Set() },
       sessions,
     });
     return null;

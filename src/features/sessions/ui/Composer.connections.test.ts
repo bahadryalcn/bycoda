@@ -146,7 +146,8 @@ it("writes a picked path with spaces as one mention in a Host-backed chat", asyn
     name: "price list.md",
     relative: "docs/price list.md",
     path: "/work/shop/docs/price list.md",
-  };
+    positions: [],
+  } as ProjectFile;
   const field = await render({ remoteSession: true, runsHere: true, cwd: "/work/shop" });
   await type(field, "@price");
   await pressEnter(field);

@@ -259,6 +259,7 @@ export const CrewUserQuestionPromptSchema = z.strictObject({
   callId: text.optional(),
   delivery: z.enum(["sending", "queued", "failed", "unknown"]).optional(),
   error: text.optional(),
+  answeredByAgent: z.literal(true).optional(),
   autoResolveAt: z.number().optional(),
 });
 const pendingTarget = {

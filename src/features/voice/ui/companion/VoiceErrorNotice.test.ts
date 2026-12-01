@@ -226,14 +226,15 @@ it("renders no status dot beside the status line", async () => {
   expect(view.querySelector('[data-appearance="solid"][data-tone]')).toBeNull();
 });
 
-it("shrinks the idle orb for a notice or work rows and keeps the live and empty orb large", async () => {
+it("shrinks the idle orb for a notice and keeps it large beside work rows, live or empty", async () => {
   const orbSize = (view: Element) =>
     view.querySelector('[data-call-art="orb"]')?.getAttribute("data-size");
   const work = createElement("div", null, "Work rows");
   expect(orbSize(await renderView({ error: "socket hang up" }))).toBe("small");
   await act(async () => root!.unmount());
   element!.remove();
-  expect(orbSize(await renderView({ voiceWork: work, hasWork: true }))).toBe("small");
+  // Work rows are in the side panel, so they take no room from the orb.
+  expect(orbSize(await renderView({ voiceWork: work, hasWork: true }))).toBe("stage");
   await act(async () => root!.unmount());
   element!.remove();
   // A work list element with no visible entries is empty: the orb stays large.

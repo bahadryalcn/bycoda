@@ -274,7 +274,10 @@ it("reports a speaker it cannot switch to as a notice, not an error", async () =
   const voice = new RealtimeVoice("openai", events, "tr");
   await voice.connect(secret("openai"));
   await vi.waitFor(() =>
-    expect(events.speakerNotice).toHaveBeenCalledWith(VOICE_OUTPUT_NOTICES.unsupported),
+    expect(events.speakerNotice).toHaveBeenCalledWith(
+      VOICE_OUTPUT_NOTICES.unsupported,
+      "desk-speaker",
+    ),
   );
   expect(events.error).not.toHaveBeenCalled();
   voice.close();

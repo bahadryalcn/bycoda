@@ -587,7 +587,9 @@ it("runs the action from a card click, but not from its controls", async () => {
   const card = () => document.querySelector<HTMLElement>('[data-toast-tone="info"]')!;
   const press = (label: string) =>
     [...card().querySelectorAll("button")]
-      .find((button) => button.textContent === label || button.ariaLabel === label)!
+      .find(
+        (button) => button.textContent === label || button.getAttribute("aria-label") === label,
+      )!
       .click();
   try {
     render(false);

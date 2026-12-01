@@ -1,3 +1,5 @@
+import { errorText } from "../../../shared/lib/errors";
+
 /**
  * The first message or draft that a Room or an agent asks for in an unstarted chat. Its pane starts
  * the chat, because only the pane holds the model and workspace choices.
@@ -79,7 +81,7 @@ export async function admitFirstRequest(
     if (!isCurrent()) throw new Error("The chat changed before it sent the message.");
   } catch (cause) {
     // After the save, another window may have sent it, so only an earlier failure is a refusal.
-    if (!entry.offered) entry.refusal = cause instanceof Error ? cause.message : String(cause);
+    if (!entry.offered) entry.refusal = errorText(cause);
     throw cause;
   }
   entry.offered = true;
