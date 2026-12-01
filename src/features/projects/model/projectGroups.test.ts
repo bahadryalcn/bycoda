@@ -1,11 +1,13 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { pathKey } from "../../../shared/lib/paths";
 import { computeLockSnapshot } from "../../group-lock/model/lockState";
 import {
   assignProjectsToNamedGroup,
+  automaticFilingKeys,
   changeProjectGroupMembers,
   createProjectGroup,
+  fileAutomatically,
   importableWorkspaceFolders,
   importWorkspaceGroup,
   linkProjectGroup,
@@ -20,6 +22,7 @@ import {
   nextProjectGroupName,
   orderProjectGroupMembers,
   saveProjectGroupMemberOrder,
+  rebaseProjectGroupAssignment,
   reorderProjectGroups,
   saveProjectGroupAssignments,
   saveProjectGroups,
@@ -465,20 +468,73 @@ describe("linked workspace groups", () => {
     });
   });
 
-  it("changes members in one step and leaves projects moved elsewhere", () => {
+  it("moves only the picked projects, and none when the group or a project is protected", () => {
     saveProjectGroups([
       { id: "acme", name: "Acme", collapsed: false },
       { id: "other", name: "Other", collapsed: false },
     ]);
-    saveProjectGroupAssignments({
-      [pathKey("/work/web")]: "acme",
-      [pathKey("/work/api")]: "other",
-    });
-    changeProjectGroupMembers("acme", ["/work/docs"], ["/work/web", "/work/api"]);
+    const before = { "/work/web": "other", "/work/api": "other" };
+    saveProjectGroupAssignments(before);
+    const open = { lockedGroupIds: noneLocked, lockedProjectKeys: noneLocked };
+    const picked = ["/work/web", "/work/docs"];
+    for (const [id, lock] of [
+      ["gone", open],
+      ["acme", { ...open, lockedGroupIds: new Set(["acme"]) }],
+      ["acme", { ...open, lockedProjectKeys: new Set(["/work/web"]) }],
+    ] as const) {
+      expect(() => changeProjectGroupMembers(id, picked, lock)).toThrow();
+      expect(loadProjectGroupAssignments()).toEqual(before);
+    }
+    changeProjectGroupMembers("acme", picked, open);
     expect(loadProjectGroupAssignments()).toEqual({
-      [pathKey("/work/api")]: "other",
-      [pathKey("/work/docs")]: "acme",
+      "/work/web": "acme",
+      "/work/api": "other",
+      "/work/docs": "acme",
     });
+  });
+
+  it("treats a filing as automatic only until the owner files the project", () => {
+    saveProjectGroups([
+      { id: "acme", name: "Acme", collapsed: false },
+      { id: "other", name: "Other", collapsed: false },
+    ]);
+    const keys = () => [...automaticFilingKeys(loadProjectGroupAssignments())];
+    const open = { lockedGroupIds: noneLocked, lockedProjectKeys: noneLocked };
+    const file = () => {
+      saveProjectGroupAssignments({ "/filed": "other" });
+      expect(fileAutomatically("acme", ["/filed", "/new"])).toBe(true);
+      expect(loadProjectGroupAssignments()).toEqual({ "/filed": "other", "/new": "acme" });
+      expect(keys()).toEqual(["/new"]);
+    };
+    for (const choose of [
+      () => setProjectGroupAssignment("/new", "acme"),
+      () => changeProjectGroupMembers("acme", ["/new"], open),
+      () => assignProjectsToNamedGroup("Acme", ["/new"], noneLocked),
+    ]) {
+      file();
+      choose();
+      expect(loadProjectGroupAssignments()["/new"]).toBe("acme");
+      expect(keys()).toEqual([]);
+    }
+    // Moving it away and back is also the owner's choice.
+    file();
+    saveProjectGroupAssignments({ "/new": "other" });
+    saveProjectGroupAssignments({ "/new": "acme" });
+    expect(keys()).toEqual([]);
+    // A renamed folder stays automatic.
+    file();
+    rebaseProjectGroupAssignment("/new", "/renamed");
+    expect(keys()).toEqual(["/renamed"]);
+  });
+
+  it("files nothing when the automatic filing cannot be remembered", () => {
+    saveProjectGroups([{ id: "acme", name: "Acme", collapsed: false }]);
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementationOnce(() => {
+      throw new Error("full");
+    });
+    expect(fileAutomatically("acme", ["/new"])).toBe(false);
+    setItem.mockRestore();
+    expect(loadProjectGroupAssignments()).toEqual({});
   });
 
   it("keeps the lockable flag only when it is set", () => {

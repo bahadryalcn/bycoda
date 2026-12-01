@@ -15,8 +15,8 @@ export type WorkspaceReconcile = {
   /** In the file now but not at the last sync, and not yet in the group. */
   toAdd: string[];
   /** Listed at the last sync, gone from the file, and still in the group. */
-  toDetach: string[];
-  /** Group members that stay, including ones the user added by hand. */
+  unlisted: string[];
+  /** Every other member, including ones the user added by hand. */
   unchanged: string[];
   /** The folder list to remember for the next sync. */
   linked: string[];
@@ -43,7 +43,7 @@ function unique(paths: readonly string[]): string[] {
  * - A previously listed folder the user moved to another group is not pulled
  *   back, because only new folders are added.
  * - Projects the user added by hand were never listed, so they are never
- *   detached.
+ *   reported as removed. A removed folder stays in its group.
  */
 export function reconcileLinkedWorkspace({
   previous,
@@ -53,7 +53,7 @@ export function reconcileLinkedWorkspace({
   const current = unique(members);
   const before = unique(previous);
   if (next === null) {
-    return { toAdd: [], toDetach: [], unchanged: current, linked: before };
+    return { toAdd: [], unlisted: [], unchanged: current, linked: before };
   }
 
   const now = unique(next);
@@ -64,14 +64,14 @@ export function reconcileLinkedWorkspace({
   const toAdd = now.filter(
     (path) => !beforeKeys.has(pathKey(path)) && !memberKeys.has(pathKey(path)),
   );
-  const toDetach = before.filter(
+  const unlisted = before.filter(
     (path) => !nowKeys.has(pathKey(path)) && memberKeys.has(pathKey(path)),
   );
-  const detachKeys = new Set(toDetach.map(pathKey));
+  const unlistedKeys = new Set(unlisted.map(pathKey));
   return {
     toAdd,
-    toDetach,
-    unchanged: current.filter((path) => !detachKeys.has(pathKey(path))),
+    unlisted,
+    unchanged: current.filter((path) => !unlistedKeys.has(pathKey(path))),
     linked: now,
   };
 }

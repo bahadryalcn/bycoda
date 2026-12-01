@@ -1,6 +1,8 @@
 import {
+  automaticFilingKeys,
   loadProjectGroupAssignments,
   loadProjectGroups,
+  markAutomaticFilings,
   projectGroupIncludesWorkspaceRoot,
   projectGroupWorkspaceRoot,
   reorderProjectGroups,
@@ -14,7 +16,13 @@ import { localPathKeyForProjectId, localProjectIdsByPath } from "./syncProjects"
 import { isLocationProjectId } from "./syncProjectId";
 import { localMachineId } from "./syncMachineId";
 import { mergeIdOrder } from "./syncOrder";
-import { hasPulled, knownRecordIds, knownRecordValue, queueLocalChange } from "./syncPeerState";
+import {
+  hasPulled,
+  knownRecordIds,
+  knownRecordValue,
+  queueLocalChange,
+  takeOutbox,
+} from "./syncPeerState";
 import type {
   SyncAssignmentValue,
   SyncGroupOrderValue,
@@ -243,6 +251,23 @@ export function captureLocalGroupChanges(
   captureAssignments(machineId, pathToProjectId, localIds);
 }
 
+/** The Host's filing of a project, unless the Host has deleted its group. */
+function hostFiling(
+  machineId: string,
+  projectId: string,
+  localGroupIds: ReadonlySet<string>,
+): SyncAssignmentValue | undefined {
+  const value = knownRecordValue(machineId, "assignment", projectId) as
+    | SyncAssignmentValue
+    | null
+    | undefined;
+  if (typeof value?.groupId !== "string") return undefined;
+  return localGroupIds.has(value.groupId) ||
+    knownRecordValue(machineId, "group", value.groupId) !== null
+    ? { projectId, groupId: value.groupId }
+    : undefined;
+}
+
 function captureAssignments(
   machineId: string,
   pathToProjectId: Record<string, string>,
@@ -251,16 +276,42 @@ function captureAssignments(
   const assignments = loadProjectGroupAssignments();
   const seen = loadSeen("seenAssignments", machineId);
   const assigned = new Set<string>();
+  const automatic = automaticFilingKeys(assignments);
+  const pending = new Map(
+    automatic.size > 0
+      ? takeOutbox(machineId).flatMap(({ table, id, value }) =>
+          table === "assignment" ? [[id, value] as const] : [],
+        )
+      : [],
+  );
+  let adopted = false;
   for (const [pathKeyValue, groupId] of Object.entries(assignments)) {
     const projectId = pathToProjectId[pathKeyValue];
     if (!projectId) continue;
+    assigned.add(projectId);
+    const hostValue = automatic.has(pathKeyValue)
+      ? hostFiling(machineId, projectId, localGroupIds)
+      : undefined;
+    if (hostValue && hostValue.groupId !== groupId) {
+      // An automatic filing never replaces another computer's, whatever was read or queued
+      // before. An unsent removal is the owner's, so it goes first.
+      if (pending.get(projectId) === null) continue;
+      if (pending.has(projectId)) queueLocalChange(machineId, "assignment", projectId, hostValue);
+      if (localGroupIds.has(hostValue.groupId)) {
+        assignments[pathKeyValue] = hostValue.groupId;
+        seen.add(projectId);
+        adopted = true;
+      } else {
+        // Its group has not arrived: keep this filing here, unsent, until it does.
+        seen.delete(projectId);
+      }
+      continue;
+    }
     const value: SyncAssignmentValue = { projectId, groupId };
     queueLocalChange(machineId, "assignment", projectId, value);
-    assigned.add(projectId);
     seen.add(projectId);
   }
   const known = new Set(knownRecordIds(machineId, "assignment"));
-  let adopted = false;
   for (const [pathKeyValue, projectId] of Object.entries(pathToProjectId)) {
     if (assigned.has(projectId) || !known.has(projectId)) continue;
     if (seen.has(projectId)) {
@@ -295,9 +346,9 @@ function captureAssignments(
  * `deleteProjectGroup` does locally). An assignment's sync id is always
  * the projectId it is for (see `captureLocalGroupChanges`); it is applied
  * through `localPathKeyForProjectId`, and skipped when this machine has no
- * local path for that projectId yet — a later capture adopts it once this
- * machine opens the matching folder. `collapsed` is this machine's own UI
- * state and survives every apply. */
+ * local path for that projectId, or no such group, yet. A later capture adopts
+ * it once both are here. Until then a filing made here stays, but is not sent.
+ * `collapsed` is this machine's own UI state and survives every apply. */
 export function applyRemoteGroupRecords(machineId: string, records: readonly SyncRecord[]): void {
   const groupRecords = records.filter((record) => record.table === "group");
   if (groupRecords.length > 0) {
@@ -350,10 +401,18 @@ export function applyRemoteGroupRecords(machineId: string, records: readonly Syn
   if (assignmentRecords.length === 0) return;
   const assignments = loadProjectGroupAssignments();
   const seenAssignments = loadSeen("seenAssignments", machineId);
+  const groupIds = new Set(loadProjectGroups().map((group) => group.id));
+  const waiting: Record<string, string> = {};
   for (const record of assignmentRecords) {
     const pathKeyValue = localPathKeyForProjectId(record.id);
-    if (!pathKeyValue) continue;
     const value = record.value as SyncAssignmentValue | null;
+    if (!pathKeyValue || (value?.groupId && !groupIds.has(value.groupId))) {
+      // This machine does not hold the new filing, so it must not later read as removed here.
+      seenAssignments.delete(record.id);
+      if (pathKeyValue && assignments[pathKeyValue])
+        waiting[pathKeyValue] = assignments[pathKeyValue];
+      continue;
+    }
     if (value?.groupId) {
       assignments[pathKeyValue] = value.groupId;
       seenAssignments.add(record.id);
@@ -362,6 +421,8 @@ export function applyRemoteGroupRecords(machineId: string, records: readonly Syn
       seenAssignments.delete(record.id);
     }
   }
+  if (Object.keys(waiting).length > 0 && !markAutomaticFilings(waiting))
+    throw new Error("Library sync progress could not be saved in this app. Retry sync.");
   saveProjectGroupAssignments(assignments);
   saveSeen("seenAssignments", machineId, seenAssignments);
 }

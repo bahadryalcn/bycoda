@@ -2,6 +2,7 @@ import { pathKey } from "../../../shared/lib/paths";
 import { createStore } from "../../../shared/lib/store";
 import { parseRemotePath } from "../../connections/model/remoteProjects";
 import {
+  carryAutomaticFiling,
   loadProjectGroupAssignments,
   loadProjectGroups,
   projectGroupWorkspaceRoot,
@@ -413,6 +414,7 @@ function carryAssignments(previous: Record<string, string>, next: Record<string,
   let changed = false;
   for (const [oldKey, key] of moved) {
     if (!assignments[oldKey] || assignments[key]) continue;
+    carryAutomaticFiling(oldKey, key);
     assignments[key] = assignments[oldKey];
     changed = true;
   }

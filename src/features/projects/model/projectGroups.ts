@@ -15,6 +15,7 @@ import {
 
 const GROUPS_KEY = "bycoda.projectGroups";
 const ASSIGNMENTS_KEY = "bycoda.projectGroupAssignments";
+const AUTOMATIC_FILINGS_KEY = "bycoda.automaticProjectFilings";
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 export type ProjectGroup = {
@@ -29,8 +30,8 @@ export type ProjectGroup = {
   /** The `.code-workspace` file this group mirrors, when it was created from one. */
   workspaceFile?: string;
   /**
-   * The folders that file listed at the last sync. Only these may be detached
-   * when the file changes; projects the user added by hand are never touched.
+   * The folders that file listed at the last sync. A folder the file no longer
+   * lists stays filed; only the owner moves it out.
    */
   workspaceFolders?: string[];
   /** Synced workspace header and its resolved rail location on this desktop. */
@@ -448,14 +449,76 @@ export function useProjectGroupAssignments(): Record<string, string> {
   );
 }
 
-export function saveProjectGroupAssignments(assignments: Record<string, string>): boolean {
+/**
+ * Saves the whole map. `chosen` names the paths the owner just filed: picking the group an
+ * import already used makes that filing the owner's. Any other filing that changes stops being
+ * automatic on its own.
+ */
+export function saveProjectGroupAssignments(
+  assignments: Record<string, string>,
+  chosen: readonly string[] = [],
+): boolean {
   try {
     localStorage.setItem(ASSIGNMENTS_KEY, JSON.stringify(assignments));
-    notifyProjectPathsChanged();
+  } catch {
+    return false;
+  }
+  const filings = loadAutomaticFilings();
+  const chosenKeys = new Set(chosen.map(pathKey));
+  const kept = Object.entries(filings).filter(
+    ([key, groupId]) => assignments[key] === groupId && !chosenKeys.has(key),
+  );
+  if (kept.length < Object.keys(filings).length) saveAutomaticFilings(Object.fromEntries(kept));
+  notifyProjectPathsChanged();
+  return true;
+}
+
+function loadAutomaticFilings(): Record<string, string> {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(AUTOMATIC_FILINGS_KEY) ?? "{}");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, string] => typeof entry[1] === "string",
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
+function saveAutomaticFilings(filings: Record<string, string>): boolean {
+  try {
+    localStorage.setItem(AUTOMATIC_FILINGS_KEY, JSON.stringify(filings));
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * Remembers, on this computer only, filings (path key to group id) that the owner did not make
+ * here. Sync never sends one over another computer's filing. Every other filing is the owner's.
+ * Call it before saving the assignments, so a failed save never makes one look like the owner's.
+ */
+export function markAutomaticFilings(filings: Record<string, string>): boolean {
+  return saveAutomaticFilings({ ...loadAutomaticFilings(), ...filings });
+}
+
+/** The path keys in `assignments` whose filing is still automatic. */
+export function automaticFilingKeys(assignments: Record<string, string>): Set<string> {
+  return new Set(
+    Object.entries(loadAutomaticFilings()).flatMap(([key, groupId]) =>
+      assignments[key] === groupId ? [key] : [],
+    ),
+  );
+}
+
+/** Keeps a filing automatic when its project's path changes. Call it before saving the move. */
+export function carryAutomaticFiling(oldKey: string, newKey: string): void {
+  const groupId = loadAutomaticFilings()[oldKey];
+  if (groupId && loadProjectGroupAssignments()[oldKey] === groupId)
+    markAutomaticFilings({ [newKey]: groupId });
 }
 
 export function projectGroupIdForPath(
@@ -475,12 +538,17 @@ export function setProjectGroupAssignment(
   else if (loadProjectGroups().some((group) => group.id === groupId)) {
     next[key] = groupId;
   }
-  if (!saveProjectGroupAssignments(next))
+  if (!saveProjectGroupAssignments(next, [path]))
     throw new Error(t("Could not save project group assignment."));
   return next;
 }
 
+/**
+ * Unfiles a project whose data was removed. A workspace root stays filed: its filing decides where
+ * the whole workspace sits, and so the tag and lock that the workspace's other projects inherit.
+ */
 export function removeProjectGroupAssignment(path: string): void {
+  if (projectGroupWorkspaceRootKeys(loadProjectGroups()).has(pathKey(path))) return;
   setProjectGroupAssignment(path, null);
 }
 
@@ -489,7 +557,10 @@ export function rebaseProjectGroupAssignment(from: string, to: string): void {
   const oldKey = pathKey(from);
   const newKey = pathKey(to);
   if (oldKey === newKey || !(oldKey in next)) return;
-  if (!(newKey in next)) next[newKey] = next[oldKey];
+  if (!(newKey in next)) {
+    carryAutomaticFiling(oldKey, newKey);
+    next[newKey] = next[oldKey];
+  }
   delete next[oldKey];
   if (!saveProjectGroupAssignments(next))
     throw new Error(t("Could not save project group assignment."));
@@ -575,23 +646,26 @@ export function isNamedGroupTarget(
   return !isWorkspaceProjectGroup(group) && !lockedGroupIds.has(group.id);
 }
 
-/** Files the projects in `existing`, or in a new group with this name. */
-function fileProjects(
-  existing: ProjectGroup | undefined,
-  name: string,
-  paths: readonly string[],
-): ProjectGroup | null {
+/** `existing`, or a new group with this name. */
+function ensureGroup(existing: ProjectGroup | undefined, name: string): ProjectGroup | null {
+  if (existing) return existing;
   const groups = loadProjectGroups();
-  const group = existing ?? { ...createProjectGroup(groups), name: name.trim() };
-  if (!existing && !saveProjectGroups([...groups, group])) return null;
-  const assignments = loadProjectGroupAssignments();
-  for (const path of paths) assignments[pathKey(path)] = group.id;
-  return saveProjectGroupAssignments(assignments) ? group : null;
+  const group = { ...createProjectGroup(groups), name: name.trim() };
+  return saveProjectGroups([...groups, group]) ? group : null;
+}
+
+function findNamedGroup(
+  name: string,
+  lockedGroupIds: LockSnapshot["lockedGroupIds"],
+): ProjectGroup | undefined {
+  return loadProjectGroups().find(
+    (group) => sameGroupName(group.name, name) && isNamedGroupTarget(group, lockedGroupIds),
+  );
 }
 
 /**
- * Puts the projects in the open, ordinary group with this name, creating it when there is
- * none. A project already in another group moves.
+ * The owner's choice: puts the projects in the open, ordinary group with this name, creating it
+ * when there is none. A project already in another group moves.
  */
 export function assignProjectsToNamedGroup(
   name: string,
@@ -599,10 +673,22 @@ export function assignProjectsToNamedGroup(
   lockedGroupIds: LockSnapshot["lockedGroupIds"],
 ): ProjectGroup | null {
   if (!name.trim() || paths.length === 0) return null;
-  const existing = loadProjectGroups().find(
-    (group) => sameGroupName(group.name, name) && isNamedGroupTarget(group, lockedGroupIds),
-  );
-  return fileProjects(existing, name, paths);
+  const group = ensureGroup(findNamedGroup(name, lockedGroupIds), name);
+  if (!group) return null;
+  const assignments = loadProjectGroupAssignments();
+  for (const path of paths) assignments[pathKey(path)] = group.id;
+  return saveProjectGroupAssignments(assignments, paths) ? group : null;
+}
+
+/** Session import's version of `assignProjectsToNamedGroup`: it never moves a filed project. */
+export function fileImportedProjects(
+  name: string,
+  paths: readonly string[],
+  lockedGroupIds: LockSnapshot["lockedGroupIds"],
+): ProjectGroup | null {
+  if (!name.trim() || unfiledProjects(paths).length === 0) return null;
+  const group = ensureGroup(findNamedGroup(name, lockedGroupIds), name);
+  return group && fileAutomatically(group.id, paths) ? group : null;
 }
 
 /**
@@ -647,6 +733,19 @@ export function unfiledProjects(paths: readonly string[]): string[] {
   );
 }
 
+/** Files the paths that `unfiledProjects` allows, as automatic filings. */
+export function fileAutomatically(groupId: string, paths: readonly string[]): boolean {
+  if (!loadProjectGroups().some((group) => group.id === groupId)) return false;
+  const filings = Object.fromEntries(
+    unfiledProjects(paths).map((path) => [pathKey(path), groupId]),
+  );
+  if (Object.keys(filings).length === 0) return true;
+  return (
+    markAutomaticFilings(filings) &&
+    saveProjectGroupAssignments({ ...loadProjectGroupAssignments(), ...filings })
+  );
+}
+
 /**
  * The workspace's folders that an import may open and rename. A locked or hidden project is left
  * as it is. Empty when the workspace itself is protected, or when its root is: a workspace sits
@@ -678,12 +777,9 @@ export function importWorkspaceGroup(
   const paths = importableWorkspaceFolders(name, file, folders, lock);
   if (!name.trim() || paths.length === 0) return null;
   const { linked, matches } = workspaceImportMatches(name, file, loadProjectGroups());
-  const group = fileProjects(
-    linked || matches.length === 1 ? matches[0] : undefined,
-    name,
-    unfiledProjects(paths),
-  );
-  if (group) linkProjectGroup(group.id, file, folders);
+  const group = ensureGroup(linked || matches.length === 1 ? matches[0] : undefined, name);
+  if (!group || !fileAutomatically(group.id, paths)) return null;
+  linkProjectGroup(group.id, file, folders);
   return group;
 }
 
@@ -709,22 +805,27 @@ export function unlinkProjectGroup(id: string): void {
 }
 
 /**
- * Moves `add` into the group and takes `remove` out of it in one save. A
- * project in `remove` that has since moved to another group is left there.
+ * Moves the projects the owner picked into the group. Changes nothing when the group is gone, or
+ * when it or one of the projects is locked or hidden.
  */
 export function changeProjectGroupMembers(
   id: string,
   add: readonly string[],
-  remove: readonly string[],
+  lock: LockSnapshot,
 ): void {
-  if (!loadProjectGroups().some((group) => group.id === id)) return;
+  if (
+    !loadProjectGroups().some((group) => group.id === id) ||
+    lock.lockedGroupIds.has(id) ||
+    add.some((path) => lock.lockedProjectKeys.has(pathKey(path)))
+  )
+    throw new Error(
+      t(
+        "The project could not be added to this group. Check your locked and hidden groups, then try again.",
+      ),
+    );
   const assignments = loadProjectGroupAssignments();
-  for (const path of remove) {
-    const key = pathKey(path);
-    if (assignments[key] === id) delete assignments[key];
-  }
   for (const path of add) assignments[pathKey(path)] = id;
-  if (!saveProjectGroupAssignments(assignments))
+  if (!saveProjectGroupAssignments(assignments, add))
     throw new Error(t("Could not save project group membership."));
 }
 

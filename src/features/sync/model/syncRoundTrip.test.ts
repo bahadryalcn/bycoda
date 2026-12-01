@@ -346,6 +346,41 @@ describe("sync over a key-sorting transport", () => {
     expect(host.ids("projectPath")).toEqual([id]);
   });
 
+  it("a first sync keeps another computer's filing over an automatic one, and sends the owner's", async () => {
+    const host = fakeHost();
+    const app = "remote://env-a/home/a/code/app";
+    const site = "remote://env-a/home/a/code/site";
+    const tool = "remote://env-a/home/a/code/tool";
+    const a = await makeDesktop("machine-a");
+    a.projects.setLocalHostEnvironmentId("env-a");
+    for (const name of ["app", "site", "tool"]) a.recents.rememberProject(`/home/a/code/${name}`);
+    a.groups.saveProjectGroups([{ id: "g1", name: "Work", collapsed: false, lockable: true }]);
+    a.groups.saveProjectGroupAssignments({
+      [pathKey("/home/a/code/app")]: "g1",
+      [pathKey("/home/a/code/tool")]: "g1",
+    });
+    await a.cycle(host);
+
+    const b = await makeDesktop("machine-b");
+    b.recents.rememberProject(app);
+    b.recents.rememberProject(site);
+    b.recents.rememberProject(tool);
+    b.groups.saveProjectGroups([{ id: "g2", name: "Home", collapsed: false }]);
+    b.groups.fileAutomatically("g2", [app]);
+    b.groups.setProjectGroupAssignment(site, "g2");
+    b.groups.setProjectGroupAssignment(tool, "g2");
+    for (let round = 0; round < 3; round += 1) {
+      await b.cycle(host);
+      await a.cycle(host);
+    }
+    expect(a.assignmentFor("/home/a/code/app")).toBe("g1");
+    expect(b.assignmentFor(app)).toBe("g1");
+    expect(a.assignmentFor("/home/a/code/site")).toBe("g2");
+    expect(b.assignmentFor(site)).toBe("g2");
+    expect(a.assignmentFor("/home/a/code/tool")).toBe("g2");
+    expect(b.assignmentFor(tool)).toBe("g2");
+  });
+
   it("an empty desktop joining later keeps the host's layout and group order", async () => {
     const host = fakeHost();
     const a = await makeDesktop("machine-a");

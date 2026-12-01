@@ -741,6 +741,26 @@ and projects line up as siblings. Lists such as defaults, **Move to group**, the
 project picker, usage, search results and group protection show a workspace as
 "Group / workspace", right after its group. Searching a group includes its workspaces.
 
+Opening a workspace file again keeps its projects where they are. Only listed projects
+that are not in a group or workspace yet join it, and the folder of an existing
+workspace is never moved. Folders added to the file later follow the same rule. Another
+file in the same folder gets its own workspace. If the workspace or its folder is locked
+or hidden, nothing is filed and a message appears. Session import also leaves grouped
+projects and workspace folders where they are. Once this computer knows where another
+computer filed a project, an import or a workspace file change does not replace that
+filing. Moves you make yourself still sync.
+
+When a folder is removed from the file, its project stays in the workspace, with the
+same lock and Personal or Work tag. A notice without names says that you can move it
+out. Removing the data of a workspace's own folder keeps the workspace in its group.
+**Add project to group** files only the folders you pick, and nothing if the group or
+one of those folders is locked or hidden.
+
+A folder added to the file of a locked or hidden workspace can still join it if it is
+not in a group or workspace yet. It is then hidden as well, and can get the workspace's
+tag, which can change its accounts. A folder shared by two locked workspaces does not
+appear on the phone.
+
 A workspace group is identified by its Workspace icon and tooltip. Its linked
 file, Git and lock controls appear with row interaction; Git change counts and
 link warnings stay visible. Narrow rail layouts retain their compact presentation.
@@ -804,10 +824,13 @@ not change, and the first row of the new chat links back to it. The link opens t
 source at that reply if that part is loaded. If another window has the source, that
 window only gets the focus and does not scroll. The new chat keeps
 the model, settings and account, and uses the same checkout. A managed workspace is
-never shared: the project's workspace setting chooses another place. If the checkout
-is gone, the chat cannot be branched. The whole history stays readable, and the first
-message gives the model a limited copy of it. If the new chat could not be created, a
-notice says why and has Retry. Retry does not make a second chat.
+never shared: the project's workspace setting chooses another place, and the first row
+says so (the project folder, or a new worktree without uncommitted changes). Handoffs
+and second opinions in the same project also say when they work in a different folder,
+if bycoda can compare the two. If the checkout is gone or the account is not available
+on that computer, the chat cannot be branched. The whole history stays readable, and the
+first message gives the model a limited copy of it. If the new chat could not be created,
+a notice says why and has Retry. Retry does not make a second chat.
 
 The notifications sheet lists pending requests and **Recent**, the common log of
 what the app announced (the last 100): questions, approvals, finished and failed
@@ -1013,8 +1036,8 @@ The details footer groups confirmation and log actions together.
 
 Type `/btw` in a chat to ask something about it without adding to the
 conversation. You can do this while a turn runs. The answer uses the chat up to
-its latest finished turn, and the chat's provider and account. It can only read.
-It never changes files, asks for an approval or joins the queue.
+its latest finished turn, and the chat's provider and account. It never joins the
+queue or asks for an approval.
 
 Each side question has its own tab, where you can ask more, stop, retry or delete
 it. The chat's Host stores them, so they survive a restart. If the Host stops
@@ -1023,6 +1046,15 @@ stays with **Retry**. A question that could not be sent also stays, on this
 device. Usage budgets that block new turns also block side questions.
 
 Claude, Codex, OpenCode, Pi and OMP can answer side questions. Cursor and Grok
-cannot, because neither has a mode that is sure to change nothing. If your version
-of Claude Code, Pi or OMP cannot be limited to reading, the question is not
-answered, and bycoda asks you to update it. OMP needs version 19.4.0 or newer.
+cannot, because bycoda cannot limit them to reading.
+
+Claude gets only Read, Grep and Glob, without MCP servers or its ordinary hooks;
+Codex uses its read-only sandbox; OpenCode gets a rule that denies its tools; and
+Pi and OMP start with tools, extensions and MCP turned off, while Pi also ignores
+the project's own Pi settings. These limits cover the agent's tools, but not, for
+example, hooks managed by an organization or plugins that run their own code.
+
+If your version of Claude Code, Pi or OMP cannot be limited to reading, the
+question is not answered, and bycoda asks you to update it. OMP needs version
+19.4.0 or newer. If the check of Pi or OMP itself fails, the question is not
+answered either, and bycoda shows the reason.

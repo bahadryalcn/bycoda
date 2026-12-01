@@ -1,10 +1,12 @@
 /** Public projects contract; exports stay explicit to preserve load isolation. */
 export {
-  assignProjectsToNamedGroup,
+  automaticFilingKeys,
+  fileImportedProjects,
   isNamedGroupTarget,
   isWorkspaceProjectGroup,
   loadProjectGroupAssignments,
   loadProjectGroups,
+  markAutomaticFilings,
   projectGroupAncestorIds,
   projectGroupIdsToExpand,
   projectGroupIncludesWorkspaceRoot,

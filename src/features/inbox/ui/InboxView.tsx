@@ -140,7 +140,7 @@ let rememberedWidth = DEFAULT_WIDTH;
 type Props = {
   pullRequestsOnly?: boolean;
   onPullRequestsOnlyChange?: (value: boolean) => void;
-  onOpenProject?: () => void | Promise<void>;
+  onOpenProject?: () => void | Promise<unknown>;
   onAsk: (item: InboxItem) => Promise<string>;
   onAskRestart: (item: InboxItem) => Promise<string>;
   onAskMount: (portal: InboxSessionPortal | null) => void;

@@ -12,11 +12,10 @@ import { parseCodeWorkspace } from "../model/codeWorkspace";
 import { saveWorkspaceProjectNames } from "../../workspace/model/tabGroups";
 import { reconcileLinkedWorkspace, setLinkedGroupStatus } from "../model/linkedWorkspace";
 import {
-  changeProjectGroupMembers,
+  fileAutomatically,
   loadProjectGroupAssignments,
   loadProjectGroups,
   projectGroupMembers,
-  unfiledProjects,
   updateProjectGroup,
 } from "../model/projectGroups";
 import { rememberImportedProjects, subscribeProjectPathsChanged } from "../model/recents";
@@ -37,8 +36,9 @@ const syncing = new Set<string>();
 /**
  * Brings one linked group in line with its `.code-workspace` file. A missing
  * or unparsable file only sets a warning on the group. Folders added to the
- * file join the rail, and the group unless they are already filed; folders
- * removed from it leave the group but stay projects, since sessions may live there.
+ * file join the rail, and the group unless they are already filed. Folders
+ * removed from it stay filed: taking one out could show a protected project or
+ * change its accounts, now or when the group locks again, so only the owner does that.
  */
 export async function syncLinkedGroup(groupId: string, onProjectsAdded: () => void): Promise<void> {
   if (syncing.has(groupId)) return;
@@ -99,7 +99,8 @@ export async function syncLinkedGroup(groupId: string, onProjectsAdded: () => vo
         rememberImportedProjects(added.map((path) => ({ path, lastUsedAt: Date.now() })));
         onProjectsAdded();
       }
-      changeProjectGroupMembers(groupId, unfiledProjects(added), result.toDetach);
+      if (!fileAutomatically(groupId, added))
+        throw new Error(t("Could not save project group membership."));
       const linked = result.linked.filter((path) => !missing.has(pathKey(path)));
       // The first sync follows an import, which leaves projects that another group protects alone.
       const { lockedProjectKeys } = getGroupLockView().lock;
@@ -117,20 +118,14 @@ export async function syncLinkedGroup(groupId: string, onProjectsAdded: () => vo
     });
     setLinkedGroupStatus(groupId, null);
 
-    if (result.toDetach.length > 0) {
+    // No names or paths: notification history keeps this text after a group locks again.
+    if (result.unlisted.length > 0) {
       toast.show({
         tone: "info",
-        title: t("Workspace group updated"),
-        message:
-          result.toDetach.length === 1
-            ? t(
-                'This folder was removed from {p0} and taken out of the group "{p1}". The projects and their sessions are still in the rail:\n\n{p2}',
-                { p0: file, p1: current.name, p2: result.toDetach.join("\n") },
-              )
-            : t(
-                'These folders were removed from {p0} and taken out of the group "{p1}". The projects and their sessions are still in the rail:\n\n{p2}',
-                { p0: file, p1: current.name, p2: result.toDetach.join("\n") },
-              ),
+        title: t("Workspace file changed"),
+        message: t(
+          "Folders were removed from a workspace file. Their projects stay where they are, but you can move them out of the workspace.",
+        ),
       });
     }
   } catch (error) {

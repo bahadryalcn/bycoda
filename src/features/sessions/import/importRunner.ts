@@ -15,7 +15,7 @@ import { t } from "../../../shared/i18n";
 import { pathKey } from "../../../shared/lib/paths";
 import { proposeProjectGroups } from "../../projects/public/importGrouping";
 import {
-  assignProjectsToNamedGroup,
+  fileImportedProjects,
   isNamedGroupTarget,
   loadProjectGroupAssignments,
   loadProjectGroups,
@@ -482,7 +482,7 @@ export async function runSessionImport(input: {
           .map(({ target }) => target.cwd);
         const { lockedGroupIds } = getGroupLockView().lock;
         for (const group of planProjectGroups(real, placeholders)) {
-          if (assignProjectsToNamedGroup(group.name, group.paths, lockedGroupIds)) {
+          if (fileImportedProjects(group.name, group.paths, lockedGroupIds)) {
             summary.groups.push(group.name);
           }
         }

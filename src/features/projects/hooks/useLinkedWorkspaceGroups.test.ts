@@ -12,6 +12,9 @@ import {
   saveProjectGroups,
 } from "../model/projectGroups";
 import { saveWorkspaceProjectNames, saveAutoTabGroupLabel } from "../../workspace/model/tabGroups";
+import { computeLockSnapshot } from "../../group-lock/model/lockState";
+import { effectiveProjectKinds } from "../model/projectKinds";
+import { toast } from "../../../shared/ui/ToastRegion";
 import { syncLinkedGroup } from "./useLinkedWorkspaceGroups";
 
 const { readTextFile, listDir } = vi.hoisted(() => ({
@@ -37,8 +40,11 @@ const a = "/work/pf-account/srv";
 const b = "/work/pf-payment/srv";
 beforeEach(() => {
   localStorage.clear();
+  lock.lockedGroupIds.clear();
   lock.lockedProjectKeys.clear();
-  vi.clearAllMocks();
+  vi.restoreAllMocks();
+  readTextFile.mockReset();
+  listDir.mockReset().mockResolvedValue([]);
 });
 
 it("files only unfiled folders, so a sync never moves a project, a root or its workspace", async () => {
@@ -68,6 +74,49 @@ it("files only unfiled folders, so a sync never moves a project, a root or its w
     "/work/new": "wallet",
   });
   expect(projectDisplayName(b)).toBe(name);
+});
+
+it.each([
+  ["locked", true],
+  ["hidden", true],
+  ["open but lockable", false],
+])("keeps a removed folder filed in a %s, tagged workspace", async (_case, isProtected) => {
+  saveProjectGroups([
+    {
+      id: "wallet",
+      name: "Shop",
+      collapsed: false,
+      kind: "work",
+      lockable: true,
+      workspaceFile: file,
+      workspaceFolders: [a, b],
+    },
+  ]);
+  saveProjectGroupAssignments({ [a]: "wallet", [b]: "wallet" });
+  if (isProtected) {
+    lock.lockedGroupIds.add("wallet");
+    lock.lockedProjectKeys.add(a).add(b);
+  }
+  const show = vi.spyOn(toast, "show").mockImplementation(() => "");
+  readTextFile.mockResolvedValue(JSON.stringify({ folders: [{ path: "pf-account/srv" }] }));
+  await syncLinkedGroup("wallet", vi.fn());
+
+  expect(loadProjectGroupAssignments()).toEqual({ [a]: "wallet", [b]: "wallet" });
+  expect(loadProjectGroups()[0].workspaceFolders).toEqual([a]);
+  expect(effectiveProjectKinds()).toEqual({ [a]: "work", [b]: "work" });
+  const { lockedProjectKeys } = computeLockSnapshot({
+    groups: loadProjectGroups(),
+    assignments: loadProjectGroupAssignments(),
+    hasPassword: true,
+    unlocked: new Set(),
+  });
+  expect(lockedProjectKeys.has(b)).toBe(true);
+
+  // Notification history keeps this text, so it never names anything, even while it is open.
+  expect(show).toHaveBeenCalledTimes(1);
+  expect(JSON.stringify(show.mock.calls)).not.toMatch(/Shop|wallet|pf-|\/work/);
+  await syncLinkedGroup("wallet", vi.fn());
+  expect(show).toHaveBeenCalledTimes(1);
 });
 
 it("keeps aliases across import, reopen and sync without replacing project/session records", async () => {
