@@ -101,7 +101,7 @@ export function messageCardBlock(
   cards: MessageCards | undefined,
 ): Pick<Block, "noteCard" | "inboxCard" | "secondOpinion"> {
   if (cards?.secondOpinion) {
-    const { source: _source, ...secondOpinion } = cards.secondOpinion;
+    const { source: _source, model: _model, ...secondOpinion } = cards.secondOpinion;
     return { secondOpinion };
   }
   return {

@@ -1,5 +1,7 @@
 import { remoteSessionFor } from "../../../features/connections/model/connections";
+import { discardRunningTasks, hasRunningTask } from "../../../features/connections/model/keptTasks";
 import { remoteCreateIntent } from "../../../features/connections/model/remoteCreateIntent";
+import { sendInProgress } from "../../../features/connections/model/sendInProgress";
 import { hostSessionBinding } from "../../../features/connections/model/sessionExecutionBinding";
 import { clearUnsentRows, hasUnsentRows } from "../../../features/sessions/model/draftCache";
 import { t } from "../../../shared/i18n";
@@ -17,14 +19,22 @@ function hasChat(sessionId: string): boolean {
 
 /** The panes whose unsent message, or message being sent, nothing could reach after a close. */
 export function panesLosingUnsent(sessionIds: readonly string[]): string[] {
-  return sessionIds.filter((id) => !hasChat(id) && (hasUnsentRows(id) || !!remoteCreateIntent(id)));
+  return sessionIds.filter(
+    (id) =>
+      !hasChat(id) &&
+      (hasUnsentRows(id) ||
+        hasRunningTask(id) ||
+        !!remoteCreateIntent(id) ||
+        // A message that is still being prepared may not be saved anywhere yet.
+        sendInProgress(id)),
+  );
 }
 
 export function confirmLosingUnsent(): Promise<boolean> {
   return confirmInApp({
     title: t("Close with an unsent message?"),
     message: t(
-      "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat.",
+      "A message here was not sent or is still being sent. Its chat does not exist yet, so closing deletes an unsent message. One that is already on its way may still start a chat or create a task.",
     ),
     confirmLabel: t("Delete and close"),
     tone: "danger",
@@ -33,7 +43,11 @@ export function confirmLosingUnsent(): Promise<boolean> {
 
 /** Only for closed panes whose loss the owner approved. A chat that exists by now keeps its own. */
 export function clearLostUnsent(approved: Iterable<string>): void {
-  for (const id of approved) if (!hasChat(id) && hasUnsentRows(id)) clearUnsentRows(id);
+  for (const id of approved) {
+    if (hasChat(id)) continue;
+    discardRunningTasks(id);
+    if (hasUnsentRows(id)) clearUnsentRows(id);
+  }
 }
 
 /**

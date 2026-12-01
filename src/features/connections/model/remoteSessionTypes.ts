@@ -40,6 +40,8 @@ export type OptimisticTurn = {
   ciContext?: string;
   /** An AI wrote the text. It stays with the message, also when it is sent again. */
   agentText?: true;
+  /** The app sends it without the owner. Try again is the owner's, so it is saved without this. */
+  automatic?: true;
   onTurnEnded?: (outcome: TurnOutcome) => void;
   startedAt: number;
   turnModel: NonNullable<Block["turnModel"]>;
@@ -50,4 +52,12 @@ export type OptimisticTurn = {
   saved?: boolean;
   /** The Host refused it for good. Its id is settled, so sending it again takes a new one. */
   refused?: boolean;
+  /** It has a saved row, which only the handover before dispatch removes. Never keep a new one. */
+  unsent?: true;
+  /** Set right before the outbox takes it. From then on, Stop leaves it to the outbox. */
+  admitting?: true;
+  /** Its message is already kept or given back, so this attempt must do nothing more with it. */
+  stopped?: true;
+  /** The owner sent it as a `!command`. It never lets the text run: it only goes back to the composer. */
+  command?: true;
 };

@@ -19,14 +19,26 @@ export function UnsentMessages({
   messages,
   hostLabel,
   disabled,
+  checking,
+  blockedReason,
+  sending,
   onRetry,
+  onPutBack,
   onRemove,
   onUnlock = unlock,
 }: {
   messages: readonly UnsentMessage[];
   hostLabel: string;
   disabled: boolean;
+  /** Messages whose earlier attempt is still being checked. */
+  checking?: ReadonlySet<string>;
+  /** Why nothing here can be sent again. Deleting still works. */
+  blockedReason?: string;
+  /** Messages that a window is sending now. They have no actions. */
+  sending?: readonly string[];
   onRetry: (commandId: string) => void;
+  /** Puts a `!command` into the message box. It has no Try again. */
+  onPutBack?: (commandId: string) => void;
   onRemove: (commandId: string) => void;
   /** Makes a message that went back to the message box usable here again. */
   onUnlock?: (commandId: string) => void;
@@ -51,12 +63,16 @@ export function UnsentMessages({
       <ul className="flex max-h-60 min-w-0 flex-col gap-2 overflow-y-auto">
         {messages.map(({ turn, reason, saveError, returning }) => {
           const name = turn.text || turn.attachments.map((file) => file.name).join(", ");
+          const beingSent = !returning && !!sending?.includes(turn.commandId);
+          const shownReason = beingSent
+            ? t("This message is already being sent. Wait until that is finished.")
+            : reason;
           return (
             <li key={turn.commandId} className="flex min-w-0 flex-col gap-1">
               <Text truncate>{name}</Text>
-              {reason ? (
+              {shownReason ? (
                 <Text tone="muted" wrap="anywhere">
-                  {reason}
+                  {shownReason}
                 </Text>
               ) : null}
               {saveError ? (
@@ -82,16 +98,23 @@ export function UnsentMessages({
                   >
                     {t("Use this copy")}
                   </Button>
-                ) : (
+                ) : beingSent ? null : (
                   <>
                     <Button
                       size="sm"
-                      disabled={disabled}
-                      disabledReason={t("The host is not connected.")}
+                      disabled={disabled || !!blockedReason || !!checking?.has(turn.commandId)}
+                      disabledReason={
+                        blockedReason ??
+                        (disabled
+                          ? t("The host is not connected.")
+                          : t("Checking whether this message was already sent."))
+                      }
                       aria-description={name}
-                      onClick={() => onRetry(turn.commandId)}
+                      onClick={() =>
+                        turn.command ? onPutBack?.(turn.commandId) : onRetry(turn.commandId)
+                      }
                     >
-                      {t("Try again")}
+                      {turn.command ? t("Put in message box") : t("Try again")}
                     </Button>
                     <Button
                       size="sm"

@@ -2112,7 +2112,6 @@ function Workspace({
     windowTransferPending,
     windowTransferPendingRef,
     movingWindows,
-    onUsageLimitResume,
   });
 
   useUsageLimitFailover({

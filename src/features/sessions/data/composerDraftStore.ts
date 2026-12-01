@@ -14,6 +14,7 @@ import {
   UNSENT_ROW_PREFIX,
 } from "../model/draftCache";
 import { draftFingerprint } from "../model/draftFingerprint";
+import { draftWritesFree } from "../model/draftHandover";
 import {
   droppedAttachmentsNotice,
   composerDraftBytes,
@@ -173,6 +174,8 @@ function write(sessionId: string, parent?: PersistenceWork): Promise<void> {
       [sessionId],
       "draft",
       async (work) => {
+        // A message that just left this composer must be saved before its draft is emptied.
+        await draftWritesFree(sessionId);
         const active = inFlight.get(sessionId);
         if (active) {
           await active;

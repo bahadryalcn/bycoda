@@ -389,6 +389,8 @@ export async function prepareUnsentRetry(
     const before = entries.get(entry.key);
     if (!before?.saved || before.item.returning) return undefined;
     const { turn } = before.item;
+    // A command only goes back to the message box, where the owner can run it.
+    if (turn.command) return undefined;
     if (turn.refused || remoteRequestPastRetryLimit(turn.commandId)) {
       const next = { ...turn, commandId: newRequestId(), refused: false };
       put({ ...before, saved: false, item: { ...before.item, turn: next } });
@@ -822,6 +824,7 @@ async function persistable({ environmentId, item: { turn, reason, returning } }:
       turnModel: turn.turnModel,
       ...(returning ? { returning: true } : {}),
       ...(turn.refused ? { refused: true } : {}),
+      ...(turn.command ? { command: true } : {}),
       ...(turn.draft ? { draft: true } : {}),
       ...(turn.draftBlockId ? { draftBlockId: turn.draftBlockId } : {}),
       ...(turn.planBlockId ? { planBlockId: turn.planBlockId } : {}),
@@ -906,6 +909,8 @@ function restoreMessage(saved: Record<string, unknown>, files: unknown): UnsentM
       ciContext: text(saved.ciContext),
       // Any saved value counts: a damaged mark must not give the text the owner's rights.
       ...(saved.agentText === undefined ? {} : { agentText: true as const }),
+      // Any saved value counts: a damaged mark must not let Try again send a command as a message.
+      ...(saved.command === undefined ? {} : { command: true as const }),
       draftBlockId: text(saved.draftBlockId),
       planBlockId: text(saved.planBlockId),
       draft: saved.draft === true,

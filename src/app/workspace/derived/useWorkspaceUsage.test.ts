@@ -38,7 +38,6 @@ it("retains reset timers across unrelated stream updates and reacts to reset cha
     windowTransferPending: false,
     windowTransferPendingRef: { current: false },
     movingWindows: new Set<string>(),
-    onUsageLimitResume: vi.fn(),
   };
   const container = document.createElement("div");
   const root = createRoot(container);

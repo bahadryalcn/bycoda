@@ -9,7 +9,7 @@ import { registerRemoteSessionActions } from "../../../features/connections/mode
 import { newSession, type Block, type Session } from "../../../features/sessions/model/session";
 import { newTab } from "../../../features/workspace/model/layout";
 import { toast } from "../../../shared/ui/ToastRegion";
-import { sessionFromContext } from "./handoffSession";
+import { secondOpinionSession, sessionFromContext } from "./handoffSession";
 import { useSecondOpinion, type SecondOpinionDeps } from "./useSecondOpinion";
 
 const target = { harness: "codex" as const, model: "codex:test", modelSettings: {} };
@@ -115,9 +115,22 @@ it("opens the reviewer first, then sends the Host's request once", async () => {
     session.id,
     context.preview.contextText,
     [],
-    expect.objectContaining({ secondOpinion: { ...secondOpinion, source: context.source } }),
+    expect.objectContaining({
+      secondOpinion: { ...secondOpinion, model: session.model, source: context.source },
+    }),
   );
   expect(show.mock.calls.every(([options]) => options.tone === "info")).toBe(true);
+});
+
+it("names the new chat's model when the target's id changes", () => {
+  const alias = { harness: "claude" as const, model: "opus", modelSettings: {} };
+  const { session, secondOpinion: sent } = secondOpinionSession(
+    newSession("codex", "/shop"),
+    alias,
+    context,
+  );
+  expect(session.model).not.toBe(alias.model);
+  expect(sent.model).toBe(session.model);
 });
 
 it("leaves the helpers open unless the target chose any, also for the source's own model", () => {
@@ -129,8 +142,12 @@ it("leaves the helpers open unless the target chose any, also for the source's o
   expect(saved({}, { ...source, harness: "codex", model: target.model })).toMatchObject({
     helpersOpen: true,
   });
-  for (const choice of [{ crossAdvisor: "null" }, { crossSubagents: "[]" }, { advisor: "off" }])
-    expect(saved(choice as Record<string, string>)).not.toHaveProperty("helpersOpen");
+  const choices: Record<string, string>[] = [
+    { crossAdvisor: "null" },
+    { crossSubagents: "[]" },
+    { advisor: "off" },
+  ];
+  for (const choice of choices) expect(saved(choice)).not.toHaveProperty("helpersOpen");
 });
 
 it("never shares a managed workspace or needs a project", async () => {

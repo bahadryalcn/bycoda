@@ -18,15 +18,12 @@ const Source = z.strictObject({
   title: line(10_000),
 });
 
-/** The model it asks is checked when it arrives, and never shown. */
-type AskedSecondOpinion = SentSecondOpinion & { model?: string };
-
 /** What the message shows; the link back is its own row. */
 export function shownSecondOpinion({
   source: _source,
   model: _model,
   ...shown
-}: AskedSecondOpinion): SecondOpinionMeta {
+}: SentSecondOpinion): SecondOpinionMeta {
   return shown;
 }
 
@@ -35,7 +32,7 @@ export function shownSecondOpinion({
  * the chat with the Host catalog's id, so ids are matched the way the app matches them.
  */
 export function secondOpinionFits(
-  { to, model }: AskedSecondOpinion,
+  { to, model }: SentSecondOpinion,
   session: { harness: string; model: string },
 ): boolean {
   if (to !== session.harness) return false;
@@ -43,7 +40,7 @@ export function secondOpinionFits(
 }
 
 /** Validates the second opinion metadata a session command may carry. */
-export function secondOpinionMeta(value: unknown): AskedSecondOpinion | undefined {
+export function secondOpinionMeta(value: unknown): SentSecondOpinion | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new Error("Invalid second opinion metadata");

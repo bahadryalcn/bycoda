@@ -138,17 +138,22 @@ const initial: Session = {
     {
       id: "edit-message",
       role: "user",
-      text: "Inspect the attached report and improve the result.",
-      attachments: [
-        {
-          id: "report",
-          kind: "file",
-          name: "report.csv",
-          mimeType: "text/csv",
-          size: 15,
-          data: btoa("Name,Value\nA,1\n"),
-        },
-      ],
+      text: query.has("only") ? "" : "Inspect the attached report and improve the result.",
+      ...(query.has("card")
+        ? { noteCard: { id: "note", slug: "hours", title: "Opening hours" } }
+        : {}),
+      attachments: query.has("only")
+        ? []
+        : [
+            {
+              id: "report",
+              kind: "file",
+              name: "report.csv",
+              mimeType: "text/csv",
+              size: 15,
+              data: btoa("Name,Value\nA,1\n"),
+            },
+          ],
     },
     {
       id: "later-answer",

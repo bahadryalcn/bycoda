@@ -45,8 +45,17 @@ const refused: UnsentMessage[] = [
   },
 ];
 
+const stopped = message("command", "!dir", "The turn was stopped before this message was sent.");
+const command: UnsentMessage = { ...stopped, turn: { ...stopped.turn, command: true } };
+
 function Fixture() {
-  const [messages, setMessages] = useState(refused);
+  const [messages, setMessages] = useState(() =>
+    params.get("state") === "command"
+      ? [command]
+      : params.get("state") === "sending"
+        ? refused.slice(1, 2)
+        : refused,
+  );
   const remove = (id: string) =>
     setMessages((list) => list.filter((item) => item.turn.commandId !== id));
   const unlock = (id: string) =>
@@ -60,7 +69,15 @@ function Fixture() {
         messages={messages}
         hostLabel="Studio PC"
         disabled={params.get("offline") === "1"}
+        checking={params.get("state") === "checking" ? new Set(["one"]) : undefined}
+        blockedReason={
+          params.get("state") === "blocked"
+            ? "This conversation was deleted on the machine. Your message is kept."
+            : undefined
+        }
+        sending={params.get("state") === "sending" ? ["two"] : undefined}
         onRetry={remove}
+        onPutBack={remove}
         onRemove={remove}
         onUnlock={unlock}
       />

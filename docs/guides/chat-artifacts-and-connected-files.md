@@ -99,11 +99,14 @@ what the agent is asked to do. `/task` saves your request as a to-do task,
 and `/automation` opens a proposal for you to review. These two start no turn,
 so you can use them while the agent works, and an attached note or inbox item
 stays in the composer. If a task can't be created, your text returns to the
-composer. If you have typed something new, the notice keeps your request and
-offers **Try again**. If the connection drops before the result arrives, send the
+composer. If you have typed something new, or the chat is closed, your text stays
+with the chat as an unsent message with the reason and **Try again**. If the
+connection drops before the result arrives, send the
 same text again within 24 hours. If the first try had created the task, bycoda
 says so and offers **Open** and **Create new task**. If that task was deleted, or
 bycoda can no longer check, it creates nothing until you choose **Create new task**.
+The same applies if you moved the empty chat to another project or computer. If you
+send the same text from two windows at the same time, bycoda creates one task.
 
 A `/task` in a queued message or sent from mobile creates a to-do task without
 starting a turn. If you press **Stop** after the task was created, the task stays.

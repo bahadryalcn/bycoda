@@ -93,6 +93,7 @@ it("marks a second opinion, keeps its link out of the block and never queues it"
   const secondOpinion = {
     ...meta,
     source: { sessionId: "host-chat", blockId: "reply", title: "Shop search" },
+    model: "codex:chosen",
   };
   expect(submittedCards({ secondOpinion }, { asDraft: false })).toEqual({ secondOpinion });
   expect(messageCardBlock({ secondOpinion })).toEqual({ secondOpinion: meta });

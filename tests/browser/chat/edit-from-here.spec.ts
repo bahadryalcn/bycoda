@@ -288,3 +288,9 @@ for (const history of [false, true]) {
     }
   });
 }
+
+test("names the cards that do not return", async ({ page }) => {
+  await open(page, "card");
+  await expect(dialog(page)).toContainText("These do not return to the composer:");
+  await expect(dialog(page)).toContainText("Opening hours");
+});

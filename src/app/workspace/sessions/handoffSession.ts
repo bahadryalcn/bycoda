@@ -50,13 +50,15 @@ export function secondOpinionSession(
   const { contextText, secondOpinion } = context.preview;
   // Without it the Host would read the quoted reply as the owner's own words.
   if (!secondOpinion) throw new Error("The Host did not return a second-opinion request.");
+  const session: Session = {
+    ...sessionFromContext(source, target, context),
+    title: formatSessionTitle(target.harness, SECOND_OPINION_TITLE),
+  };
   return {
-    session: {
-      ...sessionFromContext(source, target, context),
-      title: formatSessionTitle(target.harness, SECOND_OPINION_TITLE),
-    },
+    session,
     text: contextText,
-    secondOpinion: { ...secondOpinion, source: context.source },
+    // The new chat can have another id than the target, such as for an alias.
+    secondOpinion: { ...secondOpinion, model: session.model, source: context.source },
   };
 }
 

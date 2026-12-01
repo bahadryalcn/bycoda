@@ -16,6 +16,8 @@ export type AgentTextOptions = ComposerTurnOptions &
   AgentTextMark & {
     /** Called with the reason when the pane refuses the message at once. */
     onRefused?: (reason: string) => void;
+    /** The saved id of an unsent message. It is sent under this id, never queued or run as a command. */
+    unsentId?: string;
   };
 
 export const agentTextMark = (from: AgentTextMark | undefined): AgentTextMark =>

@@ -17,6 +17,10 @@ export type UnsentMessage = {
   returning?: true;
 };
 
+/** Whether a request sends a message, so it may have an unsent row. */
+export const sendsMessage = (command: HostCommand): boolean =>
+  ["create", "send", "steer", "draft", "compact", "shell"].includes(command.type);
+
 /** The id of the message a request sends, which is also the id of its block. */
 export function commandMessageId(command: HostCommand, followup?: HostCommand): string {
   return command.type === "create"
@@ -39,7 +43,8 @@ export function refusedCommandTurn(
     message?.type !== "send" &&
     message?.type !== "steer" &&
     message?.type !== "draft" &&
-    message?.type !== "compact"
+    message?.type !== "compact" &&
+    message?.type !== "shell"
   )
     return undefined;
   if ("queued" in message && message.queued) return undefined;
@@ -52,6 +57,14 @@ export function refusedCommandTurn(
   };
   if (message.type === "compact")
     return { ...turn, text: "/compact", attachments: [], intent: "default" };
+  if (message.type === "shell")
+    return {
+      ...turn,
+      text: `!${message.line}`,
+      attachments: [],
+      intent: "default",
+      command: true,
+    };
   const attachments = (message.attachments ?? []).map((file) => ({
     ...file,
     hostEnvironmentId: environmentId,

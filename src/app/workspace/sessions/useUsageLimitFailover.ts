@@ -23,6 +23,7 @@ import {
 import { loadUsageLimitFailover } from "../../../features/settings/public/settings";
 import type { HarnessEvent } from "../../../integrations/harness";
 import { t } from "../../../shared/i18n";
+import { type Submit } from "../helpers/types";
 
 /** Shared with the footer: providers rate-limit the quota endpoint. */
 const LIMITS_MAX_AGE_MS = 60_000;
@@ -40,7 +41,7 @@ export interface UsageLimitFailoverDeps {
     model: string,
     accountId?: string,
   ) => Promise<void>;
-  onSubmit: (sessionId: string, text: string) => void;
+  onSubmit: (...args: Parameters<Submit>) => unknown;
 }
 
 function accountOf(session: Pick<Session, "harness" | "providerAccountId" | "providerSessionId">) {
@@ -192,5 +193,5 @@ async function runFailover(
     (target.providerAccountId !== undefined && accountOf(switched) !== target.providerAccountId)
   )
     return;
-  onSubmit(session.id, RESUME_PROMPT);
+  onSubmit(session.id, RESUME_PROMPT, [], { automatic: true });
 }
