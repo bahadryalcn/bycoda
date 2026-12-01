@@ -32,12 +32,12 @@ export function useCitedTurnHistory({
   const attempted = useRef("");
   const loadedToken = visible && jump?.loadedOnly ? jump.token : undefined;
   const loaded = loadedToken !== undefined && blocks.some((block) => block.id === jump?.blockId);
-  // Tells the jump store that this pane shows the chat; hiding or closing the pane ends the jump.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Tells the jump store that this pane shows the chat; hiding or closing the pane ends the jump.
   useEffect(
     () => (loadedToken === undefined ? undefined : viewLoadedTranscriptJump(loadedToken)),
     [loadedToken],
   );
-  // Times out a jump whose loaded block cannot be reached, so a later update never moves the chat.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Times out a jump whose loaded block cannot be reached, so a later update never moves the chat.
   useEffect(() => {
     if (loadedToken === undefined || !loaded) return;
     const timer = setTimeout(() => dropTranscriptJump(loadedToken), LOADED_JUMP_WAIT_MS);

@@ -74,12 +74,12 @@ export function useDraftTarget(input: DraftTargetInput): {
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- hands the committed place to a waiting send, which reads it outside React
   useLayoutEffect(() => {
     latest.current = { place, online };
-    for (const wake of [...waiting]) wake();
+    for (const wake of waiting) wake();
   });
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- ends the wait of a send when its pane closes, so its message is kept
   useEffect(
     () => () => {
-      for (const wake of [...waiting]) wake();
+      for (const wake of waiting) wake();
     },
     [waiting],
   );

@@ -410,7 +410,9 @@ describe("Operator", () => {
     const reply = { kind: "answered" as const, answers: { q1: ["The cart"] } };
     // Only the owner's answer may start skills.
     expect(t.provider.answer).toHaveBeenCalledExactlyOnceWith(
-      ...[t.id, 9, reply],
+      t.id,
+      9,
+      reply,
       ...(stays ? [true] : []),
     );
     expect(await t.covered()).toBe(stays);

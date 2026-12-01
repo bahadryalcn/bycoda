@@ -220,7 +220,7 @@ export function unresolvedFileMentions(text: string, paths: readonly string[]): 
     const name = raw.replace(/[.,;:!?)\]}"']+$/, "");
     if (!isTokenSafe(name) || name.includes(":")) continue;
     if (
-      /\/$/.test(name) ||
+      name.endsWith("/") ||
       /\/.*[^/]\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(name) ||
       FILE_NAME.test(name)
     )

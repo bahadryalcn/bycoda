@@ -1,6 +1,6 @@
 import type { LockSnapshot } from "../../group-lock/public/lockState";
 import { withRoomPrivacyMutation } from "../../group-lock/public/roomPrivacy";
-import { t } from "../../../shared/i18n";
+import { t, type t as translator } from "../../../shared/i18n";
 import { parentPath, pathKey, rebasePath, slash } from "../../../shared/lib/paths";
 import { moveIdByStep, orderByIds, type MoveStep } from "../../../shared/lib/reorder";
 import { normalizeProjectMascotName } from "./projectMascots";
@@ -226,28 +226,34 @@ export function projectGroupChain(
   return groupChainFrom(projectOwnerGroupId(path, groups, assignments), groups, assignments);
 }
 
-export type ProjectGroupNode = {
-  group: ProjectGroup;
-  workspace: boolean;
+type ProjectGroupEntry = { group: ProjectGroup; workspace: boolean; parent?: ProjectGroup };
+
+export type ProjectGroupNode = Omit<ProjectGroupEntry, "parent"> & {
   /** The name to show in a flat list: a workspace in a group reads "Group / workspace". */
   label: string;
 };
+
+/** What a flat list calls the entry. Components pass the `t` of `useT()`. */
+export const projectGroupLabel = (
+  { group, parent }: ProjectGroupEntry,
+  translate: typeof translator,
+): string => (parent ? translate("{p0} / {p1}", { p0: parent.name, p1: group.name }) : group.name);
 
 /**
  * The one flat order for every list of groups: each group, then the workspaces in it. A parent
  * the caller left out (hidden or locked) is never named.
  */
-export function projectGroupTree(
+export function projectGroupEntries(
   groups: readonly ProjectGroup[],
   assignments: Record<string, string>,
-): ProjectGroupNode[] {
+): ProjectGroupEntry[] {
   const parents = new Map(
     groups.map((group) => [group.id, projectGroupParentId(group, groups, assignments)]),
   );
-  const node = (group: ProjectGroup, parent?: ProjectGroup): ProjectGroupNode => ({
+  const node = (group: ProjectGroup, parent?: ProjectGroup): ProjectGroupEntry => ({
     group,
     workspace: isWorkspaceProjectGroup(group),
-    label: parent ? t("{p0} / {p1}", { p0: parent.name, p1: group.name }) : group.name,
+    parent,
   });
   return groups
     .filter((group) => !parents.get(group.id))
@@ -257,6 +263,18 @@ export function projectGroupTree(
         .filter((group) => parents.get(group.id) === parent.id)
         .map((group) => node(group, parent)),
     ]);
+}
+
+/** The entries with their names in the current language. */
+export function projectGroupTree(
+  groups: readonly ProjectGroup[],
+  assignments: Record<string, string>,
+): ProjectGroupNode[] {
+  return projectGroupEntries(groups, assignments).map((entry) => ({
+    group: entry.group,
+    workspace: entry.workspace,
+    label: projectGroupLabel(entry, t),
+  }));
 }
 
 function groupChainFrom(

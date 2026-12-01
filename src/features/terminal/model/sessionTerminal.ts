@@ -5,24 +5,24 @@ import { canOpenTerminalIn } from "../../projects/public/recents";
 import type { Session } from "../../sessions";
 import { sessionWorkCwd } from "../../sessions/public/session";
 
+export type TerminalSession = Pick<
+  Session,
+  | "id"
+  | "cwd"
+  | "worktreeCwd"
+  | "worktreeRemoved"
+  | "scratchWorkspace"
+  | "hostBinding"
+  | "remoteExecutionEnvironmentId"
+>;
+
 /**
  * The folder a conversation's terminal opens in: its worktree, otherwise its project. A folder on
  * another computer is always a `remote://` path, so it can never open a shell here. Undefined when
  * the conversation has no folder a terminal can reach: a removed worktree, or a conversation
  * without a project on another computer.
  */
-export function sessionTerminalCwd(
-  session: Pick<
-    Session,
-    | "id"
-    | "cwd"
-    | "worktreeCwd"
-    | "worktreeRemoved"
-    | "scratchWorkspace"
-    | "hostBinding"
-    | "remoteExecutionEnvironmentId"
-  >,
-): string | undefined {
+export function sessionTerminalCwd(session: TerminalSession): string | undefined {
   if (session.worktreeRemoved) return undefined;
   const remote = parseRemotePath(session.cwd);
   if (remote) {

@@ -16,7 +16,8 @@ import {
   isNamedGroupTarget,
   loadProjectGroups,
   loadProjectGroupAssignments,
-  projectGroupTree,
+  projectGroupEntries,
+  projectGroupLabel,
   saveProjectGroupAssignments,
   type ProjectGroup,
 } from "../model/projectGroups";
@@ -70,6 +71,8 @@ export function ProjectMultiSelect({
   const [menu, setMenu] = useState<{
     anchor: HTMLElement;
     point?: { x: number; y: number };
+    /** Read when the menu opens, because React cannot see the saved assignments change. */
+    assignments: Record<string, string>;
   } | null>(null);
   const [newGroupAnchor, setNewGroupAnchor] = useState<HTMLElement | null>(null);
   const [name, setName] = useState("");
@@ -128,10 +131,10 @@ export function ProjectMultiSelect({
   const groupItems: ExplorerMenuItem[] = [
     { kind: "item", id: "new", label: t("New group…") },
     { kind: "sep" },
-    ...projectGroupTree(groups, loadProjectGroupAssignments()).map(({ group, label }) => ({
+    ...projectGroupEntries(groups, menu?.assignments ?? {}).map((entry) => ({
       kind: "item" as const,
-      id: `group:${group.id}`,
-      label,
+      id: `group:${entry.group.id}`,
+      label: projectGroupLabel(entry, t),
     })),
     { kind: "item", id: "ungrouped", label: t("Ungrouped") },
   ];
@@ -180,6 +183,9 @@ export function ProjectMultiSelect({
         ]
       : []),
   ];
+  const openActions = useStableCallback((anchor: HTMLElement, point?: { x: number; y: number }) =>
+    setMenu({ anchor, point, assignments: loadProjectGroupAssignments() }),
+  );
   const pick = (id: string) => {
     const trigger = menu?.anchor ?? null;
     setMenu(null);
@@ -209,7 +215,7 @@ export function ProjectMultiSelect({
         rememberAnchor: setAnchor,
         clear: reset,
         selectAll,
-        openActions: (anchor, point) => setMenu({ anchor, point }),
+        openActions,
       }}
     >
       {error && !newGroupAnchor ? (

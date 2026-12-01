@@ -755,7 +755,7 @@
       "cross-feature-deep-import": 1
     },
     "src/features/projects/model/projectData.ts": {
-      "cross-feature-deep-import": 2
+      "cross-feature-deep-import": 1
     },
     "src/features/projects/model/projectGroups.ts": {
       "cross-feature-deep-import": 1
@@ -889,7 +889,7 @@
       "cross-feature-deep-import": 1
     },
     "src/features/quick-composer/ui/useQuickPickers.ts": {
-      "cross-feature-deep-import": 4
+      "cross-feature-deep-import": 3
     },
     "src/features/search/model/appSearch.ts": {
       "cross-feature-deep-import": 7

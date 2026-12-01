@@ -152,7 +152,7 @@ function isHidden(element: Element): boolean {
 }
 
 const EMOJI =
-  /^(?:(?![©®™])\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|[0-9#*]️?⃣|\p{Emoji_Modifier}|[‍️\u{E0020}-\u{E007F}]|\s)+$/u;
+  /^(?:(?![©®™])\p{Extended_Pictographic}|\p{Regional_Indicator}{2}|[0-9#*]️?⃣|\p{Emoji_Modifier}|\u{200D}|\u{FE0F}|[\u{E0020}-\u{E007F}]|\s)+$/u;
 
 /** Some apps show an emoji as an image. Its description is the emoji and nothing else. */
 function isEmoji(element: Element): boolean {

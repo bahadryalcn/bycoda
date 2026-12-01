@@ -7,3 +7,5 @@ export type * as inboxCardApi from "./public/inboxCard";
 export type * as githubStatusApi from "./public/githubStatus";
 export type * as serviceStatusApi from "./public/serviceStatus";
 export type * as providerConnectionsApi from "./public/providerConnections";
+export type * as inboxMiniCardApi from "./public/InboxMiniCard";
+export type * as linkedWorkItemActivityApi from "./public/linkedWorkItemActivity";

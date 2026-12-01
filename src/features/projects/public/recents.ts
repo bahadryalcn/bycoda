@@ -2,6 +2,7 @@
 export {
   REMOTE_PROJECT_PREFIX,
   canOpenTerminalIn,
+  forgetProject,
   isLocalProject,
   knownProjectPaths,
   isRemoteProjectPath,

@@ -237,8 +237,8 @@ it.each([
     );
     await act(async () => container.querySelector("button")!.click());
     phase = end;
-    for (const listener of [...listeners]) listener();
-    for (const listener of [...listeners]) listener();
+    for (const listener of listeners) listener();
+    for (const listener of listeners) listener();
     expect(report).toHaveBeenCalledTimes(reports);
     if (reports)
       expect(extractChatCitations(report.mock.calls[0][0]).citations).toMatchObject([

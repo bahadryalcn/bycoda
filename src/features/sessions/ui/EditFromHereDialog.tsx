@@ -41,7 +41,7 @@ export function EditFromHereDialog({
   const unavailable = planLoading
     ? t("Checking session file history…")
     : (plan?.unavailable ?? (!plan ? t("Session file history is unavailable.") : undefined));
-  const cards = block ? sentCardNames(block) : [];
+  const cards = block ? sentCardNames(block, t) : [];
   const onlyCards = cards.length > 0 && !block?.text.trim() && !block?.attachments?.length;
   const conflicts = plan?.files.filter((file) => file.conflict) ?? [];
   const mode: EditFromHereMode = revertFiles && !unavailable ? "files" : "keep";
@@ -50,13 +50,15 @@ export function EditFromHereDialog({
   return (
     <Modal
       title={t("Edit from here?")}
-      description={t(
+      description={
         !returnsPrompt
-          ? "The chat returns to before this message. You did not write it, so it does not return to the composer."
+          ? t(
+              "The chat returns to before this message. You did not write it, so it does not return to the composer.",
+            )
           : onlyCards
-            ? "The chat returns to before this message."
-            : "The chat returns to before this message. Your prompt returns to the composer.",
-      )}
+            ? t("The chat returns to before this message.")
+            : t("The chat returns to before this message. Your prompt returns to the composer.")
+      }
       size="md"
       onClose={() => {
         if (!pending) onCancel();

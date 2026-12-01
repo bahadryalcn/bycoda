@@ -63,7 +63,7 @@ it("keeps the usage limit after the pane took Resume, until the Host ends it", a
   function Fixture() {
     actions = useUsageLimitAccountActions({
       sessionsRef,
-      setSessions: (update) => {
+      setSessions: (update: Parameters<UsageLimitAccountActionDeps["setSessions"]>[0]) => {
         sessionsRef.current = typeof update === "function" ? update(sessionsRef.current) : update;
       },
       onSubmit,

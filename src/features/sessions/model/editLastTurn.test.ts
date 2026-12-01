@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { t } from "../../../shared/i18n/core";
 import {
   canEditLastTurn,
   createEditedResendAttempt,
@@ -117,7 +118,7 @@ describe("editLastTurn", () => {
     ["CI context", { ciContext: "Run tests: failed" }],
   ])("does not offer to edit the last message without its card: %s", (name, card) => {
     const block: Block = { id: "u1", role: "user", text: "hello", ...card };
-    expect(sentCardNames(block)).toEqual([name]);
+    expect(sentCardNames(block, t)).toEqual([name]);
     expect(lastTurnRecall(chat([block]))).toBeNull();
     expect(canEditLastTurn(chat([block]))).toBe(false);
   });
@@ -279,7 +280,9 @@ describe("editLastTurn", () => {
     const user = { id: "u1", role: "user" as const, text: "hello" };
     const session = (block: Block) => ({ ...chat([block]), harness: "opencode" as const });
     expect(canEditLastTurn(session(user))).toBe(true);
-    expect(canEditLastTurn(session(Object.assign({ ...user }, { inboxCard: {} })))).toBe(false);
+    expect(canEditLastTurn(session(Object.assign({ ...user }, { inboxCard: {} }) as Block))).toBe(
+      false,
+    );
   });
 
   it("blocks edit while busy, queued, or on unsupported harnesses", () => {

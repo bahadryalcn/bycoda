@@ -109,13 +109,11 @@ it("shows a subagent result whose delivery is unconfirmed, removable, with the o
     deliveryUnknown: true,
     author: { kind: "delegation", runId: "run-1", title: "Review", reason: "completion" },
   } as QueuedMessage;
-  const onRemove = vi.fn();
   await act(async () =>
     root.render(
       createElement(MessageQueue, {
         messages: [stuck, missing],
         status: "paused",
-        onRemove,
         canAttach: true,
       }),
     ),

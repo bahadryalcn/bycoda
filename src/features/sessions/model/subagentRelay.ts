@@ -1,5 +1,5 @@
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
-import { t } from "../../../shared/i18n/core";
+import type { t as translator } from "../../../shared/i18n/core";
 import type { Block, HarnessId, Session } from "./session";
 import { isStoppedBlock, isSubagentBlock, subagentName } from "./transcriptActivity";
 import { RELAY_MESSAGE_LEAD } from "./subagentRelayText";
@@ -44,7 +44,7 @@ export type SubagentRelayBlock =
   | "otherSession"
   | "stopped";
 
-export function subagentRelayBlockText(reason: SubagentRelayBlock): string {
+export function subagentRelayBlockText(reason: SubagentRelayBlock, t: typeof translator): string {
   switch (reason) {
     case "unsupported":
       return t("This provider cannot pass messages on to its subagents.");

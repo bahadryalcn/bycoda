@@ -4,7 +4,7 @@ import {
   releaseProjectFiling,
   removeProjectGroupAssignment,
 } from "../../projects/public/projectGroups";
-import { forgetProject, type RecentProject } from "../../projects/model/recents";
+import { forgetProject, type RecentProject } from "../../projects/public/recents";
 import { pathKey } from "../../../shared/lib/paths";
 import { forgetSeenProject } from "./syncGroups";
 import { forgetProjectId } from "./syncProjects";

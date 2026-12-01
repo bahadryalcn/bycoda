@@ -14,6 +14,7 @@ import type {
   SubagentMessageParams,
   SubagentMessageResult,
 } from "../../src/shared/model/host-contracts/subagent-message";
+import { t } from "../../src/shared/i18n/core";
 import { CREW_MANAGED_SESSION_MESSAGE, crewManagedSession } from "../crews/crew-managed-session";
 import { HostDomainRefusalError } from "../domains/context";
 import type { HostEngine } from "../engine";
@@ -32,7 +33,7 @@ function requireTarget(
   const block = session.blocks.find((entry) => entry.id === blockId);
   if (!block) throw refuse("This subagent is no longer in the conversation.");
   const reason = subagentRelayBlock(session, block);
-  if (reason) throw refuse(subagentRelayBlockText(reason));
+  if (reason) throw refuse(subagentRelayBlockText(reason, t));
   const author = subagentMessageAuthor(block);
   if (!author || author.address.id !== agentId)
     throw refuse("This subagent changed. Open it again before sending.");

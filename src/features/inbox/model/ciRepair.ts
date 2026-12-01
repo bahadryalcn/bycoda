@@ -1,6 +1,6 @@
 import type { CodeHostProvider } from "./githubPrChecks";
 import type { GithubPrCheck, GithubCheckDetails } from "./githubPrChecks";
-import { firstPart } from "../../sessions/model/quotedData";
+import { firstPart } from "../../sessions/public/quotedData";
 
 export type CiRepairRequest = {
   text: string;

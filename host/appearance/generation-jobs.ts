@@ -495,7 +495,7 @@ export class AppearanceJobs {
     for (const { key } of this.entries.values())
       if (!reachable.has(key.owner)) since[key.owner] = Math.min(before[key.owner] ?? now, now);
     if (JSON.stringify(since) !== JSON.stringify(before)) await this.store.saveUnreachable(since);
-    for (const entry of [...this.entries.values()])
+    for (const entry of Array.from(this.entries.values()))
       if (!entry.active && now - (since[entry.key.owner] ?? now) >= UNREACHABLE_RETENTION_MS)
         await this.forget(entry);
   }

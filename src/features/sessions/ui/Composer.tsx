@@ -1046,7 +1046,7 @@ export const Composer = memo(function Composer({
   const [planSelected, setPlanSelected] = workMode.plan;
   const [operatorSelected, setOperatorSelected] = workMode.operator;
   const [orchestrationSelected, setOrchestrationSelected] = workMode.orchestration;
-  const modeReasons = remoteSession ? remoteFeatures?.modeReasons : {};
+  const modeReasons = remoteSession ? remoteFeatures?.modeReasons : NO_MODE_REASONS;
   const operatorShown = !!modeReasons;
   const operatorAvailable = !!modeReasons && !modeReasons.operator;
   const orchestratorShown = !!modeReasons && !hideTopBar && !hideOrchestrator;
@@ -3443,9 +3443,10 @@ export const Composer = memo(function Composer({
       field: HTMLTextAreaElement,
       before: ComposerDraftVersion,
       after: ComposerDraftVersion,
-      borrowed: ReadonlySet<string> = new Set(borrowedAttachmentIdsRef.current),
+      borrowedBefore?: ReadonlySet<string>,
     ) => {
       const generation = pasteGenerationRef.current;
+      const borrowed = borrowedBefore ?? new Set(borrowedAttachmentIdsRef.current);
       const entry = { generation, before, after, borrowed, native: false };
       attachmentCutHistory.current = [
         entry,
@@ -4982,4 +4983,5 @@ export const Composer = memo(function Composer({
 const MemoModelPicker = memo(ModelPicker);
 // A stable default keeps the memoized picker from re-rendering on every keystroke.
 const NO_MODEL_SETTINGS: Record<string, string> = {};
+const NO_MODE_REASONS: HostWorkModeReasons = {};
 import { surfaceAttributes } from "../../../shared/ui/Surface";

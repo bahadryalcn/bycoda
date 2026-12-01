@@ -139,7 +139,7 @@ it("limits the retries, also when the Host's copies replace the limit, and says 
     await wait(1_000);
     expect(resume).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: chat.id }));
     expect(show).toHaveBeenCalledOnce();
-    expect(show.mock.calls[0][0]).toMatchObject({ message: "Session is busy" });
+    expect(show.mock.calls[0][0]).toMatchObject({ detail: "Session is busy" });
     await render({ ...limit });
     await wait(1_000);
     expect(resume).toHaveBeenCalledOnce();

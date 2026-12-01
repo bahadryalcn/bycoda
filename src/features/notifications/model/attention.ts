@@ -5,7 +5,7 @@ import {
   type Block,
   type Session,
 } from "../../sessions/model/session";
-import { isHiddenDiscussion } from "../../sessions/model/discussionVisibility";
+import { isHiddenDiscussion } from "../../sessions/public/discussionVisibility";
 import { t } from "../../../shared/i18n";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { deriveActivityDock, dockTurnOpen } from "../../sessions/model/activityDock";
