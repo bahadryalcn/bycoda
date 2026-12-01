@@ -42,11 +42,18 @@ const NATIVE_RESULT_LOST = /RPC_WS_INTERRUPTED/;
  * update, so nothing reached the Host and replaying the same operation is safe. */
 const NATIVE_NOT_SENT =
   /RPC_WS_(DEADLINE: Host request deadline|UNAVAILABLE: Host connection is unavailable) [^\n]*before dispatch/;
+/** The policy is committed, but the window's scope moved before Room reopened: any rail change
+ * does that, even a collapse. Nothing was reopened, and replaying the same operation repeats
+ * every native check on a fresh scope; a policy that no longer matches is refused and held. */
+const COMMITTED_NOT_REOPENED = /Privacy scope changed (after commit|before reopening)/;
 /** Failures the drain retries on its own under the original operation identity. */
 function isReconcilable(error: unknown): boolean {
   const text = errorText(error);
   return (
-    isRoomPrivacyHostBusy(error) || NATIVE_RESULT_LOST.test(text) || NATIVE_NOT_SENT.test(text)
+    isRoomPrivacyHostBusy(error) ||
+    NATIVE_RESULT_LOST.test(text) ||
+    NATIVE_NOT_SENT.test(text) ||
+    COMMITTED_NOT_REOPENED.test(text)
   );
 }
 let wakeBackoff: (() => void) | null = null;

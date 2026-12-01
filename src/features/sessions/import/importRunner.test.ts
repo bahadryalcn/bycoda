@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setLanguagePreference } from "../../../shared/i18n";
 import type {
   ClaudeTranscript,
@@ -24,7 +24,18 @@ import {
   type ImportProgress,
 } from "./importRunner";
 
-beforeEach(() => localStorage.clear());
+const locked = vi.hoisted(() => ({ groupIds: new Set<string>() }));
+vi.mock("../../group-lock/public/projectLock", async (original) => ({
+  ...(await original<typeof import("../../group-lock/public/projectLock")>()),
+  getGroupLockView: () => ({
+    lock: { lockedGroupIds: locked.groupIds, lockedProjectKeys: new Set() },
+  }),
+}));
+
+beforeEach(() => {
+  localStorage.clear();
+  locked.groupIds.clear();
+});
 
 afterEach(async () => {
   await setLanguagePreference("en");
@@ -432,6 +443,33 @@ describe("runSessionImport", () => {
     ]);
     expect(loadProjectGroupAssignments()).toEqual({
       "g:/projects/acme/alpha": "mine",
+    });
+  });
+
+  it("never files projects in a same-named workspace or protected group", async () => {
+    const groups = [
+      {
+        id: "workspace",
+        name: "Acme",
+        collapsed: false,
+        workspaceFile: "G:/other/Acme.code-workspace",
+        workspaceFolders: [],
+      },
+      { id: "secret", name: "Acme", collapsed: false },
+    ];
+    saveProjectGroups(groups);
+    locked.groupIds.add("secret");
+    const alpha = candidate({ providerSessionId: "1", cwd: "G:\\Projects\\Acme\\alpha" });
+    const beta = candidate({ providerSessionId: "2", cwd: "G:\\Projects\\Acme\\beta" });
+    // A lone folder joins only a group it may use, so neither match counts.
+    expect(previewProjectGroups([alpha])).toEqual([]);
+    await run(harness(), [alpha, beta]);
+    expect(loadProjectGroups().slice(0, 2)).toEqual(groups);
+    const created = loadProjectGroups()[2]!;
+    expect(created.name).toBe("Acme");
+    expect(loadProjectGroupAssignments()).toEqual({
+      "g:/projects/acme/alpha": created.id,
+      "g:/projects/acme/beta": created.id,
     });
   });
 

@@ -8,6 +8,8 @@ const readings = vi.hoisted(() => ({
   reading: null as BudgetReading | null,
   ruleReads: 0,
   groupReads: 0,
+  tree: [] as { group: { id: string; name: string }; workspace: boolean; label: string }[],
+  saved: [] as UsageBudget[],
 }));
 vi.mock("../../group-lock/hooks/useGroupLock", () => ({
   useLockSnapshot: () => ({ lockedGroupIds: new Set(), lockedPaths: [] }),
@@ -20,7 +22,7 @@ vi.mock("../../projects/model/projectGroups", () => ({
     return [];
   },
   loadProjectGroupAssignments: () => ({}),
-  projectGroupTree: () => [],
+  projectGroupTree: () => readings.tree,
 }));
 vi.mock("../../providers/model/providerAccounts", () => ({ providerAccounts: () => [] }));
 vi.mock("../../sessions/model/sessionsStore", () => ({
@@ -33,7 +35,7 @@ vi.mock("../model/usageBudgetStore", () => ({
     return readings.budgets;
   },
   subscribeUsageBudgets: () => () => {},
-  saveUsageBudget: vi.fn(),
+  saveUsageBudget: (budget: UsageBudget) => readings.saved.push(budget),
   deleteUsageBudget: vi.fn(),
 }));
 vi.mock("../model/usageBudgetReadings", () => ({
@@ -88,6 +90,43 @@ it("retains empty numeric drafts and native token/percentage constraints in the 
   } finally {
     await act(async () => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows a workspace under its group but saves only the workspace's own name", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  readings.tree = [{ group: { id: "shop", name: "Shop" }, workspace: true, label: "Team / Shop" }];
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const pick = async (label: string, text: string) => {
+    const trigger = container.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!;
+    await act(async () => trigger.click());
+    const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find((node) =>
+      node.textContent?.includes(text),
+    )!;
+    await act(async () => option.click());
+  };
+  try {
+    await act(async () => root.render(createElement(UsageBudgets)));
+    const add = [...container.querySelectorAll("button")].find((node) =>
+      node.textContent?.includes("Add budget"),
+    )!;
+    await act(async () => add.click());
+    await pick("Scope", "Workspace");
+    await pick("Budget target", "Team / Shop");
+    await act(async () => {
+      container
+        .querySelector("form")!
+        .dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(readings.saved).toMatchObject([{ scope: "workspace", target: "shop", label: "Shop" }]);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    readings.tree = [];
+    readings.saved = [];
     vi.unstubAllGlobals();
   }
 });

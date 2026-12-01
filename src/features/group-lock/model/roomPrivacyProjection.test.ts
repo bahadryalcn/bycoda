@@ -529,6 +529,57 @@ it("keeps an applied change and reconciles an interrupted commit under the same 
   }
 });
 
+it.each(["Privacy scope changed after commit", "Privacy scope changed before reopening"])(
+  "keeps an applied change and replays its committed operation: %s",
+  async (message) => {
+    const model = await startInterrupted(
+      (command, call) =>
+        command === "control_privacy_projection_transition" && call > 1 && call < 4,
+      message,
+    );
+    try {
+      const apply = vi.fn(() => "moved");
+      const result = model.withRoomPrivacyMutation(apply);
+      await vi.advanceTimersByTimeAsync(0);
+      await expect(result).resolves.toBe("moved");
+      expect(apply).toHaveBeenCalledTimes(1);
+      // Room is not confirmed until a replay passes every native check.
+      expect(() => model.requireRoomPrivacyAdmission()).toThrow();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(model.getRoomPrivacyStatus()).toEqual({ pending: false, error: null });
+      const calls = transitions();
+      expect(calls).toHaveLength(4);
+      expect(calls[2][1]).toEqual(calls[1][1]);
+      expect(calls[3][1]).toEqual(calls[1][1]);
+    } finally {
+      model.deactivateRoomPrivacyProjection();
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("holds the replay when the policy itself changed after the commit", async () => {
+  const model = await startBusy((n) =>
+    n === 1
+      ? new Error("Privacy scope changed after commit")
+      : new Error("Privacy policy changed before commit"),
+  );
+  try {
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(model.getRoomPrivacyStatus()).toEqual({
+      pending: false,
+      error: "Privacy policy changed before commit",
+    });
+    expect(() => model.requireRoomPrivacyAdmission()).toThrow();
+    const calls = transitions();
+    expect(calls).toHaveLength(2);
+    expect(calls[1][1]).toEqual(calls[0][1]);
+  } finally {
+    model.deactivateRoomPrivacyProjection();
+    vi.useRealTimers();
+  }
+});
+
 it("refuses a change whose begin was interrupted and reconciles that begin in the background", async () => {
   const model = await startInterrupted(
     (command, call) => command === "control_privacy_projection_begin" && call === 1,

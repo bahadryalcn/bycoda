@@ -1,5 +1,6 @@
 import { errorText } from "../../../shared/lib/errors";
 import { withRoomPrivacyMutation } from "../../group-lock/model/roomPrivacyProjection";
+import { getGroupLockView } from "../../group-lock/public/projectLock";
 import { forgetHarnessSession } from "../../../integrations/harness/core/registry";
 import {
   importPlaceholderDir,
@@ -15,6 +16,7 @@ import { pathKey } from "../../../shared/lib/paths";
 import { proposeProjectGroups } from "../../projects/public/importGrouping";
 import {
   assignProjectsToNamedGroup,
+  isNamedGroupTarget,
   loadProjectGroupAssignments,
   loadProjectGroups,
 } from "../../projects/public/projectGroups";
@@ -328,14 +330,16 @@ export function planProjectGroups(
   realPaths: readonly string[],
   placeholderPaths: readonly string[] = [],
 ): { name: string; paths: string[] }[] {
+  const { lockedGroupIds } = getGroupLockView().lock;
+  const existing = loadProjectGroups().filter((group) => isNamedGroupTarget(group, lockedGroupIds));
   const grouped = new Set(Object.keys(loadProjectGroupAssignments()));
   const groups: { name: string; paths: string[] }[] = proposeProjectGroups({
     paths: realPaths,
     grouped,
-    existingGroupNames: loadProjectGroups().map((group) => group.name),
+    existingGroupNames: existing.map((group) => group.name),
   }).map(({ name, paths }) => ({ name, paths }));
   const orphans = placeholderPaths.filter((path) => !grouped.has(pathKey(path)));
-  const hasGroup = loadProjectGroups().some(
+  const hasGroup = existing.some(
     (group) => group.name.toLocaleLowerCase() === MISSING_FOLDERS_GROUP.toLocaleLowerCase(),
   );
   if (orphans.length >= 2 || (orphans.length > 0 && hasGroup)) {
@@ -471,8 +475,9 @@ export async function runSessionImport(input: {
         const placeholders = [...folders.values()]
           .filter(({ target }) => !target.real)
           .map(({ target }) => target.cwd);
+        const { lockedGroupIds } = getGroupLockView().lock;
         for (const group of planProjectGroups(real, placeholders)) {
-          if (assignProjectsToNamedGroup(group.name, group.paths)) {
+          if (assignProjectsToNamedGroup(group.name, group.paths, lockedGroupIds)) {
             summary.groups.push(group.name);
           }
         }

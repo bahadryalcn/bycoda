@@ -191,6 +191,65 @@ describe("mobile desktop projection", () => {
         { id: "second", parentId: "client", memberIndex: 0 },
       ]);
     });
+
+    // A phone with a grant for one group gets exactly that group's `projects`.
+    const grantedProjects = (
+      groups: ReturnType<typeof workspace>[],
+      assignments: Record<string, string>,
+      hidden: string[] = [],
+    ) => {
+      const result = projectMobileDirectory({
+        paths: ["/w", "/w/pkg"],
+        groups,
+        assignments,
+        lock: {
+          lockedGroupIds: new Set(groups.map(({ id }) => id)),
+          lockedProjectKeys: new Set(["/w", "/w/pkg"]),
+        },
+        hiddenGroupIds: new Set(hidden),
+      });
+      return Object.fromEntries(
+        result.concealed!.locked.map(({ id, projects }) => [id, projects.map(({ cwd }) => cwd)]),
+      );
+    };
+
+    it("keeps a root another hidden or locked workspace lists out of its own workspace's grant", () => {
+      const assignments = { "/w": "p", "/w/pkg": "w" };
+      for (const groups of [
+        [workspace("p"), workspace("w")],
+        [workspace("w"), workspace("p")],
+      ]) {
+        expect(grantedProjects(groups, assignments, ["p"])).toEqual({ w: ["/w/pkg"] });
+        expect(grantedProjects(groups, assignments).w).toEqual(["/w/pkg"]);
+      }
+    });
+
+    it("keeps a root that a second protected workspace shares out of either grant", () => {
+      const shared = workspace("shared", { workspaceFile: "/w/shared.code-workspace" });
+      for (const groups of [
+        [shared, workspace("w")],
+        [workspace("w"), shared],
+      ]) {
+        expect(grantedProjects(groups, { "/w/pkg": "w" }, ["shared"])).toEqual({ w: ["/w/pkg"] });
+        expect(grantedProjects(groups, { "/w/pkg": "w" })).toEqual({ w: ["/w/pkg"], shared: [] });
+      }
+    });
+
+    it("still grants a nested workspace's root, which is filed in the parent group", () => {
+      const parent = { ...workspace("p"), workspaceFile: undefined };
+      const result = projectMobileDirectory({
+        paths: ["/w"],
+        groups: [parent, workspace("w")],
+        assignments: { "/w": "p" },
+        lock: {
+          lockedGroupIds: new Set(["p", "w"]),
+          lockedProjectKeys: new Set(["/w"]),
+        },
+      });
+      expect(
+        result.concealed!.locked.find(({ id }) => id === "w")!.projects.map(({ cwd }) => cwd),
+      ).toEqual(["/w"]);
+    });
   });
   it("publishes the icon the rail draws, chosen or not, for open and locked groups", () => {
     const result = projectMobileDirectory({

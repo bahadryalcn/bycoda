@@ -1,5 +1,6 @@
 import type { HarnessId } from "../../../shared/model/harnessIdentity";
 import { t } from "../../../shared/i18n";
+import { isProjectLockedIn, type LockSnapshot } from "../../group-lock/public/lockState";
 import { projectDisplayName } from "../../projects/public/projectNames";
 import {
   loadProjectGroupAssignments,
@@ -141,6 +142,23 @@ export function defaultsTargetLabel(target: DefaultsTarget): string {
     );
   }
   return t("All projects");
+}
+
+/** Whether a target is a locked or hidden group or project, which must be neither named nor counted. */
+export function isDefaultsTargetProtected(target: DefaultsTarget, lock: LockSnapshot): boolean {
+  if (target.kind === "project") return isProjectLockedIn(lock, target.path);
+  return target.kind === "group" && lock.lockedGroupIds.has(target.id);
+}
+
+/** The targets a message may name; a general label when all of them are protected. */
+export function visibleDefaultsTargetsLabel(
+  targets: readonly DefaultsTarget[],
+  lock: LockSnapshot,
+): string {
+  const names = targets
+    .filter((target) => !isDefaultsTargetProtected(target, lock))
+    .map(defaultsTargetLabel);
+  return names.length ? names.join(", ") : t("Groups and projects");
 }
 
 export function accountDraftKey(harness: HarnessId, accountId: string): string {

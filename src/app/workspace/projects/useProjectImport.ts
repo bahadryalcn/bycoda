@@ -1,5 +1,6 @@
 import { errorText } from "../../../shared/lib/errors";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { getGroupLockView } from "../../../features/group-lock/public/projectLock";
 import {
   withRoomPrivacyMutation,
   type PrivacyMutationToken,
@@ -39,8 +40,8 @@ import {
   parseCodeWorkspace,
 } from "../../../features/projects/model/codeWorkspace";
 import {
-  assignProjectsToNamedGroup,
-  linkProjectGroup,
+  importableWorkspaceFolders,
+  importWorkspaceGroup,
 } from "../../../features/projects/model/projectGroups";
 import { saveWorkspaceProjectNames } from "../../../features/workspace/model/tabGroups";
 import { bindHarnessSession, stopHarnessSession } from "../../../integrations/harness";
@@ -72,8 +73,8 @@ export function useProjectImport({
   setSessions,
 }: ProjectImportDeps) {
   /**
-   * Open the folders of a VS Code workspace file as projects, collected in a
-   * rail group named after the file.
+   * Open the folders of a VS Code workspace file as projects, collected in the
+   * workspace for that file. Locked and hidden workspaces and projects stay as they are.
    */
   const openCodeWorkspace = useCallback(async () => {
     const title = t("Open VS Code workspace");
@@ -107,13 +108,32 @@ export function useProjectImport({
         });
         return;
       }
-      await withRoomPrivacyMutation(async (token) => {
-        saveWorkspaceProjectNames(found, workspace.folderNames);
-        await openProjects(found, token);
-        const group = assignProjectsToNamedGroup(workspace.name, found);
-        // Missing folders join later when the workspace is synchronized.
-        if (group) linkProjectGroup(group.id, file, found);
+      const opened = await withRoomPrivacyMutation(async (token) => {
+        const open = importableWorkspaceFolders(
+          workspace.name,
+          file,
+          found,
+          getGroupLockView().lock,
+        );
+        if (open.length === 0) return false;
+        saveWorkspaceProjectNames(open, workspace.folderNames);
+        await openProjects(open, token);
+        // Missing folders join later when the workspace is synchronized. The lock is read again
+        // because a group can be locked while the projects open.
+        importWorkspaceGroup(workspace.name, file, found, getGroupLockView().lock);
+        return true;
       });
+      if (!opened) {
+        // The same text for every protected case, so it names no locked or hidden group.
+        toast.show({
+          tone: "danger",
+          title,
+          message: t(
+            "This workspace could not be opened. Check your locked and hidden groups, then try again.",
+          ),
+        });
+        return;
+      }
       if (skipped.length > 0) {
         toast.show({
           tone: "warning",

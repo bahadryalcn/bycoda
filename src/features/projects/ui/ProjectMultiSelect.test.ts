@@ -96,6 +96,43 @@ it("owns the submitted new-group draft until the privacy mutation finishes", asy
     mutation.mockRestore();
   }
 });
+it("does not file projects in a visible workspace by its name", async () => {
+  const workspace = {
+    id: "shop",
+    name: "Shop",
+    collapsed: false,
+    workspaceFile: "/s/shop.code-workspace",
+    workspaceFolders: [],
+  };
+  saveProjectGroups([workspace]);
+  act(() =>
+    root.render(
+      createElement(ProjectMultiSelect, {
+        paths: ["/a", "/b", "/c"],
+        groups: [workspace],
+        busy: () => false,
+        canMove: () => true,
+        onMove: move,
+        onRemove: remove,
+        children: createElement(Rows),
+      }),
+    ),
+  );
+  click("/a");
+  action("Move to group");
+  click("New group…");
+  const input = document.querySelector<HTMLInputElement>("#project-selection-group-name")!;
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "shop");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => {
+    input.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  expect(input.getAttribute("aria-invalid")).toBe("true");
+  expect(loadProjectGroups()).toEqual([workspace]);
+  expect(loadProjectGroupAssignments()).toEqual({});
+});
 function Rows() {
   const selection = useProjectMultiSelect()!;
   return createElement(

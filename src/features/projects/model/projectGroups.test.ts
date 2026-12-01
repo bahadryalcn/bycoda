@@ -5,6 +5,8 @@ import {
   assignProjectsToNamedGroup,
   changeProjectGroupMembers,
   createProjectGroup,
+  importableWorkspaceFolders,
+  importWorkspaceGroup,
   linkProjectGroup,
   loadProjectGroupAssignments,
   loadProjectGroups,
@@ -25,6 +27,8 @@ import {
 } from "./projectGroups";
 
 beforeEach(() => localStorage.clear());
+
+const noneLocked = new Set<string>();
 
 describe("project groups", () => {
   it("keeps a workspace slot when projects appear under remote paths", () => {
@@ -141,7 +145,7 @@ describe("project groups", () => {
   });
 
   it("creates a named group and assigns projects to it", () => {
-    const group = assignProjectsToNamedGroup(" Acme ", ["/work/web", "/work/api"]);
+    const group = assignProjectsToNamedGroup(" Acme ", ["/work/web", "/work/api"], noneLocked);
 
     expect(group).toMatchObject({ name: "Acme", collapsed: false });
     expect(loadProjectGroups()).toEqual([group]);
@@ -158,7 +162,7 @@ describe("project groups", () => {
     ]);
     saveProjectGroupAssignments({ [pathKey("/work/web")]: "other" });
 
-    expect(assignProjectsToNamedGroup("ACME", ["/work/web"])?.id).toBe("acme");
+    expect(assignProjectsToNamedGroup("ACME", ["/work/web"], noneLocked)?.id).toBe("acme");
     expect(loadProjectGroups()).toHaveLength(2);
     expect(loadProjectGroupAssignments()).toEqual({
       [pathKey("/work/web")]: "acme",
@@ -166,9 +170,29 @@ describe("project groups", () => {
   });
 
   it("does nothing without a name or projects", () => {
-    expect(assignProjectsToNamedGroup("  ", ["/work/web"])).toBeNull();
-    expect(assignProjectsToNamedGroup("Acme", [])).toBeNull();
+    expect(assignProjectsToNamedGroup("  ", ["/work/web"], noneLocked)).toBeNull();
+    expect(assignProjectsToNamedGroup("Acme", [], noneLocked)).toBeNull();
     expect(loadProjectGroups()).toEqual([]);
+  });
+
+  it("never reuses a workspace or a protected group by name", () => {
+    const groups = [
+      { id: "secret", name: "Shop", collapsed: false },
+      {
+        id: "workspace",
+        name: "Shop",
+        collapsed: false,
+        workspaceFile: "/w/shop.code-workspace",
+        workspaceFolders: [],
+      },
+    ];
+    saveProjectGroups(groups);
+    const group = assignProjectsToNamedGroup("shop", ["/work/web"], new Set(["secret"]))!;
+    expect(["secret", "workspace"]).not.toContain(group.id);
+    expect(loadProjectGroups().slice(0, 2)).toEqual(groups);
+    expect(assignProjectsToNamedGroup("shop", ["/work/api"], new Set(["secret"]))?.id).toBe(
+      group.id,
+    );
   });
 
   it("ignores legacy group pins while preserving saved order and group data", () => {
@@ -259,6 +283,109 @@ describe("projectGroupTree", () => {
   it("puts a workspace root in its workspace, then in the group above", () => {
     expect(projectGroupChain("G:/shop", groups, assignments)).toEqual(["shop", "team"]);
     expect(projectGroupChain("G:/shop/api", groups, assignments)).toEqual(["shop", "team"]);
+  });
+
+  it("uses where a shared root is filed, whatever the group order", () => {
+    const second = { ...shop, id: "shop-2", workspaceFile: "G:/shop/other.code-workspace" };
+    for (const order of [
+      [shop, second, team],
+      [team, second, shop],
+    ]) {
+      expect(projectGroupChain("G:/shop", order, {})).toEqual([]);
+      expect(projectGroupChain("G:/shop", order, { "g:/shop": "team" })).toEqual(["team"]);
+      expect(projectGroupChain("G:/shop", order, { "g:/shop": "shop-2" })).toEqual(["shop-2"]);
+    }
+  });
+});
+
+describe("workspace import", () => {
+  const file = "/shop/shop.code-workspace";
+  const folders = ["/shop/api", "/shop/web"];
+  const open = { lockedGroupIds: new Set<string>(), lockedProjectKeys: new Set<string>() };
+  const synced = {
+    id: "synced",
+    name: "Shop",
+    collapsed: false,
+    syncedWorkspace: { rootProjectId: "root", includesRoot: false, path: "/shop" },
+  };
+
+  it("reuses the workspace of the same file, even after a rename", () => {
+    const first = importWorkspaceGroup("shop", file, folders, open)!;
+    saveProjectGroups(loadProjectGroups().map((group) => ({ ...group, name: "Renamed" })));
+    expect(importWorkspaceGroup("shop", file, [...folders, "/shop/new"], open)?.id).toBe(first.id);
+    expect(loadProjectGroups()).toMatchObject([
+      { name: "Renamed", workspaceFile: file, workspaceFolders: [...folders, "/shop/new"] },
+    ]);
+  });
+
+  it("keeps another file or an ordinary group with the same name separate", () => {
+    const other = {
+      id: "other",
+      name: "shop",
+      collapsed: false,
+      workspaceFile: "/elsewhere/shop.code-workspace",
+      workspaceFolders: ["/elsewhere/api"],
+    };
+    const plain = { id: "plain", name: "Shop", collapsed: false };
+    saveProjectGroups([other, plain]);
+    const group = importWorkspaceGroup("shop", file, folders, open)!;
+    expect(loadProjectGroups().slice(0, 2)).toEqual([other, plain]);
+    expect(loadProjectGroups()[2]).toMatchObject({ id: group.id, workspaceFile: file });
+  });
+
+  it("keeps a protected group and its nested workspace protected", () => {
+    const secret = { id: "secret", name: "shop", collapsed: false };
+    const nested = {
+      id: "nested",
+      name: "Nested",
+      collapsed: false,
+      workspaceFile: "/nested/nested.code-workspace",
+      workspaceFolders: [],
+    };
+    saveProjectGroups([secret, nested]);
+    saveProjectGroupAssignments({ "/nested": "secret", "/shop/api": "secret" });
+    const lock = {
+      lockedGroupIds: new Set(["secret", "nested"]),
+      lockedProjectKeys: new Set(["/nested", "/shop/api"]),
+    };
+    expect(importableWorkspaceFolders("shop", file, folders, lock)).toEqual(["/shop/web"]);
+    const group = importWorkspaceGroup("shop", file, folders, lock)!;
+    const groups = loadProjectGroups();
+    expect(groups.slice(0, 2)).toEqual([secret, nested]);
+    expect(projectGroupParentId(nested, groups, loadProjectGroupAssignments())).toBe("secret");
+    expect(loadProjectGroupAssignments()).toEqual({
+      "/nested": "secret",
+      "/shop/api": "secret",
+      "/shop/web": group.id,
+    });
+    // Remembered as listed, so a later sync does not pull the protected folder in.
+    expect(groups[2]!.workspaceFolders).toEqual(folders);
+  });
+
+  it("changes nothing when the file's own workspace is protected", () => {
+    const first = importWorkspaceGroup("shop", file, folders, open)!;
+    const groups = loadProjectGroups();
+    const lock = { ...open, lockedGroupIds: new Set([first.id]) };
+    const more = [...folders, "/shop/new"];
+    expect(importableWorkspaceFolders("shop", file, more, lock)).toEqual([]);
+    expect(importWorkspaceGroup("shop", file, more, lock)).toBeNull();
+    expect(loadProjectGroups()).toEqual(groups);
+    expect(loadProjectGroupAssignments()).not.toHaveProperty("/shop/new");
+  });
+
+  it("links a synced workspace only when its folder and name match exactly one open one", () => {
+    saveProjectGroups([synced]);
+    expect(importWorkspaceGroup("other", "/shop/other.code-workspace", folders, open)?.id).not.toBe(
+      "synced",
+    );
+    saveProjectGroups([synced]);
+    expect(importWorkspaceGroup("shop", file, folders, open)?.id).toBe("synced");
+    saveProjectGroups([synced, { ...synced, id: "copy" }]);
+    expect(["synced", "copy"]).not.toContain(importWorkspaceGroup("shop", file, folders, open)!.id);
+    saveProjectGroups([synced]);
+    const lock = { ...open, lockedGroupIds: new Set(["synced"]) };
+    expect(importWorkspaceGroup("shop", file, folders, lock)).toBeNull();
+    expect(loadProjectGroups()).toEqual([synced]);
   });
 });
 

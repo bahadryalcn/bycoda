@@ -1,4 +1,5 @@
 import { withRoomPrivacyMutation } from "../../group-lock/model/roomPrivacyProjection";
+import { getGroupLockView } from "../../group-lock/public/projectLock";
 import { Alert } from "../../../shared/ui/Alert";
 import { Button } from "../../../shared/ui/Button";
 import { TextField } from "../../../shared/ui/TextField";
@@ -12,6 +13,7 @@ import { ExplorerMenu, type ExplorerMenuItem } from "../../files/public/Explorer
 import { selectProjectRange } from "../model/projectSelection";
 import {
   assignProjectsToNamedGroup,
+  isNamedGroupTarget,
   loadProjectGroups,
   loadProjectGroupAssignments,
   projectGroupTree,
@@ -239,16 +241,29 @@ export function ProjectMultiSelect({
             onSubmit={(event) => {
               event.preventDefault();
               if (groupPending || !chosen.length || !name.trim()) return;
-              const existing = loadProjectGroups().find(
+              const { lockedGroupIds } = getGroupLockView().lock;
+              const sameName = loadProjectGroups().filter(
                 (group) => group.name.toLocaleLowerCase() === name.trim().toLocaleLowerCase(),
               );
-              if (existing && !groups.some((allowed) => allowed.id === existing.id)) {
+              const reusable = sameName.some(
+                (group) =>
+                  isNamedGroupTarget(group, lockedGroupIds) &&
+                  groups.some((allowed) => allowed.id === group.id),
+              );
+              if (sameName.length && !reusable) {
                 setNameTaken(true);
                 return;
               }
               setNameTaken(false);
               setGroupPending(true);
-              void withRoomPrivacyMutation(() => !!assignProjectsToNamedGroup(name, chosen))
+              void withRoomPrivacyMutation(
+                () =>
+                  !!assignProjectsToNamedGroup(
+                    name,
+                    chosen,
+                    getGroupLockView().lock.lockedGroupIds,
+                  ),
+              )
                 .then(
                   (saved) => {
                     setError(!saved);
