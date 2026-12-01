@@ -11,6 +11,7 @@ const backend = vi.hoisted(() => ({
 }));
 vi.mock("./localVoiceClient", () => ({ localVoiceBackend: backend }));
 import { Dictation } from "./dictation";
+import type { TranscriptUtterance } from "./liveTranscript";
 import { stopMicrophone } from "./microphoneAccess";
 /** A voiced (150 Hz) speech-like frame: the VAD requires pitch, not just level. */
 const voicedFrame = () =>
@@ -20,9 +21,21 @@ const voicedFrame = () =>
 
 const track = { stop: vi.fn() };
 const stream = { getTracks: () => [track] } as unknown as MediaStream;
-let port: { onmessage: ((event: { data: ArrayBuffer }) => void) | null };
+type CapturePort = {
+  onmessage: ((event: { data: ArrayBuffer | null }) => void) | null;
+  postMessage: (message: string) => void;
+};
+let port: CapturePort;
 function setup() {
-  const node = () => ({ connect: vi.fn(), disconnect: vi.fn(), port: { onmessage: null } });
+  const node = () => {
+    const value: { connect: unknown; disconnect: unknown; port: CapturePort } = {
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      // The real worklet answers a flush with its last block and then an empty message.
+      port: { onmessage: null, postMessage: () => value.port.onmessage?.({ data: null }) },
+    };
+    return value;
+  };
   vi.stubGlobal(
     "AudioContext",
     class {
@@ -51,8 +64,13 @@ function setup() {
     configurable: true,
     value: { getUserMedia: vi.fn(async () => stream) },
   });
-  const events = { text: vi.fn(), state: vi.fn(), error: vi.fn() };
-  return events;
+  const text = vi.fn<(text: string, final: boolean) => void>();
+  return {
+    text,
+    utterance: vi.fn((utterance: TranscriptUtterance) => text(utterance.text, utterance.final)),
+    state: vi.fn(),
+    error: vi.fn(),
+  };
 }
 const speak = (frames = 5) => {
   for (let i = 0; i < frames; i++) port.onmessage!({ data: voicedFrame().buffer });
@@ -443,4 +461,116 @@ it("does not dispatch queued cloud audio after cancellation", async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(backend.cloudTranscribe).toHaveBeenCalledTimes(2);
   expect(events.text).not.toHaveBeenCalled();
+});
+
+it("gives the partial and final text of a phrase one id, and the next phrase another", async () => {
+  const events = setup();
+  backend.transcribe
+    .mockResolvedValueOnce({ text: "open", language: "en", inferenceMs: 1 })
+    .mockResolvedValueOnce({ text: "Open the shop", language: "en", inferenceMs: 1 })
+    .mockResolvedValueOnce({ text: "Thanks", language: "en", inferenceMs: 1 });
+  const dictation = new Dictation(events, "en");
+  await dictation.start();
+  await vi.waitFor(() => expect(events.state).toHaveBeenLastCalledWith("listening"));
+  speak(15);
+  await vi.waitFor(() => expect(events.text).toHaveBeenCalledWith("open", false));
+  pause();
+  await vi.waitFor(() => expect(events.text).toHaveBeenLastCalledWith("Open the shop", true));
+  speak();
+  await dictation.stop();
+  const heard = events.utterance.mock.calls.map(([utterance]) => utterance);
+  expect(heard.map((utterance) => utterance.text)).toEqual(["open", "Open the shop", "Thanks"]);
+  expect(heard[1].id).toBe(heard[0].id);
+  expect(heard[2].id).not.toBe(heard[0].id);
+  expect(heard.every((utterance) => utterance.source === "microphone")).toBe(true);
+});
+
+it("keeps the words on screen as final when recognition fails or dictation is cancelled", async () => {
+  for (const end of ["failure", "cancel"] as const) {
+    const events = setup();
+    backend.transcribe.mockResolvedValueOnce({ text: "open the", language: "en", inferenceMs: 1 });
+    const dictation = new Dictation(events, "en");
+    await dictation.start();
+    await vi.waitFor(() => expect(events.state).toHaveBeenLastCalledWith("listening"));
+    speak(15);
+    await vi.waitFor(() => expect(events.text).toHaveBeenCalledWith("open the", false));
+    if (end === "cancel") dictation.cancel();
+    else {
+      backend.transcribe.mockRejectedValueOnce(new Error("Synthetic failure"));
+      await dictation.stop();
+      expect(events.error).toHaveBeenCalledOnce();
+    }
+    expect(events.text).toHaveBeenLastCalledWith("open the", true);
+    stopMicrophone(stream);
+  }
+});
+
+it("closes the microphone first and still transcribes the last captured block", async () => {
+  const events = setup();
+  backend.transcribe.mockResolvedValueOnce({ text: "last word", language: "en", inferenceMs: 1 });
+  const dictation = new Dictation(events, "en");
+  await dictation.start();
+  speak(2);
+  port.postMessage = () => {
+    expect(track.stop).toHaveBeenCalled();
+    speak(3);
+    port.onmessage!({ data: null });
+  };
+  const first = dictation.stop();
+  expect(dictation.stop()).toBe(first);
+  await first;
+  expect(events.text).toHaveBeenCalledExactlyOnceWith("last word", true);
+  expect(events.state).toHaveBeenLastCalledWith("idle");
+});
+
+it("reports no failure when dictation stops while the microphone is opening", async () => {
+  const events = setup();
+  let open!: (value: MediaStream) => void;
+  navigator.mediaDevices.getUserMedia = vi.fn(
+    () => new Promise<MediaStream>((resolve) => (open = resolve)),
+  );
+  const dictation = new Dictation(events, "en");
+  const started = dictation.start();
+  await vi.waitFor(() => expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalled());
+  await dictation.stop();
+  open(stream);
+  await started;
+  expect(track.stop).toHaveBeenCalled();
+  expect(events.error).not.toHaveBeenCalled();
+  expect(events.state).toHaveBeenLastCalledWith("idle");
+});
+
+it("stops after two minutes without words, so a forgotten microphone closes", async () => {
+  const events = setup();
+  const dictation = new Dictation(events, "en");
+  await dictation.start();
+  await vi.waitFor(() => expect(events.state).toHaveBeenLastCalledWith("listening"));
+  for (let seconds = 0; seconds < 119; seconds++)
+    port.onmessage!({ data: new Int16Array(16000).buffer });
+  expect(track.stop).not.toHaveBeenCalled();
+  port.onmessage!({ data: new Int16Array(16000).buffer });
+  expect(track.stop).toHaveBeenCalled();
+  await vi.waitFor(() => expect(events.state).toHaveBeenLastCalledWith("idle"));
+  expect(events.error).toHaveBeenCalledExactlyOnceWith(
+    "Dictation stopped after 2 minutes without speech.",
+  );
+});
+
+it("finishes the phrase and explains when the microphone is unplugged", async () => {
+  const events = setup();
+  const ended = new EventTarget();
+  const unplugged = Object.assign(ended, { stop: vi.fn(), readyState: "ended" });
+  navigator.mediaDevices.getUserMedia = vi.fn(
+    async () => ({ getTracks: () => [unplugged] }) as unknown as MediaStream,
+  );
+  backend.transcribe.mockResolvedValueOnce({ text: "half a", language: "en", inferenceMs: 1 });
+  const dictation = new Dictation(events, "en");
+  await dictation.start();
+  speak();
+  ended.dispatchEvent(new Event("ended"));
+  await vi.waitFor(() => expect(events.state).toHaveBeenLastCalledWith("idle"));
+  expect(events.text).toHaveBeenCalledExactlyOnceWith("half a", true);
+  expect(events.error).toHaveBeenCalledExactlyOnceWith(
+    "The microphone was disconnected. Dictation stopped.",
+  );
 });

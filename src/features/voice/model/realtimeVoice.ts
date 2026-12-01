@@ -4,6 +4,7 @@ import { errorText } from "../../../shared/lib/errors";
 import { boundToolOutput } from "./voiceToolOutput";
 import captureUrl from "./voiceCapture.js?url&no-inline";
 import type { RealtimeProvider, RealtimeSecret } from "./realtimeVoiceClient";
+import type { TranscriptUtterance } from "./liveTranscript";
 import {
   VoiceVad,
   decodePcmBase64,
@@ -188,6 +189,8 @@ type Callbacks = {
   replyDiscarded?: (responseId: string) => void;
   /** The user's words, when the provider transcribes them. */
   transcript?: (text: string) => void;
+  /** Words of the pending turn so far, for display only; undefined once they are settled. */
+  partial?: (utterance: TranscriptUtterance | undefined) => void;
   /** A pending card may consume speech without authorizing a new model turn. */
   interceptTranscript?: (text: string) => boolean;
   replyDone?: () => void;
@@ -236,6 +239,8 @@ export class RealtimeVoice {
     );
   }
   private socket?: WebSocket;
+  /** The pending turn's words so far. They never reach the conversation, tools or history. */
+  private partial?: TranscriptUtterance;
   private input?: AudioContext;
   private output?: AudioContext;
   private outputGain?: GainNode;
@@ -899,6 +904,7 @@ export class RealtimeVoice {
           }
           const fence = this.clearing;
           this.handle(event);
+          if (this.partial && this.partial.id !== this.pendingInput?.itemId) this.clearPartial();
           // Frames about the cleared commit itself still belong to the fence; any other frame
           // that arrives after the clear proves the provider moved on.
           if (
@@ -1080,6 +1086,9 @@ export class RealtimeVoice {
         this.acknowledgePendingInput(typeof event.item_id === "string" ? event.item_id : undefined);
         break;
       }
+      case "conversation.item.input_audio_transcription.delta":
+        this.showPartial(event);
+        break;
       case "conversation.item.input_audio_transcription.completed":
         this.acceptTranscript(event);
         break;
@@ -1297,6 +1306,7 @@ export class RealtimeVoice {
     if (!pending) return;
     clearTimeout(pending.timer);
     this.pendingInput = undefined;
+    this.clearPartial();
     this.send({ type: "input_audio_buffer.clear" });
     // The provider may never send `input_audio_buffer.cleared`: release on that event, on the
     // next unrelated provider frame, or after a short timer, never by failing the session.
@@ -1404,6 +1414,7 @@ export class RealtimeVoice {
     if (!pending) return;
     clearTimeout(pending.timer);
     this.pendingInput = undefined;
+    this.clearPartial();
     if (pending.itemId) this.discardInput(pending.itemId, awaitingTranscript ? pending : undefined);
     this.commitCandidate();
     this.continueResponse();
@@ -1447,6 +1458,31 @@ export class RealtimeVoice {
     this.send({ type: "conversation.item.delete", item_id: pending.id });
   }
 
+  /** OpenAI sends the words of a committed turn piece by piece. xAI is not known to. */
+  private showPartial(event: VoiceEvent) {
+    const pending = this.pendingInput;
+    const id = event.item_id;
+    if (
+      this.provider !== "openai" ||
+      typeof event.delta !== "string" ||
+      !pending?.itemId ||
+      id !== pending.itemId ||
+      pending.epoch !== this.inputEpoch ||
+      this.closed ||
+      this.muted
+    )
+      return;
+    const text = (this.partial?.id === id ? this.partial.text : "") + event.delta;
+    this.partial = { id: pending.itemId, source: "microphone", text, final: false };
+    if (text.trim()) this.callbacks.partial?.(this.partial);
+  }
+
+  private clearPartial() {
+    if (!this.partial) return;
+    this.partial = undefined;
+    this.callbacks.partial?.(undefined);
+  }
+
   private acceptTranscript(event: VoiceEvent) {
     const id = typeof event.item_id === "string" ? event.item_id : "";
     if (this.closed) return;
@@ -1486,6 +1522,7 @@ export class RealtimeVoice {
     const { epoch, timer, activate, committedAt } = this.pendingInput;
     clearTimeout(timer);
     this.pendingInput = undefined;
+    this.clearPartial();
     if (this.conversation.experimentalSemanticVad) this.semanticInput = undefined;
     const spoken = speechTranscript(typeof event.transcript === "string" ? event.transcript : "");
     // A hesitation alone ("eee") is discarded like empty speech once the owner opted in.
@@ -1952,6 +1989,7 @@ export class RealtimeVoice {
     this.level.current = 0;
     this.inputEpoch++;
     this.vad?.reset();
+    this.clearPartial();
     this.speaking = false;
     // An accepted turn is already in the conversation; only unconfirmed input is dropped.
     this.candidates = [];
@@ -2291,6 +2329,7 @@ export class RealtimeVoice {
     this.discardedInput = undefined;
     this.createdItems.clear();
     this.pendingInput = undefined;
+    this.clearPartial();
     this.semanticInput = undefined;
     this.candidates = [];
     this.heldTurn = undefined;

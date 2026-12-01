@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { expect, it, vi } from "vitest";
-import { insertAtCaret, insertDictatedText } from "./composerTextareaEdit";
+import {
+  dictationPreviewRange,
+  insertAtCaret,
+  insertDictatedText,
+  subscribeDictationPreview,
+} from "./composerTextareaEdit";
 
 function textarea(value: string, start: number, end = start) {
   const el = document.createElement("textarea");
@@ -33,32 +38,72 @@ it("appends to an empty or space-ended draft and replaces a selection", () => {
 
 it("replaces a live dictation preview in place with each update and the final text", () => {
   const el = textarea("Fix bug", 3);
-  const run = {};
-  insertDictatedText(el, "the", false, run);
+  insertDictatedText(el, "the", false, "one");
   expect(el.value).toBe("Fix the bug");
-  insertDictatedText(el, "the login", false, run);
+  insertDictatedText(el, "the login", false, "one");
   expect(el.value).toBe("Fix the login bug");
-  insertDictatedText(el, "the logout", true, run);
+  insertDictatedText(el, "the logout", true, "one");
   expect(el.value).toBe("Fix the logout bug");
   // The final text is ordinary text: the next phrase is inserted at the caret.
-  insertDictatedText(el, "page", true, run);
+  insertDictatedText(el, "page", true, "two");
   expect(el.value).toBe("Fix the logout page bug");
 });
 
-it("removes a preview whose final text is empty and keeps edited or foreign previews", () => {
+it("restores replaced text when the sound was not speech, and keeps foreign partial text", () => {
+  const el = textarea("Run old tests", 4, 7);
+  insertDictatedText(el, "uh", false, "one");
+  expect(el.value).toBe("Run uh tests");
+  insertDictatedText(el, "", true, "one");
+  expect(el.value).toBe("Run old tests");
+  el.setSelectionRange(13, 13);
+  insertDictatedText(el, "left", false, "two");
+  insertDictatedText(el, "new", true, "three");
+  expect(el.value).toBe("Run old tests left new");
+});
+
+it("follows typing around the partial text and leaves the owner's caret alone", () => {
+  const el = textarea("Fix", 3);
+  insertDictatedText(el, "the", false, "one");
+  el.value = "Please fix the";
+  el.setSelectionRange(6, 6);
+  expect(dictationPreviewRange(el)).toEqual({ start: 10, end: 14 });
+  insertDictatedText(el, "the login page", false, "one");
+  expect(el.value).toBe("Please fix the login page");
+  expect([el.selectionStart, el.selectionEnd]).toEqual([6, 6]);
+  el.value += " today";
+  el.setSelectionRange(0, 6);
+  insertDictatedText(el, "the logout page", true, "one");
+  expect(el.value).toBe("Please fix the logout page today");
+  expect([el.selectionStart, el.selectionEnd]).toEqual([0, 6]);
+});
+
+it("never inserts partial text again after the owner edits, deletes or sends it", () => {
   const el = textarea("Hello", 5);
-  const run = {};
-  insertDictatedText(el, "uh", false, run);
-  insertDictatedText(el, "", true, run);
-  expect(el.value).toBe("Hello");
-  insertDictatedText(el, "world", false, run);
-  // The owner edits the preview: it stays, and the update goes to the caret.
+  insertDictatedText(el, "world", false, "one");
   el.value = "Hello World";
   el.setSelectionRange(11, 11);
-  insertDictatedText(el, "world again", true, run);
-  expect(el.value).toBe("Hello World world again");
-  // A preview left by a cancelled run is never replaced by a new run.
-  insertDictatedText(el, "left", false, run);
-  insertDictatedText(el, "new", true, {});
-  expect(el.value).toBe("Hello World world again left new");
+  expect(dictationPreviewRange(el)).toBeUndefined();
+  insertDictatedText(el, "world again", false, "one");
+  expect(el.value).toBe("Hello World");
+  // Only words that were never on screen are added.
+  insertDictatedText(el, "world again", true, "one");
+  expect(el.value).toBe("Hello World again");
+
+  const sent = textarea("", 0);
+  insertDictatedText(sent, "fix the", false, "two");
+  sent.value = "";
+  insertDictatedText(sent, "fix the", true, "two");
+  expect(sent.value).toBe("");
+});
+
+it("reports the faded range until the text is final", () => {
+  const el = textarea("Fix", 3);
+  const changed = vi.fn();
+  const stop = subscribeDictationPreview(changed);
+  insertDictatedText(el, "the", false, "one");
+  expect(dictationPreviewRange(el)).toEqual({ start: 3, end: 7 });
+  insertDictatedText(el, "the", true, "one");
+  expect(dictationPreviewRange(el)).toBeUndefined();
+  expect(changed).toHaveBeenCalledTimes(2);
+  stop();
 });

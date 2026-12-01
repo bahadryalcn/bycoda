@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
 import {
+  DICTATION_HOLD_TIMES,
   dictationLanguage,
   loadVoiceSettings,
   saveVoiceSettings,
@@ -25,7 +26,7 @@ it("bounds dictation preferences without splitting UTF-16 and preserves dynamic 
         instructions: "x".repeat(5000),
         translateToEnglish: true,
       },
-      dictationShortcutMode: "invalid",
+      dictationHoldMs: 0,
     }),
   );
   const settings = loadVoiceSettings();
@@ -34,7 +35,12 @@ it("bounds dictation preferences without splitting UTF-16 and preserves dynamic 
     { term: "x".repeat(199), aliases: ["by coda"], projectId: "project-a" },
   ]);
   expect(settings.dictationCleanup.instructions).toHaveLength(4000);
-  expect(settings.dictationShortcutMode).toBe("auto");
+  // No saved value may turn dictation on with a short press.
+  expect(settings.dictationHoldMs).toBe(400);
+  for (const dictationHoldMs of DICTATION_HOLD_TIMES) {
+    saveVoiceSettings({ ...settings, dictationHoldMs });
+    expect(loadVoiceSettings().dictationHoldMs).toBe(dictationHoldMs);
+  }
 });
 
 it("keeps both voice and dictation off for a fresh preference", () => {

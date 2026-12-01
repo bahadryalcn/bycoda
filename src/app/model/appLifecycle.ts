@@ -12,6 +12,7 @@ import {
   isLiveHarness,
 } from "../../integrations/harness/core/registry";
 import { forgetWindowChildren } from "../../integrations/harness/core/child";
+import { finishDictations } from "../../features/voice/model/dictationActivity";
 import {
   hasInFlightSessions,
   isInFlightSession,
@@ -266,6 +267,9 @@ export function setQuitWorkspace(
  */
 export async function handleQuitRequested(commitId?: number): Promise<boolean> {
   if (liveWorkspace) {
+    // The last spoken words must be in the draft before it is saved.
+    const dictation = finishDictations();
+    if (dictation) await dictation;
     liveWorkspace.flush();
     quitting = true;
     try {

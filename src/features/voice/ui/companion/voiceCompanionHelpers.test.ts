@@ -42,6 +42,37 @@ describe("nextVoiceChatTurns", () => {
   const lines = (turns: ReturnType<typeof nextVoiceChatTurns>) =>
     turns.map((turn) => [turn.role, turn.text]);
 
+  it("turns the faded line into the final one in place, and removes a rejected one", () => {
+    const partial = (text: string, id = "one") => ({
+      id,
+      source: "microphone" as const,
+      text,
+      final: false,
+    });
+    const idle = { transcript: "", message: "Hello.", visible: true, ownerTurn: 0 };
+    const started = nextVoiceChatTurns([], {}, idle);
+    const first = { ...idle, partial: partial("Open") };
+    let turns = nextVoiceChatTurns(started, idle, first);
+    const { id } = turns[1]!;
+    expect(turns[1]).toMatchObject({ role: "owner", text: "Open", utterance: "one" });
+    const second = { ...idle, partial: partial("Open the test") };
+    turns = nextVoiceChatTurns(turns, first, second);
+    expect(turns[1]).toMatchObject({ id, text: "Open the test", utterance: "one" });
+    const final = { ...idle, transcript: "Open the tests.", ownerTurn: 1 };
+    turns = nextVoiceChatTurns(turns, second, final);
+    expect(turns).toHaveLength(2);
+    expect(turns[1]).toEqual({ id, role: "owner", text: "Open the tests." });
+
+    const noise = { ...final, partial: partial("uh", "two") };
+    turns = nextVoiceChatTurns(turns, final, noise);
+    expect(turns).toHaveLength(3);
+    turns = nextVoiceChatTurns(turns, noise, final);
+    expect(lines(turns)).toEqual([
+      ["assistant", "Hello."],
+      ["owner", "Open the tests."],
+    ]);
+  });
+
   it("shows the same words spoken again as a new owner line", () => {
     let seen = { transcript: "", message: "", visible: true, ownerTurn: 0 };
     let turns: ReturnType<typeof nextVoiceChatTurns> = [];

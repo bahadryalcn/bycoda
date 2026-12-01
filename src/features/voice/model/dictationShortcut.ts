@@ -1,61 +1,257 @@
-export const DICTATION_COMMAND = "Voice: Dictate";
-export type DictationShortcutMode = "auto" | "hold" | "toggle";
+import { watchDictationKey } from "../../../platform/tauri/dictationKey";
+import { IS_MAC } from "../../../platform/tauri/platform";
+import { errorText } from "../../../shared/lib/errors";
+import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
+import {
+  canonicalHoldKey,
+  holdKeyFromModifiers,
+  holdKeyNeedsListener,
+  keybindingPressed,
+  storedKeybinding,
+  subscribeKeybindings,
+} from "../../settings/public/settings";
+import { activeDictations, subscribeDictations } from "./dictationActivity";
+import { subscribeVoicePresence } from "./voicePresence";
+import { loadVoiceSettings, subscribeVoiceSettings } from "./voiceSettings";
 
-/** Key ownership is frozen at onset; releasing a modifier first still finishes held capture. */
-export function bindDictationShortcut(
-  target: Window,
-  options: {
-    mode: () => DictationShortcutMode;
-    matches: (event: KeyboardEvent) => boolean;
-    focused: () => boolean;
-    active: () => boolean;
-    start: () => void;
-    stop: () => void;
-    cancel: () => void;
-  },
-) {
-  let held: { code: string; mode: DictationShortcutMode; started: number } | undefined;
-  const down = (event: KeyboardEvent) => {
-    if (
-      event.defaultPrevented ||
-      event.isComposing ||
-      event.repeat ||
-      held ||
-      !options.focused() ||
-      !options.matches(event)
-    )
-      return;
-    event.preventDefault();
-    if (options.active()) {
-      options.stop();
+export const DICTATION_COMMAND = "Voice: Dictate";
+
+/** A hold that is reported this late (the window was blocked or asleep) starts nothing. */
+const LATE_HOLD_MS = 2_000;
+/** Hidden windows may run timers only once a minute; a longer gap means the computer slept. */
+const SLEEP_GAP_MS = 90_000;
+
+/** One message box that can receive dictated text. */
+export type DictationKeyTarget = {
+  /** Dictation is on, the box can be used and it has the keyboard focus. */
+  ready: () => boolean;
+  start: () => void;
+  error: (message: string) => void;
+};
+
+/** Whether the box has the focus, also while its rich editor stands in for the textarea. */
+export function dictationFieldFocused(field: HTMLTextAreaElement | null | undefined): boolean {
+  const focused = field?.ownerDocument.activeElement;
+  if (!field || !focused) return false;
+  return (
+    focused === field ||
+    (focused.hasAttribute("data-composer-inline-input") && !!field.parentElement?.contains(focused))
+  );
+}
+
+const targets = new Set<DictationKeyTarget>();
+let detach: (() => void) | undefined;
+
+/**
+ * Connects a message box to the dictation key. Holding the key turns dictation on in the
+ * focused box, and it stays on after release. Pressing the key again stops it, whichever
+ * box has the focus. All boxes of a window share one set of listeners.
+ */
+export function registerDictationKey(target: DictationKeyTarget): () => void {
+  targets.add(target);
+  detach ??= attach();
+  return () => {
+    if (!targets.delete(target) || targets.size) return;
+    detach?.();
+    detach = undefined;
+  };
+}
+
+/** Stops every dictation in this window. What was already said is still transcribed. */
+function stopDictation(): boolean {
+  const runs = activeDictations();
+  for (const run of runs)
+    void Promise.resolve(run.stop()).catch((error: unknown) =>
+      console.warn("Could not finish dictation", error),
+    );
+  return runs.length > 0;
+}
+
+function attach(): () => void {
+  /** The key that started this press; undefined once it is released. */
+  let held: string | undefined;
+  /** Modifiers are down for another shortcut; wait until all of them are released. */
+  let blocked = false;
+  /** This press may still turn dictation on. */
+  let armed = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let watched = "";
+  let unwatch: (() => void) | undefined;
+  let stopPresence: (() => void) | undefined;
+
+  const focusedTarget = () => [...targets].find((target) => target.ready());
+
+  const cancel = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    armed = false;
+  };
+  const press = () => {
+    cancel();
+    // A press that stops dictation never starts it again, however long it is held.
+    armed = !stopDictation() && !!focusedTarget();
+  };
+  const hold = () => {
+    const target = armed && !activeDictations().length ? focusedTarget() : undefined;
+    cancel();
+    target?.start();
+  };
+  const begin = (key: string) => {
+    held = key;
+    press();
+    if (!armed) return;
+    const holdMs = loadVoiceSettings().dictationHoldMs;
+    const started = monotonicNow();
+    timer = setTimeout(() => {
+      if (elapsedSince(started) < holdMs + LATE_HOLD_MS) hold();
+      else cancel();
+    }, holdMs);
+  };
+  const reset = () => {
+    cancel();
+    held = undefined;
+    blocked = false;
+  };
+
+  const keydown = (event: KeyboardEvent) => {
+    const key = event.code || event.key;
+    if (event.repeat) {
+      // Keep repeats of the held shortcut away from other commands.
+      if (held === key && !canonicalHoldKey(storedKeybinding(DICTATION_COMMAND) ?? ""))
+        event.preventDefault();
       return;
     }
-    held = { code: event.code || event.key, mode: options.mode(), started: performance.now() };
-    options.start();
-  };
-  const up = (event: KeyboardEvent) => {
-    if (!held || (event.code || event.key) !== held.code) return;
-    const press = held;
-    held = undefined;
+    if (event.isComposing) return cancel();
+    const shortcut = storedKeybinding(DICTATION_COMMAND);
+    const holdKey = shortcut && canonicalHoldKey(shortcut);
+    if (held || !holdKey) cancel();
+    if (!shortcut || held) {
+      blocked ||= !!holdKey;
+      return;
+    }
+    if (holdKey) {
+      // The Windows listener reports these keys.
+      if (holdKeyNeedsListener(holdKey) && !IS_MAC) return;
+      const modifier = /^(?:Control|Meta|Alt|Shift)$/.test(event.key);
+      // AltGr types characters; on Windows it also looks like Ctrl+Alt.
+      if (!modifier || event.getModifierState?.("AltGraph")) blocked = true;
+      else if (!blocked && holdKeyFromModifiers(event) === holdKey) begin(key);
+      return;
+    }
+    if (event.defaultPrevented || (!focusedTarget() && !activeDictations().length)) return;
+    const standard =
+      (IS_MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
+      event.shiftKey &&
+      !event.altKey &&
+      event.key.toLowerCase() === "m";
+    if (!keybindingPressed(DICTATION_COMMAND, event, standard)) return;
     event.preventDefault();
-    if (
-      press.mode === "hold" ||
-      (press.mode === "auto" && performance.now() - press.started >= 300)
-    )
-      options.stop();
+    begin(key);
+  };
+  const keyup = (event: KeyboardEvent) => {
+    const modifier = /^(?:Control|Meta|Alt|Shift)$/.test(event.key);
+    // macOS sends no release for a letter while Command is down, so releasing any
+    // modifier of the shortcut ends the press too.
+    if (held && (held === (event.code || event.key) || modifier)) {
+      cancel();
+      held = undefined;
+      blocked = true;
+    }
+    if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) blocked = false;
+  };
+
+  const sync = () => {
+    const runs = activeDictations().length > 0;
+    if (runs) stopPresence ??= stopWhenAway();
+    else {
+      stopPresence?.();
+      stopPresence = undefined;
+    }
+    const shortcut = storedKeybinding(DICTATION_COMMAND);
+    const needed =
+      !!shortcut &&
+      !IS_MAC &&
+      holdKeyNeedsListener(shortcut) &&
+      document.hasFocus() &&
+      (runs || !!focusedTarget());
+    const holdMs = loadVoiceSettings().dictationHoldMs;
+    const wanted = needed ? `${shortcut}:${holdMs}` : "";
+    if (wanted === watched) return;
+    unwatch?.();
+    unwatch = undefined;
+    watched = wanted;
+    reset();
+    if (!needed) return;
+    unwatch = watchDictationKey(
+      shortcut,
+      holdMs,
+      (signal) => {
+        if (signal === "press") press();
+        else if (signal === "hold") hold();
+        else {
+          reset();
+          stopDictation();
+        }
+      },
+      (error) => {
+        // Try again at the next focus change instead of leaving the key dead.
+        watched = "";
+        focusedTarget()?.error(errorText(error));
+      },
+    );
+  };
+  // The new focus is known only after the event.
+  let syncing: ReturnType<typeof setTimeout> | undefined;
+  const syncSoon = () => {
+    clearTimeout(syncing);
+    syncing = setTimeout(sync, 0);
   };
   const blur = () => {
-    if (!held) return;
-    held = undefined;
-    options.cancel();
+    reset();
+    syncSoon();
   };
-  target.addEventListener("keydown", down);
-  target.addEventListener("keyup", up);
-  target.addEventListener("blur", blur);
+
+  const listeners = new AbortController();
+  const { signal } = listeners;
+  window.addEventListener("keydown", keydown, { signal });
+  window.addEventListener("keyup", keyup, { signal });
+  window.addEventListener("pointerdown", cancel, { signal, capture: true });
+  window.addEventListener("wheel", cancel, { signal, capture: true, passive: true });
+  window.addEventListener("blur", blur, { signal });
+  window.addEventListener("focus", syncSoon, { signal });
+  document.addEventListener("focusin", syncSoon, { signal });
+  document.addEventListener("focusout", syncSoon, { signal });
+  document.addEventListener("visibilitychange", blur, { signal });
+  const stops = [
+    subscribeKeybindings(syncSoon),
+    subscribeVoiceSettings(syncSoon),
+    subscribeDictations(syncSoon),
+  ];
+  syncSoon();
+
   return () => {
-    target.removeEventListener("keydown", down);
-    target.removeEventListener("keyup", up);
-    target.removeEventListener("blur", blur);
-    blur();
+    listeners.abort();
+    clearTimeout(syncing);
+    cancel();
+    for (const stop of stops) stop();
+    stopPresence?.();
+    unwatch?.();
+  };
+}
+
+/** While dictation is on: closes the microphone when the computer is locked or has slept. */
+function stopWhenAway(): () => void {
+  const unsubscribe = subscribeVoicePresence(0, (presence) => {
+    if (presence === "away") stopDictation();
+  });
+  let last = Date.now();
+  const check = setInterval(() => {
+    const now = Date.now();
+    if (now - last > SLEEP_GAP_MS) stopDictation();
+    last = now;
+  }, 5_000);
+  return () => {
+    clearInterval(check);
+    unsubscribe();
   };
 }

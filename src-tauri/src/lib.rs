@@ -460,6 +460,9 @@ pub fn run() {
         .manage(std::sync::Arc::new(ssh_execution::SshExecutions::default()))
         .manage(window_transfer::WindowTransferState::new())
         .on_page_load(|webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                dictation_key::window_gone(webview.label());
+            }
             native_window_lifecycle::on_page_load(webview, payload);
             package_smoke::on_page_load(webview, payload);
         })
@@ -1007,6 +1010,8 @@ pub fn run() {
             native_language::native_language_set,
             desktop_shortcut::desktop_shortcut_configure,
             desktop_talk_shortcut::desktop_talk_shortcut_configure,
+            dictation_key::dictation_key_watch,
+            dictation_key::dictation_key_unwatch,
             #[cfg(target_os = "macos")]
             menu::autosave_set_enabled,
             open_new_window,
@@ -1140,6 +1145,7 @@ pub fn run() {
             ..
         } => {
             voice_overlay::window_destroyed(handle, &label);
+            dictation_key::window_gone(&label);
             local_browser_preview::detach_window(&label);
             window_transfer::window_closed(handle, &label);
             handle
@@ -1250,6 +1256,7 @@ pub fn run() {
 fn teardown_on_exit(handle: &tauri::AppHandle) {
     diagnostics::clear_recovered_on_exit();
     diagnostics::flush_logs();
+    dictation_key::shutdown();
     assistant_presence::shutdown(handle);
     conversation_tools_bridge::stop_desktop_relay();
     conversation_tools_bridge::shutdown_ssh_executions();
@@ -1322,6 +1329,9 @@ mod voice_media_origin;
 
 #[path = "voice/system_speech.rs"]
 mod voice_system_speech;
+
+#[path = "voice/dictation_key.rs"]
+mod dictation_key;
 
 #[cfg(test)]
 mod tests {

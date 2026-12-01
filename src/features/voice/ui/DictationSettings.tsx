@@ -1,9 +1,14 @@
 import { useContext } from "react";
 import { VoicePreferenceRow as Row } from "./VoicePreferenceRow";
-import { t } from "../../../shared/i18n";
+import { openSettingsSection } from "../../settings/public/settingsLink";
+import { useKeybindingShortcut } from "../../settings/public/useKeybindingShortcut";
+import { formatNumber, t } from "../../../shared/i18n";
+import { Button } from "../../../shared/ui/Button";
 import { Group, RevealedSetting, Select, Toggle } from "../../../shared/ui/settings";
 import { DICTATION_LANGUAGES, DICTATION_PROVIDER_NAMES } from "../model/dictationModels";
+import { DICTATION_COMMAND } from "../model/dictationShortcut";
 import {
+  DICTATION_HOLD_TIMES,
   VOICE_SETTINGS_DEFAULTS as DEFAULTS,
   type DictationEngine,
   type VoiceSettings as Preferences,
@@ -19,7 +24,8 @@ import { VoiceSetupRow } from "./VoiceSetupRow";
 /** Dictation detail rows; a settings search for one of them shows them while dictation is off. */
 const DETAIL_ROW_IDS = [
   "dictation-language",
-  "dictation-shortcut-mode",
+  "dictation-key",
+  "dictation-hold-time",
   "dictation-local-models",
   "dictation-dictionary",
   "dictation-cleanup",
@@ -39,6 +45,7 @@ export function DictationSettings({
   setup: VoiceSetup;
 }) {
   const { speechEnabled } = setup;
+  const key = useKeybindingShortcut(DICTATION_COMMAND);
   const revealed = useContext(RevealedSetting);
   // A settings search for a dictation detail shows it even while dictation is off.
   const detailRevealed =
@@ -68,10 +75,10 @@ export function DictationSettings({
               onReset={() => change({ dictationEngine: DEFAULTS.dictationEngine })}
               description={
                 settings.dictationEngine === "local"
-                  ? undefined
-                  : t("Dictation audio is sent to {p1}.", {
+                  ? t("Text appears while you speak, about once a second.")
+                  : `${t("Dictation audio is sent to {p1}.", {
                       p1: DICTATION_PROVIDER_NAMES[settings.dictationEngine],
-                    })
+                    })} ${t("Text appears after each pause. To see it while you speak, choose This computer.")}`
               }
               descriptionVisible
             >
@@ -133,29 +140,37 @@ export function DictationSettings({
               />
             </Row>
             <Row
-              id="dictation-shortcut-mode"
-              label={t("Shortcut mode")}
-              modified={settings.dictationShortcutMode !== DEFAULTS.dictationShortcutMode}
-              onReset={() =>
-                change({
-                  dictationShortcutMode: DEFAULTS.dictationShortcutMode,
-                })
-              }
+              id="dictation-key"
+              label={t("Dictation key")}
+              description={t(
+                "Hold it in a message box to start. Dictation stays on after you let go. Press it again to stop.",
+              )}
+              descriptionVisible
+            >
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-label={t("Change {p0} shortcut", { p0: t("Dictation key") })}
+                onClick={() => openSettingsSection("keybindings")}
+              >
+                {key ?? t("Disabled")}
+              </Button>
+            </Row>
+            <Row
+              id="dictation-hold-time"
+              label={t("Hold time")}
+              modified={settings.dictationHoldMs !== DEFAULTS.dictationHoldMs}
+              onReset={() => change({ dictationHoldMs: DEFAULTS.dictationHoldMs })}
             >
               <Select
                 hideLabel
-                label={t("Shortcut mode")}
-                value={settings.dictationShortcutMode}
-                options={[
-                  { value: "auto", label: t("Automatic") },
-                  { value: "hold", label: t("Hold to talk") },
-                  { value: "toggle", label: t("Press to toggle") },
-                ]}
-                onChange={(value) =>
-                  change({
-                    dictationShortcutMode: value as Preferences["dictationShortcutMode"],
-                  })
-                }
+                label={t("Hold time")}
+                value={String(settings.dictationHoldMs)}
+                options={DICTATION_HOLD_TIMES.map((ms) => ({
+                  value: String(ms),
+                  label: t("{p0} seconds", { p0: formatNumber(ms / 1000) }),
+                }))}
+                onChange={(value) => change({ dictationHoldMs: Number(value) })}
               />
             </Row>
             <Row

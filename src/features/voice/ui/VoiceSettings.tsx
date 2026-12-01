@@ -107,10 +107,14 @@ function VoiceAssistantGroup({
           // Only a cloud provider changes where audio goes, and the owner must see that.
           description={
             local
-              ? undefined
-              : t("Voice runs on {p1}. Audio is sent to the provider while voice is on.", {
+              ? t("Your words appear while you speak, about once a second.")
+              : `${t("Voice runs on {p1}. Audio is sent to the provider while voice is on.", {
                   p1: voiceProviderLabel(settings.mode),
-                })
+                })} ${
+                  settings.mode === "openai"
+                    ? t("Your words usually appear after you finish speaking.")
+                    : t("Your words appear once they are final.")
+                } ${t("To see them while you speak, choose Local.")}`
           }
           descriptionVisible={!local}
           disabled={installing}

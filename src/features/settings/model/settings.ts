@@ -34,6 +34,13 @@ import {
   shortcutTokens,
 } from "../../quick-composer/model/quickComposerShortcut";
 import { readFlag, writeFlag } from "./storageFlags";
+import {
+  acceptsHoldKey,
+  canonicalHoldKey,
+  commandsSharingHoldKey,
+  holdKeyLabel,
+  holdKeyProblem,
+} from "./holdKeybinding";
 import { keybindingCommandLabel, keybindingWhenLabel } from "./keybindingLabels";
 import { DESKTOP_STOP_COMMAND, DESKTOP_TALK_ROW, requireGlobal } from "./desktopStopKeybinding";
 import { APPEARANCE_SETTINGS_INDEX } from "./appearanceSettingsIndex";
@@ -867,12 +874,21 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
       "input device usb default permission privacy test record playback listen mikrofon cihaz giriş izin kayıt dinle",
   },
   {
-    id: "dictation-shortcut-mode",
+    id: "dictation-key",
     section: "voice",
     get label() {
-      return t("Dictation shortcut mode");
+      return t("Dictation key");
     },
-    keywords: "dictation hold toggle automatic keyboard shortcut dikte basılı tut kısayol",
+    keywords:
+      "dictation hold key caps lock ctrl win modifier keyboard shortcut dikte basılı tut tuş kısayol",
+  },
+  {
+    id: "dictation-hold-time",
+    section: "voice",
+    get label() {
+      return t("Hold time");
+    },
+    keywords: "dictation hold time delay press dikte basılı tutma süresi",
   },
   {
     id: "dictation-dictionary",
@@ -2470,6 +2486,12 @@ function shortcutOwners(): Map<string, string> {
 }
 
 function validateShortcut(command: string, shortcut: string): string {
+  const holdKey = acceptsHoldKey(command) ? canonicalHoldKey(shortcut) : null;
+  if (holdKey) {
+    const problem = holdKeyProblem(holdKey);
+    if (problem) throw new Error(problem);
+    return holdKey;
+  }
   const canonical = canonicalShortcut(shortcut);
   if (!canonical) throw new Error("That combination is not a valid shortcut");
   requireGlobal(command, isGlobalShortcut(canonical));
@@ -2489,6 +2511,25 @@ export function validateKeybindingShortcut(command: string, shortcut: string): s
   return canonical;
 }
 
+/** Commands that use the saved hold key's modifiers with another key. */
+export function keybindingsSharingHoldKey(command: string): string[] {
+  const shortcut = loadKeybindingOverrides()[command]?.shortcut;
+  return acceptsHoldKey(command) && shortcut
+    ? commandsSharingHoldKey(shortcut, shortcutOwners())
+    : [];
+}
+
+/** The shortcut a command uses now, in stored form; null when it is off or unset. */
+export function storedKeybinding(command: string): string | null {
+  const override = loadKeybindingOverrides()[command];
+  if (override?.disabled) return null;
+  return override?.shortcut ?? defaultShortcutsFor(command)[0] ?? null;
+}
+
+function storedShortcutLabel(shortcut: string): string {
+  return holdKeyLabel(shortcut) ?? quickComposerShortcutLabel(shortcut);
+}
+
 let cacheStorage: Storage | null = null;
 let cacheRaw: string | null = null;
 let cacheValue: KeybindingOverrides = {};
@@ -2504,7 +2545,9 @@ function parseKeybindingOverrides(raw: string | null): KeybindingOverrides {
     const disabled = override.disabled === true;
     const shortcut =
       typeof override.shortcut === "string"
-        ? (canonicalShortcut(override.shortcut) ?? undefined)
+        ? (canonicalShortcut(override.shortcut) ??
+          (acceptsHoldKey(command) ? canonicalHoldKey(override.shortcut) : null) ??
+          undefined)
         : undefined;
     if (shortcut) next[command] = { shortcut };
     else if (disabled) next[command] = { disabled: true };
@@ -2606,7 +2649,7 @@ export function keybindingPressed(
 export function keybindingShortcutLabel(command: string, fallback: string): string | null {
   const override = loadKeybindingOverrides()[command];
   if (override?.disabled) return null;
-  return override?.shortcut ? quickComposerShortcutLabel(override.shortcut) : fallback;
+  return override?.shortcut ? storedShortcutLabel(override.shortcut) : fallback;
 }
 
 export function keybindingShortcutTokens(command: string, fallback: string): string | null {
@@ -2645,7 +2688,7 @@ export function currentKeybindings(): KeybindingRow[] {
       keys: override?.disabled
         ? "Disabled"
         : override?.shortcut
-          ? quickComposerShortcutLabel(override.shortcut)
+          ? storedShortcutLabel(override.shortcut)
           : row.command === "Terminal: Toggle Dock"
             ? `${row.keys} / Ctrl+"`
             : row.keys,

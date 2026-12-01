@@ -67,6 +67,7 @@ import {
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
 import { LocalVoice, type SpeechBinding } from "../model/localVoice";
+import type { TranscriptUtterance } from "../model/liveTranscript";
 import { readVoiceOutputLevel } from "../model/voiceOutputDevice";
 import {
   useVoicePresence,
@@ -440,6 +441,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const pushToTalkHeld = useRef(false);
   const [message, setMessage] = useState("");
   const [transcript, setTranscript, transcriptTurn] = useVoiceTranscript();
+  // Display only: partial words never reach `transcript`, tools or history.
+  const [partialSpeech, setPartialSpeech] = useState<TranscriptUtterance>();
   const [error, setError] = useState("");
   const ownerSpeech = useRef("");
   /** Per target session ("" is Global): the accepted utterance whose work intent later turns
@@ -3571,6 +3574,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         },
         interceptTranscript: (text) =>
           generation.current !== epoch || interceptSpeech(text) || consumeChoice(text),
+        partial: (utterance) => {
+          if (!utterance || generation.current === epoch) setPartialSpeech(utterance);
+        },
         consumeOwnerTranscript: (text) => !voiceDisclosureCurrent() || consumeOwnerRule(text),
         captureTurn: () => {
           const snapshot = currentSpeechTarget();
@@ -3998,6 +4004,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           }
           void onSpeech(result.text, binding, epoch);
         },
+        partial: (utterance) => {
+          if (!utterance || generation.current === epoch) setPartialSpeech(utterance);
+        },
         playback: (active) => {
           if (generation.current === epoch) setPlayback(active);
         },
@@ -4189,7 +4198,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const shownTranscript = bodyVisible ? transcript : "",
     shownMessage = bodyVisible ? message : "",
     shownError = bodyVisible ? error : "";
-  const chatTurns = useVoiceChatTurns(shownTranscript, shownMessage, bodyVisible, transcriptTurn);
+  const chatTurns = useVoiceChatTurns(
+    shownTranscript,
+    shownMessage,
+    bodyVisible,
+    transcriptTurn,
+    bodyVisible && status === "live" && !muted ? partialSpeech : undefined,
+  );
   const scopeTitle =
     props.workspace && globalScope
       ? t("All projects")

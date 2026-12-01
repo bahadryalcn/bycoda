@@ -204,7 +204,8 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
     { enter: details ? "left" : undefined, duration: "standard" },
     styles.detailsDrawer,
   );
-  const caption = p.chatTurns[p.chatTurns.length - 1]?.text ?? "";
+  const lastTurn = p.chatTurns[p.chatTurns.length - 1];
+  const caption = lastTurn?.text ?? "";
   // A question or review shows itself. Any other action that waits for the owner is announced and
   // stays on the call screen, whatever is open.
   const waiting =
@@ -480,6 +481,7 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
               privacy={p.privacy}
               yielding={!p.fullScreen && !live && Boolean(p.error)}
               caption={caption}
+              captionPartial={Boolean(lastTurn?.utterance)}
               onStopWork={p.onStopWork}
             />
             {/* Voice cannot start before a session is chosen, so the choice comes first here. */}

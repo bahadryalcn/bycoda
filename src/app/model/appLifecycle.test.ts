@@ -6,6 +6,7 @@ import { registerClosingEditor } from "../../features/files/model/editorClose";
 import { flushComposerDrafts } from "../../features/sessions/data/composerDraftStore";
 import { forgetHarnessSession } from "../../integrations/harness/core/registry";
 import { forgetWindowChildren } from "../../integrations/harness/core/child";
+import { reportDictation } from "../../features/voice/model/dictationActivity";
 import { newSession } from "../../features/sessions/model/session";
 import { newTab, splitPane } from "../../features/workspace/model/layout";
 import {
@@ -612,6 +613,38 @@ describe("remembering the terminal dock side across restarts", () => {
     expect(snapshot).not.toBeNull();
     return snapshot?.lastDockSide;
   }
+
+  it("saves a quit only after the last dictated words reached the draft", async () => {
+    const state = dockWorkspace("right");
+    const { handleQuitRequested, setQuitWorkspace } = await import("./appLifecycle");
+    const flush = vi.fn();
+    const release = setQuitWorkspace(
+      () => state.sessions,
+      () => state.tabs,
+      () => state.activeTabId,
+      () => state.projectCwd,
+      () => [],
+      () => new Map(),
+      flush,
+      () => state.side,
+    );
+    const owner = Symbol("dictation");
+    let finish!: () => void;
+    const stop = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    reportDictation(owner, { state: "listening", visible: true, stop });
+    try {
+      const quitting = handleQuitRequested();
+      await Promise.resolve();
+      expect(stop).toHaveBeenCalledOnce();
+      expect(flush).not.toHaveBeenCalled();
+      finish();
+      await quitting;
+      expect(flush).toHaveBeenCalled();
+    } finally {
+      reportDictation(owner, undefined);
+      release();
+    }
+  });
 
   it("saves the chosen side on a coordinated quit", async () => {
     const state = dockWorkspace("right");

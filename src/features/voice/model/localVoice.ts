@@ -14,6 +14,7 @@ import {
 } from "../../../shared/model/voice-realtime/voiceVad";
 import { errorText } from "../../../shared/lib/errors";
 import { removeSpeechFillers, speechTranscript } from "./voiceTranscript";
+import type { TranscriptUtterance } from "./liveTranscript";
 import { swapMicrophone, voiceMicrophoneConstraints } from "./microphoneSwap";
 import { openMicrophone, stopMicrophone } from "./microphoneAccess";
 import { t } from "../../../shared/i18n";
@@ -30,10 +31,15 @@ type Callbacks = {
   /** Consume a recognized backchannel before it interrupts playback or pending work. */
   interceptTranscript?: (result: LocalVoiceTranscript, binding: SpeechBinding) => boolean;
   transcript: (result: LocalVoiceTranscript, binding: SpeechBinding) => void;
+  /** Words of the current turn so far, for display only; undefined once they are settled. */
+  partial?: (utterance: TranscriptUtterance | undefined) => void;
   state: (state: "speaking" | "transcribing" | "listening") => void;
   error: (message: string, fatal?: boolean) => void;
   playback?: (active: boolean) => void;
 };
+
+/** New speech needed before the current turn is recognized again for display. */
+const PREVIEW_SECONDS = 0.9;
 
 /** Local audio capture + local ASR. No remote audio or provider credentials. */
 export class LocalVoice {
@@ -75,6 +81,10 @@ export class LocalVoice {
   private capturePaused = false;
   private pushToTalkActive = false;
   private requests = 0;
+  /** A recognition for display only. It never decides or delays what counts as speech. */
+  private previewing?: Promise<void>;
+  private previewed = 0;
+  private partialId = crypto.randomUUID();
   private speechEpoch = 0;
   /** Only accepted words (or explicit mic reset) supersede pending ASR. */
   private acceptedSpeechEpoch = 0;
@@ -144,6 +154,7 @@ export class LocalVoice {
         },
         () => {
           if (this.binding) this.bindings.delete(this.binding);
+          this.clearPartial();
           this.callbacks.state("listening");
         },
         this.vadOptions(),
@@ -168,6 +179,7 @@ export class LocalVoice {
         const smoothing = next > this.level.current ? 0.55 : 0.2;
         this.level.current += (next - this.level.current) * smoothing;
         this.vad?.push(frame);
+        this.preview();
       };
       this.source.connect(this.capture);
       this.capture.connect(this.audio.destination);
@@ -256,6 +268,44 @@ export class LocalVoice {
     });
   }
 
+  /** Shows the words so far. At most one at a time, and none while a turn is being decided. */
+  private preview() {
+    if (!this.callbacks.partial || !this.info || this.previewing || this.requests) return;
+    const rate = this.audio!.sampleRate;
+    // Long turns are recognized less often, because each preview covers the whole turn.
+    const audio = this.vad?.current(
+      this.previewed + Math.max(rate * PREVIEW_SECONDS, this.previewed * 0.1),
+    );
+    if (!audio) return;
+    this.previewed = audio.length;
+    const id = this.partialId;
+    this.previewing = localVoiceBackend
+      .transcribe(
+        this.info.lease,
+        pcmBase64(resamplePcm(audio, rate)),
+        /^[a-z]{2}$/.test(this.hint) ? this.hint : undefined,
+      )
+      .then(
+        (result) => {
+          const text = speechTranscript(result.text);
+          if (text && !this.closed && !this.requests && id === this.partialId)
+            this.callbacks.partial?.({ id, source: "microphone", text, final: false });
+        },
+        // The finished turn is recognized again and reports its own problem.
+        () => {},
+      )
+      .finally(() => {
+        this.previewing = undefined;
+      });
+  }
+
+  /** The turn was accepted, rejected or dropped: a late preview of it must not appear. */
+  private clearPartial() {
+    this.partialId = crypto.randomUUID();
+    this.previewed = 0;
+    this.callbacks.partial?.(undefined);
+  }
+
   private async transcribe(audio: Int16Array, binding: SpeechBinding, epoch: number) {
     if (!this.info || this.closed) return;
     if (this.requests >= 2) {
@@ -266,6 +316,8 @@ export class LocalVoice {
     this.requests++;
     this.callbacks.state("transcribing");
     try {
+      // The Host accepts two recognitions at a time, so a third waits for the preview.
+      if (this.requests > 1 && this.previewing) await this.previewing;
       const result = await localVoiceBackend.transcribe(
         this.info.lease,
         pcmBase64(resamplePcm(audio, this.audio!.sampleRate)),
@@ -279,6 +331,7 @@ export class LocalVoice {
     } finally {
       this.bindings.delete(binding);
       this.requests--;
+      this.clearPartial();
       if (!this.closed && !this.requests) this.callbacks.state("listening");
     }
   }
@@ -291,7 +344,7 @@ export class LocalVoice {
     epoch: number,
   ) {
     // A busy recognizer simply leaves the decision to the fallback silence.
-    if (!this.info || this.closed || this.requests >= 2) return;
+    if (!this.info || this.closed || this.requests + (this.previewing ? 1 : 0) >= 2) return;
     this.requests++;
     let ended = false;
     try {
@@ -310,6 +363,7 @@ export class LocalVoice {
       // The fallback silence still transcribes the turn.
     } finally {
       this.requests--;
+      if (ended) this.clearPartial();
       if (ended && !this.closed && !this.requests) this.callbacks.state("listening");
     }
   }
@@ -585,6 +639,7 @@ export class LocalVoice {
     this.muted = value;
     this.level.current = 0;
     this.vad?.reset();
+    this.clearPartial();
     this.speechEpoch++;
     this.acceptedSpeechEpoch = this.speechEpoch;
     this.bindings.clear();
@@ -600,6 +655,7 @@ export class LocalVoice {
       this.conversation.deviceId = deviceId;
       if (this.closed || !this.audio || !this.stream || !this.source || !this.capture) return;
       this.vad?.reset();
+      this.clearPartial();
       this.level.current = 0;
       try {
         const next = await swapMicrophone({
@@ -691,6 +747,7 @@ export class LocalVoice {
     this.level.current = 0;
     this.silence();
     this.vad?.reset();
+    this.clearPartial();
     if (this.heartbeat) clearInterval(this.heartbeat);
     stopMicrophone(this.stream);
     this.source?.disconnect();

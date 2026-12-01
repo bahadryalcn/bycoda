@@ -10,21 +10,25 @@ import { openMicrophone, stopMicrophone } from "./microphoneAccess";
 import { t } from "../../../shared/i18n";
 import { processDictationText, type DictationProcessingOptions } from "./dictationProcessing";
 import { reportDictationLanguage } from "./dictationActivity";
+import type { TranscriptUtterance } from "./liveTranscript";
 import { acceptedVoiceLanguage } from "../../../shared/model/voice-realtime/voiceSpokenLanguage";
 
 const noop = () => {};
 /** New speech (seconds) before the next live preview of the phrase in progress.
  * Local only: cloud engines transcribe each phrase once, since every preview is billed. */
 const PREVIEW_SECONDS = 0.9;
+/** A forgotten microphone closes after this much audio without any recognized words. */
+const SILENT_STOP_SECONDS = 120;
+/** Longest wait for the last captured block when dictation stops. */
+const DRAIN_MS = 150;
 
 export type DictationState = "idle" | "starting" | "listening" | "finishing";
 type Callbacks = {
   /**
-   * Recognized text in spoken order. `final: false` is a live preview of the
-   * phrase in progress; the next call (preview or final) replaces it. A final
-   * call may be empty when the preview turned out to be no speech.
+   * Recognized speech in spoken order. A partial utterance is replaced by the next
+   * update with its id. The final one may be empty when it turned out to be no speech.
    */
-  text: (text: string, final: boolean) => void;
+  utterance: (utterance: TranscriptUtterance) => void;
   state: (state: DictationState) => void;
   error: (message: string) => void;
   /** Normalized microphone RMS; zero after capture stops. */
@@ -54,6 +58,16 @@ export class Dictation {
   /** Keeps phrases in spoken order even when recognition overlaps. */
   private queue: Promise<void> = Promise.resolve();
   private closed = false;
+  /** Set once stop begins: no more capture, only the rest of the text. */
+  private ending = false;
+  private stopping?: Promise<void>;
+  private drained?: () => void;
+  /** The utterance being spoken now. */
+  private utteranceId: string = crypto.randomUUID();
+  /** Partial text on screen that no final text has replaced yet. */
+  private partial?: TranscriptUtterance;
+  /** Audio captured since the last recognized words, in seconds. */
+  private withoutWords = 0;
   /** The recognizer is reachable; until then audio is buffered and state stays "starting". */
   private ready = false;
   /** Ended phrases whose final text has not been handed over yet. */
@@ -119,11 +133,13 @@ export class Dictation {
         { signal: this.captureAbort.signal },
       );
       this.stream = stream;
-      if (this.closed) return this.stopCapture();
+      if (this.ended()) return this.stopCapture();
+      for (const track of stream.getTracks())
+        track.addEventListener?.("ended", () => this.microphoneLost());
       const audio = (this.audio = new AudioContext({ sampleRate: 16000 }));
       await audio.resume();
       await audio.audioWorklet.addModule(captureUrl);
-      if (this.closed) return this.stopCapture();
+      if (this.ended()) return this.stopCapture();
       const rate = audio.sampleRate;
       this.audioRate = rate;
       this.vad = new VoiceVad(
@@ -133,33 +149,70 @@ export class Dictation {
       );
       this.source = audio.createMediaStreamSource(stream);
       this.capture = new AudioWorkletNode(audio, "bycoda-voice-capture");
-      this.capture.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+      this.capture.port.onmessage = (event: MessageEvent<ArrayBuffer | null>) => {
         if (this.closed) return;
+        if (!event.data) return this.drained?.();
         const frame = new Int16Array(event.data);
+        if (!frame.length) return;
         let squares = 0;
         for (const sample of frame) squares += (sample / 32768) ** 2;
-        this.callbacks.level?.(frame.length ? Math.min(1, Math.sqrt(squares / frame.length)) : 0);
+        if (!this.ending) this.callbacks.level?.(Math.min(1, Math.sqrt(squares / frame.length)));
         if (this.processing.silenceFilter === false) {
           this.rawChunks.push(frame);
           this.rawLength += frame.length;
           if (this.rawLength >= rate * 19) this.flushRaw(rate);
-        } else {
-          this.vad?.push(frame);
-          this.preview(rate);
-        }
+        } else this.vad?.push(frame);
+        this.preview(rate);
+        this.stopWhenSilent(frame.length / rate);
       };
       this.source.connect(this.capture);
       this.capture.connect(audio.destination);
       // "Listening" only once speech can turn into text; until then the button
       // keeps showing preparation while the microphone buffers what is said.
       void backend.then(() => {
-        if (this.closed) return;
+        if (this.ended()) return;
         this.ready = true;
         this.callbacks.state("listening");
       }, noop);
     } catch (cause) {
-      this.fail(cause);
+      // Stopping while the microphone opens aborts the request; that is no failure.
+      if (!this.ending) this.fail(cause);
     }
+  }
+
+  private ended() {
+    return this.closed || this.ending;
+  }
+
+  private microphoneLost() {
+    if (this.ended()) return;
+    this.callbacks.error(t("The microphone was disconnected. Dictation stopped."));
+    void this.stop().catch(noop);
+  }
+
+  private stopWhenSilent(seconds: number) {
+    // Preparing and transcribing can take a while without any new words.
+    if (!this.ready || this.finals) {
+      this.withoutWords = 0;
+      return;
+    }
+    this.withoutWords += seconds;
+    if (this.withoutWords < SILENT_STOP_SECONDS || this.ended()) return;
+    this.callbacks.error(t("Dictation stopped after 2 minutes without speech."));
+    void this.stop().catch(noop);
+  }
+
+  private report(id: string, text: string, final: boolean) {
+    const utterance: TranscriptUtterance = { id, source: "microphone", text, final };
+    if (!final) this.partial = utterance;
+    else if (this.partial?.id === id) this.partial = undefined;
+    if (text) this.withoutWords = 0;
+    this.callbacks.utterance(utterance);
+  }
+
+  /** When no final text can come, the words on screen stay as they are. */
+  private keepPartial(id = this.partial?.id) {
+    if (this.partial && this.partial.id === id) this.report(id, this.partial.text, true);
   }
 
   private startLocal() {
@@ -203,37 +256,46 @@ export class Dictation {
     // Cloud previews would re-upload and bill the whole phrase so far every step
     // (quadratic in phrase length); the phrase is transcribed once at its pause.
     if (this.engine !== "local") return;
-    if (this.closed || !this.ready || this.previewing || this.finals) return;
+    if (this.ended() || !this.ready || this.previewing || this.finals) return;
     // The buffer is copied only once enough new speech has accumulated.
-    const audio = this.vad?.current(this.previewed + rate * PREVIEW_SECONDS);
+    const needed = this.previewed + rate * PREVIEW_SECONDS;
+    const audio =
+      this.processing.silenceFilter !== false
+        ? this.vad?.current(needed)
+        : this.rawLength >= needed
+          ? this.rawAudio()
+          : undefined;
     if (!audio) return;
     this.previewed = audio.length;
     this.previewing = true;
     const phrase = this.phrase;
+    const id = this.utteranceId;
     void this.recognize(audio, rate)
       .then(({ text }) => {
         const value = text.trim();
         if (value && !this.closed && phrase === this.phrase && !this.finals)
-          this.callbacks.text(value, false);
+          this.report(id, value, false);
       }, noop)
       .finally(() => {
         this.previewing = false;
       });
   }
 
-  private flushRaw(rate: number) {
-    const chunks = this.rawChunks;
-    const length = this.rawLength;
-    this.rawChunks = [];
-    this.rawLength = 0;
-    if (length < rate * 0.1) return;
-    const audio = new Int16Array(length);
+  private rawAudio() {
+    const audio = new Int16Array(this.rawLength);
     let offset = 0;
-    for (const chunk of chunks) {
+    for (const chunk of this.rawChunks) {
       audio.set(chunk, offset);
       offset += chunk.length;
     }
-    this.transcribe(audio, rate);
+    return audio;
+  }
+
+  private flushRaw(rate: number) {
+    const audio = this.rawAudio();
+    this.rawChunks = [];
+    this.rawLength = 0;
+    if (audio.length >= rate * 0.1) this.transcribe(audio, rate);
   }
 
   private fail(cause: unknown) {
@@ -247,6 +309,8 @@ export class Dictation {
     // At most two recognitions in flight (the Host's limit), so phrases buffered
     // while the recognizer loaded do not overrun it once it is ready.
     const pending = this.recognize(audio, rate);
+    const id = this.utteranceId;
+    this.utteranceId = crypto.randomUUID();
     this.phrase++;
     this.previewed = 0;
     this.finals++;
@@ -284,14 +348,16 @@ export class Dictation {
           }
         }
         // Delivered even when empty, so a preview of no real speech is removed.
-        if (!this.closed) this.callbacks.text(text, true);
+        if (!this.closed) this.report(id, text, true);
       } catch (cause) {
-        if (!this.closed)
+        if (!this.closed) {
+          this.keepPartial(id);
           this.callbacks.error(
             this.engine === "local"
               ? t("Speech recognition failed. Please try again.")
               : errorText(cause).trim() || t("Speech recognition failed. Please try again."),
           );
+        }
       } finally {
         this.finals--;
       }
@@ -299,9 +365,19 @@ export class Dictation {
   }
 
   /** Stops the microphone, transcribes what was already said, then releases. */
-  async stop() {
-    if (this.closed) return;
+  stop(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    this.ending = true;
+    return (this.stopping ??= this.finish());
+  }
+
+  private async finish() {
     this.callbacks.state("finishing");
+    this.callbacks.level?.(0);
+    // The microphone closes at once. Blocks that are already captured still arrive.
+    stopMicrophone(this.stream);
+    await this.drainCapture();
+    if (this.closed) return;
     this.stopCapture();
     if (this.processing.silenceFilter === false) this.flushRaw(this.audioRate);
     else this.vad?.flush();
@@ -309,10 +385,25 @@ export class Dictation {
     this.cancel();
   }
 
-  /** Releases everything at once and discards pending phrases. */
+  private drainCapture() {
+    const port = this.capture?.port;
+    if (!port) return;
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, DRAIN_MS);
+      this.drained = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      port.postMessage("flush");
+    });
+  }
+
+  /** Releases everything at once and discards pending phrases. Words on screen stay. */
   cancel() {
     if (this.closed) return;
+    this.keepPartial();
     this.closed = true;
+    this.drained?.();
     if (this.processing.cleanup?.enabled) {
       void localVoiceBackend.cancelDictationCleanup(this.cleanupRunId).catch(noop);
     }

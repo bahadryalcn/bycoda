@@ -9,13 +9,14 @@ import { Button } from "../../../shared/ui/Button";
 import { Popover } from "../../../shared/ui/Popover";
 import styles from "./ShortcutSettings.module.css";
 import { t, useLocale } from "../../../shared/i18n";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 
 import { RotateCcw, ListFilter, X } from "../../../shared/ui/icons";
 import { useStoredPreferenceState } from "../../../shared/hooks/useStoredPreferenceState";
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
-import { IS_MAC } from "../../../platform/tauri/platform";
+import { watchDictationKey } from "../../../platform/tauri/dictationKey";
+import { IS_MAC, IS_WIN } from "../../../platform/tauri/platform";
 import { errorText } from "../../../shared/lib/errors";
 import { isDesktopGlobal } from "../model/desktopStopKeybinding";
 import { applyDesktopShortcuts } from "../model/desktopTalkShortcut";
@@ -25,6 +26,7 @@ import {
   KEYBINDINGS,
   currentKeybindings,
   keybindingSettingId,
+  keybindingsSharingHoldKey,
   loadKeybindingOverrides,
   loadQuickComposerEnabled,
   loadQuickComposerShortcut,
@@ -38,6 +40,7 @@ import {
   type KeybindingRow,
 } from "../model/settings";
 
+import { acceptsHoldKey, holdKeyFromModifiers } from "../model/holdKeybinding";
 import { persistQuickComposerShortcut } from "../model/quickComposerPersist";
 import { keybindingActionLabel } from "../model/keybindingLabel";
 import { keybindingCategoryLabel, keybindingWhenLabel } from "../model/keybindingLabels";
@@ -75,6 +78,7 @@ export function ShortcutEditor({
   display,
   resetVisible,
   disabled = false,
+  holdKey = false,
   onFeedbackChange,
   onApply,
   onDisable,
@@ -85,6 +89,8 @@ export function ShortcutEditor({
   display: string | null;
   resetVisible: boolean;
   disabled?: boolean;
+  /** Also records Caps Lock, or two or more modifiers with no other key. */
+  holdKey?: boolean;
   onApply: (shortcut: string) => void | Promise<void>;
   onDisable: () => void | Promise<void>;
   onEnable?: () => void | Promise<void>;
@@ -163,6 +169,10 @@ export function ShortcutEditor({
       setError(null);
       onFeedbackChange?.(null);
     };
+    // The modifiers of this press, until another key joins them.
+    let combination: string | null = null;
+    let otherKey = false;
+    const saveHoldKey = (shortcut: string) => void run(() => onApply(shortcut));
     const onKeyDown = (event: KeyboardEvent) => {
       if (isImeComposition(event)) return;
       // A held chord repeats: swallow the repeats so they cannot reach the app, but record nothing new.
@@ -179,6 +189,8 @@ export function ShortcutEditor({
       }
       event.preventDefault();
       event.stopImmediatePropagation();
+      // The Windows listener taps an unassigned key to keep the Start menu closed.
+      if (holdKey && !event.code && event.key === "Unidentified") return;
       if (event.code === "Escape") {
         setRecording(false);
         setError(null);
@@ -191,7 +203,14 @@ export function ShortcutEditor({
         return;
       }
       const modifier = shortcutModifier(event);
+      if (holdKey && event.code === "CapsLock") {
+        saveHoldKey("CapsLock");
+        return;
+      }
       if (modifier) held.current[modifier] = true;
+      // AltGr types characters; on Windows it also looks like Ctrl+Alt.
+      else otherKey = true;
+      otherKey ||= !!event.getModifierState?.("AltGraph");
       const modifiers = {
         metaKey: event.metaKey || held.current.metaKey,
         ctrlKey: event.ctrlKey || held.current.ctrlKey,
@@ -201,7 +220,11 @@ export function ShortcutEditor({
       setPreview(
         quickComposerShortcutPreview(modifiers, modifier ? undefined : event.code, event.key),
       );
-      if (modifier) return;
+      if (modifier) {
+        const pressed = holdKeyFromModifiers(modifiers);
+        if (pressed && pressed.length > (combination?.length ?? 0)) combination = pressed;
+        return;
+      }
       const next = shortcutFromKeyEvent({ ...modifiers, code: event.code });
       if (next) void run(() => onApply(next));
     };
@@ -220,16 +243,36 @@ export function ShortcutEditor({
       };
       modifiers[modifier] = false;
       setPreview(quickComposerShortcutPreview(modifiers));
+      if (Object.values(modifiers).some(Boolean)) return;
+      // Saved after the last release, so the Start menu is still kept closed for Win.
+      const released = otherKey ? null : combination;
+      combination = null;
+      otherKey = false;
+      if (holdKey && released) saveHoldKey(released);
     };
+    // Keeps the Caps Lock light and the Start menu unchanged while recording on Windows.
+    const unwatch =
+      holdKey && IS_WIN && isTauri()
+        ? watchDictationKey(
+            "Record",
+            0,
+            (signal) => {
+              if (signal === "press") saveHoldKey("CapsLock");
+            },
+            // Keys still reach the window without it.
+            (reason) => console.warn("Could not start the key listener", reason),
+          )
+        : undefined;
     window.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("keyup", onKeyUp, true);
     window.addEventListener("blur", cancelRecording);
     return () => {
+      unwatch?.();
       window.removeEventListener("keydown", onKeyDown, true);
       window.removeEventListener("keyup", onKeyUp, true);
       window.removeEventListener("blur", cancelRecording);
     };
-  }, [disabled, onApply, onDisable, onFeedbackChange, recording]);
+  }, [disabled, holdKey, onApply, onDisable, onFeedbackChange, recording]);
 
   return (
     <div
@@ -429,6 +472,7 @@ export function KeybindingShortcutEditor({
       display={display}
       resetVisible={modified}
       disabled={disabled}
+      holdKey={acceptsHoldKey(command)}
       onFeedbackChange={onFeedbackChange}
       onApply={(shortcut) => onSave(command, { shortcut })}
       onDisable={() => onSave(command, { disabled: true })}
@@ -454,6 +498,9 @@ const KeybindingSettingsRow = memo(function KeybindingSettingsRow({
 }) {
   const [feedback, setFeedback] = useState<ShortcutFeedback | null>(null);
   const disabled = row.keys === "Disabled";
+  const sharing = keybindingsSharingHoldKey(row.command).map((command) =>
+    keybindingActionLabel(command),
+  );
   return (
     <Row
       id={keybindingSettingId(row.command)}
@@ -477,14 +524,28 @@ const KeybindingSettingsRow = memo(function KeybindingSettingsRow({
           </OverflowTooltip>
         )
       }
-      description={
+      description={[
+        acceptsHoldKey(row.command) && !disabled ? t("Hold to start. Press again to stop.") : "",
+        sharing.length
+          ? t("Other shortcuts start with these keys: {p0}. Their last key cancels the hold.", {
+              p0:
+                sharing.length > 3
+                  ? t("{p0} and {p1} more", {
+                      p0: sharing.slice(0, 3).join(", "),
+                      p1: sharing.length - 3,
+                    })
+                  : sharing.join(", "),
+            })
+          : "",
         modified
           ? t("Default: {p0}", {
               p0:
                 KEYBINDINGS.find((entry) => entry.command === row.command)?.keys || t("Unassigned"),
             })
-          : undefined
-      }
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       feedback={
         feedback ? (
           <SettingsFeedback
