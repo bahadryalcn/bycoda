@@ -47,6 +47,25 @@ it("saves that the helpers are open, and reads nothing else as that", () => {
   expect(draftTarget("chat")).toEqual(target);
 });
 
+it("saves only the helper settings somebody chose, also one without a value", () => {
+  const modelSettings = { reasoningEffort: "high", crossAdvisor: "null", crossSubagents: "auto" };
+  const chosen = ["crossAdvisor", "advisor"];
+  chooseDraftTarget({ ...session, modelSettings }, "model", undefined, true, chosen);
+  expect(draftTarget("chat")).toEqual({
+    ...target,
+    settings: { reasoningEffort: "high", crossAdvisor: "null" },
+    helpersOpen: true,
+    helpersChosen: chosen,
+  });
+  localStorage.setItem(
+    "bycoda.draftTarget:chat",
+    JSON.stringify({ ...target, helpersChosen: ["effort"], helperAccountsOpen: "yes" }),
+  );
+  expect(draftTarget("chat")).toEqual(target);
+  saveDraftTarget("chat", { ...target, helperAccountsOpen: true });
+  expect(draftTarget("chat")).toEqual({ ...target, helperAccountsOpen: true });
+});
+
 it("counts every helper choice, also Off, but not the model's own defaults", () => {
   for (const settings of [
     undefined,

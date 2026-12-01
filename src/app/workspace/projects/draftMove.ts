@@ -13,6 +13,7 @@ import {
   isLocalProjectCwd,
   localHostIdentity,
 } from "../../../features/connections/model/localHostState";
+import { openHelperAccounts } from "../../../features/connections/model/helperAccounts";
 import { remoteCreateIntent } from "../../../features/connections/model/remoteCreateIntent";
 import { sendInProgress } from "../../../features/connections/model/sendInProgress";
 import {
@@ -24,6 +25,7 @@ import {
   remoteExecutionEnvironment,
   remoteSessionProject,
 } from "../../../features/connections/model/sessionMachineTarget";
+import { onlyDecidedHelpers } from "../../../shared/model/helperSettings";
 import { removeSessionAdditionalDirs } from "../../../features/projects/model/additionalDirs";
 import { isBlankSession } from "../../../features/projects/model/projectReturn";
 import { firstEnabledHarness } from "../../../features/sessions/model/models";
@@ -65,6 +67,7 @@ export function canMoveDraft(session: Session): boolean {
  * The session as it is in `cwd`. It keeps its id, so its draft, cards and citations stay with it,
  * and it keeps its saved model, settings and permissions. The workspace, branch and folders
  * follow the new project, and so does the account unless somebody chose it on the same machine.
+ * On another machine, no advisor or subagent keeps an account from the old one.
  * `environmentId` names the machine of a session without a project; undefined means this computer.
  */
 export function moveDraft(session: Session, cwd: string, environmentId?: string): Session {
@@ -85,7 +88,10 @@ export function moveDraft(session: Session, cwd: string, environmentId?: string)
           runtimeMode: choice.mode,
           title: HARNESS_LABEL[choice.harness],
         }
-      : {}),
+      : sameMachine(session, cwd, environmentId)
+        ? {}
+        : // This computer's defaults can name its accounts, so none of their helpers move.
+          { modelSettings: onlyDecidedHelpers(base.modelSettings ?? {}, []) }),
     providerAccountId,
     cwd,
     scratchWorkspace: cwd === "~" ? true : undefined,
@@ -109,8 +115,9 @@ export function leaveDraftPlace(session: Session, moved: Session): void {
   removeSessionAdditionalDirs(session.id);
   // Nothing says that the new place's defaults were used, so its account is still open.
   const kept = keptTarget(session, moved.cwd, moved.remoteExecutionEnvironmentId);
+  // If the new target cannot be saved, a restart must not find the old place's accounts.
+  forgetDraftTarget(moved.id);
   if (kept) saveDraftTarget(moved.id, kept);
-  else forgetDraftTarget(moved.id);
   const target = hostExecutionProject(moved) ?? remoteSessionProject(moved);
   const here = runsHere(moved.cwd, moved.remoteExecutionEnvironmentId);
   const environmentId =
@@ -123,6 +130,14 @@ export function leaveDraftPlace(session: Session, moved: Session): void {
   }
 }
 
+function sameMachine(session: Session, cwd: string, environmentId: string | undefined): boolean {
+  const here = localHostIdentity()?.environmentId;
+  const from = remoteExecutionEnvironment(session) ?? here;
+  const to =
+    remoteExecutionEnvironment({ cwd, remoteExecutionEnvironmentId: environmentId }) ?? here;
+  return from === to;
+}
+
 function runsHere(cwd: string, environmentId: string | undefined): boolean {
   return (
     isLocalProjectCwd(cwd) ||
@@ -133,7 +148,7 @@ function runsHere(cwd: string, environmentId: string | undefined): boolean {
 /**
  * The saved target as it is in the new place. Without one, or when a project on this computer
  * hides a provider nobody chose, the new place's defaults apply. Accounts differ between
- * machines, so a chosen one is open again on another machine.
+ * machines, so the chat's and its helpers' accounts are open again on another machine.
  */
 function keptTarget(
   session: Session,
@@ -148,11 +163,7 @@ function keptTarget(
     firstEnabledHarness(cwd, target.harness) !== target.harness
   )
     return undefined;
-  const here = localHostIdentity()?.environmentId;
-  const from = remoteExecutionEnvironment(session) ?? here;
-  const to =
-    remoteExecutionEnvironment({ cwd, remoteExecutionEnvironmentId: environmentId }) ?? here;
-  if (from === to) return target;
+  if (sameMachine(session, cwd, environmentId)) return target;
   const { account: _account, ...open } = target;
-  return open;
+  return openHelperAccounts(open);
 }

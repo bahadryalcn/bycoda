@@ -200,6 +200,20 @@ that account is unclear, the owner must pick. A chat that leaves Claude keeps th
 advisor really ran on (`withAdvisorOnSwitch`). The note states the context difference only, no
 cost or caching advantage.
 
+Unsent drafts, 2026-12-01 (ours, from "an account the owner never deliberately chose must never be
+used"): a draft target stores only the helper settings somebody chose (`helpersOpen`,
+`helpersChosen`). Defaults fill in the rest again for each computer, project and account, so
+seeding, a held send and launches never save them. A pick counts even when the value stays the
+same (`repicked`), and so does Off. A choice of the shared advisor or subagents also decides
+Claude's own setting for it. Editing a subagent list chooses the whole list. On the same computer,
+chosen accounts stay. A move to another computer drops the account and `accountChosen` of every
+advisor and subagent, and they don't come back (`helperAccountsOpen`). An open account takes that
+computer's project account, or its one clear default (`clearDefaultAccountId`). It must be listed
+and not signed out or disabled. Otherwise the draft is refused before anything is sent, until the
+owner picks an account or turns the helper off. A filled-in account is never saved as chosen. A
+draft's advisor that followed its Claude chat also stays open when the chat changes provider,
+unless the chat's account was chosen or the Host keeps no defaults.
+
 ## History for Bycoda-managed delegates
 
 Date: 2026-11-22

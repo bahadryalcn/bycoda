@@ -112,6 +112,7 @@ import {
   resolveQuickModel,
   type QuickLaunch,
 } from "../model/quickComposer";
+import { keepQuickSettings, quickLaunchSettings } from "../model/quickHelperChoices";
 import { quickSessionModelSettings, quickSessionRuntimeMode } from "../model/quickSessionDefaults";
 import { nativeQuickLaunches } from "../model/nativeQuickLaunch";
 import {
@@ -480,7 +481,7 @@ export function QuickComposer({
             : {}),
         cwd: selectedCwd,
         ...picked,
-        modelSettings: selectedSettings,
+        modelSettings: quickLaunchSettings(selectedSettings, current.modelSettings),
         runtimeMode: selectedRuntime,
         attachments: quickLaunchAttachments(current.attachments),
         reveal,
@@ -1069,7 +1070,17 @@ export function QuickComposer({
               onChange={(selected) => {
                 setChoice({ harness: selected.harness, model: selected.id });
               }}
-              onSettingsChange={setModelSettings}
+              onSettingsChange={(next, repicked) =>
+                setModelSettings(
+                  keepQuickSettings({
+                    kept: modelSettings,
+                    shown: settings,
+                    next,
+                    defaults: quickSessionModelSettings(model, cwd ?? undefined, {}),
+                    repicked,
+                  }),
+                )
+              }
               onClose={closePicker}
             />
           ) : null}

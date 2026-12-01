@@ -164,7 +164,8 @@ type Props = {
   /** English reason the extras are locked, shown on each locked row; absent when none is known. */
   extrasDisabledReason?: string;
   onChange: (harness: HarnessId, model: string, accountId?: string) => void;
-  onSettingsChange: (settings: Record<string, string>) => void;
+  /** `repicked` is set when the owner picked the value that setting already has. */
+  onSettingsChange: (settings: Record<string, string>, repicked?: string) => void;
   onClose?: () => void;
 };
 type RecentMenu = { models: AccountModelChoice[]; initialId?: string };
@@ -757,7 +758,8 @@ export function ModelPicker({
     if (setting.id === "crossSubagents") delete next.subagentModel;
     if (setting.id === "crossAdvisor" && value) delete next.advisor;
     if (setting.id === "crossAdvisor" && !value) next.advisor = "off";
-    onSettingsChange(next);
+    if (next[setting.id] === values[setting.id]) onSettingsChange(next, setting.id);
+    else onSettingsChange(next);
   };
 
   const modelAccountId = (item: AccountModelChoice) =>

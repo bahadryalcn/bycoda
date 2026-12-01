@@ -1,13 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { loadLastModelChoice } from "../../sessions/public/models";
-import { forgetDraftTarget, HELPER_SETTINGS, type DraftTarget } from "../model/draftTarget";
+import { decidedHelpers } from "../../../shared/model/helperSettings";
+import { CROSS_ADVISOR_KEY } from "../../../shared/model/host-contracts/delegation";
+import { forgetDraftTarget, withOpenHelpers, type DraftTarget } from "../model/draftTarget";
 import {
   createDraftStore,
+  fixedAccount,
   resolveDraft,
   type DraftPlace,
   type ResolvedDraft,
 } from "../model/draftTargetState";
 import type { DraftGate } from "../model/firstSend";
+import { keepHelperAccountsOpen, openAdvisorOnSwitch } from "../model/helperAccounts";
 import { machineDraftConfiguration } from "../model/machineDraftDefaults";
 import type { Configuration } from "../model/remoteSessionTypes";
 
@@ -30,8 +34,15 @@ export type DraftTargetInput = DraftPlace & {
  */
 export function useDraftTarget(input: DraftTargetInput): {
   draft: ResolvedDraft;
-  /** The owner's change. Pass `accountChosen` only when they picked the account itself. */
-  choose: (update: (current: Configuration) => Configuration, accountChosen?: boolean) => void;
+  /**
+   * The owner's change. Pass `accountChosen` only when they picked the account itself, and
+   * `repicked` when they picked the value a setting already has.
+   */
+  choose: (
+    update: (current: Configuration) => Configuration,
+    accountChosen?: boolean,
+    repicked?: string,
+  ) => void;
   /** For `checkFirstSend`. */
   gate: DraftGate;
 } {
@@ -91,7 +102,7 @@ export function useDraftTarget(input: DraftTargetInput): {
     });
     if (!seeded) return;
     const { harness, model, settings, mode = initial.mode } = seeded;
-    store.seed({ harness, model, settings, mode });
+    store.seed(withOpenHelpers({ harness, model, settings, mode }));
   }, [
     store,
     chatId,
@@ -114,40 +125,56 @@ export function useDraftTarget(input: DraftTargetInput): {
     const choose = (
       update: (current: Configuration) => Configuration,
       accountChosen = false,
+      repicked?: string,
     ): void => {
       const shown = read().configuration;
       const next = update(shown);
-      const current = store.get().target;
+      const { target: current, defaults } = store.get();
       const kept = next.harness === current?.harness ? current.account : undefined;
       const chosenAccount = accountChosen ? (next.providerAccountId ?? null) : kept;
       const switched = next.harness !== shown.harness || next.model !== shown.model;
       const chosen = switched
         ? "owner"
         : (current?.chosen ?? (accountChosen ? "provider" : undefined));
-      // A model change only carries the helpers shown. Changing one of them keeps all of them.
-      const helpersOpen =
-        !!current?.helpersOpen &&
-        (switched || HELPER_SETTINGS.every((id) => next.settings[id] === shown.settings[id]));
-      const settings = helpersOpen
-        ? Object.fromEntries(
-            Object.entries(next.settings).filter(([id]) => !HELPER_SETTINGS.includes(id)),
-          )
-        : next.settings;
-      store.keep({
+      const target: DraftTarget = {
         harness: next.harness,
         model: next.model,
-        settings,
+        settings: current?.helperAccountsOpen
+          ? keepHelperAccountsOpen({
+              saved: current.settings,
+              shown: shown.settings,
+              next: next.settings,
+              harness: next.harness,
+              repicked,
+            })
+          : next.settings,
         mode: next.mode,
-        ...(helpersOpen ? { helpersOpen: true as const } : {}),
+        ...(current?.helperAccountsOpen ? { helperAccountsOpen: true as const } : {}),
         ...(chosen ? { chosen } : {}),
         ...(chosenAccount === undefined ? {} : { account: chosenAccount }),
-      });
+      };
+      // Without a target, the helpers shown are only the tab's defaults.
+      const helpersOpen = current ? !!current.helpersOpen : defaults.kind !== "none";
+      // A model change only carries the helpers shown, so it decides none of them.
+      const decided = switched ? [] : decidedHelpers(shown.settings, next.settings, repicked);
+      const result = helpersOpen
+        ? withOpenHelpers(target, [...new Set([...(current?.helpersChosen ?? []), ...decided])])
+        : target;
+      // The chat's account may still be unknown, and it depends on the place unless it was chosen.
+      const opened =
+        result.settings[CROSS_ADVISOR_KEY] !== undefined &&
+        !fixedAccount(current, shown.harness, defaults)
+          ? openAdvisorOnSwitch(result.settings, shown, next.harness)
+          : undefined;
+      store.keep(opened ? { ...result, settings: opened, helperAccountsOpen: true } : result);
     };
     const gate: DraftGate = {
       hold: () => {
         if (store.get().target) return;
         const { harness, model, settings, mode } = read().configuration;
-        store.keep({ harness, model, settings, mode });
+        const held: DraftTarget = { harness, model, settings, mode };
+        // Only a machine without defaults leaves the tab's helpers in place.
+        store.keep(store.get().defaults.kind === "none" ? held : withOpenHelpers(held));
       },
       read,
       online: () => latest.current.online,
