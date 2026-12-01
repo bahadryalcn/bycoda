@@ -4,7 +4,11 @@ import {
   withRoomPrivacyMutation,
 } from "../../group-lock/public/roomPrivacy";
 import { applyRemoteAppearanceRecords, captureLocalAppearanceChanges } from "./syncAppearance";
-import { applyRemoteGroupRecords, captureLocalGroupChanges } from "./syncGroups";
+import {
+  applyRemoteGroupRecords,
+  captureLocalGroupChanges,
+  rememberOwnerChoices,
+} from "./syncGroups";
 import { applyRemoteLockRecords, captureLocalLockChanges } from "./syncLock";
 import {
   applyRemoteProjectRecords,
@@ -437,7 +441,14 @@ async function runSyncCycleInner(
   request: SyncRequest,
   current: () => boolean,
 ): Promise<void> {
-  if (!hasPulled(machineId)) await pullAndApply(machineId, request, current);
+  if (!hasPulled(machineId)) {
+    await withRoomPrivacyMutation(() => {
+      requireCurrent(current);
+      rememberOwnerChoices(machineId);
+    });
+    requireCurrent(current);
+    await pullAndApply(machineId, request, current);
+  }
   const supportsWorkspaceLayout = loadPeerState(machineId).supportsWorkspaceLayout === true;
 
   await withRoomPrivacyMutation(async () => {
@@ -463,9 +474,14 @@ async function runSyncCycleInner(
   for (const batch of batches) {
     const pushResult = parsePushResult(await request("sync.push", { ops: batch }));
     requireCurrent(current);
-    const toAdopt = applyPushResult(machineId, pushResult, batch);
+    applyPushResult(machineId, { ...pushResult, rejected: [] }, batch);
     await commitPeerState(machineId);
     requireCurrent(current);
+    // A refused change keeps its old revision until the Host's value is applied here. If that
+    // fails, the retry is refused again instead of replacing the Host's value.
+    const toAdopt = pushResult.rejected.length
+      ? applyPushResult(machineId, { ...pushResult, applied: [] }, batch)
+      : [];
     if (toAdopt.length > 0) {
       const overwrote = toAdopt.some((record) => {
         const sent = batch.find((op) => op.table === record.table && op.id === record.id);
@@ -475,6 +491,8 @@ async function runSyncCycleInner(
       requireCurrent(current);
       if (overwrote) for (const listener of Array.from(mergedListeners)) listener();
     }
+    await commitPeerState(machineId);
+    requireCurrent(current);
     invalidOps += pushResult.invalid?.length ?? 0;
   }
   // Invalid outgoing values stay pending, but cannot starve unrelated incoming

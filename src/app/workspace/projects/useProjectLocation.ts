@@ -13,6 +13,8 @@ import {
   type RecentProject,
 } from "../../../features/projects/model/recents";
 import { rebaseProjectData } from "../../../features/projects/model/projectData";
+import { projectIdForPath } from "../../../features/sync/model/syncProjects";
+import { forgetSeenProject } from "../../../features/sync/model/syncGroups";
 import { synchronizeProjectLocation } from "../../../features/projects/model/projectLocation";
 import { folderRenameError } from "../../../features/projects/model/projectFolderRename";
 import { notifyDirsChanged } from "../../../features/files/model/fileTree";
@@ -104,7 +106,9 @@ export function useProjectLocationChange({
       projectTerminalsRef.current = nextDocks;
       setProjectTerminals(nextDocks);
       const movedRecents = await withRoomPrivacyMutation(async () => {
-        await rebaseProjectData(from, to);
+        // The old path's missing filing is not the owner taking the project out of its group.
+        forgetSeenProject(from);
+        await rebaseProjectData(from, to, projectIdForPath(to));
         return replaceProjectPath(from, to);
       });
       setSidebarTabSelection((current) =>

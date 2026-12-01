@@ -13,6 +13,8 @@ type OutboxEntry = {
   id: string;
   baseRev: number;
   value: SyncRecordValue | null;
+  /** Local only, never sent: the owner did not make this change. */
+  automatic?: true;
 };
 type PeerState = {
   rev: number;
@@ -162,6 +164,7 @@ const PER_MACHINE_PREFIXES = [
   "bycoda.sync.peer.v2:",
   "bycoda.sync.seenAppearance.v2:",
   "bycoda.sync.seenAssignments.v2:",
+  "bycoda.sync.filings:",
   "bycoda.sync.seenGroups:",
   "bycoda.sync.railOwned.v2:",
 ];
@@ -260,13 +263,15 @@ export function markPullCompleted(machineId: string): void {
  * Queues a local edit. A record this peer has never shown us gets baseRev
  * 0; otherwise the last revision we saw for it. A second edit to the same
  * record before it is pushed keeps the *original* baseRev — it still
- * describes what the host last showed us, not what we last wrote.
+ * describes what the host last showed us, not what we last wrote. Queuing the
+ * same value again as the owner's makes an automatic change theirs.
  */
 export function queueLocalChange(
   machineId: string,
   table: SyncTable,
   id: string,
   value: SyncRecordValue | null,
+  automatic = false,
 ): void {
   const state = load(machineId);
   const key = recordKey(table, id);
@@ -275,14 +280,28 @@ export function queueLocalChange(
   if (index === -1) {
     if (json === knownCanonical(state, key)) return;
     const baseRev = state.recordRevs[key] ?? 0;
-    state.outbox = [...state.outbox, { table, id, baseRev, value }];
+    state.outbox = [
+      ...state.outbox,
+      { table, id, baseRev, value, ...(automatic ? { automatic } : {}) },
+    ];
   } else {
-    if (canonicalJson(state.outbox[index].value) === json) return;
-    state.outbox = state.outbox.map((entry, i) => (i === index ? { ...entry, value } : entry));
+    const { baseRev, value: queued, automatic: wasAutomatic } = state.outbox[index];
+    if (canonicalJson(queued) === json && (automatic || !wasAutomatic)) return;
+    const next = { table, id, baseRev, value, ...(automatic ? { automatic } : {}) };
+    state.outbox = state.outbox.map((entry, i) => (i === index ? next : entry));
   }
   const capture = captures.get(machineId);
   if (capture) capture.changed = true;
   else save(machineId, state);
+}
+
+/** The unsent change to a record, if any. */
+export function pendingLocalChange(
+  machineId: string,
+  table: SyncTable,
+  id: string,
+): Readonly<OutboxEntry> | undefined {
+  return load(machineId).outbox.find((entry) => entry.table === table && entry.id === id);
 }
 
 export function hasPendingOp(machineId: string, table: SyncTable, id: string): boolean {

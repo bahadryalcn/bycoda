@@ -64,10 +64,12 @@ provider; scenes use the ordinary conversation model to write HTML/CSS/JavaScrip
 Motion presets change existing motion settings. This does not synthesize video. A
 switch, off by default, changes the open scene instead of making a new one. The work
 continues on the Host after you close the screen; the Appearance button and a notice
-show its status. Finished results survive a Host restart and stay until you save or
-dismiss them. Work that a restart cut short shows as **Interrupted** and never starts
-again by itself; trying again is a separate run that can cost money again. Cancel or
-retry keeps the prompt, previous preview and active design.
+show its status. Finished results are saved on bycoda Host and survive a restart. Saving
+an image or live scene removes its result from the list; theme and motion results stay
+until you dismiss them. If a result could not be saved, bycoda says so and tries again.
+Work that a restart cut short shows as **Interrupted** and never starts again by itself,
+and neither does a result with damaged files; trying again is a separate run that can
+cost money again. Cancel or retry keeps the prompt, previous preview and active design.
 
 A real preview appears before **Apply**. Give the design a name and **Save** to keep it
 in **Saved designs**, which is on every tab; saving does not apply it. Open a saved
@@ -748,13 +750,16 @@ file in the same folder gets its own workspace. If the workspace or its folder i
 or hidden, nothing is filed and a message appears. Session import also leaves grouped
 projects and workspace folders where they are. Once this computer knows where another
 computer filed a project, an import or a workspace file change does not replace that
-filing. Moves you make yourself still sync.
+filing. A filing it has not read yet can still lose to an automatic one. Moves you make
+yourself sync, but when two computers move the same project, one of the moves can be lost.
 
 When a folder is removed from the file, its project stays in the workspace, with the
 same lock and Personal or Work tag. A notice without names says that you can move it
 out. Removing the data of a workspace's own folder keeps the workspace in its group.
-**Add project to group** files only the folders you pick, and nothing if the group or
-one of those folders is locked or hidden.
+Renaming that folder, or removing a project's data on one computer, does not move
+anything out of its group on other computers. **Add project to group** files only the
+folders you pick, and nothing if the group or one of those folders is locked or hidden.
+It does not add a workspace's own folder to a workspace.
 
 A folder added to the file of a locked or hidden workspace can still join it if it is
 not in a group or workspace yet. It is then hidden as well, and can get the workspace's
@@ -998,7 +1003,8 @@ queue and the sent message. Only the text you type can run commands, skills or r
 names inside the item or a note run nothing. To add a linked pull request's or issue's new
 activity, choose **Add to chat** on its update. If another inbox item is already attached,
 send or remove it first. Asking about an item in the inbox does not add a conversation to
-your chat lists.
+your chat lists, unless it is working or waiting for you. Asking about the same item again
+opens the same conversation, also after a restart.
 
 In the library, Ctrl/Cmd+click adds or removes a note from the selection and Shift+click
 selects every visible note from the last clicked one. While the list has focus, Ctrl/Cmd+A

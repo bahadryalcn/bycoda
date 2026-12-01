@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { withRoomPrivacyMutation } from "../../group-lock/model/roomPrivacyProjection";
 import { pathKey } from "../../../shared/lib/paths";
 import { openRemoteProject, parseRemotePath } from "../../connections/model/remoteProjects";
+import { fileAutomatically, loadProjectGroups } from "../../projects/public/projectGroups";
 import { autoNameOnConflict } from "../../projects/model/projectNames";
 import {
   isLocalProject,
@@ -19,6 +20,8 @@ import {
   projectIdForPath,
   remoteOnlyProjects,
   setKnownHostEnvironments,
+  syncedProjectGroupId,
+  syncStorageError,
   type RemoteOnlyProject,
 } from "./syncProjects";
 
@@ -131,6 +134,26 @@ function onRail(key: string): boolean {
   );
 }
 
+/**
+ * Puts a synced project on the rail, after filing it in the group its Host last reported. A
+ * project shown first would be visible, without its group's lock and tag, until the next capture.
+ * The filing is automatic, so the Host's wins. The group is read here, not when the project was
+ * offered: it can change while the folder opens.
+ */
+function addSyncedProject(projectId: string, path: string): void {
+  if (!onRail(path)) {
+    const ownId = projectIdForPath(path);
+    const groupId = (ownId && syncedProjectGroupId(ownId)) ?? syncedProjectGroupId(projectId);
+    if (
+      groupId &&
+      loadProjectGroups().some((group) => group.id === groupId) &&
+      !fileAutomatically(groupId, [path])
+    )
+      throw syncStorageError();
+  }
+  rememberImportedProjects([{ path, lastUsedAt: Date.now() }]);
+}
+
 async function addRemotely(
   projectId: string,
   match: RemoteOpenMatch,
@@ -151,7 +174,7 @@ async function addRemotely(
   requireCurrent(current);
   await withRoomPrivacyMutation(() => {
     requireCurrent(current);
-    rememberImportedProjects([{ path: remote.key, lastUsedAt: Date.now() }]);
+    addSyncedProject(projectId, remote.key);
   });
   requireCurrent(current);
   if (!onRail(remote.key)) throw new Error("The project rail is full");
@@ -248,7 +271,7 @@ export async function adoptLocalProjects(
     requireCurrent(current);
     await withRoomPrivacyMutation(() => {
       requireCurrent(current);
-      rememberImportedProjects([{ path, lastUsedAt: Date.now() }]);
+      addSyncedProject(project.projectId, path);
     });
     requireCurrent(current);
     if (!onRail(path) || projectIdForPath(path) !== project.projectId) continue;

@@ -10,12 +10,19 @@ import {
 } from "../../../features/workspace/model/layout";
 import { useProjectRemoval, type ProjectRemovalDeps } from "./useProjectRemoval";
 
-const effects = vi.hoisted(() => ({ confirm: vi.fn(), archive: vi.fn(), purge: vi.fn() }));
+const effects = vi.hoisted(() => ({
+  confirm: vi.fn(),
+  archive: vi.fn(),
+  purge: vi.fn(),
+  forget: vi.fn(),
+}));
 vi.mock("../helpers/appHelpers", () => ({ confirmDiscardUnsaved: effects.confirm }));
 vi.mock("../../../features/projects/model/recents", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   archiveProject: effects.archive,
-  forgetProject: vi.fn(() => []),
+}));
+vi.mock("../../../features/sync/model/syncProjectRemoval", () => ({
+  purgeProject: effects.forget,
 }));
 vi.mock("../../../features/projects/model/projectData", () => ({
   removeProjectData: effects.purge,
@@ -62,6 +69,7 @@ beforeEach(async () => {
   effects.confirm.mockReset().mockResolvedValue(true);
   effects.archive.mockReset().mockReturnValue([]);
   effects.purge.mockReset().mockResolvedValue(undefined);
+  effects.forget.mockReset().mockReturnValue([]);
   deps = {
     refs: {
       sessionsRef: { current: [] },
@@ -187,6 +195,26 @@ it("confirms before deleting stored project data", async () => {
     );
   });
   expect(effects.purge).not.toHaveBeenCalled();
+  expect(deps.refs.tabsRef.current).toHaveLength(2);
+});
+
+it("takes the project off the rail only after the last prompt, and keeps it when that fails", async () => {
+  const pending = deferred();
+  effects.confirm.mockReturnValueOnce(pending.promise).mockResolvedValue(true);
+  let operation!: Promise<void>;
+  act(() => {
+    operation = actions.onRemoveProject("/project", { purgeData: true });
+  });
+  expect(effects.forget).not.toHaveBeenCalled();
+  effects.forget.mockImplementationOnce(() => {
+    throw new Error("full");
+  });
+  await act(async () => {
+    pending.resolve(true);
+    await expect(operation).rejects.toThrow("full");
+  });
+  expect(effects.forget).toHaveBeenCalledExactlyOnceWith("/project");
+  expect(deps.setRecents).not.toHaveBeenCalled();
   expect(deps.refs.tabsRef.current).toHaveLength(2);
 });
 

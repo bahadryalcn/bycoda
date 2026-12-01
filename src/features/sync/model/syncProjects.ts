@@ -2,7 +2,7 @@ import { pathKey } from "../../../shared/lib/paths";
 import { createStore } from "../../../shared/lib/store";
 import { parseRemotePath } from "../../connections/model/remoteProjects";
 import {
-  carryAutomaticFiling,
+  carryFilingState,
   loadProjectGroupAssignments,
   loadProjectGroups,
   projectGroupWorkspaceRoot,
@@ -85,6 +85,28 @@ function loadProjectIds(): Record<string, string> {
   } catch {
     return {};
   }
+}
+
+/** Names nothing: the text reaches the machine's status and the log. */
+export function syncStorageError(): Error {
+  return new Error("Library sync progress could not be saved in this app. Retry sync.");
+}
+
+/**
+ * Forgets a project id now instead of at the next capture, so a record that arrives first cannot
+ * file the removed path again. Throws when that cannot be saved. Returns an undo.
+ */
+export function forgetProjectId(path: string): () => void {
+  const ids = loadProjectIds();
+  const { [pathKey(path)]: id, ...rest } = ids;
+  if (!id) return () => {};
+  dismissProjectIds([id]);
+  try {
+    localStorage.setItem(PROJECT_ID_KEY, JSON.stringify(rest));
+  } catch {
+    throw syncStorageError();
+  }
+  return () => saveProjectIds(ids);
 }
 
 function saveProjectIds(ids: Record<string, string>): void {
@@ -213,6 +235,12 @@ function currentHostFolders(known: ReadonlySet<string>): Set<string> {
     if (remote && known.has(remote.environmentId)) folders.add(canonicalHostPath(remote.hostPath));
   }
   return folders;
+}
+
+/** The group a Host last filed this project in, even when it is not on this rail yet. */
+export function syncedProjectGroupId(projectId: string): string | undefined {
+  const groupId = loadRecordMap<string>(REMOTE_GROUPS_KEY)[projectId];
+  return typeof groupId === "string" ? groupId : undefined;
 }
 
 /** Synced projects on another machine (not archived there) that are not on
@@ -414,11 +442,11 @@ function carryAssignments(previous: Record<string, string>, next: Record<string,
   let changed = false;
   for (const [oldKey, key] of moved) {
     if (!assignments[oldKey] || assignments[key]) continue;
-    carryAutomaticFiling(oldKey, key);
+    if (!carryFilingState(oldKey, key)) throw syncStorageError();
     assignments[key] = assignments[oldKey];
     changed = true;
   }
-  if (changed) saveProjectGroupAssignments(assignments);
+  if (changed && !saveProjectGroupAssignments(assignments)) throw syncStorageError();
 }
 
 /** Queues this machine's rail projects and current rail layout (as project
@@ -563,7 +591,8 @@ export function applyRemoteProjectRecords(machineId: string, records: readonly S
         localStorage.setItem(REMOTE_GROUPS_KEY, JSON.stringify(remoteGroups));
         notifyProjectPathsChanged();
       } catch {
-        // Re-learned on the next pull.
+        // A project shown later is filed by this map first, so its record must be read again.
+        throw syncStorageError();
       }
     }
   }

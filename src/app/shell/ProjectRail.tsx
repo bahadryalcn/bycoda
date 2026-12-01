@@ -7,6 +7,7 @@ import { EmptyState } from "../../shared/ui/EmptyState";
 import { Badge } from "../../shared/ui/Badge";
 import { StatusDot } from "../../shared/ui/StatusDot";
 import { InlineError } from "../../shared/ui/InlineError";
+import { toast } from "../../shared/ui/ToastRegion";
 import { ErrorDetails } from "../../shared/ui/ErrorDetails";
 import { errorText } from "../../shared/lib/errors";
 import { withRoomPrivacyMutation } from "../../features/group-lock/model/roomPrivacyProjection";
@@ -117,6 +118,7 @@ import {
 } from "../../features/workspace/model/tabGroups";
 import {
   changeProjectGroupMembers,
+  ProjectGroupRefusal,
   projectGroupColor,
   projectGroupIdForPath,
   projectGroupIdsToExpand,
@@ -387,7 +389,8 @@ export function ProjectRail({
   // The group the failed add targeted keeps Retry pointed at it; Dismiss clears it.
   const [groupMutationError, setGroupMutationError] = useState<{
     groupId: string;
-    details: string;
+    message: string;
+    details?: string;
   } | null>(null);
   // One repository on several machines is one row: the other copies fold into it,
   // and the row is the active one while any of its copies is open.
@@ -457,7 +460,20 @@ export function ProjectRail({
         updateProjectGroup(groupId, (current) => ({ ...current, collapsed: false }));
       });
       revealProject(picked[picked.length - 1]);
-    })().catch((error: unknown) => setGroupMutationError({ groupId, details: errorText(error) }));
+    })().catch((error: unknown) => {
+      const refused = error instanceof ProjectGroupRefusal;
+      const message = refused
+        ? error.message
+        : t("Could not add projects to the group. Please try again.");
+      // The compact rail's popup closes when the folder picker opens.
+      if (navigator) toast.show({ tone: "danger", title: message });
+      else
+        setGroupMutationError({
+          groupId,
+          message,
+          ...(refused ? {} : { details: errorText(error) }),
+        });
+    });
   };
   // Keyed by `pathKey` once per render so each row's busy check is a Set lookup, not a scan.
   const busy = new Set<string>();
@@ -1110,7 +1126,7 @@ export function ProjectRail({
           retry={{ onRetry: () => handleAddProjectToGroup(groupMutationError.groupId) }}
           secondaryAction={{ label: t("Dismiss"), onClick: () => setGroupMutationError(null) }}
         >
-          {t("Could not add projects to the group. Please try again.")}
+          {groupMutationError.message}
         </InlineError>
       )}
       {/* Tools, live summary and update notices can exceed a short window. Above the short-height query the

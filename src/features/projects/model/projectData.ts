@@ -1,4 +1,3 @@
-import { withRoomPrivacyMutation } from "../../group-lock/model/roomPrivacyProjection";
 import { projectKey } from "../../../shared/lib/paths";
 import { clearProjectLogo } from "./projectLogos";
 import { clearProjectChatBackground } from "./chatBackground";
@@ -15,7 +14,7 @@ import {
   clearTabGroupSettings,
   rebaseProjectTabGroupSettings,
 } from "../../workspace/model/tabGroups";
-import { rebaseProjectGroupAssignment, removeProjectGroupAssignment } from "./projectGroups";
+import { rebaseProjectGroupAssignment } from "./projectGroups";
 import { rebaseAdditionalDirs, removeAdditionalDirs } from "./additionalDirs";
 import { rebaseSessionFolderSettings } from "../../sessions/public/sessionFolders";
 import {
@@ -32,7 +31,10 @@ export function projectSessionCount(path: string): Promise<number> {
   return countSessionsByProject(path);
 }
 
-/** Everything we persist for a project: saved chats plus its rail appearance. */
+/**
+ * Everything we persist for a project except its rail entry and filing: saved chats plus its rail
+ * appearance. `purgeProject` removes those two together, so the project never shows unfiled.
+ */
 export async function removeProjectData(path: string): Promise<void> {
   const normalized = normalizeProjectPath(path);
   const key = projectKey(normalized);
@@ -44,18 +46,24 @@ export async function removeProjectData(path: string): Promise<void> {
   await clearProjectChatBackground(key).catch(() => undefined);
   clearProjectChatBackgroundSetting(key);
   clearTabGroupSettings(key);
-  await withRoomPrivacyMutation(() => removeProjectGroupAssignment(normalized));
   removeAdditionalDirs(normalized);
   clearProjectProviders(key);
   clearProjectSidebarTab(normalized);
 }
 
-/** Move local project settings after the filesystem resolver finds a rename. */
-export async function rebaseProjectData(from: string, to: string): Promise<void> {
+/**
+ * Move local project settings after the filesystem resolver finds a rename. `rootProjectId` is
+ * the new path's sync id, for a synced workspace whose root moved.
+ */
+export async function rebaseProjectData(
+  from: string,
+  to: string,
+  rootProjectId?: string,
+): Promise<void> {
   const oldKey = projectKey(normalizeProjectPath(from));
   const newKey = projectKey(normalizeProjectPath(to));
+  rebaseProjectGroupAssignment(from, to, rootProjectId);
   rebaseProjectTabGroupSettings(from, to);
-  rebaseProjectGroupAssignment(from, to);
   rebaseAdditionalDirs(from, to);
   rebaseProjectChatBackgroundSetting(oldKey, newKey);
   rebaseSessionFolderSettings(from, to, true);
