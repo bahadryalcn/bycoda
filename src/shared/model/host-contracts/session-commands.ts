@@ -160,7 +160,7 @@ export const SendCommandSchema = z.strictObject({
   /** Owner-supplied context for this turn, kept outside the visible user message. */
   contextReplay: text.optional(),
   resumeAtReset: z.boolean().optional(),
-  intent: z.enum(["default", "plan", "build"]).optional(),
+  intent: z.enum(["default", "plan", "build", "orchestrate"]).optional(),
   draftBlockId: IdentifierSchema.optional(),
   planBlockId: IdentifierSchema.optional(),
   secondOpinion: SecondOpinionSchema.optional(),

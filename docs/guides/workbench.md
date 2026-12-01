@@ -1051,11 +1051,14 @@ during an answer, or the answer takes longer than three minutes, the question
 stays with **Retry**. A question that could not be sent also stays, on this
 device. Usage budgets that block new turns also block side questions.
 
-If you stop a question before it is sent, or close the last pane of its chat, it
-is not sent and its text stays. Once the Host has accepted a question, closing the
-pane does not stop it. Deleting its chat or removing its worktree does. If a phone
-repeats the same question within two minutes of its answer because the reply was
-lost, it gets that answer again.
+If you stop a question before it is sent, close the last pane of its chat, or lose
+the connection to its Host, it is not sent and its text stays. If bycoda cannot
+confirm a stop, it says so and sends the stop as soon as it can read the Host
+again, unless you press **Retry** first or close the app. Once the Host has
+accepted a question, closing the pane does not stop it. Deleting its chat or
+removing its worktree does. If a phone repeats the same question within two minutes
+of its answer because the reply was lost, it gets that answer again, unless a turn
+finished or the chat's model, settings, account or folder changed.
 
 Claude, Codex, OpenCode, Pi and OMP can answer side questions. Cursor and Grok
 cannot, because bycoda cannot limit them to reading.

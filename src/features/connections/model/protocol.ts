@@ -600,7 +600,7 @@ type HostCommandBody =
       resumeAtReset?: boolean;
       text: string;
       attachments?: RemoteAttachment[];
-      intent?: "default" | "plan" | "build";
+      intent?: "default" | "plan" | "build" | "orchestrate";
       draftBlockId?: string;
       planBlockId?: string;
       /** The text is a second-opinion request, not the owner's words: nothing named in it runs

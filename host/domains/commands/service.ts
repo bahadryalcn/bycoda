@@ -472,7 +472,7 @@ export function createCommandService<View>(ports: CommandServicePorts<View>) {
         await ports.execution.assertHostMayRun(sessionId);
       }
       if (command.type === "send" && ports.execution.isClearCommand(command.text)) {
-        if ((command.intent as string | undefined) === "orchestrate")
+        if (command.intent === "orchestrate")
           throw new HostDomainRefusalError(
             "COMMAND_INVALID",
             "validation",

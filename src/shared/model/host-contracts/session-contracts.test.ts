@@ -204,9 +204,7 @@ describe("session wire contracts", () => {
       expect(CommandDispatchParamsSchema.safeParse(invalid).success).toBe(false);
   });
 
-  // Step 1 of item 26's edits adds `orchestrate` to the `send` schema. Remove `.skip` together with
-  // that change and not before it: until then, the schema refuses the intent.
-  it.skip("takes an orchestrate send, but no unknown intent", () => {
+  it("takes an orchestrate send, but no unknown intent", () => {
     const send = { type: "send", ...base, text: "Plan the shop", attachments: [] };
     const orchestrate = { ...send, intent: "orchestrate" };
     expect(CommandDispatchParamsSchema.parse(orchestrate)).toMatchObject({ intent: "orchestrate" });

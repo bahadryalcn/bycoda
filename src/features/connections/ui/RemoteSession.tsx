@@ -251,7 +251,10 @@ import { sendSubagentMessage } from "../model/subagentMessage";
 import type { SubagentMessageRequest } from "../../sessions/public/subagentRelay";
 import { useSideQuestions } from "./useSideQuestions";
 import { SIDE_THREADS_CAPABILITY } from "../../../shared/model/host-contracts/side-threads";
-import { copySessionTaskRecords } from "../../tasks/public/sessionTaskReceipts";
+import {
+  copySessionTaskRecords,
+  keepRecordsOnDiscard,
+} from "../../tasks/public/sessionTaskReceipts";
 import {
   canReturnCards,
   cardsCanQueue,
@@ -1767,7 +1770,7 @@ function ConnectedRemoteSession({
   const optimisticTurn = (
     text: string,
     attachments: Attachment[] = [],
-    intent: "default" | "plan" | "build" = "default",
+    intent: OptimisticTurn["intent"] = "default",
     draft = false,
     draftBlockId?: string,
     planBlockId?: string,
@@ -2164,7 +2167,12 @@ function ConnectedRemoteSession({
               )
             ).command,
           );
-          if (receipt.turn === "none") setRefusal(t("The task was already created before Stop."));
+          if (receipt.turn === "none")
+            setRefusal(
+              sentTurn?.intent === "orchestrate"
+                ? t("The epic was already created before Stop. Cancel it in the chat.")
+                : t("The task was already created before Stop."),
+            );
           setRefresh((value) => value + 1);
         }
         return receipt;
@@ -2433,12 +2441,16 @@ function ConnectedRemoteSession({
       // The messages must be saved with the tab before their chat is deleted.
       await unsent.move(id, shell.id);
       // Right before the delete, which also removes the chat's own records.
-      copySessionTaskRecords(id, shell.id);
-      await sessionAccessForMachine(machine.id, false, true, machine.environmentId).delete(
-        id,
-        project.projectId,
-        snapshot?.session.id === id ? snapshot.authorityGeneration : undefined,
-      );
+      const recordsKept = keepRecordsOnDiscard(id, shell.id);
+      try {
+        await sessionAccessForMachine(machine.id, false, true, machine.environmentId).delete(
+          id,
+          project.projectId,
+          snapshot?.session.id === id ? snapshot.authorityGeneration : undefined,
+        );
+      } finally {
+        recordsKept();
+      }
       cachedSessionSnapshots.delete(snapshotKey(machine.id, id));
       // Takes along what was kept meanwhile. The store doesn't clear rows that are still moving.
       void unsent.move(id, shell.id).catch((error: unknown) => console.warn(error));
@@ -2928,7 +2940,7 @@ function ConnectedRemoteSession({
     text: string,
     commandId: string = crypto.randomUUID(),
     attachments: RemoteAttachment[] = [],
-    intent: "default" | "plan" | "build" = "default",
+    intent: OptimisticTurn["intent"] = "default",
     draftBlockId?: string,
     planBlockId?: string,
     authorityGeneration?: number,
@@ -3660,6 +3672,9 @@ function ConnectedRemoteSession({
             },
           }
         : submitted;
+    // Any other intent would silently become a normal turn.
+    if (!asDraft && options?.intent === "orchestrate")
+      return refuse(t("Orchestrator is off. Edit or remove this message."));
     if (!asDraft && !planBlockId && !queuedId && !agentText && !unsentId) {
       const handled = runAppCommand(text, attachments, options);
       if (handled !== undefined) {

@@ -479,7 +479,8 @@
         "connections.e2e.ts",
         "machine-rows.e2e.ts",
         "phone-lan-unavailable.e2e.ts",
-        "session-operator.e2e.ts"
+        "session-operator.e2e.ts",
+        "unsent-messages.e2e.ts"
       ],
       "fixture": {
         "config": "tests/browser/connections/vite.connections.config.ts",
@@ -494,7 +495,8 @@
             "connections.e2e.ts",
             "machine-rows.e2e.ts",
             "phone-lan-unavailable.e2e.ts",
-            "session-operator.e2e.ts"
+            "session-operator.e2e.ts",
+            "unsent-messages.e2e.ts"
           ]
         }
       ]
@@ -1925,7 +1927,8 @@
         "connections.e2e.ts",
         "machine-rows.e2e.ts",
         "phone-lan-unavailable.e2e.ts",
-        "session-operator.e2e.ts"
+        "session-operator.e2e.ts",
+        "unsent-messages.e2e.ts"
       ],
       "browsers": ["chromium"]
     },

@@ -866,6 +866,7 @@ const TURN_INTENTS = {
   default: true,
   plan: true,
   build: true,
+  orchestrate: true,
 } as const satisfies Record<OptimisticTurn["intent"], true>;
 const isTurnIntent = (value: unknown): value is OptimisticTurn["intent"] =>
   Object.keys(TURN_INTENTS).some((intent) => intent === value);
