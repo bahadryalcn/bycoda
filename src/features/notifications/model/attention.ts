@@ -5,6 +5,7 @@ import {
   type Block,
   type Session,
 } from "../../sessions/model/session";
+import { isHiddenDiscussion } from "../../sessions/model/discussionVisibility";
 import { t } from "../../../shared/i18n";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { deriveActivityDock, dockTurnOpen } from "../../sessions/model/activityDock";
@@ -446,8 +447,9 @@ export type SessionAttention = {
 
 /**
  * The one definition of "needs the owner's attention", shared by the taskbar,
- * the Dock badge and the request center. Inbox discussions never count; the
- * session in view in a focused window never counts, so looking at it clears it.
+ * the Dock badge and the request center. An inbox discussion counts only while
+ * it works or asks; the session in view in a focused window never counts, so
+ * looking at it clears it.
  */
 export function sessionsNeedingAttention(
   sessions: readonly Session[],
@@ -457,7 +459,8 @@ export function sessionsNeedingAttention(
 ): SessionAttention {
   const result: SessionAttention = { input: [], unseen: [] };
   for (const session of sessions) {
-    if (session.inboxAsk || session.id === viewedSessionId || rules.hidden?.(session)) continue;
+    if (isHiddenDiscussion(session) || session.id === viewedSessionId || rules.hidden?.(session))
+      continue;
     if (rules.input && sessionNeedsInput(session) && (rules.inputAllowed?.(session) ?? true)) {
       result.input.push(session);
     } else if (rules.unseen && unseenIds.has(session.id)) {

@@ -13,6 +13,7 @@ import {
   turnCarriesRuntimeHint,
   withRuntimeHint,
 } from "./runtimeGuidance";
+import { withoutOutsideCommand } from "./ownerText";
 import { providerInput, providerInputCopy, providerTurnInput } from "./providerInput";
 import {
   conversationDelegationReady,
@@ -1614,7 +1615,8 @@ export async function runHarnessTextPrompt(
   let adapter: HarnessAdapter;
   try {
     // Pure local preflight only. No adapter allocation or provider request has begun.
-    input = providerInput({ ...request });
+    // The caller's prompt can hold foreign text, so it never starts a command.
+    input = providerInput({ ...request, prompt: withoutOutsideCommand(request.prompt, "") });
     assertHarnessModel(input.harness, input);
     // ACP text helpers take the provider's own model ID, not the catalog ID.
     const model = input.model?.trim();

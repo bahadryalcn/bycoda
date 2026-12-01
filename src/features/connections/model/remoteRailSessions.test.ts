@@ -307,13 +307,15 @@ it("hides the host session a tab is creating until it is bound", () => {
   ).toEqual(["elsewhere"]);
 });
 
-it("keeps inbox discussions out of rail lists", () => {
+it("keeps an inbox discussion out of rail lists unless it runs or waits", () => {
   const list = [
     listed({ id: "chat", status: "running" }),
-    listed({ id: "ask", status: "running", needsInput: true, inboxAsk: true }),
+    listed({ id: "idle", status: "idle", inboxAsk: "jira:SHOP-1" }),
+    listed({ id: "running", status: "running", inboxAsk: "jira:SHOP-2" }),
+    listed({ id: "asking", status: "idle", needsInput: true, inboxAsk: "jira:SHOP-3" }),
   ].map(({ session }) => session);
   const sessions = railSessions(new Map([[project, { list, fresh: true }]]));
-  expect(sessions.map(({ session }) => session.id)).toEqual(["chat"]);
+  expect(sessions.map(({ session }) => session.id)).toEqual(["chat", "running", "asking"]);
 });
 
 it("keeps delegated advisors and subagents on their parent's panel, out of rail lists", () => {

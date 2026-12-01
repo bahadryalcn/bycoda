@@ -1,3 +1,4 @@
+import { isHiddenDiscussion } from "../model/discussionVisibility";
 import { sessionIssue } from "../model/sessionIssue";
 import {
   sessionBackgroundOwner,
@@ -176,20 +177,15 @@ export function historyWithLiveSessions(
     ...history.flatMap((row) => row.orchestration?.tasks.map((task) => task.sessionId) ?? []),
     ...runs.flatMap((run) => run.tasks.map((task) => task.sessionId)),
   ]);
-  const inboxIds = new Set(
-    sessions.filter((session) => session.inboxAsk).map((session) => session.id),
-  );
+  // The Host's list already left out idle inbox discussions.
   let rows = history.filter(
     (entry) =>
-      !inboxIds.has(entry.id) &&
-      !entry.orchestrationLeadId &&
-      !workerIds.has(entry.id) &&
-      sameProjectPath(entry.cwd, cwd),
+      !entry.orchestrationLeadId && !workerIds.has(entry.id) && sameProjectPath(entry.cwd, cwd),
   );
   let rowIndex = indexRowsById(rows);
   const hint = projectGitHint(rows, gitOverlayForCwd(cwd, git));
   for (const session of sessions) {
-    if (session.inboxAsk || workerIds.has(session.id)) continue;
+    if (isHiddenDiscussion(session) || workerIds.has(session.id)) continue;
     if (!sameProjectPath(session.cwd, cwd)) continue;
     // A blank conversation with unsent composer text is listed as a draft.
     const live = session.busy || sessionNeedsInput(session) || composerDraftIds.has(session.id);

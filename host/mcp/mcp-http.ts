@@ -52,6 +52,7 @@ import {
 } from "./native-config";
 import { PROVIDER_MCP_COMMANDS, providerMcpCommand, type ProviderMcpCommand } from "./provider-mcp";
 import type { HostStore } from "../store";
+import { agentSessionRows } from "../sessions/agent-session-rows";
 import { RequestAuthorizationError } from "../store-db";
 import type { SocialService } from "../social/social";
 import type { RuntimeLogsService } from "../execution/runtime-logs";
@@ -903,7 +904,7 @@ export class McpHttp {
           tools: externalMcpCatalog("conversation", grant),
         };
       if (action === "sessions.list") {
-        const sessions = (await o.projectSessions(project.id)).list;
+        const sessions = agentSessionRows((await o.projectSessions(project.id)).list);
         const result = {
           cwd: project.cwd,
           sessions: await Promise.all(

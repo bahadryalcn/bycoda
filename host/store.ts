@@ -3773,7 +3773,7 @@ export function summary(value: HostSession): HostSessionSummary {
     ...(value.session.orchestrationLeadId
       ? { orchestrationLeadId: value.session.orchestrationLeadId }
       : {}),
-    ...(value.session.inboxAsk ? { inboxAsk: true as const } : {}),
+    ...(value.session.inboxAsk ? { inboxAsk: value.session.inboxAsk.key } : {}),
     ...hostTurnWait(value),
     ...summaryInput(value, root.approval > 0),
   };

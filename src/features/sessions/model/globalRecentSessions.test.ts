@@ -83,14 +83,10 @@ describe("global recent sessions", () => {
       worktreeCwd: "G:/worktree",
       providerHistory: stored.providerHistory,
     });
-    expect(
-      mergeGlobalRecentSessions(
-        [stored],
-        [],
-        [{ ...session, inboxAsk: {} } as typeof session],
-        allowed,
-      ),
-    ).toEqual([]);
+    // An idle discussion adds no row. It also removes none: the Host may know that it waits.
+    const idle = { ...session, busy: false, blocks: [], inboxAsk: {} } as unknown as typeof session;
+    expect(mergeGlobalRecentSessions([], [], [idle], allowed)).toEqual([]);
+    expect(mergeGlobalRecentSessions([stored], [], [idle], allowed)).toHaveLength(1);
   });
 
   it("uses activity rather than maintenance writes for ordering", () => {

@@ -1,5 +1,6 @@
 import { pathKey } from "../../../shared/lib/paths";
 import { isUserConversation } from "../../../shared/model/host-contracts/delegation";
+import { isHiddenDiscussion } from "./discussionVisibility";
 import { sessionActivityAt } from "./sessionActivity";
 import { sessionNeedsInput, type Session } from "./session";
 import { sessionIssue } from "./sessionIssue";
@@ -41,12 +42,9 @@ export function mergeGlobalRecentSessions(
   for (const session of sessions) {
     if (!allowedProjectKeys.has(pathKey(session.cwd))) continue;
     const key = globalSessionKey(session);
-    if (
-      session.inboxAsk ||
-      session.orchestrationLeadId ||
-      workerKeys.has(key) ||
-      !isUserConversation(session)
-    ) {
+    // A stored row comes from the Host's list, which leaves out idle discussions.
+    if (isHiddenDiscussion(session)) continue;
+    if (session.orchestrationLeadId || workerKeys.has(key) || !isUserConversation(session)) {
       rows.delete(key);
       continue;
     }

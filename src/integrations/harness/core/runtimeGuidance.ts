@@ -13,8 +13,8 @@ import {
 } from "../../../shared/model/host-contracts/delegation";
 
 /**
- * Runtimes that parse a leading /command: Claude Code (cliCommands SLASH_HARNESSES)
- * and OMP (ompCommandProvider.rawSlashCommands). Keep in sync with both.
+ * Runtimes that parse a leading /command: Claude Code and OMP. Keep in sync with
+ * `providerCommand` and SLASH_HARNESSES (`cliCommandCatalog.ts`).
  */
 const LEADING_SLASH_HARNESSES = new Set<HarnessId>(["claude", "omp"]);
 

@@ -22,7 +22,6 @@ vi.mock("../../../integrations/harness/core/registry", () => ({
             commands: {
               discover: mocks.discoverOmpCommands,
               subscribe: mocks.subscribe,
-              rawSlashCommands: true,
             },
           }
         : undefined,

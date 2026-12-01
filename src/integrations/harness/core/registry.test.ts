@@ -1728,6 +1728,17 @@ describe("harness registry", () => {
     expect(runTextPrompt.mock.calls[0]?.[0].model).toBe("composer-2.5");
   });
 
+  it("starts no command from a one-shot prompt, whatever the provider", async () => {
+    const runTextPrompt = vi.fn(async (_input: import("./registry").TextPromptInput) => "done");
+    registerHarness(stub("cursor", { runTextPrompt }));
+    for (const prompt of [" /deploy now", "Explain /deploy"])
+      await runHarnessTextPrompt({ harness: "cursor", cwd: "/tmp", prompt });
+    expect(runTextPrompt.mock.calls.map(([input]) => input.prompt)).toEqual([
+      "Message:\n\n /deploy now",
+      "Explain /deploy",
+    ]);
+  });
+
   it("keeps foreign model remapping and never fabricates no-dispatch proof after adapter entry", async () => {
     const runTextPrompt = vi.fn(async (_input: import("./registry").TextPromptInput) => {
       throw new Error("entered adapter failed");

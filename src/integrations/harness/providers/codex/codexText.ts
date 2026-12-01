@@ -32,6 +32,7 @@ import type { HarnessEvent, HarnessOperationContext } from "../../core/types";
 import { JsonRpcClient, type JsonRpcId } from "../../core/jsonRpc";
 import type { TextPromptInput } from "../../core/registry";
 
+import { withoutOutsideCommand } from "../../core/ownerText";
 import { mergeStream } from "../../core/streamText";
 import { utilityOutputExceeded, validateTextOutputLimit } from "../../core/textOutput";
 import {
@@ -261,7 +262,9 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
           buildTurnStartParams({
             threadId,
             runtimeMode: TEXT_RUNTIME_MODE,
-            prompt: input.prompt,
+            // Built for one answer, often from text the owner did not type, so nothing in it runs.
+            prompt: withoutOutsideCommand(input.prompt, ""),
+            skillText: "",
             model: session.model || undefined,
             effort: session.effort,
             serviceTier: session.serviceTier,

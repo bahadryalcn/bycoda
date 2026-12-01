@@ -97,6 +97,40 @@ it("ports the actual Social session pane with existing submit and stop owners", 
   }
 });
 
+it("moves one mounted inbox discussion between its tab and the Inbox", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  const dock = document.createElement("div");
+  const tab = document.createElement("div");
+  document.body.append(container, dock, tab);
+  const root = createRoot(container);
+  const target = { sessionId: "ask", host: tab, visible: true, focused: true, inSplit: false };
+  const props = {
+    sessions: [{ id: "ask", inboxAsk: { key: "github:example.com:/shop/app/issues/1" } }],
+    inboxViewOpen: false,
+    inboxAskPortal: { sessionId: "ask", host: dock },
+    socialWorkspaceTargets: { ask: target },
+    sessionPaneProps: {},
+  } as unknown as ComponentProps<typeof WorkspaceAuxSurfaces>;
+  try {
+    await act(async () => root.render(createElement(WorkspaceAuxSurfaces, props)));
+    const send = tab.querySelector("button");
+    expect(send).not.toBeNull();
+    await act(async () =>
+      root.render(createElement(WorkspaceAuxSurfaces, { ...props, inboxViewOpen: true })),
+    );
+    // The same element moved, so its draft stays.
+    expect(dock.querySelector("button")).toBe(send);
+    expect(tab.querySelector("button")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    dock.remove();
+    tab.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("submits from the server's conversation and listens for selections only while visible", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const container = document.createElement("div");

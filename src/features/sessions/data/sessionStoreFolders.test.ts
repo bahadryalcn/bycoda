@@ -15,7 +15,11 @@ vi.mock("../../connections/public/localHost", () => ({
 import { getSession, listSessionsByProject } from "./sessionStore";
 
 /** Like the Host's list: the row has the project folder, its summary the chat's own folder. */
-const add = (id: string, cwd: string, summary: { cwd?: string; worktreeCwd?: string }) => {
+const add = (
+  id: string,
+  cwd: string,
+  summary: { cwd?: string; worktreeCwd?: string; inboxAsk?: string; status?: string },
+) => {
   const row = {
     projectId: cwd,
     cwd,
@@ -40,6 +44,22 @@ const folders = async (id: string) => {
 };
 
 beforeEach(() => host.rows.clear());
+
+it("marks a loaded discussion, and lists it only while it runs or waits", async () => {
+  add("chat", "/shop", {});
+  add("idle", "/shop", { inboxAsk: "jira:SHOP-1" });
+  add("running", "/shop", { inboxAsk: "jira:SHOP-2", status: "running" });
+  expect((await getSession("idle"))?.inboxAsk).toEqual({
+    key: "jira:SHOP-1",
+    title: "",
+    url: "",
+    provider: "jira",
+    fromList: true,
+  });
+  expect(await getSession("chat")).not.toHaveProperty("inboxAsk");
+  const listed = await listSessionsByProject("/shop");
+  expect(listed.map(({ id }) => id).sort()).toEqual(["chat", "running"]);
+});
 
 it("finds a closed worktree chat in its project, and keeps its worktree", async () => {
   add("named", "/shop", { cwd: "/shop-wt/a", worktreeCwd: "/shop-wt/a" });

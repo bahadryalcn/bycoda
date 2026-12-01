@@ -91,6 +91,21 @@ it("does not send a prompt when the fresh session request fails", async () => {
   expect(mocks.request.mock.calls.some(([request]) => request.type === "prompt")).toBe(false);
 });
 
+it("runs no command that a one-shot prompt starts with", async () => {
+  const result = runPiTextPrompt({ cwd: "/repo", prompt: "/deploy" });
+  void result.catch(() => undefined);
+  const prompt = () =>
+    mocks.request.mock.calls.map(([request]) => request).find(({ type }) => type === "prompt");
+  await waitFor(() => !!prompt(), "prompt");
+  expect(prompt().message).toBe("Message:\n\n/deploy");
+  mocks.frames[0]!({
+    type: "message_update",
+    assistantMessageEvent: { type: "text_delta", delta: "Done" },
+  });
+  mocks.frames[0]!({ type: "agent_settled" });
+  await expect(result).resolves.toBe("Done");
+});
+
 it("cancels binary-held A and binds B's PiRpc constructor call to B's handle", async () => {
   let release!: (value: { path: string }) => void;
   resolvePiBinary.mockImplementationOnce(

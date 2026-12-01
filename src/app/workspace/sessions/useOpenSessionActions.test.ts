@@ -215,6 +215,26 @@ it("ignores slow earlier opens and navigation superseded by a project change", a
   expect(deps.tabsRef.current[0].previewSessionId).toBe(sessions[1].id);
 });
 
+it("opens a listed inbox discussion for the owner, but never for a Room", async () => {
+  const ask = sessions[0];
+  ask.inboxAsk = {
+    key: "github:example.com:/shop/app/issues/1",
+    title: "Filters reset",
+    url: "https://example.com/shop/app/issues/1",
+    provider: "github",
+  };
+  await act(async () => {
+    await expect(
+      actions.onSelectHistorySession(ask.id, { workspaceRequestId: "native-pending" }),
+    ).rejects.toThrow("Room session is unavailable.");
+  });
+  expect(deps.tabsRef.current).toEqual([]);
+  await act(async () => {
+    expect(await actions.onSelectHistorySession(ask.id)).toBe(true);
+  });
+  expect(leafIds(deps.tabsRef.current[0].layout)).toEqual([ask.id]);
+});
+
 it("opens side-by-side sessions as a kept composition", async () => {
   await preview(sessions[0].id);
   await act(async () => {

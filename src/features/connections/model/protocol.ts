@@ -316,8 +316,8 @@ export type HostSessionSummary = Omit<HostSession, "session" | "blockRevisions">
   orchestrationLeadId?: string;
   /** Crew run that owns this conversation. Lists hide it; it is managed from Crews. */
   crewRunId?: string;
-  /** Discussion of an inbox item. Lists hide it; its row still names its owner and folder. */
-  inboxAsk?: true;
+  /** Key of the inbox item this discussion is about. Lists show it only while it works or waits. */
+  inboxAsk?: string;
 };
 
 export type RemoteAttachment = {

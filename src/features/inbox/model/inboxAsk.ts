@@ -11,6 +11,18 @@ export type InboxAskContext = {
   description?: string;
 };
 
+/** The item as an open chat has it. With `fromList`, only the key and provider are known, so it
+ * must never start a chat. The Host's strict schema refuses the mark. */
+export type SessionInboxAsk = InboxAskContext & { fromList?: true };
+
+const PROVIDERS = ["github", "linear", "jira", "gitlab", "azuredevops"] as const;
+
+/** Marks a chat opened from the Host's list as the discussion of its item. */
+export function listedInboxAsk(key: string): SessionInboxAsk {
+  const provider = PROVIDERS.find((name) => key.startsWith(`${name}:`)) ?? "github";
+  return { key, title: "", url: "", provider, fromList: true };
+}
+
 export function inboxAskKey(item: InboxItem): string {
   if (item.provider === "linear" || item.provider === "jira") {
     return `${item.provider}:${item.id}`;

@@ -12,6 +12,7 @@ import {
   roomAccountResult,
   roomManagementDiscovery,
 } from "../assistant/management/assistant-management-dispatch";
+import { agentSessionRows } from "../sessions/agent-session-rows";
 import { roomToolSelfCheck } from "../assistant/management/assistant-tool-self-check";
 import { workspaceOperationJson } from "../assistant/native/assistant-workspace-owner";
 import { verifyWorkspaceReceipt } from "../assistant/native/assistant-workspace-receipt";
@@ -726,7 +727,7 @@ export function registerRoomManagement(
           return dependencies.withRoomProjectScope(call, authorized, async () => {
             const { list } = await dependencies.projectSessionList(call.projectId!);
             return conversationSessionPage(
-              list.map((row) => ({ ...row, busy: row.status === "running" })),
+              agentSessionRows(list).map((row) => ({ ...row, busy: row.status === "running" })),
               call.input,
             );
           });

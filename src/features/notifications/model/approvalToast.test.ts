@@ -29,7 +29,7 @@ describe("pendingApprovalForSession", () => {
     const tabs = [newTab("lead")];
     expect(pendingApprovalNotices([worker]).map((n) => n.sessionId)).toEqual(["worker"]);
     expect(hiddenApprovalNotices([worker], tabs[0].id, tabs, false)).toHaveLength(1);
-    // Inbox discussions stay out of the center.
+    // A discussion that asks something must be found.
     expect(
       pendingApprovalNotices([
         {
@@ -42,7 +42,7 @@ describe("pendingApprovalForSession", () => {
           },
         },
       ]),
-    ).toEqual([]);
+    ).toHaveLength(1);
   });
   it("returns the latest undecided approval", () => {
     const session = newSession();
@@ -90,7 +90,7 @@ describe("isSessionConversationFocused", () => {
 });
 
 describe("hiddenApprovalNotices", () => {
-  it("keeps focused and worker requests in the center but excludes inbox requests", () => {
+  it("keeps focused, worker and inbox discussion requests in the center", () => {
     const focused = newSession();
     focused.pendingQuestion = {
       requestId: 1,
@@ -112,6 +112,7 @@ describe("hiddenApprovalNotices", () => {
     expect(pendingApprovalNotices([focused, worker, inbox]).map((item) => item.sessionId)).toEqual([
       focused.id,
       worker.id,
+      inbox.id,
     ]);
   });
   it("omits approvals that are already in the focused conversation", () => {

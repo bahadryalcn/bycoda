@@ -13,7 +13,6 @@ vi.mock("../../../integrations/harness/core/registry", () => ({
           commands: {
             discover: vi.fn().mockResolvedValue([]),
             subscribe: mocks.subscribe,
-            rawSlashCommands: true,
           },
         }
       : undefined,

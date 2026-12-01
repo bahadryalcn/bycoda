@@ -131,5 +131,6 @@ export type * as uiTranscriptSelectionMenuApi from "./public/TranscriptSelection
 export type * as headlessApi from "./public/headless";
 export type * as uiDelegatedRequestsApi from "./public/delegatedRequests";
 export type * as uiSessionPanelTargetsApi from "./public/SessionPanelTargets";
+export type * as discussionVisibilityApi from "./public/discussionVisibility";
 
 export type * as uiSubagentModeControlApi from "./public/SubagentModeControl";

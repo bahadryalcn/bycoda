@@ -3,6 +3,7 @@ import {
   hasUnsentComposerDraft,
   subscribeComposerDraftPresence,
 } from "../../../features/sessions/model/draftCache";
+import { isHiddenDiscussion } from "../../../features/sessions/model/discussionVisibility";
 import { type Session } from "../../../features/sessions/model/session";
 import { type SessionSummary } from "../../../features/sessions/data/sessionStore";
 import {
@@ -92,7 +93,7 @@ export function useHistoryLists(deps: HistoryListsDeps): HistoryLists {
       sessions
         .filter(
           (session) =>
-            !session.inboxAsk &&
+            !isHiddenDiscussion(session) &&
             !session.orchestrationLeadId &&
             sameProjectPath(session.cwd, sidebarCwd),
         )

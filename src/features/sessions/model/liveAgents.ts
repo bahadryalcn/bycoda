@@ -3,6 +3,7 @@ import {
   DELEGATION_PARENT_KEY,
   decodeDelegationParent,
 } from "../../../shared/model/host-contracts/delegation";
+import { isHiddenDiscussion } from "./discussionVisibility";
 import { sessionIssue } from "./sessionIssue";
 import type { SessionLifecycleView } from "./sessionLifecycle";
 import { delegationParentOf, isDelegatedChildOf } from "./delegatedAgents";
@@ -44,13 +45,12 @@ export type LiveAgent = {
   waiting?: SessionWait;
 };
 
-/** Inbox discussions, orchestration workers and delegated children have their
- * own panels (or the parent's activity dock) and never appear as live agents. */
-export function isLiveAgentSession(
-  session: Pick<Session, "inboxAsk" | "orchestrationLeadId" | "modelSettings">,
-): boolean {
+/** Orchestration workers and delegated children have their own panels (or the parent's
+ * activity dock) and never appear as live agents. An inbox discussion appears only while it
+ * works, asks or waits. */
+export function isLiveAgentSession(session: Session, wait: SessionWait | null = null): boolean {
   return (
-    !session.inboxAsk &&
+    (wait !== null || !isHiddenDiscussion(session)) &&
     !session.orchestrationLeadId &&
     !decodeDelegationParent(session.modelSettings?.[DELEGATION_PARENT_KEY])
   );
@@ -75,13 +75,10 @@ export function liveAgentsFromSessions(
           (byParent.get(session.id) ?? []).filter((child) => isDelegatedChildOf(child, session)),
         );
   return sessions
-    .map((session) => ({
-      session,
-      wait: isLiveAgentSession(session) ? waitOf(session) : null,
-    }))
+    .map((session) => ({ session, wait: waitOf(session) }))
     .filter(
       ({ session, wait }) =>
-        isLiveAgentSession(session) &&
+        isLiveAgentSession(session, wait) &&
         (isWorking(session) ||
           wait !== null ||
           sessionIssue(session) === "failed" ||
