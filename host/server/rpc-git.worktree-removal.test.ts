@@ -2,6 +2,7 @@ import {
   access,
   mkdtemp,
   mkdir,
+  readdir,
   readFile,
   realpath,
   rm,
@@ -520,6 +521,47 @@ it("checks unsaved editor text again inside the desktop lease", async () => {
     await f.close();
   }
 }, 30_000);
+
+it.each(["ignored", "untracked"])(
+  "keeps an %s temp folder in the repository's evidence archive",
+  async (kind) => {
+    const f = await fixture();
+    try {
+      await mkdir(join(f.path, "temp", "verification"), { recursive: true });
+      if (kind === "ignored") await writeFile(join(f.cwd, ".git", "info", "exclude"), "temp/\n");
+      await writeFile(join(f.path, "temp", "verification", "evidence.txt"), "retained evidence");
+      const review = await f.review();
+      await f.removeWithLease(review.token, { force: true });
+      expect(await worktreeListed(f)).toBe(false);
+      await expect(access(f.path)).rejects.toThrow();
+      const archive = join(f.cwd, ".git", "bycoda-worktree-evidence");
+      const kept = await readdir(archive);
+      expect(kept).toHaveLength(1);
+      expect(await readFile(join(archive, kept[0], "verification", "evidence.txt"), "utf8")).toBe(
+        "retained evidence",
+      );
+    } finally {
+      await f.close();
+    }
+  },
+  60_000,
+);
+
+it("removes nothing when the temp folder cannot be archived", async () => {
+  const f = await fixture();
+  try {
+    await writeFile(join(f.cwd, ".git", "info", "exclude"), "temp/\n");
+    await mkdir(join(f.path, "temp"));
+    await writeFile(join(f.path, "temp", "evidence.txt"), "retained evidence");
+    await writeFile(join(f.cwd, ".git", "bycoda-worktree-evidence"), "not a folder");
+    const review = await f.review();
+    await expect(f.removeWithLease(review.token, { force: true })).rejects.toThrow();
+    expect(await worktreeListed(f)).toBe(true);
+    expect(await readFile(join(f.path, "temp", "evidence.txt"), "utf8")).toBe("retained evidence");
+  } finally {
+    await f.close();
+  }
+}, 60_000);
 
 const windows = process.platform === "win32";
 

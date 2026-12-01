@@ -172,6 +172,39 @@ const localMcpMachine = {
   endpoint: "http://127.0.0.1:18076",
   localHost: true,
 };
+const localMcpProject = {
+  id: "mcp-local-project",
+  name: "Local project",
+  cwd: "/fixture/settings-project",
+};
+type McpCall = { projectId?: string; command: string; args: Record<string, unknown> };
+/** This computer's Host owns the provider configuration files; the global scope names no project. */
+function localMcpCall({ projectId, command, args }: McpCall): unknown {
+  if (projectId !== undefined && projectId !== localMcpProject.id)
+    throw new Error("Unknown fixture project");
+  if (command === "mcp_discover") return structuredClone(mcpConnections);
+  if (command === "claude_mcp_list") return { output: "", timedOut: false };
+  if (command === "codex_mcp_list") return [];
+  if (command === "mcp_server_config_read")
+    return { config: '{"url":"https://mcp.example.com"}', revision: "v1" };
+  if (command === "mcp_set_enabled") {
+    const server = mcpConnections.find(
+      (entry) =>
+        entry.provider === args.provider &&
+        entry.scope === args.scope &&
+        entry.name === args.name &&
+        entry.configPath === args.configPath,
+    );
+    if (!server || server.enabled !== args.expectedEnabled)
+      throw new Error("Fixture MCP configuration changed");
+    if (new URLSearchParams(location.search).get("mcpToggleError") === "1")
+      throw new Error("Fixture MCP write rejected");
+    server.enabled = Boolean(args.enabled);
+    sessionStorage.setItem("fixture-mcp-toggle", JSON.stringify(args));
+    return null;
+  }
+  throw new Error(`Unsupported fixture MCP command: ${command}`);
+}
 const remoteMcpProject = remoteMcpFixture
   ? rememberRemoteProject(remoteMcpMachine.environmentId, {
       id: "mcp-site",
@@ -424,13 +457,21 @@ mockIPC(
         }
       }
     }
+    if (new URLSearchParams(location.search).get("mcp") === "1") {
+      if (command === "local_host_connect") return localMcpMachine;
+      if (command === "remote_request" && args.machineId === localMcpMachine.id) {
+        if (args.method === "projects.open") {
+          const { cwd } = args.params as { cwd: string };
+          if (cwd !== localMcpProject.cwd) throw new Error("Unknown fixture project");
+          return localMcpProject;
+        }
+        if (args.method === "mcp.config.call") return localMcpCall(args.params as McpCall);
+      }
+    }
     if (remoteMcpFixture) {
       if (command === "remote_machines") return [localMcpMachine, remoteMcpMachine];
       if (command === "remote_request" && args.machineId === localMcpMachine.id) {
-        if (args.method === "projects.list")
-          return [
-            { id: "mcp-local-project", name: "Local project", cwd: "/fixture/settings-project" },
-          ];
+        if (args.method === "projects.list") return [localMcpProject];
         if (args.method === "mcp.tokens.list" || args.method === "mcp.oauth.status")
           return { tokens: [], servers: [] };
         if (args.method === "mcp.hub.loading.get")
@@ -1211,25 +1252,6 @@ mockIPC(
       throw new Error(
         `Fixture login failed for ${String(args.name)}: ${"unreachable-server-".repeat(12)}`,
       );
-    }
-    if (new URLSearchParams(location.search).get("mcp") === "1") {
-      if (command === "mcp_discover") return structuredClone(mcpConnections);
-      if (command === "mcp_set_enabled") {
-        const server = mcpConnections.find(
-          (entry) =>
-            entry.provider === args.provider &&
-            entry.scope === args.scope &&
-            entry.name === args.name &&
-            entry.configPath === args.configPath,
-        );
-        if (!server || server.enabled !== args.expectedEnabled)
-          throw new Error("Fixture MCP configuration changed");
-        if (new URLSearchParams(location.search).get("mcpToggleError") === "1")
-          throw new Error("Fixture MCP write rejected");
-        server.enabled = Boolean(args.enabled);
-        sessionStorage.setItem("fixture-mcp-toggle", JSON.stringify(args));
-        return;
-      }
     }
     if (new URLSearchParams(location.search).get("skills") === "1") {
       // `machines=1` adds one connected machine that shares only some skills.

@@ -215,6 +215,20 @@ function assertLocalRemoval(...paths: string[]) {
     );
 }
 
+/** Whether two reviews describe the same folder, commit, changes and conversations. */
+function sameRemovalState(expected: WorktreeRemovalReview, current: WorktreeRemovalReview) {
+  const sessions = (review: WorktreeRemovalReview) => JSON.stringify([...review.sessionIds].sort());
+  return (
+    pathKey(expected.path) === pathKey(current.path) &&
+    expected.head === current.head &&
+    expected.branch === current.branch &&
+    // The Host separates status entries differently, so only clean and changed are compared.
+    !expected.status === !current.status &&
+    expected.unpushed === current.unpushed &&
+    sessions(expected) === sessions(current)
+  );
+}
+
 export async function removeWorktree(
   cwd: string,
   path: string,
@@ -229,16 +243,19 @@ export async function removeWorktree(
   // This computer's Host removes the worktree and detaches the sessions that used it, like any
   // machine's Host; its review token is the one the removal needs.
   const project = await ensureLocalHostProject(cwd);
-  const reviewed = (expectedReview as { token?: string } | undefined)?.token;
-  const token =
-    reviewed ??
-    (
-      await localHostRequest<{ token: string }>(
-        "git.worktreeRemovalReview",
-        { projectId: project.id, path },
-        true,
-      )
-    ).token;
+  let token = (expectedReview as { token?: string } | undefined)?.token;
+  if (!token) {
+    const current = await localHostRequest<WorktreeRemovalReview & { token: string }>(
+      "git.worktreeRemovalReview",
+      { projectId: project.id, path },
+      true,
+    );
+    // A native review has no Host token. The token only covers what the Host sees now, so it
+    // must still be what the owner approved.
+    if (expectedReview && !sameRemovalState(expectedReview, current))
+      throw new Error("Worktree changed. Review it again before removing it.");
+    token = current.token;
+  }
   const result = await localHostRequest<{
     sessionIds: string[];
     projectCwd: string;

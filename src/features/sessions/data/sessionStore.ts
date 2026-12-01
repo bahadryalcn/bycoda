@@ -391,6 +391,8 @@ export function isSessionDeleted(sessionId: string): boolean {
 
 /** Check layout references without loading every inactive transcript (Host `sessions.deletedIds`). */
 export async function listDeletedSessionIds(sessionIds: string[]): Promise<string[]> {
+  // Nothing to check needs no Host: a layout without chats restores even before it starts.
+  if (!sessionIds.length) return [];
   const deleted: string[] = [];
   const host = await ensureLocalHost();
   for (let offset = 0; offset < sessionIds.length; offset += 500) {
