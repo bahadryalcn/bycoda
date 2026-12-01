@@ -3,6 +3,15 @@
  * first words go too, unless they make that line indented code: the Host starts nothing in code.
  */
 export function trimMessage(text: string): string {
-  const message = text.replace(/^(?:[^\S\n]*\n)+/, "").trimEnd();
+  return trimMessageStart(text).trimEnd();
+}
+
+/** The message after its leading command. One space or line break only separates the two. */
+export function messageAfterCommand(rest: string): string {
+  return trimMessageStart(rest.replace(/^(?:\r\n|\s)/, ""));
+}
+
+function trimMessageStart(text: string): string {
+  const message = text.replace(/^(?:[^\S\n]*\n)+/, "");
   return /^(?: {4}| {0,3}\t)/.test(message) ? message : message.trimStart();
 }

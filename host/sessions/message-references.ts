@@ -142,12 +142,13 @@ export async function resolveNoteImages(
 export async function resolveFiles(
   own: string,
   cwd: string,
-  list: (cwd: string) => Promise<string[]>,
+  list: (cwd: string) => Promise<{ paths: string[]; complete: boolean }>,
 ): Promise<string> {
   if (!hasFileReference(own)) return "";
   let paths: string[];
+  let complete: boolean;
   try {
-    paths = await list(cwd);
+    ({ paths, complete } = await list(cwd));
   } catch (error) {
     console.warn("Could not list the files a message refers to:", error);
     return unresolvedFileMentions(own, []).length
@@ -155,9 +156,15 @@ export async function resolveFiles(
       : "";
   }
   const missing = unresolvedFileMentions(own, paths);
+  const found = fileReferences(own, paths, REFERENCE_LIMITS.files);
   return lines(
-    fileReferences(own, paths, REFERENCE_LIMITS.files),
-    missing.length > 0 &&
+    found,
+    // Neither a missing file nor the only file with a name can be told from a part of the files.
+    !complete &&
+      (found || missing.length > 0) &&
+      "Only some of the project's files could be listed. A file above may share its name with another one, and other @ file names were not checked.",
+    complete &&
+      missing.length > 0 &&
       `Not in this project's file list: ${missing
         .slice(0, REFERENCE_LIMITS.files)
         .map((name) => `@${name}`)

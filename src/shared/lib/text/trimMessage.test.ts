@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { trimMessage } from "./trimMessage";
+import { messageAfterCommand, trimMessage } from "./trimMessage";
 
 it.each([
   ["    /crew:docs Go \n", "    /crew:docs Go"],
@@ -12,4 +12,18 @@ it.each([
   ["\n \n", ""],
 ])("trims %j to %j", (text, trimmed) => {
   expect(trimMessage(text)).toBe(trimmed);
+});
+
+it.each([
+  ["", ""],
+  [" Fix it", "Fix it"],
+  ["   Fix it", "Fix it"],
+  ["\nFix it", "Fix it"],
+  ["\r\n    @crews:docs", "    @crews:docs"],
+  [" \n\n    @crews:docs", "    @crews:docs"],
+  ["\n\t@crews:docs", "\t@crews:docs"],
+  // The phone puts the command and one space before the message.
+  ["     @crews:docs", "    @crews:docs"],
+])("reads %j after a command as %j", (rest, message) => {
+  expect(messageAfterCommand(rest)).toBe(message);
 });

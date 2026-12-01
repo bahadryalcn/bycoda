@@ -36,7 +36,7 @@ it("bounds the notes' number and text, and says so", async () => {
 });
 
 it("names missing files and folders, but not people or packages", async () => {
-  const list = async () => ["src/App.tsx"];
+  const list = async () => ({ paths: ["src/App.tsx"], complete: true });
   const text = await resolveFiles(
     "@App.tsx @src/Gone.tsx, @old/ @types/node @reviewer @notes:plan @srv:build `@x.ts`",
     "/shop",
@@ -46,6 +46,16 @@ it("names missing files and folders, but not people or packages", async () => {
   expect(text).toContain("@src/Gone.tsx, @old/.");
   for (const other of ["types/node", "reviewer", "plan", "build", "x.ts"])
     expect(text).not.toContain(other);
+});
+
+it("calls no file missing when only some files could be listed", async () => {
+  const list = async () => ({ paths: ["src/App.tsx"], complete: false });
+  const text = await resolveFiles("@App.tsx @src/Gone.tsx", "/shop", list);
+  expect(text).toContain("- @App.tsx → src/App.tsx");
+  expect(text).toContain("Only some of the project's files could be listed");
+  expect(text).not.toContain("Not in this project's file list");
+  expect(await resolveFiles("@src/Gone.tsx", "/shop", list)).toContain("were not checked");
+  expect(await resolveFiles("@reviewer", "/shop", list)).toBe("");
 });
 
 it("says when the project's files could not be listed", async () => {

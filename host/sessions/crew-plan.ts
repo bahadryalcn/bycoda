@@ -19,6 +19,8 @@ export const crewRefusal = (reason: string): CrewNote => ({
   agent: `${reason} Nothing was started. Tell the owner, and do not do this work yourself.`,
 });
 
+/** With the one space or line break after it. */
+const LEADING_COMMAND = /^\s*\/[^\s"]+(?:"[^"\r\n]*")?(?:\r\n|\s)/;
 const markdown = parser.configure(GFM);
 const CODE = new Set([
   "FencedCode",
@@ -37,19 +39,24 @@ const CODE = new Set([
  */
 function ignoredText(text: string): Uint8Array {
   const ignored = ignoredMentionMarkdown(text);
-  markdown.parse(text).iterate({
-    enter(node) {
-      if (node.name === "QuoteMark") {
-        // Only this line. A `Blockquote` node also holds the owner's next line without a `>`.
-        const end = text.indexOf("\n", node.from);
-        ignored.fill(1, node.from, end < 0 ? text.length : end);
-        return;
-      }
-      if (!CODE.has(node.name)) return;
-      ignored.fill(1, node.from, node.to);
-      return false;
-    },
-  });
+  // Markdown reads a command as a paragraph, so indented code right after it would not be code.
+  // The text after the command is therefore also read on its own.
+  const command = LEADING_COMMAND.exec(text)?.[0].length ?? 0;
+  for (const start of new Set([0, command]))
+    markdown.parse(text.slice(start)).iterate({
+      enter(node) {
+        const from = start + node.from;
+        if (node.name === "QuoteMark") {
+          // Only this line. A `Blockquote` node also holds the owner's next line without a `>`.
+          const end = text.indexOf("\n", from);
+          ignored.fill(1, from, end < 0 ? text.length : end);
+          return;
+        }
+        if (!CODE.has(node.name)) return;
+        ignored.fill(1, from, start + node.to);
+        return false;
+      },
+    });
   return ignored;
 }
 

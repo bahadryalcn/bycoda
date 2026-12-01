@@ -9,7 +9,7 @@ import {
 const note = (slug: string, body: string) => ({ id: `id-${slug}`, slug, title: slug, body });
 const none = {
   noteBySlug: async () => null,
-  files: async () => [],
+  files: async () => ({ paths: [], complete: true }),
   checkServer: async () => "saved" as const,
   noteImage: async () => ({ path: "/data/a.png", mimeType: "image/png", size: 1 }),
   readWorkItems: async () => [],
@@ -61,7 +61,10 @@ it("adds each note the text refers to once, names unknown ones and skips quoted 
 });
 
 it("names the real path of a short or encoded file label", async () => {
-  const files = vi.fn(async () => ["src/chrome/Composer.tsx", "docs/read me.md", "a/b.ts"]);
+  const files = vi.fn(async () => ({
+    paths: ["src/chrome/Composer.tsx", "docs/read me.md", "a/b.ts"],
+    complete: true,
+  }));
   const references = createMessageReferences({ ...none, files });
   expect(await references.files("See @Composer.tsx, @docs/read-me.md and @a/b.ts", "/p")).toBe(
     [
@@ -75,7 +78,7 @@ it("names the real path of a short or encoded file label", async () => {
 });
 
 it("does not list files for a text without a file reference", async () => {
-  const files = vi.fn(async () => ["plan"]);
+  const files = vi.fn(async () => ({ paths: ["plan"], complete: true }));
   const references = createMessageReferences({ ...none, files });
   expect(await references.files("Mail me@example.com about @note/plan", "/p")).toBe("");
   expect(files).not.toHaveBeenCalled();
@@ -83,7 +86,7 @@ it("does not list files for a text without a file reference", async () => {
 
 it("ignores references inside quoted content", async () => {
   const noteBySlug = vi.fn(async (slug: string) => note(slug, "secret"));
-  const files = vi.fn(async () => ["src/App.tsx"]);
+  const files = vi.fn(async () => ({ paths: ["src/App.tsx"], complete: true }));
   const references = createMessageReferences({ ...none, noteBySlug, files });
   const text = withChatCitations("Explain this", [
     {

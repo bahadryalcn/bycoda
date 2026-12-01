@@ -43,7 +43,7 @@ import {
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { prettyParent } from "../../../shared/lib/paths";
-import { trimMessage } from "../../../shared/lib/text/trimMessage";
+import { messageAfterCommand, trimMessage } from "../../../shared/lib/text/trimMessage";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import { Plus, X, ImagePlus, Maximize2 } from "../../../shared/ui/icons";
 import { QuickProjectIcon, loadQuickProjectAppearance } from "./QuickProjectIcon";
@@ -133,10 +133,10 @@ export function quickPromptMode(text: string): {
   prompt: string;
   mode: string | null;
 } {
-  const match = text.match(/^\/([a-z]+)(?=\s|$)\s*/);
+  const match = text.match(/^\/([a-z]+)(?=\s|$)/);
   const mode = match?.[1] && modeNames().has(match[1]) ? match[1] : null;
   if (!mode || mode === OPERATOR_COMMAND.name) return { prompt: text, mode };
-  return { prompt: text.slice(match![0].length), mode };
+  return { prompt: messageAfterCommand(text.slice(match![0].length)), mode };
 }
 
 export function QuickComposer({

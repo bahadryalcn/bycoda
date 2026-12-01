@@ -63,7 +63,7 @@ export type MessageReferences = {
 export function createMessageReferences(ports: {
   noteBySlug(slug: string): Promise<ReferencedNote | null>;
   noteImage(asset: string): Promise<NoteImageFile>;
-  files(cwd: string): Promise<string[]>;
+  files(cwd: string): Promise<{ paths: string[]; complete: boolean }>;
   checkServer(id: string, session: { id: string; cwd: string }): Promise<ServerCheck>;
   readWorkItems(
     mentions: WorkItemMention[],

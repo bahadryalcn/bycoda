@@ -1,3 +1,4 @@
+import { messageAfterCommand } from "../../../shared/lib/text/trimMessage";
 import type { BuiltinSkill } from "../../skills/model/skills";
 import type { Block, Session } from "./session";
 
@@ -15,9 +16,9 @@ export function consumePlanCommand(text: string): {
   text: string;
   planning: boolean;
 } {
-  const match = text.match(/^\s*\/plan(?=\s|$)\s*/i);
+  const match = text.match(/^\s*\/plan(?=\s|$)/i);
   if (!match) return { text, planning: false };
-  return { text: text.slice(match[0].length), planning: true };
+  return { text: messageAfterCommand(text.slice(match[0].length)), planning: true };
 }
 
 export function isBuildablePlan(block: Block): boolean {
