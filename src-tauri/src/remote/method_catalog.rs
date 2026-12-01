@@ -476,6 +476,7 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "usage.turns.read"
             | "usage.quotaHistory.read"
             | "usage.quotaHistory.import"
+            | "worktrees.reattach"
             | "worktrees.sessions"
     )
 }
@@ -516,6 +517,7 @@ pub(super) fn local_host_only_method(method: &str) -> bool {
             | "usage.turns.read"
             | "usage.quotaHistory.read"
             | "usage.quotaHistory.import"
+            | "worktrees.reattach"
             | "worktrees.sessions"
     )
 }
@@ -556,7 +558,7 @@ mod tests {
         supported_remote_method,
     };
 
-    const LOCAL_HOST_ONLY: [&str; 31] = [
+    const LOCAL_HOST_ONLY: [&str; 32] = [
         "harness.command",
         "assistantDrafts.backups.list",
         "assistantDrafts.backups.read",
@@ -587,6 +589,7 @@ mod tests {
         "usage.turns.read",
         "usage.quotaHistory.read",
         "usage.quotaHistory.import",
+        "worktrees.reattach",
         "worktrees.sessions",
     ];
 

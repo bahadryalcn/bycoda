@@ -170,7 +170,8 @@ it("keeps the arming while the previous run is going, without a skipped row per 
   await f.automations.tick();
   expect((await f.automations.runs("once")).map((run) => run.id)).toEqual([manual.id]);
   expect((await f.automations.list())[0].enabled).toBe(true);
-  await f.automations.stopRun("once", manual.id);
+  // A Stop that lands while the run's turn changes is refused; the owner presses it again.
+  await vi.waitFor(() => f.automations.stopRun("once", manual.id), { timeout: 10_000 });
   // The stopped run settles over the next ticks; then the one-time occurrence starts.
   await vi.waitFor(
     async () => {

@@ -675,11 +675,11 @@ describe("a steer no owner's client sent is run-only", () => {
       if (round % 2) await Promise.resolve();
       controller.abort();
       const answer = await waiting;
-      await new Promise((resolve) => setTimeout(resolve, 30));
-      const written = vi.mocked(t.provider.steer!).mock.calls.length;
+      const written = () => vi.mocked(t.provider.steer!).mock.calls.length;
       // Withdrawn means not written; written means it is not reported as not delivered.
-      if (answer === "not_delivered") expect(written).toBe(0);
-      else expect(written).toBe(1);
+      if (answer !== "not_delivered") await vi.waitFor(() => expect(written()).toBe(1));
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      expect(written()).toBe(answer === "not_delivered" ? 0 : 1);
       t.turns[0].finish();
       await t.engine.waitForRun(t.id, t.runId);
       expect(await t.rows()).toEqual(answer === "unknown" ? expect.any(Array) : []);
