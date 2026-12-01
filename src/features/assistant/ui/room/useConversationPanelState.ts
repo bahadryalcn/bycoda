@@ -1,5 +1,7 @@
 import { useAssistantControlSource } from "../../model/useAssistantControlSource";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { keepDraftBackup, sendDraftBackups } from "../../model/assistantDraftBackups";
+import { registerAssistantDraftFlusher } from "../../model/assistantDraftFlush";
 import type {
   AssistantMessage,
   AssistantSnapshot,
@@ -28,6 +30,18 @@ export type ConversationPanelProps = {
 export type ConversationPanelState = ReturnType<typeof useConversationPanelState>;
 
 let unsavedConversationDrafts: Record<string, string> | undefined;
+/** What storage held when the drafts above could not be saved. */
+let unsavedDraftsBase: string | null = null;
+
+const THREAD_DRAFTS = "bycoda.assistant.thread-drafts";
+
+function storedDrafts(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(THREAD_DRAFTS) ?? "{}") ?? {};
+  } catch {
+    return {};
+  }
+}
 
 export function useConversationPanelState({
   request,
@@ -38,6 +52,7 @@ export function useConversationPanelState({
   canSeeProject,
   projectId,
   projects,
+  isAppQuitting,
 }: ConversationPanelProps) {
   const [assistantRequest] = useState(() => request);
   const [retainedThreadId, setThreadId] = useState(
@@ -122,15 +137,19 @@ export function useConversationPanelState({
   const [messages, setMessages] = useState<Record<string, AssistantMessage[]>>({});
   const [drafts, setDrafts] = useState<Record<string, string>>(() => {
     if (unsavedConversationDrafts) return { ...unsavedConversationDrafts };
-    try {
-      return JSON.parse(localStorage.getItem("bycoda.assistant.thread-drafts") ?? "{}");
-    } catch {
-      return {};
-    }
+    return storedDrafts();
   });
   const draftsRef = useRef(drafts);
+  /** The computer each edited conversation belongs to: a later switch must not change it. */
+  const draftEnvironments = useRef<Record<string, string>>({});
+  function editDraft(text: string) {
+    if (isAppQuitting()) return;
+    if (environmentId) draftEnvironments.current[threadId] = environmentId;
+    draftsRef.current = { ...draftsRef.current, [threadId]: text };
+    setDrafts((current) => ({ ...current, [threadId]: text }));
+  }
   const [initialSavedDrafts] = useState<string | null>(() =>
-    unsavedConversationDrafts ? null : JSON.stringify(drafts),
+    unsavedConversationDrafts ? unsavedDraftsBase : JSON.stringify(drafts),
   );
   const savedDrafts = useRef(initialSavedDrafts);
   const maximumDraftTimer = useRef<number | undefined>(undefined);
@@ -180,19 +199,74 @@ export function useConversationPanelState({
       window.clearTimeout(maximumDraftTimer.current);
       maximumDraftTimer.current = undefined;
     }
-    const serialized = JSON.stringify(draftsRef.current);
-    if (serialized === savedDrafts.current) return;
+    const edited = draftsRef.current;
+    const serialized = JSON.stringify(edited);
+    if (serialized === savedDrafts.current && !unsavedConversationDrafts) return;
     try {
-      localStorage.setItem("bycoda.assistant.thread-drafts", serialized);
+      // Another window may have saved since: only this window's changes are written, and text
+      // they replace is kept as a backup first.
+      const stored = storedDrafts();
+      const base: Record<string, string> = JSON.parse(savedDrafts.current ?? "{}");
+      let replaced = false;
+      for (const id of Object.keys(edited)) {
+        const other = stored[id];
+        if (edited[id] === base[id] || edited[id] === other) continue;
+        if (other && other !== base[id]) {
+          // Sending or clearing here says nothing about what was typed there.
+          if (!edited[id]) continue;
+          const source = draftEnvironments.current[id] ?? currentScope.current.environmentId;
+          if (!source) throw new Error("The computer of this draft is unknown.");
+          keepDraftBackup({ environmentId: source, threadId: id }, other);
+          replaced = true;
+        }
+        stored[id] = edited[id];
+      }
+      localStorage.setItem(THREAD_DRAFTS, JSON.stringify(stored));
       savedDrafts.current = serialized;
       unsavedConversationDrafts = undefined;
       draftSaveFailures.current = 0;
       if (report) setDraftSaveError(false);
+      // A backup the Host cannot take yet waits in this window's storage.
+      if (replaced) sendDraftBackups().catch(() => undefined);
     } catch {
       unsavedConversationDrafts = { ...draftsRef.current };
+      unsavedDraftsBase = savedDrafts.current;
       draftSaveFailures.current += 1;
       if (report && draftSaveFailures.current >= 2) setDraftSaveError(true);
     }
+  }, []);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Window close waits for this panel's drafts; it is refused while one cannot be saved.
+  useEffect(() => {
+    let mounted = true;
+    const unregister = registerAssistantDraftFlusher(async () => {
+      // A later panel owns the drafts once this one is gone.
+      if (mounted) {
+        draftSaveFailures.current = Math.max(draftSaveFailures.current, 1);
+        flushDrafts();
+      }
+      if (unsavedConversationDrafts)
+        throw new Error("An assistant draft could not be saved. Recover it before closing.");
+    });
+    return () => {
+      mounted = false;
+      unregister();
+    };
+  }, [flushDrafts]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Follows drafts another window saved, for conversations with no unsaved edit here.
+  useEffect(() => {
+    const follow = (event: StorageEvent) => {
+      if (event.key !== THREAD_DRAFTS || unsavedConversationDrafts) return;
+      const stored = storedDrafts();
+      const base: Record<string, string> = JSON.parse(savedDrafts.current ?? "{}");
+      const next = { ...draftsRef.current };
+      for (const id of Object.keys(stored))
+        if (next[id] === base[id]) base[id] = next[id] = stored[id];
+      draftsRef.current = next;
+      savedDrafts.current = JSON.stringify(base);
+      setDrafts(next);
+    };
+    window.addEventListener("storage", follow);
+    return () => window.removeEventListener("storage", follow);
   }, []);
   useEffect(() => {
     const timer = window.setTimeout(() => flushDrafts(), 400);
@@ -240,6 +314,7 @@ export function useConversationPanelState({
     drafts,
     setDrafts,
     draftsRef,
+    editDraft,
     initialSavedDrafts,
     savedDrafts,
     maximumDraftTimer,

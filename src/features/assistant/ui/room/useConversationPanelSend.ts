@@ -8,6 +8,11 @@ import {
 import type { ConversationPanelMessagesState } from "./useConversationPanelMessages";
 const actionError = (cause: unknown) => presentRemoteError(cause, { explicit: true });
 
+type SendIntents = ConversationPanelState["requestKey"]["current"];
+function readIntents(): SendIntents {
+  return JSON.parse(localStorage.getItem("bycoda.assistant.send-intents") ?? "{}");
+}
+
 export type ConversationPanelSendState = ReturnType<typeof useConversationPanelSend>;
 
 export function useConversationPanelSend(
@@ -38,9 +43,50 @@ export function useConversationPanelSend(
     if (isAppQuitting()) return;
     try {
       await load(threadId);
+      await settleSend();
     } catch (cause) {
       setError(actionError(cause));
     }
+  }
+  /** A kept send identity ends only with the Host's own receipt: answered or refused. */
+  async function settleSend() {
+    const intent = readIntents()[threadId];
+    if (!intent?.environmentId || !threadVisible(threadId)) return;
+    const identity = await assistantRequest({ op: "threads.sendIdentity" }, intent.environmentId);
+    const expectedHostInstance = identity.sendIdentity?.instanceId;
+    if (!expectedHostInstance) return;
+    const { sendReceipt } = await assistantRequest(
+      {
+        op: "threads.sendStatus",
+        threadId,
+        text: intent.text,
+        idempotencyKey: intent.key,
+        expectedHostInstance,
+        ...(intent.sessionId ? { sessionId: intent.sessionId } : {}),
+      },
+      intent.environmentId,
+    );
+    if (!sendReceipt || sendReceipt.status === "unknown")
+      throw new Error(
+        t("The reply has not been confirmed. Check the conversation before retrying."),
+      );
+    if (sendReceipt.status === "settled") clearSentDraft(intent.text);
+    forgetIntent(intent.key);
+  }
+  function clearSentDraft(text: string) {
+    const current = draftsRef.current;
+    if ((current[threadId] ?? "").trim() !== text) return;
+    const next = { ...current, [threadId]: "" };
+    draftsRef.current = next;
+    setDrafts(next);
+    flushDrafts();
+  }
+  function forgetIntent(key: string) {
+    delete requestKey.current[threadId];
+    const latest = readIntents();
+    if (latest[threadId]?.key !== key) return;
+    delete latest[threadId];
+    localStorage.setItem("bycoda.assistant.send-intents", JSON.stringify(latest));
   }
   async function send() {
     if (isAppQuitting()) return;

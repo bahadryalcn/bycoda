@@ -447,6 +447,9 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             // The desktop's own records live on this computer's Host; `local_host_only_method`
             // keeps every one of these away from other machines.
             | "harness.command"
+            | "assistantDrafts.backups.list"
+            | "assistantDrafts.backups.read"
+            | "assistantDrafts.backups.save"
             | "composerDrafts.list"
             | "composerDrafts.set"
             | "composerDrafts.clear"
@@ -484,6 +487,9 @@ pub(super) fn local_host_only_method(method: &str) -> bool {
     matches!(
         method,
         "harness.command"
+            | "assistantDrafts.backups.list"
+            | "assistantDrafts.backups.read"
+            | "assistantDrafts.backups.save"
             | "composerDrafts.list"
             | "composerDrafts.set"
             | "composerDrafts.clear"
@@ -550,8 +556,11 @@ mod tests {
         supported_remote_method,
     };
 
-    const LOCAL_HOST_ONLY: [&str; 28] = [
+    const LOCAL_HOST_ONLY: [&str; 31] = [
         "harness.command",
+        "assistantDrafts.backups.list",
+        "assistantDrafts.backups.read",
+        "assistantDrafts.backups.save",
         "composerDrafts.list",
         "composerDrafts.set",
         "composerDrafts.clear",

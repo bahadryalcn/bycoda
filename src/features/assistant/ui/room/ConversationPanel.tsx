@@ -2,6 +2,7 @@ import { presentRemoteError } from "../../../connections/public/remoteFailure";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { Text } from "../../../../shared/ui/Text";
 import { useState } from "react";
+import { isTauri } from "@tauri-apps/api/core";
 import { t } from "../../../../shared/i18n";
 import { CollectionFooter } from "../../../../shared/ui/ContinuousList";
 import { ConfirmDialog } from "../../../../shared/ui/ConfirmDialog";
@@ -12,6 +13,7 @@ import { LiveText } from "../../../../shared/ui/LiveText";
 import { MessageTimeline } from "../../../../shared/ui/MessageTimeline";
 import styles from "./Conversation.module.css";
 import { ConversationComposer } from "./ConversationComposer";
+import { ConversationDraftRecovery } from "./ConversationDraftRecovery";
 import { ConversationHeader } from "./ConversationHeader";
 import { conversationTranscriptState } from "./ConversationTranscriptState";
 import { ConversationThreadList } from "./ConversationThreadList";
@@ -20,6 +22,7 @@ import type { ConversationPanelProps } from "./useConversationPanelState";
 import { useConversationPanelState } from "./useConversationPanelState";
 import { useConversationPanelMessages } from "./useConversationPanelMessages";
 import { useConversationPanelSend } from "./useConversationPanelSend";
+import { useConversationDraftRecovery } from "./useConversationDraftRecovery";
 import { useConversationPanelView } from "./useConversationPanelView";
 import { useAssistantRoom } from "./assistantRoomContext";
 
@@ -27,6 +30,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
   const { setQuery } = useAssistantRoom();
   const [showTranscript, setShowTranscript] = useState(false);
   const panelState = useConversationPanelState(props);
+  const panelRecovery = useConversationDraftRecovery({ ...props, ...panelState });
   const panelMessages = useConversationPanelMessages({
     ...props,
     ...panelState,
@@ -48,6 +52,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
     ...panelMessages,
     ...panelSend,
     ...panelView,
+    ...panelRecovery,
   };
   const c: ConversationContext = all;
   const {
@@ -79,6 +84,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
     keepEnd,
     query,
     loadedThreads,
+    openDraftRecovery,
   } = c;
   const transcript = conversationTranscriptState({
     threadId,
@@ -185,6 +191,9 @@ export function ConversationPanel(props: ConversationPanelProps) {
                 label: t("Retry saving"),
                 onRetry: () => flushDrafts(),
               }}
+              secondaryAction={
+                isTauri() ? { label: t("Recover draft"), onClick: openDraftRecovery } : undefined
+              }
             >
               {t("Could not save this draft. It is kept in this window.")}
             </InlineError>
@@ -201,6 +210,7 @@ export function ConversationPanel(props: ConversationPanelProps) {
         {confirm && confirmScope.current === privacy.key && (
           <ConfirmDialog request={confirm} onSettle={() => setConfirm(null)} />
         )}
+        <ConversationDraftRecovery c={c} />
       </div>
     </div>
   );

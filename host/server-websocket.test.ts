@@ -618,6 +618,20 @@ describe("Host HTTP/WS read composition", () => {
     await host.http("composerDrafts.clear", { sessionId: "s1" });
     expect((await host.http("composerDrafts.list")).drafts).toEqual([]);
 
+    const room = { environmentId: "room", threadId: "t1" };
+    const { hash } = await host.http("assistantDrafts.backups.save", {
+      ...room,
+      text: "replaced",
+      savedAt: 5,
+    });
+    expect(await host.http("assistantDrafts.backups.list", room)).toEqual({
+      backups: [{ hash, bytes: 8, savedAt: 5 }],
+    });
+    expect(await host.http("assistantDrafts.backups.read", { ...room, hash })).toEqual({
+      text: "replaced",
+      savedAt: 5,
+    });
+
     const draft = {
       documentId: "doc",
       path: "/work/a.ts",
