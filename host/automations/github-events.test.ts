@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { HostTaskBudgets } from "../tasks/task-budgets";
 import { HostStore } from "../store";
 import type { HostAutomation } from "../../src/features/automations/model/hostAutomations";
 import type { AutomationTransitionEvent } from "./event-outbox";
@@ -47,7 +48,7 @@ async function fixture() {
     createdAt: new Date(START + minutes * MINUTE).toISOString(),
     ...(isDraft === undefined ? {} : { isDraft }),
   });
-  return { project, clock, events, gh, create, automation, item };
+  return { store, project, clock, events, gh, create, automation, item };
 }
 
 it("reports only pull requests opened after it started watching, also after a restart", async () => {
@@ -113,4 +114,48 @@ it("keeps its place and waits longer after a failed read", async () => {
   f.clock.now += 60 * MINUTE;
   await events.poll(wanted);
   expect(f.events).toMatchObject([{ data: { number: 4 } }]);
+});
+it("skips what an automation opened: its task's branch, or its account while it worked", async () => {
+  const f = await fixture();
+  const budgets = new HostTaskBudgets(f.store);
+  await budgets.ready;
+  await f.store.db.exec("CREATE TABLE tasks(id TEXT PRIMARY KEY,value TEXT NOT NULL)");
+  await f.store.db
+    .prepare("INSERT INTO tasks VALUES ('own',?)")
+    .run(JSON.stringify({ source: "automation", branch: "bycoda/own" }));
+  const events = f.create();
+  const wanted = [f.automation("github.pull_request_opened"), f.automation("github.issue_opened")];
+  await events.poll(wanted);
+  const rows = [
+    { ...f.item(1, 1, false), author: { login: "guest" }, headRefName: "bycoda/own" },
+    // A fork may use the same branch name.
+    {
+      ...f.item(2, 1, false),
+      author: { login: "guest" },
+      headRefName: "bycoda/own",
+      isCrossRepository: true,
+    },
+    { ...f.item(3, 10, false), author: { login: "Owner" }, headRefName: "renamed" },
+    { ...f.item(4, 10, false), author: { login: "guest" }, headRefName: "other" },
+    { ...f.item(5, 40, false), author: { login: "owner" }, headRefName: "mine" },
+  ];
+  f.gh.mockImplementation(async (_cwd, args) =>
+    args[0] === "api" ? "owner\n" : args[0] === "pr" ? JSON.stringify(rows) : JSON.stringify(rows),
+  );
+  await budgets.register({
+    taskId: "own",
+    role: "worker",
+    sessionId: "own-chat",
+    runId: "run",
+    startedAt: START + 5 * MINUTE,
+  });
+  await f.store.db
+    .prepare("UPDATE task_run_budget_ledger SET value=json_set(value,'$.settledAt',?)")
+    .run(START + 15 * MINUTE);
+  f.clock.now += 45 * MINUTE;
+  await events.poll(wanted);
+  const numbers = (kind: string) =>
+    f.events.filter((event) => event.kind === kind).map((event) => event.data?.number);
+  expect(numbers("github.pull_request_opened")).toEqual([2, 4, 5]);
+  expect(numbers("github.issue_opened")).toEqual([2, 4, 5]);
 });

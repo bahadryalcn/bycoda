@@ -96,6 +96,7 @@ export class ConversationEpicTools {
         id: input.epicId,
         title: input.title,
         prompt: input.prompt,
+        origin: { kind: "session", sessionId: principal.sessionId },
         projectIds: [principal.projectId],
         leadProjectId: principal.projectId,
         ...(typeof input.crewDefinitionId === "string"

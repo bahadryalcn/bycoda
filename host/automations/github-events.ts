@@ -1,9 +1,11 @@
+import { createHash } from "node:crypto";
 import type {
   HostAutomation,
   HostAutomationEvent,
 } from "../../src/features/automations/model/hostAutomations";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
 import type { HostStore } from "../store";
+import { automationBranch, automationWorkedAt } from "./event-origin";
 import type { AutomationTransitionEvent } from "./event-outbox";
 
 const POLL_MS = 60_000;
@@ -19,7 +21,16 @@ const SOURCES: Partial<Record<HostAutomationEvent, Source>> = {
   "github.issue_opened": "issue",
 };
 
-type Item = { number: number; title: string; url: string; createdAt: number; draft: boolean };
+type Item = {
+  number: number;
+  title: string;
+  url: string;
+  createdAt: number;
+  draft: boolean;
+  author: string;
+  /** The head branch of a pull request in this repository; a fork's names nothing here. */
+  branch?: string;
+};
 
 function parseItems(text: string): Item[] {
   const rows: unknown = JSON.parse(text);
@@ -40,6 +51,10 @@ function parseItems(text: string): Item[] {
         url: truncateGraphemes(value.url, 300),
         createdAt,
         draft: value.isDraft === true,
+        author: String((value.author as { login?: unknown } | null | undefined)?.login ?? ""),
+        ...(typeof value.headRefName === "string" && value.isCrossRepository !== true
+          ? { branch: value.headRefName }
+          : {}),
       },
     ];
   });
@@ -52,6 +67,7 @@ function parseItems(text: string): Item[] {
 export class GithubAutomationEvents {
   private readonly next = new Map<string, { at: number; failures: number }>();
   private prepared?: Promise<void>;
+  private viewer?: string;
   constructor(
     private readonly store: HostStore,
     /** Carries the external-command deadline. */
@@ -112,6 +128,21 @@ export class GithubAutomationEvents {
     }
   }
 
+  /**
+   * Whether an automation's or steward's work opened it. Agents share the owner's GitHub account
+   * and choose their own branch names, so this account's item also counts as theirs when one of
+   * them was working at that time: the owner's own may be missed then, but nothing can loop.
+   */
+  private async fromAutomation(cwd: string, item: Item): Promise<boolean> {
+    if (item.branch && (await automationBranch(this.store, item.branch))) return true;
+    if (!(await automationWorkedAt(this.store, item.createdAt))) return false;
+    // The sign-in of another GitHub server is not read, so its items stay undecided.
+    if (!item.url.startsWith("https://github.com/")) return true;
+    this.viewer ??= (await this.gh(cwd, ["api", "user", "--jq", ".login"])).trim();
+    if (!this.viewer) throw new Error("GitHub did not name the signed-in account.");
+    return !item.author || item.author.toLowerCase() === this.viewer.toLowerCase();
+  }
+
   private async read(projectId: string, source: Source, now: number): Promise<void> {
     const cursor = await this.store.db
       .prepare(
@@ -130,11 +161,11 @@ export class GithubAutomationEvents {
           "--limit",
           String(PAGE),
           "--json",
-          `number,title,url,createdAt${source === "pr" ? ",isDraft" : ""}`,
+          `number,title,url,createdAt,author${source === "pr" ? ",isDraft,headRefName,isCrossRepository" : ""}`,
         ]),
       );
       for (const item of items) {
-        if (item.createdAt < since) continue;
+        if (item.createdAt < since || (await this.fromAutomation(cwd, item))) continue;
         const kind =
           source === "issue"
             ? "github.issue_opened"
@@ -142,7 +173,7 @@ export class GithubAutomationEvents {
               ? "github.draft_opened"
               : "github.pull_request_opened";
         await this.record({
-          id: `${kind}:${item.url}`.slice(0, 300),
+          id: `${kind}:${createHash("sha256").update(`${projectId}\0${item.url}`).digest("hex")}`,
           kind,
           projectId,
           at: item.createdAt,

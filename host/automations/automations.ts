@@ -4,6 +4,7 @@ import {
   AutomationEventOutbox,
   type AutomationTransitionEvent,
 } from "./event-outbox";
+import { startedByAutomation } from "./event-origin";
 import { GithubAutomationEvents } from "./github-events";
 import type { HostTasks } from "../tasks/service";
 import {
@@ -111,6 +112,10 @@ const DUE_AT = `COALESCE(CASE WHEN json_valid(value) THEN
   END, -1e999)`;
 /** A run this overdue was missed while the machine was off or asleep. */
 const MISSED_RUN_GRACE_MS = 12 * 60 * 60000;
+/** Event runs are never unlimited: something outside may repeat without end. */
+export const EVENT_RUNS_PER_DAY = 20;
+/** An event is always read after it happened, so "Do not catch up" still allows this delay. */
+const EVENT_DELAY_MS = 15 * 60_000;
 const missedRunGrace = ({ missedRunGraceMinutes: minutes }: HostAutomationInput) =>
   minutes === undefined ? MISSED_RUN_GRACE_MS : minutes * 60000;
 export const MISSED_RUN_SKIP = "Skipped: missed while this machine was off.";
@@ -769,6 +774,7 @@ export class HostAutomations {
             .all(event.id)
         ).map((row) => [String(row.automation_id), row]),
       );
+      let own: boolean | undefined;
       for (const automation of await this.list()) {
         const previous = recorded.get(automation.id);
         if (previous) {
@@ -787,9 +793,12 @@ export class HostAutomations {
           automation.projectId !== event.projectId ||
           // An old message or pull request read late is not news to this automation.
           (event.at !== undefined &&
-            (event.at < automation.createdAt || this.now() - event.at > missedRunGrace(automation)))
+            (event.at < automation.createdAt ||
+              this.now() - event.at > Math.max(missedRunGrace(automation), EVENT_DELAY_MS)))
         )
           continue;
+        own ??= await this.fromAutomation(event);
+        if (own) return;
         const run = await this.newRun(automation, "event", this.now());
         await this.writeRun({ ...run, workPending: true } as ManagedAutomationRun);
         await this.store.db
@@ -806,6 +815,14 @@ export class HostAutomations {
           );
       }
     }, "critical");
+  }
+  /** A task or question of work that an automation or steward started. */
+  private async fromAutomation({ kind, data }: AutomationTransitionEvent): Promise<boolean> {
+    if (!kind.startsWith("task.") && kind !== "session.waiting") return false;
+    return startedByAutomation(this.store, {
+      ...(typeof data?.taskId === "string" ? { taskId: data.taskId } : {}),
+      ...(typeof data?.sessionId === "string" ? { sessionId: data.sessionId } : {}),
+    });
   }
   private async find(id: string): Promise<HostAutomation | undefined> {
     const row = await this.store.db.prepare("SELECT value FROM automations WHERE id=?").get(id);
@@ -883,7 +900,9 @@ export class HostAutomations {
     runId: string,
     now: number,
   ): Promise<string | null> {
-    const { maxRunsPerDay } = automationLimits(automation);
+    const { maxRunsPerDay: chosen } = automationLimits(automation);
+    const maxRunsPerDay =
+      chosen <= 0 && automation.trigger?.kind === "event" ? EVENT_RUNS_PER_DAY : chosen;
     if (maxRunsPerDay <= 0) return null;
     const dayStart = ownerDayBounds(now, Intl.DateTimeFormat().resolvedOptions().timeZone)?.start;
     if (dayStart === undefined) throw new Error("Could not resolve automation owner day.");
