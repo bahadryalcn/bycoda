@@ -47,7 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Voice messages, CI repairs, Resume at reset and Stop work in chats whose tabs are asleep, and Resume at reset lets your own messages go first and never guesses a reset time.
 - Smaller text selection menu: Copy and Add citation keep labels, other actions are icon buttons.
 - Task routing and MCP session startup use the standard settings rows.
-- The Host ships with a pinned bykit 0.3.1 with new `wait` and `mv` commands, YAML and TOML edits, more `bykit run` summaries and richer `bykit page` tabs. Closing the headless browser can now take up to 70 seconds.
+- The Host ships with a pinned bykit 0.3.2 with new `wait` and `mv` commands, YAML and TOML edits, `find -A`/`-B`, repeated `json --delete`, more `bykit run` summaries, richer `bykit page` tabs, and better hiding of passwords and tokens in `page --a11y` and `--network`. Closing the headless browser can now take up to 70 seconds.
 
 ### Fixed
 
