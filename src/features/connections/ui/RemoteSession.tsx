@@ -133,6 +133,7 @@ import {
   saveSessionExtraWorktrees,
 } from "../../projects/public/additionalDirs";
 import { newCreationProgressId } from "../../workspaces/model/creationProgress";
+import { withAdvisorOnAccount } from "../../../shared/model/host-contracts/delegation";
 import { HOST_ADDITIONAL_DIRS_CAPABILITY } from "../../../shared/model/host-contracts/session-additional-dirs";
 import {
   MachineChannelStreamError,
@@ -296,7 +297,6 @@ export type RemoteSessionOverrides = Partial<SessionPaneProps> & {
   remoteSessionStarted: boolean;
   remoteSessionRetargetBlocked?: boolean;
   managedWorkspaceCreationReady: boolean;
-  headerStatus?: ReactNode;
   /** The host recorded that this chat's last turn was lost; Continue is offered. */
   interruptedTurn: boolean;
   sendBlockedReason?: string;
@@ -1023,6 +1023,8 @@ function ConnectedRemoteSession({
       }
       polling = true;
       let active = false;
+      // This pass answers a requested status read; a failed read asks again.
+      let answersStatusRead = false;
       let readGeneration = ownerResetGeneration;
       try {
         if (!described) {
@@ -1247,6 +1249,7 @@ function ConnectedRemoteSession({
           reportRemoteMachineStatus(machine.id, true);
           return;
         }
+        answersStatusRead = statusReadRequested;
         statusReadRequested = false;
         const known = historyGeneration.known(
           snapshotRef.current !== diskPage.current &&
@@ -1410,6 +1413,8 @@ function ConnectedRemoteSession({
         )
           return;
         failed++;
+        // The retry timer below runs while this flag is set, with the usual back-off.
+        if (answersStatusRead) statusReadRequested = true;
         // One timeout or busy reply proves nothing: the shared connection state ignores it,
         // so keep the last data and online status. Going offline on a blip would make the
         // next success announce a recovery that reloads every view of this machine.
@@ -1452,11 +1457,12 @@ function ConnectedRemoteSession({
       if (
         !disposed &&
         !deletedOnHost &&
-        !unsubscribeChannel &&
-        !(
-          cachedDescriptors.get(machine.id)?.capabilities.includes("machine.changes") &&
-          (!visibleRef.current || document.hidden)
-        )
+        (statusReadRequested ||
+          (!unsubscribeChannel &&
+            !(
+              cachedDescriptors.get(machine.id)?.capabilities.includes("machine.changes") &&
+              (!visibleRef.current || document.hidden)
+            )))
       )
         timer = setTimeout(
           () => void poll(),
@@ -1703,8 +1709,26 @@ function ConnectedRemoteSession({
     updateConfiguration((current) => ({
       ...current,
       providerAccountId: accountId === DEFAULT_PROVIDER_ACCOUNT_ID ? null : accountId,
+      settings: withAdvisorOnAccount(
+        current.harness,
+        current.settings,
+        configurationAccountId(current),
+        accountId,
+      ),
     }));
     return true;
+  };
+  /** The account a configuration's advisor settings belong to; an unset draft id means the provider's default account. */
+  const configurationAccountId = (current: Configuration): string => {
+    if (current.providerAccountId === null) return DEFAULT_PROVIDER_ACCOUNT_ID;
+    if (current.providerAccountId) return current.providerAccountId;
+    if (current.harness === saved?.harness && saved.providerAccountId)
+      return saved.providerAccountId;
+    return (
+      catalog?.accounts?.[current.harness as "codex" | "claude" | "grok"]?.find(
+        (account) => account.isDefault,
+      )?.id ?? DEFAULT_PROVIDER_ACCOUNT_ID
+    );
   };
 
   const selectedTurnModel = (): NonNullable<Block["turnModel"]> => ({
@@ -4566,17 +4590,6 @@ function ConnectedRemoteSession({
   };
   const overrides: RemoteSessionOverrides = {
     questionDraftScope,
-    headerStatus: remoteDeleted ? undefined : (
-      <RemoteDataStatus
-        cwd={owner?.environmentId ?? project.key}
-        presentation="indicator"
-        autoRetry={false}
-        state={remoteDataState}
-        onRefresh={refreshOwnerContent}
-        label={t("conversation")}
-        connectionIssueHandled={connectionIssueHandled}
-      />
-    ),
     session,
     remoteSession: true,
     remoteFeatures: {
@@ -4677,23 +4690,38 @@ function ConnectedRemoteSession({
         (!supportsProviderAccounts(harness) || !accountAvailable(harness, accountId))
       )
         return;
-      updateConfiguration((current) => ({
-        ...current,
-        harness,
-        model,
-        providerAccountId:
+      updateConfiguration((current) => {
+        const providerAccountId =
           canSelectProviderAccount && accountId
             ? accountId === DEFAULT_PROVIDER_ACCOUNT_ID
               ? null
               : accountId
             : current.harness === harness
               ? current.providerAccountId
-              : undefined,
-        settings: carryModelSettings(
+              : undefined;
+        const settings = carryModelSettings(
           modelSource.resolve(harness, model).settings ?? [],
           current.settings,
-        ),
-      }));
+        );
+        return {
+          ...current,
+          harness,
+          model,
+          providerAccountId,
+          // A built-in advisor follows a chat that stays on its provider but changes account.
+          settings:
+            current.harness === harness
+              ? withAdvisorOnAccount(
+                  harness,
+                  settings,
+                  configurationAccountId(current),
+                  providerAccountId === null
+                    ? DEFAULT_PROVIDER_ACCOUNT_ID
+                    : (providerAccountId ?? configurationAccountId(current)),
+                )
+              : settings,
+        };
+      });
     },
     onModelSettingsChange: (_, settings) =>
       updateConfiguration((current) => ({ ...current, settings })),

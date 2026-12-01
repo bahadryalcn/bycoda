@@ -54,6 +54,7 @@ import {
 } from "../model/connections";
 import { invalidateConnection } from "../model/remoteLifecycle";
 import "../model/remoteCommands";
+import { requestRemoteStatusRead } from "../model/remoteStatusReads";
 import { remoteCreateIntent, resetRemoteCreateIntentsForTests } from "../model/remoteCreateIntent";
 import {
   notifyRemoteRecovered,
@@ -3298,6 +3299,123 @@ it.each([true, false])(
   },
 );
 
+describe("a built-in advisor on a chat that changes account", () => {
+  const advisorOn = (accountId: string) =>
+    JSON.stringify({ harness: "claude", model: "claude:opus-5", providerAccountId: accountId });
+  const claudeModel: AgentModel = {
+    id: "claude:opus-5",
+    harness: "claude",
+    name: "Opus",
+    nativeId: "opus-5",
+    settings: [
+      {
+        id: "crossAdvisor",
+        label: "Advisor",
+        kind: "select" as const,
+        value: advisorOn("acct-a"),
+        options: ["acct-a", "acct-b", "acct-c"].map((id) => ({
+          value: advisorOn(id),
+          label: id,
+        })),
+      },
+    ],
+  };
+  function claudeChat(advisor: string) {
+    providers = ["claude", "codex"];
+    harnessSwitchSupported = true;
+    accountSwitchSupported = true;
+    catalog = {
+      models: { claude: [claudeModel], codex: [gpt] },
+      errors: {},
+      accounts: {
+        claude: ["acct-a", "acct-b", "acct-c"].map((id) => ({ id, label: id })),
+        codex: [{ id: "default", label: "Host default" }],
+      },
+    };
+    host = {
+      projectId: "project",
+      revision: 1,
+      status: "idle",
+      updatedAt: 0,
+      session: {
+        id: "host-session",
+        cwd: "/home/me/repo",
+        harness: "claude",
+        model: claudeModel.id,
+        runtimeMode: "supervised",
+        providerAccountId: "acct-a",
+        title: "Advisor chat",
+        modelSettings: { crossAdvisor: advisor },
+        blocks: [{ id: "earlier", role: "user", text: "Earlier work" }],
+      },
+    };
+    rememberRemoteSession("shell", "host-session");
+  }
+  const lastAdvisor = () =>
+    (commands.at(-1) as { modelSettings?: Record<string, string> }).modelSettings?.crossAdvisor;
+
+  it("moves with the chat when the account is selected", async () => {
+    claudeChat(advisorOn("acct-a"));
+    await renderRemoteProbe();
+    await act(async () => remoteOverrides.onSelectProviderAccount!("shell", "claude", "acct-b"));
+    await vi.waitFor(() => expect(lastAdvisor()).toBe(advisorOn("acct-b")));
+  });
+
+  it("stays on its own account when it was chosen on a different one", async () => {
+    claudeChat(advisorOn("acct-c"));
+    await renderRemoteProbe();
+    await act(async () => remoteOverrides.onSelectProviderAccount!("shell", "claude", "acct-b"));
+    await vi.waitFor(() =>
+      expect(commands.at(-1)).toMatchObject({ type: "configure", providerAccountId: "acct-b" }),
+    );
+    expect(lastAdvisor()).toBe(advisorOn("acct-c"));
+  });
+
+  it("moves with the chat when a model change names another account", async () => {
+    claudeChat(advisorOn("acct-a"));
+    await renderRemoteProbe();
+    await act(async () =>
+      remoteOverrides.onModelChange!("shell", "claude", claudeModel.id, "acct-b"),
+    );
+    await vi.waitFor(() => expect(lastAdvisor()).toBe(advisorOn("acct-b")));
+  });
+
+  it("stays put on a model change when it was chosen on a different account", async () => {
+    claudeChat(advisorOn("acct-c"));
+    await renderRemoteProbe();
+    await act(async () =>
+      remoteOverrides.onModelChange!("shell", "claude", claudeModel.id, "acct-b"),
+    );
+    await vi.waitFor(() =>
+      expect(commands.at(-1)).toMatchObject({ type: "configure", providerAccountId: "acct-b" }),
+    );
+    expect(lastAdvisor()).toBe(advisorOn("acct-c"));
+  });
+
+  it("moves with a new chat's draft when its account changes", async () => {
+    claudeChat(advisorOn("acct-a"));
+    host = undefined;
+    const session = {
+      ...shell(),
+      harness: "claude" as const,
+      model: claudeModel.id,
+      providerAccountId: "acct-a",
+      modelSettings: { crossAdvisor: advisorOn("acct-a") },
+    };
+    await renderRemoteProbe(true, session);
+    await vi.waitFor(() => expect(remoteOverrides.onSelectProviderAccount).toBeTypeOf("function"));
+    await act(async () => remoteOverrides.onSelectProviderAccount!("shell", "claude", "acct-b"));
+    await act(async () => remoteOverrides.onSubmit!("shell", "Start", []));
+    await vi.waitFor(() =>
+      expect(commands[0]).toMatchObject({
+        type: "create",
+        providerAccountId: "acct-b",
+        modelSettings: { crossAdvisor: advisorOn("acct-b") },
+      }),
+    );
+  });
+});
+
 it("configures and clears the account of a direct remote session on its Host", async () => {
   offerRemoteAccounts();
   openExistingChat();
@@ -4188,6 +4306,87 @@ it("retries a failed content read when the healthy control channel has no revisi
   await vi.waitFor(() => expect(remoteDataPhase()).toBe("ready"), { timeout: 4_000 });
   expect(container.querySelector("textarea")).toBe(composer);
   expect(composer!.value).toBe("keep the draft while reconnecting");
+});
+
+it("shows no status control in the header of a running chat whose revision hints start refreshes", async () => {
+  lazyHistorySupported = true;
+  openExistingChat({ status: "running" });
+  await render();
+  await settle();
+  host = { ...host!, revision: host!.revision + 1 };
+  machineSessionRevisionHint = host.revision;
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  });
+  expect(document.body.querySelector("[data-remote-data-state]")).toBeNull();
+  expect(byLabel("Refresh conversation")).toBeNull();
+});
+
+it("still shows a failed refresh as a notice with Retry", async () => {
+  lazyHistorySupported = true;
+  openExistingChat();
+  await render();
+  await settle();
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  vi.mocked(invoke).mockImplementation(async (command, input, ...rest) => {
+    const method = (input as { method?: string } | undefined)?.method;
+    if (command === "remote_request" && (method === "sessions.sync" || method === "sessions.page"))
+      throw new Error("unexpected host failure");
+    return original(command, input, ...rest);
+  });
+  host = { ...host!, revision: host!.revision + 1 };
+  machineSessionRevisionHint = host.revision;
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Couldn’t refresh"));
+  expect(
+    [...document.body.querySelectorAll("button")].some((button) =>
+      /Retry|Refresh/.test(button.textContent ?? button.getAttribute("aria-label") ?? ""),
+    ),
+  ).toBe(true);
+});
+
+it("retries a failed one-off read of a hidden tab with back-off, and stops after one that succeeds", async () => {
+  lazyHistorySupported = true;
+  openExistingChat();
+  await renderRemoteProbe(false);
+  const original = vi.mocked(invoke).getMockImplementation()!;
+  let failures = 1;
+  const reads = () =>
+    vi.mocked(invoke).mock.calls.filter(([command, input]) => {
+      const method = (input as { method?: string } | undefined)?.method;
+      return (
+        command === "remote_request" && (method === "sessions.sync" || method === "sessions.page")
+      );
+    }).length;
+  vi.mocked(invoke).mockImplementation(async (command, input, ...rest) => {
+    const method = (input as { method?: string } | undefined)?.method;
+    if (
+      failures > 0 &&
+      command === "remote_request" &&
+      (method === "sessions.sync" || method === "sessions.page")
+    ) {
+      failures--;
+      throw new Error("temporary transcript read failure");
+    }
+    return original(command, input, ...rest);
+  });
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await act(async () => requestRemoteStatusRead("shell"));
+    await act(async () => vi.advanceTimersByTimeAsync(0));
+    expect(failures).toBe(0);
+    const afterFailure = reads();
+    // Back-off, not a tight loop: nothing is read again right away.
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(reads()).toBe(afterFailure);
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(reads()).toBeGreaterThan(afterFailure);
+    // The retry succeeded: the hidden tab stays quiet again.
+    const afterSuccess = reads();
+    await act(async () => vi.advanceTimersByTimeAsync(120_000));
+    expect(reads()).toBe(afterSuccess);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("reopens a cached conversation as refreshing, not as an unverified notice", async () => {

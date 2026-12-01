@@ -559,7 +559,7 @@ selection.
 In a Claude conversation, a Claude advisor (for example Fable with an Opus main agent) is
 Claude Code's own advisor tool: it answers inside the main agent's turn, sees the native
 conversation context and starts no separate session. It runs on the conversation's account
-whichever account label you picked, so the Advisor menu lists each Claude model once. Its
+whichever account label you picked, so the Advisor menu lists each Claude model once. When you move a conversation to another account of the same provider, a built-in advisor moves with it, while an advisor you chose on a different account stays there. Its
 consultation shows in the transcript as one step lined up with the activity rows around it:
 the provider icon, "Consulting Fable 5.2…" with the shared working shimmer while it works,
 then "Consulted Fable 5.2" with an Advisor badge and a check. When the advice text arrived,

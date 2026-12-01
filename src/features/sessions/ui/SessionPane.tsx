@@ -27,7 +27,6 @@ import {
   useState,
   useSyncExternalStore,
   type CSSProperties,
-  type ReactNode,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { Portal } from "../../../shared/ui/Portal";
@@ -369,7 +368,6 @@ type Props = SessionPaneProps & {
    */
   remoteDraftProjectChange?: SessionPaneProps["onCwdChange"];
   managedWorkspaceCreationReady?: boolean;
-  headerStatus?: ReactNode;
   /** A host chat whose last turn the host lost: shows Continue, as a quit turn does locally. */
   interruptedTurn?: boolean;
   /** Why a message to the host cannot be delivered now; Send still tries to reconnect. */
@@ -478,7 +476,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
   remoteDraftProjectChange,
   remoteLifecycleTarget,
   managedWorkspaceCreationReady = false,
-  headerStatus,
   interruptedTurn,
   sendBlockedReason,
   allowedModelHarnesses,
@@ -1872,7 +1869,6 @@ const LocalSessionPane = memo(function LocalSessionPane({
         management={session.managedBy}
         local={!remote}
       />
-      {headerStatus}
       {projectActions}
     </>
   );
