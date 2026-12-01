@@ -195,7 +195,7 @@ for (const theme of ["light", "dark"])
             () => (window as unknown as { fixtureCopiedText?: string }).fixtureCopiedText,
           ),
         )
-        .toBe("https://link.bycoda.codes/session/v1/native/stable-store/profile-1/native-session");
+        .toBe("https://link.bycoda.codes/session/v1/host/local-host/copied-session");
       await page.getByRole("menuitem", { name: "Copy Markdown reference", exact: true }).click();
       await expect
         .poll(() =>
@@ -204,7 +204,7 @@ for (const theme of ["light", "dark"])
           ),
         )
         .toBe(
-          "[Reference copy target](https://link.bycoda.codes/session/v1/native/stable-store/profile-1/native-session)",
+          "[Reference copy target](https://link.bycoda.codes/session/v1/host/local-host/copied-session)",
         );
       await page.screenshot({
         path: `${captures}/${theme}-${width}-copied.png`,

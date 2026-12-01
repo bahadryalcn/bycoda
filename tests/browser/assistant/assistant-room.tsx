@@ -110,7 +110,6 @@ import { AssistantNotificationRecovery } from "../../../src/features/assistant/u
 import { JobDetailActivity } from "../../../src/features/assistant/ui/room/JobDetailActivity";
 import { JobDetailNotes } from "../../../src/features/assistant/ui/room/JobDetailNotes";
 import { TrashPanel } from "../../../src/features/assistant/ui/room/TrashPanel";
-import { ConversationDraftRecovery } from "../../../src/features/assistant/ui/room/ConversationDraftRecovery";
 import { AssistantFoldersSettings } from "../../../src/features/assistant/ui/settings/folders/AssistantFoldersSettings";
 import { AssistantOwnerQuestions } from "../../../src/features/assistant/ui/AssistantOwnerQuestions";
 import { AssistantRemoteAccess } from "../../../src/features/assistant/ui/AssistantRemoteAccess";
@@ -239,26 +238,6 @@ createRoot(document.getElementById("root")!).render(
             usage={{ chiefTokens: 123, workerTokens: 456 } as never}
           />
         </main>
-      ) : params.has("draft-state-fixture") ? (
-        <ConversationDraftRecovery
-          c={
-            {
-              draftRecovery: {
-                threadId: "fixture",
-                environmentId: "fixture",
-                selected: "",
-                backups: [],
-                loading: false,
-                problem: "Fixture draft unavailable",
-              },
-              setDraftRecovery: () => {},
-              setError: () => {},
-              loadDraftBackups: async () => {},
-              selectDraftBackup: async () => {},
-              restoreDraftBackup: async () => {},
-            } as never
-          }
-        />
       ) : params.has("trash-state-fixture") ? (
         <TrashPanel
           entries={[]}

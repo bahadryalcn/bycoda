@@ -24,18 +24,21 @@ for (const width of [800, 1280])
     }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(PAGE);
+      await page.goto(`${PAGE}?hostWork`);
       await setTheme(page, theme === "light");
-      await page.getByRole("button", { name: "Open Daily review", exact: true }).click();
-      // The working copy is one chip in the target row; its popover holds the Worktree select.
-      const chip = page.getByRole("button", { name: /^Workspace Automatic workspace$/ });
+      await page.getByRole("button", { name: "Open Project review", exact: true }).click();
+      await page.getByRole("button", { name: "Edit", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Edit repeat", exact: true });
+      // The working copy is one chip in the target row; its popover holds the Worktree choice.
+      const chip = dialog.getByRole("button", { name: /^Workspace / });
       await expect(chip).toBeVisible();
       await chip.click();
-      const worktree = page.getByRole("button", { name: /^Worktree:/ });
-      await expect(worktree).toBeVisible();
-      await worktree.click();
-      await page.getByRole("option", { name: "Fresh worktree", exact: true }).click();
-      await expect(page.getByRole("button", { name: /^Workspace Fresh worktree$/ })).toBeVisible();
+      await page.getByRole("button", { name: /^Execution mode:/ }).click();
+      await page.getByRole("option", { name: "Separate worktree", exact: true }).click();
+      await expect(
+        dialog.getByRole("button", { name: /^Workspace Separate worktree/ }),
+      ).toBeVisible();
+      await page.screenshot({ path: `${SHOTS}/working-copy-${theme}-${width}.png` });
       expect(await fitsWidth(page)).toBe(true);
     });
   }
@@ -186,10 +189,8 @@ for (const width of [1280, 800]) {
     expect(
       calls.some(
         ({ command, args }) =>
-          command === "automations_upsert" ||
-          command === "automation_run" ||
-          (command === "remote_request" &&
-            ["automations.save", "automations.runNow"].includes(String(args.method))),
+          command === "remote_request" &&
+          ["automations.save", "automations.runNow"].includes(String(args.method)),
       ),
     ).toBe(false);
     expect(errors).toEqual([]);
@@ -223,12 +224,7 @@ test("automation save keeps its label and focus while fields lock and failures p
   await page.keyboard.press("Enter");
   await page.keyboard.press("Space");
   expect(
-    await page.evaluate(
-      () =>
-        (
-          window as unknown as { automationFixtureCalls: { command: string }[] }
-        ).automationFixtureCalls.filter((entry) => entry.command === "automations_upsert").length,
-    ),
+    (await fixtureCalls(page)).filter(({ args }) => args.method === "automations.save").length,
   ).toBe(1);
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
@@ -360,7 +356,7 @@ for (const width of [390, 1440]) {
     await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(confirmation).toBeHidden();
     expect(
-      (await fixtureCalls(page)).filter((entry) => entry.command === "automations_delete").length,
+      (await fixtureCalls(page)).filter(({ args }) => args.method === "automations.delete").length,
     ).toBe(0);
     for (const light of [false, true]) {
       await setTheme(page, light);
@@ -399,7 +395,8 @@ test("automation templates, trigger list and scoped AI", async ({ page }, testIn
     .poll(async () => (await option.boundingBox())?.height ?? 0)
     .toBeGreaterThanOrEqual(36);
   await page.keyboard.press("Enter");
-  await expect(page.getByText("Task created", { exact: true })).toBeVisible();
+  // The Host runs one schedule or one of its own events.
+  await expect(page.getByText("Task finished", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "AI assistant", exact: true }).click();
   await page
     .getByRole("textbox", { name: "AI assistant", exact: true })
@@ -452,11 +449,6 @@ test("a background draft holds exactly one time trigger or Host event", async ({
   await page.getByRole("button", { name: "New automation", exact: true }).click();
   await page.getByRole("textbox", { name: "Automation name" }).fill("Continuous review");
   await page.getByRole("combobox", { name: "Instructions", exact: true }).fill("Review.");
-  await page
-    .locator("summary")
-    .filter({ hasText: /^More options/ })
-    .click();
-  await page.getByRole("switch", { name: /^In the background on/ }).click();
   const add = page.getByRole("button", { name: /^Add trigger/ });
   const create = page.getByRole("button", { name: "Create", exact: true });
   // Without a trigger the draft is unsavable, and the reason is visible.
@@ -565,26 +557,24 @@ for (const theme of ["light", "dark"])
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await mkdir("temp/verification/automation-terminal", { recursive: true });
-      for (const multiple of [false, true]) {
-        await page.goto(`${PAGE}${multiple ? "?multiTriggers" : ""}`);
-        await setTheme(page, theme === "light");
-        const card = page.getByRole("button", {
-          name: "Open Daily review",
-          exact: true,
-        });
-        await expect(card).toBeVisible();
-        // The enable switch is a sibling control before the row button, never overlapping it.
-        const toggle = page.getByRole("switch", { name: "Pause Daily review" });
-        await expect(toggle).toBeVisible();
-        const toggleBox = (await toggle.boundingBox())!;
-        const cardBox = (await card.boundingBox())!;
-        expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(cardBox.x + 0.5);
-        const list = page.locator(".automation-list");
-        await expect(list).toHaveCSS("border-inline-end-width", "1px");
-        await page.screenshot({
-          path: `temp/verification/automation-terminal/automation-${theme}-${width}-${multiple ? "multi" : "single"}.png`,
-        });
-      }
+      await page.goto(PAGE);
+      await setTheme(page, theme === "light");
+      const card = page.getByRole("button", {
+        name: "Open Daily review",
+        exact: true,
+      });
+      await expect(card).toBeVisible();
+      // The enable switch is a sibling control before the row button, never overlapping it.
+      const toggle = page.getByRole("switch", { name: "Pause Daily review" });
+      await expect(toggle).toBeVisible();
+      const toggleBox = (await toggle.boundingBox())!;
+      const cardBox = (await card.boundingBox())!;
+      expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(cardBox.x + 0.5);
+      const list = page.locator(".automation-list");
+      await expect(list).toHaveCSS("border-inline-end-width", "1px");
+      await page.screenshot({
+        path: `temp/verification/automation-terminal/automation-${theme}-${width}-single.png`,
+      });
       // First use: one New automation action that does not move or resize on hover.
       await page.goto(`${PAGE}?empty`);
       await setTheme(page, theme === "light");

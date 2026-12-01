@@ -46,20 +46,27 @@ Object.assign(window, {
     },
     transformCallback: () => 1,
     unregisterCallback: () => {},
-    invoke: async (command: string, args?: { sessionId?: string; text?: string }) => {
+    invoke: async (command: string, args?: { method?: string; text?: string }) => {
       if (command === "plugin:event|listen") return 1;
-      if (command === "session_reference_get" || command === "session_reference_resolve")
+      if (command === "local_host_connect")
         return {
-          locator: {
-            kind: "native",
-            sourceStoreId: "stable-store",
-            sourceProfileId: "profile-1",
-            sessionId: args?.sessionId ?? "native-session",
-          },
-          title: "Reference copy target",
-          cwd: "G:/Projects/example-project",
+          id: "fixture-host",
+          name: "This computer",
+          localHost: true,
+          environmentId: "local-host",
+          endpoint: "http://127.0.0.1:1",
+        };
+      // Copying a link first asks the Host for the conversation the link would name.
+      if (command === "remote_request" && args?.method === "projects.list")
+        return [
+          { id: "fixture-project", name: "example-project", cwd: "G:/Projects/example-project" },
+        ];
+      if (command === "remote_request" && args?.method === "sessions.get")
+        return {
+          projectId: "fixture-project",
+          status: "idle",
           archived: false,
-          updatedAt: 1,
+          session: { id: "copied-session", title: "Reference copy target" },
         };
       if (
         command === "plugin:clipboard-manager|write_text" ||
@@ -266,7 +273,7 @@ function Fixture() {
               open
               sessions={[
                 {
-                  id: "native-session",
+                  id: "copied-session",
                   cwd: "G:/Projects/example-project",
                   title: "Reference copy target",
                   harness: "codex",
@@ -320,6 +327,10 @@ function Fixture() {
 // The Host worker is an existing Host-owned conversation, so its owner is recorded before the
 // pane opens, as it would after a real create.
 saveHostSessionBinding(worker, worker.hostBinding);
+saveHostSessionBinding(
+  { id: "copied-session" },
+  { ...worker.hostBinding, sessionId: "copied-session" },
+);
 void languageReady.then(() =>
   createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
