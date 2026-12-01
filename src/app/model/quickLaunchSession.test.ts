@@ -190,6 +190,11 @@ it("starts the first turn in the session named by the delivery", async () => {
 });
 
 it("marks an agent's message and draft, but never from the launch itself", async () => {
+  // The quick composer has no shell lines: its `!` text starts a chat as a normal message.
+  const bang = setup();
+  bang.request.prompt = "!check the totals";
+  await acceptQuickLaunch(bang.request, "bang", bang.workspace);
+  expect(bang.workspace.submit).toHaveBeenCalledWith("bang", "!check the totals", [], {});
   const mark = { agentText: true } as const;
   const sent = setup();
   await acceptQuickLaunch(sent.request, "marked", sent.workspace, undefined, mark);

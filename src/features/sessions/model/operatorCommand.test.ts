@@ -39,6 +39,9 @@ describe("Operator composer command", () => {
   });
 
   it("keeps access for later turns when a submitted user turn enabled it", () => {
+    // The composer adds "/operator " before the text, and indented code must stay code.
+    for (const code of ["    @crews:docs Go", "\t/crew:docs Go"])
+      expect(consumeOperatorCommand(`/operator ${code}`)).toEqual({ text: code, matched: true });
     expect(
       operatorEnabledInThread([
         { id: "first", role: "user", text: "list notes", bycoda: true },

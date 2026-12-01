@@ -127,6 +127,39 @@ it("does not stop dictation for a send that is blocked", async () => {
   expect(container.textContent).toContain("The shop Host is offline.");
 });
 
+it("cancels a Send that waits for dictation when a message comes back", async () => {
+  await render();
+  await say("Ship it", false);
+  await pressEnter();
+  await render({
+    recalledMessage: { id: "back", value: { text: "Check the shop", attachments: [] } },
+  });
+  await say("Ship it", true);
+  await end({ complete: true });
+  expect(onSubmit).not.toHaveBeenCalled();
+  expect(field().value).toContain("Check the shop");
+  expect(field().value).toContain("Ship it");
+  expect(container.textContent).toContain("The draft changed, so the message was not sent.");
+});
+
+it("adds a returned message only after IME input ends", async () => {
+  const onRecalledMessageApplied = vi.fn();
+  const recalledMessage = { id: "back", value: { text: "Check the shop", attachments: [] } };
+  await render({ initialDraft: "Mine" });
+  await act(async () => field().dispatchEvent(new Event("compositionstart")));
+  await render({ initialDraft: "Mine", recalledMessage, onRecalledMessageApplied });
+  expect(field().value).toBe("Mine");
+  expect(onRecalledMessageApplied).not.toHaveBeenCalled();
+  await act(async () => {
+    field().value = "Mine too";
+    field().dispatchEvent(new Event("compositionend"));
+    field().dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  });
+  expect(field().value).toBe("Check the shop\n\nMine too");
+  expect(onRecalledMessageApplied).toHaveBeenCalledExactlyOnceWith("back");
+});
+
 it("matches the recognized text after an edit instead of adding the words again", async () => {
   await render();
   await say("open the", false);

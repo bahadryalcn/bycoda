@@ -1,6 +1,18 @@
 import { useEffect, useState } from "react";
 import { getComposerWorkMode, setComposerWorkMode } from "../model/draftCache";
 
+/**
+ * Whether the owner picked a mode after a send. Plan and Orchestrator end with their send, but
+ * Operator stays on, so it only counts when it was off for that send.
+ */
+export function pickedModeSinceSend(
+  sessionId: string | undefined,
+  operatorAtSend: boolean,
+): boolean {
+  const mode = sessionId ? getComposerWorkMode(sessionId) : undefined;
+  return !!mode && !(mode === "operator" && operatorAtSend);
+}
+
 /** Plan / Operator / Orchestrator picks, restored from the draft cache so a remount keeps them. */
 export function useComposerWorkMode(sessionId: string | undefined) {
   const [initial] = useState(() => (sessionId ? getComposerWorkMode(sessionId) : undefined));

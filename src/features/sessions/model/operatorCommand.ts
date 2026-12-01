@@ -1,4 +1,5 @@
 import { t } from "../../../shared/i18n/core";
+import { messageAfterCommand } from "../../../shared/lib/text/trimMessage";
 import type { BuiltinSkill } from "../../skills/model/skills";
 import type { Block } from "./session";
 import { LEGACY_OPERATOR_COMMAND, operatorPromptText } from "./userPromptText";
@@ -20,9 +21,9 @@ export function consumeOperatorCommand(text: string): {
   matched: boolean;
 } {
   // Keep the old spellings as unlisted aliases for existing drafts and threads.
-  const match = text.match(/^\s*\/(?:operator|mono|bycoda)(?=\s|$)\s*/i);
+  const match = text.match(/^\s*\/(?:operator|mono|bycoda)(?=\s|$)/i);
   if (!match) return { text, matched: false };
-  return { text: text.slice(match[0].length), matched: true };
+  return { text: messageAfterCommand(text.slice(match[0].length)), matched: true };
 }
 
 const LEGACY_COMMAND = LEGACY_OPERATOR_COMMAND;

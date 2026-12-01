@@ -1,4 +1,5 @@
 import { t } from "../../../shared/i18n";
+import { messageAfterCommand } from "../../../shared/lib/text/trimMessage";
 import type { BuiltinSkill } from "../../skills/model/skills";
 
 export const SESSION_FOLDER_COMMAND: BuiltinSkill = {
@@ -22,9 +23,9 @@ export function consumeSessionFolderCommand(text: string): {
   text: string;
   matched: boolean;
 } {
-  const match = text.match(/^\s*\/add-to-folder(?=\s|$)\s*/i);
+  const match = text.match(/^\s*\/add-to-folder(?=\s|$)/i);
   if (!match) return { text, matched: false };
-  return { text: text.slice(match[0].length), matched: true };
+  return { text: messageAfterCommand(text.slice(match[0].length)), matched: true };
 }
 
 export function runsSessionFolderCommandOnSpace(input: {

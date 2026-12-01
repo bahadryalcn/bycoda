@@ -920,6 +920,80 @@ describe("pasted text with images", () => {
     expect(alert()).toContain("disk full");
     if (text.startsWith("!")) expect(alert()).toContain("one.png");
   });
+
+  it.each([
+    ["with images", `![one.png](app://1) ${"Shop notes. ".repeat(22_000)}`],
+    ["without images", "Shop notes. ".repeat(900)],
+  ])("does not bring back long text %s after Cancel edit", async (_case, text) => {
+    const original = invoke.getMockImplementation()!;
+    const write = Promise.withResolvers<string>();
+    let started = false;
+    invoke.mockImplementation((command: string, args?: never) => {
+      if (command !== "write_attachment") return original(command, args);
+      started = true;
+      return write.promise;
+    });
+    draw({ editLastTurnSupported: true, editingLastTurn: true, onEditingLastTurnChange: vi.fn() });
+    const field = container.querySelector("textarea")!;
+    pasteRich(field, text);
+    await settleUntil(() => started, "the text's write");
+    const cancel = [...container.querySelectorAll("button")].find((button) =>
+      button.textContent?.includes("Cancel edit"),
+    )!;
+    await act(async () => cancel.click());
+    expect(field.value).toBe("");
+    await act(async () => write.resolve("/attachments/text"));
+    await settle();
+    await settle();
+    expect(field.value).toBe("");
+    expect(chipCount()).toBe(0);
+    expect(alert()).toBeNull();
+  });
+
+  it.each([
+    ["text", "", {}],
+    ["text with images", "![one.png](app://1) ", {}],
+    ["text in a shell composer", "", { harness: "codex", shell: true }],
+  ])("stops %s that is too long before anything changes", async (_case, start, props) => {
+    draw({ initialDraft: "See end", harness: "fx", ...props });
+    const field = container.querySelector("textarea")!;
+    field.setSelectionRange(4, 7);
+    const event = pasteRich(field, start + "x".repeat(1_000_001));
+    await settle();
+    expect(event.defaultPrevented).toBe(true);
+    expect(field.value).toBe("See end");
+    expect([field.selectionStart, field.selectionEnd]).toEqual([4, 7]);
+    expect(alert()).toContain("files can't be attached here");
+    expect(invoke).not.toHaveBeenCalledWith("write_attachment", expect.anything());
+  });
+});
+
+it("keeps a pending paste, but stops its Send, when a message comes back", async () => {
+  let release: (() => void) | undefined;
+  invoke.mockImplementation(async (command: string) => {
+    if (command === "clipboard_file_paths") return [];
+    if (command === "write_attachment") return "/attachments/image.png";
+    if (command === "clipboard_image") {
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return PNG_BYTES.buffer;
+    }
+    return [];
+  });
+  const field = render("look");
+  paste(field);
+  await settleUntil(() => Boolean(release), "clipboard read");
+  await send();
+  draw({
+    initialDraft: "look",
+    recalledMessage: { id: "back", value: { text: "Check the shop", attachments: [] } },
+  });
+  release?.();
+  await waitForAttachments(1);
+  await settle();
+  expect(submit).not.toHaveBeenCalled();
+  expect(field.value).toContain("Check the shop\n\nlook");
 });
 
 it("reports why a clipboard image could not be attached", async () => {

@@ -10,6 +10,7 @@ import {
   type SessionMessageAuthor,
 } from "../../src/features/sessions/model/session";
 import { t } from "../../src/shared/i18n/core";
+import { trimMessage } from "../../src/shared/lib/text/trimMessage";
 import { HostDomainRefusalError } from "../domains/context";
 import { ownedByOtherWork } from "../sessions/session-owner";
 import type { HostStore } from "../store";
@@ -56,7 +57,8 @@ export async function readOperatorMessage(
   if (await ownedByOtherWork(store, value))
     throw refusal(t("Operator works only in your own chats."));
   return {
-    text: command.text.trim() || "Explain what you can do in bycoda with Operator.",
+    // Crews are read from this text. Indented code must stay code.
+    text: trimMessage(command.text) || "Explain what you can do in bycoda with Operator.",
     context: OPERATOR_CONTEXT,
   };
 }

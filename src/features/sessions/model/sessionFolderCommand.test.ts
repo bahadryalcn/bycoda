@@ -22,6 +22,10 @@ describe("session folder command", () => {
       text: "Build the settings screen",
       matched: true,
     });
+    expect(consumeSessionFolderCommand("/add-to-folder\n    @crews:docs Go")).toEqual({
+      text: "    @crews:docs Go",
+      matched: true,
+    });
     expect(consumeSessionFolderCommand("Explain /add-to-folder")).toEqual({
       text: "Explain /add-to-folder",
       matched: false,
