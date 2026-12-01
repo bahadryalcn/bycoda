@@ -8,6 +8,7 @@ import { withTaskLock, type TaskAttempt } from "./sessionTaskLock";
 import {
   cleanReceipts,
   forgetAttempt,
+  holdRecords,
   readFinished,
   readReceipt,
   readRequestState,
@@ -17,6 +18,7 @@ import {
   saveFinished,
   undoAttempt,
   saveReceipt,
+  shareReceipt,
   watchChatDeletion,
 } from "./sessionTaskReceipts";
 import { newTaskDraft, taskMachines, type TaskDraft } from "./taskClient";
@@ -131,9 +133,11 @@ async function createLocked(
   }
   if (stillUnsent && !(await stillUnsent())) return { kind: "gone" };
 
-  let key = keys.find((entry) => readReceipt(entry)) ?? keys[0];
+  const key = keys.find((entry) => readReceipt(entry)) ?? keys[0];
   let saved = readReceipt(key);
   const replaced = new Map<string, string>();
+  // The chat can be discarded during the lookups below, and its tab must still find this record.
+  if (saved && !attempt.over) shareReceipt(key, keys);
   // An answer about an older record says nothing about this one, so its id is used again.
   if (createNew && current.records === before.records) {
     saved = undefined;
@@ -163,7 +167,14 @@ async function createLocked(
       // A retry keeps the time of the first send.
       if (saved) return;
       target = sentTo;
-      saveReceipt(key, { id: creation.id, target, environmentId });
+      try {
+        // Under the tab too: discarding the chat removes the chat's own record.
+        for (const entry of keys) saveReceipt(entry, { id: creation.id, target, environmentId });
+      } catch (error) {
+        // Nothing is sent, so a part of them must not look like a send.
+        undoAttempt(keys, creation.id, replaced);
+        throw error;
+      }
     });
   } catch (error) {
     if (attempt.over) throw error;
@@ -174,12 +185,14 @@ async function createLocked(
     if (saved && text.includes(WORK_REQUEST_USED.gone)) return ask("deleted");
     if (saved && text.includes(WORK_REQUEST_USED.different)) return ask("unknown");
     // A retry's failure says nothing about the send before it.
-    if (!saved && neverSent(error)) undoAttempt(key, creation.id, replaced.get(key));
+    if (!saved && neverSent(error)) undoAttempt(keys, creation.id, replaced);
     throw error;
   }
   const [machineId, environmentId] = JSON.parse(target) as [string, string];
   const found = { machineId, taskId: work.id };
   try {
+    // Too late: the owner was told to try again, and the message and record then find the task.
+    if (attempt.over) throw new Error("This task attempt ended before its result arrived.");
     // The message goes first: while it is there, its "Try again" must still find the task.
     const cleared = clearUnsent?.();
     if (cleared) await withTimeout(cleared, CLEAR_LIMIT_MS, "Removing an unsent /task");
@@ -220,6 +233,8 @@ export function createSessionTask(
   if (current) return current;
   const chats = [session.id, ...(options.earlierId ? [options.earlierId] : [])];
   const ended = chats.map(watchChatDeletion);
+  // A local chat has its tab's id. If it is discarded, the tab starts over with that id.
+  if (options.earlierId === session.id) ended.push(holdRecords(session.id));
   const attempt = create(session, request, options).finally(() => {
     running.delete(key);
     for (const end of ended) end();

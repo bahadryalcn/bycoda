@@ -40,10 +40,14 @@ function setup(existing: SideThread[] = []) {
     loseAnswer: false,
     /** Holds the answer to a change that the Host has already accepted. */
     hold: undefined as Promise<void> | undefined,
+    failReads: false,
+    reads: 0,
   };
   const request = vi.fn(async (method: string, params: unknown): Promise<unknown> => {
     if (method === "sessions.sideThreads.read") {
       const { waitMs } = SideThreadsReadParamsSchema.parse(params);
+      host.reads += 1;
+      if (host.failReads) throw new Error("The read failed.");
       if (waitMs) await new Promise((resolve) => setTimeout(resolve, 5));
       return {
         epoch: "epoch",
@@ -74,6 +78,13 @@ function setup(existing: SideThread[] = []) {
           { id: change.messageId, role: "user", text: change.text, createdAt: 1 },
         ],
       });
+    if (change.action === "retry" && current)
+      host.threads.set(change.threadId, {
+        ...current,
+        status: "running",
+        runId: RUN,
+        updatedAt: host.revision,
+      });
     if (change.action === "stop" && current)
       host.threads.set(change.threadId, { ...current, status: "ready", runId: undefined });
     await host.hold;
@@ -103,7 +114,10 @@ function setup(existing: SideThread[] = []) {
   };
   const requestIds = () =>
     host.changes.flatMap((change) => ("requestId" in change ? [change.requestId] : []));
-  return { host, open, finish, budgetBlock, notify, requestIds };
+  /** Another pane of the same chat. */
+  const reopen = (chat: SideQuestions) => () =>
+    void disconnects.push(chat.connect({ request: request as never, budgetBlock, notify }));
+  return { host, open, reopen, finish, budgetBlock, notify, requestIds };
 }
 
 /** Holds one step of a test until it is released. */
@@ -301,6 +315,28 @@ describe.each(["ask", "retry"] as const)("a question (%s) that has not left yet"
     expect(t.chat.getSnapshot()).toMatchObject([{ messages: [{ text: "Why?" }] }]);
   });
 
+  it("is not sent when a pane reopens before the budget check ends", async () => {
+    const t = await start();
+    const reopen = t.reopen(t.chat);
+    disconnects.splice(0).forEach((disconnect) => disconnect());
+    await Promise.resolve();
+    reopen();
+    t.budget.release();
+    await shows(t.chat, "error");
+    expect(t.host.changes).toEqual([]);
+    t.chat.retry(THREAD);
+    await vi.waitFor(() => expect(t.host.changes).toMatchObject([{ action }]));
+  });
+
+  it("is sent when its only pane moved", async () => {
+    const t = await start();
+    const reopen = t.reopen(t.chat);
+    disconnects.splice(0).forEach((disconnect) => disconnect());
+    reopen();
+    t.budget.release();
+    await vi.waitFor(() => expect(t.host.changes).toMatchObject([{ action }]));
+  });
+
   it("is sent through the other pane when one of two panes closed", async () => {
     const t = await start();
     const request = vi.fn(async () => {
@@ -324,6 +360,129 @@ describe.each(["ask", "retry"] as const)("a question (%s) that has not left yet"
     );
     expect(t.host.changes).toEqual([]);
   });
+});
+
+describe.each(["ask", "retry"] as const)("a stopped question (%s) with a lost reply", (action) => {
+  const start = async () => {
+    const t = setup(action === "retry" ? [failedThread()] : []);
+    const chat = t.open();
+    const reply = held();
+    t.host.hold = reply.promise;
+    t.host.loseAnswer = true;
+    if (action === "ask") {
+      await vi.waitFor(() => expect(t.host.reads).toBe(1));
+      chat.ask(THREAD, MESSAGE, "Why?", {});
+    } else {
+      await shows(chat, "error");
+      chat.retry(THREAD);
+    }
+    await vi.waitFor(() => expect(t.host.changes).toHaveLength(1));
+    chat.stop(THREAD);
+    const lose = () => {
+      t.host.hold = undefined;
+      t.host.loseAnswer = false;
+      reply.release();
+    };
+    return { ...t, chat, lose, reply };
+  };
+  const stops = (t: { host: { changes: SideThreadsChange[] } }) =>
+    t.host.changes.filter((change) => change.action === "stop");
+
+  it("stops the run that the Host started", async () => {
+    const t = await start();
+    t.reply.release();
+    await shows(t.chat, "ready");
+    expect(stops(t)).toMatchObject([{ threadId: THREAD, runId: RUN }]);
+  });
+
+  it("keeps the Stop until a read succeeds, also after a reconnect", async () => {
+    const t = await start();
+    const reopen = t.reopen(t.chat);
+    t.host.failReads = true;
+    t.reply.release();
+    await vi.waitFor(() =>
+      expect(t.chat.getSnapshot()).toMatchObject([
+        { status: "error", error: expect.stringContaining("not confirmed the stop") },
+      ]),
+    );
+    expect(stops(t)).toEqual([]);
+    disconnects.splice(0).forEach((disconnect) => disconnect());
+    t.host.failReads = false;
+    t.host.loseAnswer = false;
+    reopen();
+    await shows(t.chat, "ready");
+    expect(stops(t)).toMatchObject([{ threadId: THREAD, runId: RUN }]);
+  });
+
+  it("keeps the Stop when only the read after a good reply fails", async () => {
+    const t = await start();
+    t.host.failReads = true;
+    t.lose();
+    await vi.waitFor(() =>
+      expect(t.chat.getSnapshot()[0]!.error).toContain("not confirmed the stop"),
+    );
+    t.host.failReads = false;
+    t.chat.refresh();
+    await shows(t.chat, "ready");
+    expect(stops(t)).toHaveLength(1);
+  });
+
+  it("takes no new question until then, and Retry repeats the same request", async () => {
+    const t = await start();
+    t.host.failReads = true;
+    t.reply.release();
+    await vi.waitFor(() =>
+      expect(t.chat.getSnapshot()[0]!.error).toContain("not confirmed the stop"),
+    );
+    expect(t.chat.ask(THREAD, uuid(5), "Other?", {})).toBe(false);
+    t.host.loseAnswer = false;
+    t.chat.retry(THREAD);
+    await vi.waitFor(() => expect(t.requestIds()).toHaveLength(2));
+    expect(new Set(t.requestIds()).size).toBe(1);
+    expect(stops(t)).toEqual([]);
+  });
+
+  it("reads only a few times by itself, and not without a pane", async () => {
+    const t = await start();
+    vi.useFakeTimers();
+    try {
+      t.host.failReads = true;
+      t.reply.release();
+      await vi.advanceTimersByTimeAsync(60_000);
+      const { reads } = t.host;
+      expect(reads).toBeLessThan(12);
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(t.host.reads).toBe(reads);
+      disconnects.splice(0).forEach((disconnect) => disconnect());
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(t.host.reads).toBe(reads);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+it("does not send a question that waits behind another one while the pane closes", async () => {
+  const t = setup();
+  const reply = held();
+  t.host.hold = reply.promise;
+  const chat = t.open();
+  const reopen = t.reopen(chat);
+  chat.ask(THREAD, MESSAGE, "Why?", {});
+  await vi.waitFor(() => expect(t.host.changes).toHaveLength(1));
+  const waiting = uuid(11);
+  chat.ask(waiting, uuid(12), "How?", {});
+  disconnects.splice(0).forEach((disconnect) => disconnect());
+  await Promise.resolve();
+  reopen();
+  reply.release();
+  await vi.waitFor(() =>
+    expect(chat.getSnapshot().find(({ id }) => id === waiting)).toMatchObject({
+      status: "error",
+      messages: [{ text: "How?" }],
+    }),
+  );
+  expect(t.host.changes).toMatchObject([{ action: "ask", threadId: THREAD }]);
 });
 
 it("does not send a stopped question that waits behind another one", async () => {

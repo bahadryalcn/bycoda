@@ -20,7 +20,9 @@ type SentReceipt = {
 export type SavedReceipt = { kind: "sent"; receipt: SentReceipt } | { kind: "unknown" };
 
 /** The latest deletion of each chat. A new object for each one. */
-const deletions = new Map<string, { environmentId: string; order: number }>();
+const deletions = new Map<string, { environmentId: string; order: number; kept: boolean }>();
+/** Chats whose records stay when they are deleted, with how many callers need that. */
+const held = new Map<string, number>();
 let deletionCount = 0;
 
 /** Call this when a send starts, and pass the result to `chatDeletedSince`. */
@@ -35,8 +37,27 @@ export function watchChatDeletion(sessionId: string): () => void {
   const before = deletions.get(sessionId);
   return () => {
     const latest = deletions.get(sessionId);
-    if (latest && latest !== before) forgetChat(sessionId, latest.environmentId);
+    if (latest && latest !== before && !latest.kept) forgetChat(sessionId, latest.environmentId);
   };
+}
+
+/** Keeps a chat's records if it is deleted, until the result is called. */
+export function holdRecords(sessionId: string): () => void {
+  held.set(sessionId, (held.get(sessionId) ?? 0) + 1);
+  return () => {
+    const left = (held.get(sessionId) ?? 1) - 1;
+    if (left) held.set(sessionId, left);
+    else held.delete(sessionId);
+  };
+}
+
+/**
+ * Call this right before a chat that was only a draft is deleted, and the result after that, also
+ * if it failed. Its tab then still finds every earlier attempt, also when both have the same id.
+ */
+export function keepRecordsOnDiscard(chat: string, tab: string): () => void {
+  copySessionTaskRecords(chat, tab);
+  return chat === tab ? holdRecords(chat) : () => undefined;
 }
 
 const chatPrefix = (sessionId: string, prefix = PREFIX) =>
@@ -148,15 +169,37 @@ function parseFinished(raw: string | null): (FinishedTask & { at: number }) | un
   }
 }
 
-/** A first send that certainly never left: its record goes, and one it replaced comes back. */
-export function undoAttempt(key: string, id: string, replaced: string | undefined): void {
+/** Puts a request's record under its other keys too. A record that is already there stays. */
+export function shareReceipt(from: string, keys: readonly string[]): void {
   try {
-    if (idOf(window.localStorage.getItem(key) ?? "") !== id) return;
-    if (replaced === undefined) removeReceipt(key);
-    else window.localStorage.setItem(key, replaced);
+    const raw = window.localStorage.getItem(from);
+    if (raw === null) return;
+    for (const key of keys)
+      if (window.localStorage.getItem(key) === null) window.localStorage.setItem(key, raw);
   } catch (error) {
-    // The record stays, so the same request uses its id again.
-    console.warn("The receipt of an unsent task was kept:", error);
+    console.warn("A task creation receipt could not be copied:", error);
+  }
+}
+
+/**
+ * A first send that certainly never left: its records go, and those they replaced come back, each
+ * under its own key. A key with another attempt's record is left alone.
+ */
+export function undoAttempt(
+  keys: readonly string[],
+  id: string,
+  replaced: ReadonlyMap<string, string>,
+): void {
+  for (const key of keys) {
+    try {
+      if (idOf(window.localStorage.getItem(key) ?? "") !== id) continue;
+      const earlier = replaced.get(key);
+      if (earlier === undefined) removeReceipt(key);
+      else window.localStorage.setItem(key, earlier);
+    } catch (error) {
+      // The record stays, so the same request uses its id again.
+      console.warn("The receipt of an unsent task was kept:", error);
+    }
   }
 }
 
@@ -264,6 +307,7 @@ export function forgetDeletedSessionTasks(
   )
     return;
   deletionCount += 1;
-  deletions.set(params.sessionId, { environmentId, order: deletionCount });
-  forgetChat(params.sessionId, environmentId);
+  const kept = held.has(params.sessionId);
+  deletions.set(params.sessionId, { environmentId, order: deletionCount, kept });
+  if (!kept) forgetChat(params.sessionId, environmentId);
 }

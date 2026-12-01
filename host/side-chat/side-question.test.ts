@@ -159,6 +159,64 @@ describe("a resend after a lost reply", () => {
     await expect(t.questions.ask(params(), phone)).rejects.toThrow(/not found/);
   });
 
+  const blocks = (...more: unknown[]) =>
+    [
+      { id: "u1", role: "user", text: "Fix the bug", durationMs: 10 },
+      { id: "a1", role: "assistant", text: "Fixed it" },
+      ...more,
+    ] as Session["blocks"];
+
+  it.each<[string, Partial<Session>]>([
+    ["a finished turn", { blocks: blocks({ id: "u2", role: "user", text: "Go", durationMs: 5 }) }],
+    ["a rewind", { blocks: blocks().map((block) => ({ ...block, id: `${block.id}-0` })) }],
+    ["another model", { model: "opus" }],
+    ["other settings", { modelSettings: { effort: "high" } }],
+    ["another folder", { cwd: "/work/elsewhere" }],
+    ["another provider", { harness: "opencode", model: "opencode:shop/large" }],
+  ])("runs again after %s", async (_, change) => {
+    let count = 0;
+    const t = setup(async () => `Answer ${++count}`);
+    await t.questions.ask(params(), phone);
+    Object.assign(t.overrides, change);
+    await expect(t.questions.ask(params(), phone)).resolves.toEqual({ answer: "Answer 2" });
+    await expect(t.questions.ask(params(), phone)).resolves.toEqual({ answer: "Answer 2" });
+  });
+
+  it("runs again with another account", async () => {
+    let count = 0;
+    // OpenCode has no account profiles to look up.
+    const session: Partial<Session> = { harness: "opencode", providerAccountId: "first" };
+    const t = setup(async () => `Answer ${++count}`, { session });
+    await t.questions.ask(params(), phone);
+    t.overrides.providerAccountId = "second";
+    await expect(t.questions.ask(params(), phone)).resolves.toEqual({ answer: "Answer 2" });
+  });
+
+  it("keeps the answer while a turn runs, and runs a changed chat's resend only once", async () => {
+    const t = setup(async () => "Ok.");
+    await t.questions.ask(params(), phone);
+    t.overrides.blocks = blocks(
+      { id: "u2", role: "user", text: "Go on" },
+      { id: "a2", role: "assistant", text: "Working" },
+    );
+    await t.questions.ask(params(), phone);
+    expect(t.provider).toHaveBeenCalledOnce();
+
+    t.overrides.model = "opus";
+    await Promise.all([t.questions.ask(params(), phone), t.questions.ask(params(), phone)]);
+    expect(t.provider).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives no kept answer after the worktree was removed", async () => {
+    const t = setup(async () => "Ok.");
+    await t.questions.ask(params(), phone);
+    t.removeWorktree();
+    await expect(t.questions.ask(params(), phone)).rejects.toMatchObject({
+      code: "workingDirectoryRequired",
+    });
+    expect(t.provider).toHaveBeenCalledOnce();
+  });
+
   it("runs the same request again once the answer is no longer kept", async () => {
     const t = setup(async () => "Ok.", { keepMs: 10 });
     await t.questions.ask(params(), phone);

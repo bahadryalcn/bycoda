@@ -4,4 +4,5 @@ export {
   chatDeletionMark,
   copySessionTaskRecords,
   forgetDeletedSessionTasks,
+  keepRecordsOnDiscard,
 } from "../model/sessionTaskReceipts";
