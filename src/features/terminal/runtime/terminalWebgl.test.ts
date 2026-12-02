@@ -93,13 +93,13 @@ afterEach(() => {
 });
 
 describe("terminal WebGL renderer adapter", () => {
-  it("keeps the native macOS terminal on the DOM renderer", async () => {
+  it("uses WebGL in the native macOS terminal instead of the GPU-heavy DOM renderer", async () => {
     webgl.mac = true;
     webgl.tauri = true;
     const { term, loadAddon, pty } = fakeTerminal();
     const adapter = createTerminalWebgl(term, () => true);
     await adapter.load();
-    expect(loadAddon).not.toHaveBeenCalled();
+    expect(loadAddon).toHaveBeenCalledTimes(1);
     expectNoPtyTraffic(pty);
     adapter.dispose();
   });
