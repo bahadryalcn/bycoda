@@ -416,7 +416,8 @@ for (const width of [1280, 800]) {
       ).toBeVisible();
       await composer.getByRole("button", { name: "Remove citation", exact: true }).click();
       await expect(composer.getByRole("group", { name: "Quoted reply" })).toHaveCount(0);
-      await expect(draft).toHaveValue("Keep my existing draft. ");
+      // Removing the last token also takes the space its insertion added.
+      await expect(draft).toHaveValue("Keep my existing draft.");
 
       await selectReply(page);
       await page.getByRole("button", { name: "Translate to English", exact: true }).click();

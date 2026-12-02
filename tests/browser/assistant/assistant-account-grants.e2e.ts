@@ -33,7 +33,14 @@ for (const theme of ["light", "dark"])
       await page.getByRole("button", { name: "Settings", exact: true }).click();
       const dialog = page.getByRole("dialog").first();
       await dialog.getByRole("tab", { name: "Work", exact: true }).click();
-      await expect(dialog.getByText("Readiness not confirmed", { exact: true })).toBeVisible();
+      // The observation switches live under Notification options and stay savable while the
+      // source is unconfirmed; the settings dialog no longer shows a readiness badge.
+      await dialog.getByText("Notification options", { exact: true }).click();
+      const needsInput = dialog.getByRole("switch", { name: "Needs input" });
+      await expect(dialog.getByRole("switch", { name: "Task done" })).toBeVisible();
+      await expect(needsInput).toBeVisible();
+      await expect(dialog.getByText("Readiness not confirmed", { exact: true })).toHaveCount(0);
+      await needsInput.scrollIntoViewIfNeeded();
       await dialog.screenshot({
         path: join(output, `observation-${theme}-${width}.png`),
         animations: "disabled",

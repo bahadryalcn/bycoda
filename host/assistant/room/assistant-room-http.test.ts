@@ -121,7 +121,8 @@ it("executes a Room text turn through native review and retains its result witho
     await store.close();
     rmSync(directory, { recursive: true, force: true });
   }
-}, 15000);
+  // Loads the whole Host server on first use; on hosted Windows that import alone took over 15 s.
+}, 45_000);
 
 it("writes the real notebook and fails closed on unqualified native workspace submission", async () => {
   const directory = mkdtempSync(join(tmpdir(), "bycoda-room-ops-"));

@@ -178,6 +178,9 @@ for (const [theme, width] of [
       dialog.getByRole("switch", { name: "Physical input", exact: true }),
     ).not.toBeVisible();
     await capture("assistant-access");
+    // The 24/7 readiness checklist is a closed fold on the Advanced tab.
+    await dialog.getByRole("tab", { name: "Advanced", exact: true }).click();
+    await dialog.locator("summary").filter({ hasText: "Ready for 24/7" }).click();
     const footer = dialog.getByRole("button", { name: "Save", exact: true });
     await expect(footer).toBeVisible();
     const checks = dialog.locator("summary").filter({ hasText: "All checks" });

@@ -1086,7 +1086,7 @@ test("rail polish aligns sections and swaps row actions without losing identity"
       await page.mouse.move(width - 20, 900);
       const headings = page.locator("[data-section-label][data-compact-rail]");
       const positions: number[] = [];
-      for (const label of ["Activity", "Pinned", "Groups", "Projects", "Last sessions", "Crews"]) {
+      for (const label of ["Activity", "Pinned", "Groups", "Projects", "All sessions", "Crews"]) {
         const heading = headings.filter({ has: page.getByText(label, { exact: true }) }).first();
         await expect(heading).toBeVisible();
         const mark = heading.locator("[data-rail-section-mark]").first();
@@ -1191,7 +1191,7 @@ test("rail polish aligns sections and swaps row actions without losing identity"
       await workspaceToggle.click();
       await expect(workspaceToggle).toHaveAttribute("aria-expanded", "true");
       const lastSection = headings
-        .filter({ has: page.getByText("Last sessions", { exact: true }) })
+        .filter({ has: page.getByText("All sessions", { exact: true }) })
         .first()
         .locator("..");
       const rows = lastSection.getByRole("listitem");

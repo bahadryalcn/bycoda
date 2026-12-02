@@ -556,7 +556,7 @@ test("real Composer shows pasted files in cards and inline and renumbers removal
       // The underlying field keeps the plain-text draft the Host receives.
       const draft = page.locator("[data-composer] textarea");
       await expect(draft).toHaveValue(
-        /^Review references and retain this existing draft\. \[Image\u00a01\u00a0·[^\]]+\] \[Image\u00a02\u00a0·[^\]]+\] \[File\u00a01\u00a0·[^\]]+\]$/,
+        /^Review references and retain this existing draft\. \[Image\u00a01\u00a0·[^\]]+\] \[Image\u00a02\u00a0·[^\]]+\] \[File\u00a01\u00a0·[^\]]+\] $/,
       );
       await expect(
         editor.locator('[data-inline-reference][data-attachment-kind="image"]'),
@@ -577,7 +577,7 @@ test("real Composer shows pasted files in cards and inline and renumbers removal
       await expect(cards).toHaveCount(2);
       await expect(references).toHaveCount(2);
       await expect(draft).toHaveValue(
-        /^Review references and retain this existing draft\. \[Image\u00a01\u00a0·[^\]]+\] \[File\u00a01\u00a0·[^\]]+\]$/,
+        /^Review references and retain this existing draft\. \[Image\u00a01\u00a0·[^\]]+\] \[File\u00a01\u00a0·[^\]]+\] $/,
       );
       const remainingImage = editor.locator(
         '[data-inline-reference][data-attachment-kind="image"]',

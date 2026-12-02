@@ -81,20 +81,18 @@ test("workspaces and direct projects line up inside a group", async ({ page }, t
   }
 });
 
-test("No project stays beside Last sessions when Projects collapses", async ({
-  page,
-}, testInfo) => {
+test("No project stays beside All sessions when Projects collapses", async ({ page }, testInfo) => {
   await page.goto("/tests/browser/workspace/project-workspace-navigation.html?layout=1");
   await page.emulateMedia({ reducedMotion: "reduce" });
   const rail = page.locator('[data-side-pane="rail"]');
   const row = rail.getByRole("button", { name: "No project", exact: true });
   const projects = rail.getByRole("button", { name: "Projects", exact: true });
-  const lastSessions = rail
+  const allSessions = rail
     .locator("[data-rail-section-header]")
-    .filter({ hasText: "Last sessions" });
+    .filter({ hasText: "All sessions" });
   await expect(row).toBeVisible();
-  await expect(lastSessions.or(row).or(projects)).toHaveText([
-    /Last sessions/,
+  await expect(allSessions.or(row).or(projects)).toHaveText([
+    /All sessions/,
     "No project",
     "Projects",
   ]);

@@ -665,7 +665,10 @@ for (const theme of ["light", "dark"])
       await expect(page.getByLabel("LinkedIn inceleme kimliği")).toBeVisible();
       await shot("api-account");
       await page.getByText("LinkedIn Live", { exact: true }).click();
-      await expect(page.getByText("Live Studio’yu aç", { exact: true })).toBeVisible();
+      // By role: a retained hidden copy of the screen must not make the visible button ambiguous.
+      await expect(
+        page.getByRole("button", { name: "Live Studio’yu aç", exact: true }),
+      ).toBeVisible();
       await page
         .getByRole("button", { name: "Yayın bilgilerini kaydet", exact: true })
         .scrollIntoViewIfNeeded();
