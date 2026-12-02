@@ -34,6 +34,15 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
   move or reuse a tag. If a newer commit carries only test fixes, tag the older
   green SHA rather than waiting for another run.
 
+### A release package lost to a stalled download
+
+- **What happened:** The macOS package job failed with "The operation was
+  aborted due to timeout" because the Node runtime download from nodejs.org
+  stalled for two minutes. The source was fine.
+- **Rule:** Every network download in a packaging script retries a few times
+  before it fails. When a package job fails on a download or timeout, read the
+  log, then rerun only the failed job before you change the code.
+
 ## CI
 
 ### macOS jobs that never get a runner
