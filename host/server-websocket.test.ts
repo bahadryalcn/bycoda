@@ -18,6 +18,7 @@ import { DevServerAccess } from "./dev-servers/dev-server-access";
 import { execFileAsync as exec } from "../src/shared/lib/processExecution.node";
 import { createHostServer } from "./server";
 import type { HostSession } from "../src/features/connections/model/protocol";
+import { EMPTY_MACHINE_PROVIDER_DEFAULTS } from "../src/shared/model/host-contracts/provider-defaults";
 import {
   WS_SUBPROTOCOL,
   RPC_ERROR_CODES,
@@ -1178,6 +1179,41 @@ describe("Host HTTP/WS read composition", () => {
     await host.http("sessions.delete", { projectId: host.project.id, sessionId: value.session.id });
     expect((await fetch(`${url}?offset=0`, { headers })).status).toBe(404);
   });
+  it("publishes the committed defaults revision to mobile without sending the document", async () => {
+    const host = await setup();
+    const socket = await host.ready(host.device.token, "mobile");
+    const snapshots: unknown[] = [];
+    socket.on("message", (data) => {
+      const message = JSON.parse(String(data));
+      if (message.method === "subscription.event" && message.params.kind === "snapshot")
+        snapshots.push(message.params.data);
+    });
+    const subscribe = () =>
+      host.rpc(socket, "subscriptions.open", {
+        subscriptionId: "defaults-environment",
+        target: { kind: "environment" },
+      });
+    await subscribe();
+    await vi.waitFor(() => expect(snapshots.at(-1)).toMatchObject({ providerDefaultsVersion: 0 }));
+    const document = {
+      ...EMPTY_MACHINE_PROVIDER_DEFAULTS,
+      defaultModels: { codex: "codex:fixture" },
+    };
+    const saved = await host.http("providerDefaults.save", {
+      document,
+      expectedVersion: 0,
+      savedBy: "fixture",
+    });
+    expect(saved).toMatchObject({ state: { version: 1 } });
+    await vi.waitFor(() => expect(snapshots.at(-1)).toMatchObject({ providerDefaultsVersion: 1 }));
+    expect(snapshots.at(-1)).not.toHaveProperty("document");
+    expect(await host.rpc(socket, "providerDefaults.get")).toMatchObject({ result: saved });
+    await host.rpc(socket, "subscriptions.close", { subscriptionId: "defaults-environment" });
+    snapshots.length = 0;
+    await subscribe();
+    await vi.waitFor(() => expect(snapshots.at(-1)).toMatchObject({ providerDefaultsVersion: 1 }));
+  });
+
   it("publishes a fresh authority snapshot when the authority generation changes", async () => {
     const host = await setup();
     const value = await host.saveSession();
