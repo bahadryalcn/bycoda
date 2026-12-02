@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { resolve } from "node:path";
 import { scrollToAsReader } from "../support/readerScroll";
 
 // k12 §6.2: the reading surface on the transcript scenario fixture. Selectors follow the k12 §5.1
@@ -41,6 +42,83 @@ const interleavedTurn = (page: Page) =>
   page.locator("[data-transcript-turn]").filter({ hasText: "Fix the flicker" });
 const interleavedReply = (page: Page) =>
   interleavedTurn(page).locator("[data-transcript-reply]").first();
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1280, 800]) {
+    test(`opens and copies values in a full transcript (${theme}, ${width}px)`, async ({
+      page,
+    }, info) => {
+      const url = "https://example.com/resend/webhook?mode=test&source=chat";
+      const namedUrl = "https://example.com/dashboard/webhooks";
+      const bareUrl = "https://example.com/docs/webhooks";
+      const root = page.locator("html");
+      page.setDefaultTimeout(8000);
+      await page.setViewportSize({ width, height: 1380 });
+      await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
+      await page.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", {
+          value: {
+            writeText: async (value: string) => {
+              document.documentElement.dataset.fixtureClipboard = value;
+            },
+          },
+        });
+      });
+      await open(page, { scene: "link-actions", theme, queue: "0", jump: "0" });
+      const transcript = page.locator(".agent-transcript");
+      const firstPrompt = transcript.getByText("Resend webhook kurulumu için adresi", {
+        exact: false,
+      });
+      const bareLink = transcript.getByRole("link", { name: bareUrl, exact: true });
+      await scrollToAsReader(page, firstPrompt);
+      await expect(firstPrompt).toBeInViewport();
+      await expect(bareLink).toBeInViewport();
+      await expect(transcript.getByText("Could not load the changes.")).toHaveCount(0);
+      await expect(page.getByText("Could not load background work.")).toHaveCount(0);
+      if (info.project.name === "chromium") {
+        await page.screenshot({
+          path: resolve(`temp/verification/transcript-actions/transcript-${theme}-${width}.png`),
+          animations: "disabled",
+        });
+      }
+
+      const inlineUrl = transcript.getByRole("link", { name: url, exact: true });
+      await inlineUrl.press("Enter");
+      await expect(root).toHaveAttribute("data-fixture-opened-url", url);
+      for (const [name, href] of [
+        ["Webhook ayarları", namedUrl],
+        [bareUrl, bareUrl],
+      ]) {
+        await transcript.getByRole("link", { name, exact: true }).click();
+        await expect(root).toHaveAttribute("data-fixture-opened-url", href);
+      }
+
+      await transcript.getByRole("button", { name: "Copy link", exact: true }).click();
+      await expect(root).toHaveAttribute("data-fixture-clipboard", url);
+      for (const value of [
+        "email.bounced",
+        "email.complained",
+        "RESEND_API_KEY",
+        "RESEND_WEBHOOK_SECRET",
+      ]) {
+        const token = transcript.locator("code").filter({ hasText: value }).first();
+        await token.locator("..").getByRole("button", { name: "Copy value", exact: true }).click();
+        await expect(root).toHaveAttribute("data-fixture-clipboard", value);
+      }
+      const file = transcript.getByRole("link", { name: "webhook-runbook.md" });
+      await file.click();
+      await expect(root).toHaveAttribute(
+        "data-fixture-opened-file",
+        "/fixture/docs/webhook-runbook.md",
+      );
+      await transcript.getByRole("button", { name: "Copy code", exact: true }).click();
+      await expect(root).toHaveAttribute(
+        "data-fixture-clipboard",
+        '{ "type": "email.bounced", "data": { "email_id": "demo-123" } }',
+      );
+    });
+  }
+}
 
 for (const theme of ["light", "dark"] as const) {
   test(`clicking the transcript and pressing Escape leaves no visible outline (${theme})`, async ({

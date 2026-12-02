@@ -5,12 +5,15 @@ import { t, useLocale } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
 import { ColorPickerPopover } from "../../../../../shared/ui/ColorPickerPopover";
 import { Popover } from "../../../../../shared/ui/Popover";
+import { RadioGroup } from "../../../../../shared/ui/RadioGroup";
 import { Text } from "../../../../../shared/ui/Text";
 import { WorkingIndicator } from "../../../../../shared/ui/WorkingIndicator";
+import { APPEARANCE_CHOICES } from "../../../model/themeRanges";
 import {
   WORKING_INDICATOR_DEFAULT,
   WORKING_INDICATOR_STRENGTH_MAX,
   WORKING_INDICATOR_STRENGTH_MIN,
+  isWorkingIndicatorStyle,
   loadWorkingIndicator,
   saveWorkingIndicator,
   subscribeWorkingIndicator,
@@ -23,11 +26,7 @@ import "./ThemeControls.css";
 const snapshot = () => JSON.stringify(loadWorkingIndicator());
 const DEFAULT_SNAPSHOT = JSON.stringify(WORKING_INDICATOR_DEFAULT);
 
-/**
- * "Working projects": the color, pulse and strength of the decoration a project row shows while an
- * agent works. The sample beside the animation choice is a real working row (`data-project-row` + `data-project-working`), so it
- * follows the same rules as the rail, including reduced and decorative motion.
- */
+/** Working projects share their sample decoration, color and strength with the project rail. */
 export function WorkingIndicatorGroup() {
   useLocale();
   const raw = useSyncExternalStore(subscribeWorkingIndicator, snapshot, snapshot);
@@ -36,6 +35,15 @@ export function WorkingIndicatorGroup() {
   const anchor = useRef<HTMLDivElement>(null);
   const update = (change: Partial<typeof value>) => saveWorkingIndicator({ ...value, ...change });
   const customColor = value.customColor ?? themePalette.active;
+  const styleLabels = {
+    pulse: t("Pulse"),
+    sweep: t("Sweep"),
+    glow: t("Glow"),
+    ripple: t("Ripple"),
+    beacon: t("Beacon"),
+    steady: t("Steady"),
+    off: t("Off"),
+  } satisfies Record<WorkingIndicatorStyle, string>;
   return (
     <Group
       title={t("Working projects")}
@@ -46,35 +54,41 @@ export function WorkingIndicatorGroup() {
       <Row
         id="working-indicator-style"
         label={t("Working animation")}
-        description={t("Steady keeps the tint without the pulse; Off leaves only the spinner.")}
+        description={t(
+          "Choose how active project rows move. Steady keeps the tint. Off shows only the working status.",
+        )}
+        stacked
       >
-        <div className="flex items-center gap-3">
-          {/* Live sample: a real working project row, so it follows the rail's motion rules. */}
-          <Text
-            as="div"
-            size="inherit"
-            tone="primary"
-            aria-hidden="true"
-            data-project-row=""
-            data-project-working="true"
-            {...surfaceAttributes(
-              { radius: "row" },
-              "relative flex h-(--ui-control-height-compact) w-28 items-center gap-2 px-2",
-            )}
-          >
-            <WorkingIndicator size="xs" />
-          </Text>
-          <Segmented<WorkingIndicatorStyle>
-            label={t("Working animation")}
-            value={value.style}
-            options={[
-              { value: "pulse", label: t("Pulse") },
-              { value: "steady", label: t("Steady") },
-              { value: "off", label: t("Off") },
-            ]}
-            onChange={(style) => update({ style })}
-          />
-        </div>
+        <RadioGroup
+          variant="tiles"
+          tileLayout="preview"
+          className="w-full"
+          tile={{ layout: "stacked" }}
+          label={t("Working animation")}
+          value={value.style}
+          options={APPEARANCE_CHOICES.workingStyle.map((style) => ({
+            value: style,
+            content: (
+              <span className="grid w-full gap-1.5">
+                <span
+                  aria-hidden="true"
+                  data-project-working="true"
+                  data-working-preview={style}
+                  {...surfaceAttributes(
+                    { radius: "row", variant: "inset" },
+                    "relative flex h-(--ui-control-height-compact) w-full items-center px-2",
+                  )}
+                >
+                  <WorkingIndicator />
+                </span>
+                <Text size="secondary">{styleLabels[style]}</Text>
+              </span>
+            ),
+          }))}
+          onValueChange={(style) => {
+            if (isWorkingIndicatorStyle(style)) update({ style });
+          }}
+        />
       </Row>
       <Row
         id="working-indicator-color"

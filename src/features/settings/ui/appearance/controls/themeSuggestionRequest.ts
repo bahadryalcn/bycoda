@@ -1,8 +1,34 @@
 import { truncateGraphemes } from "../../../../../shared/lib/text/truncate";
+import { isLightScheme, loadTranscriptLayout } from "../../../model/appearance";
+import { captureAppearanceSnapshot } from "../../../model/appearanceSnapshot";
+import {
+  loadFollowSystemMotionEnabled,
+  loadPauseBackgroundsUnfocused,
+  prefersReducedMotion,
+} from "../../../model/decorativeMotion";
+import { loadGlassBlur } from "../../../model/glassBlur";
+import { loadCollapsedProjectRailMode, loadStreamingTextMode } from "../../../model/settings";
+import { loadSessionListDisplay } from "../../../../sessions/public/sessionListDisplay";
 
 export type BackgroundImageProvider = "codex" | "gemini";
 
 export const THEME_SUGGESTION_FAILURE_DETAIL_MAX = 160;
+
+/** Send only appearance values. Artwork source, conversation content and project data stay local. */
+export function currentAppearanceForModel(): string {
+  return JSON.stringify({
+    ...captureAppearanceSnapshot(),
+    effectiveScheme: isLightScheme() ? "light" : "dark",
+    transcriptLayout: loadTranscriptLayout(),
+    streaming: loadStreamingTextMode(),
+    panelBlur: loadGlassBlur(),
+    collapsedProjectRail: loadCollapsedProjectRailMode(),
+    groupDelayMs: loadSessionListDisplay().groupDelayMs,
+    followSystemMotion: loadFollowSystemMotionEnabled(),
+    reducedMotion: prefersReducedMotion(),
+    pauseBackgroundsUnfocused: loadPauseBackgroundsUnfocused(),
+  });
+}
 
 /**
  * The short reason shown under a failed generation: the Host's or transport's message as one

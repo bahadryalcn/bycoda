@@ -142,6 +142,36 @@ it("sends no expected version for a first grant and keeps drafting dependent on 
   });
 });
 
+it("shows refreshed Assistant permissions until an edit is made", () => {
+  const request = vi.fn();
+  render(request);
+  render(request, {
+    account: account({ assistantGrant: { permissions: ["read", "draft"], version: "v2" } }),
+  });
+  expect(checkbox(ASSISTANT, "Prepare drafts").checked).toBe(true);
+});
+
+it("preserves an edited grant without writing it over newer permissions", async () => {
+  const request = vi.fn();
+  render(request, {
+    account: account({ assistantGrant: { permissions: ["read"], version: "v1" } }),
+  });
+  act(() => checkbox(ASSISTANT, "Prepare drafts").click());
+  render(request, {
+    account: account({ assistantGrant: { permissions: [], version: "v2" } }),
+  });
+  expect(checkbox(ASSISTANT, "Prepare drafts").checked).toBe(true);
+  await submit(ASSISTANT);
+  expect(request).not.toHaveBeenCalled();
+  expect(element.textContent).toContain("Assistant permissions changed while you were editing.");
+  const discard = [...element.querySelectorAll("button")].find(
+    (button) => button.textContent === "Discard changes",
+  );
+  expect(discard).toBeDefined();
+  act(() => discard?.click());
+  expect(checkbox(ASSISTANT, "Can read").checked).toBe(false);
+});
+
 it("tells the owner that Assistant access is paused while voice retirement is pending", () => {
   render(vi.fn(), {
     account: account({

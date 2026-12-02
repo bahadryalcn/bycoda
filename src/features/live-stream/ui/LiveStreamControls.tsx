@@ -60,6 +60,9 @@ export function LiveStreamControls({
     obsChosen && activity?.managedDestination && !managed && !obs.streaming;
   const reason =
     activity && (managed || destinations.length > 0) ? streamReason(activity.reason, t) : undefined;
+  const operationError =
+    feedback.error("live-stop") ||
+    (activity?.state !== "streaming" ? feedback.error("live-start") : undefined);
   const hasSelection = picked.length > 0 || obsChosen;
 
   const start = () => {
@@ -135,9 +138,23 @@ export function LiveStreamControls({
         <LiveDestinationPicker
           accounts={available}
           selected={obs.streaming ? [CONFIGURED_OBS] : selected}
-          disabled={feedback.busy || obs.streaming === true}
+          disabledReason={
+            obs.streaming
+              ? t("A live stream is already running.")
+              : feedback.busy
+                ? t("Wait for the current live stream action to finish.")
+                : undefined
+          }
           onToggle={(key) => {
-            setSelected((current) => toggleSelection(current, key));
+            setSelected((current) =>
+              toggleSelection(
+                current.filter(
+                  (id) =>
+                    id === CONFIGURED_OBS || available.some((entry) => entry.accountId === id),
+                ),
+                key,
+              ),
+            );
             feedback.clear();
           }}
         />
@@ -198,7 +215,7 @@ export function LiveStreamControls({
         <InlineError retry={{ onRetry: () => void accounts.refetch().catch(() => undefined) }}>
           {t("Could not load streaming accounts.")}
         </InlineError>
-      ) : accounts.data && available.length === 0 ? (
+      ) : !managed && accounts.data && available.length === 0 ? (
         <InlineMessage>
           {t("Set up a LIVE destination in Social to stream to a connected account.")}
         </InlineMessage>
@@ -236,7 +253,7 @@ export function LiveStreamControls({
           {activity.state === "starting" ? t("Starting…") : t("Stopping…")}
         </StatusText>
       ) : null}
-      {!reason && activity?.state !== "streaming" && feedback.error("live-start", "live-stop") ? (
+      {!reason && operationError ? (
         <InlineError>
           {t(
             "Could not confirm the broadcast action. Check OBS and the platform before trying again.",

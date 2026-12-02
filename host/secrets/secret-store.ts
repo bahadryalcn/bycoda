@@ -25,6 +25,7 @@ export type SecretRecord = {
   projectId: string;
   requestId: string;
   name: string;
+  credentialName?: string;
   purpose: string;
   createdAt: number;
   /** `null` keeps the secret until the owner or the project revokes it. */
@@ -37,6 +38,8 @@ export type SecretOutcome =
   | { secretRef: string; name: string; expiresAt: number | null; reused?: true }
   | { cancelled: true };
 export type SecretRequestRecord = {
+  /** Older receipts can infer their project from the saved reference. */
+  projectId?: string;
   sessionId: string;
   requestId: string;
   signature: string;
@@ -72,6 +75,7 @@ function parseState(text: string): State {
       !isString(record.projectId) ||
       !isString(record.requestId) ||
       !isString(record.name) ||
+      (record.credentialName !== undefined && !isString(record.credentialName)) ||
       !isString(record.purpose) ||
       !isNumber(record.createdAt) ||
       (record.expiresAt !== null && !isNumber(record.expiresAt)) ||
@@ -85,6 +89,10 @@ function parseState(text: string): State {
 const emptyState = (): State => ({ version: 1, secrets: [], requests: [] });
 const bounded = (requests: SecretRequestRecord[]) => requests.slice(-MAX_REQUESTS);
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const matchesName = (record: SecretRecord, credentialName: string, qualifiedName: string) =>
+  sameName(record.credentialName ?? record.name, credentialName) ||
+  sameName(record.name, credentialName) ||
+  sameName(record.name, qualifiedName);
 const isLive = (record: SecretRecord, now: number) =>
   record.expiresAt === null || record.expiresAt > now;
 const view = (record: SecretRecord): SecretView => ({
@@ -234,13 +242,22 @@ export class SecretStore {
   }
 
   async findRequest(
+    projectId: string,
     sessionId: string,
     requestId: string,
   ): Promise<SecretRequestRecord | undefined> {
     return this.locked((state) =>
-      state.requests.find(
-        (entry) => entry.sessionId === sessionId && entry.requestId === requestId,
-      ),
+      state.requests.find((entry) => {
+        if (entry.sessionId !== sessionId || entry.requestId !== requestId) return false;
+        if (entry.projectId !== undefined) return entry.projectId === projectId;
+        const outcome = entry.outcome;
+        return (
+          "cancelled" in outcome ||
+          state.secrets.some(
+            (record) => record.secretRef === outcome.secretRef && record.projectId === projectId,
+          )
+        );
+      }),
     );
   }
 
@@ -260,6 +277,7 @@ export class SecretStore {
     requestId: string;
     signature: string;
     name: string;
+    credentialName?: string;
     purpose: string;
     /** Omitted: the secret persists until revoked. */
     ttlMinutes?: number;
@@ -274,6 +292,17 @@ export class SecretStore {
           )
         : undefined;
       const inProject = state.secrets.filter((entry) => entry.projectId === input.projectId);
+      const credentialName = input.credentialName;
+      if (
+        credentialName !== undefined &&
+        inProject.some(
+          (entry) =>
+            entry !== old &&
+            isLive(entry, this.now()) &&
+            matchesName(entry, credentialName, input.name),
+        )
+      )
+        throw new Error("A secret with this name already exists in this project.");
       if (inProject.length - (old ? 1 : 0) >= MAX_SECRETS)
         throw new Error("Too many secrets are stored; revoke one first.");
       const now = this.now();
@@ -291,6 +320,7 @@ export class SecretStore {
         projectId: input.projectId,
         requestId: input.requestId,
         name: input.name,
+        ...(input.credentialName === undefined ? {} : { credentialName: input.credentialName }),
         purpose: input.purpose,
         createdAt: now,
         expiresAt,
@@ -303,6 +333,7 @@ export class SecretStore {
           requests: bounded([
             ...state.requests,
             {
+              projectId: input.projectId,
               sessionId: input.sessionId,
               requestId: input.requestId,
               signature: input.signature,
@@ -335,14 +366,20 @@ export class SecretStore {
     );
   }
 
-  /** The live secret of this project with that name (trimmed, case-insensitive), if any. */
-  async findByName(projectId: string, name: string): Promise<SecretView | undefined> {
+  /** Matches the saved label or the credential name, scoped to one project. */
+  async findByName(
+    projectId: string,
+    credentialName: string,
+    qualifiedName = credentialName,
+  ): Promise<(SecretView & { credentialName?: string }) | undefined> {
     return this.locked((state) => {
       const record = state.secrets.find(
         (entry) =>
-          entry.projectId === projectId && isLive(entry, this.now()) && sameName(entry.name, name),
+          entry.projectId === projectId &&
+          isLive(entry, this.now()) &&
+          matchesName(entry, credentialName, qualifiedName),
       );
-      return record ? view(record) : undefined;
+      return record ? { ...view(record), credentialName: record.credentialName } : undefined;
     });
   }
 

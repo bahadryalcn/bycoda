@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type {
   LiveStreamLiveStatus,
   LiveStreamStatus,
@@ -9,6 +9,7 @@ const statusKey = ["liveStream.status"];
 const reportKey = ["liveStream.report"];
 const liveStatusKey = ["liveStream.live.status"];
 const liveAccountsKey = ["liveStream.live.accounts"];
+const commandKey = ["liveStream.command"];
 
 type LiveStreamAction =
   | "connect"
@@ -32,7 +33,9 @@ type Command = LiveStreamCommand | LiveCommand;
 
 export function useLiveStream() {
   const cache = useQueryClient();
+  const busy = useIsMutating({ mutationKey: commandKey }) > 0;
   const mutation = useMutation<void, Error, Command>({
+    mutationKey: commandKey,
     retry: false,
     mutationFn: async (command) => {
       if ("requestLive" in command) {
@@ -61,22 +64,22 @@ export function useLiveStream() {
   const status = useQuery({
     queryKey: statusKey,
     queryFn: () => liveStreamRequest("liveStream.status", {}),
-    refetchInterval: mutation.isPending ? false : 1_500,
-    refetchOnWindowFocus: !mutation.isPending,
+    refetchInterval: busy ? false : 1_500,
+    refetchOnWindowFocus: !busy,
     retry: false,
   });
   const report = useQuery({
     queryKey: reportKey,
     queryFn: () => liveStreamRequest("liveStream.report", {}),
     enabled: !!status.data,
-    refetchInterval: mutation.isPending ? false : 6_000,
+    refetchInterval: busy ? false : 6_000,
     retry: false,
   });
   const live = useQuery({
     queryKey: liveStatusKey,
     queryFn: () => liveStreamRequest("liveStream.live.status", {}),
-    refetchInterval: mutation.isPending ? false : 1_500,
-    refetchOnWindowFocus: !mutation.isPending,
+    refetchInterval: busy ? false : 1_500,
+    refetchOnWindowFocus: !busy,
     retry: false,
   });
   const accounts = useQuery({
@@ -87,12 +90,14 @@ export function useLiveStream() {
   });
   const selected = (action: Command["action"]) => mutation.variables?.action === action;
   const feedback = {
-    busy: mutation.isPending,
+    busy,
     pending: (action: Command["action"]) => selected(action) && mutation.isPending,
     succeeded: (action: Command["action"]) => selected(action) && mutation.isSuccess,
     error: (...actions: Command["action"][]) =>
       mutation.error && actions.some(selected) ? mutation.error.message : undefined,
-    run: mutation.mutate,
+    run: (command: Command) => {
+      if (cache.isMutating({ mutationKey: commandKey }) === 0) mutation.mutate(command);
+    },
     clear: () => {
       if (!mutation.isPending) mutation.reset();
     },

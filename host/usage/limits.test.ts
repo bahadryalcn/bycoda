@@ -1,7 +1,7 @@
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { windowReading } from "./limits-pace";
 import { parseClaudeUsage, parseCodexLimits, resetTimestamp } from "./limits-parse";
-import { clearLimitsCache, readDesktopQuota, readUsageLimits } from "./limits-report";
+import { clearLimitsCache, readAccountQuota, readDesktopQuota, readUsageLimits } from "./limits-report";
 import { setHostQuotaHistory, type QuotaHistoryStore } from "./quota-history";
 
 const NOW = Date.parse("2026-11-09T12:00:00Z");
@@ -87,6 +87,29 @@ it("normalises reset timestamps", () => {
 });
 
 beforeEach(clearLimitsCache);
+
+it("serves fresh ordinary reads during refresh and coalesces expired reads", async () => {
+  const seed = { status: "ok" as const, limits: parseClaudeUsage({ seven_day: { utilization: 41 } }) };
+  const response = Promise.withResolvers<typeof seed>();
+  const fetchAccount = vi.fn().mockResolvedValueOnce(seed).mockReturnValueOnce(response.promise);
+  let now = NOW;
+  const deps = { environmentId: "fresh", accounts: async () => ({}), fetchAccount, now: () => now };
+  const target = { provider: "claude" as const, accountId: "default" };
+  const cached = await readAccountQuota(deps, target);
+  const refresh = readAccountQuota(deps, target, "refresh");
+  try {
+    const ordinary = readAccountQuota(deps, target, "read", 60_000);
+    expect(ordinary).not.toBe(refresh);
+    expect(await ordinary).toBe(cached);
+    now += 60_000;
+    expect(readAccountQuota(deps, target, "read", 60_000)).toBe(refresh);
+    expect(readAccountQuota(deps, target, "refresh")).toBe(refresh);
+  } finally {
+    response.resolve(seed);
+    await refresh;
+  }
+  expect(fetchAccount).toHaveBeenCalledTimes(2);
+});
 
 it("records each new good reading once into the Host quota history, never pi accounts", async () => {
   const recorded: Array<{ account: string; at: number; weekly?: number }> = [];

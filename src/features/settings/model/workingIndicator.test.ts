@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { APPEARANCE_CHOICES } from "./themeRanges";
 import {
   WORKING_INDICATOR_DEFAULT,
   WORKING_INDICATOR_KEY,
@@ -75,6 +76,12 @@ describe("working indicator", () => {
     expect(loadWorkingIndicator()).toEqual(WORKING_INDICATOR_DEFAULT);
     expect(root.style.getPropertyValue("--ui-working-row-color")).toBe("");
     unsubscribe();
+  });
+
+  it.each(APPEARANCE_CHOICES.workingStyle)("persists and renders the %s style", (style) => {
+    expect(saveWorkingIndicator({ ...WORKING_INDICATOR_DEFAULT, style })).toBe(true);
+    expect(loadWorkingIndicator().style).toBe(style);
+    expect(root.dataset.workingIndicator).toBe(style);
   });
 
   it("follows the Appearance accent by default, else the working blue", () => {

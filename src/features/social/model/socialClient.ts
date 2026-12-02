@@ -428,9 +428,9 @@ export function socialClient(machineId: string) {
       delete: (listId: string, requestId?: string) =>
         request<{ deleted: boolean }>("lists.delete", { id: listId }, requestId),
       addMembers: (input: ListMembersInput, requestId?: string) =>
-        request<{ changed: number }>("lists.addMembers", input, requestId),
+        request<{ added: number; skipped: number }>("lists.addMembers", input, requestId),
       removeMembers: (input: ListMembersInput, requestId?: string) =>
-        request<{ changed: number }>("lists.removeMembers", input, requestId),
+        request<{ removed: number }>("lists.removeMembers", input, requestId),
     },
     audience: {
       collect: (input: CollectInput, requestId?: string) =>
@@ -464,7 +464,8 @@ export function socialClient(machineId: string) {
     },
     email: {
       accounts: {
-        list: () => request<{ items: EmailAccount[] }>("email.accounts.list"),
+        list: (input?: { cursor?: string; limit?: number }) =>
+          request<ListPage<EmailAccount>>("email.accounts.list", input),
         save: (input: EmailAccountSaveInput, requestId?: string) =>
           request<EmailAccount>("email.accounts.save", input, requestId),
         remove: (accountId: string, requestId?: string) =>

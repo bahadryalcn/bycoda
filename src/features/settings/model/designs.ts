@@ -57,8 +57,8 @@ export function normalizeDesignMetadata(value: unknown): {
 
 /** A background creation cannot silently change fonts, colors or the app's other settings. */
 export function designLook(kind: DesignKind, look: AppearanceSnapshot): AppearanceSnapshot {
-  if (kind === "motion") return { motion: look.motion, live: look.live };
-  return { image: look.image, live: { scene: "none", intensity: look.live?.intensity ?? 0.3 } };
+  if (kind === "motion") return { motion: look.motion, live: look.live, working: look.working };
+  return { image: look.image };
 }
 
 /** Current state comes from the preference stores, so it survives reopening and renaming. */
@@ -75,9 +75,10 @@ export function designIsCurrent(draft: DesignDraft, selection: unknown, project:
   if (draft.kind === "motion")
     return (
       !project &&
-      !!(draft.look.motion || draft.look.live) &&
+      !!(draft.look.motion || draft.look.live || draft.look.working) &&
       matches(draft.look.motion, current.motion) &&
-      matches(draft.look.live, current.live)
+      matches(draft.look.live, current.live) &&
+      matches(draft.look.working, current.working)
     );
   const identity = (path: string) => {
     const name = path.split(/[\\/]/).pop() ?? path;
@@ -90,8 +91,5 @@ export function designIsCurrent(draft: DesignDraft, selection: unknown, project:
   )
     return false;
   const { blur: _globalBlur, ...projectImage } = draft.look.image ?? {};
-  return (
-    matches(project ? projectImage : draft.look.image, project ? current : current.image) &&
-    (!project ? matches(draft.look.live, current.live) : true)
-  );
+  return matches(project ? projectImage : draft.look.image, project ? current : current.image);
 }

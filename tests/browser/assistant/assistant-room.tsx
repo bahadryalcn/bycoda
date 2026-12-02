@@ -117,7 +117,9 @@ import { AssistantFoldersSettings } from "../../../src/features/assistant/ui/set
 import { AssistantOwnerQuestions } from "../../../src/features/assistant/ui/AssistantOwnerQuestions";
 import { AssistantRemoteAccess } from "../../../src/features/assistant/ui/AssistantRemoteAccess";
 import { AssistantRetentionField } from "../../../src/features/assistant/ui/settings/AssistantUsageSettings";
+import { registerBuiltinHarnesses } from "../../../src/integrations/harness/core/register";
 const params = new URLSearchParams(location.search);
+if (params.has("interview")) registerBuiltinHarnesses();
 if (params.has("real-controls")) {
   Object.defineProperty(navigator, "mediaDevices", {
     configurable: true,

@@ -18,6 +18,7 @@ import {
 export type ActivityFeedProps = {
   /** undefined until the Host answered; the screen shows the read error instead. */
   items: AiAction[] | undefined;
+  busy?: boolean;
   onUndo: (actionId: string) => void;
 };
 
@@ -25,7 +26,7 @@ export type ActivityFeedProps = {
  * Live AI activity as a timeline, newest first, grouped by day. Undo appears only where the Host
  * can run it; when it cannot, the reason is written under Details.
  */
-export function ActivityFeed({ items, onUndo }: ActivityFeedProps) {
+export function ActivityFeed({ items, busy, onUndo }: ActivityFeedProps) {
   if (!items) return null;
   if (!items.length)
     return (
@@ -66,7 +67,16 @@ export function ActivityFeed({ items, onUndo }: ActivityFeedProps) {
                       </TechnicalDetails>
                     </>
                   }
-                  undo={undoReason ? undefined : { onUndo: () => onUndo(item.id) }}
+                  undo={
+                    undoReason
+                      ? undefined
+                      : {
+                          onUndo: () => onUndo(item.id),
+                          blockedReason: busy
+                            ? t("Wait for the current action to finish.")
+                            : undefined,
+                        }
+                  }
                 />
               );
             })}

@@ -2,12 +2,11 @@
    that step up only on hover, selection and drag. */
 .task-board-columns {
   display: flex;
-  gap: 0.5rem;
+  gap: var(--ui-space-2);
   block-size: 100%;
   min-block-size: 0;
 }
-/* Every lane runs the full board height, so its whole column is a drop target, and
-   all lanes share one width whether or not they hold cards (a drop never reflows them). */
+/* Lane widths stay stable while dragging. An empty lane expands to accept a drop. */
 .task-board-columns > section.bycoda-task-column {
   flex: 1 1 0;
   min-inline-size: 12.5rem;
@@ -18,15 +17,23 @@
   margin-block-end: 0;
   block-size: 2.25rem;
 }
+.task-board-columns:not([data-dragging]) > section.bycoda-task-column[data-empty] {
+  align-self: start;
+}
+.task-board-columns:not([data-dragging]) > section[data-empty] > .task-lane-heading {
+  --surface-frame-visible: 0;
+}
+.task-board-columns:not([data-dragging]) > section[data-empty] > ul {
+  display: none;
+}
 .task-board-columns > section > ul {
   display: grid;
   align-content: start;
-  gap: 0.5rem;
+  gap: var(--ui-space-1);
   min-block-size: 0;
   flex: 1;
   overflow-y: auto;
-  padding-inline: 0.5rem;
-  padding-block-end: 0.5rem;
+  padding: var(--ui-space-1) var(--ui-space-2) var(--ui-space-2);
 }
 .task-board-column-picker {
   display: none;
@@ -53,12 +60,6 @@
   }
   .task-board-columns > section > ul {
     overflow-y: visible;
-  }
-  /* Empty lanes show their note only while a card is dragged, so they stay a usable target. */
-  .task-board-columns:not([data-single-column]):not([data-dragging])
-    > section[data-empty]:not([data-drop-active])
-    > ul {
-    display: none;
   }
   /* While a card is dragged in single-status view, the other statuses appear as header
      strips above the lane, so each stays a drop target and the lane keeps its place. */

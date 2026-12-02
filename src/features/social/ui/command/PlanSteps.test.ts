@@ -121,7 +121,7 @@ it("blocks a second run and a bulk approve while the plan is running", () => {
   expect(button("Run plan")?.getAttribute("aria-busy")).toBe("true");
   act(() => button("Run plan")?.click());
   expect(onRun).not.toHaveBeenCalled();
-  expect(button("Approve all")?.disabled).toBe(true);
+  expect(button("Approve all")?.getAttribute("aria-disabled")).toBe("true");
   act(() => button("Approve all")?.click());
   expect(onApprove).not.toHaveBeenCalled();
 });

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { observeResize } from "../../../shared/lib/observeResize";
 import "./LiveBackgroundCanvas.css";
 import {
   backgroundPlaybackEnabled,
@@ -6,11 +7,7 @@ import {
   subscribeDecorativeMotion,
   backgroundMotionVisible,
 } from "../model/decorativeMotion";
-import {
-  useLiveBackground,
-  useLiveBackgroundIntensity,
-  type LiveBackground,
-} from "../model/liveBackground";
+import { useLiveBackgroundIntensity, type LiveBackground } from "../model/liveBackground";
 import {
   CLOSED_SIGNAL,
   createLiveSignalDriver,
@@ -122,11 +119,12 @@ export function LiveBackgroundCanvas({
   const activeRef = useRef(active);
   activeRef.current = active;
   const updateLoopRef = useRef<(() => void) | null>(null);
-  // Every new chunk can wake a settled scene without rebuilding its renderer.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Wake the retained renderer when stream activity or visibility changes.
   useEffect(() => {
     updateLoopRef.current?.();
   }, [active, speech, activity]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Paint the static preview and observe its DOM size and palette.
   useEffect(() => {
     const canvas = canvasRef.current;
     const probe = probeRef.current;
@@ -163,8 +161,7 @@ export function LiveBackgroundCanvas({
     };
 
     resize();
-    const observer = new ResizeObserver(resize);
-    observer.observe(canvas);
+    const unobserve = observeResize(canvas, resize);
     // Theme and accent changes repaint the thumbnail in the new colors.
     const themeObserver = new MutationObserver(refreshPalette);
     themeObserver.observe(document.documentElement, {
@@ -173,11 +170,12 @@ export function LiveBackgroundCanvas({
     });
 
     return () => {
-      observer.disconnect();
+      unobserve();
       themeObserver.disconnect();
     };
   }, [still, effect, demoSpeech]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep one live renderer synchronized with the pane, its motion policy and canvas context.
   useEffect(() => {
     const canvas = canvasRef.current;
     const probe = probeRef.current;
@@ -336,11 +334,10 @@ export function LiveBackgroundCanvas({
     resize();
     start();
 
-    const observer = new ResizeObserver(() => {
+    const unobserve = observeResize(canvas, () => {
       resize();
       updateLoop();
     });
-    observer.observe(canvas);
     // Theme, accent and tint changes land as root class/style updates.
     const themeObserver = new MutationObserver(refreshPalette);
     themeObserver.observe(document.documentElement, {
@@ -371,7 +368,7 @@ export function LiveBackgroundCanvas({
       renderer?.dispose();
       canvas.removeEventListener("webglcontextlost", loseContext);
       canvas.removeEventListener("webglcontextrestored", restoreContext);
-      observer.disconnect();
+      unobserve();
       themeObserver.disconnect();
       intersection?.disconnect();
       unsubscribe();
@@ -412,20 +409,17 @@ export function LiveBackgroundCanvas({
 
 /** The chat-pane layer driven by the saved appearance setting. */
 export function LiveBackgroundLayer({
+  effect,
   active,
-  visible = true,
   speech,
   activity,
 }: {
+  effect: LiveBackground;
   active: boolean;
-  visible?: boolean;
   speech: number;
   activity: number;
 }) {
-  const effect = useLiveBackground();
   const intensity = useLiveBackgroundIntensity();
-  // Only mounted split panes retain a still; hidden sessions release scene resources.
-  if (!visible) return null;
   return (
     <div data-live-background-rail className="live-background-rail" aria-hidden>
       <LiveBackgroundCanvas

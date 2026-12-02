@@ -36,7 +36,10 @@ it("keeps remote status sets stable on unrelated renders and updates changed sta
   expect([...result.listedBusySessionIds]).toEqual(["running"]);
   expect([...result.listedApprovalSessionIds]).toEqual(["approval"]);
   const previous = result;
+  busy = new Set(["different-local-busy"]);
+  approval = new Set(["different-local-approval"]);
   await act(async () => root.render(createElement(Probe)));
+  expect(result).toBe(previous);
   expect(result.listedBusySessionIds).toBe(previous.listedBusySessionIds);
   expect(result.listedApprovalSessionIds).toBe(previous.listedApprovalSessionIds);
   sessions = sessions.map((session) => ({ ...session, needsInput: false }));

@@ -97,7 +97,10 @@ function useMachineReads<T>(
 
 /** Independent machine/list keys let a fast host publish before a slow peer.
  * Reads retain taskClient's etags, last-good data and machine identity guards. */
-export function useTaskBoardQueries(projectScope = "all", { planningCatalog = false } = {}) {
+export function useTaskBoardQueries(
+  projectScope = "all",
+  { planningCatalog = false, stewardCatalog = false } = {},
+) {
   const client = useQueryClient();
   const visible = useQueryVisible();
   useForegroundQueryFamilyPolling(TASK_BOARD_QUERY_KEY, TASK_BOARD_POLL_MS);
@@ -189,9 +192,11 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
     (machine, reachable) =>
       listBoardEpicResults(reachable ? [machine] : [], reachable ? [] : [machine]),
   );
+  const stewardMachines = stewardCatalog ? catalogMachines : machines;
+  const stewardDescriptions = stewardCatalog ? catalogDescriptions : descriptions;
   const stewards = useMachineReads(
-    machines,
-    descriptions,
+    stewardMachines,
+    stewardDescriptions,
     HOST_STEWARDS,
     "stewards",
     visible,
@@ -253,13 +258,15 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
             query.queryKey[0] === "task-board" &&
             (query.queryKey[1] === "inventory" ||
               selected.some((machine) => query.queryKey[1] === machine.id) ||
-              ((query.queryKey[5] === "capabilities" || query.queryKey[5] === "projects") &&
+              ((query.queryKey[5] === "capabilities" ||
+                query.queryKey[5] === "projects" ||
+                (stewardCatalog && query.queryKey[5] === "stewards")) &&
                 selectedCatalog.some((machine) => query.queryKey[1] === machine.id))),
         },
         { cancelRefetch: false },
       );
     },
-    [client, machines, catalogMachines],
+    [client, machines, catalogMachines, stewardCatalog],
   );
   const taskResults = useMemo(() => tasks.flatMap((result) => result.data ?? []), [tasks]);
   const epicResults = useMemo(() => epics.flatMap((result) => result.data ?? []), [epics]);
@@ -303,10 +310,19 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
       ),
       todoCapable: capable(HOST_TASKS_TODO),
       epicCapable: capable(HOST_EPICS),
-      stewardCapable: capable(HOST_STEWARDS),
+      stewardCapable: stewardMachines.filter((_, index) =>
+        stewardDescriptions[index]?.data?.capabilities.includes(HOST_STEWARDS),
+      ),
       limitCapable: capable(HOST_SETTINGS),
     };
-  }, [machines, descriptions, catalogMachines, catalogDescriptions]);
+  }, [
+    machines,
+    descriptions,
+    catalogMachines,
+    catalogDescriptions,
+    stewardMachines,
+    stewardDescriptions,
+  ]);
   const board = useMemo(() => {
     const quiet = (error: unknown) =>
       error != null && grace.pending && classifyFailureLifetime(error) === "transient";
@@ -331,12 +347,19 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
       inventory.isPending ||
       inventory.isFetching ||
       descriptions.some((result) => result.isPending || result.isFetching) ||
+      stewards.some(({ isPending, isFetching }, index) => {
+        const description = stewardDescriptions[index]?.data;
+        return (
+          !description?.error &&
+          description?.capabilities.includes(HOST_STEWARDS) &&
+          (isPending || isFetching)
+        );
+      }) ||
       machines.some((_, index) => {
         const caps = descriptions[index]?.data?.capabilities ?? [];
         return [
           [HOST_TASKS, tasks],
           [HOST_EPICS, epics],
-          [HOST_STEWARDS, stewards],
           [HOST_SETTINGS, limits],
           [
             HOST_TASKS,
@@ -429,6 +452,7 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
     tasks,
     epics,
     stewards,
+    stewardDescriptions,
     limits,
     projects,
     inventory.isPending,
@@ -460,7 +484,7 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
    * the previous state back; the query cache stays the only collection owner. */
   const patchMachine = useCallback(
     <T>(machineId: string, kind: string, patch: (current: T) => T) => {
-      const machine = machines.find((entry) => entry.id === machineId);
+      const machine = catalogMachines.find((entry) => entry.id === machineId);
       if (!machine) return;
       const scope = ["task-board", ...identity(machine), kind];
       const filter = {
@@ -472,7 +496,7 @@ export function useTaskBoardQueries(projectScope = "all", { planningCatalog = fa
         current === undefined ? current : patch(current),
       );
     },
-    [client, machines],
+    [client, catalogMachines],
   );
   const putItems = useCallback(
     <T extends { id: string }>(machineId: string, kind: string, saved: readonly T[]) =>

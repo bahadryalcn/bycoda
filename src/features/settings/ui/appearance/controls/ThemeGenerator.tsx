@@ -2,8 +2,10 @@ import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { useEffect, useSyncExternalStore } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { ErrorDetails } from "../../../../../shared/ui/ErrorDetails";
+import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { Button } from "../../../../../shared/ui/Button";
 import { ImageLightbox } from "../../../../../shared/ui/ImageLightbox";
+import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
 import { Check, Dices, RefreshCw } from "../../../../../shared/ui/icons";
 import { MediaToolbarButton } from "../../../../../shared/ui/MediaToolbar";
 import { Text } from "../../../../../shared/ui/Text";
@@ -36,6 +38,7 @@ import {
   type BackgroundImageProvider,
 } from "./themeSuggestionRequest";
 import { generatorSession, readGeneratorValue, useGeneratorState } from "./themeGeneratorSession";
+import { ThemeReview } from "./ThemeReview";
 import "./ThemeControls.css";
 
 /** The image state of one suggestion chip: drawing, ready (with the stored file) or failed. */
@@ -100,6 +103,10 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
   /** Image state per suggestion index; cleared when the suggestions change. */
   const [chipImages] = useGeneratorState<Record<number, ChipImage>>("chipImages", {});
   const [selectedIndex, setSelectedIndex] = useGeneratorState<number | null>("selectedIndex", null);
+  const [reviewIndex, setReviewIndex] = useGeneratorState<number | null>("reviewIndex", null);
+  const [reviewPrompts] = useGeneratorState<Record<number, string>>("reviewPrompts", {});
+  const [suggestionPrompt] = useGeneratorState("suggestionPrompt", "");
+  const briefFor = (index: number) => reviewPrompts[index] ?? suggestionPrompt;
   /** Counters live in the session (not refs) so work that finishes after closing still checks them. */
   const session = generatorSession;
   // Background work applies through the newest mounted Appearance, or the last one if closed.
@@ -151,8 +158,7 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
         kind: "image",
         name: suggestion.name,
         prompt:
-          suggestion.imagePrompt ??
-          `${readGeneratorValue("suggestionPrompt", "") || suggestion.name}, ${suggestion.accent}`,
+          suggestion.imagePrompt ?? `${briefFor(index) || suggestion.name}, ${suggestion.accent}`,
         harness: choice.harness,
         model: choice.model,
         imageProvider,
@@ -188,8 +194,6 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
   const random = () => {
     const next = randomThemeSuggestions();
     replaceSuggestions(next, "");
-    const first = next[0];
-    if (first) choose(first, 0);
   };
 
   const batch = session.batch();
@@ -197,24 +201,34 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
   const previewIndex = preview?.look?.batch === batch ? preview.look.index : undefined;
   const previewLook = previewIndex === undefined ? undefined : suggestions[previewIndex];
   const applying = applyingImage !== null || appearance.chatBackgroundBusy;
+  const inspecting = reviewIndex ?? 0;
+  const candidate = suggestions[inspecting];
+  const running = jobs.find((job) => job.kind === "themes" && isActiveJob(job));
 
   return (
     <div className="theme-generator">
-      <div className="theme-generator-looks-head">
-        <Text weight="medium">{t("Looks")}</Text>
-        <Button
-          size="sm"
-          startIcon={<Dices />}
-          tooltip={t("Roll six random looks without a model")}
-          onClick={random}
-        >
-          {t("Shuffle looks")}
-        </Button>
-      </div>
+      <SectionLabel
+        actions={
+          <Button
+            size="sm"
+            startIcon={<Dices />}
+            tooltip={t("Roll six random looks without a model")}
+            onClick={random}
+          >
+            {t("Shuffle looks")}
+          </Button>
+        }
+      >
+        {t("Looks")}
+      </SectionLabel>
       {suggestions.length === 0 ? (
-        <Text size="secondary" tone="secondary">
-          {t("Shuffle for six random looks, or describe one above and generate.")}
-        </Text>
+        <div className="design-studio-preview">
+          <EmptyState
+            context="panel"
+            illustration="preview-waiting"
+            title={t("Your preview appears here")}
+          />
+        </div>
       ) : null}
       {suggestions.length > 0 ? (
         <div className="theme-suggestions" role="group" aria-label={t("Suggested themes")}>
@@ -237,10 +251,10 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
                     size="sm"
                     variant="item"
                     className="theme-suggestion"
-                    pressed={selectedIndex === index}
-                    aria-label={t("Apply {p1}", { p1: suggestion.name })}
+                    pressed={inspecting === index}
+                    aria-label={t("Preview theme {p0}", { p0: suggestion.name })}
                     tooltip={t("Changes: {p1}", { p1: areas.join(", ") })}
-                    onClick={() => choose(suggestion, index)}
+                    onClick={() => setReviewIndex(index)}
                   >
                     <span className="theme-swatch-strip" aria-hidden="true">
                       <span
@@ -332,6 +346,17 @@ export function ThemeGenerator({ appearance }: { appearance: AppearanceSettings 
             );
           })}
         </div>
+      ) : null}
+      {candidate ? (
+        <ThemeReview
+          appearance={appearance}
+          look={candidate}
+          brief={briefFor(inspecting)}
+          batch={batch}
+          active={running}
+          applied={selectedIndex === inspecting}
+          onApply={() => choose(candidate, inspecting)}
+        />
       ) : null}
       {imageFailure !== null ? (
         <SettingsFeedback

@@ -37,6 +37,7 @@ export const STOPPED_BY_YOU = "stopped by you";
 
 export type TurnItem =
   | { type: "block"; block: Block }
+  | { type: "images"; blocks: Block[] }
   | { type: "activity"; blocks: Block[] }
   /** Delegated runs spawned together, kept out of the folding work trail. */
   | { type: "subagents"; blocks: Block[] };
@@ -572,6 +573,12 @@ export function groupTurnItems(blocks: Block[], options?: { settled?: boolean })
       return;
     }
     flush();
+    if (block.role === "image" && !block.remoteContent && (block.image || block.imageGeneration)) {
+      const previous = items[items.length - 1];
+      if (previous?.type === "images") previous.blocks.push(block);
+      else items.push({ type: "images", blocks: [block] });
+      return;
+    }
     items.push({ type: "block", block });
   });
   flush();
@@ -1178,6 +1185,7 @@ function isFoldableItem(item: TurnItem): boolean {
   // the transcript pins them outside the fold's body.
   if (item.type === "subagents") return true;
   if (item.type === "activity") return !item.blocks.some(needsApproval);
+  if (item.type === "images") return false;
   return isProseBlock(item.block) || isQuestionAnswer(item.block);
 }
 

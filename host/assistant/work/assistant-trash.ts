@@ -24,12 +24,19 @@ export async function readAssistantTrash(
   limit: number,
 ): Promise<AssistantSnapshot["trash"]> {
   const trash: AssistantSnapshot["trash"] = [];
-  for (const kind of ["jobs", "memory", "activity", "messages", "notetrash"] as const) {
-    const rows = await deps.db
-      .prepare(
-        `SELECT id,value,deleted_at FROM assistant_${kind} WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT ?`,
-      )
-      .all(limit);
+  const groups = await deps.db.readScope(async () => {
+    const stored = [];
+    for (const kind of ["jobs", "memory", "activity", "messages", "notetrash"] as const) {
+      const rows = await deps.db
+        .prepare(
+          `SELECT id,value,deleted_at FROM assistant_${kind} WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC LIMIT ?`,
+        )
+        .all(limit);
+      stored.push({ kind, rows });
+    }
+    return stored;
+  });
+  for (const { kind, rows } of groups) {
     for (const row of rows) {
       const value = JSON.parse(row.value);
       let projectId: string | null | undefined, projectIds: string[] | undefined;

@@ -120,6 +120,18 @@ it("keeps the last picture while reads fail", async () => {
   expect(probe().dataset.frame).toBe("f1");
 });
 
+it("clears a stopped browser's picture and asks for a full frame when it restarts", async () => {
+  const answers: BrowserViewRead[] = [frameOf(1), null, frameOf(2)];
+  const { client, browserViewFrame } = clientWith(async () => answers.shift() ?? null);
+  await mount(client);
+  await advance(700);
+  expect(probe().dataset.status).toBe("waiting");
+  expect(probe().dataset.frame).toBe("");
+  await advance(700);
+  expect(browserViewFrame).toHaveBeenLastCalledWith("acc", undefined);
+  expect(probe().dataset.frame).toBe("f2");
+});
+
 it("does not read while the document is hidden and reads at once when it is shown again", async () => {
   hidden = true;
   const { client, browserViewFrame } = clientWith(async () => frameOf(1));

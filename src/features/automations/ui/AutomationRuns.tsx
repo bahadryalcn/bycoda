@@ -173,6 +173,7 @@ function RunRow({
 }
 
 export function RunStatusPill({ status }: { status: AutomationRun["status"] }) {
+  useLocale();
   return (
     <StatusText tone={runStatusTone(status)} className="shrink-0 whitespace-nowrap">
       {runStatusLabel(status)}
@@ -181,12 +182,12 @@ export function RunStatusPill({ status }: { status: AutomationRun["status"] }) {
 }
 
 function runStatusLabel(status: AutomationRun["status"]): string {
-  if (status === "succeeded") return "Succeeded";
-  if (status === "failed") return "Failed";
-  if (status === "skipped") return "Skipped";
-  if (status === "cancelled") return "Cancelled";
-  if (status === "running") return "Running";
-  return "Pending";
+  if (status === "succeeded") return t("Succeeded");
+  if (status === "failed") return t("Failed");
+  if (status === "skipped") return t("Skipped");
+  if (status === "cancelled") return t("Cancelled");
+  if (status === "running") return t("Running");
+  return t("Pending");
 }
 
 function runStatusTone(status: AutomationRun["status"]): StatusTextTone {

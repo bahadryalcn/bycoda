@@ -39,7 +39,7 @@ const { ThemeGenerator } = await import("./ThemeGenerator");
 const { resetGeneratorSession, writeGeneratorValue, generatorSession } =
   await import("./themeGeneratorSession");
 const { readAppearanceJobs } = await import("../../../runtime/appearanceJobs");
-const { placeJobContent, replaceSuggestions } =
+const { placeJobContent, presentReviewedThemes, replaceSuggestions } =
   await import("../../../runtime/deliverAppearanceJob");
 const suggestions = [
   { name: "Ocean", hue: 180, saturation: 50, accent: "#336699" },
@@ -125,14 +125,26 @@ afterEach(() => {
   host.remove();
   vi.unstubAllGlobals();
 });
-it("choosing a look applies it without drawing an image", async () => {
-  await act(async () => {
-    button("Apply Ocean").click();
-    button("Apply Forest").click();
-  });
+it("previewing a look leaves Appearance intact until explicit apply", async () => {
+  await act(async () => button("Apply Ocean").click());
+  await act(async () => button("Preview theme Forest").click());
+  expect(mocks.apply).toHaveBeenCalledOnce();
+  await act(async () => button("Apply Forest").click());
   expect(mocks.apply).toHaveBeenCalledTimes(2);
   expect(mocks.start).not.toHaveBeenCalled();
   expect(clearBackground).not.toHaveBeenCalled();
+});
+
+it("adds a recovered revision beside existing themes and opens it idempotently", async () => {
+  const refined = [{ ...suggestions[0]!, name: "Ocean refined" }];
+  await act(async () => presentReviewedThemes("review-id", refined, "Ocean brief"));
+  await act(async () => presentReviewedThemes("review-id", refined, "Ocean brief"));
+  expect(host.querySelectorAll('[role="group"][aria-label="Ocean refined"]')).toHaveLength(1);
+  expect(button("Preview theme Forest")).toBeTruthy();
+  expect(button("Preview theme Ocean")).toBeTruthy();
+  expect(mocks.apply).not.toHaveBeenCalled();
+  await act(async () => button("Apply Ocean refined").click());
+  expect(mocks.apply).toHaveBeenCalledOnce();
 });
 it("draws once and waits for explicit use after preview", async () => {
   await act(async () => {
@@ -178,6 +190,7 @@ it("keeps the first preview and installed background while drawing a replacement
 });
 it("does not apply a drawing after the owner moved to another look", async () => {
   await act(async () => draw("Ocean"));
+  await act(async () => button("Preview theme Forest").click());
   await act(async () => button("Apply Forest").click());
   await finishDrawing("/image.png");
   expect(chooseBackground).not.toHaveBeenCalled();

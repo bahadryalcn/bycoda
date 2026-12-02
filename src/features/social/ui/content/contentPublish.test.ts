@@ -34,7 +34,7 @@ describe("publishCampaign", () => {
       "campaigns.create",
       "campaigns.preview",
       "campaigns.approveReviewed",
-      "campaigns.schedule",
+      "campaigns.scheduleReviewed",
     ]);
     expect(client.request.mock.calls[2]![1]).toEqual({ id: "c1", expectedRevision: 2 });
   });
@@ -50,7 +50,11 @@ describe("publishCampaign", () => {
         },
       ],
     });
-    const result = await publishCampaign(client, { name: "Launch", projectIds: ["p1"], variants });
+    const result = await publishCampaign(client, {
+      name: "Launch",
+      projectIds: ["p1"],
+      variants: [...variants, { ...variants[0]!, accountId: "y1" }],
+    });
     expect(result.scheduled).toBe(false);
     expect(result.blocked.map((target) => target.accountId)).toEqual(["x1", "y1"]);
     expect(client.request.mock.calls.map(([action]) => action)).toEqual([
@@ -60,7 +64,10 @@ describe("publishCampaign", () => {
   });
 
   it("sends the revision on edit so a stale draft cannot overwrite a newer one", async () => {
-    const client = fakeClient({ campaign: { id: "c1", revision: 3 }, targets: [] });
+    const client = fakeClient({
+      campaign: { id: "c1", revision: 2 },
+      targets: [{ accountId: "x1", capability: { status: "available" } }],
+    });
     await publishCampaign(client, {
       campaignId: "c1",
       revision: 2,

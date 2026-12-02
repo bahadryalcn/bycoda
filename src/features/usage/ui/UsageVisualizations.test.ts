@@ -100,6 +100,9 @@ it("keeps one time column and one date column for a single day", async () => {
     firstCell.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
   });
   expect(document.activeElement).toBe(grid.querySelectorAll('[role="gridcell"]')[1]);
+  expect(grid.querySelectorAll('[role="gridcell"][tabindex="0"]')).toHaveLength(1);
+  expect(grid.querySelector('[role="gridcell"][tabindex="0"]')).toBe(document.activeElement);
+  expect(firstCell.tabIndex).toBe(-1);
 });
 it("exposes actual provider model and project on hour hover", async () => {
   const host = await renderDay([

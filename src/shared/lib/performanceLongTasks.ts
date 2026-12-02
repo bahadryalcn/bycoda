@@ -15,7 +15,7 @@ const OBSERVED: readonly { entryType: string; stage: PerformanceStage }[] = [
 
 let observers: PerformanceObserver[] = [];
 
-function frameMetrics(entry: PerformanceEntry): PerformanceMetrics {
+export function frameMetrics(entry: PerformanceEntry): PerformanceMetrics {
   const frame = entry as PerformanceEntry & {
     blockingDuration?: number;
     styleAndLayoutStart?: number;

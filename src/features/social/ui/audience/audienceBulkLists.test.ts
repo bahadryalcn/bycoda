@@ -7,11 +7,14 @@ describe("addToList and removeFromList", () => {
     const client = clientMock({
       lists: {
         ...clientMock().lists,
-        addMembers: vi.fn(async () => ({ changed: 2 })),
-        removeMembers: vi.fn(async () => ({ changed: 1 })),
+        addMembers: vi.fn(async () => ({ added: 2, skipped: 1 })),
+        removeMembers: vi.fn(async () => ({ removed: 1 })),
       },
     });
-    expect(await addToList(asClient(client), "l1", ["p1", "p2", "p3"])).toBe(2);
+    expect(await addToList(asClient(client), "l1", ["p1", "p2", "p3"])).toEqual({
+      added: 2,
+      skipped: 1,
+    });
     expect(client.lists.addMembers).toHaveBeenCalledWith({
       listId: "l1",
       personIds: ["p1", "p2", "p3"],

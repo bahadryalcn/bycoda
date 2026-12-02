@@ -19,13 +19,13 @@ export function useSocialShell(machineId: string) {
   const [panels, setPanels] = useState<Record<string, ShellPanelState>>({});
   const current = panels[machineId] ?? START_PANEL;
   const navigate = useCallback(
-    (screen: SocialScreenId, target?: unknown) =>
+    (screen: SocialScreenId, target?: unknown, hostId = machineId) =>
       setPanels((previous) => {
-        const before = previous[machineId] ?? START_PANEL;
+        const before = previous[hostId] ?? START_PANEL;
         const visited = before.visited.includes(screen)
           ? before.visited
           : [...before.visited, screen];
-        return { ...previous, [machineId]: { screen, target, visited } };
+        return { ...previous, [hostId]: { screen, target, visited } };
       }),
     [machineId],
   );

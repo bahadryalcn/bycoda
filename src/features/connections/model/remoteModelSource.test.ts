@@ -33,11 +33,31 @@ it("reports only providers the Host listed accounts for as known", () => {
 
 it("keeps the CLI profile usable when the Host provides no named accounts", () => {
   const cliProfile = { id: "default", label: "Host default" };
-  const named = [{ id: "work", label: "Work" }];
+  const named = [{ id: "work", label: "Work", isDefault: true }];
   const source = build({
     models: {},
     errors: {},
     accounts: { claude: [cliProfile, ...named], codex: [cliProfile], grok: [] },
   });
   expect(source.accounts).toEqual({ claude: named, codex: [cliProfile], grok: [] });
+});
+
+it("keeps a ready CLI default when a named profile has unknown status", () => {
+  const ready = { id: "default", label: "Host default", status: "ready" } as const;
+  const unknown = { id: "work", label: "Work", status: "unknown" } as const;
+  const source = build({
+    models: {},
+    errors: {},
+    accounts: { claude: [ready, unknown] },
+  });
+  expect(source.accounts?.claude).toEqual([ready]);
+});
+
+it("keeps distinct owner-managed profiles alongside a named default", () => {
+  const profiles = [
+    { id: "default", label: "Personal", isDefault: false, status: "ready" },
+    { id: "work", label: "Work", isDefault: true, status: "ready" },
+  ] as const;
+  const source = build({ models: {}, errors: {}, accounts: { claude: [...profiles] } });
+  expect(source.accounts?.claude).toEqual(profiles);
 });

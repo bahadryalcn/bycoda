@@ -17,17 +17,14 @@ type DataState = {
   snapshot?: unknown;
   programs: unknown[];
   loading: boolean;
+  programsLoading?: boolean;
   error?: unknown;
   refetch: () => void;
 };
 const state: { data: DataState } = { data: { programs: [], loading: false, refetch: () => {} } };
+const useContentData = vi.hoisted(() => vi.fn());
 vi.mock("./useContentData", () => ({
-  useContentData: () => ({
-    scheduledJobs: [],
-    scheduledCampaigns: [],
-    scheduledLoading: false,
-    ...state.data,
-  }),
+  useContentData,
 }));
 
 let element: HTMLDivElement;
@@ -80,6 +77,12 @@ beforeEach(() => {
   document.body.append(element);
   root = createRoot(element);
   state.data = { snapshot, programs: [], loading: false, refetch: vi.fn() };
+  useContentData.mockImplementation(() => ({
+    scheduledJobs: [],
+    scheduledCampaigns: [],
+    scheduledLoading: false,
+    ...state.data,
+  }));
 });
 
 afterEach(() => {
@@ -92,6 +95,7 @@ describe("ContentScreen states", () => {
     render(props({ projectId: undefined }));
     expect(element.textContent).toContain("Choose a project at the top to see its posts.");
     expect(buttonWith("New post")).toBeUndefined();
+    expect(useContentData).toHaveBeenLastCalledWith(expect.anything(), undefined, false, undefined);
   });
 
   it("shows one sentence, one primary action and Fill with AI when there are no posts", () => {
@@ -130,6 +134,17 @@ describe("ContentScreen states", () => {
     expect(element.textContent).toContain("Loading posts…");
   });
 
+  it("waits for programs before reporting an empty project", () => {
+    state.data = {
+      ...state.data,
+      snapshot: { ...snapshot, campaigns: [] },
+      programsLoading: true,
+    };
+    render(props());
+    expect(element.textContent).toContain("Loading posts…");
+    expect(element.textContent).not.toContain("No posts yet");
+  });
+
   it("switches from the week calendar to the month calendar", () => {
     render(props());
     expect(element.querySelector(".content-calendar")?.getAttribute("data-view")).toBe("week");
@@ -142,6 +157,35 @@ describe("ContentScreen states", () => {
     act(() => buttonWith("List")?.click());
     expect(element.textContent).toContain("Launch week");
     expect(element.querySelector(".content-rows")).not.toBeNull();
+  });
+
+  it("retains calendar position and status filters within their own project", async () => {
+    const first = props();
+    render(first);
+    const range = () => element.querySelector(".content-range-label")?.textContent;
+    const thisWeek = range();
+    act(() => element.querySelector<HTMLButtonElement>('button[aria-label="Next"]')!.click());
+    const nextWeek = range();
+    expect(nextWeek).not.toBe(thisWeek);
+    act(() => buttonWith("List")?.click());
+    await act(async () =>
+      element.querySelector<HTMLButtonElement>('button[aria-label^="Status:"]')!.click(),
+    );
+    const sent = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+      (option) => option.textContent?.trim() === "Sent",
+    );
+    await act(async () => sent!.click());
+    expect(element.textContent).not.toContain("Launch week");
+
+    render({ ...first, projectId: "p2" });
+    expect(range()).toBe(thisWeek);
+    act(() => buttonWith("List")?.click());
+    expect(element.textContent).toContain("Launch week");
+
+    render(first);
+    expect(element.textContent).not.toContain("Launch week");
+    act(() => buttonWith("Week")?.click());
+    expect(range()).toBe(nextWeek);
   });
 });
 
@@ -182,6 +226,18 @@ describe("ContentScreen scheduled range", () => {
     render(props());
     expect(element.querySelector(".content-calendar")).toBeNull();
     expect(element.textContent).toContain("Loading…");
+  });
+
+  it("only surfaces a scheduled range error in calendar views", () => {
+    state.data = {
+      ...state.data,
+      scheduledError: new Error("Scheduled range unavailable"),
+    } as DataState;
+    render(props());
+    expect(element.textContent).toContain("Could not load scheduled posts.");
+    act(() => buttonWith("List")?.click());
+    expect(element.textContent).not.toContain("Could not load scheduled posts.");
+    expect(element.textContent).toContain("Launch week");
   });
 
   it("offers older pages only in the list, not in the calendar that reads by schedule", () => {

@@ -7,19 +7,18 @@ export function useSessionListStatus(
   busyIds: Set<string>,
   approvalIds: Set<string>,
 ) {
+  const remoteStatus = useMemo(() => {
+    if (!remote) return undefined;
+    const listedBusySessionIds = new Set<string>();
+    const listedApprovalSessionIds = new Set<string>();
+    for (const session of sessions) {
+      if (session.needsInput) listedApprovalSessionIds.add(session.id);
+      else if (session.status === "running") listedBusySessionIds.add(session.id);
+    }
+    return { listedBusySessionIds, listedApprovalSessionIds };
+  }, [remote, sessions]);
   return useMemo(
-    () => ({
-      listedBusySessionIds: remote
-        ? new Set(
-            sessions
-              .filter((session) => session.status === "running" && !session.needsInput)
-              .map((session) => session.id),
-          )
-        : busyIds,
-      listedApprovalSessionIds: remote
-        ? new Set(sessions.filter((session) => session.needsInput).map((session) => session.id))
-        : approvalIds,
-    }),
-    [remote, sessions, busyIds, approvalIds],
+    () => remoteStatus ?? { listedBusySessionIds: busyIds, listedApprovalSessionIds: approvalIds },
+    [remoteStatus, busyIds, approvalIds],
   );
 }

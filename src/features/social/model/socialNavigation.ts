@@ -7,7 +7,12 @@ export type SocialNotificationScreen = "command" | "accounts";
 /** Window event that asks an open Social surface to show one of its screens. */
 export const SOCIAL_SCREEN_EVENT = "bycoda:social-screen";
 
-type SocialScreenRequest = { screen: SocialNotificationScreen; target?: unknown; at: number };
+type SocialScreenRequest = {
+  screen: SocialNotificationScreen;
+  target?: unknown;
+  machineId?: string;
+  at: number;
+};
 /** A request outlives the click for this long, so a surface that is still opening can take it. */
 const REQUEST_TTL_MS = 10_000;
 let pending: SocialScreenRequest | null = null;
@@ -17,8 +22,8 @@ let pending: SocialScreenRequest | null = null;
  * target (Accounts takes `{ accountId }`). The request is kept until a surface with a selected
  * computer takes it, so a click that also opens the surface is not lost.
  */
-export function requestSocialScreen(screen: SocialNotificationScreen, target?: unknown) {
-  pending = { screen, target, at: Date.now() };
+export function requestSocialScreen(screen: SocialNotificationScreen, target?: unknown, machineId?: string) {
+  pending = { screen, target, ...(machineId ? { machineId } : {}), at: Date.now() };
   window.dispatchEvent(new Event(SOCIAL_SCREEN_EVENT));
 }
 
@@ -27,6 +32,10 @@ export function takeSocialScreenRequest(): Omit<SocialScreenRequest, "at"> | nul
   const request = pending;
   pending = null;
   return request && Date.now() - request.at <= REQUEST_TTL_MS
-    ? { screen: request.screen, target: request.target }
+    ? {
+        screen: request.screen,
+        target: request.target,
+        ...(request.machineId ? { machineId: request.machineId } : {}),
+      }
     : null;
 }

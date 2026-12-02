@@ -6,6 +6,7 @@ import type { RemoteMachine } from "../../../connections/model/protocol";
 import { useSocialWorkspace } from "./useSocialWorkspace";
 import { SocialShell, type SocialHeaderProps, type SocialShellProps } from "./SocialShell";
 import { remoteProjectFor } from "../../../connections/public/remoteProjects";
+import { requestSocialScreen } from "../../model/socialNavigation";
 
 // The screens, the first-run offer and the app header are stubbed: this test covers the shell.
 // Keep the real platform constants (IS_WIN and friends) that the settings chain reads at load.
@@ -54,6 +55,7 @@ const machines = [
   { id: "m2", name: "Laptop", endpoint: "", environmentId: "e" },
 ] as unknown as RemoteMachine[];
 const selectWorkspace = vi.fn();
+const selectHost = vi.fn();
 const setAiStopped = vi.fn();
 const retry = vi.fn();
 
@@ -71,6 +73,7 @@ function workspace(patch: Partial<Workspace> = {}): Workspace {
     loaded: true,
     problem: "",
     selectWorkspace,
+    selectHost,
     setAiStopped,
     retry,
     shellFor: () => shell,
@@ -134,6 +137,7 @@ beforeEach(() => {
   stop.mockClear();
   resume.mockClear();
   selectWorkspace.mockClear();
+  selectHost.mockClear();
   setAiStopped.mockClear();
   retry.mockClear();
 });
@@ -141,6 +145,14 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   element.remove();
+});
+
+it("routes a Host notification without replacing the current project selection", () => {
+  render({ projectId: "brand" });
+  act(() => requestSocialScreen("accounts", { accountId: "example" }, "m1"));
+  expect(selectHost).toHaveBeenCalledWith("m1");
+  expect(selectWorkspace).not.toHaveBeenCalled();
+  expect(panel("accounts")?.hidden).toBe(false);
 });
 
 it("shows the sections in order", () => {

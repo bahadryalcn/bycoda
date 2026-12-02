@@ -753,8 +753,8 @@ describe("settings navigation", () => {
     ]);
     expect(groups[0]?.sections.map((section) => section.id)).toEqual(["account"]);
     const ids = groups.flatMap((group) => group.sections.map((section) => section.id));
-    expect(ids).toHaveLength(23);
-    expect(new Set(ids).size).toBe(23);
+    expect(ids).toHaveLength(24);
+    expect(new Set(ids).size).toBe(24);
     expect([...ids].sort()).toEqual(SETTINGS_SECTIONS.map((section) => section.id).sort());
     for (const group of groups) {
       expect(group.sections.every((section) => section.group === group.id)).toBe(true);
@@ -801,7 +801,7 @@ describe("settings navigation", () => {
       settingsSectionsByGroup().map((group) => [group.id, group.sections.map((s) => s.id)]),
     );
     expect(byGroup.app).toEqual(["general", "appearance", "keybindings", "archive"]);
-    expect(byGroup.conversation).toEqual(["chat", "voice", "notifications"]);
+    expect(byGroup.conversation).toEqual(["chat", "voice", "dictation", "notifications"]);
     expect(byGroup.models).toEqual(["providers", "decisionModels", "usage"]);
     expect(byGroup.tools).toEqual(["skills", "mcp", "tools"]);
     expect(byGroup.workspace).toEqual(["workspace", "terminal", "worktrees"]);
@@ -828,12 +828,18 @@ describe("settings navigation", () => {
     ["mcp", "external-mcp-access", "groupLock"],
     ["tools", "bykit-instructions", "providers"],
     ["notifications", "project-notifications", "notifications"],
+    ["voice", "dictation-key", "dictation"],
   ] as const)("resolves %s/%s to %s", (oldSection, anchor, section) => {
     expect(settingsSectionForAnchor(oldSection, anchor)).toBe(section);
   });
 });
 
 describe("settings search", () => {
+  it("routes dictation search results to the dictation page", () => {
+    expect(searchSettings("dictation key")).toContainEqual(
+      expect.objectContaining({ section: "dictation", settingId: "dictation-key" }),
+    );
+  });
   it.each([
     "transcript-preset",
     "transcript-surface",

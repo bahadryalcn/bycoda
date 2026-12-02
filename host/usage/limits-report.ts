@@ -157,16 +157,18 @@ export function readAccountQuota(
   const clock = deps.now ?? Date.now;
   const now = clock();
   const entry = cache.get(key) ?? { nextReadAt: 0, failures: 0 };
+  const last = entry.observation;
+  const fresh = last && last.latest.status === "ok" && now - last.attemptedAt < maxAgeMs;
+  // An ordinary read can use its fresh observation while an explicit refresh fetches the next one.
+  if (intent === "read" && fresh) return Promise.resolve(last);
   if (entry.pending) return entry.pending;
   if (intent === "approved" && entry.approvedAt !== undefined && now - entry.approvedAt < 300_000) {
     throw new Error("Wait before refreshing this account's quota again");
   }
-  const last = entry.observation;
   const withinBackoff = last && last.latest.status !== "ok" && now < entry.nextReadAt;
-  const fresh = last && last.latest.status === "ok" && now - last.attemptedAt < maxAgeMs;
   if (
     last &&
-    ((intent === "read" && (fresh || withinBackoff)) ||
+    ((intent === "read" && withinBackoff) ||
       (withinBackoff &&
         last.latest.status === "error" &&
         last.latest.reason !== "signedOut" &&

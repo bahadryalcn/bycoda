@@ -15,6 +15,7 @@ import type { ReportState } from "./useCommandScreen";
 export type ReportPanelProps = {
   report: ReportState | undefined;
   busy: boolean;
+  disabled?: boolean;
   onLoad: (period: "day" | "week") => void;
 };
 
@@ -41,8 +42,8 @@ function ReportList({ title, lines }: { title: string; lines: string[] }) {
 }
 
 /** Day or week report: what was done, the results that need a look, and suggestions. */
-export function ReportPanel({ report, busy, onLoad }: ReportPanelProps) {
-  const [period, setPeriod] = useState<"day" | "week">("day");
+export function ReportPanel({ report, busy, disabled, onLoad }: ReportPanelProps) {
+  const [period, setPeriod] = useState<"day" | "week">(report?.period ?? "day");
   const data: AiReport | undefined = report?.data;
   return (
     <Surface
@@ -59,17 +60,24 @@ export function ReportPanel({ report, busy, onLoad }: ReportPanelProps) {
             label={t("Report period")}
             value={period}
             options={[
-              { value: "day", label: t("Day") },
-              { value: "week", label: t("Week") },
+              { value: "day", label: t("Day"), disabled: busy || disabled },
+              { value: "week", label: t("Week"), disabled: busy || disabled },
             ]}
             onValueChange={(value) => {
               const next = value === "week" ? "week" : "day";
               setPeriod(next);
               // A report is already on screen: switching the period refreshes it instead of leaving a stale one.
-              if (data && !busy && next !== period) onLoad(next);
+              if (report && next !== period) onLoad(next);
             }}
           />
-          <Button variant="secondary" size="sm" loading={busy} onClick={() => onLoad(period)}>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={busy}
+            disabled={disabled}
+            disabledReason={disabled ? t("Wait for the current action to finish.") : undefined}
+            onClick={() => onLoad(period)}
+          >
             {t("Create report")}
           </Button>
         </div>
@@ -81,6 +89,11 @@ export function ReportPanel({ report, busy, onLoad }: ReportPanelProps) {
             "command-frame-body command-report-body",
           )}
         >
+          {report?.period !== period ? (
+            <SectionLabel as="h4">
+              {report?.period === "week" ? t("Weekly") : t("Daily")}
+            </SectionLabel>
+          ) : null}
           <ReportList title={t("Done")} lines={data.done} />
           <ReportList title={t("Results")} lines={data.results} />
           {data.suggestionsError ? (

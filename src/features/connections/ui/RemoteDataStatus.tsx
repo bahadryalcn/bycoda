@@ -6,7 +6,7 @@ import { Button } from "../../../shared/ui/Button";
 import { Alert } from "../../../shared/ui/Alert";
 import { ErrorDetails, fitsOneLine } from "../../../shared/ui/ErrorDetails";
 import { useDelayedVisible } from "../../../shared/hooks/useDelayedVisible";
-import { t, useLocale, getLocale } from "../../../shared/i18n";
+import { t, useLocale, formatDate } from "../../../shared/i18n";
 import { isoTimestamp } from "../../../shared/lib/time/timestamps";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Tooltip } from "../../../shared/ui/Tooltip";
@@ -21,6 +21,16 @@ import {
 } from "../model/remoteFailure";
 import { useGracedFailure } from "../model/transientFailure";
 import { useRemoteConnectionFeedback } from "./RemoteConnectionFeedback";
+
+const CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" };
+const DATE_AND_TIME: Intl.DateTimeFormatOptions = {
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "numeric",
+  minute: "numeric",
+  second: "numeric",
+};
 
 /** Retained content stays visible; this strip explains whether it was verified. */
 export function RemoteDataStatus({
@@ -70,7 +80,11 @@ export function RemoteDataStatus({
   });
   const refreshing = state.phase === "loading" || state.phase === "refreshing";
   const phase = presented && refreshing ? "error" : state.phase;
-  const noticeKey = JSON.stringify([phase, state.error ?? presented ?? "", state.updatedAt ?? 0]);
+  const needsAttention = !pending && (phase === "error" || phase === "stale");
+  // A healthy streamed update has no notice to render or format.
+  if (presentation === "notice" && !needsAttention) return null;
+  if (phase === "loading" && !loadingShown && !machineName) return null;
+  if (presentation === "indicator" && needsAttention && !machineName) return null;
   // A machine-level notice cannot explain a failed data/service operation.
   if (
     !machineName &&
@@ -85,7 +99,6 @@ export function RemoteDataStatus({
   const replacedError = !!state.error && isTransientTransportError(state.error);
   const errorView = state.error ? describeRemoteError(state.error) : undefined;
   const busy = pending || refreshing;
-  const needsAttention = !pending && (phase === "error" || phase === "stale");
   const message =
     machineName &&
     (connectionIssueHandled || sharedConnectionIssue) &&
@@ -113,17 +126,12 @@ export function RemoteDataStatus({
                 : state.phase === "empty"
                   ? t("No {p0}.", { p0: dataLabel })
                   : t("Up to date");
-  const time = state.updatedAt
-    ? new Date(state.updatedAt).toLocaleTimeString(getLocale(), {
-        hour: "2-digit",
-        minute: "2-digit",
-      })
-    : undefined;
-  if (phase === "loading" && !loadingShown && !machineName) return null;
-  if (presentation === "notice" && !needsAttention) return null;
-  if (presentation === "indicator" && needsAttention && !machineName) return null;
+  const verified =
+    state.updatedAt && presentation !== "notice"
+      ? t("Last verified {p0}", { p0: formatDate(state.updatedAt, DATE_AND_TIME) })
+      : undefined;
   if (!needsAttention || (presentation === "indicator" && machineName)) {
-    const detail = `${machineName ? `${machineName} · ` : ""}${message}${time ? ` · ${t("Last verified {p0}", { p0: new Date(state.updatedAt!).toLocaleString(getLocale()) })}` : ""}`;
+    const detail = `${machineName ? `${machineName} · ` : ""}${message}${verified ? ` · ${verified}` : ""}`;
     const spinning =
       pending ||
       (state.phase === "loading" && loadingShown) ||
@@ -181,6 +189,7 @@ export function RemoteDataStatus({
   // A floating notice joins the shared alert stack (errors at top center) and can be closed;
   // the same state comes back only once it changes.
   if (presentation === "notice") {
+    const noticeKey = JSON.stringify([phase, state.error ?? presented ?? "", state.updatedAt ?? 0]);
     if (dismissed === noticeKey) return null;
     // Which machine and which data, when it was last verified and why it failed: technical
     // lines behind Details, so cards of different data or times stay distinguishable.
@@ -229,14 +238,10 @@ export function RemoteDataStatus({
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <span>{message}</span>
-          {time ? (
-            <Tooltip
-              label={t("Last verified {p0}", {
-                p0: new Date(state.updatedAt!).toLocaleString(getLocale()),
-              })}
-            >
+          {verified && state.updatedAt ? (
+            <Tooltip label={verified}>
               <Text size="inherit" tone="muted" className="ms-1">
-                · {time}
+                · {formatDate(state.updatedAt, CLOCK)}
               </Text>
             </Tooltip>
           ) : null}

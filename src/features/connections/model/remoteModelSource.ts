@@ -1,7 +1,7 @@
 import type { ModelSource } from "../../sessions/public/modelSource";
 import type { AgentModel } from "../../sessions/public/models";
 import type { HarnessId, Session } from "../../sessions";
-import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../providers/public/providerAccounts";
+import { usableHostAccounts } from "../../providers/model/providerAccountId";
 import type { HostDescriptor, RemoteProvider } from "./protocol";
 import { hostImplicitAccount } from "../../../shared/model/helperSettings";
 import { remoteModelControls } from "./remoteModels";
@@ -28,12 +28,11 @@ export function buildRemoteModelSource({
   const models = (harness: HarnessId) => catalog?.models[harness as RemoteProvider] ?? [];
   const savedModel = hostSession?.model;
   const savedSettings = hostSession?.modelSettings ?? {};
-  // A Host can use its CLI profile without listing it alongside named accounts.
   const accounts = Object.fromEntries(
-    Object.entries(catalog?.accounts ?? {}).map(([provider, profiles]) => {
-      const named = profiles.filter((profile) => profile.id !== DEFAULT_PROVIDER_ACCOUNT_ID);
-      return [provider, named.length ? named : profiles];
-    }),
+    Object.entries(catalog?.accounts ?? {}).map(([provider, profiles]) => [
+      provider,
+      usableHostAccounts(profiles),
+    ]),
   );
   return {
     id: `remote:${environmentId}`,

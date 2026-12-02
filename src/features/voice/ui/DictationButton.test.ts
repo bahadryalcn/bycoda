@@ -349,6 +349,12 @@ it("chooses the dictation language from the composer and disables it while liste
   await act(async () => item("Türkçe")!.click());
   expect(loadVoiceSettings().dictationLanguage).toBe("tr");
   expect(item("Türkçe")).toBeUndefined();
+  const opened = vi.fn();
+  window.addEventListener("bycoda:open-settings", opened, { once: true });
+  await act(async () => options().click());
+  await act(async () => item("Dictation settings")!.click());
+  expect(opened).toHaveBeenCalledWith(expect.objectContaining({ detail: "dictation" }));
+  expect(loadVoiceSettings().dictationLanguage).toBe("tr");
   await act(async () => element.querySelector("button")!.click());
   await act(async () => mock.callbacks.state("listening"));
   expect(mock.args[0]).toBe("tr");

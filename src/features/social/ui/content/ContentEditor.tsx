@@ -28,6 +28,7 @@ import {
 } from "./contentRules";
 import {
   publishCampaign,
+  ReviewedScheduleUnavailable,
   saveCampaign,
   saveRepeatProgram,
   type PreviewTarget,
@@ -259,12 +260,18 @@ export function ContentEditor(props: ContentEditorProps) {
           }
           onDone(isScheduledDraft(draft) ? "scheduled" : "published");
         } catch (caught) {
-          fail(
-            draft.repeat.enabled
-              ? t("Could not save the program.")
-              : t("The post could not be published."),
-            caught,
-          );
+          if (caught instanceof ReviewedScheduleUnavailable) {
+            setFailure([
+              { title: t("The app and this computer's Host need to be updated together.") },
+            ]);
+          } else {
+            fail(
+              draft.repeat.enabled
+                ? t("Could not save the program.")
+                : t("The post could not be published."),
+              caught,
+            );
+          }
         } finally {
           submitting.current = false;
           onBusyChange?.(false);

@@ -8,6 +8,7 @@ const STORAGE_KEY = "bycoda.providerBinaryPaths.v1";
 type StoredBinaryPaths = Partial<Record<ConfigurableBinaryProvider, string>>;
 
 function readProviderBinaryPaths(): StoredBinaryPaths {
+  if (typeof window === "undefined") return {};
   try {
     const value = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "{}");
     if (typeof value !== "object" || value === null || Array.isArray(value)) {

@@ -5,6 +5,7 @@ import type { DesignKind } from "./designs";
 export type StudioKind = "themes" | DesignKind;
 export type StudioTarget = {
   kind: StudioKind;
+  initialView?: "activity";
   /** Opened for this project's background, so designs can apply to it too. */
   project?: string;
   onApplied?: () => void;

@@ -99,6 +99,11 @@ export function createSessionServicesRuntime(
     repository: {
       projectList: dependencies.projectSessionList,
       session: (id, signal) => dependencies.engine.store.session(id, signal),
+      revision: async (id) => {
+        const store = dependencies.engine.store;
+        const metadata = await store.sessionReadMetadata(id);
+        return metadata?.revision ?? (await store.session(id)).revision;
+      },
       sessionSync: (id, revision, signal) =>
         dependencies.engine.store.sessionSync(id, revision, signal),
       readView: dependencies.readSessionView,

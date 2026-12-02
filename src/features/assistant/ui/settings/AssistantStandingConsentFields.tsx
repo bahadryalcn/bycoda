@@ -91,7 +91,7 @@ export function AssistantStandingConsentFields({
           </div>
         </Row>
       )}
-      {value.permissionLevel && (
+      {(value.permissionLevel === "everything" || value.permissionLevel === "projects") && (
         <Row label={t("Always ask for approval")} stacked>
           <div className={styles.consentChoices}>
             {exclusions().map(([key, label]) => (

@@ -31,6 +31,7 @@ import {
   type AccountUsageSummary,
 } from "../model/modelPanelData";
 import type { HarnessId } from "../model/session";
+import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
 import { useModelSource } from "./modelSource";
 import { useShowRemainingUsage } from "../../settings/public/settings";
 
@@ -90,6 +91,7 @@ export function usePickerAccountUsage(accountsVersion: string, enabled: boolean)
 export function usePanelAccounts(
   harness: HarnessId | undefined,
   { usage, summaries, now, limitReason }: ReturnType<typeof usePickerAccountUsage>,
+  accountId?: string,
 ) {
   const t = useT();
   const source = useModelSource();
@@ -103,11 +105,10 @@ export function usePanelAccounts(
       () => (provider && local ? JSON.stringify(providerAccounts(provider)) : "[]"),
     ),
   );
-  const raw: readonly { id: string; label: string }[] = !provider
-    ? []
-    : local
-      ? localAccounts
-      : (source.accounts?.[provider] ?? []);
+  const raw = distinctProviderAccounts(
+    !provider ? [] : local ? localAccounts : (source.accounts?.[provider] ?? []),
+    accountId,
+  );
   const identities = harness ? modelAccountIdentities(harness, raw) : [];
   const accounts: PanelAccount[] = raw.map((account, index) => {
     const profile = local ? (account as ProviderAccount) : undefined;

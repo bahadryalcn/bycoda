@@ -36,7 +36,8 @@ export function useElapsedFrom(startedAt: number | undefined, paused: boolean): 
       suspendedMs.current = 0;
       pauseStarted.current = paused ? Date.now() : null;
     }
-    const start = startedAt ?? (fallback.current ??= Date.now());
+    if (startedAt === undefined && fallback.current === null) fallback.current = Date.now();
+    const start = startedAt ?? fallback.current ?? Date.now();
     if (paused) {
       if (pauseStarted.current == null) pauseStarted.current = Date.now();
       return;

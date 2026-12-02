@@ -27,6 +27,24 @@ it("drops invalid kinds, retaining valid names/colors and legacy records", () =>
     codex: { a: { label: "Legacy", color: "coral" }, b: { kind: "work" }, c: { label: "Safe" } },
   });
 });
+
+it("carries only valid duplicate profile IDs through catalog metadata", () => {
+  const styles = parseProviderAccountStyles({
+    claude: {
+      alias: { duplicateOf: "default" },
+      invalid: { duplicateOf: "/tmp/profile" },
+      self: { duplicateOf: "self" },
+    },
+  });
+  expect(styles).toEqual({ claude: { alias: { duplicateOf: "default" } } });
+  const accounts = applyProviderAccountStyles(
+    { claude: [{ id: "alias", label: "Terminal" }] },
+    styles,
+  );
+  expect(
+    ModelsListResultSchema.parse({ models: {}, errors: {}, accounts }).accounts?.claude?.[0],
+  ).toMatchObject({ duplicateOf: "default" });
+});
 it("persists kind across reopen, clears Automatic, and preserves other providers", async () => {
   const root = await mkdtemp(join(tmpdir(), "account-kind-"));
   let store = new HostStore(join(root, "host.db"));

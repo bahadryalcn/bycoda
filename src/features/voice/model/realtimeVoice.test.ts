@@ -2350,6 +2350,10 @@ it("keeps waiting for a commit while a long utterance is still uploading", async
     const voice = await connectedWithFakeTimers(events, "xai");
     sockets[0].bufferedAmount = 900_000;
     candidateAudio();
+    sockets[0].emit({
+      type: "rate_limits.updated",
+      private: "never included in audio diagnostics",
+    });
     for (const left of [600_000, 300_000]) {
       sockets[0].bufferedAmount = left;
       await vi.advanceTimersByTimeAsync(15_000);
@@ -2364,6 +2368,18 @@ it("keeps waiting for a commit while a long utterance is still uploading", async
       bufferedBytes: 300_000,
       previousBufferedBytes: 300_000,
       uploadExtensions: 2,
+      timerLagMs: expect.any(Number),
+      staleCommitAck: undefined,
+      staleAudioItem: undefined,
+      audioSamples: expect.any(Number),
+      captureHz: expect.any(Number),
+      appendsQueued: expect.any(Number),
+      commitQueued: true,
+      queueBytesOnCommit: 900_000,
+      providerFrames: 1,
+      providerCommitAcks: 0,
+      providerAudioItems: 0,
+      providerErrors: 0,
       socketState: expect.any(Number),
       lastProviderFrameAgoMs: expect.any(Number),
     });

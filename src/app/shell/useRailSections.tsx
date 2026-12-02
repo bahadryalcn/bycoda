@@ -210,7 +210,8 @@ export function useRailSections(shown: ReadonlySet<RailSectionId>) {
   // Spoken name of a section: its header title, announced with its new place after a move.
   const sectionName = (id: RailSectionId) =>
     ({
-      "last-sessions": t("Last sessions"),
+      "last-sessions": t("All sessions"),
+      "no-project": t("No project"),
       pinned: t("Pinned"),
       groups: t("Groups"),
       crews: t("Crews"),

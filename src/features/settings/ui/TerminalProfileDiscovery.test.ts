@@ -105,17 +105,44 @@ it("discovers profiles without connecting or logging in, then connects the selec
   await click("Find terminal profiles");
   expect(providerAccounts("claude")).toHaveLength(1);
   expect(document.body.textContent).toContain("~/.claude-f");
-  vi.mocked(invoke).mockResolvedValueOnce(profile);
+  vi.mocked(invoke).mockResolvedValueOnce(profile).mockResolvedValueOnce(profile);
   await click("Add");
   expect(invoke).toHaveBeenLastCalledWith("provider_terminal_profile_connect", {
     provider: "claude",
     path: profile.path,
+    expectedId: profile.id,
   });
   expect(providerAccounts("claude").map((account) => account.id)).toContain(profile.id);
   // An added account leaves the list; settings only offers what can still be added.
   expect(document.body.textContent).not.toContain("~/.claude-f");
   expect(document.body.textContent).toContain("already added");
-  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenCalledTimes(3);
+});
+
+it("recognizes the same sign-in under a second profile path before registering it", async () => {
+  const profile = {
+    id: "terminal-copy",
+    provider: "claude",
+    label: "Claude copy",
+    path: "D:/profiles/copy",
+    identity: { email: "sample@example.invalid", organization: "Work" },
+  };
+  vi.mocked(invoke).mockResolvedValueOnce([profile]);
+  await click("Find terminal profiles");
+  vi.mocked(invoke).mockResolvedValueOnce(profile).mockResolvedValueOnce(profile.identity);
+  await click("Add");
+  expect(document.body.textContent).toContain("This account is already added.");
+  expect(providerAccounts("claude").map(({ id }) => id)).toEqual(["default"]);
+  expect(
+    vi
+      .mocked(invoke)
+      .mock.calls.filter(([method]) => method === "provider_terminal_profile_connect"),
+  ).toEqual([
+    [
+      "provider_terminal_profile_connect",
+      { provider: "claude", path: profile.path, inspectOnly: true },
+    ],
+  ]);
 });
 
 it("automatically finds profiles for setup and uses an explicitly chosen account", async () => {
@@ -132,7 +159,7 @@ it("automatically finds profiles for setup and uses an explicitly chosen account
   expect(onConnected).not.toHaveBeenCalled();
   expect(defaultProviderAccountId("claude")).toBe("default");
   expect(document.body.textContent).toContain(profile.path);
-  vi.mocked(invoke).mockResolvedValueOnce(profile);
+  vi.mocked(invoke).mockResolvedValueOnce(profile).mockResolvedValueOnce(profile);
   await click("Use account");
   expect(onConnected).toHaveBeenCalledWith(profile);
   expect(defaultProviderAccountId("claude")).toBe(profile.id);

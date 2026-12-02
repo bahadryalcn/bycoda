@@ -50,6 +50,7 @@ function setup() {
     repository: {
       projectList: vi.fn(async () => ({ list: [{ id: "session" }], etag: "etag" })),
       session: vi.fn(async () => value),
+      revision: vi.fn(async () => value.revision),
       sessionSync: vi.fn(async () => ({ current: value, sync })),
       readView: vi.fn(async () => value),
     },
@@ -72,6 +73,19 @@ function setup() {
 }
 
 describe("session read domain", () => {
+  it("long-polls revision metadata and loads the transcript only at settlement", async () => {
+    const { service, ports, value, auth } = setup();
+    vi.mocked(ports.revisionWaits.wait).mockImplementation(async (read) => {
+      expect(await read()).toBe(8);
+      value.revision = 9;
+      expect(await read()).toBe(9);
+    });
+    await service.sync({ sessionId: "session", revision: 8, waitMs: 500 }, auth);
+    expect(ports.repository.revision).toHaveBeenCalledTimes(2);
+    expect(ports.repository.session).not.toHaveBeenCalled();
+    expect(ports.repository.sessionSync).toHaveBeenCalledOnce();
+  });
+
   it("reads a stored visual only from its conversation and rechecks authorization before disclosure", async () => {
     const { service, ports, auth, value } = setup();
     const id = "a".repeat(64);

@@ -102,3 +102,80 @@ it("shows uncertain provider state and requires owner acknowledgement before cle
     cache.clear();
   }
 });
+
+async function withControls(
+  live: LiveStreamLiveStatus,
+  accounts: { accountId: string; platform: "youtube"; label: string }[],
+  check: (container: HTMLElement) => Promise<void>,
+) {
+  request.mockReset();
+  request.mockImplementation(async (method: string) => {
+    if (method === "liveStream.live.accounts") return { accounts };
+    if (method === "liveStream.live.status") return live;
+    if (method === "liveStream.live.stop") throw new Error("connection dropped");
+    return null;
+  });
+  const cache = new QueryClient();
+  cache.setQueryData(["liveStream.live.status"], live);
+  cache.setQueryData(["liveStream.live.accounts"], { accounts });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(createElement(QueryClientProvider, { client: cache }, createElement(Controls))),
+    );
+    await check(container);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    cache.clear();
+  }
+}
+
+it("explains the destination limit and permits replacement when an account is removed", async () => {
+  const accounts = Array.from({ length: 7 }, (_, index) => ({
+    accountId: String(index),
+    platform: "youtube" as const,
+    label: `Account ${index + 1}`,
+  }));
+  await withControls(
+    { state: "idle", canStop: false, destinations: [] },
+    accounts,
+    async (container) => {
+      const choices = Array.from(
+        container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+      );
+      for (const choice of choices.slice(0, 6)) {
+        await act(async () => choice.click());
+      }
+      expect(choices[6]?.disabled).toBe(true);
+      expect(choices[7]?.disabled).toBe(false);
+      expect(container.textContent).toContain("You can stream to up to 6 accounts.");
+      await act(async () => choices[0]?.click());
+      expect(choices[6]?.disabled).toBe(false);
+    },
+  );
+});
+
+it("runs only one stop request and shows its failure while the broadcast remains active", async () => {
+  await withControls(
+    { state: "streaming", canStop: true, destinations: [] },
+    [],
+    async (container) => {
+      await act(async () => {
+        const stop = button("Stop streaming", container)!;
+        stop.click();
+        stop.click();
+      });
+      await act(async () => {
+        await vi.waitFor(() =>
+          expect(container.textContent).toContain("Could not confirm the broadcast action."),
+        );
+      });
+      expect(
+        request.mock.calls.filter(([method]) => method === "liveStream.live.stop"),
+      ).toHaveLength(1);
+    },
+  );
+});

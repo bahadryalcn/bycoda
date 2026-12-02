@@ -373,7 +373,7 @@ for (const theme of ["light", "dark"]) {
       const dictation = page.getByRole("switch", { name: "Dictation", exact: true });
       const companion = page.getByRole("switch", { name: "Voice assistant", exact: true });
       await expect(dictation).toBeChecked();
-      await expect(companion).not.toBeChecked();
+      await expect(companion).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Dictate", exact: true })).toBeVisible();
       await expect(setupReady(page)).toBeVisible();
       expect(await page.evaluate(() => (window as any).fixtureDictation.microphoneRequests)).toBe(
@@ -432,7 +432,7 @@ for (const theme of ["light", "dark"]) {
 test("switches are independent, keyboard accessible and never open the microphone", async ({
   page,
 }) => {
-  await page.goto("/tests/browser/voice/dictation-permissions.html?dictation=0");
+  await page.goto("/tests/browser/voice/dictation-permissions.html?dictation=0&both");
   const dictation = page.getByRole("switch", { name: "Dictation", exact: true });
   const companion = page.getByRole("switch", { name: "Voice assistant", exact: true });
   await expect(dictation).not.toBeChecked();
@@ -454,7 +454,7 @@ test("switches are independent, keyboard accessible and never open the microphon
   await expect(companion).not.toBeChecked();
   // The Microphone row stays available with both features off; showing it never opens
   // the microphone.
-  await expect(page.getByRole("button", { name: "Record test", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Record test", exact: true })).toHaveCount(2);
   expect(await page.evaluate(() => (window as any).fixtureDictation.microphoneRequests)).toBe(0);
   await expect(page.getByRole("textbox", { name: "Message draft" })).toHaveValue(
     "Unsent draft remains here.",

@@ -5,6 +5,86 @@ const translations = JSON.parse(
   await readFile(new URL("../../../src/shared/i18n/locales/tr.json", import.meta.url), "utf8"),
 );
 const tr = (key: string) => translations[key] ?? key;
+
+for (const [theme, width] of [
+  ["light", 1280],
+  ["dark", 1280],
+  ["dark", 800],
+] as const) {
+  test(`settings and quick setup open the same AI interview ${theme} ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/assistant/assistant-room.html?real-controls&interview&lang=tr&theme=${theme}`,
+    );
+    await page.getByRole("button", { name: tr("Settings"), exact: true }).click();
+    const settings = page.getByRole("dialog");
+    const interview = page.getByRole("dialog", { name: tr("Create with AI"), exact: true });
+    const setupWithAI = (dialog: Locator) =>
+      dialog.getByRole("button", { name: tr("Set up with AI"), exact: true });
+    await setupWithAI(settings).click();
+    await expect(
+      interview.getByRole("textbox", { name: tr("Your answer"), exact: true }),
+    ).toBeVisible();
+    await interview.getByRole("button", { name: tr("Cancel"), exact: true }).click();
+    await settings.getByRole("button", { name: tr("Quick setup"), exact: true }).click();
+    const setup = page.getByRole("dialog", { name: tr("Set up"), exact: true });
+    await expect(setup.getByRole("button", { name: tr("Start"), exact: true })).toBeVisible();
+    await setup.screenshot({
+      path: `temp/verification/arif-settings/quick-setup-ai-${theme}-${width}.png`,
+      animations: "disabled",
+    });
+    await setupWithAI(setup).click();
+    await expect(
+      interview.getByRole("textbox", { name: tr("Your answer"), exact: true }),
+    ).toBeVisible();
+    await interview.getByRole("button", { name: tr("Cancel"), exact: true }).click();
+    await expect(setupWithAI(setup)).toBeFocused();
+    expect((await requests(page)).filter((r) => r.input.op === "profile.update")).toEqual([]);
+
+    await setupWithAI(setup).click();
+    await interview
+      .getByRole("textbox", { name: tr("Your answer"), exact: true })
+      .fill("Türkçe ve kısa yanıtlar ver.");
+    await interview.getByRole("button", { name: tr("Preview assistant"), exact: true }).click();
+    await expect
+      .poll(() => page.evaluate(() => (window as any).interviewFixture.requests.length))
+      .toBe(1);
+    await page.evaluate(() =>
+      (window as any).interviewFixture.resolve({
+        kind: "proposal",
+        summary: "Kısa Türkçe yanıtlar.",
+        profile: {
+          name: "Arif AI",
+          persona: "Kısa yanıtlar ver.",
+          perWakeTokenCap: 9000,
+          summaryRefreshMessages: 25,
+          chiefSoftContext: 60000,
+          chiefHardContext: 120000,
+          voiceNarration: true,
+        },
+      }),
+    );
+    await page.getByRole("button", { name: tr("Apply to settings"), exact: true }).click();
+    await expect(
+      setup.getByRole("textbox", { name: tr("Assistant name"), exact: true }),
+    ).toHaveValue("Arif AI");
+    expect((await requests(page)).filter((r) => r.input.op === "profile.update")).toEqual([]);
+    await setup.getByRole("button", { name: tr("Start"), exact: true }).click();
+    await expect(setup).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).__setupProfile)).toMatchObject({
+      name: "Arif AI",
+      persona: "Kısa yanıtlar ver.",
+      perWakeTokenCap: 9000,
+      summaryRefreshMessages: 25,
+      chiefSoftContext: 60000,
+      chiefHardContext: 120000,
+      voiceNarration: true,
+    });
+  });
+}
+
 async function requests(page: Page) {
   return page.evaluate(() => (window as any).__setupRequests ?? []) as Promise<
     Array<{ method: string; input: { op: string } }>
@@ -29,6 +109,47 @@ async function expectStatusUnavailable(page: Page, section: Locator) {
   );
   await page.keyboard.press("Escape");
 }
+
+test("Access keeps computer controls visible and folds individual grants and helper files", async ({
+  page,
+}) => {
+  const dialog = await openSettings(page);
+  const authority = dialog.getByText(tr("Assistant authority"), { exact: true });
+  const helper = dialog.getByRole("textbox", { name: tr("Helper file"), exact: true });
+  await expect(
+    dialog.getByRole("switch", { name: tr("Enable computer use"), exact: true }),
+  ).toBeVisible();
+  await expect(dialog.getByText(tr("Driver"), { exact: true })).toBeVisible();
+  await expect(authority).toBeHidden();
+  await expect(helper).toHaveCount(0);
+  await dialog.locator("summary").getByText(tr("Customize access"), { exact: true }).click();
+  await expect(authority).toBeVisible();
+  await expect(helper).toHaveCount(0);
+  await dialog
+    .locator("summary")
+    .getByText(tr("Advanced helper settings"), { exact: true })
+    .click();
+  await expect(helper).toBeVisible();
+  expect((await requests(page)).filter((r) => r.input.op === "configure")).toEqual([]);
+});
+
+test("turning off edits the draft while emergency stop acts immediately", async ({ page }) => {
+  const dialog = await openSettings(page, "&desktop-enabled");
+  const toggle = dialog.getByRole("switch", { name: tr("Enable computer use"), exact: true });
+  const stop = dialog.getByRole("button", { name: tr("Stop computer use"), exact: true });
+  await expect(toggle).toBeChecked();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  expect(await page.evaluate(() => (window as any).__desktopFixtureConfiguration.enabled)).toBe(
+    true,
+  );
+  await stop.click();
+  await expect(dialog.getByText(tr("Stopped"), { exact: true })).toBeVisible();
+  const writes = (await requests(page)).filter(
+    (r) => r.method === "desktop.request" && r.input.op !== "status",
+  );
+  expect(writes.map((r) => r.input.op)).toEqual(["stop"]);
+});
 for (const state of ["disabled", "enabled-idle", "active", "stopped", "unavailable"] as const)
   test(`computer settings only read state on open: ${state}`, async ({ page }) => {
     if (state === "unavailable")

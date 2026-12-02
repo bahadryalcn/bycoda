@@ -207,6 +207,7 @@ export type HostModelCatalog = {
       "codex" | "claude" | "grok",
       {
         isDefault?: boolean;
+        duplicateOf?: string;
         status?: "ready" | "signed-out" | "disabled" | "unknown";
         id: string;
         label: string;

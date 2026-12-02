@@ -58,6 +58,8 @@ function browserStatusText(status: string): string {
       return t("Waiting for you");
     case "checking":
       return t("Checking…");
+    case "selection":
+      return t("Select the verified account");
     case "idle":
       return t("Not checked");
     case "failed":
@@ -109,11 +111,13 @@ export function AccountConnection({
   );
   const usesBrowser = account.connection === "browser";
   const xBillingDisabled = account.platform === "x" && !account.xApiProduct;
-  const isTelegram = account.platform === "telegram";
   const isToken = TOKEN_PLATFORMS.includes(account.platform) && !usesBrowser;
+  const isTelegramChannel = isToken && account.platform === "telegram" && account.accountType === "channel";
   const isOrganization = account.accountType === "organization";
   const needsPageTarget = account.platform === "linkedin" && isOrganization && !account.platformId;
-  const locked = disabled || is("connect:browser") || is("connect:oauth");
+  const choosingCandidate = oauth?.candidates.some(({ id }) => is(`candidate:${id}`)) === true;
+  const oauthBusy = is("connect:oauth") || is("check:oauth") || choosingCandidate;
+  const locked = disabled || is("connect:browser") || oauthBusy;
   const connectVariant = account.connected ? "secondary" : "primary";
   const browserPending = browser?.status === "waiting" || browser?.status === "checking";
 
@@ -175,9 +179,11 @@ export function AccountConnection({
       if (result.status === "connected") onChanged();
     });
   const chooseCandidate = (candidateId: string) =>
-    write(`candidate:${candidateId}`, () => client.oauthSelect(account.id, candidateId)).then(
-      (result) => result !== undefined && onChanged(),
-    );
+    write(`candidate:${candidateId}`, async () => {
+      await client.oauthSelect(account.id, candidateId);
+      setOAuth({ status: "connected", candidates: [] });
+      onChanged();
+    });
   const connectToken = () =>
     write("connect:token", () => client.tokenConnect(account.id)).then(
       (result) => result !== undefined && onChanged(),
@@ -300,7 +306,7 @@ export function AccountConnection({
           }}
         />
       ) : null}
-      {!usesBrowser && !isToken && !isTelegram ? (
+      {!usesBrowser && !isToken ? (
         <>
           <div className="social-field-row">
             {isOrganization ? (
@@ -331,7 +337,7 @@ export function AccountConnection({
               variant="secondary"
               size="sm"
               loading={is("check:oauth")}
-              disabled={disabled || is("check:oauth")}
+              disabled={disabled || oauthBusy}
               disabledReason={blocked}
               onClick={() => void checkOAuth().catch(() => undefined)}
             >
@@ -393,7 +399,7 @@ export function AccountConnection({
               variant="secondary"
               size="sm"
               loading={is(`candidate:${candidate.id}`)}
-              disabled={disabled}
+              disabled={disabled || oauthBusy}
               disabledReason={blocked}
               onClick={() => void chooseCandidate(candidate.id).catch(() => undefined)}
             >
@@ -402,7 +408,7 @@ export function AccountConnection({
           ))}
         </div>
       ) : null}
-      {isToken && !isTelegram ? (
+      {isToken && !isTelegramChannel ? (
         <Button
           variant={connectVariant}
           size="sm"
@@ -414,7 +420,7 @@ export function AccountConnection({
           {connectLabel}
         </Button>
       ) : null}
-      {isTelegram ? (
+      {isTelegramChannel ? (
         <TelegramChannelConnect
           account={account}
           client={client}

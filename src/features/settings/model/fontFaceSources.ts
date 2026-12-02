@@ -66,6 +66,32 @@ import f60 from "@fontsource/space-mono/files/space-mono-latin-ext-700-normal.wo
 import f61 from "@fontsource/space-mono/files/space-mono-latin-700-normal.woff2?url";
 import f62 from "@fontsource-variable/red-hat-mono/files/red-hat-mono-latin-ext-wght-normal.woff2?url";
 import f63 from "@fontsource-variable/red-hat-mono/files/red-hat-mono-latin-wght-normal.woff2?url";
+import f64 from "@fontsource-variable/public-sans/files/public-sans-latin-ext-wght-normal.woff2?url";
+import f65 from "@fontsource-variable/public-sans/files/public-sans-latin-wght-normal.woff2?url";
+import f66 from "@fontsource-variable/work-sans/files/work-sans-latin-ext-wght-normal.woff2?url";
+import f67 from "@fontsource-variable/work-sans/files/work-sans-latin-wght-normal.woff2?url";
+import f68 from "@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-ext-wght-normal.woff2?url";
+import f69 from "@fontsource-variable/plus-jakarta-sans/files/plus-jakarta-sans-latin-wght-normal.woff2?url";
+import f70 from "@fontsource-variable/sora/files/sora-latin-ext-wght-normal.woff2?url";
+import f71 from "@fontsource-variable/sora/files/sora-latin-wght-normal.woff2?url";
+import f72 from "@fontsource-variable/urbanist/files/urbanist-latin-ext-wght-normal.woff2?url";
+import f73 from "@fontsource-variable/urbanist/files/urbanist-latin-wght-normal.woff2?url";
+import f74 from "@fontsource-variable/onest/files/onest-latin-ext-wght-normal.woff2?url";
+import f75 from "@fontsource-variable/onest/files/onest-latin-wght-normal.woff2?url";
+import f76 from "@fontsource-variable/lora/files/lora-latin-ext-wght-normal.woff2?url";
+import f77 from "@fontsource-variable/lora/files/lora-latin-wght-normal.woff2?url";
+import f78 from "@fontsource-variable/bitter/files/bitter-latin-ext-wght-normal.woff2?url";
+import f79 from "@fontsource-variable/bitter/files/bitter-latin-wght-normal.woff2?url";
+import f80 from "@fontsource-variable/roboto-mono/files/roboto-mono-latin-ext-wght-normal.woff2?url";
+import f81 from "@fontsource-variable/roboto-mono/files/roboto-mono-latin-wght-normal.woff2?url";
+import f82 from "@fontsource-variable/inconsolata/files/inconsolata-latin-ext-wght-normal.woff2?url";
+import f83 from "@fontsource-variable/inconsolata/files/inconsolata-latin-wght-normal.woff2?url";
+import f84 from "@fontsource-variable/azeret-mono/files/azeret-mono-latin-ext-wght-normal.woff2?url";
+import f85 from "@fontsource-variable/azeret-mono/files/azeret-mono-latin-wght-normal.woff2?url";
+import f86 from "@fontsource-variable/martian-mono/files/martian-mono-latin-ext-wght-normal.woff2?url";
+import f87 from "@fontsource-variable/martian-mono/files/martian-mono-latin-wght-normal.woff2?url";
+import f88 from "@fontsource-variable/google-sans-code/files/google-sans-code-latin-ext-wght-normal.woff2?url";
+import f89 from "@fontsource-variable/google-sans-code/files/google-sans-code-latin-wght-normal.woff2?url";
 
 export type BundledFontFace = {
   style: "normal" | "italic";
@@ -74,7 +100,43 @@ export type BundledFontFace = {
   src: string;
 };
 
+function variableLatinFaces(
+  weight: string,
+  latinExtended: string,
+  latin: string,
+): BundledFontFace[] {
+  return [
+    {
+      style: "normal",
+      weight,
+      unicodeRange:
+        "U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF",
+      src: latinExtended,
+    },
+    {
+      style: "normal",
+      weight,
+      unicodeRange:
+        "U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD",
+      src: latin,
+    },
+  ];
+}
+
 export const BUNDLED_FONT_FACES: Readonly<Record<string, readonly BundledFontFace[]>> = {
+  "Public Sans Variable": variableLatinFaces("100 900", f64, f65),
+  "Work Sans Variable": variableLatinFaces("100 900", f66, f67),
+  "Plus Jakarta Sans Variable": variableLatinFaces("200 800", f68, f69),
+  "Sora Variable": variableLatinFaces("100 800", f70, f71),
+  "Urbanist Variable": variableLatinFaces("100 900", f72, f73),
+  "Onest Variable": variableLatinFaces("100 900", f74, f75),
+  "Lora Variable": variableLatinFaces("400 700", f76, f77),
+  "Bitter Variable": variableLatinFaces("100 900", f78, f79),
+  "Roboto Mono Variable": variableLatinFaces("100 700", f80, f81),
+  "Inconsolata Variable": variableLatinFaces("200 900", f82, f83),
+  "Azeret Mono Variable": variableLatinFaces("100 900", f84, f85),
+  "Martian Mono Variable": variableLatinFaces("100 800", f86, f87),
+  "Google Sans Code Variable": variableLatinFaces("300 800", f88, f89),
   "Inter Variable": [
     {
       style: "normal",

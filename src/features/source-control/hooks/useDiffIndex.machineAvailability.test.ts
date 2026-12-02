@@ -18,6 +18,7 @@ import {
 } from "../../connections/model/remoteHealth";
 import { remotePath } from "../../connections/model/remoteProjects";
 import { resetGitIndexStore } from "../model/gitIndexStore";
+import { ACTIVE_PROJECT_REFRESH_MS } from "../model/gitRefreshPolicy";
 import { useDiffIndex } from "./useDiffIndex";
 
 const CWD = remotePath("env", "G:/Projects/repo");
@@ -49,6 +50,40 @@ function View() {
   useDiffIndex(CWD, true, true, panel);
   return null;
 }
+
+it("arms fallback polling only for expanded changes in a visible window", async () => {
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+  gitDiffIndex.mockResolvedValue(INDEX);
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  function LocalChanges({ expanded }: { expanded: boolean }) {
+    useDiffIndex("/local/git-fallback-visibility", true, expanded, panel);
+    return null;
+  }
+  const render = (expanded: boolean) =>
+    act(async () => root.render(createElement(LocalChanges, { expanded })));
+  const setHidden = async (value: boolean) => {
+    hidden.mockReturnValue(value);
+    await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  };
+
+  try {
+    await render(false);
+    expect(vi.getTimerCount()).toBe(0);
+    await render(true);
+    expect(vi.getTimerCount()).toBe(1);
+
+    await setHidden(true);
+    expect(vi.getTimerCount()).toBe(0);
+    await act(async () => vi.advanceTimersByTimeAsync(ACTIVE_PROJECT_REFRESH_MS));
+    expect(gitDiffIndex).toHaveBeenCalledTimes(1);
+
+    await setHidden(false);
+    expect(vi.getTimerCount()).toBe(1);
+    expect(gitDiffIndex).toHaveBeenCalledTimes(2);
+  } finally {
+    hidden.mockRestore();
+  }
+});
 
 // The Mac kept "Loading changes…" for minutes: every read of a project whose machine was
 // removed failed, and the reconnect that followed found no machine and forgot every view's

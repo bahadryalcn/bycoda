@@ -19,7 +19,7 @@ import { sourcePending, useDraftSlot } from "../../../runtime/designDrafts";
 import { AppearanceModelPicker } from "./AppearanceModelPicker";
 import { ImageProviderButton } from "./ImageProviderButton";
 import { generatorSession, useGeneratorState, writeGeneratorValue } from "./themeGeneratorSession";
-import type { BackgroundImageProvider } from "./themeSuggestionRequest";
+import { currentAppearanceForModel, type BackgroundImageProvider } from "./themeSuggestionRequest";
 import { useThemeGeneratorModel } from "./useThemeGeneratorModel";
 
 /** The Host's own limits, checked here so a long prompt is never sent to fail. */
@@ -97,6 +97,7 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
         modelSettings: choice.modelSettings,
         providerAccountId: choice.providerAccountId,
         ...(kind === "image" ? { imageProvider } : {}),
+        ...(kind !== "image" ? { currentLook: currentAppearanceForModel() } : {}),
         ...(revising ? { previousSource } : {}),
       },
       { project },
@@ -114,7 +115,7 @@ export function GenerationComposer({ kind, project }: { kind: StudioKind; projec
       <TextareaField
         label={t("Describe the result")}
         value={prompt}
-        rows={2}
+        rows={4}
         maxLength={PROMPT_MAX[kind]}
         placeholder={placeholder}
         onChange={(event) => setPrompt(event.target.value)}

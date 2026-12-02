@@ -4,6 +4,7 @@ import { LANGUAGES as APP_LANGUAGES } from "../../../shared/i18n/languages";
 import { TextField } from "../../../shared/ui/TextField";
 import { TextareaField } from "../../../shared/ui/TextareaField";
 import { Select } from "../../../shared/ui/Select";
+import { Disclosure } from "../../../shared/ui/Disclosure";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { Row } from "../../../shared/ui/settings";
@@ -21,6 +22,7 @@ export type ProfileSection =
   | "identity"
   | "language"
   | "personality"
+  | "persona"
   | "behavior"
   | "workmode"
   | "jobs"
@@ -99,7 +101,7 @@ export function AssistantProfileFields({
               )}
             </ProfileRow>
             <ReviewHint review={languageReview} field="addressAs" />
-            <>
+            <Disclosure summary={t("Avatar")} variant="row" chevron="end">
               <Row label={null} stacked>
                 <AssistantAvatarPicker value={value.avatar} onChange={onChange} />
               </Row>
@@ -116,7 +118,7 @@ export function AssistantProfileFields({
                 checked={showTitle}
                 onCheckedChange={(showTitle) => onChange({ showTitle })}
               />
-            </>
+            </Disclosure>
           </>
         )}
       </>
@@ -152,6 +154,11 @@ export function AssistantProfileFields({
           ]}
           onValueChange={(tone) => onChange({ tone: tone as AssistantProfilePatch["tone"] })}
         />
+      </>
+    );
+  if (section === "persona")
+    return (
+      <>
         <ProfileSwitch
           label={t("Allow profanity")}
           description={t("Style only. Never aimed at anyone.")}

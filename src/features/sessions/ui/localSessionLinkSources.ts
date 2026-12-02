@@ -3,6 +3,10 @@ import { parseLocalSessionLink } from "../model/localSessionReference";
 
 const heldLinks = new WeakMap<Element, string>();
 
+export function isLocalSessionLinkAddress(href: string): boolean {
+  return /^(?:bycoda:|https?:\/\/link\.bycoda\.codes\/session(?:[/?#]|$))/i.test(href);
+}
+
 function eachLink(node: Root | Element, visit: (link: Element) => void) {
   for (const child of node.children) {
     if (child.type !== "element") continue;
@@ -16,11 +20,7 @@ export function rehypeHoldLocalSessionLinks() {
   return (tree: Root) =>
     eachLink(tree, (link) => {
       const href = link.properties.href;
-      if (
-        typeof href !== "string" ||
-        !/^(?:bycoda:|https?:\/\/link\.bycoda\.codes\/session(?:[/?#]|$))/i.test(href)
-      )
-        return;
+      if (typeof href !== "string" || !isLocalSessionLinkAddress(href)) return;
       if (!parseLocalSessionLink(href)) {
         delete link.properties.href;
         return;

@@ -26,6 +26,7 @@ import {
 import { HARNESSES, HARNESS_TITLE, type HarnessId } from "../../sessions/model/session";
 import {
   isProviderHidden,
+  projectDefaultAccountId,
   projectProvidersRevision,
   subscribeProjectProviders,
 } from "../../sessions/model/projectProviders";
@@ -33,6 +34,8 @@ import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { modelRowKey, resolveActiveModelKey } from "../../sessions/model/modelListReconcile";
 import { filterQuickModels, requestQuickCatalog } from "../model/quickComposer";
 import { quickSessionModelSettings } from "../model/quickSessionDefaults";
+import { newSessionAccountId } from "../../sessions/model/accountSessionDefaults";
+import { subscribeProviderAccounts } from "../../providers/public/providerAccounts";
 
 type Props = {
   cwd?: string;
@@ -57,6 +60,9 @@ export function QuickModelSelector({
   useLocale();
   useSyncExternalStore(subscribeModels, getModelSnapshot);
   useSyncExternalStore(subscribePickerVisibility, getPickerVisibilitySnapshot);
+  const getAccount = () =>
+    newSessionAccountId(model.harness, projectDefaultAccountId(cwd, model.harness));
+  const accountId = useSyncExternalStore(subscribeProviderAccounts, getAccount, getAccount);
   useSyncExternalStore(
     subscribeProjectProviders,
     projectProvidersRevision,
@@ -162,6 +168,7 @@ export function QuickModelSelector({
         compact
         harness={model.harness}
         model={model.id}
+        accountId={accountId}
         values={values}
         onSettingsChange={onSettingsChange}
       />

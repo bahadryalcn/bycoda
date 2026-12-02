@@ -60,6 +60,22 @@ describe("people lists and segments", () => {
     );
   });
 
+  it("matches both the saved segment's text and the audience search before paging", async () => {
+    const f = await fixture();
+    await f.store.putPerson(person("p-a", { name: "Grace Hopper" }));
+    await f.store.putPerson(person("p-b", { name: "Ada Lovelace" }));
+    await f.store.putPerson(person("p-c", { name: "Ada Hopper" }));
+    await saveList(f.ctx(OWNER), {
+      id: "adas",
+      name: "Adas",
+      kind: "dynamic",
+      filter: { query: "Ada" },
+    });
+    const result = await listPeople(f.ctx(OWNER), { listId: "adas", search: "Hopper", limit: 1 });
+    expect(result.items.map((item) => item.id)).toEqual(["p-c"]);
+    expect(result.next).toBeUndefined();
+  });
+
   it("skips suppressed and unknown people when adding members, and removes them again", async () => {
     const f = await fixture();
     await f.store.putPerson(person("p-a"));

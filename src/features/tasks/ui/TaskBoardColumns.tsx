@@ -123,11 +123,7 @@ export function TaskBoardColumns({
       ) : null}
       {hasItems ? null : empty}
       {hasItems ? (
-        <div
-          className="task-board-columns"
-          data-single-column={compactColumn !== "all" || undefined}
-          data-dragging={draggedKey !== null || undefined}
-        >
+        <div className="task-board-columns" data-dragging={draggedKey !== null || undefined}>
           {TASK_COLUMNS.map((status) => (
             <TaskBoardColumn
               key={status}

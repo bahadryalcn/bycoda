@@ -3,7 +3,9 @@
 Repository-relative owners; follow entry points and adjacent tests, not a file inventory.
 
 - Companion, settings, setup, dictation, choices/reviews and floating presentation:
-  `src/features/voice/ui/`, through VoiceCompanion, VoiceSettings and DictationButton.
+  `src/features/voice/ui/`, through VoiceCompanion, VoiceSettings, DictationSettings and
+  DictationButton. Settings exposes separate Voice assistant and Dictation pages;
+  microphone input and local processing preferences are shared.
   Shared setup completion and Room identity belong to `src/features/assistant/`.
 - Capture, recognition, turn policy, playback, history, persona/memory, handoff and
   scoped clients: `src/features/voice/model/`, through voiceSession, localVoice,

@@ -8,8 +8,14 @@ import { PROVIDER_ACCOUNT_PROVIDERS } from "./providerAccountId";
 const LEGACY_ACCOUNTS_KEY = "bycoda.providerAccounts.v1";
 const ACCOUNTS_KEY = "bycoda.providerAccounts.v2";
 const SHARED_CLI_ACCOUNTS_KEY = "bycoda.sharedCliAccounts.v1";
+const ACCOUNT_ALIASES_KEY = "bycoda.providerAccountAliases.v1";
 const CHANGE_EVENT = "bycoda-provider-accounts-changed";
-const ACCOUNT_STORAGE_KEYS = [ACCOUNTS_KEY, LEGACY_ACCOUNTS_KEY, SHARED_CLI_ACCOUNTS_KEY] as const;
+const ACCOUNT_STORAGE_KEYS = [
+  ACCOUNTS_KEY,
+  LEGACY_ACCOUNTS_KEY,
+  SHARED_CLI_ACCOUNTS_KEY,
+  ACCOUNT_ALIASES_KEY,
+] as const;
 const accountStore = createWindowStore({
   event: CHANGE_EVENT,
   storageKeys: ACCOUNT_STORAGE_KEYS,
@@ -86,6 +92,8 @@ export type ProviderAccount = {
   provider: ProviderAccountProvider;
   label: string;
   isDefault?: boolean;
+  /** Another profile verified to have the same sign-in. The profile itself still exists. */
+  duplicateOf?: string;
   /** Explicit type. Legacy data without a type resolves to Personal. */
   kind?: "personal" | "work";
   /** Palette token; unset accounts get a stable colour derived from the id. */
@@ -149,6 +157,19 @@ export function providerAccountColorValue(
 }
 
 type StoredAccounts = Partial<Record<ProviderAccountProvider, ProviderAccount[]>>;
+type AccountAliases = Partial<Record<ProviderAccountProvider, Record<string, string>>>;
+
+export function publishProviderAccountAliases(aliases: AccountAliases): void {
+  const previous = readRecord<AccountAliases>(ACCOUNT_ALIASES_KEY);
+  if (JSON.stringify(previous) === JSON.stringify(aliases)) return;
+  writeJson(ACCOUNT_ALIASES_KEY, aliases);
+  announceChange();
+}
+
+/** A sign-in may have changed without adding or removing a profile. */
+export function refreshProviderAccountChoices(): void {
+  announceChange();
+}
 
 /**
  * Raw stored account records. Equal values mean `providerAccounts` would return the same
@@ -208,10 +229,17 @@ export function providerAccounts(provider: ProviderAccountProvider): ProviderAcc
       },
     ];
   });
+  const aliases = readRecord<AccountAliases>(ACCOUNT_ALIASES_KEY)[provider];
+  const withAlias = (account: ProviderAccount): ProviderAccount => {
+    const duplicateOf = aliases?.[account.id];
+    return duplicateOf && duplicateOf !== account.id && validAccountId(duplicateOf)
+      ? { ...account, duplicateOf }
+      : account;
+  };
   if (authoritative) {
     const defaultId = profiles.find((account) => account.isDefault)?.id ?? profiles[0]?.id;
     return profiles.map(({ isDefault: _default, ...account }) =>
-      account.id === defaultId ? { ...account, isDefault: true } : account,
+      withAlias(account.id === defaultId ? { ...account, isDefault: true } : account),
     );
   }
   return [
@@ -223,7 +251,7 @@ export function providerAccounts(provider: ProviderAccountProvider): ProviderAcc
       isDefault: true,
     },
     ...profiles,
-  ];
+  ].map(withAlias);
 }
 
 export function newProviderAccount(

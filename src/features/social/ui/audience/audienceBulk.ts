@@ -1,10 +1,18 @@
 /** Bulk actions on selected people. Each person is one Host call; failures are collected, not thrown. */
+import { formatNumber, t } from "../../../../shared/i18n";
 import type { SocialPerson } from "../../model/audience";
 import type { SocialClient } from "../../model/socialClient";
+import { LIST_MEMBER_BATCH_LIMIT } from "../../model/socialActions";
 import type { Sequence } from "../../model/outreach";
 import { errorMessage, uniqueTags } from "./audienceModel";
 
 export type BulkResult = { done: number; failed: { personId: string; reason: string }[] };
+
+export function listMemberLimitReason(count: number): string | undefined {
+  return count > LIST_MEMBER_BATCH_LIMIT
+    ? t("Select up to {p0} people for this action.", { p0: formatNumber(LIST_MEMBER_BATCH_LIMIT) })
+    : undefined;
+}
 
 /** Runs one call per person, one after another, so the Host sees a steady rate. */
 export async function runPerPerson(
@@ -23,13 +31,8 @@ export async function runPerPerson(
   return result;
 }
 
-export async function addToList(
-  client: SocialClient,
-  listId: string,
-  personIds: readonly string[],
-): Promise<number> {
-  const { changed } = await client.lists.addMembers({ listId, personIds: [...personIds] });
-  return changed;
+export function addToList(client: SocialClient, listId: string, personIds: readonly string[]) {
+  return client.lists.addMembers({ listId, personIds: [...personIds] });
 }
 
 export async function removeFromList(
@@ -37,8 +40,8 @@ export async function removeFromList(
   listId: string,
   personIds: readonly string[],
 ): Promise<number> {
-  const { changed } = await client.lists.removeMembers({ listId, personIds: [...personIds] });
-  return changed;
+  const { removed } = await client.lists.removeMembers({ listId, personIds: [...personIds] });
+  return removed;
 }
 
 /** Adds the tag to each person; the current tags come from the loaded rows. */
@@ -58,11 +61,11 @@ export function addTag(
 }
 
 /** A sequence runs over its list, so putting people into the sequence means adding them to that list. */
-export async function addToSequence(
+export function addToSequence(
   client: SocialClient,
   sequence: Pick<Sequence, "listId">,
   personIds: readonly string[],
-): Promise<number> {
+) {
   return addToList(client, sequence.listId, personIds);
 }
 

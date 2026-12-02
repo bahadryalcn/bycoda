@@ -1,6 +1,6 @@
 use super::*;
 
-/// Agent-supplied secret request text is bounded and control-free before the owner sees it.
+/// The Host prefixes up to 24 project characters to the agent's 80-character name.
 fn secret_input_fields(input: &Value) -> Result<(String, String), String> {
     let text = |key: &str, max: usize| -> Result<String, String> {
         let value = input[key].as_str().ok_or("Secret request required")?;
@@ -12,7 +12,7 @@ fn secret_input_fields(input: &Value) -> Result<(String, String), String> {
         }
         Ok(value.to_owned())
     };
-    Ok((text("name", 80)?, text("purpose", 300)?))
+    Ok((text("name", 105)?, text("purpose", 300)?))
 }
 
 /// Structured preview of an operation `inbox_approval_message` already validated; the text stays the record.
@@ -492,7 +492,8 @@ mod secret_tests {
         assert!(secret_input_fields(&json!({"name":"NPM_TOKEN","purpose":"publish"})).is_ok());
         assert!(secret_input_fields(&json!({"name":"","purpose":"publish"})).is_err());
         assert!(secret_input_fields(&json!({"name":"a\nb","purpose":"publish"})).is_err());
-        assert!(secret_input_fields(&json!({"name":"x".repeat(81),"purpose":"publish"})).is_err());
+        assert!(secret_input_fields(&json!({"name":"x".repeat(105),"purpose":"publish"})).is_ok());
+        assert!(secret_input_fields(&json!({"name":"x".repeat(106),"purpose":"publish"})).is_err());
         assert!(secret_input_fields(&json!({"name":"A","purpose":"p".repeat(301)})).is_err());
         assert!(secret_input_fields(&json!({"purpose":"publish"})).is_err());
     }

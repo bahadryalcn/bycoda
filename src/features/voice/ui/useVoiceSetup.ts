@@ -21,6 +21,7 @@ export type PathKey = "python" | "whisperPath" | "ttsPath";
 export function useVoiceSetup(
   settings: Preferences,
   change: (patch: Partial<Preferences>) => void,
+  target: "assistant" | "dictation" = "assistant",
 ) {
   const [result, setResult] = useState<VoiceRuntimeStatus>();
   const [busy, setBusy] = useState(false);
@@ -38,11 +39,13 @@ export function useVoiceSetup(
   const starting = useRef(false);
   const setupAttempt = useRef(0);
   // Cloud dictation needs no local recognizer installation.
-  const speechEnabled =
-    settings.enabled || (settings.dictationEnabled && settings.dictationEngine === "local");
-  const setupConfig = voiceRuntimeSettings(
-    settings.enabled ? settings : { ...settings, natural: false },
-  );
+  const dictation = target === "dictation";
+  const speechEnabled = dictation
+    ? settings.dictationEnabled &&
+      settings.dictationEngine === "local" &&
+      !/(?:^|[/\\])gguf-/i.test(settings.dictationLocalModelPath)
+    : settings.enabled;
+  const setupConfig = voiceRuntimeSettings(dictation ? { ...settings, natural: false } : settings);
   const configKey = JSON.stringify(setupConfig);
   const currentKey = useRef(configKey);
   useLayoutEffect(() => {
@@ -95,21 +98,24 @@ export function useVoiceSetup(
       request.current++;
     };
   }, [speechEnabled, checkNow, fail, installing]);
-  const acceptJob = useCallback((status: VoiceSetupStatus) => {
-    if (!mounted.current) return;
-    setJob(status);
-    if (status.state === "ready" && status.config && status.requestedConfig) {
-      const saved = loadVoiceSettings();
-      const current = voiceRuntimeSettings(saved.enabled ? saved : { ...saved, natural: false });
-      if (setupConfigKey(current) === setupConfigKey(status.requestedConfig))
-        saveVoiceSettings({
-          ...saved,
-          ...status.config,
-          // Recognition-only setup must not replace companion playback choices.
-          ...(!saved.enabled ? { natural: saved.natural, engine: saved.engine } : {}),
-        });
-    }
-  }, []);
+  const acceptJob = useCallback(
+    (status: VoiceSetupStatus) => {
+      if (!mounted.current) return;
+      setJob(status);
+      if (status.state === "ready" && status.config && status.requestedConfig) {
+        const saved = loadVoiceSettings();
+        const current = voiceRuntimeSettings(dictation ? { ...saved, natural: false } : saved);
+        if (setupConfigKey(current) === setupConfigKey(status.requestedConfig))
+          saveVoiceSettings({
+            ...saved,
+            ...status.config,
+            // Recognition-only setup must not replace companion playback choices.
+            ...(dictation ? { natural: saved.natural, engine: saved.engine } : {}),
+          });
+      }
+    },
+    [dictation],
+  );
   useEffect(() => {
     if (!speechEnabled) {
       browseOwner.current++;
@@ -233,21 +239,21 @@ export function useVoiceSetup(
           ? t("Install Python to continue.")
           : t("Voice setup couldn't finish. Try again.")
         : ready
-          ? settings.enabled
+          ? !dictation
             ? t("Voice is ready")
             : t("Dictation is ready")
           : !checked || busy
-            ? settings.enabled
+            ? !dictation
               ? t("Checking voice setup…")
               : t("Checking dictation setup…")
-            : settings.enabled
+            : !dictation
               ? t("Voice setup is needed")
               : t("Dictation setup is needed"));
   // A ready CPU-only install can still be accelerated on a detected NVIDIA GPU.
   // Only the High quality voice (VoxCPM2) uses PyTorch; Supertonic runs on the CPU.
   const gpuUpgrade =
     ready &&
-    settings.enabled &&
+    !dictation &&
     settings.natural &&
     settings.engine === "voxcpm2" &&
     settings.device !== "cpu" &&

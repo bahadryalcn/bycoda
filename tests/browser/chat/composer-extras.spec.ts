@@ -2547,6 +2547,39 @@ test("remote model picker selects a Host account in both themes and widths", asy
   }
 });
 
+for (const theme of ["light", "dark"]) {
+  for (const width of [1280, 800]) {
+    test(`single account advisor keeps one selected row in ${theme} at ${width}px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 850 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+      await page.goto(
+        `/tests/browser/chat/composer-extras.html?single-account-advisor&theme=${theme}`,
+      );
+      await page
+        .getByRole("button", { name: /Opus 5\.5/ })
+        .first()
+        .click();
+      await page.locator("[data-model-extras-entry]").click();
+      const advisor = page.getByRole("button", { name: /^Advisor model:/ });
+      await advisor.click();
+      const opus = page.getByRole("option", { name: /Opus 5\.5/ });
+      await expect(opus).toHaveCount(1);
+      await expect(opus).toBeVisible();
+      await expect(
+        page.getByRole("option").filter({ hasText: /Chat's account|Default account/ }),
+      ).toHaveCount(0);
+      await page.screenshot({
+        path: `temp/verification/provider-account-choices/advisor-single-account-${theme}-${width}.png`,
+      });
+      await opus.click();
+      await expect(page.getByTestId("advisor-value")).toContainText('"accountChosen":true');
+    });
+  }
+}
+
 test("saved subagent rows show only model and account names", async ({ page }) => {
   await initializeChatLayout(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -3381,6 +3414,8 @@ for (const theme of ["dark", "light"] as const) {
     await page.getByRole("button", { name: "Edit queued message", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Edit queued message" });
     const field = dialog.getByRole("textbox", { name: "Queued message text" });
+    const draft = dialog.locator("textarea");
+    const beforePaste = await draft.inputValue();
     await field.evaluate((element) => {
       const bytes = Uint8Array.from(
         atob(
@@ -3396,6 +3431,12 @@ for (const theme of ["dark", "light"] as const) {
     });
     const inline = dialog.locator("[data-composer-inline-input]");
     await expect(inline.locator("[data-inline-reference]")).toBeVisible();
+    await expect(draft).toHaveValue(/shot\.png[^\]]*\] $/);
+    const afterPaste = await draft.inputValue();
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(draft).toHaveValue(beforePaste);
+    await page.keyboard.press("ControlOrMeta+y");
+    await expect(draft).toHaveValue(afterPaste);
     await expect(dialog.locator("textarea")).toBeHidden();
     await page.screenshot({ path: `temp/verification/queue-edit/inline-${theme}.png` });
 

@@ -343,10 +343,14 @@ export function AssistantSetup({
                 persona: patch.persona,
                 planApproval: patch.planApproval,
                 dailyTokenBudget: patch.dailyTokenBudget,
+                perWakeTokenCap: patch.perWakeTokenCap,
+                chiefSoftContext: patch.chiefSoftContext,
+                chiefHardContext: patch.chiefHardContext,
                 workerSoftContext: patch.workerSoftContext,
                 workerHardContext: patch.workerHardContext,
                 workerCompactPercent: patch.workerCompactPercent,
                 workerHandoffPercent: patch.workerHandoffPercent,
+                voiceNarration: patch.voiceNarration,
                 proactiveSpeech: patch.proactiveSpeech,
                 keepAwakeWhileWorking: patch.keepAwakeWhileWorking,
                 keepAwakeWhileAway: patch.keepAwakeWhileAway,
@@ -360,6 +364,7 @@ export function AssistantSetup({
                 awayMinutes: patch.awayMinutes,
                 chiefWakeLimit: patch.chiefWakeLimit,
                 nudgeLimit: patch.nudgeLimit,
+                summaryRefreshMessages: patch.summaryRefreshMessages,
                 activeStart: patch.activeStart,
                 activeEnd: patch.activeEnd,
                 notificationPresent: patch.notificationPresent,
@@ -399,7 +404,22 @@ export function AssistantSetup({
       }
       footer={
         draft ? (
-          <ModalActions>
+          <ModalActions
+            start={
+              step === "identity" && (
+                <Button
+                  variant="ghost"
+                  disabled={pending}
+                  onClick={() => {
+                    setBuilderRequest("");
+                    setBuilderOpen(true);
+                  }}
+                >
+                  {t("Set up with AI")}
+                </Button>
+              )
+            }
+          >
             {voice && (
               <Button
                 variant="ghost"

@@ -6,6 +6,8 @@ import { Button } from "../../../../shared/ui/Button";
 import { Bot, ListBullet, Plus } from "../../../../shared/ui/icons";
 import { PaneHeader, type PaneHeaderProps } from "../../../../shared/ui/PaneHeader";
 import { TabList, TabPanel, Tabs, type TabItem } from "../../../../shared/ui/Tabs";
+import { isProjectLockedIn } from "../../../group-lock/public/lockState";
+import { useLockSnapshot } from "../../../group-lock/public/useGroupLock";
 import { openWorkBoardAt } from "../../../tasks/public/workBoard";
 import { useProjectCrews } from "../../model/crewClient";
 import { consumeCrewsPageRequest, usePendingCrewsPageRequest } from "../../model/crewsPage";
@@ -54,7 +56,14 @@ export function CrewsPage({
   const state = useProjectCrews(cwd);
   const [picked, setPicked] = useState<CrewsTab | null>(null);
   // The run a landing request asked for, shown in the work dialog over the page.
-  const [run, setRun] = useState<{ definitionId?: string; runId: string } | null>(null);
+  const [run, setRun] = useState<{ cwd?: string; definitionId?: string; runId: string } | null>(
+    null,
+  );
+  const lock = useLockSnapshot();
+  const runCwd = run?.cwd ?? cwd;
+  const runLocked = !!run && isProjectLockedIn(lock, runCwd);
+  const linkedRunCwd = !runLocked && runCwd !== cwd ? runCwd : "";
+  const linkedRunState = useProjectCrews(linkedRunCwd, !!linkedRunCwd);
   const [newMemberOpen, setNewMemberOpen] = useState(false);
   const request = usePendingCrewsPageRequest();
   // A landing request is applied while rendering, once per nonce; the store is cleared after commit.
@@ -62,7 +71,15 @@ export function CrewsPage({
   if (request && request.nonce !== appliedNonce) {
     setAppliedNonce(request.nonce);
     if (request.tab) setPicked(request.tab);
-    if (request.runId) setRun({ definitionId: request.definitionId, runId: request.runId });
+    if (request.runId) {
+      setRun(
+        isProjectLockedIn(lock, request.cwd ?? cwd)
+          ? null
+          : { cwd: request.cwd, definitionId: request.definitionId, runId: request.runId },
+      );
+    }
+  } else if (runLocked) {
+    setRun(null);
   }
   useEffect(() => {
     // The request is applied during render above; clearing it after commit lets the next one land.
@@ -140,6 +157,9 @@ export function CrewsPage({
                   cwd={cwd}
                   data={data}
                   setDialog={setDialog}
+                  onOpenRun={(selected) =>
+                    setRun({ cwd, definitionId: selected.definition.id, runId: selected.id })
+                  }
                   onOpenSession={onOpenSession}
                 />
               ) : (
@@ -159,11 +179,11 @@ export function CrewsPage({
         </TabPanel>
       </Tabs>
       <CrewDialogHost cwd={cwd} state={state} dialog={dialog} setDialog={setDialog} />
-      {run ? (
+      {run && !runLocked ? (
         <CrewManagementDialog
-          key={run.runId}
-          cwd={cwd}
-          state={state}
+          key={`${runCwd}:${run.runId}`}
+          cwd={runCwd}
+          state={linkedRunCwd ? linkedRunState : state}
           definitionId={run.definitionId}
           initialRunId={run.runId}
           renderCoordinator={renderCoordinator}

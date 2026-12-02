@@ -67,13 +67,13 @@ function dayKey(time: number): string {
  * run time and sessions come from its recorded turns. Nothing is priced here.
  */
 function summarizeWindow(
-  usage: readonly AccountUsage[],
+  samples: ReturnType<typeof usageSamples>,
   turns: readonly UsageTurn[],
   pricing: UsagePricing,
   window: UsageWindow,
 ): { totals: TodayTotals; projects: TodayProject[] } {
   const filters = emptyUsageFilters();
-  const logs = filterUsage(usageSamples(usage, pricing, noGroup), filters, window);
+  const logs = filterUsage(samples, filters, window);
   const runtime = durationSamples(turns, window, filters, noGroup);
   const rows = usageBreakdown([...logs, ...runtime], "project", "cost");
   const projects = new Map<string, TodayProject>();
@@ -136,7 +136,8 @@ export function summarizeToday(input: {
 }): TodayData {
   const { usage, turns, pricing, period, now } = input;
   const window = todayWindow(period, now);
-  const whole = summarizeWindow(usage, turns, pricing, window);
+  const samples = usageSamples(usage, pricing, noGroup);
+  const whole = summarizeWindow(samples, turns, pricing, window);
   const days: TodayDay[] = [];
   for (const cursor = new Date(window.start); cursor.getTime() < window.end;) {
     const start = cursor.getTime();
@@ -145,7 +146,9 @@ export function summarizeToday(input: {
     days.push({
       key: dayKey(start),
       start,
-      ...summarizeWindow(usage, turns, pricing, { start, end }).totals,
+      ...(start === window.start && end === window.end
+        ? whole.totals
+        : summarizeWindow(samples, turns, pricing, { start, end }).totals),
     });
   }
   return {

@@ -152,6 +152,7 @@ export function useContentData(
     snapshot: combined,
     programs: programs.data ?? [],
     loading: snapshot.isPending,
+    programsLoading: programs.isPending,
     /** Jobs scheduled in the requested `range`; empty until that window has loaded. */
     scheduledJobs: scheduled.data?.jobs ?? [],
     scheduledCampaigns: scheduled.data?.campaigns ?? [],

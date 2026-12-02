@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { Heading } from "../../../../shared/ui/Heading";
@@ -7,8 +7,10 @@ import { Text } from "../../../../shared/ui/Text";
 import { TextField } from "../../../../shared/ui/TextField";
 import { Tooltip } from "../../../../shared/ui/Tooltip";
 import { useLiveBrowserView, type LiveBrowserViewStatus } from "../../hooks/useLiveBrowserView";
+import { useSocialPending } from "../../hooks/useSocialPending";
 import type { BrowserViewInput } from "../../model/socialActions";
 import type { SocialClient } from "../../model/socialClient";
+import { socialQueryScope } from "../../model/socialQuery";
 
 export type LiveBrowserPanelProps = {
   client: SocialClient;
@@ -18,24 +20,33 @@ export type LiveBrowserPanelProps = {
 };
 
 /** Live view of one account's hidden browser window. The owner clicks, types and presses keys here. */
-export function LiveBrowserPanel({ client, accountId, onClose }: LiveBrowserPanelProps) {
+export function LiveBrowserPanel(props: LiveBrowserPanelProps) {
+  const [, scope] = socialQueryScope(props.client);
+  return <BrowserWindow key={JSON.stringify([scope, props.accountId])} {...props} />;
+}
+
+function BrowserWindow({ client, accountId, onClose }: LiveBrowserPanelProps) {
   const { frame, status, details, retry, markError } = useLiveBrowserView(client, accountId);
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
+  const pending = useSocialPending();
+  const busy = pending.is("input");
+  const canInteract = status === "live" && frame !== null && !busy;
+  const statusId = useId();
+  const interactionStatusId = status === "live" ? undefined : statusId;
+  const busyReason = busy ? t("Wait for the current action to finish.") : undefined;
   const imageRef = useRef<HTMLImageElement>(null);
 
-  const send = async (event: BrowserViewInput): Promise<boolean> => {
-    setBusy(true);
-    try {
-      await client.browserViewInput(accountId, event);
-      return true;
-    } catch (cause) {
-      markError(client, accountId, cause);
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
+  const send = (event: BrowserViewInput) =>
+    pending.run("input", async () => {
+      if (!canInteract || document.hidden) return false;
+      try {
+        await client.browserViewInput(accountId, event);
+        return true;
+      } catch (cause) {
+        markError(client, accountId, cause);
+        return false;
+      }
+    });
 
   const sendInput = (event: BrowserViewInput) => {
     void send(event).catch((cause: unknown) => markError(client, accountId, cause));
@@ -82,17 +93,25 @@ export function LiveBrowserPanel({ client, accountId, onClose }: LiveBrowserPane
         </Button>
       </header>
       {status === "error" ? (
-        <InlineError details={details} retry={{ onRetry: retry }}>
+        <InlineError id={statusId} details={details} retry={{ onRetry: retry }}>
           {t("The live view is unavailable.")}
         </InlineError>
       ) : status !== "live" ? (
-        <Text as="p" tone="secondary">
+        <Text as="p" tone="secondary" id={statusId}>
           {message[status]}
         </Text>
       ) : null}
       {frame ? (
         <Tooltip asChild label={message.live}>
-          <Button variant="item" layout="media" type="button" onClick={onImageClick}>
+          <Button
+            variant="item"
+            layout="media"
+            type="button"
+            disabled={!canInteract}
+            disabledReason={busyReason}
+            aria-describedby={interactionStatusId}
+            onClick={onImageClick}
+          >
             <img
               ref={imageRef}
               src={`data:image/jpeg;base64,${frame.jpegBase64}`}
@@ -112,14 +131,22 @@ export function LiveBrowserPanel({ client, accountId, onClose }: LiveBrowserPane
           onChange={(event) => setText(event.target.value)}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" size="sm" disabled={busy || !text.length}>
+          <Button
+            type="submit"
+            size="sm"
+            disabled={!canInteract || !text.length}
+            disabledReason={busyReason}
+            aria-describedby={interactionStatusId}
+          >
             {t("Type into the page")}
           </Button>
           <Button
             type="button"
             size="sm"
             variant="secondary"
-            disabled={busy}
+            disabled={!canInteract}
+            disabledReason={busyReason}
+            aria-describedby={interactionStatusId}
             onClick={() => sendInput({ type: "key", key: "Enter" })}
           >
             {t("Press Enter")}
@@ -128,7 +155,9 @@ export function LiveBrowserPanel({ client, accountId, onClose }: LiveBrowserPane
             type="button"
             size="sm"
             variant="secondary"
-            disabled={busy}
+            disabled={!canInteract}
+            disabledReason={busyReason}
+            aria-describedby={interactionStatusId}
             onClick={() => sendInput({ type: "key", key: "Tab" })}
           >
             {t("Press Tab")}

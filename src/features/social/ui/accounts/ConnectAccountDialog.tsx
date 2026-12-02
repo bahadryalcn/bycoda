@@ -32,6 +32,7 @@ export type ConnectAccountDialogProps = {
   onClose(): void;
   /** Called with the new account id; the screen opens its detail to finish the connection. */
   onCreated(accountId: string): void;
+  onEmailCreated(): void;
 };
 
 export function accountTypeText(id: string): string {
@@ -70,6 +71,7 @@ export function ConnectAccountDialog({
   initialProjectId,
   onClose,
   onCreated,
+  onEmailCreated,
 }: ConnectAccountDialogProps) {
   const formId = useId();
   const [kind, setKind] = useState<"account" | "email" | "signup">("account");
@@ -98,7 +100,7 @@ export function ConnectAccountDialog({
       <EmailAccountDialog
         client={client}
         onClose={onClose}
-        onCreated={onCreated}
+        onSaved={onEmailCreated}
         onSwitchToAccount={(next) => {
           choosePlatform(next);
           setKind("account");
@@ -126,7 +128,8 @@ export function ConnectAccountDialog({
     if (!accountTypesFor(platform, next).includes(accountType))
       setAccountType(accountTypesFor(platform, next)[0] ?? "");
   };
-  // An empty name is obvious from the required field, so the button is off without a sentence.
+  const creating = is("create");
+  const creatingReason = t("Wait for the account to be created.");
   const blocked = !name.trim() || !accountType;
   const blockedReason = !name.trim()
     ? t("Enter a name first.")
@@ -149,15 +152,15 @@ export function ConnectAccountDialog({
     <Modal
       title={t("Connect account")}
       onClose={() => {
-        if (!is("create")) onClose();
+        if (!creating) onClose();
       }}
       size="md"
       footer={
         <ModalActions>
           <Button
             variant="ghost"
-            disabled={is("create")}
-            disabledReason={t("Wait for the account to be created.")}
+            disabled={creating}
+            disabledReason={creatingReason}
             onClick={onClose}
           >
             {t("Cancel")}
@@ -166,7 +169,7 @@ export function ConnectAccountDialog({
             type="submit"
             form={formId}
             variant="primary"
-            loading={is("create")}
+            loading={creating}
             disabled={blocked}
             disabledReason={blockedReason}
           >
@@ -180,11 +183,12 @@ export function ConnectAccountDialog({
         className="social-field-row"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!blocked) submit();
+          if (!blocked && !creating) submit();
         }}
       >
         <ProviderSelect
           value={platform}
+          disabled={creating}
           onChange={(value) => (value === "email" ? setKind("email") : choosePlatform(value))}
         />
         {/* A single valid choice is not a question: the select appears only when there is a pick. */}
@@ -192,6 +196,7 @@ export function ConnectAccountDialog({
           <Select
             label={t("How to connect")}
             value={method}
+            disabled={creating}
             options={methods.map((item) => ({
               value: item,
               label: methodText(item),
@@ -203,6 +208,7 @@ export function ConnectAccountDialog({
           <Select
             label={t("Account type")}
             value={accountType}
+            disabled={creating}
             options={types.map((item) => ({
               value: item,
               label: accountTypeText(item),
@@ -214,6 +220,7 @@ export function ConnectAccountDialog({
           label={t("Name")}
           value={name}
           maxLength={200}
+          disabled={creating}
           required
           onChange={(event) => setName(event.currentTarget.value)}
         />
@@ -221,6 +228,8 @@ export function ConnectAccountDialog({
           {projects.map((project) => (
             <Checkbox
               checked={picked.includes(project.id)}
+              disabled={creating}
+              disabledReason={creatingReason}
               onChange={(event) =>
                 setPicked(
                   event.target.checked
@@ -237,7 +246,13 @@ export function ConnectAccountDialog({
         </FieldGroup>
         {canCreateAccount(platform, method) ? (
           <div className="social-dialog-links">
-            <Button variant="link" size="sm" onClick={() => setKind("signup")}>
+            <Button
+              variant="link"
+              size="sm"
+              disabled={creating}
+              disabledReason={creatingReason}
+              onClick={() => setKind("signup")}
+            >
               {t("Create a new {p0} account instead", {
                 p0: SOCIAL_PLATFORM_NAMES[platform],
               })}

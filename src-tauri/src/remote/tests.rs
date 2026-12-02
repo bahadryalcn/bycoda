@@ -18,17 +18,23 @@ fn social_peer_authority_requires_a_stable_host_reachable_endpoint_before_enroll
     }
 }
 #[test]
-fn window_list_outlives_stream_detach_and_closes_with_its_window() {
+fn window_rpc_outlives_stream_detach_and_closes_with_its_window() {
     use crate::host_ws::tests::{accept, hello, next, result, Server};
     let (seen, received) = std::sync::mpsc::sync_channel(1);
     let (respond, response) = tokio::sync::oneshot::channel();
     let server = Server::spawn(move |listener| async move {
         let mut socket = accept(&listener).await;
-        hello(&mut socket, &["sessions.list"], "host.1").await;
+        hello(&mut socket, &["models.list", "sessions.list"], "host.1").await;
         let first = next(&mut socket).await;
+        assert_eq!(first["method"], "models.list");
         seen.send(()).unwrap();
         response.await.unwrap();
-        result(&mut socket, &first, serde_json::json!([])).await;
+        result(
+            &mut socket,
+            &first,
+            serde_json::json!({"models": {}, "errors": {}}),
+        )
+        .await;
         let _second = next(&mut socket).await;
         seen.send(()).unwrap();
         // Allow the real window-close path to cancel this pending read.
@@ -38,43 +44,35 @@ fn window_list_outlives_stream_detach_and_closes_with_its_window() {
     let state = super::RemoteConnections::default();
     let route = server.route();
     let label = "main";
-    let hold = |method| {
-        state
-            .window_lists
-            .begin(&state.ws, "machine.1", label, method)
-    };
-    let first_hold = hold("sessions.list").unwrap();
-    let second_hold = hold("projects.list").unwrap();
+    let hold = || state.window_requests.begin(&state.ws, "machine.1", label);
+    let first_hold = hold();
+    let second_hold = hold();
     let owner = first_hold.owner.clone();
     assert_eq!(owner, second_hold.owner);
-    assert!(hold("commands.dispatch").is_none());
     state
         .ws
         .attach(&route, label, std::sync::Arc::new(|_| {}))
         .unwrap();
-    let list = || {
+    let request = |method, params| {
         state
             .ws
-            .begin_request(
-                &route,
-                &owner,
-                "sessions.list",
-                serde_json::json!({"projectId":"p"}),
-                Default::default(),
-            )
+            .begin_request(&route, &owner, method, params, Default::default())
             .unwrap()
     };
-    let one = list();
+    let one = request("models.list", serde_json::json!({}));
     received
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap();
     state
-        .window_lists
+        .window_requests
         .detach_stream(&state.ws, "machine.1", label);
     respond.send(()).unwrap();
-    assert_eq!(one.wait().unwrap().result, serde_json::json!([]));
+    assert_eq!(
+        one.wait().unwrap().result,
+        serde_json::json!({"models": {}, "errors": {}})
+    );
     drop(first_hold);
-    let two = list();
+    let two = request("sessions.list", serde_json::json!({"projectId":"p"}));
     received
         .recv_timeout(std::time::Duration::from_secs(3))
         .unwrap();
@@ -83,7 +81,7 @@ fn window_list_outlives_stream_detach_and_closes_with_its_window() {
 }
 
 #[test]
-fn window_list_retires_its_socket_after_detach_and_last_read() {
+fn window_rpc_retires_its_socket_after_detach_and_last_request() {
     use crate::host_ws::tests::{accept, hello, next, result, Server};
     use futures_util::StreamExt;
     let (closed, received) = std::sync::mpsc::channel();
@@ -96,14 +94,9 @@ fn window_list_retires_its_socket_after_detach_and_last_read() {
         let _ = closed.send(());
     });
     let state = super::RemoteConnections::default();
-    let hold = |method| {
-        state
-            .window_lists
-            .begin(&state.ws, "machine.1", "main", method)
-            .unwrap()
-    };
-    let one = hold("sessions.list");
-    let two = hold("projects.list");
+    let hold = || state.window_requests.begin(&state.ws, "machine.1", "main");
+    let one = hold();
+    let two = hold();
     let route = server.route();
     state
         .ws
@@ -120,7 +113,7 @@ fn window_list_retires_its_socket_after_detach_and_last_read() {
         )
         .unwrap();
     state
-        .window_lists
+        .window_requests
         .detach_stream(&state.ws, "machine.1", "main");
     drop(one);
     assert!(reply.disclose().is_ok());
@@ -2450,6 +2443,27 @@ fn serve_once(reply: String) -> (String, std::sync::mpsc::Receiver<String>) {
         stream.write_all(reply.as_bytes()).unwrap();
     });
     (endpoint, received)
+}
+
+#[test]
+fn provider_binary_unavailable_keeps_its_http_error_code() {
+    let (endpoint, _received) = serve_once(http_reply(
+        "400 Bad Request",
+        "",
+        r#"{"error":"Provider CLI is missing","code":"PROVIDER_BINARY_UNAVAILABLE"}"#,
+    ));
+    let error = super::rpc(
+        &endpoint,
+        "fixture-token",
+        Some("fixture-env"),
+        "harness.command",
+        serde_json::json!({"command":"binary.resolve","args":{"provider":"codex"}}),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error,
+        "Host rejected request: [PROVIDER_BINARY_UNAVAILABLE] Provider CLI is missing"
+    );
 }
 
 #[test]

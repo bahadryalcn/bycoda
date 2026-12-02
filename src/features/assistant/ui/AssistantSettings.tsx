@@ -20,8 +20,10 @@ import type {
 } from "../../../shared/model/host-contracts/assistant";
 import type { assistantRequest } from "../model/assistantClient";
 import type { ManualSupervisionController } from "../model/assistantManual";
-import { Badge } from "../../../shared/ui/Badge";
+import { assistantWorkPresetText } from "../model/assistantWorkPresets";
 import { Button } from "../../../shared/ui/Button";
+import { Disclosure } from "../../../shared/ui/Disclosure";
+import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { Modal } from "../../../shared/ui/Modal";
 import { Tab, TabList, TabPanel, Tabs } from "../../../shared/ui/Tabs";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -36,6 +38,7 @@ import {
   UserRound,
 } from "../../../shared/ui/icons";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Text } from "../../../shared/ui/Text";
 import { AssistantProfileFields, type ProfileSection } from "./AssistantProfileFields";
 import { PresenceStatusRow } from "./settings/PresenceStatusRow";
 import { ManualSessionSupervision } from "./ManualSessionSupervision";
@@ -62,6 +65,7 @@ import {
   computerPermissionMode,
   DEFAULT_CRITICAL_EXCLUSIONS,
   effectiveConsent,
+  nativeConsentDiffers,
   nativeConsentFromGrant,
   type AssistantAccessChoice,
   type NativeConsent,
@@ -91,21 +95,15 @@ function permissionLevelLabel(level: NonNullable<AssistantProfilePatch["permissi
   return t("Everything");
 }
 
-/** What the native app enforces on this device for the selected Host, not the Host mirror. */
-function nativeConsentDescription(native: NativeConsent, changed: boolean) {
-  if (changed) return t("Save to apply the permission you chose on this device.");
+/** Recovery for a device grant that could not be used. */
+function nativeConsentDescription(native: Exclude<NativeConsent, { state: "active" }>) {
   if (native.state === "loading") return t("Reading the permission saved on this device.");
   if (native.state === "failed")
     return t("The permission saved on this device could not be read. Reopen settings.");
   if (native.state === "missing")
     return t("No standing permission is saved on this device. Every operation asks first.");
-  if (native.state === "other-credentials")
-    return t(
-      "The saved permission belongs to other Host credentials, so every operation asks first. Renew it on Save to use it again.",
-    );
   return t(
-    "Standing permission on this device: {p0}. It stays with the selected Host until changed.",
-    { p0: permissionLevelLabel(native.permissionLevel) },
+    "The saved permission belongs to other Host credentials, so every operation asks first. Renew it on Save to use it again.",
   );
 }
 
@@ -244,6 +242,20 @@ export function AssistantSettings({
     consentDirty || JSON.stringify(draft) !== savedDraft || retention !== savedRetention;
   const anyDirty = profileDirty || projectState.dirty || computerState.dirty || foldersState.dirty;
   const busy = pending || projectState.pending || computerState.pending || foldersState.pending;
+  const renewOnSave = draft.permissionLevel && (
+    <Button
+      type="button"
+      variant="ghost"
+      disabled={busy}
+      onClick={() => {
+        consentChanged.current = true;
+        setConsentDirty(true);
+        setSavedNotice(false);
+      }}
+    >
+      {t("Renew on Save")}
+    </Button>
+  );
   const saved = savedNotice && !anyDirty;
   const changes = anyDirty
     ? assistantChanges({
@@ -273,12 +285,7 @@ export function AssistantSettings({
     setFoldersState(state);
     if (state.dirty) setSavedNotice(false);
   }, []);
-  const showPermissionControls = customAccessOpen || access === "custom";
   function chooseAccess(choice: string) {
-    if (choice === "custom") {
-      if (!busy) setCustomAccessOpen(true);
-      return;
-    }
     if (
       (choice !== "ask" && choice !== "full" && choice !== "autonomy") ||
       busy ||
@@ -320,6 +327,7 @@ export function AssistantSettings({
     setConsentDirty(false);
     setProblem(null);
     setSavedNotice(false);
+    setCustomAccessOpen(false);
     setFormKey((current) => current + 1);
   }
   async function saveProfile() {
@@ -410,7 +418,7 @@ export function AssistantSettings({
     } catch (cause) {
       if (savingAccess) {
         setPage("access");
-        setCustomAccessOpen(true);
+        if (shownInline) setCustomAccessOpen(true);
       }
       if (!shownInline) setProblem(describeRemoteError(cause));
       return false;
@@ -538,7 +546,7 @@ export function AssistantSettings({
                           setBuilderOpen(true);
                         }}
                       >
-                        {t("Create with AI")}
+                        {t("Set up with AI")}
                       </Button>
                     }
                   >
@@ -547,7 +555,15 @@ export function AssistantSettings({
                   <Group title={t("Conversation")}>
                     {profile("language")}
                     {profile("personality")}
-                    {profile("behavior")}
+                    <Disclosure
+                      summary={t("Conversation style")}
+                      variant="row"
+                      chevron="end"
+                      defaultOpen={languageFlow.review?.keys.has("persona")}
+                    >
+                      {profile("persona")}
+                      {profile("behavior")}
+                    </Disclosure>
                   </Group>
                 </>,
               )}
@@ -580,16 +596,7 @@ export function AssistantSettings({
                     {profile("presence")}
                     <PresenceStatusRow snapshot={snapshot} draft={draft} />
                   </Group>
-                  <Group
-                    title={t("Notifications")}
-                    action={
-                      snapshot.capabilities.observationTasks === true ? undefined : (
-                        <Badge tone="warning" size="xs">
-                          {t("Readiness not confirmed")}
-                        </Badge>
-                      )
-                    }
-                  >
+                  <Group title={t("Notifications")}>
                     {profile("notifications")}
                     <AssistantTelegramNotifications
                       request={assistantRequest}
@@ -606,52 +613,27 @@ export function AssistantSettings({
               {tab(
                 "access",
                 <>
-                  <Group title={t("Permissions")}>
-                    <AssistantStandingConsentFields
-                      value={draft}
-                      projects={projects}
-                      pending={busy}
-                      onChange={(patch) => {
-                        consentChanged.current = true;
-                        setConsentDirty(true);
-                        setSavedNotice(false);
-                        setDraft((current) => ({ ...current, ...patch }));
-                        // Computer use follows this permission; it has no setting of its own.
-                        computerAccess.current?.(computerPermissionMode({ ...draft, ...patch }));
-                      }}
-                    />
-                    <Row
-                      label={t("Computer access")}
-                      descriptionVisible
-                      description={nativeConsentDescription(nativeConsent, consentDirty)}
-                    >
-                      {draft.permissionLevel && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          disabled={busy || nativeConsent.state === "loading"}
-                          disabledReason={
-                            nativeConsent.state === "loading"
-                              ? t("Wait for the computer access check to finish.")
-                              : undefined
-                          }
-                          onClick={() => {
-                            consentChanged.current = true;
-                            setConsentDirty(true);
-                            setSavedNotice(false);
-                          }}
-                        >
-                          {t("Renew on Save")}
-                        </Button>
-                      )}
-                    </Row>
-                    <Row
-                      label={t("Access presets")}
-                      stacked
-                      description={t(
-                        "Configures existing job, folder and computer permissions. Assistant authority and critical exclusions still apply.",
-                      )}
-                    >
+                  <Group
+                    title={t("Access presets")}
+                    info={
+                      <InfoPopover>
+                        <Text as="p" size="secondary">
+                          {t("Work and ask")}. {assistantWorkPresetText("ask").description}
+                        </Text>
+                        <Text as="p" size="secondary">
+                          {t("Full access")}.{" "}
+                          {t(
+                            "The assistant can use any app, launch apps, use the clipboard and use physical input without asking, even while you are away. Stop computer use and the emergency shortcut always work.",
+                          )}
+                        </Text>
+                        <Text as="p" size="secondary">
+                          {t("Full autonomy")}.{" "}
+                          {assistantWorkPresetText("full-autonomy").description}
+                        </Text>
+                      </InfoPopover>
+                    }
+                  >
+                    <Row label={null} stacked>
                       <SegmentedControl
                         label={t("Access presets")}
                         value={access}
@@ -675,32 +657,54 @@ export function AssistantSettings({
                             icon: <Sparkles className="icon-sm" />,
                             disabled: busy || access === "loading",
                           },
-                          {
-                            value: "custom",
-                            label: t("Custom"),
-                            icon: <SlidersHorizontal className="icon-sm" />,
-                            disabled: busy,
-                          },
                         ]}
                       />
                     </Row>
+                    {!consentDirty && nativeConsent.state !== "active" && (
+                      <Row
+                        label={t("On this computer")}
+                        descriptionVisible
+                        description={nativeConsentDescription(nativeConsent)}
+                      >
+                        {(nativeConsent.state === "missing" ||
+                          nativeConsent.state === "other-credentials") &&
+                          renewOnSave}
+                      </Row>
+                    )}
                   </Group>
-                  {showPermissionControls && (
-                    <Group
-                      title={t("Customize access")}
-                      action={
-                        access !== "custom" ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setCustomAccessOpen(false)}
-                          >
-                            {t("Done")}
-                          </Button>
-                        ) : undefined
-                      }
-                    >
+                  <Disclosure
+                    summary={t("Customize access")}
+                    variant="row"
+                    chevron="end"
+                    summaryActions={
+                      access === "custom" ? <Text tone="secondary">{t("Custom")}</Text> : undefined
+                    }
+                    open={customAccessOpen}
+                    onOpenChange={setCustomAccessOpen}
+                  >
+                    <Group title={t("Permission")}>
+                      {nativeConsent.state === "active" &&
+                        !consentDirty &&
+                        nativeConsentDiffers(nativeConsent, draft) && (
+                          <Row label={t("On this computer")}>
+                            <Text>{permissionLevelLabel(nativeConsent.permissionLevel)}</Text>
+                            {renewOnSave}
+                          </Row>
+                        )}
+                      <AssistantStandingConsentFields
+                        value={draft}
+                        projects={projects}
+                        pending={busy}
+                        onChange={(patch) => {
+                          consentChanged.current = true;
+                          setConsentDirty(true);
+                          setSavedNotice(false);
+                          setDraft((current) => ({ ...current, ...patch }));
+                          computerAccess.current?.(computerPermissionMode({ ...draft, ...patch }));
+                        }}
+                      />
+                    </Group>
+                    <Group title={t("Job permissions")}>
                       {profile("jobs")}
                       {draft.execution ? (
                         profile("permissions")
@@ -712,16 +716,15 @@ export function AssistantSettings({
                         />
                       )}
                     </Group>
-                  )}
-                  <Group title={t("Folders and commands")}>
-                    <AssistantFoldersSettings
-                      request={assistantRequest}
-                      saveRef={foldersSave}
-                      onDraftStateChange={changeFoldersState}
-                      showPermissionControls={showPermissionControls}
-                      accessRef={foldersAccess}
-                    />
-                  </Group>
+                    <Group title={t("Folders and commands")}>
+                      <AssistantFoldersSettings
+                        request={assistantRequest}
+                        saveRef={foldersSave}
+                        onDraftStateChange={changeFoldersState}
+                        accessRef={foldersAccess}
+                      />
+                    </Group>
+                  </Disclosure>
                   <Group
                     title={t("Computer use")}
                     action={<RefreshButton onClick={() => computerRefresh.current?.()} />}
@@ -730,7 +733,6 @@ export function AssistantSettings({
                       saveRef={computerSave}
                       refreshRef={computerRefresh}
                       onDraftStateChange={changeComputerState}
-                      showPermissionControls={showPermissionControls}
                       accessRef={computerAccess}
                     />
                   </Group>
@@ -755,28 +757,11 @@ export function AssistantSettings({
                       onDraftStateChange={changeProjectState}
                     />
                   </Group>
-                  <Group title={t("Ready for 24/7")}>
-                    <AlwaysOnChecklist
-                      request={assistantRequest}
-                      snapshot={snapshot}
-                      onOpen={(target) => {
-                        if (target === "setup") requestLeave(onSetup);
-                        else {
-                          setPage(target === "access" ? "access" : "work");
-                          if (target === "access") setCustomAccessOpen(true);
-                          if (contentRef.current) contentRef.current.scrollTop = 0;
-                        }
-                      }}
-                    />
-                  </Group>
                 </>,
               )}
               {tab(
                 "advanced",
                 <>
-                  <Group title={t("Cost and context")} info={<AssistantCostInfo />}>
-                    {profile("cost")}
-                  </Group>
                   <Group title={t("Retention and usage")}>
                     <AssistantRetentionField
                       value={retention}
@@ -789,6 +774,23 @@ export function AssistantSettings({
                       }}
                     />
                   </Group>
+                  <Group title={t("Cost and context")} info={<AssistantCostInfo />}>
+                    {profile("cost")}
+                  </Group>
+                  <Disclosure summary={t("Ready for 24/7")} variant="row" chevron="end">
+                    <AlwaysOnChecklist
+                      request={assistantRequest}
+                      snapshot={snapshot}
+                      onOpen={(target) => {
+                        if (target === "setup") requestLeave(onSetup);
+                        else {
+                          setPage(target === "access" ? "access" : "work");
+                          if (target === "access") setCustomAccessOpen(true);
+                          if (contentRef.current) contentRef.current.scrollTop = 0;
+                        }
+                      }}
+                    />
+                  </Disclosure>
                 </>,
               )}
             </ProfileRowsProvider>

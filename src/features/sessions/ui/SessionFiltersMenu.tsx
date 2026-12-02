@@ -35,8 +35,6 @@ type Props = {
   settled?: boolean;
   allowedTimeFilters?: readonly SessionTimeFilter[];
   defaultFilters?: SessionSidebarFilters;
-  listView?: GlobalSessionListView;
-  onListViewChange?: (view: GlobalSessionListView) => void;
 };
 
 const DENSITY_OPTIONS: { id: SessionListDensity; label: string }[] = [
@@ -98,8 +96,6 @@ export function SessionFiltersMenu({
   settled = false,
   allowedTimeFilters,
   defaultFilters = DEFAULT_SESSION_SIDEBAR_FILTERS,
-  listView,
-  onListViewChange,
 }: Props) {
   const t = useT();
   const hiddenHarnesses = new Set(filters.hiddenHarnesses);
@@ -144,45 +140,6 @@ export function SessionFiltersMenu({
     (option) => !allowedTimeFilters || allowedTimeFilters.includes(option.id),
   );
   const items: DropdownMenuItem[] = [
-    ...(listView && onListViewChange
-      ? [
-          toggle(
-            check("group:project", t("Group by project"), listView.groupBy === "project", {
-              icon: <FolderTree className="icon-xs" />,
-            }),
-            () =>
-              onListViewChange({
-                ...listView,
-                groupBy: listView.groupBy === "project" ? "none" : "project",
-              }),
-          ),
-          toggle(
-            check("group:state", t("Group by state"), listView.groupBy === "state", {
-              icon: <CircleDot className="icon-xs" />,
-            }),
-            () =>
-              onListViewChange({
-                ...listView,
-                groupBy: listView.groupBy === "state" ? "none" : "state",
-              }),
-          ),
-          {
-            kind: "item" as const,
-            id: "sort",
-            label: t("Sort"),
-            icon: <ArrowDown className="icon-xs" />,
-            submenu: [
-              toggle(radio("sort:newest", t("Newest first"), listView.sort === "newest"), () =>
-                onListViewChange({ ...listView, sort: "newest" }),
-              ),
-              toggle(radio("sort:oldest", t("Oldest first"), listView.sort === "oldest"), () =>
-                onListViewChange({ ...listView, sort: "oldest" }),
-              ),
-            ],
-          },
-          { kind: "sep" as const },
-        ]
-      : []),
     {
       kind: "group",
       id: "show",
@@ -273,19 +230,64 @@ export function SessionViewMenu({
   y,
   onClose,
   canImport = false,
-}: Pick<Props, "x" | "y" | "onClose"> & { canImport?: boolean }) {
+  organization,
+}: Pick<Props, "x" | "y" | "onClose"> & {
+  canImport?: boolean;
+  organization?: { view: GlobalSessionListView; onChange: (view: GlobalSessionListView) => void };
+}) {
   const t = useT();
   const display = useSessionListDisplay();
   const fields = [
     { id: "showModel" as const, label: t("Show model") },
     { id: "showBranch" as const, label: t("Show branch") },
   ];
+  const grouping = [
+    { id: "project", label: t("Project"), icon: <FolderTree className="icon-xs" /> },
+    { id: "state", label: t("Status"), icon: <CircleDot className="icon-xs" /> },
+    { id: "none", label: t("No grouping"), icon: undefined },
+  ] as const;
+  const sorts = [
+    { id: "newest", label: t("Newest first") },
+    { id: "oldest", label: t("Oldest first") },
+  ] as const;
+  const organizationItems: DropdownMenuItem[] = organization
+    ? [
+        {
+          kind: "group",
+          id: "grouping",
+          label: t("Group by"),
+          items: grouping.map(({ id, label, icon }) => ({
+            kind: "item",
+            id,
+            label,
+            icon,
+            checked: organization.view.groupBy === id,
+            selectionRole: "radio",
+          })),
+        },
+        {
+          kind: "item",
+          id: "sort",
+          label: t("Sort"),
+          icon: <ArrowDown className="icon-xs" />,
+          submenu: sorts.map(({ id, label }) => ({
+            kind: "item",
+            id,
+            label,
+            checked: organization.view.sort === id,
+            selectionRole: "radio",
+          })),
+        },
+        { kind: "sep" },
+      ]
+    : [];
   return (
     <DropdownMenu
       anchor={{ x, y }}
       label={t("View")}
       size="sm"
       items={[
+        ...organizationItems,
         ...DENSITY_OPTIONS.map(({ id, label }): DropdownMenuAction => ({
           kind: "item",
           id,
@@ -309,6 +311,18 @@ export function SessionViewMenu({
       ]}
       closeOnSelect={false}
       onPick={(id) => {
+        if (organization) {
+          const group = grouping.find((option) => option.id === id);
+          const sort = sorts.find((option) => option.id === id);
+          if (group) {
+            organization.onChange({ ...organization.view, groupBy: group.id });
+            return;
+          }
+          if (sort) {
+            organization.onChange({ ...organization.view, sort: sort.id });
+            return;
+          }
+        }
         if (id === "import") {
           onClose();
           window.dispatchEvent(new Event(OPEN_SESSION_IMPORT_EVENT));

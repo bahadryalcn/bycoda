@@ -1273,7 +1273,18 @@ const Turn = memo(function Turn({
       ? item.block.id === searchCurrent
       : item.blocks.some((block) => block.id === searchCurrent);
   const renderItem = (item: TurnItem, itemIndex: number) =>
-    item.type === "subagents" ? (
+    item.type === "images" ? (
+      <div data-transcript-image-gallery={item.blocks.length > 1 ? "" : undefined}>
+        {item.blocks.map((block) => (
+          <GeneratedImage
+            key={block.id}
+            image={block.image}
+            generation={block.imageGeneration}
+            gallery={item.blocks.length > 1}
+          />
+        ))}
+      </div>
+    ) : item.type === "subagents" ? (
       <SubagentStack
         key={item.blocks[0].id}
         blocks={item.blocks}

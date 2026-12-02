@@ -224,11 +224,6 @@
   gap: 0.25rem;
 }
 
-.audience-search {
-  flex: 0 1 18rem;
-  min-width: 0;
-}
-
 .audience-panel-body {
   display: flex;
   flex-direction: column;

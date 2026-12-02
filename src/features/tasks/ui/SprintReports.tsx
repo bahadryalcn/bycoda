@@ -65,16 +65,27 @@ export function SprintReports({
   const t = useT();
   const locale = useLocale();
   const [refresh, setRefresh] = useState(0);
+  const [burndownOpen, setBurndownOpen] = useState(false);
+  const [velocityOpen, setVelocityOpen] = useState(false);
   // The Refresh button is an explicit action: its failure is always shown, while a
   // passing disconnect during an automatic read stays with the shared connection notice.
   const manualRead = useRef(false);
-  // The answer belongs to the inputs it was read for; any other key starts empty
-  // and loading, with no reset pass after render.
+  // Retain a selected report only within the same sprint and authorization scope.
   const [answer, setAnswer] = useState<{
     key: string;
+    selection: string;
     report: SprintReport | null;
+    error: string | null;
+  } | null>(null);
+  const [historyAnswer, setHistoryAnswer] = useState<{
+    key: string;
     history: SprintReport[];
     error: string | null;
+  } | null>(null);
+  const historyRead = useRef<{
+    key: string;
+    requests: Map<string, Promise<SprintReport>>;
+    reports: Promise<SprintReport[]>;
   } | null>(null);
   // Source freshness is measured against the shared minute clock, which pauses while hidden.
   const now = useMinuteNow();
@@ -90,7 +101,13 @@ export function SprintReports({
         return ref ? [sprintProjectKey(ref)] : [];
       }),
   );
-  const scopeKey = [...allowed].sort().join("|");
+  const scopeKey = JSON.stringify([
+    board.supported,
+    board.coordinatorEnvironmentId,
+    projectKey,
+    environmentId,
+    [...allowed].sort(),
+  ]);
   const matchesEnvironment = (key: string) =>
     !environmentId ||
     board.allowedProjects?.some(
@@ -100,55 +117,77 @@ export function SprintReports({
       const ref = board.taskRef(task);
       return ref?.environmentId === environmentId && sprintProjectKey(ref) === key;
     });
+  const completed = board.sprints
+    .filter(
+      (sprint) =>
+        (sprint.state === "completed" || sprint.state === "archived") &&
+        sprint.projects.some(
+          (project) =>
+            allowed.has(sprintProjectKey(project)) &&
+            (!projectKey || sprintProjectKey(project) === projectKey) &&
+            (!environmentId || project.environmentId === environmentId),
+        ),
+    )
+    .sort((a, b) => (a.completedAt ?? a.updatedAt) - (b.completedAt ?? b.updatedAt))
+    .slice(-12);
+  const historyKey = JSON.stringify([
+    scopeKey,
+    refresh,
+    completed.map(({ id, revision }) => [id, revision]),
+  ]);
+  const selectionKey = JSON.stringify([scopeKey, sprintId]);
   const readKey = JSON.stringify([
-    sprintId,
+    selectionKey,
     revision,
     sourceRevision,
     planningRevision,
-    board.supported,
-    board.coordinatorEnvironmentId,
-    projectKey,
-    environmentId,
-    scopeKey,
-    refresh,
+    historyKey,
   ]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reconcile reports with the current board scope and revisions.
   useEffect(() => {
     if (!board.supported) return;
     let cancelled = false;
-    const completed = board.sprints
-      .filter(
-        (sprint) =>
-          (sprint.state === "completed" || sprint.state === "archived") &&
-          sprint.projects.some(
-            (project) =>
-              allowed.has(sprintProjectKey(project)) &&
-              (!projectKey || sprintProjectKey(project) === projectKey) &&
-              (!environmentId || project.environmentId === environmentId),
-          ),
-      )
-      .sort((a, b) => (a.completedAt ?? a.updatedAt) - (b.completedAt ?? b.updatedAt))
-      .slice(-12);
-    void Promise.all([
-      sprintId ? board.report(sprintId) : Promise.resolve(null),
-      Promise.all(completed.map((sprint) => board.report(sprint.id))),
-    ]).then(
-      ([selected, reports]) => {
+    const explicit = manualRead.current;
+    manualRead.current = false;
+    const formatError = (reason: unknown) =>
+      (explicit ? presentRemoteError(reason, { explicit: true }) : presentRemoteError(reason)) ??
+      null;
+    let reads = historyRead.current?.key === historyKey ? historyRead.current : null;
+    const selected = sprintId ? (reads?.requests.get(sprintId) ?? board.report(sprintId)) : null;
+    if (!reads) {
+      const requests = new Map(
+        completed.map(({ id }) => [id, id === sprintId && selected ? selected : board.report(id)]),
+      );
+      reads = { key: historyKey, requests, reports: Promise.all(requests.values()) };
+      historyRead.current = reads;
+    }
+    void (selected ?? Promise.resolve(null)).then(
+      (report) => {
+        if (!cancelled) setAnswer({ key: readKey, selection: selectionKey, report, error: null });
+      },
+      (reason) => {
+        if (!cancelled)
+          setAnswer({
+            key: readKey,
+            selection: selectionKey,
+            report: null,
+            error: formatError(reason),
+          });
+      },
+    );
+    void reads.reports.then(
+      (history) => {
         if (cancelled) return;
-        manualRead.current = false;
-        setAnswer({ key: readKey, report: selected, history: reports, error: null });
+        // Older completed sprints can lack a frozen report and still change with source data.
+        if (history.some((report) => !report.frozen)) historyRead.current = null;
+        setHistoryAnswer((previous) =>
+          previous?.history === history ? previous : { key: historyKey, history, error: null },
+        );
       },
       (reason) => {
         if (cancelled) return;
-        const explicit = manualRead.current;
-        manualRead.current = false;
-        setAnswer({
-          key: readKey,
-          report: null,
-          history: [],
-          error: explicit
-            ? presentRemoteError(reason, { explicit: true })
-            : (presentRemoteError(reason) ?? null),
-        });
+        historyRead.current = null;
+        setHistoryAnswer({ key: historyKey, history: NO_REPORTS, error: formatError(reason) });
       },
     );
     return () => {
@@ -156,11 +195,12 @@ export function SprintReports({
     };
     // The controller is refreshed by source/planning revisions; callback identity is intentionally excluded.
   }, [readKey]);
-  const current = answer?.key === readKey ? answer : null;
+  const current = answer?.selection === selectionKey ? answer : null;
   const report = current?.report ?? null;
-  const history = current?.history ?? NO_REPORTS;
-  const error = current?.error ?? null;
-  const loading = board.supported && !current;
+  const history = historyAnswer?.key === historyKey ? historyAnswer.history : NO_REPORTS;
+  const historyError = historyAnswer?.key === historyKey ? historyAnswer.error : null;
+  const error = current?.error ?? historyError;
+  const loading = board.supported && current?.key !== readKey;
   const visibleKey = (key: string) =>
     allowed.has(key) && (!projectKey || key === projectKey) && matchesEnvironment(key);
   const totalsFor = (value: SprintReport) =>
@@ -269,7 +309,7 @@ export function SprintReports({
   const hasProjectBudget = projectRows.some(
     (row) => report!.sprint.projectCapacities[row.key] !== undefined,
   );
-  const velocity = history.map((item) => ({
+  const velocity = (velocityOpen ? history : NO_REPORTS).map((item) => ({
     key: item.sprint.id,
     label: item.sprint.name,
     axisLabel: item.sprint.name,
@@ -450,24 +490,31 @@ export function SprintReports({
             ) : (
               <EmptyState size="inline" description={t("No recorded sprint history yet.")} />
             )}
-            <Disclosure summary={t("Burndown data and scope changes")} variant="row">
-              <SprintDataTable
-                caption={t("Burndown data and scope changes")}
-                rowKey="key"
-                rows={scopedLedger.map((entry) => ({
-                  key: String(entry.sequence),
-                  time: new Date(entry.at).toLocaleString(locale),
-                  change: burndownChangeLabel(entry.kind),
-                  remaining: entry.totals!.remainingPoints,
-                  planned: entry.totals!.points,
-                }))}
-                columns={[
-                  { key: "time", label: t("Time") },
-                  { key: "change", label: t("Change") },
-                  { key: "remaining", label: t("Remaining points") },
-                  { key: "planned", label: t("Planned points") },
-                ]}
-              />
+            <Disclosure
+              summary={t("Burndown data and scope changes")}
+              variant="row"
+              open={burndownOpen}
+              onOpenChange={setBurndownOpen}
+            >
+              {burndownOpen ? (
+                <SprintDataTable
+                  caption={t("Burndown data and scope changes")}
+                  rowKey="key"
+                  rows={scopedLedger.map((entry) => ({
+                    key: String(entry.sequence),
+                    time: new Date(entry.at).toLocaleString(locale),
+                    change: burndownChangeLabel(entry.kind),
+                    remaining: entry.totals!.remainingPoints,
+                    planned: entry.totals!.points,
+                  }))}
+                  columns={[
+                    { key: "time", label: t("Time") },
+                    { key: "change", label: t("Change") },
+                    { key: "remaining", label: t("Remaining points") },
+                    { key: "planned", label: t("Planned points") },
+                  ]}
+                />
+              ) : null}
             </Disclosure>
           </section>
           {projectRows.length > 1 || hasProjectBudget ? (
@@ -488,28 +535,37 @@ export function SprintReports({
           ) : null}
         </>
       ) : null}
-      {velocity.length ? (
-        <Disclosure summary={t("Sprint velocity")} variant="row">
-          <BarChart
-            label={t("Completed points by sprint")}
-            data={velocity}
-            period={t("Completed sprints")}
-            unit={t("points")}
-            height={200}
-          />
-          <SprintDataTable
-            caption={t("Velocity data")}
-            rowKey="key"
-            rows={velocity.map((item) => ({
-              key: item.key,
-              sprint: item.label,
-              value: item.value,
-            }))}
-            columns={[
-              { key: "sprint", label: t("Sprint") },
-              { key: "value", label: t("Completed points") },
-            ]}
-          />
+      {history.length ? (
+        <Disclosure
+          summary={t("Sprint velocity")}
+          variant="row"
+          open={velocityOpen}
+          onOpenChange={setVelocityOpen}
+        >
+          {velocityOpen ? (
+            <>
+              <BarChart
+                label={t("Completed points by sprint")}
+                data={velocity}
+                period={t("Completed sprints")}
+                unit={t("points")}
+                height={200}
+              />
+              <SprintDataTable
+                caption={t("Velocity data")}
+                rowKey="key"
+                rows={velocity.map((item) => ({
+                  key: item.key,
+                  sprint: item.label,
+                  value: item.value,
+                }))}
+                columns={[
+                  { key: "sprint", label: t("Sprint") },
+                  { key: "value", label: t("Completed points") },
+                ]}
+              />
+            </>
+          ) : null}
         </Disclosure>
       ) : null}
     </Text>

@@ -106,7 +106,7 @@ export async function readCrewProjectState(
   projectId: string,
   history?: { cursor?: string; limit: number },
 ): Promise<CrewState & { historyNextCursor?: string }> {
-  return store.db.scope(async () => {
+  return store.db.readScope(async () => {
     const row = await store.db.prepare("SELECT value FROM metadata WHERE key=?").get(stateKey);
     if (!row) throw new Error("Crew storage is unavailable");
     const state = JSON.parse(String(row.value));
@@ -160,9 +160,22 @@ export async function readCrewProjectState(
 }
 
 export async function readCrewDefinitions(store: HostStore): Promise<CrewDefaultsState> {
-  const row = await store.db.prepare("SELECT value FROM metadata WHERE key=?").get(stateKey);
-  if (!row) throw new Error("Crew storage is unavailable");
-  return JSON.parse(String(row.value)) as CrewDefaultsState;
+  return store.db.readScope(async () => {
+    const row = await store.db.prepare("SELECT value FROM metadata WHERE key=?").get(stateKey);
+    if (!row) throw new Error("Crew storage is unavailable");
+    return JSON.parse(String(row.value)) as CrewDefaultsState;
+  });
+}
+
+export async function readManagedCrewRuns(store: HostStore, projectId: string): Promise<CrewRun[]> {
+  return store.db.readScope(async () => {
+    const rows = await store.db
+      .prepare(
+        "SELECT payload FROM crew_runs_v2 WHERE project_id=? AND status<>'finished' ORDER BY ordinal",
+      )
+      .all(projectId);
+    return rows.map((row) => JSON.parse(String(row.payload)) as CrewRun);
+  });
 }
 
 /** What a full read saw: each run's row position and stored payload, used to write back only what changed. */

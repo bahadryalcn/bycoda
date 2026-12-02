@@ -151,7 +151,7 @@ export type VoiceDiagnostic =
       unanswered: number;
       firstAudioMedianMs?: number;
     }
-  | {
+  | ({
       kind: "input-deadline";
       stage: "commit" | "transcript";
       elapsedMs: number;
@@ -160,7 +160,22 @@ export type VoiceDiagnostic =
       uploadExtensions: number;
       socketState?: number;
       lastProviderFrameAgoMs?: number;
-    };
+      timerLagMs: number;
+      staleCommitAck?: boolean;
+      staleAudioItem?: boolean;
+    } & Partial<CommitDiagnostic>);
+
+type CommitDiagnostic = {
+  audioSamples: number;
+  captureHz?: number;
+  appendsQueued: number;
+  commitQueued: boolean;
+  queueBytesOnCommit: number;
+  providerFrames: number;
+  providerCommitAcks: number;
+  providerAudioItems: number;
+  providerErrors: number;
+};
 
 /** Latency samples kept per session; older ones are dropped. */
 const MAX_LATENCY_SAMPLES = 200;
@@ -366,6 +381,7 @@ export class RealtimeVoice {
     acknowledged?: boolean;
     /** Its committed/item event was consumed as stale, so a drop must not mark it again. */
     staleConsumed?: { committed?: boolean; item?: boolean };
+    diagnostic?: CommitDiagnostic;
     activate?: () => void;
     timer: ReturnType<typeof setTimeout>;
   };
@@ -990,6 +1006,8 @@ export class RealtimeVoice {
   }
 
   private handle(event: VoiceEvent) {
+    const commit = this.pendingInput?.diagnostic;
+    if (commit) commit.providerFrames++;
     if (
       this.responding &&
       (event.type === "response.created" ||
@@ -1001,9 +1019,11 @@ export class RealtimeVoice {
       case "conversation.item.added": {
         const id = (event.item as { id?: unknown } | undefined)?.id ?? event.item_id;
         if (typeof id !== "string" || !id) return;
+        const audioItem = ownerAudioItem(event.item);
+        if (commit && audioItem) commit.providerAudioItems++;
         // Commits are serialized, so a new owner audio item belongs to the pending commit.
         // Client-created seed, status and image items carry text or image content instead.
-        if (this.staleCommits?.items && !this.createdItems.has(id) && ownerAudioItem(event.item)) {
+        if (this.staleCommits?.items && !this.createdItems.has(id) && audioItem) {
           // The provider inserted a dropped commit after all: it must not stay in the context
           // nor bind to the pending commit.
           this.staleCommits.items--;
@@ -1015,7 +1035,7 @@ export class RealtimeVoice {
           this.pendingInput &&
           !this.pendingInput.itemId &&
           !this.createdItems.has(id) &&
-          ownerAudioItem(event.item)
+          audioItem
         ) {
           this.acknowledgePendingInput(id);
         }
@@ -1123,6 +1143,7 @@ export class RealtimeVoice {
         // Provider VAD events never authorize a user turn or an interruption.
         break;
       case "input_audio_buffer.committed": {
+        if (commit) commit.providerCommitAcks++;
         if (this.conversation.experimentalSemanticVad) {
           const input = this.semanticInput;
           if (
@@ -1221,6 +1242,7 @@ export class RealtimeVoice {
         break;
       }
       case "error": {
+        if (commit) commit.providerErrors++;
         const error = event.error as { code?: string; event_id?: string } | undefined;
         const benignCancel = refusedVoiceCancel(error, this.cancelEvents);
         if (typeof error?.event_id === "string") this.cancelEvents.delete(error.event_id);
@@ -1357,18 +1379,35 @@ export class RealtimeVoice {
       return;
     const candidate = this.candidates.shift()!;
     this.commits++;
+    const diagnostic: CommitDiagnostic = {
+      audioSamples: candidate.audio.length,
+      captureHz: this.input?.sampleRate,
+      appendsQueued: 0,
+      commitQueued: false,
+      queueBytesOnCommit: 0,
+      providerFrames: 0,
+      providerCommitAcks: 0,
+      providerAudioItems: 0,
+      providerErrors: 0,
+    };
     this.pendingInput = {
       epoch: candidate.epoch,
       committedAt: performance.now(),
       activate: candidate.activate,
       timer: this.transcriptDeadline(),
+      diagnostic,
     };
-    for (let offset = 0; offset < candidate.audio.length; offset += APPEND_SAMPLES)
-      this.send({
-        type: "input_audio_buffer.append",
-        audio: pcmBase64(candidate.audio.subarray(offset, offset + APPEND_SAMPLES)),
-      });
-    this.send({ type: "input_audio_buffer.commit" });
+    for (let offset = 0; offset < candidate.audio.length; offset += APPEND_SAMPLES) {
+      if (
+        this.send({
+          type: "input_audio_buffer.append",
+          audio: pcmBase64(candidate.audio.subarray(offset, offset + APPEND_SAMPLES)),
+        })
+      )
+        diagnostic.appendsQueued++;
+    }
+    diagnostic.commitQueued = this.send({ type: "input_audio_buffer.commit" });
+    diagnostic.queueBytesOnCommit = this.socket?.bufferedAmount ?? 0;
   }
 
   /** The commit was never acknowledged but the session is alive: drop only this candidate, clear
@@ -1425,6 +1464,7 @@ export class RealtimeVoice {
   private transcriptDeadline(): ReturnType<typeof setTimeout> {
     let uploading = Number.POSITIVE_INFINITY;
     let uploadExtensions = 0;
+    let armedAt = monotonicNow();
     const expire = () => {
       const pending = this.pendingInput;
       if (!pending) return;
@@ -1442,6 +1482,7 @@ export class RealtimeVoice {
       ) {
         uploading = buffered;
         uploadExtensions++;
+        armedAt = monotonicNow();
         pending.timer = setTimeout(expire, TRANSCRIPT_TIMEOUT);
         return;
       }
@@ -1452,6 +1493,10 @@ export class RealtimeVoice {
         bufferedBytes: buffered,
         previousBufferedBytes: Number.isFinite(uploading) ? uploading : undefined,
         uploadExtensions,
+        timerLagMs: Math.max(0, Math.round(elapsedSince(armedAt) - TRANSCRIPT_TIMEOUT)),
+        staleCommitAck: pending.staleConsumed?.committed,
+        staleAudioItem: pending.staleConsumed?.item,
+        ...pending.diagnostic,
         socketState: this.socket?.readyState,
         lastProviderFrameAgoMs:
           this.lastProviderFrameAt === undefined
@@ -1910,7 +1955,7 @@ export class RealtimeVoice {
   private send(event: Record<string, unknown>) {
     if (this.socket?.readyState !== WebSocket.OPEN || this.closed) {
       if (event.type === "response.create") this.expectedResponse = undefined;
-      return;
+      return false;
     }
     try {
       if (event.type === "response.create") {
@@ -1918,8 +1963,10 @@ export class RealtimeVoice {
         this.armResponseTimer();
       }
       this.socket.send(JSON.stringify(event));
+      return true;
     } catch {
       this.fail("Voice connection failed. Start voice again.");
+      return false;
     }
   }
 

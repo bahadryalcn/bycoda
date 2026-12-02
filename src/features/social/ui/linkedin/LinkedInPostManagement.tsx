@@ -15,6 +15,7 @@ import { TextField } from "../../../../shared/ui/TextField";
 import type { LinkedInManagementReview } from "../../../../integrations/social/adapters/linkedin-manage";
 import type { SocialAccount, SocialJob } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
+import { appendUnique } from "../accounts/activityHistoryModel";
 import { useAccountWrite } from "../accounts/useAccountWrite";
 import "./linkedin.css";
 import { linkedInBusyReason } from "./linkedinReasons";
@@ -29,14 +30,16 @@ export function LinkedInPostManagement({
   disabled: boolean;
 }) {
   const [jobs, setJobs] = useState<SocialJob[]>([]);
+  const [jobsNext, setJobsNext] = useState<number>();
   const [jobId, setJobId] = useState("");
   const [text, setText] = useState("");
   const [reviewId, setReviewId] = useState("");
   const [review, setReview] = useState<LinkedInManagementReview>();
   const confirm = useConfirm();
-  const { failureTitle, details, is, write } = useAccountWrite(t("Could not save changes."));
+  const { failureTitle, details, is, setError, write } = useAccountWrite(t("Could not save changes."));
+  const postRead = useAccountWrite(t("Could not load posts."));
   const [jobsLoaded, setJobsLoaded] = useState(false);
-  const busy = is("review") || is("submit") || is("posts");
+  const busy = is("review") || is("submit") || postRead.is("posts") || postRead.is("older");
   const reviewLabels = {
     editPost: t("Edit post"),
     deletePost: t("Delete post"),
@@ -60,14 +63,22 @@ export function LinkedInPostManagement({
   );
   const job = posts.find((item) => item.id === jobId);
   const accountId = account.id;
-  const loadPosts = () =>
-    write("posts", async () => {
-      const page = await client.workspaceSnapshot({
+  const loadPosts = (offset?: number) =>
+    postRead.write(offset === undefined ? "posts" : "older", async () => {
+      const response = await client.workspaceSnapshot({
         section: "history",
         limit: 50,
+        ...(offset === undefined ? {} : { offsets: { jobs: offset } }),
         filters: { jobs: { accountId, kind: "publish", status: "succeeded" } },
       });
-      setJobs(page.snapshot?.jobs ?? []);
+      const snapshot = response.snapshot;
+      if (!snapshot) throw new Error(t("Could not load posts."));
+      const page = snapshot.pages?.jobs;
+      const end = (page?.offset ?? offset ?? 0) + snapshot.jobs.length;
+      setJobs((current) =>
+        offset === undefined ? snapshot.jobs : appendUnique(current, snapshot.jobs),
+      );
+      setJobsNext(page && snapshot.jobs.length && end < page.total ? end : undefined);
       setJobsLoaded(true);
     });
   const load = (kind?: "editPost" | "deletePost") =>
@@ -87,7 +98,11 @@ export function LinkedInPostManagement({
       setReviewId(next.id);
     });
   const submit = async () => {
-    if (!review || review.state !== "review" || review.expiresAt <= Date.now()) return;
+    if (!review || review.state !== "review") return;
+    if (review.expiresAt <= Date.now()) {
+      setError(t("This review expired or is unavailable. Request a new review."));
+      return;
+    }
     const action = review.action;
     await confirm.confirm({
       title: reviewLabels[action.kind],
@@ -126,12 +141,22 @@ export function LinkedInPostManagement({
             <Button
               variant="secondary"
               size="sm"
-              loading={is("posts")}
+              loading={postRead.is("posts")}
               onClick={() => void loadPosts().catch(() => undefined)}
             >
               {t("Refresh")}
             </Button>
-            {!jobsLoaded && !is("posts") ? (
+            {jobsNext !== undefined ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                loading={postRead.is("older")}
+                onClick={() => void loadPosts(jobsNext).catch(() => undefined)}
+              >
+                {t("Load more")}
+              </Button>
+            ) : null}
+            {!jobsLoaded && !postRead.is("posts") ? (
               <Text as="span" size="caption" tone="muted">
                 {t("Load the posts you published from bycoda to edit or delete them.")}
               </Text>
@@ -190,6 +215,9 @@ export function LinkedInPostManagement({
             </>
           ) : null}
         </FieldGroup>
+        {postRead.failureTitle ? (
+          <InlineError details={postRead.details}>{postRead.failureTitle}</InlineError>
+        ) : null}
         {review ? (
           <Surface variant="card" padding="sm" className="social-li-item">
             <div className="social-li-item-head">

@@ -186,5 +186,7 @@ export function CommitDiff({ cwd, sha }: Props) {
     return <SurfaceLoading />;
   }
 
-  return <UnifiedDiffView files={models} totals={totals} onSectionNeeded={onSectionNeeded} />;
+  return (
+    <UnifiedDiffView files={models} totals={totals} deferFileChrome onSectionNeeded={onSectionNeeded} />
+  );
 }

@@ -501,7 +501,7 @@ const headings: Record<string, string> = {
   Models: "Work limits",
   Language: "Conversation",
   "Conversation behavior": "Conversation",
-  Jobs: "Customize access",
+  Jobs: "Job permissions",
 };
 async function openSettingsGroup(page: Page, name: string) {
   const pages: Record<string, string> = {
@@ -519,8 +519,19 @@ async function openSettingsGroup(page: Page, name: string) {
   const tab = page.getByRole("dialog").getByRole("tab", { name: pages[name], exact: true });
   await expect(tab).toBeVisible();
   await tab.click();
-  if (name === "Jobs" || name === "Computer use")
-    await page.getByRole("dialog").getByRole("radio", { name: "Custom", exact: true }).click();
+  const disclosures: Record<string, string> = {
+    Jobs: "Customize access",
+    "Cost and context": "Supervisor limits",
+    "Conversation behavior": "Conversation style",
+  };
+  const disclosure = disclosures[name];
+  if (disclosure) {
+    const closed = page
+      .getByRole("dialog")
+      .locator("details:not([open]) > summary")
+      .getByText(disclosure, { exact: true });
+    if (await closed.isVisible()) await closed.click();
+  }
   if (name === "Computer use")
     return page
       .getByRole("dialog")
@@ -1110,6 +1121,10 @@ for (const theme of ["light", "dark"])
         path: join(output, `output-context-compact-${theme}-${width}.png`),
       });
       await expect(cost.getByText("Automatic", { exact: true })).toBeVisible();
+      await cost
+        .locator("summary")
+        .getByText("Advanced worker context limits", { exact: true })
+        .click();
       const soft = cost.getByRole("spinbutton", { name: "Compact by token count", exact: true });
       await expect(soft).toHaveValue("150000");
       await expect(
@@ -1125,6 +1140,10 @@ for (const theme of ["light", "dark"])
       await expect(dialog).toHaveCount(0);
       await page.getByRole("button", { name: "Settings", exact: true }).click();
       await openSettingsGroup(page, "Cost and context");
+      await cost
+        .locator("summary")
+        .getByText("Advanced worker context limits", { exact: true })
+        .click();
       await expect(
         dialog.getByRole("spinbutton", { name: "Compact by token count", exact: true }),
       ).toHaveValue("160000");

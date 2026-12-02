@@ -10,7 +10,7 @@ import { useModelCatalog } from "../../sessions/public/modelHooks";
 import { loadVoiceSettings, type VoiceSettings } from "../model/voiceSettings";
 import { DictationSettingsSuggestion } from "./DictationSettingsSuggestion";
 
-/** Rows under the cleanup switch; Settings opens "More options" for any of them. */
+/** Settings search can reveal these rows while cleanup is off. */
 export const CLEANUP_ROW_IDS = [
   "dictation-cleanup-model",
   "dictation-cleanup-instructions",
@@ -61,6 +61,7 @@ export function DictationCleanupSettings({
         description={t(
           "Sends dictated text and your instructions to Codex for cleanup. Surrounding drafts are not sent.",
         )}
+        descriptionVisible
         modified={cleanup.enabled}
         onReset={() => update({ enabled: false })}
       >

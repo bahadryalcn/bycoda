@@ -6,10 +6,10 @@ import { Button } from "../../../shared/ui/Button";
 import { Modal } from "../../../shared/ui/Modal";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Pencil, Plus, Trash2 } from "../../../shared/ui/icons";
-import { taskMatchesProject, type TaskProjectScope } from "../model/taskBoardScope";
+import type { TaskProjectScope } from "../model/taskBoardScope";
 import { HostModelSource } from "../../connections/public/HostModelSource";
 import { t, useLocale } from "../../../shared/i18n";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useId, useState } from "react";
 import { backgroundMachineFor } from "../../automations/public/hostMachines";
 import type { RemoteMachine } from "../../connections";
 import { isProjectLockedIn, type LockSnapshot } from "../../group-lock/public/lockState";
@@ -39,7 +39,7 @@ import { StewardRow } from "./TaskStewardRow";
 import "./task-ops.css";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 
-/** The stewards on the Repeats tab: one row per project with its schedule and
+/** The stewards on the Automations tab: one row per project with its schedule and
  * last run, and the form that adds or edits one. */
 function StewardsPanel({
   stewards,
@@ -59,6 +59,7 @@ function StewardsPanel({
   onToggle,
   onRunNow,
   onDelete,
+  onBrowseSuggestions,
 }: {
   stewards: readonly BoardSteward[];
   draft: StewardDraft | null;
@@ -79,22 +80,33 @@ function StewardsPanel({
   onToggle: (steward: BoardSteward) => void;
   onRunNow: (steward: BoardSteward) => void;
   onDelete: (steward: BoardSteward) => void;
+  onBrowseSuggestions: (steward: BoardSteward) => void;
 }) {
   useLocale();
+  const listId = useId();
+  const [expanded, setExpanded] = useState(true);
   const [menu, setMenu] = useState<{ key: string; anchor: HTMLButtonElement } | null>(null);
   const menuSteward = menu
     ? stewards.find((steward) => `${steward.machineId}:${steward.id}` === menu.key)
     : undefined;
-  const menuBusy = !menuSteward || acting != null;
+  const menuBusy = !menuSteward || menuSteward.stale || acting != null;
   return (
     <section
       aria-label={t("Stewards")}
+      data-collapsed={!expanded || undefined}
       {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "task-ops-panel max-h-[45%]")}
     >
       <div className="task-ops-head">
         <div className="task-ops-head-text">
           <SectionLabel
             count={stewards.length}
+            collapsible
+            expanded={expanded}
+            controls={listId}
+            onExpandedChange={(open) => {
+              setExpanded(open);
+              setMenu(null);
+            }}
             actions={
               <InfoPopover>
                 {t("A steward scans its project on a schedule and suggests work.")}
@@ -138,36 +150,36 @@ function StewardsPanel({
           />
         </Modal>
       ) : null}
-      {stewards.length > 0 ? (
-        <ul
-          aria-label={t("Steward list")}
-          {...surfaceAttributes(
-            { frame: "card", radius: "card", dividers: "card" },
-            "task-ops-frame",
-          )}
-        >
-          {stewards.map((steward) => {
-            const key = `${steward.machineId}:${steward.id}`;
-            return (
-              <li key={key}>
-                <StewardRow
-                  steward={steward}
-                  acting={acting}
-                  now={now}
-                  menuOpen={menu?.key === key}
-                  onToggle={onToggle}
-                  onRunNow={onRunNow}
-                  onOpenMenu={(target, anchor) =>
-                    setMenu({ key: `${target.machineId}:${target.id}`, anchor })
-                  }
-                />
-              </li>
-            );
-          })}
-        </ul>
-      ) : !draft ? (
-        <EmptyState size="inline" description={t("No stewards yet.")} />
-      ) : null}
+      <div id={listId} hidden={!expanded}>
+        {stewards.length > 0 ? (
+          <ul
+            aria-label={t("Steward list")}
+            {...surfaceAttributes({ dividers: "pane" }, "task-ops-frame")}
+          >
+            {stewards.map((steward) => {
+              const key = `${steward.machineId}:${steward.id}`;
+              return (
+                <li key={key}>
+                  <StewardRow
+                    steward={steward}
+                    acting={acting}
+                    now={now}
+                    menuOpen={menu?.key === key}
+                    onToggle={onToggle}
+                    onRunNow={onRunNow}
+                    onBrowseSuggestions={onBrowseSuggestions}
+                    onOpenMenu={(target, anchor) =>
+                      setMenu({ key: `${target.machineId}:${target.id}`, anchor })
+                    }
+                  />
+                </li>
+              );
+            })}
+          </ul>
+        ) : !draft ? (
+          <EmptyState size="inline" description={t("No stewards yet.")} />
+        ) : null}
+      </div>
       {menu && menuSteward ? (
         <DropdownMenu
           anchor={menu.anchor}
@@ -204,9 +216,7 @@ function StewardsPanel({
 type StewardScope = {
   cwd?: string;
   recents: RecentProject[];
-  projectFilter: string;
   lock: LockSnapshot;
-  machines: RemoteMachine[];
   selectedProject?: TaskProjectScope;
 };
 
@@ -229,13 +239,10 @@ export function useTaskStewards({
   removeSteward: (removed: BoardSteward) => void;
 }) {
   const { saving, setSaving, setError, refresh, act, confirm } = ops;
-  const { cwd, recents, projectFilter, lock, machines, selectedProject } = scope;
+  const { cwd, recents, lock, selectedProject } = scope;
   const [draft, setDraft] = useState<StewardDraft | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
-  const stewards = stored.filter(
-    (steward) =>
-      !isProjectLockedIn(lock, steward.cwd) && taskMatchesProject(steward, projectFilter, machines),
-  );
+  const stewards = stored.filter((steward) => !isProjectLockedIn(lock, steward.cwd));
 
   const begin = () => {
     const project =
@@ -328,6 +335,7 @@ export function StewardsSection({
   saving,
   acting,
   now,
+  onBrowseSuggestions,
 }: {
   stewards: TaskStewardsController;
   capable: RemoteMachine[];
@@ -335,6 +343,7 @@ export function StewardsSection({
   saving: boolean;
   acting: string | null;
   now: number;
+  onBrowseSuggestions: (steward: BoardSteward) => void;
 }) {
   if (capable.length === 0) return null;
   const draft = stewards.draft;
@@ -365,6 +374,7 @@ export function StewardsSection({
         }
         onRunNow={(steward) => void stewards.actOn(steward, () => runStewardNow(steward))}
         onDelete={stewards.remove}
+        onBrowseSuggestions={onBrowseSuggestions}
       />
     </HostModelSource>
   );

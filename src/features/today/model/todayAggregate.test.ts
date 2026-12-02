@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { usageRate, type AccountUsage, type UsageRow } from "../../providers/public/providerUsage";
 import { summarizeUsageOverview } from "../../usage/model/usageOverview";
 import type { UsageTurn } from "../../usage/model/usageAnalytics";
@@ -121,6 +121,12 @@ describe("today aggregation", () => {
     for (const project of overview.projects) {
       expect(data.projects.find((p) => p.key === project.key)?.cost).toBeCloseTo(project.cost, 10);
     }
+  });
+
+  it("prepares provider usage once for the whole week and its daily breakdown", () => {
+    const pricing = vi.fn(usageRate);
+    summarizeToday({ usage, turns: [], pricing, period: "week", now });
+    expect(pricing).toHaveBeenCalledTimes(usage[0].rows.length);
   });
 
   it("is empty without activity", () => {

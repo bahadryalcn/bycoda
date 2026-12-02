@@ -45,6 +45,13 @@ const OUTCOME_TEXT: Record<EditorOutcome, () => string> = {
   program: () => t("Repeating program saved as paused. Review it before it starts."),
 };
 
+type ContentView = {
+  view: CalendarView;
+  anchor: number;
+  accountFilter: string;
+  statusFilter: ContentListStatus;
+};
+
 /** Content: calendar or list of posts, and one editor for new and saved posts. */
 export function ContentScreen({
   client,
@@ -58,24 +65,38 @@ export function ContentScreen({
   const [programReview, setProgramReview] = useState<{ scope: string; id: string }>();
   const reviewId = programReview?.scope === reviewScope ? programReview.id : undefined;
   const editor = useSocialMediaEditor(client);
-  const [views, setViews] = useState<Record<string, CalendarView>>({});
-  const view = views[reviewScope] ?? "week";
-  const setView = (next: CalendarView) =>
-    setViews((current) => ({ ...current, [reviewScope]: next }));
-  const [anchor, setAnchor] = useState(() => Date.now());
+  const [initialView] = useState<ContentView>(() => ({
+    view: "week",
+    anchor: Date.now(),
+    accountFilter: "",
+    statusFilter: "all",
+  }));
+  const [views, setViews] = useState<Record<string, ContentView>>({});
+  const {
+    view,
+    anchor,
+    accountFilter: selectedAccount,
+    statusFilter,
+  } = views[reviewScope] ?? initialView;
+  const updateView = (patch: Partial<ContentView>) =>
+    setViews((current) => ({
+      ...current,
+      [reviewScope]: { ...(current[reviewScope] ?? initialView), ...patch },
+    }));
   // The calendar asks the Host for the posts scheduled in the days it shows, not for the newest pages.
   const data = useContentData(
     client,
     projectId,
-    active,
-    view === "list" ? undefined : visibleRange(view, anchor),
+    active && !!projectId,
+    projectId && view !== "list" ? visibleRange(view, anchor) : undefined,
   );
-  const [accountFilter, setAccountFilter] = useState("");
-  const [statusFilter, setStatusFilter] = useState<ContentListStatus>("all");
   const workspace = useContentDraft(client, projectId);
   const { draft, setDraft, open, setOpen, notice, setNotice, dirty } = workspace;
   const snapshot = data.snapshot;
   const accounts = snapshot?.accounts ?? [];
+  const accountFilter = accounts.some((account) => account.id === selectedAccount)
+    ? selectedAccount
+    : "";
   const entries = useMemo(
     () => calendarEntries(data.scheduledJobs, accounts),
     [data.scheduledJobs, accounts],
@@ -149,16 +170,14 @@ export function ContentScreen({
     }));
   const done = (outcome: EditorOutcome) => {
     workspace.reset();
-    if (outcome === "program") setView("list");
+    if (outcome === "program") updateView({ view: "list" });
     setNotice({ tone: "success", text: OUTCOME_TEXT[outcome]() });
     data.refetch();
   };
 
-  const isEmpty =
-    !!snapshot &&
-    snapshot.campaigns.length === 0 &&
-    data.programs.length === 0 &&
-    !data.programsError;
+  const hasNoPosts = !!snapshot && snapshot.campaigns.length === 0;
+  const loading = data.loading || (hasNoPosts && data.programsLoading);
+  const isEmpty = hasNoPosts && data.programs.length === 0 && !loading && !data.programsError;
   const youtubeAccounts = accounts.filter(
     (account) =>
       account.platform === "youtube" && account.connected && account.connection !== "browser",
@@ -167,7 +186,7 @@ export function ContentScreen({
     youtubeAccounts.find((account) => account.id === accountFilter) ?? youtubeAccounts[0];
   const days = view === "week" ? weekDays(anchor) : monthCells(anchor);
   const shift = (step: number) =>
-    setAnchor((value) => (view === "week" ? shiftWeek(value, step) : shiftMonth(value, step)));
+    updateView({ anchor: view === "week" ? shiftWeek(anchor, step) : shiftMonth(anchor, step) });
   const rangeLabel =
     view === "week"
       ? `${formatDate(days[0]!, { day: "numeric", month: "short" })} – ${formatDate(days[6]!, { day: "numeric", month: "short" })}`
@@ -186,7 +205,7 @@ export function ContentScreen({
           retry: data.retryPrograms,
         },
         {
-          cause: data.scheduledError,
+          cause: view !== "list" ? data.scheduledError : undefined,
           title: t("Could not load scheduled posts."),
           retry: data.retryScheduled,
         },
@@ -196,7 +215,7 @@ export function ContentScreen({
     <section className="content-screen">
       {!isEmpty || youtubeAccount ? (
         <div className="content-toolbar">
-          {!isEmpty && projectId && !data.error && !data.loading ? (
+          {!isEmpty && projectId && !data.error && !loading ? (
             <SegmentedControl
               label={t("View")}
               selectionRole="radio"
@@ -206,10 +225,10 @@ export function ContentScreen({
                 { value: "month", label: t("Month") },
                 { value: "list", label: t("List") },
               ]}
-              onValueChange={(value) => setView(value as CalendarView)}
+              onValueChange={(value) => updateView({ view: value as CalendarView })}
             />
           ) : null}
-          {!isEmpty && projectId && !data.error && !data.loading && view !== "list" ? (
+          {!isEmpty && projectId && !data.error && !loading && view !== "list" ? (
             <div className="content-range">
               <Button
                 variant="ghost"
@@ -220,7 +239,7 @@ export function ContentScreen({
               >
                 <ChevronLeft className="icon-sm" aria-hidden />
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => setAnchor(Date.now())}>
+              <Button variant="ghost" size="sm" onClick={() => updateView({ anchor: Date.now() })}>
                 {t("Today")}
               </Button>
               <Button variant="ghost" size="sm" iconOnly label={t("Next")} onClick={() => shift(1)}>
@@ -309,7 +328,7 @@ export function ContentScreen({
         >
           {t("Could not load posts.")}
         </InlineError>
-      ) : data.loading ? (
+      ) : loading ? (
         <LoadingText layout="fill" delay={false} className="flex-1">
           {t("Loading posts…")}
         </LoadingText>
@@ -333,8 +352,8 @@ export function ContentScreen({
               programs={data.programs}
               accountFilter={accountFilter}
               statusFilter={statusFilter}
-              onAccountFilter={setAccountFilter}
-              onStatusFilter={setStatusFilter}
+              onAccountFilter={(accountFilter) => updateView({ accountFilter })}
+              onStatusFilter={(statusFilter) => updateView({ statusFilter })}
               onReviewProgram={(program) =>
                 setProgramReview({ scope: reviewScope, id: program.id })
               }
@@ -374,15 +393,15 @@ export function ContentScreen({
           onLoadMore={data.loadMore}
         />
       )}
-      {snapshot ? (
+      {projectId && snapshot ? (
         <SnapchatContentList
-          key={projectId}
+          key={reviewScope}
           client={client}
           accounts={accounts.filter(
             (account) =>
               account.platform === "snapchat" &&
               account.accountType === "public_profile" &&
-              (!projectId || account.grants[projectId]?.includes("read")),
+              account.grants[projectId]?.includes("read"),
           )}
           capabilities={snapshot.capabilities}
           executorId={snapshot.executorId}

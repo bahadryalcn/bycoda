@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import {
   LINKEDIN_LIVE_ACCESS,
   LINKEDIN_LIVE_CONFIRM,
@@ -48,6 +48,7 @@ function LinkedInLiveAccount({ account, client, disabled }: Props) {
   );
   const accountId = account.id;
   const connectionRequired = !account.connected || status?.state === "reconnect";
+  const reconnectId = useId();
   const pending = is("status") || is("save") || is("clear");
   const refreshStatus = () =>
     write("status", async () => {
@@ -77,7 +78,10 @@ function LinkedInLiveAccount({ account, client, disabled }: Props) {
   const clear = () =>
     write("clear", async () => {
       await client.request("linkedin.live.credentials.clear", { accountId });
-      setStatus({ state: "missing", studioUrl: LINKEDIN_LIVE_STUDIO });
+      setStatus({
+        state: connectionRequired ? "reconnect" : "missing",
+        studioUrl: LINKEDIN_LIVE_STUDIO,
+      });
     });
   const open = (url: string) => void write("open", () => openExternal(url)).catch(() => undefined);
 
@@ -130,7 +134,9 @@ function LinkedInLiveAccount({ account, client, disabled }: Props) {
             </Button>
           </div>
           {connectionRequired ? (
-            <Text as="p">{t("Reconnect LinkedIn to save a Live destination.")}</Text>
+            <Text as="p" id={reconnectId}>
+              {t("Reconnect LinkedIn to save a Live destination.")}
+            </Text>
           ) : status?.state === "stored" ? (
             <Text as="p">{t("Credentials stored for event {p0}.", { p0: status.eventId })}</Text>
           ) : status?.state === "missing" ? (
@@ -163,25 +169,34 @@ function LinkedInLiveAccount({ account, client, disabled }: Props) {
                 maxLength={4096}
                 required
               />
-              <div className="social-li-actions social-li-form-actions">
-                <Button type="submit" variant="primary" size="sm" loading={is("save")}>
-                  {t("Save Live credentials")}
-                </Button>
-                {status?.state === "stored" || connectionRequired ? (
-                  <Button
-                    variant="ghost"
-                    tone="danger"
-                    size="sm"
-                    disabled={disabled || pending}
-                    disabledReason={linkedInBusyReason(disabled)}
-                    loading={is("clear")}
-                    onClick={() => void clear().catch(() => undefined)}
-                  >
-                    {t("Clear Live credentials")}
-                  </Button>
-                ) : null}
-              </div>
             </FieldGroup>
+            <div className="social-li-actions social-li-form-actions">
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                disabled={disabled || pending || connectionRequired}
+                disabledReason={connectionRequired ? undefined : linkedInBusyReason(disabled)}
+                aria-describedby={connectionRequired ? reconnectId : undefined}
+                loading={is("save")}
+              >
+                {t("Save Live credentials")}
+              </Button>
+              {status?.state === "stored" || connectionRequired ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  tone="danger"
+                  size="sm"
+                  disabled={disabled || pending}
+                  disabledReason={linkedInBusyReason(disabled)}
+                  loading={is("clear")}
+                  onClick={() => void clear().catch(() => undefined)}
+                >
+                  {t("Clear Live credentials")}
+                </Button>
+              ) : null}
+            </div>
           </form>
           {failureTitle ? <InlineError details={details}>{failureTitle}</InlineError> : null}
         </div>

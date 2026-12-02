@@ -1072,6 +1072,13 @@ for (const theme of ["light", "dark"])
       });
       await sections(page).getByRole("tab", { name: "Hedef kitle", exact: true }).click();
       await expect(page.locator('.social-platform-mark[data-size="xs"]')).toBeVisible();
+      const title = await page
+        .getByRole("heading", { name: "Tüm kişiler", exact: true })
+        .boundingBox();
+      const search = await page.getByPlaceholder("Ada göre ara").boundingBox();
+      const table = await page.locator(".audience-main").getByRole("table").boundingBox();
+      expect(search!.y - (title!.y + title!.height)).toBeLessThanOrEqual(24);
+      expect(table!.y - (search!.y + search!.height)).toBeLessThanOrEqual(24);
       await page.screenshot({
         path: `temp/verification/social-frames/${phase}-people-${theme}-${width}.png`,
         animations: "disabled",
@@ -1382,9 +1389,9 @@ for (const theme of ["light", "dark"])
     });
   }
 
-test("social extra caller visual matrix", async ({ page }) => {
-  for (const theme of ["light", "dark"])
-    for (const width of [800, 1280]) {
+for (const theme of ["light", "dark"])
+  for (const width of [800, 1280])
+    test(`social extra caller visual matrix ${theme} ${width}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/tests/browser/social/social.html?tiktok&extra-seeded");
       await page.evaluate(
@@ -1393,13 +1400,13 @@ test("social extra caller visual matrix", async ({ page }) => {
       );
       await expect(page.getByRole("region", { name: "Rapor" })).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/social-extra/command-${theme}-${width}.png`,
+        path: testInfo.outputPath("command.png"),
         animations: "disabled",
       });
       await page.getByRole("button", { name: "Rapor oluştur" }).click();
       await expect(page.getByText("Demo görev tamamlandı")).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/social-extra/report-${theme}-${width}.png`,
+        path: testInfo.outputPath("report.png"),
         animations: "disabled",
       });
       await sections(page).getByRole("tab", { name: "İçerik", exact: true }).click();
@@ -1407,31 +1414,31 @@ test("social extra caller visual matrix", async ({ page }) => {
       await page.getByText("Liste", { exact: true }).click();
       await expect(page.getByText("Demo duyuru", { exact: true })).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/social-extra/content-${theme}-${width}.png`,
+        path: testInfo.outputPath("content.png"),
         animations: "disabled",
       });
       await page.getByRole("button", { name: "Yeni gönderi", exact: true }).click();
       await expect(page.getByRole("dialog", { name: "Yeni gönderi" })).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/social-extra/editor-${theme}-${width}.png`,
+        path: testInfo.outputPath("editor.png"),
         animations: "disabled",
       });
       await page.getByRole("button", { name: /Yapay zekâya sor/ }).click();
       await page.screenshot({
-        path: `temp/verification/social-extra/editor-ai-${theme}-${width}.png`,
+        path: testInfo.outputPath("editor-ai.png"),
         animations: "disabled",
       });
       await page.getByRole("button", { name: /Yapay zekâya sor/ }).click();
       await page.getByText("Demo TikTok", { exact: true }).click();
       await page.screenshot({
-        path: `temp/verification/social-extra/tiktok-${theme}-${width}.png`,
+        path: testInfo.outputPath("tiktok.png"),
         animations: "disabled",
       });
       await page.getByText("Diğer seçenekler", { exact: true }).click();
       await expect(page.getByText("Kampanya adı", { exact: true })).toBeVisible();
       await page.getByLabel("Kampanya adı").scrollIntoViewIfNeeded();
       await page.screenshot({
-        path: `temp/verification/social-extra/advanced-${theme}-${width}.png`,
+        path: testInfo.outputPath("advanced.png"),
         animations: "disabled",
       });
       await page.keyboard.press("Escape");
@@ -1439,13 +1446,13 @@ test("social extra caller visual matrix", async ({ page }) => {
       await expect(page.getByText("Demo kişi", { exact: true })).toBeVisible();
       await page.getByText("Demo kişi", { exact: true }).click();
       await page.screenshot({
-        path: `temp/verification/social-extra/audience-${theme}-${width}.png`,
+        path: testInfo.outputPath("audience.png"),
         animations: "disabled",
       });
       await page.getByRole("button", { name: "Olası yinelenenleri bul" }).click();
       await expect(page.getByText("Olası yineleme bulunamadı.")).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/social-extra/person-empty-${theme}-${width}.png`,
+        path: testInfo.outputPath("person-empty.png"),
         animations: "disabled",
       });
       await page.keyboard.press("Escape");
@@ -1453,7 +1460,7 @@ test("social extra caller visual matrix", async ({ page }) => {
       await expect(page.getByText("Demo ürün sorusu", { exact: true })).toBeVisible();
       await page.getByText("Demo ürün sorusu", { exact: true }).click();
       await page.screenshot({
-        path: `temp/verification/social-extra/inbox-${theme}-${width}.png`,
+        path: testInfo.outputPath("inbox.png"),
         animations: "disabled",
       });
       await sections(page).getByRole("tab", { name: "Hesaplar ve Ayarlar" }).click();
@@ -1462,7 +1469,7 @@ test("social extra caller visual matrix", async ({ page }) => {
       await page.getByRole("button", { name: "Profili oku" }).click();
       await expect(page.getByLabel("Profil adı", { exact: true })).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/social-extra/xprofile-${theme}-${width}.png`,
+        path: testInfo.outputPath("xprofile.png"),
         animations: "disabled",
       });
       await page.goto("/tests/browser/social/social.html?extra-empty");
@@ -1473,13 +1480,13 @@ test("social extra caller visual matrix", async ({ page }) => {
       await page.getByRole("button", { name: "Rapor oluştur" }).click();
       await expect(page.getByText("Bu dönemde AI etkinliği yok.")).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/social-extra/report-empty-${theme}-${width}.png`,
+        path: testInfo.outputPath("report-empty.png"),
         animations: "disabled",
       });
       await sections(page).getByRole("tab", { name: "İçerik", exact: true }).click();
       await expect(page.getByText("Henüz gönderi yok", { exact: true })).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/social-extra/content-empty-${theme}-${width}.png`,
+        path: testInfo.outputPath("content-empty.png"),
         animations: "disabled",
       });
       await page.goto("/tests/browser/social/social.html?extra-seeded&extra-inbox-empty");
@@ -1490,7 +1497,7 @@ test("social extra caller visual matrix", async ({ page }) => {
       await sections(page).getByRole("tab", { name: "Gelen kutusu", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Henüz konuşma yok" })).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/social-extra/inbox-empty-${theme}-${width}.png`,
+        path: testInfo.outputPath("inbox-empty.png"),
         animations: "disabled",
       });
       await page.goto("/tests/browser/social/social.html?extra-error");
@@ -1500,11 +1507,10 @@ test("social extra caller visual matrix", async ({ page }) => {
       );
       await expect(page.getByText("Bekleyen işler yüklenemedi.")).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/social-extra/needs-error-${theme}-${width}.png`,
+        path: testInfo.outputPath("needs-error.png"),
         animations: "disabled",
       });
-    }
-});
+    });
 
 test("account capability and Telegram connection visual matrix", async ({ page }, testInfo) => {
   for (const theme of ["light", "dark"]) {
@@ -1730,16 +1736,78 @@ for (const theme of ["light", "dark"])
     });
   }
 
+for (const theme of ["light", "dark"])
+  for (const width of [800, 1280])
+    test(`saved email sender can be managed ${theme} ${width}`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/tests/browser/social/social.html?saved-email");
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      await sections(page).getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }).click();
+      const accounts = page.getByRole("region", { name: "E-posta hesapları" });
+      await accounts.getByRole("button", { name: "E-posta hesabını düzenle" }).click();
+      const editor = page.getByRole("dialog", { name: "E-posta hesabını düzenle" });
+      await expect(editor.getByRole("textbox", { name: "İsim", exact: true })).toHaveValue(
+        "Fixture Email",
+      );
+      await editor.getByRole("textbox", { name: "İsim", exact: true }).fill("Renamed Sender");
+      await page.screenshot({ path: testInfo.outputPath("edit.png"), animations: "disabled" });
+      await editor.getByRole("button", { name: "E-posta hesabını kaydet" }).click();
+      await expect(accounts.getByText("Renamed Sender")).toBeVisible();
+      expect(await requests(page, "email.accounts.save")).toEqual([
+        {
+          id: "fixture-email",
+          name: "Renamed Sender",
+          from: "sender@example.test",
+          kind: "smtp",
+          host: "smtp.example.test",
+          port: 587,
+          secure: false,
+          unsubscribeUrl: "https://example.test/unsubscribe",
+        },
+      ]);
+
+      const verify = accounts.getByRole("button", { name: "Bağlantıyı test et" });
+      await verify.click();
+      await expect(accounts.getByRole("alert")).toBeVisible();
+      await verify.click();
+      await expect(accounts.getByText("Gönderici bağlantısı doğrulandı.")).toBeVisible();
+      await page.screenshot({ path: testInfo.outputPath("verified.png"), animations: "disabled" });
+
+      const remove = accounts.getByRole("button", { name: "Hesabı kaldır" });
+      await remove.click();
+      const confirmation = page.getByRole("dialog");
+      await expect(confirmation).toContainText("Renamed Sender");
+      await page.screenshot({ path: testInfo.outputPath("remove.png"), animations: "disabled" });
+      await confirmation.getByRole("button", { name: "İptal", exact: true }).click();
+      expect(await requests(page, "email.accounts.remove")).toEqual([]);
+      await remove.click();
+      await confirmation.getByRole("button", { name: "Hesabı kaldır", exact: true }).click();
+      await expect(accounts).toBeHidden();
+      expect(await requests(page, "email.accounts.remove")).toEqual([
+        { accountId: "fixture-email" },
+      ]);
+    });
+
 test("account settings and connection forms visual matrix", async ({ page }, testInfo) => {
   for (const theme of ["light", "dark"]) {
     for (const width of [800, 1280]) {
       await page.setViewportSize({ width, height: 900 });
-      await openSocial(page);
+      await page.goto("/tests/browser/social/social.html?saved-email");
       await page.evaluate(
         (light) => document.documentElement.classList.toggle("theme-light", light),
         theme === "light",
       );
       await page.getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }).click();
+      const emailAccounts = page.getByRole("region", { name: "E-posta hesapları" });
+      await expect(emailAccounts.getByText("Fixture Email")).toBeVisible();
+      await emailAccounts.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: testInfo.outputPath(`saved-email-${theme}-${width}.png`),
+        animations: "disabled",
+      });
       for (const [label, name] of [
         ["Karakter sınırları", "character-limits"],
         ["İşlem geçmişi", "activity-history"],
@@ -2094,6 +2162,33 @@ test("live browser controls retain readable spacing", async ({ page }, testInfo)
         path: testInfo.outputPath(`live-browser-${theme}-${width}.png`),
         fullPage: true,
       });
+    }
+  }
+});
+
+test("live streaming explains the destination limit at both pane widths", async ({ page }) => {
+  for (const theme of ["light", "dark"]) {
+    for (const width of [800, 1280]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.goto("/tests/browser/social/social.html?live-stream");
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      await sections(page).getByRole("tab", { name: "Canlı yayın", exact: true }).click();
+      for (let index = 1; index <= 6; index++) {
+        await page.getByRole("checkbox", { name: new RegExp(`Fixture channel ${index}$`) }).check();
+      }
+      const extra = page.getByRole("checkbox", { name: /Fixture channel 7$/ });
+      await expect(extra).toBeDisabled();
+      await expect(page.getByText("En fazla 6 hesaba yayın yapabilirsiniz.")).toBeVisible();
+      await extra.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: `temp/verification/social-media-audit/live-${theme}-${width}.png`,
+        animations: "disabled",
+      });
+      await page.getByRole("checkbox", { name: /Fixture channel 1$/ }).uncheck();
+      await expect(extra).toBeEnabled();
     }
   }
 });

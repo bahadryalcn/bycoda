@@ -307,6 +307,19 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByText("Loading Jira board…")).toHaveCount(0);
   await expect(page.locator(".jira-board-card")).toHaveCount(3);
 });
+test("keeps a large Jira column windowed when search narrows its matches", async ({ page }) => {
+  await page.goto("/tests/browser/inbox/jira-board.html?windowing");
+  const column = page.getByRole("region", { name: "To Do", exact: true });
+  const cards = column.locator(".jira-board-card");
+  await expect(column.getByText("Review feature scope")).toBeVisible();
+  await expect.poll(() => cards.count()).toBeLessThan(30);
+
+  await page.locator('input[type="search"]').first().fill("Review release");
+  await expect(column.getByText("Review release 2", { exact: true })).toBeVisible();
+  await expect(column.getByText("Review feature scope")).toHaveCount(0);
+  await expect.poll(() => cards.count()).toBeLessThan(30);
+});
+
 test("pointer drag changes Jira status and ranks in the destination column", async ({ page }) => {
   const working = page.getByRole("region", { name: "In Progress", exact: true });
   const source = page.locator(".jira-board-card").filter({ hasText: "ENG-1" });

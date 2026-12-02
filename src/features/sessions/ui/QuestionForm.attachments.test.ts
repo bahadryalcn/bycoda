@@ -247,7 +247,7 @@ describe("question attachments", () => {
   });
 
   describe("pasted text with images", () => {
-    const text = "See ![one.png](t3-context://v1/image/a) and ![two.png](t3-context://v1/image/b)";
+    const text = "See ![one.png](app://clipboard/image/a) and ![two.png](app://clipboard/image/b)";
     function pasteEvent(files: File[], plain: string) {
       const event = new Event("paste", { bubbles: true, cancelable: true });
       Object.defineProperty(event, "clipboardData", {

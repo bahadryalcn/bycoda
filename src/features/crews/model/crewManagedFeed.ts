@@ -13,7 +13,7 @@ import {
 } from "../../automations/public/hostMachines";
 import { remoteRequest } from "../../connections/public/connections";
 import { pathKey } from "../../../shared/lib/paths";
-import { HOST_CREWS } from "./crew";
+import { HOST_CREWS, HOST_CREW_MANAGED_LIST } from "./crew";
 import type { CrewRunView } from "./crewClient";
 import {
   crewManagedSessions,
@@ -60,8 +60,9 @@ export function useCrewManagedSessionsFeed(cwds: readonly string[], enabled = tr
       queryFn: async () => {
         const machine = backgroundMachineFor(await backgroundMachines(HOST_CREWS), cwd);
         // A host without Crews has nothing to manage.
-        if (!machine || !(await machineCapabilities(machine)).includes(HOST_CREWS))
-          return [] as CrewManagedSession[];
+        if (!machine) return [] as CrewManagedSession[];
+        const capabilities = await machineCapabilities(machine);
+        if (!capabilities.includes(HOST_CREWS)) return [] as CrewManagedSession[];
         // Only a project the host already knows can have runs; never open one just to ask.
         const project = (await machineProjects(machine)).find(
           (entry) => pathKey(hostProjectCwd(machine, entry)) === pathKey(cwd),
@@ -69,7 +70,9 @@ export function useCrewManagedSessionsFeed(cwds: readonly string[], enabled = tr
         if (!project) return [] as CrewManagedSession[];
         const state = await remoteRequest<{ runs: CrewRunView[] }>(machine.id, "crews.list", {
           projectId: project.id,
-          historyLimit: 1,
+          ...(capabilities.includes(HOST_CREW_MANAGED_LIST)
+            ? { managedOnly: true }
+            : { historyLimit: 1 }),
         });
         return [...crewManagedSessions(state.runs, machine.id).values()];
       },

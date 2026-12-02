@@ -26,13 +26,17 @@ export function AppearanceModelPicker() {
         values={choice.modelSettings ?? {}}
         accountId={choice.providerAccountId}
         accountChoices
+        settingsScope="speed"
         allowedHarnesses={HARNESSES.filter(canRunHarnessTextPrompt)}
         onChange={(harness, model, accountId) =>
           setChoice({
             ...choice,
             harness,
             model,
-            modelSettings: defaultModelSettings(resolveModel(harness, model)),
+            modelSettings:
+              harness === choice.harness && model === choice.model
+                ? choice.modelSettings
+                : defaultModelSettings(resolveModel(harness, model)),
             providerAccountId: supportsProviderAccounts(harness)
               ? (accountId ?? defaultProviderAccountId(harness))
               : undefined,

@@ -142,7 +142,7 @@ it("keeps a long sprint goal collapsed while preserving all of its content", () 
   expect(shortGoal).toContain("Ship the first flow.");
 });
 
-it("lists sprints with a status badge and offers the status filter only when states differ", () => {
+it("groups active sprints before history and offers the status filter when states differ", () => {
   const project = {
     environmentId: "local",
     projectId: "project",
@@ -174,10 +174,13 @@ it("lists sprints with a status badge and offers the status filter only when sta
         onSelect: () => {},
       }),
     );
-  const mixed = render(["active", "completed"]);
+  const mixed = render(["completed", "active"]);
   expect(mixed).toContain("Sprint 1");
   expect(mixed).toContain('data-sprint-state="active"');
   expect(mixed).toContain('data-sprint-state="completed"');
+  expect(mixed.indexOf('data-sprint-state="active"')).toBeLessThan(
+    mixed.indexOf('data-sprint-state="completed"'),
+  );
   expect(mixed).toContain("Sprint status");
   expect(render(["planned", "planned"])).not.toContain("Sprint status");
 });
@@ -219,17 +222,18 @@ const renderPage = (state: string, selectedId = "s") =>
     }),
   );
 
-it("keeps one primary action on a sprint page and the rest in the overflow menu", () => {
+it("shows the sprint lifecycle action and direct editing only when eligible", () => {
   const planned = renderPage("planned");
   expect(planned).toContain("Start sprint");
   expect(planned).not.toContain("Complete sprint");
   expect(planned).toContain("More actions");
-  // Archive and Edit live in the menu, not as page buttons.
+  expect(planned).toContain("Edit sprint");
   expect(planned).not.toContain("Archive sprint");
   expect(renderPage("active")).toContain("Complete sprint");
   const completed = renderPage("completed");
   expect(completed).not.toContain("Start sprint");
   expect(completed).not.toContain("Complete sprint");
+  expect(completed).not.toContain("Edit sprint");
 });
 
 it("shows the sprint list with a New sprint button and no server bar", () => {

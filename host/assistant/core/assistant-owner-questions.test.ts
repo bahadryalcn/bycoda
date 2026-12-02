@@ -275,10 +275,12 @@ it("lists pending decisions first, bounds resolved history to 40 rows, and uses 
         }),
       );
   // Resolved history is newer than the pending rows, so only the status group can put pending first.
-  for (let index = 0; index < 45; index += 1)
-    insert(`answered-${index}`, "answered", `job-answered-${index}`, 1000 + index);
-  insert("open-old", "open", "job-open", 1);
-  insert("snoozed-newer", "snoozed", "job-snoozed", 2);
+  await f.store.transaction(async () => {
+    for (let index = 0; index < 45; index += 1)
+      await insert(`answered-${index}`, "answered", `job-answered-${index}`, 1000 + index);
+    await insert("open-old", "open", "job-open", 1);
+    await insert("snoozed-newer", "snoozed", "job-snoozed", 2);
+  });
   const listed = await f.helper.list();
   expect(listed).toHaveLength(40);
   expect(listed.slice(0, 2).map((question) => question.id)).toEqual(["snoozed-newer", "open-old"]);

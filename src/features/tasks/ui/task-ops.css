@@ -9,6 +9,9 @@
   padding: var(--ui-space-2) var(--ui-space-4);
   overflow-y: auto;
 }
+.task-ops-panel[data-collapsed] {
+  min-block-size: 0;
+}
 .task-ops-head {
   display: flex;
   flex-wrap: wrap;

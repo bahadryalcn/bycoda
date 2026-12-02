@@ -23,6 +23,7 @@ import { RevealedSetting } from "../../../shared/ui/settings";
 import { clearRetainedVoiceDrafts } from "../model/voiceSettingsDrafts";
 import { voiceSaveFailures } from "../model/voiceSettingsSave";
 import { VoiceSettings } from "./VoiceSettings";
+import { DictationSettings } from "./DictationSettings";
 import { loadVoiceSettings, saveVoiceSettings } from "../model/voiceSettings";
 import * as turnPolicy from "../model/voiceTurnPolicy";
 import { VOICE_TURN_CHOICE_FAILED } from "../model/voiceTurnPolicy";
@@ -53,12 +54,12 @@ afterEach(async () => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
-async function setup(enabled = true) {
+async function setup(enabled = true, Page = VoiceSettings) {
   saveVoiceSettings({ ...loadVoiceSettings(), enabled });
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => root!.render(createElement(VoiceSettings)));
+  await act(async () => root!.render(createElement(Page)));
 }
 
 it("shows the wake rows only once voice is on, without changing any opt-in", async () => {
@@ -86,7 +87,7 @@ it("shows the wake rows only once voice is on, without changing any opt-in", asy
   expect(backend.setup).not.toHaveBeenCalled();
 });
 it("enables dictation independently without microphone capture or companion settings", async () => {
-  await setup(false);
+  await setup(false, DictationSettings);
   const capture = vi.fn();
   Object.defineProperty(navigator, "mediaDevices", {
     configurable: true,
@@ -112,7 +113,7 @@ it("enables dictation independently without microphone capture or companion sett
 it("applies recognition-only installation paths without changing companion playback preferences", async () => {
   saveVoiceSettings({
     ...loadVoiceSettings(),
-    enabled: false,
+    enabled: true,
     dictationEnabled: true,
     natural: true,
     engine: "voxcpm2",
@@ -122,9 +123,9 @@ it("applies recognition-only installation paths without changing companion playb
     requestedConfig: { natural: false },
     config: { natural: false, python: "private-python", whisperPath: "recognizer" },
   });
-  await setup(false);
+  await setup(true, DictationSettings);
   expect(loadVoiceSettings()).toMatchObject({
-    enabled: false,
+    enabled: true,
     dictationEnabled: true,
     natural: true,
     engine: "voxcpm2",
@@ -623,7 +624,7 @@ it("keeps one microphone row with a test, no activity or permission rows, and no
 
 it("chooses the default cloud dictation model per provider", async () => {
   saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true, dictationEngine: "local" });
-  await setup(false);
+  await setup(false, DictationSettings);
   const model = () => document.querySelector('[data-setting-id="dictation-model"]');
   expect(model()).toBeNull();
   await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), dictationEngine: "openai" }));
@@ -655,7 +656,7 @@ it.each([
   async (ready, text) => {
     backend.inspect.mockResolvedValue({ ready, missing: [] });
     saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true, dictationEngine: "xai" });
-    await setup(false);
+    await setup(false, DictationSettings);
     const row = container.querySelector('[data-setting-id="dictation-engine"]')!;
     // It promises nothing before the check ends.
     expect(row.textContent).not.toContain("faded text");
@@ -682,12 +683,11 @@ it.each([
   expect(backend.setup).not.toHaveBeenCalled();
 });
 
-it("shows core voice choices and every dictation detail without disclosures", async () => {
+it("shows dictation details without disclosures, even when the assistant is on", async () => {
   saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true, dictationEngine: "openai" });
-  await setup();
+  await setup(true, DictationSettings);
   const row = (id: string) => container.querySelector<HTMLElement>(`[data-setting-id="${id}"]`)!;
   for (const id of [
-    "voice-mode",
     "dictation-engine",
     "dictation-model",
     "dictation-language",
@@ -696,6 +696,7 @@ it("shows core voice choices and every dictation detail without disclosures", as
     "dictation-dictionary",
   ])
     expect(row(id).closest("[hidden]"), id).toBeNull();
+  expect(row("voice-mode")).toBeNull();
   expect(container.querySelector('[data-settings-part="advanced"]')).toBeNull();
   expect(backend.setup).not.toHaveBeenCalled();
 });
@@ -724,11 +725,11 @@ it.each([
   "dictation-key",
   "dictation-hold-time",
 ])("reveals %s directly while dictation is off, without enabling or capture", async (target) => {
-  await setup(false);
+  await setup(false, DictationSettings);
   const before = loadVoiceSettings();
   await act(async () =>
     root!.render(
-      createElement(RevealedSetting.Provider, { value: target }, createElement(VoiceSettings)),
+      createElement(RevealedSetting.Provider, { value: target }, createElement(DictationSettings)),
     ),
   );
   const row = container.querySelector(`[data-setting-id="${target}"]`)!;
@@ -740,13 +741,13 @@ it.each([
 
 it("reveals the local models row under cloud recognition without changing provider", async () => {
   saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true, dictationEngine: "openai" });
-  await setup(false);
+  await setup(false, DictationSettings);
   await act(async () =>
     root!.render(
       createElement(
         RevealedSetting.Provider,
         { value: "dictation-local-models" },
-        createElement(VoiceSettings),
+        createElement(DictationSettings),
       ),
     ),
   );

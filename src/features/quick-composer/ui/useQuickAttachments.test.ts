@@ -171,7 +171,7 @@ it("keeps long text with images in the prompt and puts each attached image in it
   field.value = "before replace after";
   field.setSelectionRange(7, 14);
   const prose = "Shop notes. ".repeat(900);
-  const text = `![one.png](t3-context://v1/image/a) ${prose}![two.png](t3-context://v1/image/b)`;
+  const text = `![one.png](app://clipboard/image/a) ${prose}![two.png](app://clipboard/image/b)`;
   await act(async () => {
     api.onPaste({
       target: field,

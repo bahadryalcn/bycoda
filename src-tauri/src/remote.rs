@@ -25,7 +25,7 @@ pub(crate) mod host_proof;
 pub(crate) mod pooled_agent;
 pub(crate) mod protocol;
 pub(crate) mod response_limit;
-mod window_lists;
+mod window_requests;
 
 #[path = "remote_changes.rs"]
 mod changes;
@@ -69,7 +69,7 @@ pub struct RemoteConnections {
     pub(crate) tunnels: Tunnels,
     jobs: Mutex<HashMap<String, Arc<Job>>>,
     ws: HostWsBroker,
-    window_lists: window_lists::WindowLists,
+    window_requests: window_requests::WindowRequests,
     native_service_ws: crate::host_ws::native_profile::NativeProfileBroker,
     native_service_channel: Mutex<Option<Arc<NativeServiceChannel>>>,
     native_gateway_ws: crate::host_ws::native_profile::NativeProfileBroker,
@@ -113,7 +113,7 @@ impl RemoteConnections {
     pub fn detach_window(&self, label: &str) {
         self.browser_frames.detach(label);
         self.ws.detach(label);
-        self.ws.detach(&window_lists::owner(label));
+        self.ws.detach(&window_requests::owner(label));
     }
 
     pub(crate) fn invalidate_ws(&self, machine_id: &str) {
@@ -860,8 +860,11 @@ fn rpc_exchange(
             return Err(rejection(Some(error)));
         }
         if let Some(
-            code
-            @ ("HOST_STOPPING" | "HOST_RPC_DEADLINE" | "HOST_DB_CLOSING" | "REQUEST_CANCELLED"),
+            code @ ("HOST_STOPPING"
+            | "HOST_RPC_DEADLINE"
+            | "HOST_DB_CLOSING"
+            | "REQUEST_CANCELLED"
+            | "PROVIDER_BINARY_UNAVAILABLE"),
         ) = value.get("code").and_then(Value::as_str)
         {
             return Err(format!("Host rejected request: [{code}] {error}"));
@@ -1963,12 +1966,14 @@ fn remote_request_blocking(
     // Background polling must respect the owner's automatic reconnect setting.
     let allow = fresh == Some(true) || allow_connect != Some(false);
     let disclosure = Mutex::new(None);
-    let list_read = state
-        .window_lists
-        .begin(&state.ws, &machine.id, window.label(), &method);
-    let consumer = list_read
+    let window_request = HostWsBroker::supports_method(&method).then(|| {
+        state
+            .window_requests
+            .begin(&state.ws, &machine.id, window.label())
+    });
+    let consumer = window_request
         .as_ref()
-        .map_or(window.label(), |read| read.owner.as_str());
+        .map_or(window.label(), |request| request.owner.as_str());
     let send = |params| {
         machine_rpc_for_consumer(
             state,
@@ -2175,7 +2180,7 @@ pub fn host_connection_detach(
     machine_id: String,
 ) {
     state
-        .window_lists
+        .window_requests
         .detach_stream(&state.ws, &machine_id, window.label());
 }
 

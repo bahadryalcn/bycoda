@@ -43,15 +43,9 @@ for (const [theme, width] of ["dark", "light"].flatMap((theme) =>
     // The machine is marked by the connection dot on the logo; the server icon moved to the tooltip.
     await expect(project.getByRole("img", { name: "Not connected" })).toBeVisible();
     const session = page.locator('[data-session-card="row-multi"]');
-    await expect(session.locator("[data-session-row-project] [data-truncate]")).toHaveText(
-      "bycoda",
-    );
+    await expect(session.locator("[data-session-row-project]")).toHaveCount(0);
+    await expect(session.locator("[data-session-row-model]")).toHaveCSS("opacity", "0");
     const marker = session.getByRole("img", { name: "On another machine" });
-    await expect(marker).toBeVisible();
-    await expect(marker.locator("svg.lucide-server")).toBeVisible();
-    await expect(
-      marker.locator("+ [data-tooltip-wrap] [data-session-provider=codex]"),
-    ).toBeVisible();
     const directory = path.resolve("temp/verification/project-row-tooltip");
     await mkdir(directory, { recursive: true });
     await writeFile(
@@ -74,6 +68,11 @@ for (const [theme, width] of ["dark", "light"].flatMap((theme) =>
     await expect(tooltip).toHaveCount(0);
 
     await session.hover();
+    await expect(session.locator("[data-session-row-model]")).toHaveCSS("opacity", "1");
+    await expect(marker.locator("svg.lucide-server")).toBeVisible();
+    await expect(
+      marker.locator("+ [data-tooltip-wrap] [data-session-provider=codex]"),
+    ).toBeVisible();
     // The detail card puts the last-activity age beside the status instead of labelling it.
     // Ages come from a shared minute clock, so three minutes reads 2m, or 3m once it has ticked.
     await expect(tooltip).toContainText(/StatusInterrupted\s*[23]m/);
@@ -763,14 +762,14 @@ for (const light of [false, true]) {
         },
       );
       const lastSessions = page
-        .getByRole("button", { name: "Last sessions", exact: true })
-        .filter({ hasText: /^Last sessions$/ });
+        .getByRole("button", { name: "All sessions", exact: true })
+        .filter({ hasText: /^All sessions$/ });
       await lastSessions.click();
       await expect(lastSessions).toHaveAttribute("aria-current", "page");
       const header = page.locator("[data-rail-section-header]").filter({ has: lastSessions });
-      const toggle = header.getByRole("button", { name: "Last sessions", expanded: true });
+      const toggle = header.getByRole("button", { name: "All sessions", expanded: true });
       const count = header.getByRole("button", { name: /^Sessions shown:/ });
-      const options = header.getByRole("button", { name: "Last sessions section options" });
+      const options = header.getByRole("button", { name: "All sessions section options" });
       await expect(toggle).toBeVisible();
       await expect(count).toBeVisible();
       const headerEvidence = path.resolve("temp/verification/last-sessions-header");
@@ -1011,6 +1010,59 @@ test("new session retains selector and error when selected project becomes unava
   await expect(dialog).toBeVisible();
   await expect(page.getByRole("status", { name: "Created sessions" })).toHaveText("0");
   await expect(dialog.getByRole("combobox")).toBeEnabled();
+});
+
+test("All sessions applies the time filter to pinned and settled conversations", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(
+    "/tests/browser/sessions/session-row-layout.html?global&global-time&wide-workspace",
+  );
+  const panel = page.locator("[data-session-list-panel]");
+  await expect(panel.locator('[data-session-card="row-demo"]')).toBeVisible();
+  await expect(panel.getByText("Pinned", { exact: true })).toHaveCount(0);
+  await expect(panel.getByText("Settled", { exact: true })).toHaveCount(0);
+  const filter = page.getByRole("button", { name: "Filter sessions", exact: true });
+  await filter.click();
+  const menu = page.getByRole("menu", { name: "Filter sessions", exact: true });
+  await expect(menu.getByRole("menuitemradio", { name: "Last 7 days" })).toBeChecked();
+  await menu.getByRole("menuitemradio", { name: "All time" }).click();
+  await page.keyboard.press("Escape");
+  await expect(panel.locator('[data-session-card="old-pin"]')).toBeVisible();
+  await expect(panel.getByText("Settled", { exact: true })).toBeVisible();
+  await filter.click();
+  await menu.getByRole("menuitemcheckbox", { name: "Settled", exact: true }).click();
+  await expect(panel.locator('[data-session-card="old-settled"]')).toBeVisible();
+  await menu.getByRole("menuitemradio", { name: "Last 7 days" }).click();
+  await expect(panel.locator('[data-session-card="old-settled"]')).toHaveCount(0);
+});
+
+test("No project moves independently and keeps its new rail position after reload", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const url = "/tests/browser/sessions/session-row-layout.html?wide&rail-header";
+  await page.goto(url);
+  const rail = page.locator(".bycoda-project-rail");
+  const noProject = rail.getByRole("button", { name: "No project", exact: true });
+  const projects = rail.getByRole("button", { name: "Projects", exact: true });
+  await expect(noProject).toBeVisible();
+  const belowProjects = () =>
+    noProject.evaluate((button) => {
+      const header = [...button.closest(".bycoda-project-rail")!.querySelectorAll("button")].find(
+        (item) => item.textContent?.trim() === "Projects",
+      )!;
+      return Boolean(header.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+  await expect(projects).toBeVisible();
+  expect(await belowProjects()).toBe(false);
+  await noProject.press("Alt+ArrowDown");
+  await expect.poll(belowProjects).toBe(true);
+  await page.reload();
+  await expect.poll(belowProjects).toBe(true);
+  await noProject.click();
+  await expect(page.getByRole("heading", { name: "No project", exact: true })).toBeVisible();
 });
 
 for (const theme of ["light", "dark"]) {
@@ -1467,23 +1519,35 @@ for (const theme of ["light", "dark"]) {
       );
       const list = page.locator("[data-session-list]");
       const rows = list.locator("[data-session-card]");
-      const menu = page.getByRole("menu", { name: "Filter sessions" });
-      const project = menu.getByRole("menuitemcheckbox", { name: "Group by project" });
-      const state = menu.getByRole("menuitemcheckbox", { name: "Group by state" });
+      const menu = page.getByRole("menu", { name: "View", exact: true });
+      const project = menu.getByRole("menuitemradio", { name: "Project", exact: true });
+      const state = menu.getByRole("menuitemradio", { name: "Status", exact: true });
       const screenshot = (mode: string) =>
         page.screenshot({
-          path: `temp/verification/last-sessions-organization/${theme}-${width}-${mode}.png`,
+          path: `temp/verification/all-sessions-refresh/${theme}-${width}-${mode}.png`,
           animations: "disabled",
         });
 
       await expect(rows.first()).toHaveAttribute("data-session-card", "row-demo");
-      if (width === 1280) {
-        await page.getByRole("button", { name: "Filter sessions", exact: true }).click();
-      } else {
-        await page.getByRole("button", { name: "More actions", exact: true }).click();
-        await page.getByRole("menuitemcheckbox", { name: "Filter sessions", exact: true }).click();
-      }
-      await expect(menu.getByRole("menuitemcheckbox").first()).toHaveText("Group by project");
+      const openTool = async (name: string) => {
+        const button = page.getByRole("button", { name, exact: true });
+        if (await button.isVisible()) await button.click();
+        else {
+          await page.getByRole("button", { name: "More actions", exact: true }).click();
+          await page
+            .getByRole(name === "View" ? "menuitem" : "menuitemcheckbox", { name, exact: true })
+            .click();
+        }
+      };
+      const heading = page.getByRole("heading", { name: "All sessions", exact: true });
+      await openTool("Filter sessions");
+      const filters = page.getByRole("menu", { name: "Filter sessions", exact: true });
+      await expect(filters.getByText("Group by", { exact: true })).toHaveCount(0);
+      await expect(filters.getByRole("menuitemradio", { name: "Last 7 days" })).toBeChecked();
+      await screenshot("filters");
+      await heading.click();
+      await screenshot("project-groups");
+      await openTool("View");
       // Project grouping is the default: each project folds under its own header.
       await expect(project).toBeChecked();
       await expect(list.locator("[data-global-project-group]")).toHaveText([/demo-repo/, /bycoda/]);
@@ -1498,11 +1562,11 @@ for (const theme of ["light", "dark"]) {
       await screenshot("state-sort");
       await page.getByRole("menuitemradio", { name: "Oldest first" }).click();
       await expect(rows.first()).toHaveAttribute("data-session-card", "row-long");
-      await state.click();
+      await menu.getByRole("menuitemradio", { name: "No grouping" }).click();
       await expect(list.getByRole("heading")).toHaveCount(0);
       await expect(rows.first()).toHaveAttribute("data-session-card", "row-long");
       await expect(rows.last()).toHaveAttribute("data-session-card", "row-demo");
-      await page.getByRole("heading", { name: "All sessions", exact: true }).click();
+      await heading.click();
       await expect(menu).toBeHidden();
       await rows.last().locator("[data-session-select]").click();
       await expect(page.getByRole("status", { name: "Selected session" })).toHaveText("row-demo");
@@ -1654,6 +1718,7 @@ for (const { theme, width } of PANE_MATRIX)
         ],
       },
     });
+    await page.locator('[data-session-select="row-multi"]').focus();
     await expect(
       page
         .locator('[data-session-card="row-multi"]')

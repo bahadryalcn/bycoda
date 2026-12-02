@@ -66,6 +66,25 @@ it("pushes the saved kind and preserves it on a metadata edit without a kind", a
   const style = mocks.request.mock.calls.at(-1)?.[2].providerAccountStyles.codex["account-a"];
   expect(style.kind).toBe("work");
 });
+
+it("publishes only profile IDs for a shared sign-in and prefers the selected default", async () => {
+  saveProviderAccount({ provider: "claude", id: "work", label: "Work", kind: "work" });
+  mocks.invoke.mockImplementation(async (method: string, args?: { provider?: string }) =>
+    method === "local_host_connect"
+      ? { id: "local" }
+      : args?.provider === "claude"
+        ? { email: "sample@example.invalid", organization: "Work" }
+        : null,
+  );
+  stop = startProviderAccountHostSync();
+  await flush();
+  expect(providerAccounts("claude").find(({ id }) => id === "work")).toMatchObject({
+    duplicateOf: "default",
+  });
+  const payload = mocks.request.mock.calls.at(-1)?.[2];
+  expect(payload.providerAccountStyles.claude.work).toMatchObject({ duplicateOf: "default" });
+  expect(JSON.stringify(payload)).not.toContain("sample@example.invalid");
+});
 it("publishes a detected Team account as Work on startup", async () => {
   saveProviderAccount({ id: "account-team", provider: "claude", label: "Studio" });
   mocks.invoke.mockImplementation(async (method: string, args?: { accountId: string }) =>

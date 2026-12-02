@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { AgentMarkdown } from "./AgentMarkdown";
+import { PresentationVisibility } from "./presentationVisibility";
 import { parseStreamingMarkdown } from "./streamingMarkdown";
 
 class ControlledWorker {
@@ -16,7 +17,7 @@ class ControlledWorker {
   postMessage(request: { text: string; sequence: number }) {
     this.request = request;
   }
-  terminate() {}
+  terminate = vi.fn();
   complete() {
     const request = this.request!;
     act(() =>
@@ -34,7 +35,16 @@ function fixture() {
   const root = createRoot(container);
   return {
     container,
-    render: (text: string) => act(() => root.render(createElement(AgentMarkdown, { text }))),
+    render: (text: string, visible = true) =>
+      act(() =>
+        root.render(
+          createElement(
+            PresentationVisibility.Provider,
+            { value: visible },
+            createElement(AgentMarkdown, { text }),
+          ),
+        ),
+      ),
     close() {
       act(() => root.unmount());
       container.remove();
@@ -76,6 +86,32 @@ it("uses explicit pending first paint instead of raw large Markdown", async () =
     f.close();
   }
 });
+it("pauses a hidden reply and reuses its finished parse on later visits", () => {
+  const f = fixture();
+  const text = "**Long and formatted**\n\n".padEnd(128 * 1024 + 1, "x");
+  try {
+    f.render(text);
+    const first = ControlledWorker.current;
+    f.render(text, false);
+    expect(first.terminate).toHaveBeenCalledOnce();
+    expect(f.container.querySelector('[aria-busy="true"]')).not.toBeNull();
+
+    f.render(text);
+    const current = ControlledWorker.current;
+    expect(current).not.toBe(first);
+    current.complete();
+    const formatted = f.container.querySelector('[data-streamdown="strong"]');
+    expect(formatted?.textContent).toBe("Long and formatted");
+
+    f.render(text, false);
+    f.render(text);
+    expect(ControlledWorker.current).toBe(current);
+    expect(f.container.querySelector('[data-streamdown="strong"]')).toBe(formatted);
+  } finally {
+    f.close();
+  }
+});
+
 it("retains formatted nodes and selection when growth crosses worker threshold", () => {
   const f = fixture();
   const prefix = "Completed **selectable** paragraph.\n\nTail";

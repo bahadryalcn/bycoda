@@ -44,22 +44,16 @@ export function useFirstPageRefresh<Page, Param>({
       if (!before?.data || before.fetchStatus !== "idle" || before.isInvalidated) return;
       // The list was just loaded (or the poll only just started): reading again would repeat it.
       if (Date.now() - before.dataUpdatedAt < intervalMs / 2) return;
+      const canApply = () => isCurrent() && cache.getQueryState(queryKey) === before;
       let fresh: Page;
       try {
         fresh = await read();
       } catch (cause) {
-        if (isCurrent()) onRefreshError?.(cause);
+        if (!canApply()) return;
+        onRefreshError?.(cause);
         throw cause;
       }
-      const after = cache.getQueryState<InfiniteData<Page, Param>>(queryKey);
-      if (
-        !isCurrent() ||
-        !after?.data ||
-        after.fetchStatus !== "idle" ||
-        after.isInvalidated ||
-        after.dataUpdatedAt !== before.dataUpdatedAt
-      )
-        return;
+      if (!canApply()) return;
       onRefreshError?.(undefined);
       cache.setQueryData<InfiniteData<Page, Param>>(queryKey, (old) =>
         old ? merge(old, fresh) : old,

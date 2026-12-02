@@ -64,7 +64,7 @@ export const APPEARANCE_CHOICES = {
   scrollbarVisibility: ["hover", "always"],
   tintSource: ["neutral", "theme", "accent"],
   workingColor: ["auto", "theme"],
-  workingStyle: ["pulse", "steady", "off"],
+  workingStyle: ["pulse", "sweep", "glow", "ripple", "beacon", "steady", "off"],
   transcriptLayout: ["full", "chat"],
   chatWidth: ["comfortable", "wide", "full"],
   streamingTextMode: ["paced", "adaptive", "instant"],

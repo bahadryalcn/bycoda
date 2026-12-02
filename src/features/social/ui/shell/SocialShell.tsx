@@ -2,7 +2,7 @@ import { Text } from "../../../../shared/ui/Text";
 import { t, useLocale } from "../../../../shared/i18n";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
 import { Bot, Globe } from "../../../../shared/ui/icons";
-import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import { Activity, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Button } from "../../../../shared/ui/Button";
 import {
   SessionDiscussionPanel,
@@ -21,6 +21,7 @@ import { START_PANEL, useSocialShell } from "./useSocialShell";
 import { useSocialWorkspace } from "./useSocialWorkspace";
 import { SocialFirstRun } from "./SocialFirstRun";
 import { SocialChatLiveView } from "./SocialChatLiveView";
+import { LiveScreen } from "../live/LiveScreen";
 import "./social-shell.css";
 
 /**
@@ -61,19 +62,31 @@ export function SocialShell({
   useLocale();
   const workspace = useSocialWorkspace(cwd);
   const sections = useSocialShell(workspace.machineId);
-  const { machineId, client, shell, loaded } = workspace;
+  const { machineId, machines, client, shell, loaded, selectHost, selectWorkspace } = workspace;
   const navigate = sections.navigate;
+  const [missingNoticeHost, setMissingNoticeHost] = useState(false);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Show the screen a notification click asked for, now or once a computer is selected.
   useEffect(() => {
     const show = () => {
-      if (!machineId) return;
+      if (!machines.length) return;
       const request = takeSocialScreenRequest();
-      if (request) navigate(request.screen, request.target);
+      if (!request) return;
+      setMissingNoticeHost(false);
+      if (request.machineId) {
+        if (!machines.some((machine) => machine.id === request.machineId)) {
+          setMissingNoticeHost(true);
+          return;
+        }
+        selectHost(request.machineId);
+        navigate(request.screen, request.target, request.machineId);
+      } else if (machineId) {
+        navigate(request.screen, request.target);
+      }
     };
     show();
     window.addEventListener(SOCIAL_SCREEN_EVENT, show);
     return () => window.removeEventListener(SOCIAL_SCREEN_EVENT, show);
-  }, [machineId, navigate]);
+  }, [machineId, machines, navigate, selectHost]);
   const [chatOpen, setChatOpen] = useState(() => {
     try {
       return localStorage.getItem("bycoda.social.chatOpen") === "1";
@@ -109,6 +122,12 @@ export function SocialShell({
   };
   // Hosts with retained sections stay mounted; the current Host is always included.
   const hostIds = [...new Set([machineId, ...Object.keys(sections.panels)])].filter(Boolean);
+  const live = sections.screen === "live";
+  const visitedLive = Object.values(sections.panels).some((panel) =>
+    panel.visited.includes("live"),
+  );
+  const chatNeedsProject = !!machine && !isLocalSyncMachine(machine) && !sessionCwd;
+  const showChat = chatOpen && !!machine && !chatNeedsProject;
   const offline = loaded && !shell.hostOnline;
   return (
     <section className="social-shell" aria-label={t("Social Media")} data-app-social>
@@ -136,16 +155,22 @@ export function SocialShell({
           aiStopped={shell.aiStopped}
           hostOnline={shell.hostOnline}
           loading={!loaded}
-          onWorkspaceChange={workspace.selectWorkspace}
+          onWorkspaceChange={(choice) => {
+            setMissingNoticeHost(false);
+            selectWorkspace(choice);
+          }}
           onAiStateChange={workspace.setAiStopped}
         />
       </Header>
-      {workspace.problem ? (
+      {missingNoticeHost ? (
+        <InlineError>{t("This computer is no longer available in Connections.")}</InlineError>
+      ) : null}
+      {!live && workspace.problem ? (
         <InlineError retry={{ onRetry: workspace.retry, label: t("Try again") }}>
           {workspace.problem}
         </InlineError>
       ) : null}
-      {!workspace.problem && offline ? (
+      {!live && !workspace.problem && offline ? (
         <InlineMessage tone="warning" retry={{ onRetry: workspace.retry, label: t("Try again") }}>
           {shell.unreachable
             ? t("Could not reach this computer.")
@@ -160,7 +185,11 @@ export function SocialShell({
             variant="secondary"
             size="sm"
             startIcon={<Bot className="icon-sm" aria-hidden />}
-            aria-expanded={chatOpen}
+            aria-expanded={showChat}
+            disabled={!machine || chatNeedsProject}
+            disabledReason={
+              chatNeedsProject ? t("Choose a project on the selected machine.") : undefined
+            }
             onClick={() => setChat(!chatOpen)}
           >
             {t("AI chat")}
@@ -169,6 +198,11 @@ export function SocialShell({
       </div>
       <div className="social-shell-workarea">
         <div className="social-shell-body">
+          {visitedLive ? (
+            <Activity mode={live ? "visible" : "hidden"}>
+              <LiveScreen />
+            </Activity>
+          ) : null}
           {hostIds.map((host) => {
             const panel = sections.panels[host] ?? START_PANEL;
             return (
@@ -181,7 +215,7 @@ export function SocialShell({
               >
                 <HostPanels
                   machineId={host}
-                  active={host === machineId}
+                  active={!live && host === machineId}
                   screen={panel.screen}
                   target={panel.target}
                   visited={panel.visited}
@@ -193,7 +227,7 @@ export function SocialShell({
             );
           })}
         </div>
-        {chatOpen && onOpenSession && onSessionMount ? (
+        {showChat && onOpenSession && onSessionMount ? (
           <SessionDiscussionPanel
             key={scope.key}
             scopeKey={scope.key}

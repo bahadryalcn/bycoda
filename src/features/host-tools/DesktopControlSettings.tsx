@@ -4,6 +4,7 @@ import { surfaceAttributes } from "../../shared/ui/Surface";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../../shared/i18n";
 import { Button } from "../../shared/ui/Button";
+import { Disclosure } from "../../shared/ui/Disclosure";
 import { TextField } from "../../shared/ui/TextField";
 import { SearchableSelect } from "../../shared/ui/SearchableSelect";
 import { Row, Select, Toggle } from "../../shared/ui/settings";
@@ -52,9 +53,7 @@ export function DesktopControlSettings({
   saveRef,
   refreshRef,
   accessRef,
-  showPermissionControls = true,
 }: {
-  showPermissionControls?: boolean;
   onDraftStateChange?: (state: DesktopControlDraftState) => void;
   saveRef?: { current: (() => Promise<void>) | null };
   refreshRef?: { current: (() => void) | null };
@@ -192,7 +191,7 @@ export function DesktopControlSettings({
     setSaveConfirmed(false);
     if (op === "status") setStatus(undefined);
     try {
-      // The switch persists on its own: only the switch and the helper it needs come from the draft,
+      // The standalone switch persists on its own: only it and the helper come from the draft,
       // so other unsaved options stay unsaved and the saved version is the one checked.
       const base = options.switchOnly && saved ? saved : draft;
       const result =
@@ -251,7 +250,7 @@ export function DesktopControlSettings({
       setPending(false);
     }
   }
-  // Applies the switch once the verified helper is selected, so the switch persists without the Save button.
+  // Applies the standalone switch once the verified helper is selected.
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Starts the owner's pending switch-on once its helper is applied.
   useEffect(() => {
     if (!switchOnWhenReady.current || pending || !draft?.enabled || saved?.enabled) return;
@@ -281,28 +280,19 @@ export function DesktopControlSettings({
   );
   // Stop stays reachable while computer use is on, switching on, or saving.
   const computerOn =
-    !!status?.enabled || !!status?.active || !!draft?.enabled || pending || stopping;
-  // One unambiguous state: Working, Stopped, On · idle, Off or unsaved. A helper that is not ready
-  // is told once, in the Helper row, and "Off" is the switch itself where there is one.
+    !!status?.enabled || !!status?.active || !!saved?.enabled || !!draft?.enabled || stopping;
+  // The switch already shows the selected on/off value.
   const computerBadge = status?.active ? (
     <Badge tone="info" appearance="subtle">
-      {t("Working")}
+      {t("Running")}
     </Badge>
   ) : status?.stopped ? (
     <Badge tone="warning" appearance="subtle">
       {t("Stopped")}
     </Badge>
-  ) : draft?.enabled && !helperReady ? null : draft?.enabled && saved?.enabled === false ? (
+  ) : draft && saved && draft.enabled !== saved.enabled ? (
     <Badge tone="warning" appearance="subtle">
-      {t("Turns on when saved")}
-    </Badge>
-  ) : draft?.enabled ? (
-    <Badge tone="success" appearance="subtle">
-      {t("On · idle")}
-    </Badge>
-  ) : status && !showPermissionControls ? (
-    <Badge tone="neutral" appearance="subtle">
-      {t("Off")}
+      {draft.enabled ? t("Turns on when saved") : t("Turns off when saved")}
     </Badge>
   ) : null;
   const refresh = (
@@ -318,10 +308,8 @@ export function DesktopControlSettings({
       onClick={() => void perform("status")}
     />
   );
-  // Resume after a stop, Turn on while off (no switch in the unified access layout), and the
-  // emergency Stop whenever computer use is on, switching on or saving.
   const actions =
-    status?.stopped || computerOn || (!showPermissionControls && draft && !draft.enabled) ? (
+    status?.stopped || computerOn ? (
       <div className={styles.stopActions}>
         {status?.stopped && (
           <Button
@@ -331,16 +319,6 @@ export function DesktopControlSettings({
             onClick={() => void perform("resume")}
           >
             {t("Resume")}
-          </Button>
-        )}
-        {!showPermissionControls && !computerOn && !status?.stopped && (
-          <Button
-            type="button"
-            disabled={pending}
-            disabledReason={t("Another change is being applied")}
-            onClick={() => draft && setDraft({ ...draft, enabled: true })}
-          >
-            {t("Turn on")}
           </Button>
         )}
         {computerOn && (
@@ -358,10 +336,35 @@ export function DesktopControlSettings({
   // In the settings dialog the rows are direct children of the dialog's group, so the shared row
   // layout (hairlines, padding, closing disclosure) applies; standalone they keep their own list.
   const embedded = !!refreshRef;
+  const systemPermissions = (
+    <>
+      {(!embedded || status?.permissions?.accessibility !== "not-required") && (
+        <PermissionRow id="accessibility" helperState={status?.permissions?.accessibility} />
+      )}
+      {(!embedded || status?.permissions?.screenRecording !== "not-required") && (
+        <PermissionRow id="screen-recording" helperState={status?.permissions?.screenRecording} />
+      )}
+    </>
+  );
   const rows = (
     <>
-      <PermissionRow id="accessibility" helperState={status?.permissions?.accessibility} />
-      <PermissionRow id="screen-recording" helperState={status?.permissions?.screenRecording} />
+      {draft && (
+        <Row label={t("Enable computer use")} feedback={actions}>
+          {computerBadge}
+          <Toggle
+            label={t("Enable computer use")}
+            on={draft.enabled}
+            disabled={pending || stopping}
+            onChange={(enabled) => {
+              setDraft({ ...draft, enabled });
+              if (saveRef) return;
+              // Standalone: turning on waits for the verified helper, while off applies at once.
+              switchOnWhenReady.current = enabled;
+              if (!enabled) void perform("configure", { switchOnly: true, enabled });
+            }}
+          />
+        </Row>
+      )}
 
       {draft && (
         <Row
@@ -377,7 +380,7 @@ export function DesktopControlSettings({
           <Select
             hideLabel
             label={t("Driver")}
-            value={draft.driver}
+            value={draft.driver ?? "agent-desktop"}
             disabled={pending || stopping}
             disabledReason={t("Wait for the current operation to finish")}
             options={DESKTOP_DRIVERS.map((value) => ({
@@ -398,11 +401,13 @@ export function DesktopControlSettings({
           />
         </Row>
       )}
+      {(!embedded || draft?.enabled) && systemPermissions}
       <DesktopHelperSetup
         key={draft?.driver ?? "agent-desktop"}
         driver={draft?.driver ?? "agent-desktop"}
         disabled={pending || stopping}
         autoPrepare={!!draft?.enabled}
+        compact={embedded}
         selectedPath={draft?.binaryPath ?? ""}
         onReadyChange={setHelperReady}
         onUse={(helper) =>
@@ -417,108 +422,73 @@ export function DesktopControlSettings({
           )
         }
       />
-      {draft && (
+      {draft && !embedded && (
         <>
           <Row
-            label={showPermissionControls ? t("Enable computer use") : t("Status")}
-            feedback={showPermissionControls ? actions : undefined}
+            label={t("Permission")}
+            description={permissionModeLabels(draft.permissionMode).description}
           >
-            {computerBadge}
-            {!showPermissionControls && actions}
-            {showPermissionControls && (
-              <Toggle
-                label={t("Enable computer use")}
-                on={draft.enabled}
-                disabled={pending}
-                onChange={(enabled) => {
-                  setDraft({ ...draft, enabled });
-                  // Off applies at once. On waits for the verified helper (below), so it never
-                  // enables control without one.
-                  if (enabled) switchOnWhenReady.current = true;
-                  else {
-                    switchOnWhenReady.current = false;
-                    void perform("configure", { switchOnly: true, enabled });
-                  }
-                }}
-              />
-            )}
+            <Text>{permissionModeLabels(draft.permissionMode).label}</Text>
           </Row>
-          {showPermissionControls && (
-            <>
-              <Row
-                label={t("Permission")}
-                description={t(
-                  "Follows the assistant's permission: full access unless Computer use is an exception.",
-                )}
-                descriptionVisible
-                info={
-                  <InfoTooltip>
-                    {permissionModeLabels(draft.permissionMode).description}
-                  </InfoTooltip>
-                }
-              >
-                <Text>{permissionModeLabels(draft.permissionMode).label}</Text>
-              </Row>
-              {draft.permissionMode === "full"
-                ? !embedded && (
-                    <Alert
-                      tone="warning"
-                      title={t("Full access asks nothing")}
-                      extra={
-                        <InfoTooltip>
-                          {t(
-                            "The assistant can use any app, launch apps, use the clipboard and use physical input without asking, even while you are away. Stop computer use and the emergency shortcut always work.",
-                          )}
-                        </InfoTooltip>
-                      }
-                    />
-                  )
-                : !!saved?.allowedApps.length && (
-                    <Row
-                      label={t("Approved apps")}
-                      info={
-                        <InfoTooltip>
-                          {t(
-                            "Apps you allowed when asked. Remove one to be asked again before it is used.",
-                          )}
-                        </InfoTooltip>
-                      }
-                      stacked
-                    >
-                      <SearchableSelect
-                        hideLabel
-                        multiple
-                        label={t("Approved apps")}
-                        value={draft.allowedApps}
-                        options={saved.allowedApps.map((value) => ({
-                          value,
-                          label: value,
-                        }))}
-                        onChange={(allowedApps) => setDraft({ ...draft, allowedApps })}
-                        disabled={pending}
-                      />
-                    </Row>
+          {draft.permissionMode === "full" && (
+            <Alert
+              tone="warning"
+              title={t("Full access asks nothing")}
+              extra={
+                <InfoTooltip>
+                  {t(
+                    "The assistant can use any app, launch apps, use the clipboard and use physical input without asking, even while you are away. Stop computer use and the emergency shortcut always work.",
                   )}
-              {(draft.permissionMode !== "full" || !draft.allowPhysicalInput) && (
-                <Row
-                  label={t("Physical input")}
-                  info={
-                    <InfoTooltip>
-                      {t("Allows pointer and focus changes, only on your direct request.")}
-                    </InfoTooltip>
-                  }
-                >
-                  <Toggle
-                    label={t("Allow physical input")}
-                    on={draft.allowPhysicalInput}
-                    disabled={pending}
-                    onChange={(allowPhysicalInput) => setDraft({ ...draft, allowPhysicalInput })}
-                  />
-                </Row>
-              )}
-            </>
+                </InfoTooltip>
+              }
+            />
           )}
         </>
+      )}
+    </>
+  );
+  const permissions = draft && (
+    <>
+      {draft.permissionMode !== "full" && !!saved?.allowedApps.length && (
+        <Row
+          label={t("Approved apps")}
+          info={
+            <InfoTooltip>
+              {t("Apps you allowed when asked. Remove one to be asked again before it is used.")}
+            </InfoTooltip>
+          }
+          stacked
+        >
+          <SearchableSelect
+            hideLabel
+            multiple
+            label={t("Approved apps")}
+            value={draft.allowedApps}
+            options={saved.allowedApps.map((value) => ({
+              value,
+              label: value,
+            }))}
+            onChange={(allowedApps) => setDraft({ ...draft, allowedApps })}
+            disabled={pending}
+          />
+        </Row>
+      )}
+      {(embedded || draft.permissionMode !== "full" || !draft.allowPhysicalInput) && (
+        <Row
+          label={t("Physical input")}
+          info={
+            <InfoTooltip>
+              {t("Allows pointer and focus changes, only on your direct request.")}
+            </InfoTooltip>
+          }
+        >
+          <Toggle
+            label={t("Allow physical input")}
+            on={draft.allowPhysicalInput}
+            disabled={pending}
+            onChange={(allowPhysicalInput) => setDraft({ ...draft, allowPhysicalInput })}
+          />
+        </Row>
       )}
     </>
   );
@@ -597,13 +567,22 @@ export function DesktopControlSettings({
       <>
         {rows}
         {errorLine}
-        {custom}
+        {draft && (
+          <Disclosure summary={t("Advanced helper settings")} variant="row" chevron="end">
+            {!draft.enabled && systemPermissions}
+            {permissions}
+            {custom}
+          </Disclosure>
+        )}
       </>
     );
   return (
     <div className={styles.settings}>
       <div className={styles.toolbar}>{refresh}</div>
-      <div {...surfaceAttributes({ layout: "settings-rows" }, styles.rows)}>{rows}</div>
+      <div {...surfaceAttributes({ layout: "settings-rows" }, styles.rows)}>
+        {rows}
+        {permissions}
+      </div>
       {errorLine}
       {custom}
     </div>

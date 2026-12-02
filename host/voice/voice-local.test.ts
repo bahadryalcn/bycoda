@@ -65,6 +65,27 @@ it("logs only phase timings and the Host trace when voice startup is slow", asyn
   }
 });
 
+it.each([
+  [true, "Dictation"],
+  [false, "Voice assistant"],
+])(
+  "points missing setup to the right page (recognition only: %s)",
+  async (recognitionOnly, page) => {
+    const service = new LocalVoiceService();
+    const inspect = vi
+      .spyOn(runtime, "inspectVoiceRuntime")
+      .mockResolvedValue({ ready: false, missing: ["Whisper model"] });
+    try {
+      await expect(service.start({ natural: false }, recognitionOnly)).rejects.toThrow(
+        `Open Settings > ${page}. Choose Locate files`,
+      );
+    } finally {
+      inspect.mockRestore();
+      service.close();
+    }
+  },
+);
+
 it("loads CPU speech alongside the recognizer", async () => {
   const service = new LocalVoiceService();
   const inspect = vi
@@ -473,7 +494,11 @@ it("unloads at once when the voice companion releases the last connection", asyn
   }
 });
 
-it("reloads a warm recognizer when dictation starts with other settings", async () => {
+it.each([
+  { natural: false, patch: { device: "cpu" }, reload: true },
+  { natural: false, patch: { engine: "elevenlabs", voiceId: "changed", ttsPath: "/unused" }, reload: false },
+  { natural: true, patch: { engine: "elevenlabs", voiceId: "changed", ttsPath: "/unused" }, reload: false },
+])("matches warm dictation by recognizer settings (natural=$natural, reload=$reload)", async ({ natural, patch, reload }) => {
   const service = new LocalVoiceService();
   const inspect = vi
     .spyOn(runtime, "inspectVoiceRuntime")
@@ -486,12 +511,13 @@ it("reloads a warm recognizer when dictation starts with other settings", async 
   });
   const close = vi.spyOn(service, "close");
   try {
-    const first = await service.start({ natural: false, device: "gpu" }, true);
+    const first = await service.start({ natural, device: "gpu" }, true);
     service.release(first.lease);
     expect(close).not.toHaveBeenCalled();
-    await service.start({ natural: false, device: "cpu" }, true);
-    expect(close).toHaveBeenCalledOnce();
-    expect(inspect).toHaveBeenCalledTimes(2);
+    const second = await service.start({ natural, device: "gpu", ...patch }, true);
+    expect(second.lease).not.toBe(first.lease);
+    expect(close).toHaveBeenCalledTimes(reload ? 1 : 0);
+    expect(inspect).toHaveBeenCalledTimes(reload ? 2 : 1);
   } finally {
     inspect.mockRestore();
     close.mockRestore();

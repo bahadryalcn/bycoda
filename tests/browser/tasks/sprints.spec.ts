@@ -2,7 +2,7 @@ import { test, expect, type Page, type Locator } from "@playwright/test";
 import { mkdir } from "node:fs/promises";
 
 const fixture = "/tests/browser/tasks/tasks.html?sprints";
-const captures = "temp/verification/2026-10-26-task-sprints";
+const captures = "temp/verification/work-design/sprints";
 type HostCall = {
   command: string;
   args: { method?: string; machineId?: string; params?: Record<string, unknown> };
@@ -175,6 +175,7 @@ test("long sprint names and goals keep planning controls and the board reachable
   await expect(page.getByRole("heading", { name: longName, exact: true })).toBeVisible({
     timeout: 40_000,
   });
+  await expect(page.getByText("Planned", { exact: true })).toBeVisible();
   await mkdir(captures, { recursive: true });
   await page.screenshot({
     path: `${captures}/${test.info().project.name}-long-content-390.png`,
@@ -196,8 +197,13 @@ test("long sprint names and goals keep planning controls and the board reachable
   await expect(picker).toBeInViewport();
   await expect(page.getByRole("heading", { name: longName, exact: true })).toBeInViewport();
   await expect(page.getByRole("button", { name: "Start sprint", exact: true })).toBeInViewport();
-  await page.getByRole("button", { name: "New task", exact: true }).scrollIntoViewIfNeeded();
-  await expect(page.getByRole("button", { name: "New task", exact: true })).toBeInViewport();
+  await page.getByRole("button", { name: "New work", exact: true }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole("button", { name: "New work", exact: true })).toBeInViewport();
+  const sprintPane = page.getByRole("region", { name: "Sprints", exact: true });
+  await expect(sprintPane.getByRole("button", { name: "Edit sprint", exact: true })).toHaveCount(0);
+  await sprintPane.getByRole("button", { name: "More actions", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Edit sprint", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Edit sprint", exact: true })).toBeVisible();
 });
 
 test("cross-machine sprint supports planning, inheritance, completion and frozen reports", async ({
@@ -208,8 +214,9 @@ test("cross-machine sprint supports planning, inheritance, completion and frozen
   await allProjects(page);
   await createSprint(page);
   await assignTasks(page);
-  await page.getByRole("tab", { name: "Sprints", exact: true }).click();
-  await filterSprint(page, "Release confidence");
+  await page.getByRole("article", { name: "PC onboarding", exact: true }).click();
+  await page.getByRole("button", { name: "Open sprint", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Start sprint", exact: true })).toBeVisible();
   await openFilter(page);
   await page.getByRole("button", { name: /^Project:/ }).click();
   await expect(page.getByRole("option", { name: /^remote-api / })).toHaveCount(0);
@@ -221,7 +228,7 @@ test("cross-machine sprint supports planning, inheritance, completion and frozen
   await expect(page.getByRole("article", { name: "MacBook checkout", exact: true })).toBeVisible();
   await choose(page, "Project", /^remote-project · Demo MacBook/);
   await filterSprint(page, "Release confidence");
-  await page.getByRole("button", { name: "New task", exact: true }).click();
+  await page.getByRole("button", { name: "New work", exact: true }).click();
   const newTask = page.getByRole("dialog", { name: "New work", exact: true });
   await newTask
     .getByRole("textbox", { name: "Task title", exact: true })
@@ -317,8 +324,14 @@ for (const width of [800, 1280])
         theme === "light",
       );
       await page.getByRole("tab", { name: "Sprints", exact: true }).click();
-      const collection = page.locator("ul.sprint-collection");
+      const active = page.getByRole("region", { name: "Active", exact: true });
+      const planned = page.getByRole("region", { name: "Planned", exact: true });
+      const completed = page.getByRole("region", { name: "Completed", exact: true });
+      await expect(active.getByRole("button", { name: /^Sprint 43/ })).toBeVisible();
+      await expect(planned.getByRole("button", { name: /^Sprint 44/ })).toBeVisible();
+      const collection = completed.locator("ul.sprint-collection");
       await expect(collection).toBeVisible();
+      await expect(collection.getByRole("button").first()).toHaveAccessibleName(/^Sprint 42/);
       expect(await collection.locator(":scope > li").count()).toBeGreaterThan(1);
       await expect(collection.locator(":scope > li").first()).toHaveCSS(
         "border-bottom-width",
@@ -328,17 +341,29 @@ for (const width of [800, 1280])
         "border-bottom-width",
         "0px",
       );
-      await mkdir("temp/verification/task-surfaces", { recursive: true });
+      await mkdir(captures, { recursive: true });
       await page.screenshot({
-        path: `temp/verification/task-surfaces/sprint-list-${theme}-${width}.png`,
+        path: `${captures}/collection-${theme}-${width}.png`,
+        animations: "disabled",
       });
+      await page.getByRole("radio", { name: "Active", exact: true }).check();
+      await expect(completed).toHaveCount(0);
+      await active.getByRole("button", { name: /^Sprint 43/ }).click();
+      await expect(page.getByRole("button", { name: "Edit sprint", exact: true })).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Complete sprint", exact: true }),
+      ).toBeVisible();
+      await page.screenshot({
+        path: `${captures}/active-${theme}-${width}.png`,
+        animations: "disabled",
+      });
+      await page.getByRole("button", { name: "All sprints", exact: true }).click();
       // The report belongs to the chosen sprint's page.
       await collection.getByRole("button", { name: /^Sprint 42/ }).click();
       const report = await openReport(page);
       await expect(report.getByText("Burndown", { exact: true })).toBeVisible();
-      await mkdir("temp/verification/sprint-report-visual", { recursive: true });
       await page.screenshot({
-        path: `temp/verification/sprint-report-visual/${theme}-${width}.png`,
+        path: `${captures}/report-${theme}-${width}.png`,
         animations: "disabled",
         fullPage: true,
       });

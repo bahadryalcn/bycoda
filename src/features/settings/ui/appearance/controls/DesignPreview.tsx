@@ -1,6 +1,8 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { t } from "../../../../../shared/i18n";
 import { Text } from "../../../../../shared/ui/Text";
+import { WorkingIndicator } from "../../../../../shared/ui/WorkingIndicator";
+import type { CSSProperties } from "react";
 import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { chatBackgroundKind } from "../../../../../shared/lib/chatBackgroundKind";
@@ -10,16 +12,24 @@ import {
   loadMotionChoice,
   useBackgroundPlaybackEnabled,
   usePrefersReducedMotion,
+  useMotionWindowVisible,
 } from "../../../model/decorativeMotion";
 import type { DesignDraft } from "../../../model/designs";
+import { workingIndicatorColor } from "../../../model/workingIndicator";
+import { loadCrewGrowthEnabled, loadCrewSceneEnabled, loadCrewTheme } from "../../../model/settings";
 import { LiveBackgroundCanvas } from "../../LiveBackgroundCanvas";
 
 /** The real renderer previews a draft while active preferences remain untouched. */
 export function DesignPreview({ draft }: { draft: DesignDraft | null }) {
   const reduced = usePrefersReducedMotion();
+  const visible = useMotionWindowVisible();
   useBackgroundPlaybackEnabled(); // Re-renders when the choice below changes.
   // A preset without its own switch follows the owner's choice, as it does once applied.
-  const plays = (draft?.look.motion?.motionChoice ?? loadMotionChoice()) && !reduced;
+  const plays = (draft?.look.motion?.motionChoice ?? loadMotionChoice()) && !reduced && visible;
+  const working = draft?.kind === "motion" ? draft.look.working : undefined;
+  const crew = draft?.look.motion;
+  const showCrew = crew?.showCrew ??
+    ((crew?.crewTheme !== undefined || crew?.crewGrowth !== undefined) && loadCrewSceneEnabled());
   return (
     <div
       {...surfaceAttributes({ frame: "pane", radius: "preview" }, "design-studio-preview")}
@@ -44,19 +54,39 @@ export function DesignPreview({ draft }: { draft: DesignDraft | null }) {
               still={!plays}
               className="absolute inset-0"
             />
-          ) : draft.look.motion?.showCrew ? (
+          ) : null}
+          {showCrew ? (
             <CrewScene
               workingCount={3}
               paused={!plays}
               preview={{
-                theme: draft.look.motion.crewTheme,
-                growth: draft.look.motion.crewGrowth,
+                theme: crew?.crewTheme ?? loadCrewTheme(),
+                growth: crew?.crewGrowth ?? loadCrewGrowthEnabled(),
                 motion: plays,
               }}
             />
-          ) : (
-            <Text tone="muted">{t("Crew hidden")}</Text>
-          )}
+          ) : null}
+          {working ? (
+            <div
+              {...surfaceAttributes(
+                { variant: "inset", radius: "row" },
+                "design-studio-working-sample flex items-center gap-2 p-2",
+              )}
+              data-project-working
+              data-working-preview={working.style}
+              data-working-preview-motion={plays ? "on" : "off"}
+              style={{
+                "--ui-working-row-color": workingIndicatorColor(working) ?? undefined,
+                "--ui-working-row-strength": working.strength / 100,
+              } as CSSProperties}
+            >
+              <WorkingIndicator />
+              <Text size="caption">{t("Working projects")}</Text>
+            </div>
+          ) : null}
+          {!working && !showCrew && (!draft.look.live || draft.look.live.scene === "none") ? (
+            <Text tone="muted">{t("No animated background or crew in this preset.")}</Text>
+          ) : null}
         </div>
       ) : draft.path ? (
         chatBackgroundKind(draft.path) === "image" ? (

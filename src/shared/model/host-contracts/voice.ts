@@ -24,6 +24,8 @@ export const VOICE_REALTIME_RELAY_CAPABILITY = "voice.realtime.relay.v1";
  * (`voice.realtime.text`) and renews the provider session transparently near its time cap.
  */
 export const VOICE_REALTIME_RELAY_V2_CAPABILITY = "voice.realtime.relay.v2";
+/** Typed turns can correlate delivery with an explicit client-generated ID. */
+export const VOICE_REALTIME_TYPED_RECEIPTS_CAPABILITY = "voice.realtime.typed-receipts.v1";
 /** A message typed during a realtime call. */
 export const VOICE_RELAY_TEXT_MAX = 4_000;
 /** The phone streams 16 kHz PCM16 up; the provider's 24 kHz PCM16 comes back down. */
@@ -77,6 +79,7 @@ const relayEvent = z.discriminatedUnion("type", [
     at: z.number().int().nonnegative(),
     text: z.string().max(16_000),
     responseId: z.string().max(200).optional(),
+    clientTurnId: id.optional(),
   }),
   z.strictObject({ type: z.literal("interrupted"), at: z.number().int().nonnegative() }),
   z.strictObject({
@@ -161,7 +164,7 @@ export const VOICE_RPC_SCHEMAS = {
   },
   /** A message typed during the call: the next turn, queued behind a reply in flight. */
   "voice.realtime.text": {
-    params: z.strictObject({ lease: id, text: z.string().min(1).max(VOICE_RELAY_TEXT_MAX) }),
+    params: z.strictObject({ lease: id, text: z.string().min(1).max(VOICE_RELAY_TEXT_MAX), clientTurnId: id.optional() }),
     result: z.strictObject({ queued: z.boolean() }),
   },
   "voice.realtime.next": {

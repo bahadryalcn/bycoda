@@ -77,6 +77,7 @@ export const SETTINGS_SECTION_ORDER: readonly SettingsSectionId[] = [
   "keybindings",
   "chat",
   "voice",
+  "dictation",
   "notifications",
   "providers",
   "decisionModels",

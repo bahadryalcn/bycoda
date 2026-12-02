@@ -5,6 +5,7 @@ import {
   type ModelPickerTab,
 } from "../model/models";
 import { isProviderHidden } from "../model/projectProviders";
+import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
 import { menuSettings } from "../model/modelPickerData";
 import {
   accountModelChoices,
@@ -112,7 +113,9 @@ export function visibleModelsAtSnapshot(
         );
   // The panel lists each model once; the beside-picker flyout has one row per account.
   const choices = hideSettings
-    ? accountModelChoices(pool, accountChoices, source.accounts)
+    ? accountModelChoices(pool, accountChoices, source.accounts, (model) =>
+        accountFor?.(model.harness),
+      )
     : tab === "favorites" && accountChoices
       ? pool.map((model) => {
           const account = modelAccountIdentityIn(
@@ -147,9 +150,10 @@ export function modelAccountIdentityIn(
   catalog: ModelAccountCatalog,
 ) {
   if (!supportsProviderAccounts(harness)) return undefined;
-  return modelAccountIdentities(harness, catalog[harness] ?? []).find(
-    (item) => item.id === accountId,
-  );
+  return modelAccountIdentities(
+    harness,
+    distinctProviderAccounts(catalog[harness] ?? [], accountId),
+  ).find((item) => item.id === accountId);
 }
 
 export function providerAccountsAtSnapshot(

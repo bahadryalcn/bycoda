@@ -113,7 +113,7 @@ export type VoiceRelayDependencies = {
 type QueueItem =
   | { kind: "chunk"; at: number; audio: string; responseId: string }
   | { kind: "event"; at: number; event: VoiceRelayEvent };
-type Turn = { kind: "audio"; audio: Int16Array } | { kind: "text"; text: string };
+type Turn = { kind: "audio"; audio: Int16Array } | { kind: "text"; text: string; clientTurnId?: string };
 export type RelayRecapTurn = { role: "user" | "assistant"; text: string };
 
 const record = (value: unknown) =>
@@ -615,7 +615,7 @@ class RelaySession {
   }
 
   /** A message typed during the call: the next turn, spoken back like any other. */
-  text(raw: string) {
+  text(raw: string, clientTurnId?: string) {
     this.assertOpen();
     const text = raw.trim();
     if (!text || text.length > VOICE_RELAY_TEXT_MAX)
@@ -623,7 +623,7 @@ class RelaySession {
     if (this.turns.length >= RELAY_MAX_PENDING_TURNS)
       throw new RelayRefusal("Wait for the reply before sending more.");
     this.lastConversationAt = this.lastUserAt = this.now();
-    const turn: Turn = { kind: "text", text };
+    const turn: Turn = { kind: "text", text, clientTurnId };
     this.turns.push(turn);
     this.advance();
     return { queued: this.turns.includes(turn) };
@@ -673,7 +673,8 @@ class RelaySession {
             content: [{ type: "input_text", text: turn.text }],
           },
         });
-        this.push({ type: "user_transcript", at: 0, text: turn.text });
+        this.push({ type: "user_transcript", at: 0, text: turn.text,
+          ...(turn.clientTurnId ? { clientTurnId: turn.clientTurnId } : {}) });
         this.remember("user", turn.text);
       }
       this.createResponse();
@@ -1080,8 +1081,8 @@ export class VoiceRealtimeRelays {
     return this.owned(params.lease, context).audio(params.seq, params.audio, params.playedMs);
   }
 
-  text(params: { lease: string; text: string }, context: HostDomainContext) {
-    return this.owned(params.lease, context).text(params.text);
+  text(params: { lease: string; text: string; clientTurnId?: string }, context: HostDomainContext) {
+    return this.owned(params.lease, context).text(params.text, params.clientTurnId);
   }
 
   async next(params: { lease: string; cursor: number }, context: HostDomainContext) {

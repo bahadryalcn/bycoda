@@ -114,7 +114,7 @@ export function ModelPanel({
       row?.querySelector<HTMLElement>("button")
     )?.focus({ preventScroll: true });
   }, [editingSubagents]);
-  const shownAccounts = usePanelAccounts(accountHarness, accountUsage);
+  const shownAccounts = usePanelAccounts(accountHarness, accountUsage, accountId);
   const accountControl = accountSwitcherKind(shownAccounts.length);
   const inlineAccounts = accountControl === "label" && shownAccounts[0].id !== accountId;
   const showAccountMenu = accountControl === "menu" || accountControl === "search";

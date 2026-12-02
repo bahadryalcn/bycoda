@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import { SCHEME_CHANGE_EVENT } from "../../features/settings/model/appearance";
 import { getLanguagePreference, languageReady, setLanguagePreference } from "../../shared/i18n";
 import { BOOT_SLOW_AFTER_MS, BootLoading } from "./BootLoading";
 
@@ -20,6 +21,7 @@ afterEach(() => {
   act(() => root.unmount());
   delete (window as { __bootLogo?: string }).__bootLogo;
   delete (window as { __bootWordmark?: string }).__bootWordmark;
+  localStorage.removeItem("bycoda.colorScheme");
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -40,33 +42,18 @@ it("shows only the logo on a normal boot, with no Retry and no live region", () 
   expect(container.querySelector("button")).toBeNull();
 });
 
-it("uses the logo the splash picked for the saved scheme, and the white one by default", () => {
-  (window as { __bootLogo?: string }).__bootLogo = "/brand/bycoda/mark-tea-red-loading-light.svg";
+it("matches the current theme when it differs from the initial HTML splash", () => {
+  localStorage.setItem("bycoda.colorScheme", "light");
+  (window as { __bootLogo?: string }).__bootLogo = "/brand/bycoda/mark-tea-red-loading.svg";
+  (window as { __bootWordmark?: string }).__bootWordmark = "/brand/bycoda/wordmark-white.svg";
   renderLoading();
-  expect(container.querySelector("img")!.getAttribute("src")).toBe(
-    "/brand/bycoda/mark-tea-red-loading-light.svg",
-  );
-  act(() => root.unmount());
-  root = createRoot(container);
-  delete (window as { __bootLogo?: string }).__bootLogo;
-  renderLoading();
-  expect(container.querySelector("img")!.getAttribute("src")).toBe(
-    "/brand/bycoda/mark-tea-red-loading.svg",
-  );
-});
+  const [logo, wordmark] = container.querySelectorAll("img");
+  expect(logo!.getAttribute("src")).toBe("/brand/bycoda/mark-tea-red-loading-light.svg");
+  expect(wordmark!.getAttribute("src")).toBe("/brand/bycoda/wordmark-full-dark.svg");
 
-it("shows the wordmark under the logo, matching the splash's scheme pick", () => {
-  (window as { __bootWordmark?: string }).__bootWordmark = "/brand/bycoda/wordmark-full-dark.svg";
-  renderLoading();
-  const wordmark = container.querySelector(".bycoda-boot-loading-wordmark")!;
-  expect(wordmark.getAttribute("src")).toBe("/brand/bycoda/wordmark-full-dark.svg");
-  act(() => root.unmount());
-  root = createRoot(container);
-  delete (window as { __bootWordmark?: string }).__bootWordmark;
-  renderLoading();
-  expect(container.querySelector(".bycoda-boot-loading-wordmark")!.getAttribute("src")).toBe(
-    "/brand/bycoda/wordmark-white.svg",
-  );
+  act(() => window.dispatchEvent(new CustomEvent(SCHEME_CHANGE_EVENT, { detail: "dark" })));
+  expect(logo!.getAttribute("src")).toBe("/brand/bycoda/mark-tea-red-loading.svg");
+  expect(wordmark!.getAttribute("src")).toBe("/brand/bycoda/wordmark-white.svg");
 });
 
 it("offers Retry below an unmoved logo once the boot is slow, outside the live region", () => {

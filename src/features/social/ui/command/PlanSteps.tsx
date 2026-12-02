@@ -14,13 +14,24 @@ export type PlanStepsProps = {
   results: Record<string, StepResult>;
   approved: string[];
   busy: boolean;
+  disabled?: boolean;
   onApprove: (ids: string[]) => void;
   onRun: () => void;
 };
 
 /** The planned steps in order, each with what the Host will do with it, and the plan's run action. */
-export function PlanSteps({ plan, results, approved, busy, onApprove, onRun }: PlanStepsProps) {
+export function PlanSteps({
+  plan,
+  results,
+  approved,
+  busy,
+  disabled,
+  onApprove,
+  onRun,
+}: PlanStepsProps) {
   const pending = pendingApprovalIds(plan.steps, results).filter((id) => !approved.includes(id));
+  const approvalDisabled = busy || disabled;
+  const waitReason = approvalDisabled ? t("Wait for the current action to finish.") : undefined;
   return (
     <Surface as="section" variant="card" className="command-plan" aria-label={t("Plan")}>
       <ol className="command-steps">
@@ -59,7 +70,13 @@ export function PlanSteps({ plan, results, approved, busy, onApprove, onRun }: P
                 </Text>
               ) : null}
               {pending.includes(step.id) ? (
-                <Button variant="secondary" size="sm" onClick={() => onApprove([step.id])}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={approvalDisabled}
+                  disabledReason={waitReason}
+                  onClick={() => onApprove([step.id])}
+                >
                   {t("Approve")}
                 </Button>
               ) : null}
@@ -79,11 +96,24 @@ export function PlanSteps({ plan, results, approved, busy, onApprove, onRun }: P
       </ol>
       <div className="command-plan-actions">
         {pending.length > 0 ? (
-          <Button variant="secondary" size="sm" disabled={busy} onClick={() => onApprove(pending)}>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={approvalDisabled}
+            disabledReason={waitReason}
+            onClick={() => onApprove(pending)}
+          >
             {t("Approve all")}
           </Button>
         ) : null}
-        <Button variant="primary" size="sm" loading={busy} onClick={onRun}>
+        <Button
+          variant="primary"
+          size="sm"
+          loading={busy}
+          disabled={disabled}
+          disabledReason={disabled ? waitReason : undefined}
+          onClick={onRun}
+        >
           {t("Run plan")}
         </Button>
       </div>

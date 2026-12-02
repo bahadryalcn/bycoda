@@ -386,7 +386,7 @@ it("runs core setup as one screen with the name, a preselected work mode and Sta
   expect(document.querySelector('[aria-current="step"]')).toBeNull();
   expect(document.body.textContent).not.toContain("Next");
   expect(document.body.textContent).not.toContain("Back");
-  expect(document.body.textContent).not.toContain("Set up with AI");
+  expect(blocked(button("Set up with AI"))).toBe(false);
   expect(document.querySelector("textarea")).toBeNull();
   // "Only watch" is applied up front, so nothing blocks Start on a first setup.
   const saved = JSON.parse(localStorage.getItem(key)!).patch;

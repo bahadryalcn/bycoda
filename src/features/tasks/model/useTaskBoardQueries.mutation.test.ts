@@ -67,8 +67,14 @@ function Probe({ scope = "all" }: { scope?: string }) {
   return null;
 }
 const Harness = withQueryClient(Probe);
-function PlanningProbe({ scope }: { scope: string }) {
-  const scoped = useTaskBoardQueries(scope, { planningCatalog: true });
+function PlanningProbe({
+  scope,
+  stewardCatalog = false,
+}: {
+  scope: string;
+  stewardCatalog?: boolean;
+}) {
+  const scoped = useTaskBoardQueries(scope, { planningCatalog: true, stewardCatalog });
   useLayoutEffect(() => {
     latest = scoped;
   });
@@ -439,6 +445,25 @@ it("keeps a saved local planning authority for an initially selected legacy remo
     "a",
   );
   expect(latest.board.projects.map((entry) => entry.environmentId)).toEqual(["env-a", "env-b"]);
+});
+
+it("lists and updates stewards from every Host on Automations while task reads stay scoped", async () => {
+  world.machines = [machine("a"), machine("b")];
+  world.stewards.b = [steward("s2", "b")];
+  const scope = JSON.stringify(["env-a", "project"]);
+  await act(async () => root.render(createElement(PlanningHarness, { scope })));
+  await until(() => latest.board.stewards.length === 1);
+  expect(latest.board.stewards[0].id).toBe("s1");
+
+  await act(async () =>
+    root.render(createElement(PlanningHarness, { scope, stewardCatalog: true })),
+  );
+  await until(() => latest.board.stewards.length === 2);
+  expect(latest.board.stewards.map(({ id }) => id)).toEqual(["s1", "s2"]);
+  expect(mocks.listTasks.mock.calls.map(([entries]) => entries[0].id)).toEqual(["a"]);
+
+  await act(async () => latest.putSteward(steward("s2", "b", "Updated project steward")));
+  expect(titles(latest.board.stewards)).toContain("Updated project steward");
 });
 
 it("does not use another host's answer to finish a newly selected host's loading state", async () => {

@@ -56,6 +56,15 @@ export async function readUsageTurns(
   const since = params.sinceMs ?? 0;
   const until = params.untilMs ?? now + SLACK_AFTER_MS;
   if (until <= since) throw new Error("Invalid usage interval");
+  return store.readScope(() => readWindow(store, params.sessionId, since, until));
+}
+
+async function readWindow(
+  store: HostStore,
+  sessionId: string | undefined,
+  since: number,
+  until: number,
+): Promise<UsageTurnsResult> {
   const startedRead = monotonicNow();
   const turns: UsageTurnsRow[] = [];
   let truncated = false;
@@ -63,7 +72,7 @@ export async function readUsageTurns(
 
   // Unwritten state first: it is newer than anything SQLite holds for the same session.
   for (const value of pending.values()) {
-    if (params.sessionId && value.session.id !== params.sessionId) continue;
+    if (sessionId && value.session.id !== sessionId) continue;
     const project = (await store.project(value.projectId).catch(() => undefined))?.cwd ?? "";
     for (const block of value.session.blocks) {
       const started = block.startedAt;
@@ -93,42 +102,40 @@ export async function readUsageTurns(
     }
   }
 
-  await store.db.storeScope(async () => {
-    // A turn inside the window leaves its conversation updated at or after the window start.
-    const rows = params.sessionId
-      ? await store.db
-          .prepare("SELECT id FROM session_state WHERE id=? AND updated_at>=?")
-          .all(params.sessionId, since)
-      : await store.db
-          .prepare("SELECT id FROM session_state WHERE updated_at>=? ORDER BY updated_at DESC")
-          .all(since);
-    for (const row of rows) {
-      const id = String(row.id);
-      if (pending.has(id)) continue;
-      if (elapsedSince(startedRead) > READ_BUDGET_MS) {
-        truncated = true;
-        break;
-      }
-      const stored = await store.db.prepare(TURNS_SQL).all(id, id, until, since);
-      if (!stored.length) continue;
-      const session = await store.db.prepare(SESSION_SQL).get(id);
-      for (const turn of stored)
-        turns.push({
-          sessionId: id,
-          title: text(session?.title),
-          project: text(session?.project),
-          provider: text(turn.turnHarness) || text(session?.harness),
-          accountId: typeof session?.accountId === "string" ? session.accountId : null,
-          model: text(turn.turnModel) || text(session?.model),
-          startedAt: Number(turn.startedAt),
-          durationMs: counter(turn.durationMs),
-          inputTokens: counter(turn.inputTokens),
-          outputTokens: counter(turn.outputTokens),
-          cacheReadTokens: counter(turn.cacheReadTokens),
-          cacheWriteTokens: counter(turn.cacheWriteTokens),
-        });
+  // A turn inside the window leaves its conversation updated at or after the window start.
+  const rows = sessionId
+    ? await store.db
+        .prepare("SELECT id FROM session_state WHERE id=? AND updated_at>=?")
+        .all(sessionId, since)
+    : await store.db
+        .prepare("SELECT id FROM session_state WHERE updated_at>=? ORDER BY updated_at DESC")
+        .all(since);
+  for (const row of rows) {
+    const id = String(row.id);
+    if (pending.has(id)) continue;
+    if (elapsedSince(startedRead) > READ_BUDGET_MS) {
+      truncated = true;
+      break;
     }
-  });
+    const stored = await store.db.prepare(TURNS_SQL).all(id, id, until, since);
+    if (!stored.length) continue;
+    const session = await store.db.prepare(SESSION_SQL).get(id);
+    for (const turn of stored)
+      turns.push({
+        sessionId: id,
+        title: text(session?.title),
+        project: text(session?.project),
+        provider: text(turn.turnHarness) || text(session?.harness),
+        accountId: typeof session?.accountId === "string" ? session.accountId : null,
+        model: text(turn.turnModel) || text(session?.model),
+        startedAt: Number(turn.startedAt),
+        durationMs: counter(turn.durationMs),
+        inputTokens: counter(turn.inputTokens),
+        outputTokens: counter(turn.outputTokens),
+        cacheReadTokens: counter(turn.cacheReadTokens),
+        cacheWriteTokens: counter(turn.cacheWriteTokens),
+      });
+  }
 
   turns.sort((a, b) => b.startedAt - a.startedAt || a.sessionId.localeCompare(b.sessionId));
   if (turns.length > USAGE_TURNS_MAX) {

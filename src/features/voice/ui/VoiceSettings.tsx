@@ -7,7 +7,6 @@ import { Group, RevealedSetting, Segmented, Select, Toggle } from "../../../shar
 import { ProcessingRow } from "./VoiceProcessingRow";
 import { MicrophoneInputSettings } from "./MicrophoneInputSettings";
 import { audioDeviceChoices, useAudioDevices } from "./useAudioDevices";
-import { DictationSettings } from "./DictationSettings";
 import { VoiceCloudKey } from "./VoiceCloudKey";
 import { VoiceSetupRow } from "./VoiceSetupRow";
 import { VoiceConversationStyle } from "./VoiceConversationStyle";
@@ -29,32 +28,33 @@ import { saveVoiceSettingsPatch } from "../model/voiceSettingsSave";
 
 type Change = (patch: Partial<Preferences>) => void;
 
-/** The Voice assistant settings page: the assistant, its conversation, then dictation. */
+/** Spoken conversations, playback, appearance and activation. */
 export function VoiceSettings() {
   const { snapshot: assistant } = useAssistantSnapshot();
   const settings = useVoiceSettings();
   const change: Change = saveVoiceSettingsPatch;
   const setup = useVoiceSetup(settings, change);
-  const companion = setup.speechEnabled && settings.enabled;
-  // Processing is shared by local voice replies and local dictation, so it sits with the audio input.
-  const processing =
-    (companion && settings.mode === "local") ||
-    (settings.dictationEnabled && settings.dictationEngine === "local");
+  const companion = settings.enabled;
+  const revealed = useContext(RevealedSetting);
   return (
-    <>
-      <Group title={t("Audio input")} layout="full">
-        <MicrophoneInputSettings />
-        {processing ? (
-          <ProcessingRow setup={setup} value={settings.device} change={change} />
-        ) : null}
-      </Group>
+    <div className="settings-topics">
       <VoiceAssistantGroup
         settings={settings}
         change={change}
         setup={setup}
         companion={companion}
-        profile={assistant?.profile}
       />
+      <Group
+        title={t("Audio devices")}
+        description={t("Voice assistant and dictation share this microphone.")}
+        descriptionVisible
+      >
+        <MicrophoneInputSettings />
+        {companion ? <AudioOutputSettings /> : null}
+        {companion && settings.mode === "local" ? (
+          <ProcessingRow setup={setup} value={settings.device} change={change} />
+        ) : null}
+      </Group>
       {companion ? (
         <VoiceConversationStyle
           settings={settings}
@@ -62,8 +62,27 @@ export function VoiceSettings() {
           assistantMemoryCount={assistant?.memory.length}
         />
       ) : null}
-      <DictationSettings settings={settings} change={change} setup={setup} />
-    </>
+      {companion ? (
+        <Group title={t("Appearance")}>
+          <VoiceVisualStyleRow settings={settings} change={change} />
+          <VoiceSpeakingFaceRow settings={settings} change={change} />
+        </Group>
+      ) : null}
+      {companion || revealed === "voice-wake" ? (
+        <Group title={t("Voice activation")}>
+          {companion ? (
+            <VoiceWakeRows settings={settings} change={change} profile={assistant?.profile} />
+          ) : (
+            <Row
+              id="voice-wake"
+              label={t("Wake and sleep phrases")}
+              disabled
+              disabledReason={t("Turn on voice to use wake and sleep phrases.")}
+            />
+          )}
+        </Group>
+      ) : null}
+    </div>
   );
 }
 
@@ -72,16 +91,13 @@ function VoiceAssistantGroup({
   change,
   setup,
   companion,
-  profile,
 }: {
   settings: Preferences;
   change: Change;
   setup: VoiceSetup;
   companion: boolean;
-  profile?: { name: string; language: string };
 }) {
   const { installing } = setup;
-  const revealed = useContext(RevealedSetting);
   const local = settings.mode === "local";
   // With the experimental turn detection the provider decides when a turn ends.
   const semantic =
@@ -99,6 +115,8 @@ function VoiceAssistantGroup({
       <Row
         id="voice-companion"
         label={t("Voice assistant")}
+        description={t("Talk with your assistant and hear spoken replies.")}
+        descriptionVisible
         modified={!installing && settings.enabled !== DEFAULTS.enabled}
         onReset={() => change({ enabled: DEFAULTS.enabled })}
       >
@@ -243,24 +261,8 @@ function VoiceAssistantGroup({
               />
             </Row>
           ) : null}
-          <AudioOutputSettings />
-          <VoiceVisualStyleRow settings={settings} change={change} />
-          <VoiceSpeakingFaceRow settings={settings} change={change} />
-          <VoiceWakeRows settings={settings} change={change} profile={profile} />
         </>
-      ) : (
-        <>
-          {/* Settings search can land here while voice is off; say what the row needs. */}
-          {revealed === "voice-wake" ? (
-            <Row
-              id="voice-wake"
-              label={t("Wake and sleep phrases")}
-              disabled
-              disabledReason={t("Turn on voice to use wake and sleep phrases.")}
-            />
-          ) : null}
-        </>
-      )}
+      ) : null}
     </Group>
   );
 }

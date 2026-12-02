@@ -115,6 +115,10 @@ const DUE_AT = `COALESCE(CASE WHEN json_valid(value) THEN
 const MISSED_RUN_GRACE_MS = 12 * 60 * 60000;
 /** An event is always read after it happened, so "Do not catch up" still allows this delay. */
 const EVENT_DELAY_MS = 15 * 60_000;
+const ACTIVE_RUN_SELECTION = `
+  json_extract(value, '$.status') IN ('pending','running')
+  ORDER BY json_extract(value, '$.status') DESC, created_at, rowid
+  LIMIT 1`;
 const missedRunGrace = ({ missedRunGraceMinutes: minutes }: HostAutomationInput) =>
   minutes === undefined ? MISSED_RUN_GRACE_MS : minutes * 60000;
 export const MISSED_RUN_SKIP = "Skipped: missed while this machine was off.";
@@ -146,7 +150,7 @@ export class HostAutomations {
   private readonly outbox: AutomationEventOutbox;
   projectScan?: {
     create(input: HostAutomationInput): Promise<HostAutomation>;
-    update(input: HostAutomationInput, sourceStewardId: string): Promise<void>;
+    update(input: HostAutomationInput, sourceStewardId: string): Promise<HostAutomation>;
     prepare(stewardId: string): Promise<string>;
     completed(stewardId: string, sessionId: string): Promise<void>;
     /** Its automation was deleted; remove the steward definition with it. */
@@ -282,8 +286,27 @@ export class HostAutomations {
   async list(): Promise<HostAutomation[]> {
     await this.ready;
 
-    return (await this.store.db.prepare("SELECT value FROM automations").all())
-      .map((row) => JSON.parse(String(row.value)) as HostAutomation)
+    return (
+      await this.store.db
+        .prepare(
+          `SELECT a.value, (SELECT value FROM automation_runs WHERE automation_id=a.id AND ${ACTIVE_RUN_SELECTION}) AS active_run
+           FROM automations a`,
+        )
+        .all()
+    )
+      .map((row) => {
+        const automation = JSON.parse(String(row.value)) as HostAutomation;
+        if (!row.active_run) return automation;
+        const run = JSON.parse(String(row.active_run)) as HostAutomationRun;
+        return {
+          ...automation,
+          lastRunAt: run.startedAt ?? run.createdAt,
+          lastRunStatus: run.status,
+          lastRunError: undefined,
+          lastSessionId: run.sessionId,
+          needsInput: run.needsInput,
+        };
+      })
       .sort((a, b) => a.createdAt - b.createdAt);
   }
   /** Legacy rows without a numeric nextRunAt still go through the scheduler's JS due check. */
@@ -326,6 +349,16 @@ export class HostAutomations {
         )
         .all(automationId)
     ).map((row) => JSON.parse(String(row.value)) as HostAutomationRun);
+  }
+  /** Running work takes precedence over the oldest queued occurrence. */
+  async activeRun(automationId: string): Promise<HostAutomationRun | undefined> {
+    await this.ready;
+    const row = await this.store.db
+      .prepare(
+        `SELECT value FROM automation_runs WHERE automation_id=? AND ${ACTIVE_RUN_SELECTION}`,
+      )
+      .get(automationId);
+    return row ? (JSON.parse(String(row.value)) as HostAutomationRun) : undefined;
   }
   async save(raw: unknown): Promise<HostAutomation> {
     await this.ready;
@@ -370,8 +403,10 @@ export class HostAutomations {
       if (previous?.template) {
         if (input.projectId !== previous.projectId || input.trigger)
           throw new Error("Project scan requires its original project and a scheduled trigger.");
+        if (input.recipe || input.action === "plan")
+          throw new Error("Project scan runs a steward task.");
         if (!this.projectScan) throw new Error("Project scan service is unavailable.");
-        await this.projectScan.update(input, previous.template.sourceStewardId);
+        return this.projectScan.update(input, previous.template.sourceStewardId);
       }
       if (input.recipe) {
         const config = recipeConfigOf(input);
@@ -388,7 +423,7 @@ export class HostAutomations {
           },
         };
       }
-      return await this.write({
+      return this.write({
         ...input,
         nextRunAt:
           input.trigger?.kind === "continuous"

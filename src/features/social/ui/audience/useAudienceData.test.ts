@@ -24,6 +24,11 @@ describe("audienceQuery", () => {
     expect(SEGMENT_LIST.filter).toEqual({ language: "tr" });
   });
 
+  it("keeps the saved segment text query when adding a narrower search", () => {
+    const list = { ...SEGMENT_LIST, filter: { language: "tr", query: "Ada" } };
+    expect(audienceQuery(list, "Hopper")).toEqual({ listId: list.id, search: "Hopper" });
+  });
+
   it("loads one hundred people per page", () => {
     expect(PEOPLE_PAGE_SIZE).toBe(100);
   });

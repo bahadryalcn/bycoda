@@ -101,6 +101,7 @@ export function addDraftAttachments(
     base.text,
     { start: replacement.caret, end: replacement.caret },
     tokens,
+    true,
   );
   return {
     draft: { text: inserted.text, attachments: merged },

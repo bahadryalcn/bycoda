@@ -126,6 +126,25 @@ function irc(id: string, text = "new message in #general"): Block {
 }
 
 describe("groupTurnItems", () => {
+  it("keeps consecutive images together without moving them across prose or remote placeholders", () => {
+    const image = (id: string): Block => ({
+      id,
+      role: "image",
+      text: "",
+      imageGeneration: { itemId: id, status: "running" },
+    });
+    const first = image("first-image");
+    const second = image("second-image");
+    const prose: Block = { id: "prose", role: "assistant", text: "More details." };
+    const last = image("last-image");
+    const remote = { ...image("remote-image"), remoteContent: { revision: 1, bytes: 200 } };
+    expect(groupTurnItems([first, second, prose, last, remote])).toEqual([
+      { type: "images", blocks: [first, second] },
+      { type: "block", block: prose },
+      { type: "images", blocks: [last] },
+      { type: "block", block: remote },
+    ]);
+  });
   it("keeps consecutive shell calls in one activity stack", () => {
     const items = groupTurnItems([shell("a"), shell("b"), shell("c", "pending")]);
     expect(items).toHaveLength(1);

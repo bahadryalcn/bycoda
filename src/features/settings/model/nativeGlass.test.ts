@@ -48,6 +48,22 @@ beforeEach(() => {
 });
 
 describe("native glass", () => {
+  it("deduplicates pending and settled Windows work for the same window appearance", async () => {
+    platform.isWin = true;
+    localStorage.setItem(WINDOW_GLASS_KEY, "1");
+    document.documentElement.style.setProperty("--background-lightness", "13%");
+    syncNativeGlass("dark");
+    syncNativeGlass("dark");
+    await vi.waitFor(() => expect(hasGlass()).toBe(true));
+    syncNativeGlass("dark");
+    expect(invoke).toHaveBeenCalledTimes(1);
+
+    document.documentElement.style.setProperty("--background-lightness", "16%");
+    syncNativeGlass("dark");
+    await vi.waitFor(() => expect(readNativeGlassPending()).toBe(false));
+    expect(invoke).toHaveBeenCalledTimes(2);
+  });
+
   it("turns glass on and marks the page translucent in dark mode", async () => {
     syncNativeGlass("dark");
     await vi.waitFor(() => expect(hasGlass()).toBe(true));

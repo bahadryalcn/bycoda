@@ -76,6 +76,7 @@ let chatBackgroundRevision = Date.now();
 let nativeGlassReady = false;
 let glassFadeTimer: number | undefined;
 let glassSyncGeneration = 0;
+let windowsGlassRequest: string | undefined;
 export const CHAT_BACKGROUND_PATH_CHANGE_EVENT = "bycoda:chat-background-path-change";
 
 export type ColorScheme = "dark" | "light";
@@ -707,16 +708,30 @@ function glassFadeMs(): number {
  * overtaken is dropped rather than left to settle last.
  */
 export function syncNativeGlass(scheme: ColorScheme) {
-  const enabled = scheme === "dark" && (IS_LINUX ? loadBodyGlass() : loadWindowGlass());
+  const preference = loadWindowGlass();
+  const enabled = scheme === "dark" && (IS_LINUX ? loadBodyGlass() : preference);
   const root = document.documentElement;
+  const background = IS_WIN ? opaqueWindowBackground() : undefined;
+  if (background) {
+    // The same Windows command reapplies DWM effects and rewrites the launch color.
+    const key = JSON.stringify([enabled, preference, background]);
+    if (key === windowsGlassRequest) return;
+    windowsGlassRequest = key;
+  }
   const generation = ++glassSyncGeneration;
   setNativeGlassStatus(readNativeGlassError(), true);
   const setWindow = () =>
     invoke<NativeGlassOutcome>("set_window_glass_enabled", {
       enabled,
-      background: opaqueWindowBackground(),
-      preference: loadWindowGlass(),
+      background: background ?? opaqueWindowBackground(),
+      preference: background ? preference : loadWindowGlass(),
     });
+  const failed = () => {
+    if (generation !== glassSyncGeneration) return;
+    windowsGlassRequest = undefined;
+    root.classList.remove("has-native-glass");
+    setNativeGlassStatus(true, false);
+  };
 
   if (glassFadeTimer !== undefined) {
     window.clearTimeout(glassFadeTimer);
@@ -731,12 +746,7 @@ export function syncNativeGlass(scheme: ColorScheme) {
           root.classList.toggle("has-native-glass", outcome.applied);
         }
       })
-      .catch(() => {
-        if (generation === glassSyncGeneration) {
-          root.classList.remove("has-native-glass");
-          setNativeGlassStatus(true, false);
-        }
-      });
+      .catch(failed);
     return;
   }
 
@@ -748,9 +758,7 @@ export function syncNativeGlass(scheme: ColorScheme) {
         if (generation === glassSyncGeneration)
           setNativeGlassStatus(false, false, outcome.restartRequired);
       })
-      .catch(() => {
-        if (generation === glassSyncGeneration) setNativeGlassStatus(true, false);
-      });
+      .catch(failed);
   }, glassFadeMs());
 }
 

@@ -142,6 +142,68 @@ it("still reports a pending account request with its project path", async () => 
   expect(mocks.projects).toHaveBeenCalledOnce();
 });
 
+it("waits for project visibility before reporting a pending account request", async () => {
+  const machine = nextMachine();
+  mocks.projects.mockRejectedValueOnce(new Error("projects temporarily unavailable"));
+  mocks.projects.mockResolvedValue([{ id: "p1" }]);
+  fakeClient(
+    machine.id,
+    [],
+    [{ id: "r1", status: "pending", projectId: "p1", platform: "x", createdAt: 5 }],
+  );
+  expect(await readSocialWaiting(machine)).toBeUndefined();
+  expect(await readSocialWaiting(machine)).toEqual([
+    { id: "request:r1", kind: "accountRequest", platform: "x", paths: ["/p1"], at: 5 },
+  ]);
+});
+
+it("waits for project grants before reporting a browser task", async () => {
+  const machine = nextMachine();
+  mocks.projects.mockResolvedValue([{ id: "p1" }]);
+  const client = fakeClient(machine.id, [
+    {
+      id: "a",
+      platform: "x",
+      connected: true,
+      paused: false,
+      connection: "browser",
+      grants: { p1: ["read"] },
+    },
+  ]);
+  client.browser.needsHuman.list.mockResolvedValue({
+    items: [{ id: "h1", accountId: "a", platform: "x", reason: "login", at: 5 }],
+  });
+  client.sectionSnapshot.mockRejectedValueOnce(new Error("accounts temporarily unavailable"));
+  expect(await readSocialWaiting(machine)).toBeUndefined();
+  expect(await readSocialWaiting(machine)).toEqual([
+    { id: "human:h1", kind: "needsHuman", platform: "x", reason: "login", paths: ["/p1"], at: 5 },
+  ]);
+});
+
+it("reads current account grants when browser work starts during the quiet cache window", async () => {
+  const machine = nextMachine();
+  const account: Account = {
+    id: "a",
+    platform: "x",
+    connected: true,
+    paused: false,
+    connection: "browser",
+    grants: {},
+  };
+  const client = fakeClient(machine.id, [account]);
+  expect(await readSocialWaiting(machine)).toEqual([]);
+  mocks.projects.mockResolvedValue([{ id: "p1" }]);
+  client.sectionSnapshot.mockResolvedValue({
+    snapshot: { accounts: [{ ...account, grants: { p1: ["read"] } }] },
+  });
+  client.browser.needsHuman.list.mockResolvedValue({
+    items: [{ id: "h1", accountId: "a", platform: "x", reason: "login", at: 5 }],
+  });
+  expect(await readSocialWaiting(machine)).toEqual([
+    { id: "human:h1", kind: "needsHuman", platform: "x", reason: "login", paths: ["/p1"], at: 5 },
+  ]);
+});
+
 it("never shares one Host's accounts snapshot with another Host", async () => {
   const first = nextMachine();
   const second = nextMachine();

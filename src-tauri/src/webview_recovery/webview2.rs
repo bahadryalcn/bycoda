@@ -126,10 +126,17 @@ fn on_failure(
             reason = args2.Reason(&mut why).ok().map(|()| why.0);
         }
     }
-    log::error!(
+    log::log!(
+        failure.log_level(),
         "webview {label}: {name} (browser pid {:?}, exit code {exit_code:?}, reason {reason:?})",
         browser.map(|view| view.pid)
     );
+    if matches!(
+        failure,
+        FailureKind::Other | FailureKind::RendererUnresponsive
+    ) {
+        return;
+    }
     if browser.is_some_and(|browser| !recreate::active(label, browser)) {
         return;
     }

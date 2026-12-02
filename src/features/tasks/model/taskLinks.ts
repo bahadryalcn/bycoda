@@ -10,6 +10,8 @@ export type AutomationOpenTarget = {
   projectId: string;
   environmentId: string;
   machineId: string;
+  /** Set after scheduling new work so an older filter cannot hide it. */
+  resetFilters?: true;
 };
 
 /**
@@ -37,12 +39,16 @@ export function taskAutomationTarget(
  * only a task this computer's Host ran links there.
  */
 export function taskCrewRunTarget(
-  task: Pick<BoardTask, "crewRunId" | "executor" | "resolved" | "machineId">,
+  task: Pick<
+    BoardTask,
+    "crewExecutionId" | "crewRunId" | "executor" | "resolved" | "machineId" | "cwd"
+  >,
   machines: readonly RemoteMachine[],
 ): CrewsPageTarget | undefined {
   const machine = machines.find((entry) => entry.id === task.machineId);
-  if (!task.crewRunId || !machine || !isLocalSyncMachine(machine)) return undefined;
+  const runId = task.crewExecutionId ?? task.crewRunId;
+  if (!runId || !machine || !isLocalSyncMachine(machine)) return undefined;
   const definitionId = workCrewId(task);
   // A run request opens the run's work over the Crews page.
-  return { runId: task.crewRunId, ...(definitionId ? { definitionId } : {}) };
+  return { runId, cwd: task.cwd, ...(definitionId ? { definitionId } : {}) };
 }

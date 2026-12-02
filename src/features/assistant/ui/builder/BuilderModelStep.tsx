@@ -26,6 +26,7 @@ export function BuilderModelStep({
         values={choice.modelSettings ?? {}}
         accountId={choice.providerAccountId}
         accountChoices
+        settingsScope="reasoning-and-speed"
         allowedHarnesses={HARNESSES.filter(canRunHarnessTextPrompt)}
         onChange={(harness, model, accountId) =>
           onChange({

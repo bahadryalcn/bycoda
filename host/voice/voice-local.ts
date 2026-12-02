@@ -37,6 +37,11 @@ type StartRefusal =
   | "none";
 type StartPhases = Partial<Record<"probe" | "recognizer" | "speech", StartPhase>>;
 
+function recognizerKey(config: VoiceRuntimeConfig): string {
+  const { ttsPath: _ttsPath, engine: _engine, voiceId: _voiceId, ...recognizer } = config;
+  return JSON.stringify(recognizer);
+}
+
 async function timeStartPhase<T>(
   phases: StartPhases,
   name: keyof StartPhases,
@@ -236,11 +241,20 @@ export class LocalVoiceService {
     refusal.reason = "none";
     const { idleUnloadMinutes, ...workerConfig } = config;
     const key = JSON.stringify(workerConfig);
+    let reusingWarmRecognizer = false;
     if (this.warm) {
       clearTimeout(this.warm);
       this.warm = undefined;
-      // A recognizer kept warm for other settings has no users; reload it.
-      if (this.runtimeKey !== key && !this.leases.size) this.close();
+      if (this.runtimeKey !== key && !this.leases.size) {
+        // Warm dictation uses the recognizer only. Keep the original full configuration
+        // so a later conversation still verifies its own requested speech settings.
+        reusingWarmRecognizer =
+          recognitionOnly &&
+          !!this.runtimeKey &&
+          recognizerKey(JSON.parse(this.runtimeKey) as VoiceRuntimeConfig) ===
+            recognizerKey(workerConfig);
+        if (!reusingWarmRecognizer) this.close();
+      }
     }
     // Talk wins over a runtime held only by dictation or wake leases with other settings, as long as
     // none is transcribing. Those leases expire and their clients start again.
@@ -274,15 +288,16 @@ export class LocalVoiceService {
       }
       joined = true;
     };
-    if (this.loading && this.runtimeKey !== key)
+    if (this.loading && this.runtimeKey !== key && !reusingWarmRecognizer)
       join("Voice settings changed. Disconnect voice in other windows before reconnecting.");
     if (!this.loading) {
       if (value !== undefined) {
         const found = await this.inspectInstallation(key, config, phases);
         if (!found.ready) {
           refusal.reason = "probe";
+          const page = recognitionOnly ? "Dictation" : "Voice assistant";
           throw new Error(
-            `Voice setup is incomplete: ${found.missing.join(", ")}. Open Settings → Voice assistant. Choose Locate existing to find installed voice files, or Install to get missing files.`,
+            `Voice setup is incomplete: ${found.missing.join(", ")}. Open Settings > ${page}. Choose Locate files or Install.`,
           );
         }
         // A concurrent start may have finished probing while this one was waiting.
@@ -308,7 +323,7 @@ export class LocalVoiceService {
       if (!found.ready) {
         refusal.reason = "probe";
         throw new Error(
-          `Voice setup is incomplete: ${found.missing.join(", ")}. Open Settings → Voice assistant. Choose Locate existing to find installed voice files, or Install to get missing files.`,
+          `Voice setup is incomplete: ${found.missing.join(", ")}. Open Settings > Voice assistant. Choose Locate files or Install.`,
         );
       }
       if (!this.loading) throw new Error("Local voice disconnected.");

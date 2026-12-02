@@ -18,13 +18,18 @@ function stallProfiles(value: unknown): boolean {
 /** Whether this computer's Host saves a CPU profile when its event loop stalls repeatedly. */
 export async function loadHostStallProfiles(): Promise<boolean> {
   const machine = await localHost();
-  return stallProfiles(await remoteRequest<unknown>(machine.id, "host.settings.get"));
+  return stallProfiles(
+    await remoteRequest<unknown>(machine.id, "host.settings.get", { includeUsage: false }),
+  );
 }
 
 /** Stores the switch on this computer's Host; resolves with the value the Host now holds. */
 export async function saveHostStallProfiles(enabled: boolean): Promise<boolean> {
   const machine = await localHost();
   return stallProfiles(
-    await remoteRequest<unknown>(machine.id, "host.settings.save", { stallProfiles: enabled }),
+    await remoteRequest<unknown>(machine.id, "host.settings.save", {
+      stallProfiles: enabled,
+      includeUsage: false,
+    }),
   );
 }

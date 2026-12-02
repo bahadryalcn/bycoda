@@ -1,6 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { formatDate, t, useLocale } from "../../../../../shared/i18n";
 import { Code } from "../../../../../shared/ui/Code";
+import { chatBackgroundKind } from "../../../../../shared/lib/chatBackgroundKind";
 import { CopyButton } from "../../../../../shared/ui/CopyButton";
 import { FileReferenceBody, fileReferenceChip } from "../../../../files/public/FileReference";
 import { Disclosure } from "../../../../../shared/ui/Disclosure";
@@ -45,7 +46,7 @@ const PREVIEW_REFERENCES = [
 ] as const;
 
 /**
- * Sticky live preview of the transcript reading rules. It renders the shared markup (reply
+ * Live preview of the transcript reading rules. It renders the shared markup (reply
  * wrapper, step rows, markdown, card, actions row) under a `[data-transcript-preview]` root, so
  * `styles/transcript-surface.css` styles it exactly as it styles the transcript; this file draws
  * only the frame and the backdrop. Not interactive: the content is `inert`.
@@ -62,23 +63,42 @@ export function TranscriptPreview({
 }) {
   useLocale();
   const [backdrop, setBackdrop] = useState<"image" | "plain">("image");
-  const image = chatBackgroundSrc(appearance.chatBackgroundPath);
+  const path = appearance.chatBackgroundPath;
+  const image = path && chatBackgroundKind(path) === "image" ? chatBackgroundSrc(path) : null;
   const art =
     backdrop === "plain" ? null : image ? (
       <div
         className={styles.art}
-        style={{
-          backgroundImage: `url("${image}")`,
-          opacity: appearance.chatBackgroundSessionOpacity,
-        }}
+        style={
+          {
+            "--preview-art": `url("${image}")`,
+            "--preview-art-opacity": appearance.chatBackgroundSessionOpacity,
+          } as CSSProperties
+        }
       />
     ) : (
-      <div className={`${styles.art} ${styles.sample}`} />
+      <div className={styles.art} />
     );
   return (
     <div className={styles.dock}>
+      <div className={styles.toolbar}>
+        <Text size="caption" weight="medium">
+          {t("Preview")}
+        </Text>
+        <Segmented
+          label={t("Preview backdrop")}
+          value={backdrop}
+          options={[
+            { value: "image", label: t("Background") },
+            { value: "plain", label: t("Plain") },
+          ]}
+          onChange={setBackdrop}
+        />
+      </div>
       <div
         data-transcript-preview=""
+        data-transcript-art={art ? "" : undefined}
+        data-transcript-blur={art && values.transcriptSurfaceBlur > 0 ? "" : undefined}
         data-transcript-surface={values.transcriptSurface}
         data-transcript-cards={values.transcriptCards}
         data-transcript-actions={values.transcriptActions}
@@ -155,15 +175,6 @@ export function TranscriptPreview({
           </div>
         </div>
       </div>
-      <Segmented
-        label={t("Preview backdrop")}
-        value={backdrop}
-        options={[
-          { value: "image", label: t("Background") },
-          { value: "plain", label: t("Plain") },
-        ]}
-        onChange={setBackdrop}
-      />
     </div>
   );
 }

@@ -42,13 +42,14 @@ const connectedProject = { id: "connected-project", cwd: "/srv/shop", name: "sho
 // filter threshold.
 const emptyMode = new URLSearchParams(location.search).has("empty");
 const manyMode = new URLSearchParams(location.search).has("many");
+const workScope = new URLSearchParams(location.search).has("workScope");
 const remoteMachine = {
   id: "fixture-tailm",
   name: "tailm",
   endpoint: "http://fixture-tailm.invalid:3774",
   environmentId: "fixture-tailm-environment",
 };
-const hostWork = new URLSearchParams(location.search).has("hostWork");
+const hostWork = workScope || new URLSearchParams(location.search).has("hostWork");
 const fixtureHost = {
   id: "fixture-work",
   name: "This computer (local sync)",
@@ -233,6 +234,23 @@ Object.assign(window, {
             if (emptyMode) return saved ? [structuredClone(saved)] : [];
             return [
               structuredClone(hostAutomation),
+              ...(workScope
+                ? [
+                    {
+                      ...hostAutomation,
+                      id: "fixture-steward",
+                      name: "Review code health",
+                      template: { kind: "project-scan", sourceStewardId: "health-steward" },
+                    },
+                    {
+                      ...hostAutomation,
+                      id: "fixture-general",
+                      name: "Daily briefing",
+                      projectId: "",
+                      lastRunStatus: "pending",
+                    },
+                  ]
+                : []),
               ...Array.from({ length: manyMode ? 8 : 0 }, (_, index) => ({
                 ...structuredClone(hostAutomation),
                 id: `fixture-extra-${index}`,

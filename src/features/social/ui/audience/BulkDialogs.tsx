@@ -11,7 +11,13 @@ import type { Sequence } from "../../model/outreach";
 import type { SocialClient } from "../../model/socialClient";
 import { Select } from "../../../../shared/ui/Select";
 import { AudienceReportList } from "./AudienceReportList";
-import { addTag, addToList, addToSequence, type BulkResult } from "./audienceBulk";
+import {
+  addTag,
+  addToList,
+  addToSequence,
+  listMemberLimitReason,
+  type BulkResult,
+} from "./audienceBulk";
 import { errorMessage } from "./audienceModel";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
 
@@ -38,7 +44,14 @@ function titleOf(action: BulkAction): string {
   }
 }
 
-function summaryOf(result: BulkResult): string {
+type DialogResult = BulkResult | Awaited<ReturnType<SocialClient["lists"]["addMembers"]>>;
+
+function summaryOf(result: DialogResult): string {
+  if ("added" in result)
+    return t("{p0} added, {p1} skipped", {
+      p0: formatNumber(result.added),
+      p1: formatNumber(result.skipped),
+    });
   return t("{p0} updated, {p1} could not be updated", {
     p0: formatNumber(result.done),
     p1: formatNumber(result.failed.length),
@@ -55,7 +68,9 @@ export function BulkDialog({ client, action, people, lists, onClose, onDone }: B
   const [tag, setTag] = useState("");
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<{ title: string; details: string }>();
-  const [result, setResult] = useState<BulkResult>();
+  const [result, setResult] = useState<DialogResult>();
+  const failures = result && "failed" in result ? result.failed : [];
+  const hasSkipped = result && "skipped" in result && result.skipped > 0;
 
   const reasonId = useId();
   // Load sequence choices for this dialog and ignore results after close.
@@ -75,14 +90,16 @@ export function BulkDialog({ client, action, people, lists, onClose, onDone }: B
     };
   }, [action, client]);
 
+  const limitReason = action === "tag" ? undefined : listMemberLimitReason(ids.length);
   const reason =
-    action === "list" && !listId
+    limitReason ??
+    (action === "list" && !listId
       ? t("Choose a list.")
       : action === "tag" && !tag.trim()
         ? t("Enter the tag to add.")
         : action === "sequence" && !sequenceId
           ? t("Choose a sequence.")
-          : undefined;
+          : undefined);
 
   async function run() {
     if (reason) return;
@@ -90,15 +107,13 @@ export function BulkDialog({ client, action, people, lists, onClose, onDone }: B
     setError(undefined);
     try {
       if (action === "list") {
-        const changed = await addToList(client, listId, ids);
-        setResult({ done: changed, failed: [] });
+        setResult(await addToList(client, listId, ids));
       } else if (action === "tag") {
         setResult(await addTag(client, people, tag.trim()));
       } else {
         const sequence = sequences.find((item) => item.id === sequenceId);
         if (!sequence) return;
-        const changed = await addToSequence(client, sequence, ids);
-        setResult({ done: changed, failed: [] });
+        setResult(await addToSequence(client, sequence, ids));
       }
       onDone();
     } catch (err) {
@@ -190,11 +205,11 @@ export function BulkDialog({ client, action, people, lists, onClose, onDone }: B
         ) : null}
         {result ? (
           <section aria-label={t("Result")} className="audience-stack">
-            <InlineMessage tone={result.failed.length ? "warning" : "success"}>
+            <InlineMessage tone={failures.length || hasSkipped ? "warning" : "success"}>
               {summaryOf(result)}
             </InlineMessage>
             <AudienceReportList
-              items={result.failed}
+              items={failures}
               renderRow={(item) => {
                 const name = people.find((person) => person.id === item.personId)?.name;
                 return (

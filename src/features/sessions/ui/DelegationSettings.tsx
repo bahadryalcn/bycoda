@@ -141,7 +141,10 @@ function delegationSelectChoice(
     ref &&
     model &&
     parts.length > 2 &&
-    setting.options.filter((item) => item.label.split(" · ")[1] === model).length > 1;
+    setting.options.filter(
+      (item) =>
+        decodeAdvisor(item.value)?.harness === ref.harness && item.label.split(" · ")[1] === model,
+    ).length > 1;
   return {
     label: model ? (shared ? [model, ...parts.slice(2)].join(" · ") : model) : t(option.label),
     meta: ref

@@ -1,10 +1,12 @@
 import { expect, it } from "vitest";
+import type { AssistantProfilePatch } from "../../../../shared/model/host-contracts/assistant";
 import {
   assistantAccessMode,
   assistantAccessPatch,
   computerPermissionMode,
   DEFAULT_CRITICAL_EXCLUSIONS,
   effectiveConsent,
+  nativeConsentDiffers,
   nativeConsentFromGrant,
   type NativeConsent,
 } from "./assistantAccess";
@@ -25,6 +27,29 @@ const full = { enabled: true, permissionMode: "full", allowPhysicalInput: true }
 const asking = { enabled: true, permissionMode: "ask", allowPhysicalInput: true } as const;
 const consentFor = (native: NativeConsent, draft = {}, changed = false) =>
   effectiveConsent(native, draft, changed);
+
+it("reports only device grants that differ from the profile's effective permission", () => {
+  const projects = {
+    state: "active",
+    permissionLevel: "projects",
+    projectIds: ["first", "second"],
+    criticalExclusions: ["pushMain"],
+  } satisfies NativeConsent;
+  const draft = {
+    permissionLevel: "projects",
+    permissionProjectIds: ["second", "first"],
+    criticalExclusions: ["pushMain"],
+  } satisfies AssistantProfilePatch;
+  expect(nativeConsentDiffers(projects, draft)).toBe(false);
+  expect(nativeConsentDiffers(projects, { ...draft, permissionProjectIds: ["first"] })).toBe(true);
+  expect(nativeConsentDiffers(everything, { permissionLevel: "everything" })).toBe(true);
+  expect(
+    nativeConsentDiffers(
+      { state: "active", permissionLevel: "ask", criticalExclusions: [] },
+      { permissionLevel: "ask" },
+    ),
+  ).toBe(false);
+});
 
 it("does not call mixed or unloaded grants full access", () => {
   const profile = assistantAccessPatch({ execution }, "full");

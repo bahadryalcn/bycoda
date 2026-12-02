@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { EmailAccount } from "../../model/outreach";
 import type { SocialAccount, SocialSnapshot } from "../../model/social";
 import type { SocialClient } from "../../model/socialClient";
 import { remoteRequest } from "../../../connections/public/connections";
@@ -20,7 +21,11 @@ vi.mock("./AccountDetail", () => ({
     }),
 }));
 vi.mock("./ConnectAccountDialog", () => ({
-  ConnectAccountDialog: (props: { onClose(): void; onCreated(id: string): void }) =>
+  ConnectAccountDialog: (props: {
+    onClose(): void;
+    onCreated(id: string): void;
+    onEmailCreated(): void;
+  }) =>
     createElement(
       "div",
       { "data-testid": "connect-dialog" },
@@ -32,6 +37,11 @@ vi.mock("./ConnectAccountDialog", () => ({
           onClick: () => props.onCreated("a2"),
         },
         "create",
+      ),
+      createElement(
+        "button",
+        { "data-testid": "create-email", onClick: props.onEmailCreated },
+        "create email",
       ),
     ),
 }));
@@ -86,6 +96,7 @@ function client(sectionSnapshot: () => Promise<unknown>): SocialClient {
   return {
     sectionSnapshot,
     browser: { needsHuman: { list: async () => ({ items: [] }) } },
+    email: { accounts: { list: async () => ({ items: [] }) } },
   } as unknown as SocialClient;
 }
 
@@ -241,6 +252,139 @@ it("opens the account's detail when its row is chosen and closes it with the she
     element.querySelector<HTMLButtonElement>('[data-testid="close-sheet"]')?.click(),
   );
   expect(element.querySelector('[data-testid="detail"]')).toBeNull();
+});
+
+it("reads the saved email account on a later page after creation", async () => {
+  const input = props(async () => ({ snapshot: snapshot([]) }));
+  input.client.email.accounts.list = vi
+    .fn()
+    .mockResolvedValueOnce({ items: [] })
+    .mockResolvedValueOnce({
+      items: [{ id: "first", name: "First sender", from: "first@example.test" }],
+      next: "first",
+    })
+    .mockResolvedValue({
+      items: [{ id: "sender", name: "Newsletter sender", from: "team@example.test" }],
+    });
+  act(() => root.render(createElement(AccountsScreen, input)));
+  await flush();
+  const connect = [...element.querySelectorAll("button")].find(
+    (node) => node.textContent === "Connect account",
+  );
+  await act(async () => connect?.click());
+  await act(async () =>
+    element.querySelector<HTMLButtonElement>('[data-testid="create-email"]')?.click(),
+  );
+  await flush();
+  expect(element.querySelector('[data-testid="connect-dialog"]')).toBeNull();
+  expect(element.querySelector('[data-testid="detail"]')).toBeNull();
+  expect(input.client.email.accounts.list).toHaveBeenLastCalledWith({ cursor: "first" });
+  expect(element.textContent).toContain("Newsletter sender");
+  expect(element.textContent).not.toContain("No accounts yet.");
+});
+
+it("reports a missing target only after a fresh read from the owning Host", async () => {
+  let finish!: (value: { snapshot: SocialSnapshot }) => void;
+  const snapshotValue = { snapshot: snapshot([account("a1")]) };
+  const read = vi
+    .fn(async () => snapshotValue)
+    .mockResolvedValueOnce(snapshotValue)
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+  const input = props(read);
+  const missing = "This account is not available on the owning Host.";
+  act(() => root.render(createElement(AccountsScreen, input)));
+  await flush();
+  await act(async () => root.render(createElement(AccountsScreen, {
+    ...input,
+    target: { accountId: "missing" },
+  })));
+  expect(element.textContent).not.toContain(missing);
+  expect(read).toHaveBeenCalledTimes(2);
+  await act(async () => finish(snapshotValue));
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain(missing);
+});
+
+const sender: EmailAccount = {
+  id: "sender",
+  name: "Newsletter sender",
+  from: "team@example.test",
+  kind: "resend",
+  unsubscribeUrl: "https://example.test/unsubscribe",
+  createdAt: 1,
+};
+
+function exactButton(container: ParentNode, text: string) {
+  return [...container.querySelectorAll("button")].find((button) => button.textContent === text)!;
+}
+
+it("shows restricted and failed test results for the selected sender and supports retry", async () => {
+  const input = props(async () => ({ snapshot: snapshot([]) }));
+  const accounts = input.client.email.accounts;
+  accounts.list = vi.fn(async () => ({ items: [sender] }));
+  accounts.test = vi
+    .fn()
+    .mockRejectedValueOnce(
+      new Error(
+        "Host rejected request: This Resend key can only send email. The connection check could not verify it.",
+      ),
+    )
+    .mockRejectedValueOnce(new Error("Provider rejected a-confidential-value"))
+    .mockResolvedValueOnce({ ok: true });
+  act(() => root.render(createElement(AccountsScreen, input)));
+  await flush();
+  const button = exactButton(element, "Test connection");
+  await act(async () => button.click());
+  expect(element.textContent).toContain(
+    "This Resend key can only send email. The connection check could not verify it.",
+  );
+  await act(async () => button.click());
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain("Connection test failed.");
+  expect(element.textContent).not.toContain("a-confidential-value");
+  await act(async () => button.click());
+  expect(element.textContent).toContain("Sender connection verified.");
+  expect(element.querySelector('[role="alert"]')).toBeNull();
+  expect(vi.mocked(accounts.test).mock.calls).toEqual([["sender"], ["sender"], ["sender"]]);
+});
+
+it("removes only the confirmed email sender and updates the card list after success", async () => {
+  const input = props(async () => ({ snapshot: snapshot([]) }));
+  const accounts = input.client.email.accounts;
+  accounts.list = vi
+    .fn()
+    .mockResolvedValueOnce({ items: [sender] })
+    .mockResolvedValue({ items: [] });
+  accounts.remove = vi
+    .fn()
+    .mockRejectedValueOnce(
+      new Error(
+        "This email account is used by an outreach sequence. Edit the sequence before removing the account.",
+      ),
+    )
+    .mockResolvedValueOnce({ removed: true });
+  act(() => root.render(createElement(AccountsScreen, input)));
+  await flush();
+  const button = exactButton(element, "Remove account");
+  expect(
+    element.querySelector('[aria-label="Reveal email"] [aria-hidden="true"]')?.textContent,
+  ).toBe(sender.from);
+  await act(async () => button.click());
+  const dialog = () => document.body.querySelector('[role="dialog"]')!;
+  expect(dialog().textContent).toContain("Remove Newsletter sender");
+  expect(dialog().querySelector('[aria-label="Reveal email"]')).not.toBeNull();
+  await act(async () => exactButton(dialog(), "Cancel").click());
+  expect(accounts.remove).not.toHaveBeenCalled();
+  await act(async () => button.click());
+  await act(async () => exactButton(dialog(), "Remove account").click());
+  expect(dialog().textContent).toContain("A sequence still uses this sender.");
+  expect(element.textContent).toContain(sender.name);
+  await act(async () => exactButton(dialog(), "Remove account").click());
+  expect(vi.mocked(accounts.remove).mock.calls).toEqual([["sender"], ["sender"]]);
+  expect(element.textContent).not.toContain(sender.name);
 });
 
 it("says why a new account cannot be connected while this computer cannot be reached", async () => {

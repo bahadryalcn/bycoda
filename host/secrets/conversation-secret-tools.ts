@@ -28,6 +28,35 @@ export type SecretDesktopPort = {
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
+type SecretProject = Awaited<ReturnType<HostStore["project"]>>;
+
+function projectSecretName(
+  project: SecretProject,
+  requestedName: string,
+  savedCredentialName?: string,
+) {
+  const label = (project.name || project.id)
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 24)
+    .replace(/_+$/, "");
+  const fallback = project.id
+    .replace(/[^A-Za-z0-9]/g, "")
+    .slice(0, 24)
+    .toUpperCase();
+  const prefix = `${label || fallback || "PROJECT"}_`;
+  const requested = requestedName.trim();
+  const withoutPrefix =
+    requested.slice(0, prefix.length).toUpperCase() === prefix
+      ? requested.slice(prefix.length).trim()
+      : requested;
+  const credentialName = savedCredentialName ?? (withoutPrefix || requested);
+  return { credentialName, name: `${prefix}${credentialName}` };
+}
+
 /** Accepts exactly `{ cancelled: true }` or `{ value: string }`; anything else is refused without echoing it. */
 function answerOutcome(answer: unknown): { value: string } | { cancelled: true } {
   if (!answer || typeof answer !== "object" || Array.isArray(answer)) throw new Error(UNAVAILABLE);
@@ -99,12 +128,12 @@ export class ConversationSecretTools {
       if (!(await authorized())) throw new Error("Session authority revoked.");
     };
     await check();
-    await this.store.project(principal.projectId);
+    const project = await this.store.project(principal.projectId);
     const caller = await this.session(principal.sessionId);
     if (caller.projectId !== principal.projectId)
       throw new Error("Session belongs to another project.");
     if (action === "secrets.request")
-      return await this.request(parseSecretRequest(input), principal, authorized);
+      return await this.request(parseSecretRequest(input), project, principal, authorized);
     if (action === "secrets.list") return { secrets: await this.secrets.list(principal.projectId) };
     await check();
     if (action === "secrets.materialize")
@@ -153,35 +182,46 @@ export class ConversationSecretTools {
 
   private async request(
     input: SecretRequestInput,
+    project: SecretProject,
     principal: RuntimeLogPrincipal,
     authorized: () => boolean | Promise<boolean>,
   ): Promise<SecretOutcome> {
     const signature = digest([input.name, input.purpose, input.ttlMinutes ?? null, input.replace]);
-    const replay = await this.secrets.findRequest(principal.sessionId, input.requestId);
+    const replay = await this.secrets.findRequest(
+      principal.projectId,
+      principal.sessionId,
+      input.requestId,
+    );
     if (replay) {
       if (replay.signature !== signature)
         throw new Error("Request ID was already used for another secret request.");
       return replay.outcome;
     }
-    if (!input.replace) {
-      const existing = await this.secrets.findByName(principal.projectId, input.name);
-      if (existing)
-        return {
-          secretRef: existing.secretRef,
-          name: existing.name,
-          expiresAt: existing.expiresAt,
-          reused: true,
-        };
-    }
+    const identity = projectSecretName(project, input.name);
+    const existing = await this.secrets.findByName(
+      principal.projectId,
+      identity.credentialName,
+      identity.name,
+    );
+    if (existing && !input.replace)
+      return {
+        secretRef: existing.secretRef,
+        name: existing.name,
+        expiresAt: existing.expiresAt,
+        reused: true,
+      };
     // A duplicate call while the owner is still answering shares the prompt; it never opens a second one.
-    const key = `${principal.sessionId}\n${input.requestId}`;
+    const key = JSON.stringify([principal.projectId, principal.sessionId, input.requestId]);
     const pending = this.inflight.get(key);
     if (pending) {
       if (pending.signature !== signature)
         throw new Error("Request ID was already used for another secret request.");
       return await pending.promise;
     }
-    const promise = this.ask(input, signature, principal, authorized).finally(() =>
+    const name = existing?.credentialName
+      ? projectSecretName(project, input.name, existing.credentialName)
+      : identity;
+    const promise = this.ask(input, name, project, signature, principal, authorized).finally(() =>
       this.inflight.delete(key),
     );
     this.inflight.set(key, { signature, promise });
@@ -190,14 +230,15 @@ export class ConversationSecretTools {
 
   private async ask(
     input: SecretRequestInput,
+    identity: ReturnType<typeof projectSecretName>,
+    project: SecretProject,
     signature: string,
     principal: RuntimeLogPrincipal,
     authorized: () => boolean | Promise<boolean>,
   ): Promise<SecretOutcome> {
-    const project = await this.store.project(principal.projectId);
     const answer = await this.desktop.call(
       "secrets.input.authorize",
-      { name: input.name, purpose: input.purpose },
+      { name: identity.name, purpose: input.purpose },
       project.cwd,
       principal,
       authorized,
@@ -207,6 +248,7 @@ export class ConversationSecretTools {
     if ("cancelled" in outcome) {
       const cancelled: SecretOutcome = { cancelled: true };
       await this.secrets.recordRequest({
+        projectId: principal.projectId,
         sessionId: principal.sessionId,
         requestId: input.requestId,
         signature,
@@ -217,14 +259,15 @@ export class ConversationSecretTools {
     // Revoked while the owner typed: the value is discarded and nothing is stored.
     if (!(await authorized())) throw new Error("Session authority revoked.");
     const replaceRef = input.replace
-      ? (await this.secrets.findByName(principal.projectId, input.name))?.secretRef
+      ? (await this.secrets.findByName(principal.projectId, identity.credentialName, identity.name))
+          ?.secretRef
       : undefined;
     return await this.secrets.create({
       sessionId: principal.sessionId,
       projectId: principal.projectId,
       requestId: input.requestId,
       signature,
-      name: input.name,
+      ...identity,
       purpose: input.purpose,
       ttlMinutes: input.ttlMinutes,
       value: outcome.value,

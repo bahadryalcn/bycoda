@@ -1,5 +1,9 @@
 import { expect, it, vi } from "vitest";
-const locks = vi.hoisted(() => ({ lock: {}, listeners: new Set<() => void>() }));
+const locks = vi.hoisted(() => ({
+  lock: {},
+  locked: new Set<string>(),
+  listeners: new Set<() => void>(),
+}));
 vi.mock("../../../features/group-lock/model/groupLock", () => ({
   getGroupLockView: () => ({ lock: locks.lock }),
   subscribeGroupLock: (listener: () => void) => {
@@ -7,7 +11,9 @@ vi.mock("../../../features/group-lock/model/groupLock", () => ({
     return () => locks.listeners.delete(listener);
   },
 }));
-vi.mock("../../../features/group-lock/model/lockState", () => ({ isProjectLockedIn: () => false }));
+vi.mock("../../../features/group-lock/model/lockState", () => ({
+  isProjectLockedIn: (_lock: unknown, cwd: string) => locks.locked.has(cwd),
+}));
 import { handleOwnerApprovalControl } from "./ownerApprovalControl";
 import {
   ownerApprovalsSnapshot,
@@ -67,4 +73,24 @@ it("rejects approval after its source session was removed and ignores an ended r
   );
   settleOwnerApproval("ended", true);
   await ended;
+});
+
+it("withdraws a conversation approval when its working checkout becomes locked", async () => {
+  const source = { id: "source", cwd: "/project", worktreeCwd: "/worktree" };
+  const result = expect(
+    handleOwnerApprovalControl(
+      payload("worktree-lock", source.id),
+      () => [source],
+      () => false,
+    ),
+  ).rejects.toThrow("revoked");
+  try {
+    expect(ownerApprovalsSnapshot()).toHaveLength(1);
+    locks.locked.add(source.worktreeCwd);
+    for (const listener of locks.listeners) listener();
+    await result;
+    expect(ownerApprovalsSnapshot()).toHaveLength(0);
+  } finally {
+    locks.locked.clear();
+  }
 });

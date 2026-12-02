@@ -11,7 +11,7 @@
   color: var(--chip-ink);
 }
 .image {
-  width: 88px;
+  width: var(--attachment-thumbnail-width, 88px);
   height: 64px;
   padding: 0;
   overflow: clip;

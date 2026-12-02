@@ -17,6 +17,7 @@ import { runWithRequestTrace, startRequestTrace } from "../diagnostics/request-t
 import { HostDomainAuthorizationError, HostDomainOutcomeError } from "../domains/context";
 import { requestingDeviceName } from "../desktop/remoteActivity";
 import { memoized } from "../desktop/requester-name";
+import { ProviderBinaryUnavailableError } from "../process";
 import {
   checkDeviceProof,
   completeProvenReplacement,
@@ -964,7 +965,8 @@ export function createHttpRuntime(
                     : error instanceof HostDomainOutcomeError
                       ? { delivery: error.delivery }
                       : error instanceof OwnerRpcCancelledError ||
-                          error instanceof HostDbClosingError
+                          error instanceof HostDbClosingError ||
+                          error instanceof ProviderBinaryUnavailableError
                         ? { code: error.code }
                         : {}),
                 ...(error instanceof HostIdentityMismatchError ? { code: error.code } : {}),

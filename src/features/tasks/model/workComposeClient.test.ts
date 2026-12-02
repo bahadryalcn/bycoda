@@ -67,6 +67,20 @@ it("refuses a Host without work.compose before writing", async () => {
   expect(remoteRequest).not.toHaveBeenCalled();
 });
 
+it("returns the exact Host and project of a newly scheduled automation", async () => {
+  vi.mocked(remoteRequest).mockResolvedValue({ kind: "automation", id: "scheduled" });
+  const draft = withComposerChoice(planDraft(), { when: "repeat" });
+  await expect(composeWork([local], draft)).resolves.toMatchObject({
+    kind: "automation",
+    automationTarget: {
+      id: "scheduled",
+      machineId: "local",
+      environmentId: "local-env",
+      projectId: "p",
+    },
+  });
+});
+
 it("resends an unchanged draft after a lost reply: the Host returns the first result", async () => {
   vi.mocked(remoteRequest)
     .mockRejectedValueOnce(new Error("lost reply"))

@@ -23,9 +23,15 @@ export function useClampOverflow(
   const measured = useRef<{ element: HTMLElement; content?: string; layoutKey?: number } | null>(
     null,
   );
+  const subscription = useRef<{ element: HTMLElement; dispose: () => void } | null>(null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Remeasure the DOM before paint while keeping its resize subscription.
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el || !enabled || expanded) {
+    const el = enabled && !expanded ? ref.current : null;
+    if (subscription.current && subscription.current.element !== el) {
+      subscription.current.dispose();
+      subscription.current = null;
+    }
+    if (!el) {
       measured.current = null;
       return;
     }
@@ -44,7 +50,16 @@ export function useClampOverflow(
       measure();
       measured.current = { element: el, content, layoutKey };
     }
-    return observeResize(el, measure);
+    if (!subscription.current)
+      subscription.current = { element: el, dispose: observeResize(el, measure) };
   }, [ref, enabled, expanded, content, layoutKey]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Disconnect the resize subscription when the pane hides or unmounts.
+  useLayoutEffect(
+    () => () => {
+      subscription.current?.dispose();
+      subscription.current = null;
+    },
+    [],
+  );
   return enabled && overflows;
 }

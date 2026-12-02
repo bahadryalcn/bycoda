@@ -13,7 +13,14 @@ import {
   type RailSectionId,
 } from "./railSections";
 
-const DEFAULT: RailSectionId[] = ["last-sessions", "pinned", "groups", "crews", "projects"];
+const DEFAULT: RailSectionId[] = [
+  "last-sessions",
+  "no-project",
+  "pinned",
+  "groups",
+  "crews",
+  "projects",
+];
 
 describe("normalizeRailSectionOrder", () => {
   it("falls back to the default order", () => {
@@ -28,6 +35,7 @@ describe("normalizeRailSectionOrder", () => {
       "projects",
       "groups",
       "last-sessions",
+      "no-project",
       "pinned",
     ]);
   });
@@ -37,6 +45,7 @@ describe("normalizeRailSectionOrder", () => {
       "groups",
       "pinned",
       "last-sessions",
+      "no-project",
       "crews",
       "projects",
     ]);
@@ -47,6 +56,7 @@ describe("normalizeRailSectionOrder", () => {
       "crews",
       "projects",
       "last-sessions",
+      "no-project",
       "pinned",
       "groups",
     ]);
@@ -57,6 +67,7 @@ describe("moveRailSection", () => {
   it("moves a section up, down and to the top", () => {
     expect(moveRailSection(DEFAULT, "groups", "up")).toEqual([
       "last-sessions",
+      "no-project",
       "groups",
       "pinned",
       "crews",
@@ -64,6 +75,7 @@ describe("moveRailSection", () => {
     ]);
     expect(moveRailSection(DEFAULT, "pinned", "down")).toEqual([
       "last-sessions",
+      "no-project",
       "groups",
       "pinned",
       "crews",
@@ -82,11 +94,13 @@ describe("moveRailSection", () => {
     expect(moveRailSection(DEFAULT, "projects", "up", shown)).toEqual([
       "projects",
       "last-sessions",
+      "no-project",
       "pinned",
       "groups",
       "crews",
     ]);
     expect(moveRailSection(DEFAULT, "last-sessions", "down", shown)).toEqual([
+      "no-project",
       "pinned",
       "groups",
       "crews",
@@ -99,9 +113,10 @@ describe("moveRailSection", () => {
 
 describe("applyShownSectionOrder", () => {
   it("lets hidden sections keep their slot", () => {
-    // Pinned and Crews are hidden; dragging Projects above Groups and Last sessions.
+    // No project, Pinned and Crews are hidden.
     expect(applyShownSectionOrder(DEFAULT, ["projects", "last-sessions", "groups"])).toEqual([
       "projects",
+      "no-project",
       "pinned",
       "last-sessions",
       "crews",
@@ -119,8 +134,9 @@ describe("saved section order", () => {
 
   it("round-trips and resets", () => {
     expect(loadRailSectionOrder()).toEqual(DEFAULT);
-    saveRailSectionOrder(["groups", "projects", "crews", "pinned", "last-sessions"]);
+    saveRailSectionOrder(["no-project", "groups", "projects", "crews", "pinned", "last-sessions"]);
     expect(loadRailSectionOrder()).toEqual([
+      "no-project",
       "groups",
       "projects",
       "crews",

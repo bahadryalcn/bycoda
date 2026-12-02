@@ -168,7 +168,7 @@ describe("publishing", () => {
       "campaigns.create",
       "campaigns.preview",
       "campaigns.approveReviewed",
-      "campaigns.schedule",
+      "campaigns.scheduleReviewed",
     ]);
     expect(onDone).toHaveBeenCalledWith("published");
   });
@@ -276,7 +276,7 @@ describe("publishing", () => {
   });
 
   it("reports the saved post when scheduling fails after the save, and does not report success", async () => {
-    handlers["campaigns.schedule"] = () => {
+    handlers["campaigns.scheduleReviewed"] = () => {
       throw new Error("Scheduling is offline.");
     };
     render();
@@ -285,8 +285,20 @@ describe("publishing", () => {
     expect(onDone).not.toHaveBeenCalled();
   });
 
+  it("keeps the saved draft and asks for an update when the Host lacks reviewed scheduling", async () => {
+    handlers["campaigns.scheduleReviewed"] = () => {
+      throw new Error("Unsupported social operation.");
+    };
+    render();
+    await click("Publish");
+    expect(body()).toContain("The app and this computer's Host need to be updated together.");
+    expect(onSaved).toHaveBeenCalledWith({ campaignId: "c1", revision: 2 });
+    expect(onDone).not.toHaveBeenCalled();
+    expect(actions()).not.toContain("campaigns.schedule");
+  });
+
   it("shows a failed schedule as an error and does not report success", async () => {
-    handlers["campaigns.schedule"] = () => {
+    handlers["campaigns.scheduleReviewed"] = () => {
       throw new Error("Scheduling is offline.");
     };
     render();

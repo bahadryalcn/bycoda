@@ -1143,6 +1143,56 @@ describe("reviewed campaign approval", () => {
     expect((await s.social.snapshot(owner)).jobs).toEqual([]);
     expect(s.send).not.toHaveBeenCalled();
   });
+
+  it("refuses a stale scheduling request after a different client approves the next revision", async () => {
+    const s = await fixture();
+    const campaign = await draft(s);
+    await s.call("campaigns.approveReviewed", {
+      id: campaign.id,
+      expectedRevision: campaign.revision,
+    });
+    const replacement = await s.call<SocialCampaign>("campaigns.create", {
+      id: campaign.id,
+      expectedRevision: campaign.revision,
+      name: campaign.name,
+      projectIds: campaign.projectIds,
+      variants: campaign.variants.map((variant) => ({ ...variant, text: "Approved replacement" })),
+    });
+    await s.call("campaigns.approveReviewed", {
+      id: replacement.id,
+      expectedRevision: replacement.revision,
+    });
+    await expect(
+      s.call("campaigns.scheduleReviewed", {
+        id: campaign.id,
+        expectedRevision: campaign.revision,
+      }),
+    ).rejects.toThrow("Campaign changed");
+    expect((await s.social.snapshot(owner)).jobs).toEqual([]);
+    await s.call("campaigns.scheduleReviewed", {
+      id: replacement.id,
+      expectedRevision: replacement.revision,
+    });
+    expect((await s.social.snapshot(owner)).jobs[0]?.payload.text).toBe("Approved replacement");
+  });
+
+  it("requires the owner and a valid revision for reviewed scheduling", async () => {
+    const s = await fixture();
+    const campaign = await draft(s);
+    await expect(s.call("campaigns.scheduleReviewed", { id: campaign.id })).rejects.toThrow(
+      "Invalid expected campaign revision.",
+    );
+    const session = await s.session();
+    await expect(
+      s.social.call(session.principal, "campaigns.scheduleReviewed", {
+        id: campaign.id,
+        expectedRevision: campaign.revision,
+      }),
+    ).rejects.toThrow("owner");
+    expect(s.social.isTool("campaigns.scheduleReviewed")).toBe(false);
+    expect((await s.social.snapshot(owner)).jobs).toEqual([]);
+  });
+
   it("keeps the UTC AI generation and dispatch limit across local midnight", async () => {
     const previous = process.env.TZ;
     process.env.TZ = "America/Los_Angeles";

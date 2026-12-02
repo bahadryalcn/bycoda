@@ -1,12 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
-  isHandoffCoveredBySwitch,
+  coveredHandoffBlocks,
   sanitizeModelSwitch,
   withModelSwitch,
   withoutDeferredSwitch,
   type ModelSwitchState,
 } from "./modelSwitchHistory";
 import type { Block, Session } from "./session";
+import { registerStreamingTextUpdate } from "./stableBlocks";
 import { groupTurnItems } from "./transcriptActivity";
 import { TranscriptTurnCache } from "./transcriptTurnCache";
 
@@ -148,27 +149,55 @@ describe("transcript placement", () => {
       handoff: { from: "claude", to, status },
     });
     const blocks = [...switched.blocks, handoff("ready"), user("u2")];
-    expect(isHandoffCoveredBySwitch(blocks, blocks.length - 2)).toBe(true);
+    expect(coveredHandoffBlocks(blocks)).toEqual(new Set([blocks[blocks.length - 2]]));
+    const later = { ...handoff("ready"), id: "later" };
+    expect(coveredHandoffBlocks([...blocks, later])).toEqual(new Set([blocks[blocks.length - 2]]));
     const failed = [...switched.blocks, handoff("failed"), user("u2")];
-    expect(isHandoffCoveredBySwitch(failed, failed.length - 2)).toBe(false);
+    expect(coveredHandoffBlocks(failed).size).toBe(0);
     const other = [...switched.blocks, handoff("ready", "gemini")];
-    expect(isHandoffCoveredBySwitch(other, other.length - 1)).toBe(false);
+    expect(coveredHandoffBlocks(other).size).toBe(0);
     const legacy = [user(), answer(), handoff("ready")];
-    expect(isHandoffCoveredBySwitch(legacy, 2)).toBe(false);
+    expect(coveredHandoffBlocks(legacy).size).toBe(0);
 
     const cache = new TranscriptTurnCache();
-    expect(
-      cache
-        .group(blocks)
-        .flat()
-        .some((block) => block.role === "handoff"),
-    ).toBe(false);
+    const grouped = cache.group(blocks);
+    expect(cache.group(blocks.slice())).toBe(grouped);
+    expect(grouped.flat().some((block) => block.role === "handoff")).toBe(false);
     expect(
       cache
         .group(failed)
         .flat()
         .some((block) => block.role === "handoff"),
     ).toBe(true);
+  });
+
+  it("reuses handoff placement across streamed text and invalidates it on history edits", () => {
+    const switched = withModelSwitch(session([user(), answer()]), work, codex, "x");
+    const handoffMeta = vi.fn(() => ({ from: "claude", to: "codex", status: "ready" }) as const);
+    const handoff: Block = {
+      id: "handoff",
+      role: "handoff",
+      text: "brief",
+      get handoff() {
+        return handoffMeta();
+      },
+    };
+    let blocks = [...switched.blocks, handoff, user("u2"), answer("a2")];
+    const cache = new TranscriptTurnCache();
+    cache.group(blocks);
+    handoffMeta.mockClear();
+    for (const text of ["Answer", "Answer grows", "Answer grows further"]) {
+      const index = blocks.length - 1;
+      const next = blocks.slice();
+      next[index] = { ...next[index], text };
+      registerStreamingTextUpdate(blocks, next, index);
+      const turns = cache.group(next);
+      expect(turns.at(-1)?.at(-1)?.text).toBe(text);
+      expect(turns.some((turn) => turn[0] === handoff)).toBe(false);
+      blocks = next;
+    }
+    expect(handoffMeta).not.toHaveBeenCalled();
+    expect(cache.group(blocks.filter((block) => !block.modelSwitch)).flat()).toContain(handoff);
   });
 });
 

@@ -719,12 +719,14 @@ export function JiraBoardView({
     } else void dropGroup(issue, group, before);
   }
 
-  function card(issue: JiraBoardIssue, group: Group, column?: JiraColumn) {
+  function card(
+    issue: JiraBoardIssue,
+    group: Group,
+    ordered: JiraBoardIssue[],
+    position: number,
+    column?: JiraColumn,
+  ) {
     const id = `${group.id}:${column?.name ?? ""}:${issue.identifier}`;
-    const ordered = column
-      ? group.issues.filter((i) => column.statusIds.includes(i.statusId))
-      : group.issues;
-    const position = ordered.findIndex((i) => i.identifier === issue.identifier);
     const destinations =
       mode === "kanban"
         ? (configuration?.columns ?? []).filter(
@@ -1013,6 +1015,7 @@ export function JiraBoardView({
   function issueList(group: Group, issues: JiraBoardIssue[], column?: JiraColumn) {
     const filtered = visible(issues);
     if (!filtered.length) return null;
+    const positions = new Map(issues.map((issue, index) => [issue.identifier, index]));
     return (
       <ContinuousList
         fill={mode === "kanban"}
@@ -1022,7 +1025,9 @@ export function JiraBoardView({
         itemKey={(issue) => issue.id}
         requiredKey={selectedIssueId}
         estimateSize={150}
-        renderItem={(issue) => card(issue, group, column)}
+        // Choose from the loaded column size so filtering cannot mount the whole column.
+        windowThreshold={column && issues.length > 24 ? 0 : undefined}
+        renderItem={(issue) => card(issue, group, issues, positions.get(issue.identifier)!, column)}
       />
     );
   }

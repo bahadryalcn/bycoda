@@ -32,13 +32,18 @@ const ACCOUNTS_TTL_MS = 5 * 60_000;
 const accountsByHost = new Map<string, { at: number; accounts: Accounts }>();
 
 /**
- * The accounts snapshot of one Host, reused between polls while it is fresh and no account
- * expires soon. A failed read is not cached: it reads as no accounts, as before, and is tried again.
+ * Reuse a quiet Host's accounts snapshot until expiry is near. Browser notifications need
+ * current grants to resolve project visibility. An unavailable read is retried on the next poll.
  */
-async function readAccounts(machineId: string, client: SocialClient): Promise<Accounts> {
+async function readAccounts(
+  machineId: string,
+  client: SocialClient,
+  refreshGrants: boolean,
+): Promise<Accounts | undefined> {
   const now = Date.now();
   const cached = accountsByHost.get(machineId);
   if (
+    !refreshGrants &&
     cached &&
     now - cached.at < ACCOUNTS_TTL_MS &&
     !cached.accounts.some(
@@ -53,16 +58,15 @@ async function readAccounts(machineId: string, client: SocialClient): Promise<Ac
     (response) => response.snapshot?.accounts,
     () => undefined,
   );
-  if (!accounts) return [];
+  if (!accounts) return;
   accountsByHost.set(machineId, { at: Date.now(), accounts });
   return accounts;
 }
 
 /**
  * What waits for the owner on one Host: pending project account requests and browser tasks
- * that need a person, plus accounts whose sign-in is due. The lists are read every call. A list
- * that cannot be read contributes nothing and is read again next time; it never reads as "nothing
- * waits" to the caller, which returns `undefined` when neither list could be read.
+ * that need a person, plus accounts whose sign-in is due. An unavailable context read leaves
+ * the result unknown so the caller can retry without treating project-scoped work as public.
  */
 export async function readSocialWaiting(
   machine: RemoteMachine,
@@ -79,12 +83,14 @@ export async function readSocialWaiting(
     ),
   ]);
   if (!requests && !humans) return undefined;
-  const accounts = await readAccounts(machine.id, client);
+  const accounts = await readAccounts(machine.id, client, !!humans?.length);
+  if (!accounts) return;
   const now = Date.now();
   // Projects only name the paths of items. With no list item and no sign-in due, nothing needs them.
   const signInDue = accounts.some((account) => accountNeedsSignIn(account, now));
   if (!requests?.length && !humans?.length && !signInDue) return [];
-  const projects = await machineProjects(machine).catch(() => []);
+  const projects = await machineProjects(machine).catch(() => undefined);
+  if (!projects) return;
   return buildSocialWaiting({
     requests: requests ?? [],
     humans: humans ?? [],

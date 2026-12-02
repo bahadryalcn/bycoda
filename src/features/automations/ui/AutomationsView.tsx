@@ -10,8 +10,9 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { FailureState } from "../../../shared/ui/FailureState";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
-import { Sparkles, Plus } from "../../../shared/ui/icons";
+import { ArrowLeft, Sparkles, Plus } from "../../../shared/ui/icons";
 import { LoadingText } from "../../../shared/ui/LoadingText";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
 import { Text } from "../../../shared/ui/Text";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
@@ -41,7 +42,7 @@ import { AutomationFilter } from "./AutomationFilter";
 import { AutomationList } from "./AutomationList";
 import "./automations.css";
 
-/** The list is searched and filtered only once it is long enough to need it. */
+/** Single-project lists need search once the collection grows. */
 const FILTER_MIN_AUTOMATIONS = 8;
 
 type Props = {
@@ -57,7 +58,7 @@ type Props = {
   onOpenBackgroundSession: (target: BackgroundSessionTarget) => void | Promise<void>;
 };
 
-/** The automation list and editor; the Work tool shows it on its Repeats tab. */
+/** The automation list and editor shown in Work. */
 export function AutomationsView({
   revealAutomation,
   cwd,
@@ -135,11 +136,18 @@ function AutomationsContent({
   );
   const [query, setQuery] = useRetainedState(`${viewStateKey}:query`, "");
   const [statusFilter, setStatusFilter] = useRetainedState(`${viewStateKey}:status`, "all");
-  const [compactListOpen, setCompactListOpen] = useState(false);
+  const [projectFilter, setProjectFilter] = useRetainedState(`${viewStateKey}:project`, "all");
   const [assistantOpen, setAssistantOpen] = useState(false);
   const deferredQuery = useDeferredValue(query);
   const [draft, setDraft] = useRetainedState<AutomationDraft | null>(`${viewStateKey}:draft`, null);
+  const [compactListOpen, setCompactListOpen] = useState(() => !draft);
   const [groupLabels] = useState(loadTabGroupLabels);
+  const projects = new Map(
+    automations.map(({ cwd }) => [
+      projectKey(cwd),
+      cwd ? resolveTabGroupLabel(projectKey(cwd), groupLabels, projectName(cwd)) : t("General"),
+    ]),
+  );
 
   // The retained choice, normalized against the list. While the host list is
   // still arriving it stands, so a retained host selection survives.
@@ -159,6 +167,7 @@ function AutomationsContent({
   const visible = useMemo(() => {
     const needle = deferredQuery.trim().toLocaleLowerCase();
     return automations.filter((automation) => {
+      if (projectFilter !== "all" && projectKey(automation.cwd) !== projectFilter) return false;
       if (statusFilter === "active" && !automation.enabled) return false;
       if (statusFilter === "paused" && automation.enabled) return false;
       if (
@@ -177,7 +186,7 @@ function AutomationsContent({
         .toLocaleLowerCase()
         .includes(needle);
     });
-  }, [automations, groupLabels, deferredQuery, statusFilter]);
+  }, [automations, groupLabels, deferredQuery, statusFilter, projectFilter]);
   const selected = automations.find((entry) => automationKey(entry) === selectedId) ?? null;
 
   const {
@@ -235,7 +244,8 @@ function AutomationsContent({
     !!deleting ||
     (!!editorDraft?.id && selectedId === running) ||
     selected?.lastRunStatus === "running" ||
-    history.runs.some((run) => run.status === "running");
+    selected?.lastRunStatus === "pending" ||
+    history.runs.some((run) => run.status === "running" || run.status === "pending");
   const openRunTask =
     selected?.host && onOpenTask
       ? async (taskId: string) => {
@@ -274,10 +284,11 @@ function AutomationsContent({
   };
   const hasAutomations = automations.length > 0;
   const showList = (!paused && loading) || hasAutomations;
-  const filtered = !!query.trim() || statusFilter !== "all";
-  const resetFilters = () => {
+  const filtered = !!query.trim() || statusFilter !== "all" || projectFilter !== "all";
+  const clearFilters = () => {
     setQuery("");
     setStatusFilter("all");
+    setProjectFilter("all");
   };
   const [revealStatus, setRevealStatus] = useState<"" | "draft" | "filter" | "unavailable">("");
   // A Host repeat open in the work composer is an unsaved draft too.
@@ -303,14 +314,12 @@ function AutomationsContent({
       if (refreshMissing && queryVisible) void refreshHost();
       return;
     }
-    if (!resetFilters && !visible.some((row) => automationKey(row) === automationKey(target))) {
+    const clearForTarget = resetFilters || revealAutomation.resetFilters;
+    if (!clearForTarget && !visible.some((row) => automationKey(row) === automationKey(target))) {
       setRevealStatus("filter");
       return;
     }
-    if (resetFilters) {
-      setQuery("");
-      setStatusFilter("all");
-    }
+    if (clearForTarget) clearFilters();
     setSelectedId(automationKey(target));
     setCompactListOpen(false);
     revealDone.current = revealAutomation.token;
@@ -326,13 +335,14 @@ function AutomationsContent({
   const beginNew = async () => {
     if (savingRef.current || (draft && !(await confirmDiscard()))) return;
     beginBlank();
+    setCompactListOpen(false);
   };
-  const showListControls = hasAutomations || loading;
-  const showFilter = automations.length >= FILTER_MIN_AUTOMATIONS || filtered;
+  const showListControls = hasAutomations && (!compactListOpen || holdsDraft);
+  const showFilter = projects.size > 1 || automations.length >= FILTER_MIN_AUTOMATIONS || filtered;
   const showAssistant = Boolean(onLaunchAssistant);
   // A new draft is already the editor; with no automations the empty page offers the start.
   const showCreate = hasAutomations && !(draft && !draft.id);
-  const showHeader = showListControls || showAssistant || showCreate;
+  const showHeader = showListControls || showAssistant || showCreate || showFilter;
 
   return (
     <Text
@@ -340,7 +350,7 @@ function AutomationsContent({
       size="inherit"
       tone="neutral"
       className="automation-layout flex min-h-0 min-w-0 flex-1 flex-col"
-      data-list-open={compactListOpen || undefined}
+      data-list-open={(hasAutomations && compactListOpen) || undefined}
     >
       {confirmDialog}
       {revealStatus && revealAutomation && (
@@ -386,27 +396,37 @@ function AutomationsContent({
         />
       ) : null}
       {showHeader ? (
-        <div className="automation-page-header flex shrink-0 items-center gap-2 px-3 py-2">
+        <div
+          {...surfaceAttributes(
+            { frame: "pane", edge: "block-end" },
+            "automation-page-header flex shrink-0 flex-wrap items-center gap-2 px-3 py-2",
+          )}
+        >
           {showListControls ? (
             <div className="automation-compact-navigation">
               <Button
                 variant="ghost"
-                aria-pressed={compactListOpen}
+                aria-label={compactListOpen ? undefined : t("Show automation list")}
+                startIcon={compactListOpen ? undefined : <ArrowLeft className="icon-sm" />}
                 onClick={() => setCompactListOpen((open) => !open)}
               >
-                {compactListOpen ? t("Back") : t("Show automation list")}
-                {!compactListOpen ? ` · ${automations.length}` : null}
+                {compactListOpen ? t("Details") : t("Automations")}
               </Button>
             </div>
           ) : null}
           {showFilter ? (
-            <AutomationFilter
-              query={query}
-              status={statusFilter}
-              onQueryChange={setQuery}
-              onStatusChange={setStatusFilter}
-              onReset={resetFilters}
-            />
+            <div className="automation-list-filter">
+              <AutomationFilter
+                query={query}
+                status={statusFilter}
+                project={projectFilter}
+                projects={projects}
+                onQueryChange={setQuery}
+                onStatusChange={setStatusFilter}
+                onProjectChange={setProjectFilter}
+                onReset={clearFilters}
+              />
+            </div>
           ) : null}
           <span className="flex-1" />
           {showAssistant ? (
@@ -427,7 +447,7 @@ function AutomationsContent({
               startIcon={<Plus className="icon-sm" strokeWidth={1.75} />}
               onClick={() => void beginNew()}
             >
-              <span className="automation-wide-only">{t("New automation")}</span>
+              {t("New automation")}
             </Button>
           ) : null}
         </div>
@@ -496,6 +516,8 @@ function AutomationsContent({
               editing={repeatEditing}
               onEditingChange={setRepeatEditing}
               draft={editorDraft}
+              automation={selected}
+              projectLabel={projects.get(projectKey(editorDraft.cwd))}
               machines={[...machines]}
               recents={[...recents]}
               runs={history.runs}

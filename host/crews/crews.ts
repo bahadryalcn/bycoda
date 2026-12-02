@@ -44,6 +44,7 @@ import {
   patchCrewSchedulerRun,
   readCrewState,
   readCrewProjectState,
+  readManagedCrewRuns,
   readCrewDefinitions,
   writeCrewState,
   readCrewRun,
@@ -371,22 +372,22 @@ export class HostCrews {
       return true;
     });
   }
-  async list(projectId: string, history?: { cursor?: string; limit: number }) {
+  async list(projectId: string, history?: { cursor?: string; limit: number }, managedOnly = false) {
     await this.store.project(projectId);
-    const state = await readCrewProjectState(this.store, projectId, history);
+    const state = managedOnly
+      ? { agents: [], definitions: [], runs: await readManagedCrewRuns(this.store, projectId) }
+      : await readCrewProjectState(this.store, projectId, history);
     return {
-      ...(state.historyNextCursor === undefined
-        ? {}
-        : { historyNextCursor: state.historyNextCursor }),
+      ...("historyNextCursor" in state ? { historyNextCursor: state.historyNextCursor } : {}),
       agents: (state.agents ?? []).filter((a) => !a.projectId || a.projectId === projectId),
       definitions: state.definitions.filter((d) => !d.projectId || d.projectId === projectId),
       runs: await mapAsync(
         state.runs.filter((r) => r.projectId === projectId),
         async (stored) => {
-          const status = stored.coordinatorSessionId
+          const status = !managedOnly && stored.coordinatorSessionId
             ? await this.coordinatorStatus(stored.coordinatorSessionId, projectId)
             : undefined;
-          const run = await this.reconcileCoordinator(stored, status);
+          const run = managedOnly ? stored : await this.reconcileCoordinator(stored, status);
           return {
             ...run,
             coordinatorStatus: status,
@@ -397,9 +398,11 @@ export class HostCrews {
               ...run.definition,
               agents: run.definition.agents.map((a) => ({ ...a, instructions: "" })),
             },
-            messages: run.messages.map((m) => ({ ...m, text: m.text.slice(0, 1000) })),
+            messages: managedOnly
+              ? []
+              : run.messages.map((m) => ({ ...m, text: m.text.slice(0, 1000) })),
             // Indexed per-run read: scanning the whole project once per run stalled the DB queue.
-            tasks: (await this.tasks.listCrewRun(run.id, projectId)).map(redactCrewTask),
+            tasks: (await this.tasks.listCrewRun(run.id, projectId, !managedOnly)).map(redactCrewTask),
           };
         },
       ),
@@ -1200,9 +1203,10 @@ export class HostCrews {
       );
     }
     if (action === "crews.list") {
+      const managedOnly = !principal && input.managedOnly === true;
       // App-owned bootstrap only. Conversation reads cannot create global data.
-      if (!principal) await this.ensureDefaults(projectId);
-      const view = await this.list(projectId, crewHistoryQuery(input));
+      if (!principal && !managedOnly) await this.ensureDefaults(projectId);
+      const view = await this.list(projectId, crewHistoryQuery(input), managedOnly);
       return principal ? redactCrewProfiles(view) : view;
     }
     if (action === "crews.schema")

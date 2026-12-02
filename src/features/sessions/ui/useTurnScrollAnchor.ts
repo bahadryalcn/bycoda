@@ -120,7 +120,7 @@ export function useTurnScrollAnchor(
         return;
       locate();
     };
-    let observed = new WeakSet<Element>();
+    const observed = new WeakSet<Element>();
     const heights = new WeakMap<Element, number>();
     const widths = new WeakMap<Element, number>();
     const resetTurn = (turn: Element) => {
@@ -223,12 +223,10 @@ export function useTurnScrollAnchor(
         turn.style.contentVisibility = "auto";
       }
     });
-    const observeTurns = () => {
-      for (const turn of inner.children) {
-        if (observed.has(turn) || !turn.classList.contains("transcript-turn")) continue;
-        observed.add(turn);
-        resize.observe(turn);
-      }
+    const observeTurn = (turn: Element) => {
+      if (observed.has(turn) || !turn.classList.contains("transcript-turn")) return;
+      observed.add(turn);
+      resize.observe(turn);
     };
     let liveTurn = inner.querySelector(".transcript-turn-live");
     const mutations = new MutationObserver((records) => {
@@ -240,34 +238,36 @@ export function useTurnScrollAnchor(
         liveTurn = inner.querySelector(".transcript-turn-live");
       const relevant = records.filter(
         (record) =>
-          !unchangedClassList(record) &&
           (!liveTurn?.contains(record.target) ||
             (record.target === liveTurn &&
               record.type === "attributes" &&
-              record.attributeName === "class")),
+              record.attributeName === "class")) &&
+          !unchangedClassList(record),
       );
       if (!relevant.length) return;
-      const listChanged = relevant.some(
-        (record) => record.target === inner && record.type === "childList",
-      );
-      // Removal is rare (a rewind or edit), so start over rather than hold
-      // detached turns. Re-observed turns report the height already stored.
-      if (relevant.some((record) => record.target === inner && record.removedNodes.length > 0)) {
-        resize.disconnect();
-        observed = new WeakSet();
-        resize.observe(el);
-      }
       const changed = new Set<Element>();
+      const added: Element[] = [];
       for (const record of relevant) {
+        if (record.target === inner && record.type === "childList") {
+          // A move within this transcript still belongs to the same observer.
+          for (const node of record.removedNodes) {
+            if (node instanceof Element && node.parentElement !== inner && observed.delete(node)) {
+              owed.delete(node);
+              resize.unobserve?.(node);
+            }
+          }
+          for (const node of record.addedNodes)
+            if (node instanceof Element && node.parentElement === inner) added.push(node);
+          continue;
+        }
         const target =
           record.target instanceof Element ? record.target : record.target.parentElement;
         const turn = target?.closest(".transcript-turn");
         if (turn && observed.has(turn) && !turn.classList.contains("transcript-turn-live"))
           changed.add(turn);
       }
-      for (const turn of changed) resetTurn(turn);
-      // Tail text/word-fade mutations must not enumerate every retained turn.
-      if (listChanged) observeTurns();
+      for (const turn of changed) if (observed.has(turn)) resetTurn(turn);
+      for (const turn of added) observeTurn(turn);
     });
     mutations.observe(inner, {
       childList: true,
@@ -334,7 +334,7 @@ export function useTurnScrollAnchor(
     });
     appearance.observe(document.body, { attributes: true, attributeFilter: ["class", "style"] });
     document.fonts?.addEventListener("loadingdone", refreshHeights);
-    observeTurns();
+    for (const turn of inner.children) observeTurn(turn);
     resize.observe(el);
     locate();
     el.addEventListener("scroll", onScroll, { passive: true });

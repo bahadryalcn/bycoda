@@ -67,9 +67,6 @@
     "src/features/sessions/ui/useComposerSkills.ts": {
       "uncompiled-function": 1
     },
-    "src/features/sessions/ui/useElapsedFrom.ts": {
-      "uncompiled-function": 1
-    },
     "src/features/sessions/ui/useParsedMarkdown.ts": {
       "uncompiled-function": 1
     },

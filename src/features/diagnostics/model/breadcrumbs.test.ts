@@ -71,6 +71,33 @@ describe("breadcrumbs", () => {
       "ATTACHMENT_MISSING",
     );
     expect(rpcErrorCode("RPC_WS_PRIVATE_USER_TEXT: secret")).toBe("string");
+    expect(rpcErrorCode("Host rejected request: [HOST_STOPPING] Host is stopping.")).toBe(
+      "HOST_STOPPING",
+    );
+    expect(rpcErrorCode("Host rejected request: [PRIVATE] secret")).toBe("string");
+  });
+
+  it("keeps a confirmed missing CLI visible to the caller without warning about discovery", async () => {
+    const missing = "Host rejected request: [PROVIDER_BINARY_UNAVAILABLE] Private path";
+    expect(
+      rpcErrorCode(
+        "Host rejected request: cursor is not installed on this host or is missing from its PATH. Install its native CLI or standard npm package.",
+      ),
+    ).toBe("PROVIDER_BINARY_UNAVAILABLE");
+    await expect(
+      traceHostRpc("harness.command:binary.resolve.codex", Promise.reject(missing)),
+    ).rejects.toBe(missing);
+    expect(uiLogSnapshot()).toMatch(
+      /INFO\s+\[ui\.rpc\] provider unavailable method=harness\.command:binary\.resolve\.codex code=PROVIDER_BINARY_UNAVAILABLE/,
+    );
+    expect(uiLogSnapshot()).not.toContain("Private path");
+
+    await expect(
+      traceHostRpc("harness.command:update.run.codex", Promise.reject(missing)),
+    ).rejects.toBe(missing);
+    expect(uiLogSnapshot()).toMatch(
+      /WARN\s+\[ui\.rpc\] request failed method=harness\.command:update\.run\.codex/,
+    );
   });
 });
 

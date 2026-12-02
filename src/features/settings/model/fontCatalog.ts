@@ -48,6 +48,14 @@ export const INTERFACE_FONT_CATALOG: readonly FontEntry[] = [
   bundled("Nunito Sans", "Nunito Sans Variable", "characterful"),
   bundled("Space Grotesk", "Space Grotesk Variable", "characterful"),
   bundled("Outfit", "Outfit Variable", "characterful"),
+  bundled("Public Sans", "Public Sans Variable", "readable"),
+  bundled("Work Sans", "Work Sans Variable", "readable"),
+  bundled("Plus Jakarta Sans", "Plus Jakarta Sans Variable", "modern"),
+  bundled("Sora", "Sora Variable", "modern"),
+  bundled("Urbanist", "Urbanist Variable", "modern"),
+  bundled("Onest", "Onest Variable", "modern"),
+  bundled("Lora", "Lora Variable", "characterful"),
+  bundled("Bitter", "Bitter Variable", "characterful"),
 ];
 
 export const CODE_FONT_CATALOG: readonly FontEntry[] = [
@@ -66,6 +74,11 @@ export const CODE_FONT_CATALOG: readonly FontEntry[] = [
   bundled("Victor Mono", "Victor Mono Variable", "characterful", "italic"),
   bundled("Space Mono", "Space Mono", "characterful"),
   bundled("Red Hat Mono", "Red Hat Mono Variable", "readable"),
+  bundled("Roboto Mono", "Roboto Mono Variable", "readable"),
+  bundled("Inconsolata", "Inconsolata Variable", "readable"),
+  bundled("Azeret Mono", "Azeret Mono Variable", "characterful"),
+  bundled("Martian Mono", "Martian Mono Variable", "characterful"),
+  bundled("Google Sans Code", "Google Sans Code Variable", "modern"),
 ];
 
 /** Interface + code pairings offered as one-click presets. */
@@ -82,6 +95,9 @@ export const FONT_PAIRINGS: readonly {
   },
   { interfaceFont: "Space Grotesk", codeFont: "Space Mono" },
   { interfaceFont: "Lexend", codeFont: "Commit Mono" },
+  { interfaceFont: "Plus Jakarta Sans", codeFont: "Roboto Mono" },
+  { interfaceFont: "Onest", codeFont: "Google Sans Code" },
+  { interfaceFont: "Lora", codeFont: "Inconsolata" },
 ];
 
 export function findFont(catalog: readonly FontEntry[], id: string): FontEntry | undefined {

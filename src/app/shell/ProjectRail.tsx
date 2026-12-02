@@ -121,7 +121,6 @@ import {
   ProjectGroupRefusal,
   projectGroupColor,
   projectGroupIdForPath,
-  projectGroupIdsToExpand,
   projectGroupParentId,
   projectGroupWorkspaceRoot,
   projectGroupWorkspaceRootKeys,
@@ -203,6 +202,7 @@ import {
   RAIL_DRAG_HANDLE,
   RAIL_SECTION_BLOCK,
   RailSectionHeader,
+  SectionMenuButton,
   useRailSections,
   type RailSectionDrag,
 } from "./useRailSections";
@@ -210,8 +210,6 @@ import { commitProjectRailOrder, useProjectRailData } from "./useProjectRailData
 import { useRetainedWhileClosing } from "./useRetainedWhileClosing";
 import { surfaceAttributes } from "../../shared/ui/Surface";
 
-/** Dismissal key for the Projects section shown open for the active project. */
-const PROJECTS_REVEAL_ID = "section:projects";
 /**
  * The wide rail is never dragged into a crushed layout: its minimum keeps the labelled layout
  * (this also clears the macOS window buttons and panel toggle). A pointer drag released this
@@ -398,10 +396,6 @@ export function ProjectRail({
   const recents = foldLinkedProjects(allRecents, links);
   const cwd = links.rowOf(activeCwd);
   const activeCopy = sameProjectPath(cwd, activeCwd) ? "" : activeCwd;
-  const [revealDismissed, setRevealDismissed] = useState<{ cwd: string; ids: string[] }>({
-    cwd,
-    ids: [],
-  });
   const [lastSessionsShown, setLastSessionsShown] = useState(false);
   const [crewsShown, setCrewsShown] = useState(false);
   const [inboxMenu, setInboxMenu] = useState<{
@@ -669,15 +663,6 @@ export function ProjectRail({
     if (!visible || !cwd) return;
     revealProject(cwd);
   }, [cwd, visible]);
-  // Groups holding the active project render open so its row is visible. The
-  // saved collapsed state is untouched; closing one by hand dismisses the reveal
-  // until another project becomes active.
-  const dismissedRevealIds = revealDismissed.cwd === cwd ? revealDismissed.ids : [];
-  const revealedGroupIds = cwd
-    ? projectGroupIdsToExpand(cwd, projectGroups, projectGroupAssignments).filter(
-        (id) => !dismissedRevealIds.includes(id),
-      )
-    : [];
   const closeProjectMenu = useStableCallback(projectMenu.close);
   useEffect(() => {
     if (!projectMenu.isOpen) return;
@@ -768,18 +753,14 @@ export function ProjectRail({
     },
   );
   const shownSections = new Set<RailSectionId>(["projects"]);
+  const showNoProject =
+    onOpenNoProject && t("No project").toLocaleLowerCase().includes(filterQuery);
+  if (showNoProject) shownSections.add("no-project");
   if (lastSessionsShown) shownSections.add("last-sessions");
   if (crewsShown) shownSections.add("crews");
   if (pinnedProjects.length > 0) shownSections.add("pinned");
   if (projectGroups.length > 0) shownSections.add("groups");
   const rail = useRailSections(shownSections);
-  // A collapsed Projects section still shows the active project's row, under the
-  // same dismissal as the groups above.
-  const activeUngrouped = groupedProjectSections.ungrouped.some((item) =>
-    sameProjectPath(item.path, cwd),
-  );
-  const projectsRevealed =
-    rail.collapsed.projects && activeUngrouped && !dismissedRevealIds.includes(PROJECTS_REVEAL_ID);
   const selectionBuckets = {
     pinned: pinnedIds,
     groups: groupedProjectSections.grouped
@@ -856,7 +837,6 @@ export function ProjectRail({
       workspaceItems={workspaceItems}
       working={groupWorking(group.id)}
       locked={locked}
-      revealed={revealedGroupIds.includes(group.id)}
       sortableGroups={sortableGroups}
       muteStatuses={muteStatuses}
       nameCollisions={nameCollisions}
@@ -876,10 +856,6 @@ export function ProjectRail({
           projectMenu.requestUnlock(group.id);
           return;
         }
-        const revealed = revealedGroupIds.includes(group.id);
-        if (revealed) setRevealDismissed({ cwd, ids: [...dismissedRevealIds, group.id] });
-        // A group shown open only for the active project is already saved collapsed.
-        if (revealed && group.collapsed) return;
         updateProjectGroup(group.id, (current) => ({
           ...current,
           collapsed: !current.collapsed,
@@ -916,59 +892,72 @@ export function ProjectRail({
   // Destructured: the compiler treats a direct `.setRef` read as a ref access during render.
   const groupsDrag = rail.drag("groups");
   const { setRef: setGroupsSectionRef } = groupsDrag;
+  const {
+    setRef: setNoProjectSectionRef,
+    headerProps: { onKeyDown: onNoProjectKeyDown, ...noProjectHeaderProps },
+    openMenu: openNoProjectSectionMenu,
+  } = rail.drag("no-project");
   const noProjectSelected = cwd === "~" && !lastSessionsOpen && !searchOrPageActive;
   const sectionNodes: Record<RailSectionId, ReactNode> = {
-    "last-sessions": (
-      <>
-        {recentSessions ? (
-          <div className="shrink-0 @max-[140px]/rail:hidden">
-            <LastSessionsSection
-              source={recentSessions}
-              onOpenLastSessions={onOpenLastSessions}
-              lastSessionsOpen={lastSessionsOpen}
-              projectKeys={railProjectKeys}
-              enabled={visible}
-              activeSessionId={activeSessionId}
-              searchActive={searchOrPageActive}
-              onOpenSession={
-                onSelectListedSession ??
-                ((id, _cwd, options) => (onPreviewSession ?? onSelectAgent)?.(id, options))
-              }
-              onOpenProject={onSelectProject}
-              drag={rail.drag("last-sessions")}
-              onShownChange={setLastSessionsShown}
-              groupLabels={groupLabels}
-              groupColors={groupColors}
-              groupCustomColors={groupCustomColors}
-              groupLogos={groupLogos}
-              groupMascots={groupMascots}
-            />
-          </div>
-        ) : null}
-        {onOpenNoProject && t("No project").toLocaleLowerCase().includes(filterQuery) ? (
-          <div className="shrink-0 pb-2">
-            <ListRow
-              aria-label={t("No project")}
-              selected={noProjectSelected}
-              aria-current={noProjectSelected ? "page" : undefined}
-              icon={<StandaloneChat className="icon-sm" />}
-              onClick={onOpenNoProject}
-            >
-              <Text
-                size="secondary"
-                tone="inherit"
-                weight={noProjectSelected ? "medium" : "regular"}
-                leading="tight"
-                truncate
-                className="@max-[140px]/rail:hidden"
-              >
-                {t("No project")}
-              </Text>
-            </ListRow>
-          </div>
-        ) : null}
-      </>
-    ),
+    "last-sessions": recentSessions ? (
+      <div className="shrink-0 @max-[140px]/rail:hidden">
+        <LastSessionsSection
+          source={recentSessions}
+          onOpenLastSessions={onOpenLastSessions}
+          lastSessionsOpen={lastSessionsOpen}
+          projectKeys={railProjectKeys}
+          enabled={visible}
+          activeSessionId={activeSessionId}
+          searchActive={searchOrPageActive}
+          onOpenSession={
+            onSelectListedSession ??
+            ((id, _cwd, options) => (onPreviewSession ?? onSelectAgent)?.(id, options))
+          }
+          onOpenProject={onSelectProject}
+          drag={rail.drag("last-sessions")}
+          onShownChange={setLastSessionsShown}
+          groupLabels={groupLabels}
+          groupColors={groupColors}
+          groupCustomColors={groupCustomColors}
+          groupLogos={groupLogos}
+          groupMascots={groupMascots}
+        />
+      </div>
+    ) : null,
+    "no-project": showNoProject ? (
+      <ActionHost
+        ref={setNoProjectSectionRef}
+        {...noProjectHeaderProps}
+        selected={noProjectSelected}
+        className={`${RAIL_SECTION_BLOCK} ${RAIL_DRAG_HANDLE}`}
+        data-rail-section-header=""
+      >
+        <ListRow
+          aria-label={t("No project")}
+          aria-current={noProjectSelected ? "page" : undefined}
+          aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+          data-rail-section-primary=""
+          icon={<StandaloneChat className="icon-sm" />}
+          onClick={onOpenNoProject}
+          onKeyDown={onNoProjectKeyDown}
+          className="min-w-0 flex-1"
+        >
+          <Text
+            size="caption"
+            tone="inherit"
+            weight="medium"
+            leading="tight"
+            truncate
+            className="@max-[140px]/rail:hidden"
+          >
+            {t("No project")}
+          </Text>
+        </ListRow>
+        <span className="contents @max-[140px]/rail:hidden">
+          <SectionMenuButton label={t("No project")} onOpen={openNoProjectSectionMenu} />
+        </span>
+      </ActionHost>
+    ) : null,
     pinned:
       pinnedProjects.length > 0 ? (
         <ProjectSection
@@ -1039,14 +1028,8 @@ export function ProjectRail({
     projects: (
       <ProjectSection
         label={t("Projects")}
-        collapsed={rail.collapsed.projects && !projectsRevealed}
-        onToggleCollapsed={() => {
-          if (activeUngrouped)
-            setRevealDismissed({ cwd, ids: [...dismissedRevealIds, PROJECTS_REVEAL_ID] });
-          // Shown open only for the active project: the saved state is already collapsed.
-          if (projectsRevealed) return;
-          rail.toggleCollapsed("projects");
-        }}
+        collapsed={rail.collapsed.projects}
+        onToggleCollapsed={() => rail.toggleCollapsed("projects")}
         items={groupedProjectSections.ungrouped}
         muteStatuses={muteStatuses}
         nameCollisions={nameCollisions}
@@ -1711,7 +1694,6 @@ function ProjectSectionHeader({
 
 function ProjectGroupSection({
   group,
-  revealed = false,
   children,
   workspaceIds = [],
   items,
@@ -1743,7 +1725,6 @@ function ProjectGroupSection({
 }: {
   group: ProjectGroup;
   /** Shown open because the active project is inside, whatever the saved collapsed state. */
-  revealed?: boolean;
   /** Renders one nested workspace; it reorders with the group's projects in one list. */
   children?: (id: string, sortable: SortableHandle) => ReactNode;
   workspaceIds?: string[];
@@ -1800,7 +1781,7 @@ function ProjectGroupSection({
     memberCount === 1
       ? t("{p0} project", { p0: memberCount })
       : t("{p0} projects", { p0: memberCount });
-  const expanded = (!group.collapsed || revealed) && !locked;
+  const expanded = !group.collapsed && !locked;
   const collapsed = !expanded;
   // Open, the working rows show it themselves; collapsed, the header stands in for them.
   const headerWorking = collapsed && working;

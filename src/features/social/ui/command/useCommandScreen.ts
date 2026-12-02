@@ -5,7 +5,8 @@ import type { SocialClient } from "../../model/socialClient";
 import type { AiAction } from "../../model/autonomy";
 import type { SocialAgent, SocialPolicies } from "../../model/social";
 import { savePolicyScope } from "../accounts/savePolicy";
-import { useCommandState } from "./useCommandState";
+import { isModelRequired } from "./commandModel";
+import { type CommandOperation, useCommandState } from "./useCommandState";
 export type { ReportState } from "./useCommandState";
 
 const messageOf = (caught: unknown) =>
@@ -29,6 +30,7 @@ export function useCommandScreen(client: SocialClient, projectId?: string, activ
     actions,
     report,
     error,
+    modelError,
     activityError,
     moreError,
     busy,
@@ -43,6 +45,7 @@ export function useCommandScreen(client: SocialClient, projectId?: string, activ
   const setActions = setter("actions");
   const setReport = setter("report");
   const setError = setter("error");
+  const setModelError = setter("modelError");
   const setActivityError = setter("activityError");
   const setMoreError = setter("moreError");
   const setBusy = setter("busy");
@@ -100,18 +103,19 @@ export function useCommandScreen(client: SocialClient, projectId?: string, activ
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- Refresh lifetime follows scope and visibility only.
   }, [client, projectId, active]);
 
-  const run = async (label: string, task: (current: () => boolean) => Promise<void>) => {
+  const run = async (label: CommandOperation, task: (current: () => boolean) => Promise<void>) => {
     if (runtime.read().operation) return;
     const token = Symbol();
     const owner = lifetime.current.version;
     runtime.update({ operation: token });
     const current = () => owner === lifetime.current.version && runtime.read().operation === token;
     setBusy(label);
-    setError(undefined);
+    const setFailure = label === "model" ? setModelError : setError;
+    setFailure(undefined);
     try {
       await task(current);
     } catch (caught) {
-      if (current()) setError(presentRemoteError(caught, { explicit: true }));
+      if (current()) setFailure(presentRemoteError(caught, { explicit: true }));
     } finally {
       if (current()) {
         runtime.update({ operation: undefined });
@@ -162,11 +166,9 @@ export function useCommandScreen(client: SocialClient, projectId?: string, activ
   const saveModel = (agent: SocialAgent) =>
     void run("model", async (current) => {
       const policies = await client.request<SocialPolicies>("policy.get");
-      if (current())
-        await savePolicyScope(client, policies, "global", {
-          ...policies.global,
-          agent,
-        });
+      if (!current()) return;
+      await savePolicyScope(client, policies, "global", { ...policies.global, agent });
+      if (current()) setError((message) => (isModelRequired(message) ? undefined : message));
     }).catch(() => undefined);
   const loadMore = async () => {
     if (
@@ -205,6 +207,7 @@ export function useCommandScreen(client: SocialClient, projectId?: string, activ
     actions,
     report,
     error,
+    modelError,
     setError,
     activityError,
     moreError,

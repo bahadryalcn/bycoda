@@ -324,7 +324,7 @@ describe("QueuedMessageEditDialog", () => {
     });
     field.setSelectionRange(7, 14);
     const prose = "Shop notes. ".repeat(900);
-    const text = `![one.png](t3-context://v1/image/a) ${prose}![two.png](t3-context://v1/image/b)`;
+    const text = `![one.png](app://clipboard/image/a) ${prose}![two.png](app://clipboard/image/b)`;
     const marked = `Before [Image not attached: one.png] ${prose}[Image not attached: two.png] after`;
     const event = new Event("paste", { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", {

@@ -1,6 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { t } from "../../../../shared/i18n";
+import { pathKey } from "../../../../shared/lib/paths";
+import { isLocalSyncMachine } from "../../../connections/public/localSync";
+import { parseRemotePath } from "../../../connections/public/remoteProjects";
 import { remoteRequest } from "../../../connections/public/connections";
 import type { HostProject, RemoteMachine } from "../../../connections/public/protocol";
 import { socialClient, type SocialClient } from "../../model/socialClient";
@@ -13,8 +16,8 @@ type HostRecord = SocialShellState & {
   /** A snapshot has been read at least once. */
   loaded: boolean;
   projects: HostProject[];
-  /** Explicit project choice: a project id, null for "all projects", undefined to follow the cwd. */
-  projectId?: string | null;
+  /** Explicit picker choice for the folder that opened Social. */
+  projectChoice?: { folder: string; id: string | null };
 };
 
 const EMPTY_HOST: HostRecord = {
@@ -53,6 +56,7 @@ export type SocialWorkspace = {
   /** Host discovery failed or no Host is connected, as a sentence. Empty when the workspace is usable. */
   problem: string;
   selectWorkspace(choice: WorkspaceChoice): void;
+  selectHost(machineId: string): void;
   setAiStopped(stopped: boolean): void;
   retry(): void;
   shellFor(machineId: string): SocialShellState;
@@ -71,7 +75,7 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
   const [discoveryError, setDiscoveryError] = useState("");
   const [attempt, setAttempt] = useState(0);
   const discovering = settledAttempt !== attempt;
-  const [choice, setChoice] = useState<WorkspaceChoice | null>(null);
+  const [hostChoice, setHostChoice] = useState<{ folder: string; id: string }>();
   const [saved] = useState(readSavedHost);
   const [hosts, setHosts] = useState<Record<string, HostRecord>>({});
 
@@ -115,7 +119,16 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
   }, [attempt]);
 
   const preferred = pickPreferredMachine(machines, authorityId, saved);
-  const machineId = choice?.machineId ?? preferred?.id ?? "";
+  const folder = pathKey(cwd);
+  const remoteCwd = parseRemotePath(cwd);
+  const requestedMachine = remoteCwd
+    ? machines.find((machine) => machine.environmentId === remoteCwd.environmentId)
+    : undefined;
+  const selectedMachine =
+    hostChoice?.folder === folder
+      ? machines.find((machine) => machine.id === hostChoice.id)
+      : undefined;
+  const machineId = (selectedMachine ?? (remoteCwd ? requestedMachine : preferred))?.id ?? "";
   const client = useMemo(() => (machineId ? socialClient(machineId) : null), [machineId]);
 
   // Projects and the scheduler state of the selected Host.
@@ -131,7 +144,11 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
     client.sectionSnapshot({ section: "accounts", limit: 1 }).then(
       (response) => {
         const snapshot = response.snapshot;
-        if (!alive || !snapshot) return;
+        if (!alive) return;
+        if (!snapshot) {
+          updateHost(machineId, { loaded: true, unreachable: true, hostOnline: false });
+          return;
+        }
         updateHost(machineId, {
           loaded: true,
           unreachable: false,
@@ -162,19 +179,34 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
   const projectFor = useCallback(
     (id: string): string | undefined => {
       const record = hosts[id] ?? EMPTY_HOST;
-      if (record.projectId !== undefined) return record.projectId ?? undefined;
-      return projectIdForCwd(record.projects, cwd);
+      if (record.projectChoice?.folder === folder) return record.projectChoice.id ?? undefined;
+      const machine = machines.find((entry) => entry.id === id);
+      if (!machine) return undefined;
+      const remote = parseRemotePath(cwd);
+      if (remote) {
+        return remote.environmentId === machine.environmentId
+          ? projectIdForCwd(record.projects, remote.hostPath)
+          : undefined;
+      }
+      return isLocalSyncMachine(machine) ? projectIdForCwd(record.projects, cwd) : undefined;
     },
-    [hosts, cwd],
+    [hosts, machines, cwd, folder],
+  );
+
+  const selectHost = useCallback(
+    (id: string) => {
+      setHostChoice({ folder, id });
+      writeSavedHost(id);
+    },
+    [folder],
   );
 
   const selectWorkspace = useCallback(
     (next: WorkspaceChoice) => {
-      setChoice(next);
-      updateHost(next.machineId, { projectId: next.projectId ?? null });
-      writeSavedHost(next.machineId);
+      selectHost(next.machineId);
+      updateHost(next.machineId, { projectChoice: { folder, id: next.projectId ?? null } });
     },
-    [updateHost],
+    [folder, selectHost, updateHost],
   );
   const setAiStopped = useCallback(
     (stopped: boolean) => {
@@ -187,7 +219,11 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
   const current = hosts[machineId] ?? EMPTY_HOST;
   const error =
     discoveryError ||
-    (!discovering && !machineId ? t("Connect a bycoda Host for Social Media.") : "");
+    (!discovering && !machineId
+      ? remoteCwd
+        ? t("This computer is no longer available in Connections.")
+        : t("Connect a bycoda Host for Social Media.")
+      : "");
   return {
     machines,
     machineId,
@@ -198,6 +234,7 @@ export function useSocialWorkspace(cwd: string): SocialWorkspace {
     loaded: current.loaded,
     problem: error,
     selectWorkspace,
+    selectHost,
     setAiStopped,
     retry,
     shellFor,

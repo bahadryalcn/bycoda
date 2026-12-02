@@ -38,14 +38,24 @@ pub async fn provider_account_identity(
         Some(Some(dir)) => Some(dir),
         Some(None) => return Ok(None),
     };
-    tauri::async_runtime::spawn_blocking(move || match provider.as_str() {
-        "claude" => Ok(claude_identity(dir)),
-        "codex" => Ok(codex_identity(dir)),
-        "grok" => Ok(grok_identity(dir)),
-        _ => Err("Account identity is not supported for this provider".into()),
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    if !matches!(provider.as_str(), "claude" | "codex" | "grok") {
+        return Err("Account identity is not supported for this provider".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || profile_identity(&provider, dir))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+pub(crate) fn profile_identity(
+    provider: &str,
+    dir: Option<PathBuf>,
+) -> Option<ProviderAccountIdentity> {
+    match provider {
+        "claude" => claude_identity(dir),
+        "codex" => codex_identity(dir),
+        "grok" => grok_identity(dir),
+        _ => None,
+    }
 }
 
 /// Offline identity of a profile folder, read only from files the CLI wrote

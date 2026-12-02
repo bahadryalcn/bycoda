@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createElement } from "react";
+import { act, createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SocialScreenProps } from "../shell/screens";
 import { AudienceScreen } from "./AudienceScreen";
@@ -9,11 +9,14 @@ import {
   buttonByText,
   clientMock,
   clickButton,
+  deferred,
   flush,
   mountHost,
   person,
+  setFieldValue,
   type ClientMock,
   type MountedHost,
+  SEGMENT_LIST,
 } from "./audienceTestKit";
 
 let host: MountedHost;
@@ -74,6 +77,84 @@ describe("AudienceScreen empty state", () => {
 });
 
 describe("AudienceScreen people table", () => {
+  it("hides previous people and their pagination while a new search is pending", async () => {
+    const pending = deferred<{ items: ReturnType<typeof person>[] }>();
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [person({ name: "Grace" })], next: "previous" })
+      .mockReturnValue(pending.promise);
+    render({ people: { ...clientMock().people, list } });
+    await flush();
+    await flush();
+    expect(bodyText()).toContain("Grace");
+
+    setFieldValue(
+      document.querySelector<HTMLInputElement>('input[aria-label="Search people"]')!,
+      "ada",
+    );
+    expect(bodyText()).not.toContain("Grace");
+    expect(buttonByText("Load more people")).toBeUndefined();
+    expect(bodyText()).toContain("Loading people…");
+
+    await act(async () => pending.resolve({ items: [person({ name: "Ada" })] }));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 270)));
+    expect(bodyText()).toContain("Ada");
+  });
+
+  it("keeps loaded people and their selection when a later page fails, then retries that cursor", async () => {
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [person({ name: "Grace" })], next: "second" })
+      .mockRejectedValueOnce(new Error("Timeout"))
+      .mockResolvedValueOnce({ items: [person({ id: "p2", name: "Ada" })] });
+    render({ people: { ...clientMock().people, list } });
+    await flush();
+    await flush();
+    const row = document.querySelector<HTMLInputElement>('input[aria-label="Select Grace"]');
+    act(() => row!.click());
+    clickButton("Load more people");
+    await flush();
+    expect(bodyText()).toContain("Grace");
+    expect(bodyText()).toContain("1 selected");
+    expect(bodyText()).toContain("Could not load more people.");
+
+    clickButton("Try again");
+    await flush();
+    expect(list.mock.calls.map(([input]) => input.cursor)).toEqual([undefined, "second", "second"]);
+    expect(bodyText()).toContain("Ada");
+    expect(bodyText()).not.toContain("Could not load more people.");
+  });
+
+  it("offers to clear an unsupported segment search without showing people outside the segment", async () => {
+    const segment = { ...SEGMENT_LIST, filter: { query: "Ada" } };
+    const base = clientMock();
+    const list = vi.fn(async (input?: { search?: string; filter?: { query?: string } }) => {
+      if (input?.search) throw new Error("Unknown or protected social field.");
+      return { items: input?.filter?.query === "Ada" ? [person()] : [person({ name: "Grace" })] };
+    });
+    render({
+      lists: { ...base.lists, list: vi.fn(async () => ({ items: [segment] })) },
+      people: { ...base.people, list },
+    });
+    await flush();
+    clickButton(segment.name);
+    await flush();
+    setFieldValue(
+      document.querySelector<HTMLInputElement>('input[aria-label="Search people"]')!,
+      "Grace",
+    );
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 270)));
+    const notice = document.querySelector('[role="alert"]');
+    expect(notice?.textContent).toContain("Update the Host to search within this segment.");
+    expect(buttonByText("Grace")).toBeUndefined();
+    expect(list).toHaveBeenLastCalledWith({ listId: segment.id, search: "Grace", limit: 100 });
+
+    act(() => notice?.querySelector<HTMLButtonElement>("button")?.click());
+    await flush();
+    expect(buttonByText("Ada")).toBeTruthy();
+    expect(buttonByText("Grace")).toBeUndefined();
+  });
+
   it("renders the people and counts a select-all as the selection", async () => {
     render({
       people: {

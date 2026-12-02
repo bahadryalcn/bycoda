@@ -19,9 +19,14 @@ export type CrewDialog =
 /** Items of one crew's "…" menu. `single` is the crew's only ongoing work, if it has one. */
 export function crewMenuItems(
   crew: CrewDefinition,
-  options: { single?: CrewRunView; canOpenCoordinator: boolean; deleteSupported?: boolean },
+  options: {
+    single?: CrewRunView;
+    canOpenCoordinator: boolean;
+    deleteSupported?: boolean;
+    includeEdit?: boolean;
+  },
 ): DropdownMenuItem[] {
-  const { single, canOpenCoordinator, deleteSupported } = options;
+  const { single, canOpenCoordinator, deleteSupported, includeEdit = true } = options;
   return [
     ...(single?.coordinatorSessionId && canOpenCoordinator
       ? [
@@ -34,7 +39,16 @@ export function crewMenuItems(
           },
         ]
       : []),
-    { kind: "item", id: "edit", label: t("Edit crew"), icon: <Pencil className="icon-sm" /> },
+    ...(includeEdit
+      ? [
+          {
+            kind: "item" as const,
+            id: "edit",
+            label: t("Edit crew"),
+            icon: <Pencil className="icon-sm" />,
+          },
+        ]
+      : []),
     { kind: "item", id: "duplicate", label: t("Duplicate"), icon: <Copy className="icon-sm" /> },
     {
       kind: "item",

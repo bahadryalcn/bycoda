@@ -31,7 +31,7 @@ const WORK_SEARCH_MIN = 7;
 
 /**
  * The crew work dialog: choose a crew, select its work and open any related session. Starting work,
- * editing and creating crews belong to the page header and the Teams menu, not to this view.
+ * editing and creating crews belong to Teams on the Crews page.
  */
 export function CrewWorkManager({
   cwd: homeCwd,
@@ -108,9 +108,9 @@ export function CrewWorkManager({
   for (const run of data?.runs ?? []) {
     if (!crews.some((item) => item.id === run.definition.id)) crews.push(run.definition);
   }
-  // A run opened by id belongs to its own crew even when no crew was named.
-  const pinnedCrewId = data?.runs.find((run) => run.id === selectedId)?.definition.id;
-  const crew = crews.find((item) => item.id === (crewId || pinnedCrewId)) ?? crews[0];
+  // The run's saved definition takes precedence over the link's crew hint.
+  const pinned = data?.runs.find((run) => run.id === selectedId);
+  const crew = crews.find((item) => item.id === (pinned?.definition.id ?? crewId)) ?? crews[0];
   const savedCrew = !!data?.definitions.some((item) => item.id === crew?.id);
   const all = [...(data?.runs ?? [])]
     .filter((run) => run.definition.id === crew?.id)
@@ -121,12 +121,9 @@ export function CrewWorkManager({
   );
   // The filter only narrows what the list shows.
   const visible = listed.filter((run) => crewRunMatchesQuery(run, query));
-  // The open run is looked up in the whole crew, not the tab, so a status change keeps it open.
-  // An explicit selection that vanished is reported ("gone"), never replaced by another run.
-  // A selection that belongs to another crew (the crew changed) falls back to this crew's first run.
-  const pinned = selectedId ? all.find((run) => run.id === selectedId) : undefined;
-  const gone = !!data && !!selectedId && !data.runs.some((run) => run.id === selectedId);
-  const selected = pinned ?? (gone ? undefined : listed[0]);
+  // Explicit selection survives tab/status changes and stays empty while the record is missing.
+  const gone = !!data && !!selectedId && !pinned;
+  const selected = selectedId ? pinned : listed[0];
   const resolvedRunId = selected?.id;
   const resolvedCrewId = crew?.id;
   // Pin the default (first listed) run once, so later polls cannot swap it under the owner.

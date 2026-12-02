@@ -51,9 +51,12 @@
   watching instead of polling. `pullRequests.watches` lists them; `pullRequests.unwatch`
   removes one.
 - Secrets: when a task needs a credential, call `secrets.request` (`name`, `purpose`).
-  A secret saved for the project with that name is reused without asking; `replace: true`
-  asks the owner again. The owner has about 4 minutes to answer. Never ask the owner to paste a secret into chat. Prefer
-  `secrets.run` to run a command with the secrets injected as env vars; output comes back
+  Use a credential name that identifies its deployment environment or account when needed.
+  The Host adds the current project prefix and returns the saved name and reference.
+  A match in that project is reused. Pass `replace: true` to ask the owner again.
+  The owner enters credentials in the secure request card. Settings > Secrets lists
+  saved credentials and lets the owner remove them. Prefer `secrets.run` and map
+  the environment variable expected by the command to the returned reference. Output comes back
   redacted. `secrets.materialize` writes an owner-only file for commands that must run in
   your own shell; it is deleted after 10 minutes.
 

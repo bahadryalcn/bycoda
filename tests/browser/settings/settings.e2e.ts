@@ -18,6 +18,38 @@ function offlineBackground(source: string) {
 
 for (const theme of ["dark", "light"])
   for (const width of [1280, 800]) {
+    test(`appearance model speed follows the selected model ${theme} ${width}`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(
+        `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en&appearanceGeneration&appearanceModelSpeed`,
+      );
+      await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
+      const studio = page.getByRole("dialog", { name: "Generate with AI", exact: true });
+      await studio.locator("[data-model-picker-presentation]").click();
+      const picker = page.locator("[data-model-panel]");
+      await expect(picker.getByText("Ultrafast", { exact: true })).toBeVisible();
+      await page.screenshot({
+        path: info.outputPath(`appearance-model-speed-${theme}-${width}.png`),
+        animations: "disabled",
+      });
+      await expect(picker.locator("[data-setting-id]")).toHaveCount(1);
+      await expect(picker.getByRole("tab", { name: "Agents" })).toHaveCount(0);
+      await picker.getByText("Ultrafast", { exact: true }).click();
+      await expect(studio.locator("[data-model-picker-presentation]")).toContainText("Ultrafast");
+
+      await picker.getByRole("option", { name: /GPT-6\.2-Astra/i }).click();
+      await expect(picker.locator('[data-setting-id="serviceTier"]')).toBeVisible();
+      await expect(picker.getByText("Fast", { exact: true })).toBeVisible();
+      await expect(picker.getByText("Ultrafast", { exact: true })).toHaveCount(0);
+      await picker.getByRole("option", { name: /without speed/i }).click();
+      await expect(picker.locator("[data-model-settings]")).toHaveCount(0);
+    });
+  }
+
+for (const theme of ["dark", "light"])
+  for (const width of [1280, 800]) {
     test(`custom backgrounds retain choices and render scoped controls: ${theme} ${width}`, async ({
       page,
     }) => {
@@ -148,7 +180,7 @@ for (const theme of ["light", "dark"])
       await page.goto(
         `/tests/browser/settings/settings.html?backgroundProbe&section=appearance&theme=${theme}&lang=en`,
       );
-      const output = `temp/verification/appearance-create`;
+      const output = `temp/verification/appearance-motion-game`;
       // The generator opens from the Appearance header instead of sitting inline in the Theme tab.
       await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
       const generator = page.getByRole("dialog", { name: "Generate with AI", exact: true });
@@ -170,13 +202,25 @@ for (const theme of ["light", "dark"])
       await expect(studio).toHaveCount(1);
       await expect(studio.getByRole("radio", { name: "Live scene", exact: true })).toBeChecked();
       await expect(studio.getByLabel("Describe the result")).toBeVisible();
-      await studio.getByRole("button", { name: "Try mountain lake", exact: true }).click();
+      await studio.getByRole("button", { name: "Try Lantern Relay", exact: true }).click();
       await expect(studio.locator("iframe")).toHaveCount(1);
+      const game = studio.frameLocator("iframe").frameLocator("iframe").locator("canvas");
+      await expect(game).toHaveAttribute("data-laps", "0");
+      await expect.poll(() => game.getAttribute("data-lanterns"), { timeout: 12_000 }).toMatch(/[1-4]/);
+      await studio.screenshot({ path: `${output}/lantern-relay-${theme}-${width}.png` });
+      if (theme === "dark" && width === 1280) {
+        await expect(game).toHaveAttribute("data-laps", "1", { timeout: 20_000 });
+        await expect(game).toHaveAttribute("data-lanterns", "0", { timeout: 5_000 });
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await expect(studio.getByText("Your system asks for reduced motion, so this stays still.")).toBeVisible();
+        await expect.poll(() => game.getAttribute("data-state")).toBe("run");
+        await page.emulateMedia({ reducedMotion: "no-preference" });
+      }
       await expect(studio.getByText("Unsaved draft", { exact: true })).toBeVisible();
       expect(
         await page.evaluate(() => localStorage.getItem("bycoda.chatBackgroundPath")),
       ).toBeNull();
-      await studio.getByLabel("Design name", { exact: true }).fill("My dusk lake");
+      await studio.getByLabel("Design name", { exact: true }).fill("My Lantern Relay");
       await studio.getByRole("button", { name: "Save", exact: true }).click();
       await expect(studio.getByText("Saved", { exact: true })).toBeVisible();
       await page.screenshot({ path: `${output}/studio-saved-${theme}-${width}.png` });
@@ -202,8 +246,9 @@ for (const theme of ["light", "dark"])
       await expect(studio.getByRole("radio", { name: "Motion preset", exact: true })).toBeChecked();
       // Each kind keeps its own draft, so the scene is not shown as a motion preset.
       await expect(studio.getByLabel("Design name", { exact: true })).toHaveCount(0);
+      await studio.getByRole("tab", { name: "Saved designs", exact: true }).click();
       await studio.getByRole("button", { name: "Open", exact: true }).click();
-      await expect(studio.getByLabel("Design name", { exact: true })).toHaveValue("My dusk lake");
+      await expect(studio.getByLabel("Design name", { exact: true })).toHaveValue("My Lantern Relay");
       await expect(studio.getByText("Current", { exact: true })).toBeVisible();
       await page.screenshot({ path: `${output}/studio-current-${theme}-${width}.png` });
       expect(await studio.evaluate((node) => node.scrollWidth <= node.clientWidth + 2)).toBe(true);
@@ -217,7 +262,9 @@ for (const theme of ["light", "dark"])
         await page.evaluate(() => localStorage.getItem("bycoda.chatBackgroundPath")),
       ).toBeNull();
       // The saved design is still there and can be applied again.
-      await expect(studio.getByText("My dusk lake", { exact: true })).toBeVisible();
+      await studio.getByRole("tab", { name: "Saved designs", exact: true }).click();
+      await expect(studio.getByText("My Lantern Relay", { exact: true })).toBeVisible();
+      await studio.getByRole("button", { name: "Open", exact: true }).click();
       await page.screenshot({ path: `${output}/studio-removed-${theme}-${width}.png` });
       // By keyboard: software rendering of the scene can keep a click waiting for a still frame.
       await studio.getByRole("button", { name: "Apply", exact: true }).first().press("Enter");
@@ -232,6 +279,48 @@ for (const theme of ["light", "dark"])
       await expect(page.getByRole("dialog")).toBeVisible();
       await page.frameLocator("iframe").frameLocator("iframe").locator(".orb").waitFor();
       await page.screenshot({ path: `${output}/project-${theme}-${width}.png` });
+    });
+  }
+
+for (const theme of ["dark", "light"])
+  for (const width of [1280, 800]) {
+    test(`generated motion stays separate from saved themes ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.goto(
+        `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en&appearanceGeneration`,
+      );
+      await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
+      const studio = page.getByRole("dialog", { name: "Generate with AI", exact: true });
+      await studio.getByRole("radio", { name: "Motion preset", exact: true }).click();
+      await studio.getByLabel("Describe the result").fill("A strong sweep for working projects");
+      await studio.getByRole("button", { name: "Create motion preset", exact: true }).click();
+      const sample = studio.locator('[data-working-preview="sweep"]');
+      await expect(sample).toBeVisible();
+      await expect(sample).toBeInViewport({ ratio: 0.99 });
+      await expect.poll(() => sample.evaluate((element) =>
+        getComputedStyle(element, "::after").animationName),
+      ).toBe("project-row-working-sweep");
+      await studio.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(studio.getByText("Saved", { exact: true })).toBeVisible();
+      await studio.screenshot({
+        path: `temp/verification/appearance-motion-game/preset-${theme}-${width}.png`,
+      });
+      await studio.getByRole("tab", { name: "Saved designs", exact: true }).click();
+      await studio.getByRole("radio", { name: "Theme", exact: true }).click();
+      const saved = studio.getByRole("button", { name: "Save theme only", exact: true });
+      await saved.click();
+      const saveTheme = page.getByRole("dialog", { name: "Save theme only", exact: true });
+      await saveTheme.getByRole("textbox").fill("Standalone palette");
+      await saveTheme.getByRole("button", { name: "Save", exact: true }).click();
+      await expect(saveTheme).toHaveCount(0);
+      await studio.getByRole("radio", { name: "Motion preset", exact: true }).click();
+      const motion = studio.getByRole("listitem").filter({ hasText: "Amber Sweep" });
+      await motion.getByRole("button", { name: "Apply", exact: true }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-working-indicator", "sweep");
+      await studio.getByRole("radio", { name: "Theme", exact: true }).click();
+      await studio.getByRole("button", { name: /Standalone palette/ }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-working-indicator", "sweep");
     });
   }
 
@@ -499,6 +588,17 @@ for (const theme of ["dark", "light"])
       await page.goto(
         `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en`,
       );
+      const preview = page.locator("[data-transcript-preview]");
+      if (process.env.CHAT_MESSAGE_APPEARANCE_CAPTURE) {
+        await page
+          .locator(".appearance-settings")
+          .getByRole("tab", { name: "Chat", exact: true })
+          .click();
+        await expect(preview).toBeVisible();
+        await page.screenshot({
+          path: `temp/verification/appearance-studio/chat-${theme}-${width}.png`,
+        });
+      }
       await page.getByRole("button", { name: "Search settings", exact: true }).click();
       const search = page.getByRole("combobox", { name: "Search settings", exact: true });
       await search.fill("Surface opacity");
@@ -506,18 +606,12 @@ for (const theme of ["dark", "light"])
       await search.press("Enter");
       const user = page.getByRole("slider", { name: "Your message opacity" });
       const reply = page.getByRole("slider", { name: "Surface opacity" });
-      const preview = page.locator("[data-transcript-preview]");
       const neutral = page
         .locator('[data-setting-id="chat-message-color"]')
         .getByRole("radio", { name: "Neutral", exact: true });
       await expect(user).toHaveAttribute("aria-valuenow", "42");
       await expect(reply).toHaveAttribute("aria-valuenow", "90");
       await preview.scrollIntoViewIfNeeded();
-      if (process.env.CHAT_MESSAGE_APPEARANCE_CAPTURE) {
-        const directory = "temp/verification/chat-message-appearance";
-        mkdirSync(directory, { recursive: true });
-        await page.screenshot({ path: `${directory}/settings-${theme}-${width}.png` });
-      }
       await user.press("End");
       await reply.press("Home");
       await neutral.click();
@@ -540,6 +634,103 @@ for (const theme of ["dark", "light"])
         .click();
       await expect(user).toHaveAttribute("aria-valuenow", "42");
       await expect(reply).toHaveAttribute("aria-valuenow", "0");
+      const preset = page.getByRole("button", { name: /^Reading look:/ });
+      await preset.click();
+      await expect(page.getByRole("option", { name: "Default", exact: true })).toBeVisible();
+      await page.getByRole("option", { name: "Glass", exact: true }).click();
+      await expect(preview).toHaveAttribute("data-transcript-surface", "column");
+      const column = preview.locator(".transcript-content");
+      await expect(column).toHaveCSS("backdrop-filter", "blur(12px)");
+      await page.locator("html").evaluate((root) => {
+        root.toggleAttribute("data-performance-no-blur", true);
+      });
+      await expect(column).toHaveCSS("backdrop-filter", "none");
+      await page.locator("html").evaluate((root) => {
+        root.toggleAttribute("data-performance-no-blur", false);
+      });
+      await page.getByRole("radio", { name: "Plain", exact: true }).first().click();
+      await expect(column).toHaveCSS("backdrop-filter", "none");
+      await expect(preview).toHaveCSS("--transcript-chrome-ink-floor", "0%");
+    });
+  }
+
+for (const theme of ["dark", "light"])
+  for (const width of [1280, 800]) {
+    test(`working project animation ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.goto(
+        `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en`,
+      );
+      await openAppearanceTab(page, "Motion");
+      const row = page.locator('[data-setting-id="working-indicator-style"]');
+      const sweep = row.getByRole("radio", { name: "Sweep", exact: true });
+      await expect(row.getByRole("radio")).toHaveCount(7);
+      await sweep.click();
+      await expect(sweep).toBeChecked();
+      await expect(page.locator("html")).toHaveAttribute("data-working-indicator", "sweep");
+      const sample = row.locator('[data-working-preview="sweep"]');
+      const animation = () =>
+        sample.evaluate((element) => getComputedStyle(element, "::after").animationName);
+      await expect.poll(animation).toBe("project-row-working-sweep");
+      if (process.env.CHAT_MESSAGE_APPEARANCE_CAPTURE) {
+        await row.scrollIntoViewIfNeeded();
+        await page.screenshot({
+          path: `temp/verification/appearance-studio/motion-${theme}-${width}.png`,
+        });
+      }
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expect.poll(animation).toBe("none");
+      await page.reload();
+      await openAppearanceTab(page, "Motion");
+      await expect(sweep).toBeChecked();
+    });
+  }
+
+for (const theme of ["dark", "light"])
+  for (const width of [1280, 800]) {
+    test(`appearance theme refinement ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(
+        `/tests/browser/settings/settings.html?section=appearance&theme=${theme}&lang=en&appearanceGeneration`,
+      );
+      await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
+      const studio = page.getByRole("dialog", { name: "Generate with AI", exact: true });
+      await studio.getByLabel("Describe the result").fill("Alpine blue with clear dividers");
+      await studio.getByRole("button", { name: "Generate themes", exact: true }).click();
+      const original = studio.getByRole("button", { name: "Preview theme Alpine", exact: true });
+      await original.click();
+      await expect(studio.getByRole("img", { name: "Conversation preview for Alpine" })).toBeVisible();
+      const accent = () =>
+        page
+          .locator("html")
+          .evaluate((element) => getComputedStyle(element).getPropertyValue("--accent"));
+      const activeAccent = await accent();
+      await studio.getByLabel("Refinement notes (optional)").fill("Make the dividers clearer");
+      await studio.getByRole("button", { name: "Review and refine preview" }).click();
+      await expect(
+        studio.getByRole("img", { name: "Conversation preview for Alpine refined" }),
+      ).toBeVisible();
+      await expect(original).toBeVisible();
+      expect(await accent()).toBe(activeAccent);
+      await expect
+        .poll(async () => {
+          const request = await page.locator("html").getAttribute("data-fixture-appearance-review");
+          return request ? JSON.parse(request) : null;
+        })
+        .toMatchObject({
+          hasPreview: true,
+          hasCurrentLook: true,
+          feedback: "Make the dividers clearer",
+        });
+      if (process.env.CHAT_MESSAGE_APPEARANCE_CAPTURE) {
+        await page.screenshot({
+          path: `temp/verification/appearance-studio/studio-${theme}-${width}.png`,
+        });
+      }
+      await studio.getByRole("button", { name: "Apply Alpine refined", exact: true }).click();
+      await expect(studio.getByText("In use", { exact: true })).toBeVisible();
     });
   }
 
@@ -554,7 +745,7 @@ for (const theme of ["dark", "light"])
       await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
       const card = page
         .locator(".theme-suggestion-card")
-        .filter({ has: page.getByRole("button", { name: "Apply Meadow" }) });
+        .filter({ has: page.getByRole("button", { name: "Preview theme Meadow" }) });
       const activeImage = () =>
         page.evaluate(() => localStorage.getItem("bycoda.chatBackgroundLibraryId.v1"));
       await card.getByRole("button", { name: "Generate image" }).click();
@@ -568,9 +759,11 @@ for (const theme of ["dark", "light"])
       });
       await preview.getByRole("button", { name: "Change image" }).click();
       await expect(preview).toHaveCount(0);
-      await page.getByRole("button", { name: "Recent activity", exact: true }).click();
-      // Both drawings in the activity list, and the newest one on its card.
-      await expect(page.getByRole("button", { name: "Preview Meadow" })).toHaveCount(3);
+      await page.getByRole("tab", { name: /^Recent activity/ }).click();
+      const activity = page.getByRole("group", { name: "Generation", exact: true });
+      await activity.getByRole("button", { name: "Recent activity", exact: true }).click();
+      await expect(activity.getByRole("button", { name: "Preview Meadow" })).toHaveCount(2);
+      await page.getByRole("tab", { name: "Create", exact: true }).click();
       expect(await activeImage()).toBeNull();
       await page.screenshot({
         path: info.outputPath(`appearance-image-cards-${theme}-${width}.png`),
@@ -600,11 +793,11 @@ for (const theme of ["dark", "light"])
       await expect(page.getByRole("textbox", { name: "Describe the result" })).toHaveCount(0);
       await launcher.click();
       await expect(dialog.getByRole("textbox", { name: "Describe the result" })).toBeFocused();
-      // Choosing a theme applies it without drawing; only "Generate image" starts a drawing.
+      // Inspecting a theme keeps the active appearance. Generate image starts a drawing.
       const themeCard = (name: string) =>
         dialog
           .locator(".theme-suggestion-card")
-          .filter({ has: page.getByRole("button", { name: `Apply ${name}` }) });
+          .filter({ has: page.getByRole("button", { name: `Preview theme ${name}` }) });
       await themeCard("Meadow").getByRole("button", { name: "Generate image" }).click();
       await page
         .getByRole("textbox", { name: "Describe the result" })
@@ -613,6 +806,7 @@ for (const theme of ["dark", "light"])
       await expect(generate).toBeEnabled();
       await generate.click();
       await themeCard("Alpine").getByRole("button", { name: "Generate image" }).click();
+      await dialog.getByRole("tab", { name: /^Recent activity/ }).click();
       const activity = dialog.getByRole("group", { name: "Generation", exact: true });
       await expect(activity.getByRole("button", { name: "Cancel Meadow" })).toBeVisible();
       await expect(activity.getByRole("button", { name: "Cancel Alpine" })).toBeVisible();
@@ -638,6 +832,7 @@ for (const theme of ["dark", "light"])
       await expect(dialog.getByRole("textbox", { name: "Describe the result" })).toHaveValue(
         "Midnight blue with mountain silhouettes",
       );
+      await dialog.getByRole("tab", { name: /^Recent activity/ }).click();
       await expect(activity.getByRole("button", { name: "Cancel Alpine" })).toBeVisible();
       await dialog.getByRole("button", { name: "Close", exact: true }).click();
       await expect(dialog).toHaveCount(0);
@@ -646,8 +841,7 @@ for (const theme of ["dark", "light"])
         window.dispatchEvent(new Event("fixture-complete-appearance-drawings")),
       );
       await expect(launcher).toHaveAttribute("aria-description", "Ready");
-      // The tab strip scrolls when the launcher and tabs outgrow the toolbar (wider Linux fonts at
-      // 800px): the last tab must stay reachable, not necessarily visible without scrolling.
+      // The last tab stays reachable when the toolbar wraps.
       const motionTab = page.getByRole("tab", { name: "Motion", exact: true });
       await motionTab.scrollIntoViewIfNeeded();
       // Fractional layout can leave a subpixel at the scroll container's edge.
@@ -690,7 +884,6 @@ for (const theme of ["dark", "light"])
         });
         await notice.getByText("Pine forest at dawn", { exact: true }).click();
         const studio = page.getByRole("dialog", { name: "Generate with AI", exact: true });
-        await expect(studio.getByRole("radio", { name: "Image", exact: true })).toBeChecked();
         const activity = studio.getByRole("group", { name: "Generation", exact: true });
         await expect(activity.getByText("Pine forest at dawn", { exact: true })).toBeVisible();
         if (state === "interrupted")
@@ -703,6 +896,7 @@ for (const theme of ["dark", "light"])
           await expect(activity.getByText(/could not save this result/)).toBeVisible();
         if (state === "done") {
           await activity.getByRole("button", { name: "Open Pine forest at dawn" }).click();
+          await expect(studio.getByRole("radio", { name: "Image", exact: true })).toBeChecked();
           await expect(studio.getByText("Unsaved draft", { exact: true })).toBeVisible();
         }
         expect(await studio.evaluate((node) => node.scrollWidth <= node.clientWidth + 2)).toBe(
@@ -726,10 +920,11 @@ for (const theme of ["dark", "light"])
       );
       await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
       const studio = page.getByRole("dialog", { name: "Generate with AI", exact: true });
-      await expect(studio.getByText("Saved designs", { exact: true })).toBeVisible();
+      await expect(studio.getByRole("tab", { name: "Saved designs", exact: true })).toBeVisible();
       await studio.getByText("Image", { exact: true }).click();
       await studio.getByLabel("Describe the result").fill("Pine forest at dawn");
       await studio.getByLabel("Describe the result").press("Control+Enter");
+      await studio.getByRole("tab", { name: /^Recent activity/ }).click();
       const activity = studio.getByRole("group", { name: "Generation", exact: true });
       await expect(activity.getByText("Waiting for bycoda Host…", { exact: true })).toBeVisible();
       await expect(activity.getByText("Connection lost.", { exact: true })).toBeVisible();

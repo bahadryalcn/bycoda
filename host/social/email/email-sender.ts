@@ -6,13 +6,21 @@ import { sendPostmark, verifyPostmark } from "./postmark-sender";
 import type { EmailDeps, EmailMessage, EmailSecret, EmailSendResult } from "./email-types";
 
 /** Parses a stored secret for the account's provider. Unknown fields are dropped. */
-export function parseEmailSecret(kind: EmailAccount["kind"], raw: string): EmailSecret {
+export function parseEmailSecret(
+  kind: EmailAccount["kind"],
+  raw: string,
+  binding?: string,
+): EmailSecret {
   let value: Record<string, unknown>;
   try {
     value = JSON.parse(raw) as Record<string, unknown>;
   } catch {
     throw new Error("Email credentials are invalid. Save them again.");
   }
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Email credentials are invalid. Save them again.");
+  if (binding !== undefined && value.binding !== undefined && value.binding !== binding)
+    throw new Error("Email credentials do not match this connection. Save them again.");
   if (kind === "smtp") {
     if (
       typeof value.user !== "string" ||

@@ -6,19 +6,20 @@ import { PromptField } from "../../../../shared/ui/PromptField";
 export type CommandInputProps = {
   text: string;
   busy: boolean;
+  disabled?: boolean;
   onChange: (text: string) => void;
   onSubmit: () => void;
 };
 
 /** The natural-language command composer. One primary action: Plan, inside the frame's footer. */
-export function CommandInput({ text, busy, onChange, onSubmit }: CommandInputProps) {
+export function CommandInput({ text, busy, disabled, onChange, onSubmit }: CommandInputProps) {
   const empty = text.trim().length === 0;
   return (
     <form
       className="command-input"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!empty && !busy) onSubmit();
+        if (!empty && !busy && !disabled) onSubmit();
       }}
     >
       <PromptField
@@ -37,7 +38,8 @@ export function CommandInput({ text, busy, onChange, onSubmit }: CommandInputPro
             size="sm"
             startIcon={<Sparkles className="icon-sm" strokeWidth={1.75} aria-hidden />}
             loading={busy}
-            disabled={!text.trim()}
+            disabled={empty || disabled}
+            disabledReason={disabled ? t("Wait for the current action to finish.") : undefined}
           >
             {t("Plan")}
           </Button>

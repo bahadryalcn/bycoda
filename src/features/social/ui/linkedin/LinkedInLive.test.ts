@@ -102,3 +102,19 @@ it("isolates drafts by connected identity and does not echo secret-bearing error
   render(request, { ...fixtureAccount, platformId: "urn:li:organization:891" });
   expect(element.querySelector<HTMLInputElement>('input[name="streamKey"]')?.value).toBe("");
 });
+
+it("lets the owner clear credentials when the connection needs a reconnect", async () => {
+  const request = vi.fn(async () => ({ state: "reconnect", studioUrl: LINKEDIN_LIVE_STUDIO }));
+  render(request as unknown as SocialClient["request"]);
+  const button = (label: string) =>
+    [...element.querySelectorAll("button")].find((candidate) => candidate.textContent === label)!;
+  await act(async () => button("Refresh status").click());
+  const clear = button("Clear Live credentials");
+  expect(clear.closest("fieldset[disabled]")).toBeNull();
+  await act(async () => clear.click());
+  expect(request).toHaveBeenLastCalledWith("linkedin.live.credentials.clear", {
+    accountId: "account-1",
+  });
+  expect(element.textContent).toContain("Reconnect LinkedIn to save a Live destination.");
+  expect(button("Save Live credentials").disabled).toBe(true);
+});

@@ -12,7 +12,7 @@ import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-con
 import { createEnvironmentService } from "../domains/environment/service";
 import { reachableAddresses } from "../mobile/mobile-lan";
 import { defaultRouteAddress } from "../mobile/mobile-network";
-import { createMobileRoutes } from "../mobile/mobile-routes";
+import { mobileRoutesFromStatus } from "../mobile/mobile-routes";
 import { HOST_WS_READ_CAPABILITY } from "../transport/ws/server";
 import { agentDefaultsCapabilities } from "../settings-defaults/archive-capability";
 import { WORKSPACE_CAPABILITIES } from "../workspaces/workspace-contracts";
@@ -63,11 +63,18 @@ export function createEnvironmentRuntime(
   function advertisedRpcMethods(): string[] {
     return [...dependencies.domainDispatcher.methods];
   }
-  const mobileRoutes = createMobileRoutes({
-    lan: () => dependencies.mobileLan.status(),
-    tailnet: () => dependencies.mobileTailnet.status(),
-    publicUrls: () => dependencies.tunnels.publicPhoneUrls(),
-  });
+  async function mobileAccessMetadata() {
+    const [lan, tailnet] = await Promise.all([
+      dependencies.mobileLan.status({ includeNetworkHint: false }),
+      dependencies.mobileTailnet.status({ includeNetworkHint: false }),
+    ]);
+    // The route and TLS bootstrap must describe the same listener state.
+    return {
+      mobileRoutes: mobileRoutesFromStatus([lan, tailnet], dependencies.tunnels.publicPhoneUrls()),
+      mobileTls: lan.tls,
+      mobileTlsTailnet: tailnet.tls,
+    };
+  }
   async function callerCredential(principalId: string | undefined) {
     const authority = principalId
       ? await dependencies.engine.store.deviceAuthorityByHash(principalId)
@@ -78,8 +85,15 @@ export function createEnvironmentRuntime(
       proofBound: authority?.binding !== undefined,
     };
   }
-  const environmentService = createEnvironmentService({
-    snapshot: async ({ principalId }) => ({
+  async function snapshot({ principalId }: { principalId?: string }) {
+    const [route, mobile, credential, acpProfiles, exactGitRewind] = await Promise.all([
+      defaultRouteAddress(),
+      mobileAccessMetadata(),
+      callerCredential(principalId),
+      dependencies.genericAcp.list(),
+      dependencies.managed.exactGitRewind.enabled(),
+    ]);
+    return {
       protocolVersion: HOST_PROTOCOL_VERSION,
       environmentId: dependencies.engine.store.environmentId,
       name: hostname(),
@@ -91,27 +105,24 @@ export function createEnvironmentRuntime(
         : undefined,
       platform: process.platform,
       // Other ways to reach this machine; desktops learn them as SSH routes.
-      addresses: reachableAddresses(undefined, await defaultRouteAddress()),
+      addresses: reachableAddresses(undefined, route),
       // Phones learn the other ways to this Host from it (route selection).
-      mobileRoutes: await mobileRoutes(),
+      ...mobile,
       // Other computers may reach this Host through its public tunnel; phones never do.
       ...(dependencies.tunnels.publicHostUrl()
         ? { tunnelRoute: dependencies.tunnels.publicHostUrl() }
         : {}),
-      // Each phone listener has its own WSS endpoint; a phone uses the one for its route.
-      mobileTls: (await dependencies.mobileLan.status()).tls,
-      mobileTlsTailnet: (await dependencies.mobileTailnet.status()).tls,
       persistence: dependencies.engine.store.db.persistenceHealth(),
       gitRewindExecution: "host",
       // Only the caller's own credential: the principal id is its hash, resolved per request.
-      credential: await callerCredential(principalId),
+      credential,
       methods: advertisedRpcMethods(),
       ...(dependencies.buildIdentity ? { buildIdentity: dependencies.buildIdentity } : {}),
       // Older clients validate this list against Codex and Claude only.
       providers: [
         ...new Set([
           ...dependencies.providers,
-          ...((await dependencies.genericAcp.list()).length ? ["acp" as const] : []),
+          ...(acpProfiles.length ? ["acp" as const] : []),
         ]),
       ],
       capabilities: [
@@ -158,7 +169,7 @@ export function createEnvironmentRuntime(
         "workspaces.pr-publication.v1",
         "workspaces.lifecycle.v1",
         "workspaces.pinning.v1",
-        ...((await dependencies.managed.exactGitRewind.enabled())
+        ...(exactGitRewind
           ? [
               "sessions.git-rewind.experimental.v1",
               "sessions.git-rewind.v1",
@@ -253,6 +264,7 @@ export function createEnvironmentRuntime(
         "crews.access.v1",
         "crews.identity.v1",
         "crews.active.v1",
+        "crews.managed-list.v1",
         "crews.member.ask.v1",
         "crews.tools.v1",
         "approvals",
@@ -417,6 +429,7 @@ export function createEnvironmentRuntime(
         "voice.realtime.v2",
         "voice.realtime.relay.v1",
         "voice.realtime.relay.v2",
+        "voice.realtime.typed-receipts.v1",
         "voice.tools.v1",
         "voice.local.v1",
         "voice.cloud.v1",
@@ -428,7 +441,8 @@ export function createEnvironmentRuntime(
         "social.policy.reviewed.v1",
         "social.programs.v2",
       ],
-    }),
-  });
+    };
+  }
+  const environmentService = createEnvironmentService({ snapshot });
   return { advertisedRpcMethods, environmentService };
 }

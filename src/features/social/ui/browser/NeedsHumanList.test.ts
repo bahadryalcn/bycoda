@@ -80,6 +80,20 @@ it("shows a failure message instead of an empty list when the Host cannot be rea
   expect(element.textContent).toContain("Waiting items could not be loaded.");
 });
 
+it("keeps a resolved item cleared when only the follow-up read fails", async () => {
+  const { client, list, resolve } = clientWith([item]);
+  await render(client);
+  list.mockRejectedValueOnce(new Error("offline"));
+  const done = [...element.querySelectorAll("button")].find((button) =>
+    button.textContent?.includes("I'm done"),
+  );
+  await act(async () => done?.click());
+  expect(resolve).toHaveBeenCalledExactlyOnceWith(item.id);
+  expect(element.textContent).toContain("Waiting items could not be refreshed.");
+  expect(element.textContent).not.toContain("Could not mark this as done.");
+  expect(element.textContent).not.toContain("I'm done");
+});
+
 it("reports how many items wait so the screen can show a count", async () => {
   const { client } = clientWith([item, { ...item, id: "n2" }]);
   const onCountChange = vi.fn();

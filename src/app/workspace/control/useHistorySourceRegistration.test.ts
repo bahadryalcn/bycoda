@@ -33,11 +33,13 @@ it("updates sources without withdrawing them and refreshes the latest snapshot u
     snapshots.sessions = [{ ...source, worktreeCwd: "/next" }];
     await act(async () => root.render(createElement(Registration)));
     expect(published().map(([, args]) => args)).toEqual([
-      { sources: [{ sessionId: "idle", cwd: "/project" }] },
-      { sources: [{ sessionId: "idle", cwd: "/next" }] },
+      { sources: [{ sessionId: "idle", cwd: "/project", projectCwd: "/project" }] },
+      { sources: [{ sessionId: "idle", cwd: "/next", projectCwd: "/project" }] },
     ]);
     await act(async () => vi.advanceTimersByTimeAsync(15000));
-    expect(published().at(-1)?.[1]).toEqual({ sources: [{ sessionId: "idle", cwd: "/next" }] });
+    expect(published().at(-1)?.[1]).toEqual({
+      sources: [{ sessionId: "idle", cwd: "/next", projectCwd: "/project" }],
+    });
     await act(async () => root.unmount());
     expect(published().at(-1)?.[1]).toEqual({ sources: [] });
     expect(vi.getTimerCount()).toBe(0);
@@ -49,14 +51,14 @@ it("updates sources without withdrawing them and refreshes the latest snapshot u
 });
 it("registers a completed idle open session without granting app or provider access", () => {
   expect(historySourceProjection([source], () => false)).toEqual([
-    { sessionId: "idle", cwd: "/project" },
+    { sessionId: "idle", cwd: "/project", projectCwd: "/project" },
   ]);
   expect(historySourceProjection([], () => false)).toEqual([]);
 });
-it("tracks actual working checkout and removes locked/remote/orchestration sources", () => {
+it("tracks both checkouts, excludes locked and remote sources, and preserves history restrictions", () => {
   const worktree = { ...source, worktreeCwd: "/project-worktree" };
   expect(historySourceProjection([worktree], () => false)).toEqual([
-    { sessionId: "idle", cwd: "/project-worktree" },
+    { sessionId: "idle", cwd: "/project-worktree", projectCwd: "/project" },
   ]);
   expect(historySourceProjection([worktree], (cwd) => cwd === "/project-worktree")).toEqual([]);
   expect(historySourceProjection([source], (cwd) => cwd === "/project")).toEqual([]);
@@ -64,11 +66,12 @@ it("tracks actual working checkout and removes locked/remote/orchestration sourc
     historySourceProjection(
       [
         { ...source, cwd: "remote://host/project" },
+        { ...source, cwd: "~", remoteExecutionEnvironmentId: "remote-host" },
         { ...source, orchestrationLeadId: "lead" },
       ],
       () => false,
     ),
-  ).toEqual([]);
+  ).toEqual([{ sessionId: "idle", cwd: "/project", projectCwd: "/project", history: false }]);
 });
 
 it("does not re-send the same sources when the session list re-renders unchanged", async () => {

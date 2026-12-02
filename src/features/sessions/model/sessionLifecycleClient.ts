@@ -60,7 +60,8 @@ type Snapshot = {
   views: ReadonlyMap<string, SessionLifecycleView>;
   autoSettle?: AutoSettleSettings;
 };
-let snapshot: Snapshot = { views: new Map() };
+const emptySnapshot: Snapshot = { views: new Map() };
+let snapshot = emptySnapshot;
 let shown = snapshot;
 const pending = new PendingLifecycle();
 const listeners = new Set<() => void>();
@@ -201,8 +202,12 @@ export function useSessionLifecycleView(sessionId: string): SessionLifecycleView
   return useSyncExternalStore(subscribe, () => shown.views.get(sessionId));
 }
 
-export function useSessionLifecycleSnapshot(): Snapshot {
-  return useSyncExternalStore(subscribe, () => shown);
+const subscribeIdle = () => () => {};
+const readShown = () => shown;
+const readEmpty = () => emptySnapshot;
+
+export function useSessionLifecycleSnapshot(enabled = true): Snapshot {
+  return useSyncExternalStore(enabled ? subscribe : subscribeIdle, enabled ? readShown : readEmpty);
 }
 
 /** The Host answered a lifecycle list, so it supports settling. */

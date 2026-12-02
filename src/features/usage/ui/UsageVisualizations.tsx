@@ -2,7 +2,7 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Disclosure } from "../../../shared/ui/Disclosure";
-import { useMemo, useState, type CSSProperties } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { dateTimeFormat, formatDate, formatNumber, t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Heading } from "../../../shared/ui/Heading";
@@ -648,7 +648,8 @@ export function TimeDistribution({
     setWeekOffset(0);
   }
   const [intervalMode, setIntervalMode] = useState<"clock" | UsageResolution>("clock");
-  const [focus, setFocus] = useState("0:0");
+  const hourGrid = useRef<HTMLDivElement>(null);
+  const focusedHour = useRef("0:0");
   const startDay = bucketStart(window.start, "day");
   const endDay = bucketStart(window.end - 1, "day");
   const weekStarts: number[] = [];
@@ -728,16 +729,21 @@ export function TimeDistribution({
     disabled: effectiveResolution(window, value) !== value,
     disabledReason: t("Too many intervals for this period; pick a coarser step."),
   }));
-  const focusParts = focus.split(":").map(Number);
-  const focusDay = dates[focusParts[1]];
-  const focusStart = focusDay === undefined ? null : new Date(focusDay);
-  focusStart?.setHours(focusParts[0]);
-  const effectiveFocus =
-    focusStart &&
-    focusStart.getTime() < window.end &&
-    focusStart.getTime() + 3_600_000 > window.start
-      ? focus
-      : `${new Date(Math.max(from, window.start)).getHours()}:0`;
+  const defaultHour = `${new Date(Math.max(from, window.start)).getHours()}:0`;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Repair the DOM tab stop when the displayed week or selectable range changes.
+  useLayoutEffect(() => {
+    const grid = hourGrid.current;
+    if (!grid) return;
+    const enabledHour = (key: string) =>
+      grid.querySelector<HTMLButtonElement>(
+        `[data-usage-hour="${key}"]:not([disabled]):not([aria-disabled="true"])`,
+      );
+    const target = enabledHour(focusedHour.current) ?? enabledHour(defaultHour);
+    for (const cell of grid.querySelectorAll<HTMLButtonElement>('[data-usage-hour][tabindex="0"]')) {
+      if (cell !== target) cell.tabIndex = -1;
+    }
+    if (target) target.tabIndex = 0;
+  }, [defaultHour, from, dates.length, window.start, window.end]);
   const dateLabel = (at: number) => formatDate(at, { month: "short", day: "numeric" });
   const hourlyData = intervalMode === "clock" ? hours : intervalBars;
   const hourlyAverage = hourlyData.length
@@ -910,8 +916,19 @@ export function TimeDistribution({
         </Text>
         <div
           className="usage-week-grid"
+          ref={hourGrid}
           role="grid"
           aria-label={t("Day and hour activity")}
+          onFocus={(event) => {
+            const cell = event.target;
+            if (!(cell instanceof HTMLButtonElement) || !cell.dataset.usageHour) return;
+            const previous = event.currentTarget.querySelector<HTMLButtonElement>(
+              '[data-usage-hour][tabindex="0"]',
+            );
+            if (previous && previous !== cell) previous.tabIndex = -1;
+            cell.tabIndex = 0;
+            focusedHour.current = cell.dataset.usageHour;
+          }}
           style={
             {
               "--usage-week-columns": dates.length,
@@ -977,7 +994,8 @@ export function TimeDistribution({
                     textTone={amount > 0 && amount / maximum > 0.75 ? "on-solid" : "primary"}
                     disabled={outside}
                     disabledReason={t("Outside the selected period.")}
-                    tabIndex={effectiveFocus === key ? 0 : -1}
+                    tabIndex={defaultHour === key ? 0 : -1}
+                    data-usage-hour={key}
                     data-state={state}
                     data-level={
                       state === "outside" || state === "unavailable" || amount === 0
@@ -1000,7 +1018,6 @@ export function TimeDistribution({
                         metric={metric}
                       />,
                     ]}
-                    onFocus={() => setFocus(key)}
                     onClick={() =>
                       onSelect({
                         start: Math.max(start.getTime(), window.start),
@@ -1039,10 +1056,9 @@ export function TimeDistribution({
                       );
                       if (next === action.from) return;
                       const grid = event.currentTarget.closest('[role="grid"]');
-                      const target =
-                        grid?.querySelectorAll<HTMLButtonElement>('[role="gridcell"]')[
-                          next.row * dates.length + next.column
-                        ];
+                      const target = grid?.querySelector<HTMLButtonElement>(
+                        `[data-usage-hour="${next.row}:${next.column}"]`,
+                      );
                       target?.focus();
                     }}
                   >

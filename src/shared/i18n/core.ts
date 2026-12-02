@@ -14,6 +14,7 @@ export const DOMAIN_LANGUAGE_STORAGE_KEYS = {
   technical: "bycoda.language.technical",
 } as const;
 function readDomainPreference(domain: LanguageDomain): DomainLanguagePreference {
+  if (typeof window === "undefined") return "en";
   try {
     const stored = localStorage.getItem(DOMAIN_LANGUAGE_STORAGE_KEYS[domain]);
     return stored === "app" || isLocale(stored) ? stored : "en";
@@ -67,6 +68,7 @@ function systemLocale(): Locale {
   );
 }
 function readPreference(): LanguagePreference {
+  if (typeof window === "undefined") return "system";
   try {
     const stored = localStorage.getItem(LANGUAGE_STORAGE_KEY);
     return isLocale(stored) ? stored : "system";

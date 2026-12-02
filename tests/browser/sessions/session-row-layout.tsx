@@ -273,6 +273,24 @@ const initial: SessionSummary[] = [
   harness: row.harness as "claude" | "codex",
   runtimeMode: "supervised" as const,
 }));
+if (params.has("global-time")) {
+  const old = initial.find((row) => row.id === "row-old")!;
+  initial.push(
+    { ...old, id: "old-pin", title: "Old pinned session", pinned: true },
+    { ...old, id: "old-settled", title: "Old settled session" },
+  );
+  setSessionLifecycleList({
+    records: [
+      {
+        sessionId: "old-settled",
+        state: "settled",
+        participants: [],
+        settledAt: old.updatedAt,
+      },
+    ],
+    autoSettle: { afterDays: 3 },
+  });
+}
 // ?statuses: one row per session status: the turn's own background commands read as
 // working, delegated tasks and a pull request watch as "Waiting".
 const statusRows: SessionSummary[] = [
@@ -481,6 +499,15 @@ function Fixture() {
             setTab("sessions");
           }}
           onCloseLastSessions={() => setLastSessionsOpen(false)}
+          onOpenNoProject={
+            params.has("rail-header")
+              ? () => {
+                  setProjectCwd("~");
+                  setLastSessionsOpen(false);
+                  setTab("sessions");
+                }
+              : undefined
+          }
           onSelectListedSession={selectListedSession}
           onSelectRemoteSession={projectlessOffice ? (_, id) => setSelected(id) : undefined}
           lastSessionsRemoteRows={

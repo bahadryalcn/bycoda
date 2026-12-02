@@ -17,6 +17,11 @@ up to 224 px before scrolling inside the writing area. Sent messages
 display Markdown. Click a long message to read it in the chat, or use **Expand** to open it in a
 dialog with the same formatting. **Copy message** and **Save as note** use the original Markdown.
 
+In the transcript, a complete HTTP, HTTPS, or `mailto:` address written as inline code
+opens like a Markdown link. Use the adjacent copy control to copy the displayed URL,
+event name, setting name, command, or file reference exactly as written. The copy control
+confirms success after the clipboard write and offers a retry if it fails.
+
 In a live reply, text inside a code fence is immediately available to select and copy.
 Syntax colors appear as the fence closes or the reply finishes.
 
@@ -24,12 +29,21 @@ When Codex generates an inline image, a placeholder reserves its space in the co
 The finished image opens in the same frame. Select it for a full-screen preview, or use Save
 beside the image details. A failed or stopped generation shows its status in place.
 
+Sent image attachments and consecutive generated images use up to three previews per row.
+Narrow panes wrap sooner. Local image paths written as inline code in an assistant reply
+show a preview when the file can be read.
+
 Drafts with a very long unbroken line use the native text field so the caret stays visible
 while typing. The draft keeps its text and attachment references.
 **Copy message** includes file and image attachments, including those loaded from a connected machine or reopened from a saved conversation.
 If an attachment cannot be read, copying fails with its file name in **Details** and keeps the previous clipboard contents.
 If copying fails, press **Copy message** again to retry or open **Details** for the reason.
 Pasting into a Bycoda draft restores the text, files and inline attachment references in place, including in Quick Composer and the queue editor.
+Pasted standalone links and attachment chips leave a space for the next edit.
+Undo and Redo move attachment paste and cut edits together with their draft text.
+Plain-text copies include named attachment references. Bycoda keeps the copied bytes in
+the current app profile so pasting a reference back from a text editor can restore the
+attachment. If the copied record is unavailable, the reference stays in the draft as text.
 Each draft holds up to 20 attachments. When a selection exceeds the remaining space, the composer attaches the files that fit and reports the limit.
 Copied folders appear as paths at their original inline position or after the message if they had no inline reference.
 You can also copy or cut a selection containing attachment references in the chat composer.
@@ -124,7 +138,7 @@ Backspace after a reference or Delete before it removes the whole reference.
 
 When you paste 8,000 or more characters into a desktop chat that supports attachments, Bycoda prepares a UTF-8 file and shows a **Pasted text** card in the draft. Open the card to read the text, remove it from the draft, or use **Download** on the sent card to save a copy. If the file can't be saved, the text stays in the message and a notice says why.
 
-Text with images stays in the message box instead of becoming a file. Bycoda attaches the images that are in the clipboard and puts them where they belong in the text. If an image is not in the clipboard, or cannot be attached, its place shows **Image not attached** with its name, and a notice lists all the missing images. Bycoda never opens links or file paths from pasted text. another coding tool copies only links to the images in a message, so attach those images yourself. Image links inside code stay as text. Text too long for one message (over 250,000 characters) becomes a file when files can be attached. Its images are attached next to it, and the notice still lists the missing ones. In a free-text answer to a question, the text always stays in the answer, and each attached image's place shows its file name.
+Text with images stays in the message box. Bycoda places images at their original positions using clipboard bytes or references saved in the current Bycoda profile. If an image cannot be attached, the draft keeps its original Bycoda reference or shows **Image not attached** with the image name. A notice reports the missing attachments. Bycoda never opens links or file paths from pasted text. Image links inside code stay as text. Text without images becomes a file above the message limit when files can be attached. In a free-text answer to a question, the text always stays in the answer, and each attached image's place shows its file name.
 
 ## Image attachments
 

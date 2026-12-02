@@ -1,3 +1,4 @@
+import type { Attachment } from "../../../features/sessions/model/session";
 import { associateChildHostRun, type ChildProcessHandle } from "./child";
 import type { HarnessOperationContext } from "./types";
 import type { HostRunHandle } from "./hostRun";
@@ -69,4 +70,18 @@ export async function runTextOperation<T>(
     context?.onUtilityFailed?.(utility);
     throw error;
   }
+}
+/** Converts the host render to the same image input used by ordinary turns. */
+export function textPreviewAttachment(data: string | undefined): Attachment[] | undefined {
+  if (!data) return undefined;
+  return [
+    {
+      id: "preview",
+      name: "appearance-preview.jpg",
+      mimeType: "image/jpeg",
+      kind: "image",
+      size: Math.floor(data.length * 0.75),
+      data,
+    },
+  ];
 }

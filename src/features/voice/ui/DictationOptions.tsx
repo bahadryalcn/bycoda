@@ -2,13 +2,13 @@ import { useRef, useState } from "react";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { useT } from "../../../shared/i18n";
+import { openSettingsSection } from "../../settings/public/settingsLink";
 import { DICTATION_LANGUAGES } from "../model/dictationModels";
 import { loadVoiceSettings, saveVoiceSettings, type VoiceSettings } from "../model/voiceSettings";
 import styles from "./DictationButton.module.css";
 
 /**
- * Composer shortcut next to the microphone: the language of the next dictation, the one choice
- * that changes mid-work. Recognizer and model live in Settings → Voice assistant.
+ * Change the language of the next dictation or open its settings from the message box.
  */
 export function DictationOptions({
   settings,
@@ -55,15 +55,21 @@ export function DictationOptions({
           side="top"
           size="sm"
           onClose={() => setOpen(false)}
-          onPick={(id) =>
+          onPick={(id) => {
+            if (id === "settings") {
+              openSettingsSection("dictation");
+              return;
+            }
             saveVoiceSettings({
               ...loadVoiceSettings(),
               dictationLanguage: id as VoiceSettings["dictationLanguage"],
-            })
-          }
+            });
+          }}
           items={[
             radio("auto", t("Automatic")),
             ...DICTATION_LANGUAGES.map(([code, label]) => radio(code, label)),
+            { kind: "sep" },
+            { kind: "item", id: "settings", label: t("Dictation settings") },
           ]}
         />
       ) : null}

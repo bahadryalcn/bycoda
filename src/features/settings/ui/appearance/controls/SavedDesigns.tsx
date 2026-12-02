@@ -1,11 +1,14 @@
+import { useState } from "react";
 import { t } from "../../../../../shared/i18n";
-import { designIsCurrent, type DesignDraft } from "../../../model/designs";
+import { Segmented } from "../../../../../shared/ui/settings";
+import { designIsCurrent, type DesignDraft, type DesignKind } from "../../../model/designs";
 import { authoredSceneSource } from "../../../model/designSource";
 import type { SavedTheme } from "../../../model/savedThemes";
 import { applyDesign, canRemoveApplied, openSavedDesign } from "../../../runtime/savedDesigns";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { readSelection, removeCurrentDesign } from "./designSelection";
 import { SavedDesignLibrary } from "./SavedDesignLibrary";
+import { SavedThemes } from "./SavedThemes";
 
 /** A saved design with its authored source, without the bundled runtime. */
 async function openTheme(theme: SavedTheme): Promise<DesignDraft> {
@@ -43,24 +46,43 @@ export function SavedDesigns({
   onApplied?: () => void;
   openDesign: (draft: DesignDraft) => Promise<void>;
 }) {
+  const [filter, setFilter] = useState<"all" | "theme" | DesignKind>("all");
   return (
-    <SavedDesignLibrary
-      disabled={working}
-      disabledReason={working ? t("Wait for the current action to finish.") : undefined}
-      onError={onError}
-      onOpen={(theme) => perform(async () => openDesign(await openTheme(theme)))}
-      onApply={(theme) =>
-        perform(async () => {
-          const design = await openSavedDesign(theme);
-          await applyDesign(appearance, design, design.kind === "motion" ? undefined : project);
+    <div className="grid min-w-0 gap-4">
+      <Segmented<"all" | "theme" | DesignKind>
+        label={t("Type")}
+        value={filter}
+        onChange={setFilter}
+        options={[
+          { value: "all", label: t("All") },
+          { value: "theme", label: t("Theme") },
+          { value: "image", label: t("Image") },
+          { value: "scene", label: t("Live scene") },
+          { value: "motion", label: t("Motion preset") },
+        ]}
+      />
+      <SavedDesignLibrary
+        filter={filter}
+        disabled={working}
+        disabledReason={working ? t("Wait for the current action to finish.") : undefined}
+        onError={onError}
+        onOpen={(theme) => perform(async () => openDesign(await openTheme(theme)))}
+        onApply={(theme) =>
+          perform(async () => {
+            const design = await openSavedDesign(theme);
+            await applyDesign(appearance, design, design.kind === "motion" ? undefined : project);
+            onApplied?.();
+          })
+        }
+        appliedTheme={appliedTheme}
+        onRemove={async (applied) => {
+          await removeCurrentDesign(appearance, applied);
           onApplied?.();
-        })
-      }
-      appliedTheme={appliedTheme}
-      onRemove={async (applied) => {
-        await removeCurrentDesign(appearance, applied);
-        onApplied?.();
-      }}
-    />
+        }}
+      />
+      {filter === "theme" || filter === "all" ? (
+        <SavedThemes appearance={appearance} themeOnly />
+      ) : null}
+    </div>
   );
 }

@@ -341,6 +341,7 @@ const run = { ...project, runId: text };
 const revision = { expectedUpdatedAt: z.number().optional() };
 export const CrewsListParamsSchema = z.strictObject({
   ...project,
+  managedOnly: z.boolean().optional(),
   historyLimit: z.number().int().min(1).max(100).optional(),
   historyCursor: z.string().optional(),
 });

@@ -4,16 +4,22 @@ import {
   readAppearanceValue,
   writeAppearanceValue,
 } from "./appearancePersistence";
-import { APPEARANCE_RANGES } from "./themeRanges";
+import { APPEARANCE_CHOICES, APPEARANCE_RANGES } from "./themeRanges";
 
 /**
- * How a project row shows a working agent: which color the tint and pulse use, whether the pulse
- * animates, and how strong both read. "auto" follows Appearance: the chosen accent (a theme palette
+ * How a project row shows a working agent: the color, effect, and strength of its decoration.
+ * "auto" follows Appearance: the chosen accent (a theme palette
  * or the accent picker sets `--user-accent-color`), else the built-in working blue, since the
  * default accent is a neutral gray that would hide the signal.
  */
 export type WorkingIndicatorColor = "auto" | "theme" | "custom";
-export type WorkingIndicatorStyle = "pulse" | "steady" | "off";
+const WORKING_INDICATOR_STYLES: readonly string[] = APPEARANCE_CHOICES.workingStyle;
+export type WorkingIndicatorStyle = (typeof APPEARANCE_CHOICES.workingStyle)[number];
+
+export function isWorkingIndicatorStyle(value: unknown): value is WorkingIndicatorStyle {
+  return typeof value === "string" && WORKING_INDICATOR_STYLES.includes(value);
+}
+
 export type WorkingIndicator = {
   color: WorkingIndicatorColor;
   customColor: string | null;
@@ -39,7 +45,9 @@ export function normalizeWorkingIndicator(value: unknown): WorkingIndicator {
     typeof input.customColor === "string" && /^#[0-9a-f]{6}$/i.test(input.customColor)
       ? input.customColor.toLowerCase()
       : null;
-  const style = input.style === "steady" || input.style === "off" ? input.style : "pulse";
+  const style = isWorkingIndicatorStyle(input.style)
+    ? input.style
+    : WORKING_INDICATOR_DEFAULT.style;
   const strength =
     typeof input.strength === "number" && Number.isFinite(input.strength)
       ? Math.max(

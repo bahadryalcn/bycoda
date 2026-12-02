@@ -150,7 +150,7 @@ describe("AudienceScreen finding people", () => {
     await loaded();
 
     expect(mock.audience.collect).toHaveBeenCalledTimes(1);
-    expect(bodyText()).toContain("2 people added, 1 skipped");
+    expect(bodyText()).toContain("2 added, 1 skipped");
     expect(mock.people.list.mock.calls.length).toBeGreaterThan(loadsBefore);
   });
 
@@ -271,9 +271,12 @@ describe("AudienceScreen person panel", () => {
     expect(row?.querySelector('[role="img"][aria-label="Contacted"]')).not.toBeNull();
   });
 
-  it("removes the row and closes the panel after the person's data is deleted", async () => {
+  it("removes the row and its bulk selection after the person's data is deleted", async () => {
     const mock = render();
     await loaded();
+    const selected = document.querySelector<HTMLInputElement>('input[aria-label="Select Ada"]');
+    act(() => selected!.click());
+    expect(bodyText()).toContain("1 selected");
     act(() => buttonByText("Ada")!.click());
     await loaded();
     clickButton("Delete person data");
@@ -282,7 +285,37 @@ describe("AudienceScreen person panel", () => {
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(mock.people.delete).toHaveBeenCalledWith("p1");
     expect(bodyText()).not.toContain("Ada");
+    expect(bodyText()).not.toContain("1 selected");
     expect(bodyText()).toContain("Grace");
+  });
+
+  it("removes a merged duplicate from bulk selection", async () => {
+    const mock = render({
+      people: {
+        ...clientMock().people,
+        list: vi
+          .fn()
+          .mockResolvedValueOnce({ items: [ada, grace] })
+          .mockResolvedValue({ items: [ada] }),
+        matchSuggestions: vi.fn(async () => ({
+          suggestions: [{ personIds: ["p1", "p2"], reason: "Same email address", score: 0.9 }],
+        })),
+      },
+    });
+    await loaded();
+    act(() =>
+      document.querySelector<HTMLInputElement>('input[aria-label="Select Grace"]')!.click(),
+    );
+    expect(bodyText()).toContain("1 selected");
+    clickButton("Ada");
+    await loaded();
+    clickButton("Find possible duplicates");
+    await flush();
+    clickButton("Merge into this person");
+    await loaded();
+
+    expect(mock.people.merge).toHaveBeenCalledWith({ targetId: "p1", sourceIds: ["p2"] });
+    expect(bodyText()).not.toContain("1 selected");
   });
 });
 

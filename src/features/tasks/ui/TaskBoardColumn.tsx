@@ -137,7 +137,10 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
     >
       <SectionLabel
         as="h2"
-        {...surfaceAttributes({ frame: "none" }, "shrink-0 px-3")}
+        {...surfaceAttributes(
+          { frame: "pane", edge: "block-end" },
+          "task-lane-heading shrink-0 px-3",
+        )}
         count={column.length + epics.length}
         icon={
           COLUMN_TONES[status] ? (
@@ -149,6 +152,7 @@ export const TaskBoardColumn = memo(function TaskBoardColumn({
       </SectionLabel>
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Observe bubbled focus to keep the focused card in the window. */}
       <ul
+        {...surfaceAttributes({ dividers: "pane" })}
         ref={list}
         onFocus={(event) => {
           focusedKey.current =

@@ -527,7 +527,7 @@ describe("phone realtime voice relay", () => {
       delta: "First reply.",
     });
     await new Promise((r) => setTimeout(r, 50));
-    expect(relays.text({ lease, text: "  Typed one  " }, context())).toEqual({ queued: true });
+    expect(relays.text({ lease, text: "  Typed one  ", clientTurnId: "phone-turn-1" }, context())).toEqual({ queued: true });
     expect(relays.text({ lease, text: "Typed two" }, context())).toEqual({ queued: true });
     expect(() => relays.text({ lease, text: "   " }, context())).toThrow("empty or too long");
     expect(() => relays.text({ lease, text: "x".repeat(4001) }, context())).toThrow(
@@ -554,6 +554,9 @@ describe("phone realtime voice relay", () => {
     expect((second.item as { content: { text: string }[] }).content[0]!.text).toBe("Typed two");
     await provider.waitFor("response.create", 2);
     const events = (await relays.next({ lease, cursor: 0 }, context())).events;
+    const typed = events.filter(event => event.type === "user_transcript");
+    expect(typed[0]).toMatchObject({ text: "Typed one", clientTurnId: "phone-turn-1" });
+    expect(typed[1]).not.toHaveProperty("clientTurnId");
     const shown = events
       .filter((event) => event.type !== "state")
       .map((event) => [event.type, "text" in event ? event.text : ""]);

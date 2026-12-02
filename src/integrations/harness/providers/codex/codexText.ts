@@ -1,5 +1,10 @@
 import { resumeCodexThread } from "./codexThreadRecovery";
-import { captureTextInput, prepareTextProcess, runTextOperation } from "../../core/textSource";
+import {
+  captureTextInput,
+  prepareTextProcess,
+  runTextOperation,
+  textPreviewAttachment,
+} from "../../core/textSource";
 import { isTauri } from "@tauri-apps/api/core";
 import { rpcTurnWriter, type JsonRpcWriterView } from "../turnWriter";
 import { killChild } from "../../core/child";
@@ -264,6 +269,7 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
             runtimeMode: TEXT_RUNTIME_MODE,
             // Built for one answer, often from text the owner did not type, so nothing in it runs.
             prompt: withoutOutsideCommand(input.prompt, ""),
+            attachments: textPreviewAttachment(input.previewImage),
             skillText: "",
             model: session.model || undefined,
             effort: session.effort,

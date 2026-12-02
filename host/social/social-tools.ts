@@ -554,7 +554,17 @@ export const SOCIAL_TOOL_SCHEMAS: Record<SocialTool, Record<string, unknown>> = 
   ),
   "jobs.cancel": byId(),
   "people.list": object(
-    { filter: { type: "object" }, listId: string(), cursor: string(), limit: pageLimit() },
+    {
+      filter: { type: "object" },
+      listId: string(),
+      search: {
+        ...string(),
+        maxLength: 200,
+        description: "Additional name search within the selected list or filter.",
+      },
+      cursor: string(),
+      limit: pageLimit(),
+    },
     [],
   ),
   "people.get": object({ personId: string() }, ["personId"]),

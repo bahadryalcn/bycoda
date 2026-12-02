@@ -8,10 +8,17 @@ use std::{
 use tauri::WebviewWindow;
 
 #[derive(Clone)]
-struct Claim {
-    issuer: Arc<WindowIssuer>,
-    label: String,
+pub(crate) struct Claim {
+    pub(crate) issuer: Arc<WindowIssuer>,
+    pub(crate) label: String,
     token: String,
+}
+impl Claim {
+    pub(crate) fn same_claim(&self, other: &Self) -> bool {
+        self.token == other.token
+            && self.label == other.label
+            && Arc::ptr_eq(&self.issuer, &other.issuer)
+    }
 }
 #[derive(Default)]
 struct Registry {
@@ -20,6 +27,29 @@ struct Registry {
 static REGISTRY: OnceLock<Mutex<Registry>> = OnceLock::new();
 fn registry() -> &'static Mutex<Registry> {
     REGISTRY.get_or_init(|| Mutex::new(Registry::default()))
+}
+
+pub(crate) fn live_claim(session_id: &str) -> Result<Claim, String> {
+    registry()
+        .lock()
+        .map_err(|_| "Conversation ownership unavailable".to_string())?
+        .claims
+        .get(session_id)
+        .filter(|claim| claim.issuer.is_live())
+        .cloned()
+        .ok_or_else(|| {
+            "Open the source conversation in the bycoda desktop on its Host computer".into()
+        })
+}
+
+#[cfg(test)]
+pub(crate) fn claim_for_test(issuer: &Arc<WindowIssuer>, label: &str, session_id: &str) {
+    let claimed = registry()
+        .lock()
+        .unwrap()
+        .claim(issuer, label, &[session_id.into()])
+        .unwrap();
+    assert!(matches!(claimed, ClaimResult::Owned { .. }));
 }
 
 #[derive(Debug, Serialize)]

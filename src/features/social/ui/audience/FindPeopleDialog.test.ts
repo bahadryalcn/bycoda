@@ -72,7 +72,7 @@ describe("FindPeopleDialog", () => {
       targetListId: "l1",
       limit: 100,
     });
-    expect(bodyText()).toContain("2 people added, 1 skipped");
+    expect(bodyText()).toContain("2 added, 1 skipped");
     expect(props.onCollected).toHaveBeenCalledWith({ collected: 2, skipped: 1 });
     expect(buttonByText("Done")).toBeTruthy();
   });

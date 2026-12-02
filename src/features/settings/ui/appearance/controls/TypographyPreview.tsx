@@ -1,31 +1,49 @@
+import type { CSSProperties } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
-import { terminalFontFamily } from "../../../model/appearancePreferences";
-import type { AppearanceSettings } from "../../useAppearanceSettings";
+import { Surface } from "../../../../../shared/ui/Surface";
+import { Text } from "../../../../../shared/ui/Text";
+import {
+  terminalFontFamily,
+  type AppearancePreferences,
+} from "../../../model/appearancePreferences";
 import "./TypographySamples.css";
 
-/**
- * One live preview of the interface, code and terminal fonts together. The interface and code
- * samples read the applied font variables; the terminal sample follows the terminal settings.
- * The three specimens carry no headings: the groups beside them already name each font.
- */
-export function TypographyPreview({ appearance: a }: { appearance: AppearanceSettings }) {
+/** Live settings specimen, using the same applied font roles as the workspace. */
+export function TypographyPreview({
+  kind,
+  preferences: p,
+}: {
+  kind: "interface" | "code" | "terminal";
+  preferences: AppearancePreferences;
+}) {
   useLocale();
-  const p = a.preferences;
-  const family = terminalFontFamily(p);
+  const family = kind === "terminal" ? terminalFontFamily(p) : "";
+  const fontId = kind === "interface" ? p.interfaceFont : family ? p.terminalFont : p.codeFont;
   return (
-    <aside className="typography-preview" aria-label={t("Typography preview")}>
-      <section className="typography-preview-block">
+    <Surface variant="inset" as="figure" className="typography-specimen">
+      <Text as="figcaption" size="caption" weight="medium" wrap="anywhere">
+        {fontId === "System" ? t("System default") : fontId}
+      </Text>
+      {kind === "interface" && (
         <div className="font-specimen">
-          <p className="font-specimen-headline">{t("Agents are working, you think.")}</p>
-          <p className="font-specimen-body">
-            The quick brown fox jumps over the lazy dog · ğüşıöç İ · 0123456789 · Il1 O0
-          </p>
+          <Text
+            as="p"
+            size="heading"
+            tone="primary"
+            weight="medium"
+            leading="tight"
+            wrap="anywhere"
+          >
+            {t("Agents are working, you think.")}
+          </Text>
+          <Text as="p" size="body" wrap="anywhere">
+            Aa Bb Cc · Ğğ Üü Şş Iı İi Öö Çç · Il1 O0
+          </Text>
         </div>
-      </section>
-      <section className="typography-preview-block">
+      )}
+      {kind === "code" && (
         <pre className="code-sample" aria-label={t("Code font preview")}>
           <code>
-            <span className="code-sample-line code-sample-comment">{"// bycoda · TypeScript"}</span>
             <span className="code-sample-line">
               <span className="code-sample-keyword">const</span>
               {" message = "}
@@ -46,23 +64,27 @@ export function TypographyPreview({ appearance: a }: { appearance: AppearanceSet
             </span>
           </code>
         </pre>
-      </section>
-      <section className="typography-preview-block">
+      )}
+      {kind === "terminal" && (
         <pre
           className="terminal-sample"
           aria-label={t("Terminal font preview")}
-          style={{
-            fontFamily: family ? `${JSON.stringify(family)}, monospace` : "var(--font-mono)",
-            fontSize: p.terminalSize,
-            fontWeight: p.terminalWeight,
-            lineHeight: p.terminalLineHeight,
-          }}
+          style={
+            {
+              "--terminal-specimen-font": family
+                ? `${JSON.stringify(family)}, monospace`
+                : undefined,
+              "--terminal-specimen-size": `${p.terminalSize}px`,
+              "--terminal-specimen-weight": p.terminalWeight,
+              "--terminal-specimen-leading": p.terminalLineHeight,
+            } as CSSProperties
+          }
         >
           <code>
             {'bycoda $ echo "Hello, bycoda"\nHello, bycoda · 0123456789\nAa Bb Cc → [] {} () => !='}
           </code>
         </pre>
-      </section>
-    </aside>
+      )}
+    </Surface>
   );
 }

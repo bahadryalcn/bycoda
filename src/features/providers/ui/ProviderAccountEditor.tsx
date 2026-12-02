@@ -43,7 +43,7 @@ export function ProviderAccountDialog(props: ComponentProps<typeof ProviderAccou
       }
       initialFocus='input[type="text"]'
       onClose={props.onCancel}
-      closeDisabled={props.working && !props.editor.adding}
+      closeDisabled={props.working && (!props.editor.adding || !!props.editor.existing)}
     >
       <ProviderAccountEditor {...props} />
     </Modal>
@@ -93,7 +93,7 @@ export function ProviderAccountEditor({
     <ModalActions>
       <Button
         variant="ghost"
-        disabled={working && !adding}
+        disabled={working && (!adding || !!editor.existing)}
         disabledReason={t("Wait for the sign-in to finish.")}
         onClick={onCancel}
       >

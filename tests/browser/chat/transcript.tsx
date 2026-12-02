@@ -54,6 +54,7 @@ if (
   new URLSearchParams(window.location.search).has("rewind") ||
   new URLSearchParams(location.search).has("streaming") ||
   new URLSearchParams(location.search).has("chat-layout") ||
+  new URLSearchParams(location.search).has("image-gallery") ||
   new URLSearchParams(location.search).has("working-followup") ||
   new URLSearchParams(location.search).has("message-bubbles") ||
   new URLSearchParams(location.search).has("technical-errors") ||
@@ -65,6 +66,57 @@ if (
 const host = document.createElement("div");
 host.className = "contents";
 root.appendChild(host);
+
+function ImageGalleryFixture() {
+  const [images] = useState(() =>
+    Array.from({ length: 4 }, (_, index) => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 480;
+      canvas.height = 270;
+      const ctx = canvas.getContext("2d")!;
+      ctx.fillStyle = ["#155e75", "#6d28d9", "#9a3412", "#166534"][index];
+      ctx.fillRect(0, 0, 480, 270);
+      ctx.fillStyle = "white";
+      ctx.font = "44px system-ui";
+      ctx.fillText(`Sample ${index + 1}`, 42, 146);
+      const previewUrl = canvas.toDataURL("image/png");
+      return { previewUrl, data: previewUrl.split(",")[1] };
+    }),
+  );
+  const conversation: Block[] = [
+    {
+      id: "gallery-user",
+      role: "user",
+      text: "Place these four screenshots together.",
+      attachments: images.map(({ previewUrl }, index) => ({
+        id: `attachment-${index}`,
+        kind: "image",
+        mimeType: "image/png",
+        name: `screenshot-${index + 1}.png`,
+        size: 42,
+        previewUrl,
+      })),
+    },
+    { id: "gallery-reply", role: "assistant", text: "Here are the four variations." },
+    ...images.map(({ data }, index): Block => ({
+      id: `generated-${index}`,
+      role: "image",
+      text: "",
+      image: {
+        path: `/fixture/variation-${index + 1}.png`,
+        name: `variation-${index + 1}.png`,
+        mimeType: "image/png",
+        size: data.length,
+        data,
+      },
+    })),
+  ];
+  return (
+    <main className="h-dvh min-w-0 bg-background-base text-content">
+      <AgentTranscript blocks={conversation} cwd="/fixture" />
+    </main>
+  );
+}
 
 function Fixture() {
   const [parked, setParked] = useState(false);
@@ -523,6 +575,8 @@ createRoot(host).render(
     <WorkingFollowupFixture />
   ) : new URLSearchParams(location.search).has("message-bubbles") ? (
     <MessageBubblesFixture />
+  ) : new URLSearchParams(location.search).has("image-gallery") ? (
+    <ImageGalleryFixture />
   ) : new URLSearchParams(location.search).has("chat-layout") ? (
     <ChatLayoutFixture />
   ) : new URLSearchParams(location.search).has("skill-group") ? (

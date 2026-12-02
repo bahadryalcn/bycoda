@@ -63,6 +63,8 @@ export interface SessionReadPorts<
       parentSessionId?: string,
     ): Promise<{ list: Summary[]; etag: string }>;
     session(sessionId: string, signal?: AbortSignal): Promise<View>;
+    /** Long polling only needs the indexed revision, including unflushed writes. */
+    revision(sessionId: string): Promise<number>;
     /** The view and its sync answer from one coherent read. */
     sessionSync(
       sessionId: string,
@@ -148,7 +150,7 @@ export function createSessionReadService<
           : undefined;
       if (revision !== undefined && Number.isFinite(params.waitMs) && Number(params.waitMs) > 0) {
         await ports.revisionWaits.wait(
-          async () => (await ports.repository.session(id)).revision,
+          () => ports.repository.revision(id),
           revision,
           Number(params.waitMs),
           async () =>

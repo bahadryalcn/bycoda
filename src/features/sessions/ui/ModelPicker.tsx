@@ -2,6 +2,7 @@ import { Text } from "../../../shared/ui/Text";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { runSetting, runSettingValue } from "../model/runSettingChoices";
 import { TogglePill } from "./ModelExtras";
+import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Button } from "../../../shared/ui/Button";
 import { SelectTrigger } from "../../../shared/ui/Select";
@@ -155,8 +156,10 @@ type Props = {
    * for callers that discard those changes, e.g. model-routing rows. Panel presentation only.
    */
   hideAgentSettings?: boolean;
-  /** Limit the settings panel to the model's reasoning effort and speed. */
-  settingsScope?: "reasoning-and-speed";
+  /** Limit the panel and trigger summary to the settings this action uses. */
+  settingsScope?: "reasoning-and-speed" | "speed";
+  /** Let a setting change turn the currently inherited choice into an override. */
+  editInheritedSettings?: boolean;
   /** Offer the current selection's extras inside the picker; only where changes are kept. */
   showExtras?: boolean;
   /** Model settings stay readable but locked, e.g. while a turn runs. */
@@ -216,6 +219,7 @@ export function ModelPicker({
   modeControl,
   hideAgentSettings = false,
   settingsScope,
+  editInheritedSettings = false,
   showExtras = false,
   extrasDisabled = false,
   extrasDisabledReason,
@@ -284,7 +288,7 @@ export function ModelPicker({
   const field = presentation === "field";
   const inherit = hideSettings ? undefined : inheritChoice;
   const inheritSelected = inherit?.selected === true;
-  const settingsEnabled = !inheritSelected || settingsScope === "reasoning-and-speed";
+  const settingsEnabled = !inheritSelected || editInheritedSettings;
   // The local default account lives in browser storage, so React reads it through its store.
   const localDefaultAccountId = useSyncExternalStore(
     subscribeProviderAccounts,
@@ -321,14 +325,17 @@ export function ModelPicker({
     if (source.accounts !== undefined) {
       // Not yet reported by the Host: keep the saved account unlabeled rather than "Unavailable".
       if (!accountsKnown) return undefined;
-      const accounts = source.accounts[harness] ?? [];
+      const accounts = distinctProviderAccounts(source.accounts[harness] ?? [], currentAccountId);
       const saved = accounts.find((account) => account.id === currentAccountId);
       if (!saved) return currentAccountId === "default" ? undefined : t("Unavailable Host account");
       return accounts.length > 1 || saved.id !== "default"
         ? accountDisplayLabel(accounts, saved)
         : undefined;
     }
-    const accounts = providerAccountsAtSnapshot(harness, accountsSnapshot);
+    const accounts = distinctProviderAccounts(
+      providerAccountsAtSnapshot(harness, accountsSnapshot),
+      currentAccountId,
+    );
     const known = accounts.some((account) => account.id === currentAccountId);
     if (
       !known &&
@@ -358,7 +365,7 @@ export function ModelPicker({
       return undefined;
     if (source.accounts !== undefined) {
       if (!accountsKnown) return undefined;
-      const accounts = source.accounts[harness] ?? [];
+      const accounts = distinctProviderAccounts(source.accounts[harness] ?? [], selectedAccountId);
       const saved = accounts.find((account) => account.id === selectedAccountId);
       if (!saved)
         return selectedAccountId === "default"
@@ -372,7 +379,10 @@ export function ModelPicker({
           }
         : undefined;
     }
-    const accounts = providerAccountsAtSnapshot(harness, accountsSnapshot);
+    const accounts = distinctProviderAccounts(
+      providerAccountsAtSnapshot(harness, accountsSnapshot),
+      selectedAccountId,
+    );
     const saved = accounts.find((account) => account.id === selectedAccountId);
     if (saved)
       return accounts.length > 1
@@ -423,10 +433,11 @@ export function ModelPicker({
     // In beside-picker mode every option row renders as a toolbar pill, so the
     // menu lists models only.
     if (!open || hideSettings || !settingsEnabled) return [];
-    if (settingsScope === "reasoning-and-speed")
-      return [effortSetting(current), fastSetting(current)].filter(
-        (setting): setting is ModelSetting => setting !== undefined,
-      );
+    if (settingsScope)
+      return [
+        settingsScope === "reasoning-and-speed" ? effortSetting(current) : undefined,
+        fastSetting(current),
+      ].filter((setting): setting is ModelSetting => setting !== undefined);
     // Delegation and Context lead; Fast and Reasoning stay near Model.
     const all = menuSettingsAtRevision(
       {
@@ -466,7 +477,9 @@ export function ModelPicker({
   // Moving option rows into Extras must not hide the current effort next to
   // the model name. Menu placement and the selection summary are independent.
   const triggerEffortSetting =
-    showEffortSummary && !inheritSelected ? effortSetting(current) : undefined;
+    showEffortSummary && !inheritSelected && settingsScope !== "speed"
+      ? effortSetting(current)
+      : undefined;
   const triggerEffortLabel = triggerEffortSetting
     ? settingValueLabel(triggerEffortSetting, values)
     : undefined;
@@ -474,6 +487,14 @@ export function ModelPicker({
     showEffortSummary && !inheritSelected ? fastSetting(current) : undefined;
   const triggerFastOn =
     triggerFastSetting?.kind === "toggle" && settingValue(triggerFastSetting, values) === "true";
+  const triggerSpeedLabel =
+    settingsScope === "speed" &&
+    triggerFastSetting &&
+    settingValue(triggerFastSetting, values) !== triggerFastSetting.value
+      ? runSetting(triggerFastSetting).options.find(
+          (option) => option.value === values[triggerFastSetting.id],
+        )?.label
+      : undefined;
   // Field trigger: Fast is on, off or (without the setting) not offered at all.
   const fastValues = fastToggleValues(triggerFastSetting);
   const triggerFastState: "on" | "off" | undefined = !triggerFastSetting
@@ -492,6 +513,7 @@ export function ModelPicker({
       ? pillSettings(current)
           .filter(
             (setting) =>
+              (!settingsScope || setting === triggerFastSetting) &&
               setting !== triggerEffortSetting &&
               (setting !== triggerFastSetting || triggerFastState === undefined) &&
               !isDelegationSetting(setting) &&
@@ -642,6 +664,7 @@ export function ModelPicker({
       ),
       accountChoices,
       source.accounts,
+      (item) => (item.harness === current.harness ? currentAccountId : undefined),
     );
     if (!models.length) return;
     const selectedIndex = models.findIndex((item) => modelChoiceKey(item) === currentChoiceKey);
@@ -988,7 +1011,13 @@ export function ModelPicker({
                     </Text>
                   ) : null}
 
-                  {triggerFastOn ? (
+                  {triggerSpeedLabel ? (
+                    <Text data-model-fast size="inherit" tone="secondary" className="shrink-0">
+                      {catalogText(t, triggerSpeedLabel)}
+                    </Text>
+                  ) : null}
+
+                  {triggerFastOn && !triggerSpeedLabel ? (
                     <Zap
                       data-model-fast
                       className="icon-xs shrink-0"
@@ -1030,6 +1059,7 @@ export function ModelPicker({
               ? {
                   harness,
                   model,
+                  accountId: currentAccountId,
                   values,
                   onSettingsChange,
                   disabled: extrasDisabled,

@@ -1,6 +1,10 @@
 type Output = string | Uint8Array;
 type Entry = { data: Output; consumed: () => void };
 const PARSER_COMPLETION_PROBE_MS = 2_000;
+// xterm checks its parser time budget between writes. Match the native PTY read size
+// even when replay has combined many reads into a single buffer.
+const PARSER_CHUNK_LENGTH = 32 * 1024;
+const noCredit = () => {};
 /** Ordered parser admission, including a bounded hidden hold. */
 export function terminalOutputBuffer(
   write: (data: Output, consumed?: () => void) => void,
@@ -14,6 +18,23 @@ export function terminalOutputBuffer(
   let size = 0;
   const queue: Entry[] = [];
   let activeDone: (() => void) | undefined;
+  const enqueue = (data: Output, consumed: () => void) => {
+    let offset = 0;
+    while (data.length - offset > PARSER_CHUNK_LENGTH) {
+      let end = offset + PARSER_CHUNK_LENGTH;
+      if (typeof data === "string") {
+        const last = data.charCodeAt(end - 1);
+        if (last >= 0xd800 && last <= 0xdbff) end--;
+        queue.push({ data: data.slice(offset, end), consumed: noCredit });
+      } else {
+        queue.push({ data: data.subarray(offset, end), consumed: noCredit });
+      }
+      offset = end;
+    }
+    const tail =
+      offset === 0 ? data : typeof data === "string" ? data.slice(offset) : data.subarray(offset);
+    queue.push({ data: tail, consumed });
+  };
   const pump = () => {
     if (writing || disposed) return;
     const entry = queue.shift();
@@ -52,7 +73,7 @@ export function terminalOutputBuffer(
       throw error;
     }
   };
-  const flush = (consumed = () => {}) => {
+  const flush = (consumed = noCredit) => {
     const chunks = held;
     held = [];
     size = 0;
@@ -77,20 +98,20 @@ export function terminalOutputBuffer(
         }
         data = combined;
       }
-      queue.push({ data, consumed: end === chunks.length ? consumed : () => {} });
+      enqueue(data, end === chunks.length ? consumed : noCredit);
       start = end;
     }
     pump();
   };
   return {
-    append(data: Output, consumed = () => {}) {
+    append(data: Output, consumed = noCredit) {
       if (disposed) {
         consumed();
         return;
       }
       // Withhold credits during hidden safety drains too, bounding the downstream queue.
       if (visible || writing || queue.length) {
-        queue.push({ data, consumed });
+        enqueue(data, consumed);
         pump();
       } else {
         held.push(data);

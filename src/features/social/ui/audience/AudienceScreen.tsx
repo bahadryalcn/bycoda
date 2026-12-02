@@ -26,7 +26,12 @@ import { OutreachBoard } from "./OutreachBoard";
 import { PeopleTable } from "./PeopleTable";
 import { PersonPanel } from "./PersonPanel";
 import { SegmentBuilder } from "./SegmentBuilder";
-import { removeFromList, suppressPeople, type BulkResult } from "./audienceBulk";
+import {
+  listMemberLimitReason,
+  removeFromList,
+  suppressPeople,
+  type BulkResult,
+} from "./audienceBulk";
 import { deleteCollection } from "./collectionDelete";
 import { collectionKind, listDisplayName } from "./audienceModel";
 import { presentRemoteError } from "../../../connections/public/remoteFailure";
@@ -67,6 +72,7 @@ export function AudienceScreen({ client, onNavigate, projectId }: SocialScreenPr
 
   const activeList = data.lists.find((list) => list.id === listId);
   const selectedIds = [...selected];
+  const memberLimitReason = listMemberLimitReason(selected.size);
   const people: SocialPerson[] = data.people;
 
   /** Empties the selection and says so, so people never lose a selection without being told why. */
@@ -138,6 +144,11 @@ export function AudienceScreen({ client, onNavigate, projectId }: SocialScreenPr
     });
   }
 
+  function removePeopleFromView(personIds: readonly string[]) {
+    data.removePeople(personIds);
+    setSelected((current) => new Set([...current].filter((id) => !personIds.includes(id))));
+  }
+
   async function fillWithAi() {
     setAiBusy(true);
     setError(undefined);
@@ -155,7 +166,7 @@ export function AudienceScreen({ client, onNavigate, projectId }: SocialScreenPr
   }
 
   async function removeSelectedFromList() {
-    if (!activeList || activeList.kind !== "static" || bulkBusy) return;
+    if (!activeList || activeList.kind !== "static" || bulkBusy || memberLimitReason) return;
     const ok = await confirm({
       title: t("Remove from this list?"),
       message: t("The selected people stay in your audience and in any other list."),
@@ -257,6 +268,8 @@ export function AudienceScreen({ client, onNavigate, projectId }: SocialScreenPr
             kind: "item" as const,
             id: "remove",
             label: t("Remove from this list"),
+            disabled: Boolean(memberLimitReason),
+            description: memberLimitReason,
           },
         ]
       : []),
@@ -416,7 +429,6 @@ export function AudienceScreen({ client, onNavigate, projectId }: SocialScreenPr
                 onDelete={(list) => void removeCollection(list)}
               />
               <SearchInput
-                containerClassName="audience-search"
                 appearance="field"
                 aria-label={t("Search people")}
                 placeholder={t("Search by name")}
@@ -439,9 +451,13 @@ export function AudienceScreen({ client, onNavigate, projectId }: SocialScreenPr
                   {t("Loading people…")}
                 </LoadingText>
               ) : null}
-              {data.error ? (
+              {data.error?.searchUnsupported ? (
+                <InlineError action={{ label: t("Clear search"), onClick: () => changeQuery("") }}>
+                  {t("Update the Host to search within this segment.")}
+                </InlineError>
+              ) : data.error ? (
                 <InlineError
-                  details={data.error}
+                  details={data.error.details}
                   retry={{ onRetry: data.reload, label: t("Try again") }}
                 >
                   {t("Could not load people.")}
@@ -475,7 +491,8 @@ export function AudienceScreen({ client, onNavigate, projectId }: SocialScreenPr
                     selected={selected}
                     activePersonId={activePersonId}
                     hasMore={data.hasMore}
-                    loadingMore={data.loadingMore}
+                    loadingMore={data.loadingMore || data.loading}
+                    moreError={data.moreError}
                     onToggle={toggle}
                     onToggleAll={toggleAll}
                     onOpen={setActivePersonId}
@@ -511,10 +528,14 @@ export function AudienceScreen({ client, onNavigate, projectId }: SocialScreenPr
           onClose={() => setActivePersonId(undefined)}
           onChanged={data.patchPerson}
           onDeleted={(personId) => {
-            data.removePeople([personId]);
+            removePeopleFromView([personId]);
             setActivePersonId(undefined);
           }}
-          onMerged={() => data.reload()}
+          onMerged={(person, mergedIds) => {
+            removePeopleFromView(mergedIds);
+            data.patchPerson(person);
+            data.reload();
+          }}
         />
       ) : null}
 
@@ -529,7 +550,7 @@ export function AudienceScreen({ client, onNavigate, projectId }: SocialScreenPr
             setNotice(
               result.unsupported
                 ? undefined
-                : t("{p0} people added, {p1} skipped", {
+                : t("{p0} added, {p1} skipped", {
                     p0: formatNumber(result.collected),
                     p1: formatNumber(result.skipped),
                   }),

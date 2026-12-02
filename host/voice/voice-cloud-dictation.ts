@@ -16,7 +16,7 @@ const NAMES: Record<CloudDictationProvider, string> = {
 const SIGN_IN: Record<CloudDictationProvider, string> = {
   openai: "Sign in to Codex or set OPENAI_API_KEY on bycoda Host.",
   xai: "Sign in to Grok Build (grok login) or set XAI_API_KEY on bycoda Host.",
-  openrouter: "Add an OpenRouter API key in Settings → Voice assistant.",
+  openrouter: "Add an OpenRouter API key in Settings > Dictation.",
 };
 const CERTIFICATE_ERRORS = new Set([
   "CERT_HAS_EXPIRED",

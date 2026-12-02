@@ -389,6 +389,7 @@ export class SocialAudienceStore {
   async listPeople(input: {
     filter?: AudienceFilter;
     listId?: string;
+    search?: string;
     cursor?: string;
     limit?: number;
   }): Promise<Page<SocialPerson>> {
@@ -431,10 +432,11 @@ export class SocialAudienceStore {
       clauses.push(`json_extract(r.value,'$.source') IN (${marks(filter.sources.length)})`);
       values.push(...filter.sources);
     }
-    if (filter.query?.trim()) {
+    for (const query of [filter.query, input.search]) {
+      if (!query?.trim()) continue;
       // shortcut: SQLite LOWER is ASCII-only, so non-ASCII names match case-sensitively; upgrade with a normalized search column.
       clauses.push("LOWER(json_extract(r.value,'$.name')) LIKE ? ESCAPE '\\'");
-      values.push(`%${escapeLike(filter.query.trim().toLowerCase())}%`);
+      values.push(`%${escapeLike(query.trim().toLowerCase())}%`);
     }
     const rows = await this.store.db
       .prepare(

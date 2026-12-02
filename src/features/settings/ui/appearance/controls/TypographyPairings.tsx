@@ -1,6 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, type CSSProperties } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { Button } from "../../../../../shared/ui/Button";
+import { RadioGroup } from "../../../../../shared/ui/RadioGroup";
+import { Text } from "../../../../../shared/ui/Text";
 import { Dices } from "../../../../../shared/ui/icons";
 import { registerBundledFont } from "../../../model/fontFaceLoader";
 import {
@@ -11,7 +13,6 @@ import {
   randomFontPairing,
   type FontEntry,
 } from "../../../model/fontCatalog";
-import { RadioTiles } from "../../RadioTiles";
 import { Group } from "../../../../../shared/ui/settings";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import "./TypographySamples.css";
@@ -48,36 +49,41 @@ export function TypographyPairings({ appearance: a }: { appearance: AppearanceSe
         </Button>
       }
     >
-      <RadioTiles
+      <RadioGroup
         label={t("Pairings")}
+        variant="tiles"
+        tileLayout="preview"
+        tile={{ frame: "preview", layout: "media", motion: "none" }}
         className="font-pairings"
-        tileClassName="font-pairing"
-        value={
-          FONT_PAIRINGS.map(pairKey).find(
-            (key) => key === pairKey({ interfaceFont: p.interfaceFont, codeFont: p.codeFont }),
-          ) ?? ""
-        }
-        onChange={(key) => {
+        value={pairKey(p)}
+        onValueChange={(key) => {
           const pair = FONT_PAIRINGS.find((item) => pairKey(item) === key);
           if (pair) apply(pair.interfaceFont, pair.codeFont);
         }}
         options={FONT_PAIRINGS.map((pair) => ({
           value: pairKey(pair),
-          children: (
-            <>
-              <span
-                className="font-pairing-interface"
+          content: (
+            <span className="font-pairing">
+              <Text
+                tone="primary"
+                size="body"
+                weight="medium"
+                wrap="anywhere"
+                className="font-pairing-family"
                 style={specimenStyle(INTERFACE_FONT_CATALOG, pair.interfaceFont, "sans-serif")}
               >
                 {pair.interfaceFont}
-              </span>
-              <span
-                className="font-pairing-code"
+              </Text>
+              <Text
+                tone="secondary"
+                size="caption"
+                wrap="anywhere"
+                className="font-pairing-family"
                 style={specimenStyle(CODE_FONT_CATALOG, pair.codeFont, "monospace")}
               >
                 {pair.codeFont}
-              </span>
-            </>
+              </Text>
+            </span>
           ),
         }))}
       />
@@ -89,7 +95,9 @@ function specimenStyle(
   catalog: readonly FontEntry[],
   id: string,
   fallback: "sans-serif" | "monospace",
-) {
+): CSSProperties {
   const family = fontFamilyValue(catalog, id);
-  return { fontFamily: family ? `"${family}", ${fallback}` : undefined };
+  return {
+    "--font-pairing-family": family ? `"${family}", ${fallback}` : fallback,
+  } as CSSProperties;
 }

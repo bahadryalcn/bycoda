@@ -48,6 +48,7 @@ import {
 import { DEFAULT_AUTONOMY, type AiAction } from "../../../src/features/social/model/autonomy";
 import type { SocialAccountRequest } from "../../../src/features/social/model/accountRequests";
 import type { SocialList } from "../../../src/features/social/model/audience";
+import type { EmailAccount } from "../../../src/features/social/model/outreach";
 import "../../../src/styles/index.css";
 import type { SocialProgram } from "../../../src/features/social/model/socialProgram";
 const programFixture = new URLSearchParams(location.search).has("programs");
@@ -581,6 +582,22 @@ if (fixtureTikTokBrowser || new URLSearchParams(location.search).has("tiktok")) 
 }
 let projects = [{ id: "demo", cwd: "/demo", name: "Demo project" }];
 let workflowWrites = false;
+const emailAccounts: EmailAccount[] = new URLSearchParams(location.search).has("saved-email")
+  ? [
+      {
+        id: "fixture-email",
+        name: "Fixture Email",
+        from: "sender@example.test",
+        kind: "smtp",
+        host: "smtp.example.test",
+        port: 587,
+        secure: false,
+        unsubscribeUrl: "https://example.test/unsubscribe",
+        createdAt: 0,
+      },
+    ]
+  : [];
+let emailConnectionTests = 0;
 function fixtureCampaignState(campaign: SocialSnapshot["campaigns"][number]) {
   const jobs = snapshot.jobs.filter((job) => job.campaignId === campaign.id);
   for (const status of ["review", "failed", "running"] as const)
@@ -774,7 +791,7 @@ const shellReads: Record<string, (input: Record<string, unknown>) => unknown> = 
   }),
   "sequences.stats": () => ({ sent: 0, replied: 0, positive: 0, optedOut: 0, failed: 0 }),
   "enrollments.list": () => ({ items: [] }),
-  "email.accounts.list": () => ({ items: [] }),
+  "email.accounts.list": () => ({ items: structuredClone(emailAccounts) }),
   "suppressions.list": () => ({ items: [] }),
   "inbox.unified": () => ({
     items:
@@ -1584,12 +1601,25 @@ Object.assign(window, {
     unregisterCallback: () => {},
     invoke: async (command: string, args: Record<string, unknown> = {}) => {
       calls.push({ command, args });
+      if (
+        command === "local_host_connect" &&
+        new URLSearchParams(location.search).has("live-stream")
+      )
+        return {
+          id: "fixture",
+          name: "Demo host",
+          endpoint: "http://127.0.0.1:1",
+          environmentId: "fixture",
+          providers: [],
+          capabilities: ["liveStream.v1"],
+        };
       if (command === "remote_machines")
         return [
           {
             id: "fixture",
             name: "Demo host",
             endpoint: "http://127.0.0.1:1",
+            localHost: true,
             environmentId: "fixture",
             providers: [],
             capabilities: [],
@@ -1598,6 +1628,29 @@ Object.assign(window, {
       if (command === "plugin:event|listen") return 1;
       if (command === "social_authority_status") return null;
       if (command === "remote_request") {
+        if (args.method === "liveStream.status")
+          return {
+            connection: { platform: "tiktok", channel: "", attempts: 0, status: "idle" },
+            snapshot: {
+              viewers: 0,
+              totals: { diamonds: 0, gifts: 0, comments: 0, likes: 0, follows: 0, peakViewers: 0 },
+              topGifters: [],
+            },
+            obs: { configured: true, streaming: false, scene: "Studio" },
+            eulerKeyConfigured: false,
+            events: [],
+          };
+        if (args.method === "liveStream.report") return null;
+        if (args.method === "liveStream.live.status")
+          return { state: "idle", canStop: false, destinations: [] };
+        if (args.method === "liveStream.live.accounts")
+          return {
+            accounts: Array.from({ length: 7 }, (_, index) => ({
+              accountId: `channel-${index + 1}`,
+              platform: index > 4 ? "tiktok" : "youtube",
+              label: `Fixture channel ${index + 1}`,
+            })),
+          };
         if (args.method === "environment.describe")
           return {
             protocolVersion: 1,
@@ -1616,7 +1669,7 @@ Object.assign(window, {
               "antigravity",
               "acp",
             ],
-            capabilities: ["social.v1", "sessions.contextReplay.v1"],
+            capabilities: ["social.v1", "sessions.contextReplay.v1", "liveStream.v1"],
           };
         if (args.method === "models.list")
           return {
@@ -2859,7 +2912,36 @@ Object.assign(window, {
                 : (snapshot.policies?.global ?? {}),
             };
           const input = params.input ?? {};
-          if (telegramChannelFixture && params.action === "campaigns.schedule") {
+          if (params.action.startsWith("email.accounts.") && emailAccounts.length) {
+            const account = emailAccounts[0];
+            switch (params.action) {
+              case "email.accounts.save":
+                if (input.id !== account.id || "secret" in input)
+                  throw new Error("Fixture expected an edit without a replacement credential.");
+                account.name = String(input.name);
+                return structuredClone(account);
+              case "email.accounts.test":
+                if (input.accountId !== account.id)
+                  throw new Error("Fixture sender did not match.");
+                if (++emailConnectionTests === 1)
+                  throw new Error("Fixture server was unavailable.");
+                return { ok: true };
+              case "email.accounts.remove":
+                if (input.accountId !== account.id)
+                  throw new Error("Fixture sender did not match.");
+                emailAccounts.splice(0, 1);
+                return { removed: true };
+            }
+          }
+          if (params.action === "campaigns.scheduleReviewed") {
+            const campaign = snapshot.campaigns.find((item) => item.id === input.id);
+            if (!campaign || input.expectedRevision !== campaign.revision)
+              throw new Error("Fixture reviewed campaign revision changed.");
+          }
+          if (
+            telegramChannelFixture &&
+            ["campaigns.schedule", "campaigns.scheduleReviewed"].includes(params.action)
+          ) {
             const campaign = snapshot.campaigns.find((c) => c.id === input.id);
             if (
               !campaign ||

@@ -96,8 +96,25 @@ it("reads an unchanged session source epoch without opening a write transaction"
   const transaction = vi.spyOn(store, "transaction");
   const first = await runtime.sessionSourceEpoch("s1");
   expect(transaction).toHaveBeenCalledTimes(1);
+  const readScope = store.db.readScope.bind(store.db);
+  let admitted = 0;
+  let active = false;
+  const read = vi.spyOn(store.db, "readScope").mockImplementation((work, signal) => {
+    if (!active) admitted++;
+    return readScope(async () => {
+      const nested = active;
+      active = true;
+      try {
+        return await work();
+      } finally {
+        active = nested;
+      }
+    }, signal);
+  });
   expect(await runtime.sessionSourceEpoch("s1")).toBe(first);
   expect(await runtime.sessionSourceEpoch("s1")).toBe(first);
+  read.mockRestore();
+  expect(admitted).toBe(2);
   expect(transaction).toHaveBeenCalledTimes(1);
   runtime.invalidateSessionSource("s1");
   const changed = await runtime.sessionSourceEpoch("s1");

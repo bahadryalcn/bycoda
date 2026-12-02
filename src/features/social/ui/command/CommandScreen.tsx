@@ -57,13 +57,20 @@ export function CommandScreen({
         ) : null}
         <CommandInput
           text={state.text}
-          busy={!!state.busy}
+          busy={state.busy === "plan"}
+          disabled={!!state.busy && state.busy !== "plan"}
           onChange={state.setText}
           onSubmit={state.submit}
         />
       </div>
       {modelRequired ? (
-        <AiSetupCard busy={state.busy === "model"} onSave={state.saveModel} />
+        <AiSetupCard
+          key={state.scopeKey}
+          busy={state.busy === "model"}
+          disabled={!!state.busy && state.busy !== "model"}
+          error={state.modelError}
+          onSave={state.saveModel}
+        />
       ) : null}
       {state.error && !modelRequired ? (
         <InlineError details={state.error}>
@@ -86,12 +93,13 @@ export function CommandScreen({
               plan={state.plan}
               results={state.results}
               approved={state.approved}
-              busy={!!state.busy}
+              busy={state.busy === "run"}
+              disabled={!!state.busy && state.busy !== "run"}
               onApprove={state.approve}
               onRun={state.runPlan}
             />
           ) : null}
-          <ActivityFeed items={state.actions} onUndo={state.undo} />
+          <ActivityFeed items={state.actions} busy={!!state.busy} onUndo={state.undo} />
           <CollectionFooter
             hasMore={!!state.next}
             loading={state.loadingMore}
@@ -127,7 +135,13 @@ export function CommandScreen({
               onCountChange={setHumanCount}
             />
           </WaitingForYou>
-          <ReportPanel report={state.report} busy={!!state.busy} onLoad={state.loadReport} />
+          <ReportPanel
+            key={state.scopeKey}
+            report={state.report}
+            busy={state.busy === "report"}
+            disabled={!!state.busy && state.busy !== "report"}
+            onLoad={state.loadReport}
+          />
         </aside>
       </div>
     </div>

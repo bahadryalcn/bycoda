@@ -42,6 +42,7 @@ import { outboxFixture } from "./remoteSessionOutboxFixture";
 import { effort, settle, tooltipText, typeText } from "./RemoteSession.test-support";
 import {
   cachedDescriptors,
+  describeSessionHost,
   preloadRemoteSession,
   resetRemoteSessionCachesForTests,
 } from "../model/remoteSessionSnapshotCache";
@@ -2112,12 +2113,72 @@ describe("warm session open identity", () => {
     expect(transcriptReads()).toBeGreaterThan(0);
   });
 
+  it("shares the cold identity read between sessions opened on the same machine", async () => {
+    openExistingChat();
+    adoptRemoteMachineInventory([machine]);
+    const secondShell = { ...shell(), id: "shell-2" };
+    rememberRemoteSession(secondShell.id, "other-host-session");
+    let release!: () => void;
+    describeDelay = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await act(async () =>
+        root.render(
+          createElement(
+            Fragment,
+            null,
+            [shell(), secondShell].map((session) =>
+              createElement(RemoteSession, {
+                key: session.id,
+                shell: session,
+                visible: true,
+                onOpenFile: vi.fn(),
+                onOpenDiff: vi.fn(),
+                onOpenPlan: vi.fn(),
+                render: () => null,
+              }),
+            ),
+          ),
+        ),
+      );
+      await settle();
+      expect(sessionDescribes()).toBe(1);
+    } finally {
+      await act(async () => release());
+    }
+    await settle();
+    expect(transcriptReads()).toBeGreaterThan(0);
+  });
+
   it("describes again after the connection generation changes", async () => {
     await openExisting();
     await act(async () => root.render(null));
     invalidateConnection("env");
     await reopen();
     expect(sessionDescribes()).toBe(1);
+  });
+
+  it("keeps a retired pending describe from answering a new connection", async () => {
+    adoptRemoteMachineInventory([machine]);
+    let release!: () => void;
+    describeDelay = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const old = describeSessionHost(machine.id).catch((error: unknown) => error);
+    try {
+      await vi.waitFor(() => expect(sessionDescribes()).toBe(1));
+      invalidateConnection(machine.environmentId);
+      describeDelay = undefined;
+      const current = await describeSessionHost(machine.id);
+      expect(sessionDescribes()).toBe(2);
+      release();
+      expect(await old).toBeInstanceOf(Error);
+      expect(cachedDescriptors.get(machine.id)).toBe(current);
+    } finally {
+      release();
+      await old;
+    }
   });
 
   it("refreshes the provider descriptor on reopen after its freshness window", async () => {
@@ -3509,7 +3570,7 @@ function offerRemoteAccounts(includeDefault = true) {
     accounts: {
       codex: [
         ...(includeDefault ? [{ id: "default", label: "Host default" }] : []),
-        { id: "remote-work", label: "Remote work" },
+        { id: "remote-work", label: "Remote work", isDefault: true },
       ],
     },
   };
@@ -4545,8 +4606,9 @@ slow("keeps Send and the composer usable while an older remote page is loading",
   );
 });
 
-it("does not poll transcript content for a hidden machine.changes session", async () => {
+it("waits for visibility before reading a remote transcript and subscribing to its changes", async () => {
   lazyHistorySupported = true;
+  openExistingChat();
   await render(shell(), { visible: false });
   expect(
     vi.mocked(invoke).mock.calls.some(([, input]) => {
@@ -4554,6 +4616,22 @@ it("does not poll transcript content for a hidden machine.changes session", asyn
       return method === "sessions.sync" || method === "sessions.page" || method === "models.list";
     }),
   ).toBe(false);
+  await render(shell(), { visible: true });
+  await conversationLoaded();
+  await vi.waitFor(() =>
+    expect(
+      vi.mocked(invoke).mock.calls.some(([, input]) => {
+        const request = input as {
+          method?: string;
+          params?: { sessions?: { sessionId: string }[] };
+        };
+        return (
+          request?.method === "machine.changes" &&
+          request.params?.sessions?.some(({ sessionId }) => sessionId === "host-session")
+        );
+      }),
+    ).toBe(true),
+  );
 });
 
 it("uses ready models while discovery continues and stops catalog polling when hidden", async () => {

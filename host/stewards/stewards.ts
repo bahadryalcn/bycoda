@@ -24,7 +24,10 @@ import type { HostEngine } from "../engine";
 import type { SessionRunEngine } from "../sessions/sessionRuns";
 import type { HostStore } from "../store";
 import type { HostTasks } from "../tasks/tasks";
-import type { HostAutomationRun } from "../../src/features/automations/model/hostAutomations";
+import type {
+  HostAutomationInput,
+  HostAutomationRun,
+} from "../../src/features/automations/model/hostAutomations";
 
 type StewardExtras = RoutedRun & { deliveryApprovalRequired?: boolean; providerAccountId?: string };
 /** What clients read: the definition with its automation's schedule. */
@@ -100,31 +103,38 @@ export class HostStewards {
   async bindAutomations(automations: HostAutomations): Promise<void> {
     await Promise.all([this.ready, automations.ready]);
     this.automations = automations;
+    const boundScan = async (stewardId: string) => {
+      const automationId = this.migrated.get(stewardId);
+      const automation =
+        automationId && (await automations.list()).find(({ id }) => id === automationId);
+      if (!automation) throw new Error("Steward automation is unavailable.");
+      return automation;
+    };
     automations.projectScan = {
       create: async (input) => {
         if (await this.find(input.id)) throw new Error("Project scan ID already exists.");
-        const steward = await this.save({
-          ...input,
-          focus: input.prompt,
-          time: input.time ?? "09:00",
-        });
-        const id = this.migrated.get(steward.id);
-        const automation = id && (await automations.list()).find((item) => item.id === id);
-        if (!automation) throw new Error("Project scan creation failed.");
-        return automation;
+        const steward = await this.saveDefinition(
+          { ...input, focus: input.prompt, time: input.time ?? "09:00" },
+          input,
+        );
+        return boundScan(steward.id);
       },
       update: async (input, id) => {
         const previous = (await this.list()).find((item) => item.id === id);
         if (!previous || previous.projectId !== input.projectId)
           throw new Error("Project scan source is missing or belongs to another project.");
-        await this.save({
-          ...previous,
-          ...input,
-          id,
-          focus: input.prompt,
-          time: input.time ?? "09:00",
-          expectedConfiguration: previous,
-        });
+        await this.saveDefinition(
+          {
+            ...previous,
+            ...input,
+            id,
+            focus: input.prompt,
+            time: input.time ?? "09:00",
+            expectedConfiguration: previous,
+          },
+          input,
+        );
+        return boundScan(id);
       },
       prepare: async (id) => {
         const steward = await this.find(id);
@@ -199,6 +209,8 @@ export class HostStewards {
     const automations = new Map((await this.automations.list()).map((item) => [item.id, item]));
     return definitions.map((steward) => {
       const automation = automations.get(this.migrated.get(steward.id) ?? "");
+      const status = automation?.lastRunStatus;
+      const active = status === "pending" || status === "running";
       return automation
         ? {
             ...steward,
@@ -210,12 +222,11 @@ export class HostStewards {
             enabled: automation.enabled,
             nextRunAt: automation.nextRunAt,
             lastRunAt: automation.lastRunAt ?? steward.lastRunAt,
-            lastRunStatus:
-              automation.lastRunStatus === "pending"
-                ? steward.lastRunStatus
-                : (automation.lastRunStatus ?? steward.lastRunStatus),
+            lastRunStatus: status === "pending" ? "running" : (status ?? steward.lastRunStatus),
             lastRunError: automation.lastRunError,
-            lastSessionId: automation.lastSessionId ?? steward.lastSessionId,
+            lastSessionId: active
+              ? automation.lastSessionId
+              : (automation.lastSessionId ?? steward.lastSessionId),
           }
         : (steward as HostSteward);
     });
@@ -229,11 +240,18 @@ export class HostStewards {
   }
 
   /** Adds or edits a steward. A project has at most one. */
-  async save(raw: unknown): Promise<HostSteward> {
+  save(raw: unknown): Promise<HostSteward> {
+    return this.saveDefinition(raw);
+  }
+
+  private async saveDefinition(
+    raw: unknown,
+    automationInput?: HostAutomationInput,
+  ): Promise<HostSteward> {
     await this.ready;
     // The schedule is stored only on the bound project-scan automation.
     if (!this.automations) throw new Error("Steward automation is unavailable.");
-    return this.store.db.scope(async () => {
+    return this.store.transaction(async () => {
       const input = parseHostSteward(raw);
       await this.store.project(input.projectId);
       const current = await this.list();
@@ -260,13 +278,16 @@ export class HostStewards {
         createdAt: previous?.createdAt ?? now,
         updatedAt: Math.max(now, (previous?.updatedAt ?? -1) + 1),
       });
-      this.migrated.set(
-        saved.id,
-        await migrateSteward(this.store, saved, {
-          ...schedule,
-          nextRunAt: nextAutomationRunAt(schedule, now),
-        }),
+      const automationId = await migrateSteward(
+        this.store,
+        saved,
+        { ...schedule, nextRunAt: nextAutomationRunAt(schedule, now) },
+        automationInput,
       );
+      if (!this.migrated.has(saved.id)) {
+        this.migrated.set(saved.id, automationId);
+        this.store.afterRollback(() => this.migrated.delete(saved.id));
+      }
       const listed = (await this.list()).find((item) => item.id === saved.id);
       if (!listed) throw new Error("Steward automation is unavailable.");
       return listed;
@@ -287,12 +308,14 @@ export class HostStewards {
 
   private async removeDefinition(id: string): Promise<void> {
     const steward = await this.find(id);
-    this.migrated.delete(id);
     if (!steward) return;
     await this.store.db.checkAuthorization();
     const deleted = await this.store.db.prepare("DELETE FROM stewards WHERE id=?").run(id);
     if (Number(deleted.changes) > 0)
-      this.store.afterCommit(() => this.onDelete?.({ id, projectId: steward.projectId }));
+      this.store.afterCommit(() => {
+        this.migrated.delete(id);
+        this.onDelete?.({ id, projectId: steward.projectId });
+      });
   }
 
   /** Starts a run now, whatever the schedule says. */
@@ -326,9 +349,7 @@ export class HostStewards {
 
     const automationId = this.migrated.get(id);
     if (!automationId || !this.automations) throw new Error("Steward automation is unavailable.");
-    const active = (await this.automations.runs(automationId)).find(
-      (run) => run.status === "pending" || run.status === "running",
-    );
+    const active = await this.automations.activeRun(automationId);
     if (!active) throw new Error("Steward has no active run.");
     return this.automations.stopRun(automationId, active.id);
   }

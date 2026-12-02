@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as fontFaceLoader from "./fontFaceLoader";
 import {
   APPEARANCE_DEFAULTS,
   APPEARANCE_PREFERENCES_EVENT,
@@ -363,5 +364,19 @@ describe("appearance preferences", () => {
     applyAppearancePreferences({ ...legacy, interfaceFont: "System", codeFont: "System" });
     expect(document.documentElement.style.getPropertyValue("--font-sans")).toBe("");
     expect(document.documentElement.dataset.codeLigatures).toBe("on");
+  });
+
+  it("preloads the resolved bundled family for a terminal-only font on startup", () => {
+    const preload = vi.spyOn(fontFaceLoader, "preloadBundledFont");
+    try {
+      applyAppearancePreferences({
+        ...APPEARANCE_DEFAULTS,
+        terminalFontSource: "custom",
+        terminalFont: "Roboto Mono",
+      });
+      expect(preload).toHaveBeenCalledWith("Roboto Mono Variable");
+    } finally {
+      preload.mockRestore();
+    }
   });
 });

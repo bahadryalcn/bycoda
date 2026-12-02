@@ -64,9 +64,13 @@ function fixture(answers?: Answer[]) {
   });
   stores.push(secrets);
   const { desktop, calls } = desktopFixture(answers);
+  const projectNames = new Map([
+    ["p1", "Clinic"],
+    ["p2", "Other"],
+  ]);
   const store = {
     async project(id: string) {
-      return { id, cwd: id === "p1" ? cwd : "C:/work/project" } as never;
+      return { id, name: projectNames.get(id), cwd } as never;
     },
     async session(id: string) {
       return { id, projectId: id === "other" ? "p2" : "p1", session: {} } as never;
@@ -81,7 +85,7 @@ function fixture(answers?: Answer[]) {
       actor,
       allowed,
     );
-  return { tools, secrets, map, calls, directory, request, allowed, cwd };
+  return { tools, secrets, map, calls, directory, request, allowed, cwd, projectNames };
 }
 
 describe("ConversationSecretTools", () => {
@@ -149,13 +153,86 @@ describe("ConversationSecretTools", () => {
     const { request, map, calls } = fixture();
     const result = (await request()) as { secretRef: string; name: string; expiresAt: number };
     expect(Object.keys(result).sort()).toEqual(["expiresAt", "name", "secretRef"]);
-    expect(result.name).toBe("NPM_TOKEN");
+    expect(result.name).toBe("CLINIC_NPM_TOKEN");
     expect(result.expiresAt).toBeNull();
     expect(JSON.stringify(result)).not.toContain(VALUE);
     expect(map.get(result.secretRef)).toBe(VALUE);
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ sessionId: "s1" });
-    expect(calls[0]?.input).toEqual({ name: "NPM_TOKEN", purpose: "publish" });
+    expect(calls[0]?.input).toEqual({ name: "CLINIC_NPM_TOKEN", purpose: "publish" });
+  });
+
+  it("keeps identical credential names separate across projects, including saved inventory", async () => {
+    const f = fixture();
+    const name = "RESEND_API_KEY";
+    const first = await f.request({ name });
+    const other = { ...principal("other"), projectId: "p2" };
+    const second = await f.request({ name }, other);
+    expect(first).toMatchObject({ name: "CLINIC_RESEND_API_KEY" });
+    expect(second).toMatchObject({ name: "OTHER_RESEND_API_KEY" });
+    expect(f.calls.map(({ input }) => input.name)).toEqual([
+      "CLINIC_RESEND_API_KEY",
+      "OTHER_RESEND_API_KEY",
+    ]);
+    expect(await f.tools.ownerList()).toMatchObject([
+      { projectId: "p1", name: "CLINIC_RESEND_API_KEY" },
+      { projectId: "p2", name: "OTHER_RESEND_API_KEY" },
+    ]);
+    await expect(f.tools.call("secrets.list", {}, other, f.allowed)).resolves.toMatchObject({
+      secrets: [second],
+    });
+  });
+
+  it("reuses prequalified names and finds the same credential after a project rename", async () => {
+    const f = fixture();
+    const first = (await f.request({ name: "CLINIC_RESEND_API_KEY" })) as { secretRef: string };
+    expect(first).toMatchObject({ name: "CLINIC_RESEND_API_KEY" });
+    f.projectNames.set("p1", "Clinic Services");
+    await expect(f.request({ requestId: "renamed", name: "RESEND_API_KEY" })).resolves.toEqual({
+      ...first,
+      reused: true,
+    });
+    expect(f.calls).toHaveLength(1);
+    await expect(
+      f.request({ requestId: "replace", name: "CLINIC_RESEND_API_KEY", replace: true }),
+    ).resolves.toMatchObject({ name: "CLINIC_SERVICES_RESEND_API_KEY" });
+    expect(f.map.has(first.secretRef)).toBe(false);
+  });
+
+  it("reuses an older unqualified credential and qualifies it on replacement", async () => {
+    const f = fixture();
+    const legacy = await f.secrets.create({
+      sessionId: "s1",
+      projectId: "p1",
+      requestId: "old",
+      signature: "test",
+      name: "NPM_TOKEN",
+      purpose: "publish",
+      value: VALUE,
+    });
+    await expect(f.request({ name: "CLINIC_NPM_TOKEN" })).resolves.toEqual({
+      ...legacy,
+      reused: true,
+    });
+    expect(f.calls).toHaveLength(0);
+    await expect(f.request({ requestId: "rotate", replace: true })).resolves.toMatchObject({
+      name: "CLINIC_NPM_TOKEN",
+    });
+  });
+
+  it("keeps one saved credential when two owner prompts resolve for the same name", async () => {
+    const answer = Promise.withResolvers<{ value: string }>();
+    const f = fixture([answer.promise]);
+    const results = Promise.allSettled([
+      f.request({ name: "RESEND_API_KEY" }),
+      f.request({ requestId: "second", name: "CLINIC_RESEND_API_KEY" }, principal("s2")),
+    ]);
+    await vi.waitFor(() => expect(f.calls).toHaveLength(2));
+    answer.resolve({ value: VALUE });
+    const settled = await results;
+    expect(settled.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(f.map.size).toBe(1);
+    expect(await f.tools.ownerList()).toMatchObject([{ name: "CLINIC_RESEND_API_KEY" }]);
   });
 
   it("replays the earlier result for the same requestId without prompting again", async () => {
@@ -194,7 +271,7 @@ describe("ConversationSecretTools", () => {
     const again = await request({ requestId: "req-2", name: " npm_token " }, principal("s2"));
     expect(again).toEqual({
       secretRef: first.secretRef,
-      name: "NPM_TOKEN",
+      name: "CLINIC_NPM_TOKEN",
       expiresAt: null,
       reused: true,
     });
@@ -402,8 +479,8 @@ describe("ConversationSecretTools", () => {
         env: { TOKEN: secretRef },
       });
       expect(result).toMatchObject({ exitCode: 0, timedOut: false, truncated: false });
-      expect(result.stdout).toBe("t=[secret:NPM_TOKEN]");
-      expect(result.stderr).toBe("[secret:NPM_TOKEN]");
+      expect(result.stdout).toBe("t=[secret:CLINIC_NPM_TOKEN]");
+      expect(result.stderr).toBe("[secret:CLINIC_NPM_TOKEN]");
       expect(JSON.stringify(result)).not.toContain(VALUE);
     });
 
@@ -430,7 +507,7 @@ describe("ConversationSecretTools", () => {
         principal(),
         f.allowed,
       )) as { stdout: string };
-      expect(result.stdout).toBe("[secret:OTHER]");
+      expect(result.stdout).toBe("[secret:CLINIC_OTHER]");
     });
 
     it("kills the command at the deadline", async () => {
@@ -494,7 +571,7 @@ describe("ConversationSecretTools", () => {
     const { request, tools } = fixture();
     await request();
     expect(await tools.redact("p1", { text: `x ${VALUE} y`, n: 1 })).toEqual({
-      text: "x [secret:NPM_TOKEN] y",
+      text: "x [secret:CLINIC_NPM_TOKEN] y",
       n: 1,
     });
     const untouched = { text: VALUE };

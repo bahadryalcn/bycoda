@@ -20,7 +20,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("opens the team's work on the Work board from its menu", () => {
+it.each(["cards", "list"] as const)("offers work and editing directly in %s", (layout) => {
   const onPick = vi.fn();
   host = document.createElement("div");
   document.body.append(host);
@@ -31,18 +31,18 @@ it("opens the team's work on the Work board from its menu", () => {
       createElement(CrewTeamItem, {
         crew,
         runs: [],
-        layout: "list",
+        layout,
         canOpenCoordinator: false,
         onStart: () => {},
+        onOpenRun: () => {},
         onPick,
       }),
     ),
   );
-  act(() => host!.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click());
-  const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find((entry) =>
-    entry.textContent?.includes("View team work"),
-  );
-  act(() => item!.click());
+  const buttons = [...host.querySelectorAll("button")];
+  act(() => buttons.find((button) => button.textContent === "Crew work")!.click());
   expect(board).toHaveBeenCalledWith({ crewId: "d1" });
   expect(onPick).not.toHaveBeenCalled();
+  act(() => buttons.find((button) => button.textContent === "Edit crew")!.click());
+  expect(onPick).toHaveBeenCalledWith("edit");
 });

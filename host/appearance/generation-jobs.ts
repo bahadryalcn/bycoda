@@ -146,6 +146,8 @@ export class AppearanceJobs {
     const limit = params.kind === "themes" ? 500 : params.kind === "image" ? 600 : 2000;
     if (params.prompt.length > limit)
       throw new Error(`This prompt must be at most ${limit} characters.`);
+    if (params.review && params.kind !== "themes")
+      throw new Error("Only themes can be reviewed as a conversation sample.");
     const key = { owner: keys[0], jobId: params.jobId, kind: params.kind };
     const fenced = this.fences.delete(id);
     if (!fenced) this.checkLimits(keys);
@@ -160,6 +162,7 @@ export class AppearanceJobs {
         name: params.name,
         prompt: params.prompt,
         ...(params.kind === "image" ? { imageProvider: params.imageProvider ?? "codex" } : {}),
+        ...(params.review ? { revision: true } : {}),
         status: fenced ? "cancelled" : "running",
         startedAt,
       },

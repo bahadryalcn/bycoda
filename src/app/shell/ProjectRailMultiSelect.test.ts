@@ -12,6 +12,7 @@ import { hostProjectId } from "../../features/sync/model/syncProjectId";
 import { loadProjectRailOrder, saveProjectRailOrder } from "../../features/projects/model/recents";
 import {
   loadProjectGroupAssignments,
+  saveProjectGroupAssignments,
   saveProjectGroups,
 } from "../../features/projects/model/projectGroups";
 
@@ -40,7 +41,6 @@ it("collapses Groups and Projects independently and restores their saved state",
     act(async () =>
       root.render(
         createElement(ProjectRail, {
-          // No active project: a collapsed section opens for the active one (next test).
           cwd: "~",
           recents: [{ path: "/a", openedAt: 1 }],
           onSelectProject: vi.fn(),
@@ -87,7 +87,7 @@ it("collapses Groups and Projects independently and restores their saved state",
   }
 });
 
-it("shows a collapsed Projects section open for the active project until it is closed by hand", async () => {
+it("keeps Projects collapsed while switching active projects", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
   localStorage.setItem(
@@ -120,13 +120,57 @@ it("shows a collapsed Projects section open for the active project until it is c
     JSON.parse(localStorage.getItem("bycoda.projectRailSectionCollapse")!).projects;
   try {
     await render("/a");
-    expect(body().hidden).toBe(false);
-    expect(saved()).toBe(true);
-    act(() => toggle().click());
     expect(body().hidden).toBe(true);
     expect(saved()).toBe(true);
     await render("/b");
+    expect(body().hidden).toBe(true);
+    act(() => toggle().click());
     expect(body().hidden).toBe(false);
+    expect(saved()).toBe(false);
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps nested project groups collapsed when their projects become active", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
+  saveProjectGroups([
+    { id: "team", name: "Team", collapsed: true },
+    { id: "tools", name: "Tools", parentId: "team", collapsed: true },
+  ]);
+  saveProjectGroupAssignments({ "/a": "tools", "/b": "tools" });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const render = (cwd: string) =>
+    act(async () =>
+      root.render(
+        createElement(ProjectRail, {
+          cwd,
+          recents: [
+            { path: "/a", openedAt: 1 },
+            { path: "/b", openedAt: 2 },
+          ],
+          onSelectProject: vi.fn(),
+          onOpenProject: vi.fn(),
+        }),
+      ),
+    );
+  const toggle = (id: string) =>
+    container.querySelector<HTMLButtonElement>(
+      `[data-project-group="${id}"] button[aria-expanded]`,
+    )!;
+  try {
+    await render("/a");
+    expect(toggle("team").getAttribute("aria-expanded")).toBe("false");
+    act(() => toggle("team").click());
+    expect(toggle("tools").getAttribute("aria-expanded")).toBe("false");
+    await render("/b");
+    expect(toggle("tools").getAttribute("aria-expanded")).toBe("false");
+    expect(container.querySelector("[data-project-path]")).toBeNull();
   } finally {
     act(() => root.unmount());
     container.remove();

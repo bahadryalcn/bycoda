@@ -12,6 +12,42 @@
 .ai-studio-composer {
   gap: 0.5rem;
 }
+.studio-creation,
+.studio-inputs,
+.theme-review {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--ui-space-3, 0.75rem);
+  min-inline-size: 0;
+}
+.studio-tab-panel {
+  padding-block-start: var(--ui-space-4, 1rem);
+}
+.studio-nav {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  padding-block-end: var(--ui-space-2, 0.5rem);
+}
+.studio-kind {
+  justify-self: start;
+  max-inline-size: 100%;
+}
+@media (width >= 48rem) {
+  .studio-creation[data-kind="themes"] {
+    grid-template-columns: minmax(17rem, 2fr) minmax(0, 3fr);
+    gap: var(--ui-space-5, 1.25rem);
+  }
+}
+.theme-review-canvas {
+  display: block;
+  inline-size: 100%;
+  max-inline-size: 34rem;
+  block-size: auto;
+  border: 1px solid var(--color-stroke);
+  border-radius: var(--ui-control-radius);
+}
 .design-studio-column {
   gap: 0.75rem;
 }
@@ -58,4 +94,14 @@
 }
 .design-studio-motion .crew-scene {
   inline-size: 100%;
+}
+.design-studio-working-sample {
+  position: absolute;
+  inset-block-end: var(--space-3);
+  justify-self: center;
+}
+.design-studio-working-sample:only-child {
+  position: relative;
+  inset-block-end: auto;
+  inline-size: min(80%, 18rem);
 }

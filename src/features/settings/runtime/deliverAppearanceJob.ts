@@ -7,6 +7,7 @@ import { parseThemeSuggestions, type ThemeSuggestion } from "../model/themeSugge
 import type { ChipImage } from "../ui/appearance/controls/ThemeGenerator";
 import {
   generatorSession,
+  readGeneratorValue,
   writeGeneratorValue,
 } from "../ui/appearance/controls/themeGeneratorSession";
 import type { AppearanceJobView } from "./appearanceJobs";
@@ -50,10 +51,36 @@ export function replaceSuggestions(suggestions: ThemeSuggestion[], prompt: strin
   generatorSession.bumpBatch();
   generatorSession.invalidateImageIntent();
   writeGeneratorValue<number | null>("selectedIndex", null, null);
+  writeGeneratorValue<number | null>("reviewIndex", null, null);
+  writeGeneratorValue<Record<string, number>>("reviewJobIndices", {}, {});
+  writeGeneratorValue<Record<number, string>>("reviewPrompts", {}, {});
   writeGeneratorValue<Record<number, ChipImage>>("chipImages", {}, {});
   writeGeneratorValue<string | null>("imageFailure", null, null);
   writeGeneratorValue("suggestionPrompt", prompt, "");
   writeGeneratorValue<ThemeSuggestion[]>("suggestions", suggestions, []);
+}
+
+/** A review adds a candidate and selects it. Reopening the same review only selects its result. */
+export function presentReviewedThemes(
+  jobId: string,
+  suggestions: ThemeSuggestion[],
+  prompt: string,
+) {
+  const indices = readGeneratorValue<Record<string, number>>("reviewJobIndices", {});
+  let index = indices[jobId];
+  if (index === undefined) {
+    const existing = readGeneratorValue<ThemeSuggestion[]>("suggestions", []);
+    const nextIndex = existing.length;
+    writeGeneratorValue("suggestions", [...existing, ...suggestions], []);
+    writeGeneratorValue("reviewJobIndices", { ...indices, [jobId]: nextIndex }, {});
+    writeGeneratorValue<Record<number, string>>(
+      "reviewPrompts",
+      (current) => ({ ...current, [nextIndex]: prompt }),
+      {},
+    );
+    index = nextIndex;
+  }
+  writeGeneratorValue("reviewIndex", index, null);
 }
 
 /** Puts a result where it belongs, unless that would replace a draft with unsaved edits. */
@@ -63,7 +90,10 @@ export function placeJobContent(
   jobs: readonly AppearanceJobView[],
 ) {
   const { image, draft } = content;
-  if (content.suggestions) replaceSuggestions(content.suggestions, job.prompt);
+  if (content.suggestions && job.revisionOf) {
+    if (job.revisionOf.batch !== generatorSession.batch()) return;
+    presentReviewedThemes(job.jobId, content.suggestions, job.prompt);
+  } else if (content.suggestions) replaceSuggestions(content.suggestions, job.prompt);
   else if (image && job.look) {
     const { batch, index } = job.look;
     if (batch === generatorSession.batch())

@@ -33,12 +33,20 @@ export function toggleRailSectionCollapse(id: CollapsibleRailSection, collapsed?
 }
 
 /** The rail's reorderable sections, in their default order. */
-export const RAIL_SECTION_IDS = ["last-sessions", "pinned", "groups", "crews", "projects"] as const;
+export const RAIL_SECTION_IDS = [
+  "last-sessions",
+  "no-project",
+  "pinned",
+  "groups",
+  "crews",
+  "projects",
+] as const;
 
 export type RailSectionId = (typeof RAIL_SECTION_IDS)[number];
 
 export const RAIL_SECTION_LABELS: Record<RailSectionId, string> = {
-  "last-sessions": "Last sessions",
+  "last-sessions": "All sessions",
+  "no-project": "No project",
   pinned: "Pinned",
   groups: "Groups",
   crews: "Crews",
@@ -52,8 +60,8 @@ const INSERT_BEFORE: Partial<Record<RailSectionId, RailSectionId>> = { crews: "p
 
 /**
  * A stored order made safe: unknown ids and repeats are dropped, and sections
- * the list does not mention (added in a newer version) are appended in their
- * default order, or placed before their `INSERT_BEFORE` neighbour.
+ * the list does not mention are inserted next to their original neighbours
+ * when possible, so existing orders don't jump on upgrade.
  */
 export function normalizeRailSectionOrder(stored: unknown): RailSectionId[] {
   const out: RailSectionId[] = [];
@@ -67,6 +75,10 @@ export function normalizeRailSectionOrder(stored: unknown): RailSectionId[] {
   }
   for (const id of RAIL_SECTION_IDS) {
     if (seen.has(id)) continue;
+    if (id === "no-project") {
+      out.splice(out.indexOf("last-sessions") + 1, 0, id);
+      continue;
+    }
     const anchor = INSERT_BEFORE[id];
     const at = anchor ? out.indexOf(anchor) : -1;
     if (at >= 0) out.splice(at, 0, id);

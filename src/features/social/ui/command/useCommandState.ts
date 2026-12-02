@@ -6,6 +6,7 @@ import { socialQueryScope } from "../../model/socialQuery";
 import type { StepResult } from "./commandModel";
 
 export type ReportState = { period: "day" | "week"; data: AiReport };
+export type CommandOperation = "plan" | "run" | "undo" | "report" | "model";
 type CommandState = {
   text: string;
   plan?: AiPlan;
@@ -15,9 +16,10 @@ type CommandState = {
   actions?: AiAction[];
   report?: ReportState;
   error?: string;
+  modelError?: string;
   activityError?: string;
   moreError?: string;
-  busy?: string;
+  busy?: CommandOperation;
   next?: string;
   loadingMore: boolean;
 };

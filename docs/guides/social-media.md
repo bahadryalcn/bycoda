@@ -109,11 +109,19 @@ Connecting does not authorize publication. Existing project grants, account auto
 
 Accounts refresh their metadata while the screen is active and show when that snapshot was last checked. Project-list and attention-check failures have their own retry feedback. An unknown check is not a healthy connection. Browser connection checks report waiting, checking, connected, failed or not checked separately.
 
+Saved email senders appear under **Email accounts** on their computer. Open **Edit email account** to change sender details. Leave the password or API key blank to keep the saved credential when the provider and SMTP endpoint stay the same. Enter a replacement credential when changing the provider or SMTP endpoint. **Test connection** checks the stored settings without sending a message. A sending-only Resend key cannot be verified by this check. **Remove account** asks for confirmation and removes the saved sender and credential. Change the sender in any sequence that still uses it first.
+
+If an Assistant permission changes while its editor is open, discard the previous edits to review the current permissions again.
+
+Account and Command notifications open the computer that reported the event and keep that computer's project selection.
+
 ## Content and AI plans
 
 Unsaved content belongs to its original computer and project. Switching projects preserves that project's in-memory work. Editing a saved post and closing the editor retains the changes for **Resume draft**; discarding them requires confirmation. Pending saves and publishes protect the submitted revision and attachments.
 
 The Content calendar (Week and Month) asks the Host for the posts scheduled in the days it shows, whenever they were created, so moving to another week or month always loads that range and never needs **Load more**. The Content list can contain more records than one loaded page. **Load more** includes older posts; the partial-result notice remains until all available pages are loaded. Filters apply to the loaded records.
+
+Each computer and project remembers its own calendar position and list filters. If the draft changes after the publishing preview was prepared, review the latest version before scheduling or publishing. If the Host cannot schedule a reviewed version, the post stays saved as a draft and the editor asks for an update.
 
 AI planning preserves text entered after a request started. Conflicting plan operations cannot overlap. Activity refreshes while Command is active and provides continuation and retry for older records. A navigation prompt can populate an empty request or be explicitly added to an existing one. Generated reports identify their actual period when the Day/Week selection changes.
 
@@ -222,6 +230,12 @@ visible and cannot be submitted again from this list.
 
 The inbox filters loaded conversations as you type, then searches the selected account scope on the Host when you pause. If the selected conversation still matches, its history and reply draft stay in place. Adding or removing a tag updates the conversation after the Host confirms the change.
 
+If reply options fail to load, retry them below the conversation to continue with the same draft. If the combined timeline fails, the selected conversation's messages stay visible.
+
+## Audience lists
+
+Search within a segment keeps its saved filters active. If the next page fails to load, the people already shown stay visible while you retry that page.
+
 ## Reply uncertainty
 
 Bycoda verifies a new Reddit comment by reopening its permalink and matching
@@ -238,6 +252,7 @@ MP4, or one titled PDF to a regular post. Schedule it with **When**.
 
 In **Accounts**, use **Analytics** to load metrics for the selected LinkedIn account.
 **Manage LinkedIn posts** provides reviews for edits or deletions of bycoda publications.
+Use **Load more** to find earlier published posts.
 If chat prepares a change, load its review ID there and inspect the action before confirming.
 
 For a scheduled LinkedIn Live event, open **Live Studio** and check eligibility for the

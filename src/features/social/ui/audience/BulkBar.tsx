@@ -3,14 +3,12 @@ import { Text } from "../../../../shared/ui/Text";
 import { useRef, useState } from "react";
 import { formatNumber, t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
-import { DropdownMenu } from "../../../../shared/ui/DropdownMenu";
+import { DropdownMenu, type DropdownMenuItem } from "../../../../shared/ui/DropdownMenu";
 import "./audience.css";
-
-type BulkMenuItem = { kind: "item"; id: string; label: string; danger?: boolean };
 
 export type BulkBarProps = {
   count: number;
-  items: readonly BulkMenuItem[];
+  items: readonly DropdownMenuItem[];
   onClear: () => void;
   onPick: (id: string) => void;
   /** Blocks every action while a bulk action runs. */

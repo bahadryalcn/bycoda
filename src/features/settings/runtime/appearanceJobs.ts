@@ -40,6 +40,7 @@ export type AppearanceJobRequest = Omit<z.infer<typeof AppearanceJobStartParamsS
 type Placement = {
   /** A drawing for one card of the suggestion list `batch`. */
   look?: { batch: number; index: number };
+  revisionOf?: { batch: number };
   /** The project whose background the studio was opened for. */
   project?: string;
 };
@@ -233,6 +234,7 @@ export function startAppearanceJob(
       name: request.name,
       prompt: request.prompt,
       ...(request.kind === "image" ? { imageProvider: request.imageProvider ?? "codex" } : {}),
+      ...(request.review ? { revision: true } : {}),
       startedAt: Date.now(),
       ...placement,
       phase: "running",
@@ -551,7 +553,11 @@ export function retryAppearanceJob(job: AppearanceJobView): boolean {
   }
   if (!job.request) return false;
   void dismissAppearanceJob(job.jobId).catch(console.error);
-  startAppearanceJob(job.request, { look: job.look, project: job.project });
+  startAppearanceJob(job.request, {
+    look: job.look,
+    project: job.project,
+    revisionOf: job.revisionOf,
+  });
   return true;
 }
 

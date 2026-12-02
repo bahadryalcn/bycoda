@@ -11,7 +11,7 @@ import { ActionHost } from "../../shared/ui/ActionHost";
 import { useMinuteNow } from "../../shared/hooks/useMinuteNow";
 import { useLocale, useT } from "../../shared/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { CircleAlert, FolderOpen, PenLine, Server } from "../../shared/ui/icons";
+import { CircleAlert, FolderOpen, MessageMultiple, PenLine, Server } from "../../shared/ui/icons";
 import { basename } from "../../platform/tauri/fs";
 import { projectKey, projectName } from "../../shared/lib/paths";
 import { useRemoteProject } from "../../features/connections/public/useRemoteProject";
@@ -161,7 +161,8 @@ export function LastSessionsSection({
       data-collapsed={prefs.collapsed || undefined}
     >
       <RailSectionHeader
-        label={t("Last sessions")}
+        label={t("All sessions")}
+        icon={<MessageMultiple className="icon-sm" />}
         selected={lastSessionsOpen}
         drag={drag}
         collapsed={prefs.collapsed}
@@ -216,7 +217,7 @@ export function LastSessionsRows({
     <>
       <div
         role="list"
-        aria-label={t("Last sessions")}
+        aria-label={t("Recent")}
         className={`flex min-h-0 flex-1 flex-col gap-0 ${className ?? ""}`}
       >
         <ContinuousList

@@ -20,12 +20,16 @@ export function createTerminalVisibility(options: {
   const { term, host } = options;
   let disposed = false;
   let visible = typeof IntersectionObserver === "undefined";
+  let rendering: boolean | undefined;
   let revision = 0;
   let observer: IntersectionObserver | null = null;
 
   const sync = () => {
+    const next = visible && !document.hidden;
+    if (next === rendering) return;
+    rendering = next;
     const current = ++revision;
-    if (!visible || document.hidden) {
+    if (!next) {
       options.setOutputVisible(false);
       options.reportPtyVisibility();
       options.dropWebgl();
@@ -58,7 +62,9 @@ export function createTerminalVisibility(options: {
         typeof IntersectionObserver === "undefined"
           ? null
           : new IntersectionObserver((entries) => {
-              visible = entries[entries.length - 1]?.isIntersecting ?? false;
+              const next = entries[entries.length - 1]?.isIntersecting ?? false;
+              if (next === visible) return;
+              visible = next;
               options.onScreen(visible);
               sync();
             });

@@ -2,6 +2,7 @@
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { EmailAccount } from "../../model/outreach";
 import type { SocialClient } from "../../model/socialClient";
 import { EmailAccountDialog } from "./EmailAccountDialog";
 
@@ -36,12 +37,12 @@ afterEach(() => {
   element.remove();
 });
 
-function render(save: ReturnType<typeof vi.fn>) {
+function render(save: ReturnType<typeof vi.fn>, account?: EmailAccount) {
   const onClose = vi.fn();
-  const onCreated = vi.fn();
+  const onSaved = vi.fn();
   const client = { email: { accounts: { save } } } as unknown as SocialClient;
-  act(() => root.render(createElement(EmailAccountDialog, { client, onClose, onCreated })));
-  return { onClose, onCreated };
+  act(() => root.render(createElement(EmailAccountDialog, { client, account, onClose, onSaved })));
+  return { onClose, onSaved };
 }
 
 function field(label: string) {
@@ -106,7 +107,7 @@ it("does not save without an unsubscribe link even when the form is submitted", 
 
 it("saves a valid SMTP account once, with the secret sent to the Host and the new id reported", async () => {
   const save = vi.fn(async () => ({ id: "e1" }));
-  const { onCreated } = render(save);
+  const { onSaved } = render(save);
   fillValid();
   expect(saveButton()?.disabled).toBe(false);
   await submit();
@@ -120,7 +121,7 @@ it("saves a valid SMTP account once, with the secret sent to the Host and the ne
     port: 587,
     secure: false,
   });
-  expect(onCreated).toHaveBeenCalledExactlyOnceWith("e1");
+  expect(onSaved).toHaveBeenCalledExactlyOnceWith({ id: "e1" });
 });
 
 it("hides the secret value in a password field", () => {
@@ -128,22 +129,66 @@ it("hides the secret value in a password field", () => {
   expect(field("SMTP password").type).toBe("password");
 });
 
-it("keeps the form and shows the failure when the Host refuses the account", async () => {
+it("keeps the form and only shows safe feedback when the Host refuses the account", async () => {
   const save = vi.fn(async () => {
-    throw new Error("The unsubscribe link is not reachable.");
+    throw new Error("SMTP rejected fixture-secret.");
   });
-  const { onCreated } = render(save);
+  const { onSaved } = render(save);
   fillValid();
   await submit();
   const alert = element.querySelector('[role="alert"]');
   expect(alert?.textContent).toContain("The email account could not be saved. Try again.");
-  expect(document.body.textContent).not.toContain("The unsubscribe link is not reachable.");
-  act(() => alert?.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')?.click());
-  expect(document.body.querySelector('[aria-label="Error details"]')?.textContent).toBe(
-    "The unsubscribe link is not reachable.",
-  );
+  expect(document.body.textContent).not.toContain("fixture-secret");
+  expect(alert?.querySelector('button[aria-haspopup="dialog"]')).toBeNull();
   expect(field("Name").value).toBe("Newsletter");
-  expect(onCreated).not.toHaveBeenCalled();
+  expect(onSaved).not.toHaveBeenCalled();
+});
+
+const savedAccount: EmailAccount = {
+  id: "sender",
+  kind: "smtp",
+  name: "Existing sender",
+  from: "newsletter@example.test",
+  host: "smtp.example.test",
+  port: 465,
+  unsubscribeUrl: "https://example.test/unsubscribe",
+  createdAt: 1,
+};
+
+it("edits an existing sender without exposing or replacing the saved credential", async () => {
+  const save = vi.fn(async () => ({ ...savedAccount, name: "Renamed" }));
+  const { onSaved } = render(save, savedAccount);
+  expect(element.querySelector('[aria-label="Edit email account"]')).not.toBeNull();
+  expect(field("Sender address").value).toBe(savedAccount.from);
+  expect(field("SMTP password").value).toBe("");
+  typeInto("Name", "Renamed");
+  await submit();
+  expect(save).toHaveBeenCalledExactlyOnceWith({
+    id: "sender",
+    kind: "smtp",
+    name: "Renamed",
+    from: savedAccount.from,
+    unsubscribeUrl: savedAccount.unsubscribeUrl,
+    host: savedAccount.host,
+    port: 465,
+    secure: true,
+  });
+  expect(onSaved).toHaveBeenCalledExactlyOnceWith({ ...savedAccount, name: "Renamed" });
+});
+
+it("requires a new password before saving a change to the SMTP endpoint", async () => {
+  const save = vi.fn(async () => savedAccount);
+  render(save, savedAccount);
+  typeInto("Port", "587");
+  expect(reasons()).toEqual(["Enter the SMTP password."]);
+  await submit();
+  expect(save).not.toHaveBeenCalled();
+  typeInto("SMTP password", "replacement");
+  await submit();
+  expect(save).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ id: savedAccount.id, port: 587, secret: "replacement" }),
+  );
+  expect(field("SMTP password").value).toBe("");
 });
 
 it("closes without saving when the owner cancels", async () => {

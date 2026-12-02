@@ -131,6 +131,7 @@ function render(id: string) {
     loaded: true,
     problem: "",
     selectWorkspace: vi.fn(),
+    selectHost: vi.fn(),
     setAiStopped: vi.fn(),
     retry: vi.fn(),
     shellFor: () => shell,

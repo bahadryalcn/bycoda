@@ -21,6 +21,8 @@ export const HOST_CREW_ACCESS = "crews.access.v1";
 export const HOST_CREW_IDENTITY = "crews.identity.v1";
 /** Host-wide owner read of crew members currently working (`crews.active.list`). */
 export const HOST_CREW_ACTIVE = "crews.active.v1";
+/** Read the active and paused managed sessions without loading the Crew directory. */
+export const HOST_CREW_MANAGED_LIST = "crews.managed-list.v1";
 /** Owner `@member` ask: one library member runs in its own conversation (`crews.member.ask`). */
 export const HOST_CREW_MEMBER_ASK = "crews.member.ask.v1";
 /** Members carry a tool profile the Host enforces on their Conversation Tool calls. */

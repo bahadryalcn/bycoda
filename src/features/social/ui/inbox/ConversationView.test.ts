@@ -161,6 +161,21 @@ it("shows the conversation oldest first as plain text and sends nothing on open"
   expect(fake.calls.some((call) => call.action === "inbox.timeline")).toBe(false);
 });
 
+it("keeps the open conversation readable when the cross-channel timeline fails", async () => {
+  const fake = fakeClient({
+    "thread.read": () => thread([event("e1", 1000, "Message from this conversation")]),
+    "inbox.timeline": () => {
+      throw new Error("Timeline unavailable");
+    },
+  });
+  await mount(fake.client, {
+    threadId: "t1",
+    item: item({ person: { id: "pe1", name: "Ana" } }),
+  });
+  expect(element.textContent).toContain("Could not load the timeline.");
+  expect(lineTexts()).toEqual(["Message from this conversation"]);
+});
+
 it("shows the person's cross-channel timeline when the conversation belongs to a known person", async () => {
   const timeline: PersonTimeline = {
     personId: "pe1",

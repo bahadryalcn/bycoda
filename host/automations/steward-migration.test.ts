@@ -91,7 +91,7 @@ it("creates and edits a Project scan through its canonical steward", async () =>
   const created = await automations.save({
     id: "new-scan",
     template: { kind: "project-scan", sourceStewardId: "new" },
-    name: "Project scan",
+    name: "Test coverage scan",
     prompt: "Find missing tests",
     projectId: f.project.id,
     harness: "codex",
@@ -102,28 +102,48 @@ it("creates and edits a Project scan through its canonical steward", async () =>
     minute: 3,
     time: "09:00",
     dayOfWeek: 2,
-    maxRunMinutes: 20,
-    maxRunsPerDay: 0,
+    maxRunMinutes: 25,
+    maxRunsPerDay: 2,
     enabled: false,
   });
   expect(created.id).toBe(projectScanAutomationId("new-scan"));
   expect(created.template?.sourceStewardId).toBe("new-scan");
+  expect(created).toMatchObject({
+    name: "Test coverage scan",
+    maxRunMinutes: 25,
+    maxRunsPerDay: 2,
+  });
   expect((await stewards.list())[0]).toMatchObject({ focus: "Find missing tests", time: "09:00" });
   const stored = await f.store.db.prepare("SELECT value FROM stewards WHERE id=?").get("new-scan");
   expect(JSON.parse(String(stored?.value))).not.toHaveProperty("time");
   const updated = await automations.save({
     ...created,
+    name: "Project health scan",
     prompt: "Find security gaps",
     time: "10:00",
+    maxRunMinutes: 15,
+    maxRunsPerDay: 1,
     expectedConfiguration: created,
   });
   expect(updated).toMatchObject({ id: created.id, prompt: "Find security gaps", time: "10:00" });
   expect((await stewards.list())[0]).toMatchObject({ focus: "Find security gaps", time: "10:00" });
   expect(await automations.projectScan!.prepare("new-scan")).toContain("Find security gaps");
   await expect(
+    automations.save({ ...updated, template: undefined, action: "plan" }),
+  ).rejects.toThrow("Project scan runs a steward task.");
+  await expect(
     automations.save({ ...created, prompt: "Stale edit", expectedConfiguration: created }),
   ).rejects.toThrow("Configuration changed");
   expect((await stewards.list())[0].focus).toBe("Find security gaps");
+  const [steward] = await stewards.list();
+  await stewards.save({ ...steward, focus: "Inspect failing tests", autoStart: true });
+  expect((await automations.list())[0]).toMatchObject({
+    id: created.id,
+    name: "Project health scan",
+    maxRunMinutes: 15,
+    maxRunsPerDay: 1,
+    prompt: "Inspect failing tests",
+  });
   await stewards.close();
   await automations.close();
 });
