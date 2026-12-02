@@ -113,7 +113,9 @@ export type VoiceRelayDependencies = {
 type QueueItem =
   | { kind: "chunk"; at: number; audio: string; responseId: string }
   | { kind: "event"; at: number; event: VoiceRelayEvent };
-type Turn = { kind: "audio"; audio: Int16Array } | { kind: "text"; text: string; clientTurnId?: string };
+type Turn =
+  | { kind: "audio"; audio: Int16Array }
+  | { kind: "text"; text: string; clientTurnId?: string };
 export type RelayRecapTurn = { role: "user" | "assistant"; text: string };
 
 const record = (value: unknown) =>
@@ -673,8 +675,12 @@ class RelaySession {
             content: [{ type: "input_text", text: turn.text }],
           },
         });
-        this.push({ type: "user_transcript", at: 0, text: turn.text,
-          ...(turn.clientTurnId ? { clientTurnId: turn.clientTurnId } : {}) });
+        this.push({
+          type: "user_transcript",
+          at: 0,
+          text: turn.text,
+          ...(turn.clientTurnId ? { clientTurnId: turn.clientTurnId } : {}),
+        });
         this.remember("user", turn.text);
       }
       this.createResponse();

@@ -124,6 +124,14 @@ Owner decision, 2026-12-01, steering and scrolling, source: owner chat:
 
 Recorded decision: in the transcript, the turn that started the run and the steers after it (`continuationOf`) are one run (`runStartIndex`). No part of it settles, folds or shows its changed files before the run ends. Only the prompt that starts a run returns the reader to the end and plays the prompt animation; a steer never does. A reader at the end keeps following; a reader who scrolled up is not moved. The space "prompt to top" reserves belongs to the whole run: its last turn reserves only what the turns above it leave (`data-transcript-run`, `syncTranscriptViewport`).
 
+## A waiting steer reads as sent, not queued
+
+Owner decision, 2026-12-02, steering display, source: owner chat (translated from Turkish):
+
+> Instead of writing "Steers when ready" here [in the queue], let's show it in the chat, quietly, as if the message had gone. Below it we write "Steers when ready" in quiet italics; this is nicer because it gets mixed up with the queue.
+
+Recorded decision: a row the Host waits to steer is not listed in the queue card. The transcript shows it after the running turn as a faded message of that run (`steerWaiting`, `continuationOf` the run's prompt) with an italic "Steers when ready" and no message actions; when the Host writes it, the real block with the same id replaces it. This replaces the 2026-11-30 card row with edit, reorder and remove for a waiting steer. A row whose delivery is in doubt, or one the Host releases to the queue, shows in the card as before.
+
 ## Handoff works for every chat again
 
 Owner decision, 2026-12-01, handoff, source: owner chat:

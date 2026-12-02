@@ -8,7 +8,7 @@ import {
   type ProviderAccount,
 } from "../../../providers/public/providerAccounts";
 import { useProviderAccounts } from "../../../providers/public/useProviderAccounts";
-import { distinctProviderAccounts } from "../../../providers/model/providerAccountId";
+import { distinctProviderAccounts } from "../../../providers/public/providerAccountId";
 import { useModelSource, type ModelSource } from "../../../sessions/public/modelSource";
 
 type EntryAccountProfile = Pick<ProviderAccount, "id" | "label" | "isDefault" | "kind"> & {

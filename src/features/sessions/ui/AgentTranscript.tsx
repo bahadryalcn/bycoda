@@ -121,6 +121,7 @@ import { inboxCardOf } from "../model/sentInboxCard";
 import { Popover } from "../../../shared/ui/Popover";
 import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { Button } from "../../../shared/ui/Button";
+import { Text } from "../../../shared/ui/Text";
 import { UserDraftFooter } from "./UserDraftFooter";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Disclosure } from "../../../shared/ui/Disclosure";
@@ -2598,9 +2599,13 @@ function UserMessageBlock({
   const hasBubble = Boolean(
     text || card || note || inboxItem || citations.length || block.ciContext,
   );
-  const hasActions = Boolean(
-    plainText || block.attachments?.length || block.startedAt != null || onEdit || onRewind,
-  );
+  // A row waiting to steer reads as sent but quiet; it has no message actions until it lands.
+  const waitingSteer = !!block.steerWaiting;
+  const hasActions =
+    !waitingSteer &&
+    Boolean(
+      plainText || block.attachments?.length || block.startedAt != null || onEdit || onRewind,
+    );
   const overflows = useClampOverflow(textRef, Boolean(text), expanded, text, compactText ? 1 : 0);
 
   const toggle = () => {
@@ -2689,7 +2694,10 @@ function UserMessageBlock({
         }
       />
       {/* Give actions the pane width while the bubble keeps its content width. */}
-      <div className="user-message-hover-zone flex w-full min-w-0 max-w-full flex-col items-end gap-1.5 overflow-visible">
+      <div
+        data-steer-waiting={waitingSteer ? "true" : undefined}
+        className={`user-message-hover-zone flex w-full min-w-0 max-w-full flex-col items-end gap-1.5 overflow-visible ${waitingSteer ? "opacity-60" : ""}`}
+      >
         {mediaAttachments.length ? (
           <div className="flex w-[30rem] min-w-0 max-w-full flex-col items-end gap-1.5 font-sans">
             {mediaAttachments.map(({ file, path, index }) => (
@@ -2827,6 +2835,11 @@ function UserMessageBlock({
               <OrchestratorConstellation blockId={block.id} startedAt={block.startedAt} />
             ) : null}
           </div>
+        ) : null}
+        {waitingSteer ? (
+          <Text as="em" size="micro" tone="muted" className="px-3.5 font-sans">
+            {t("Steers when ready")}
+          </Text>
         ) : null}
         {block.draft ? (
           <UserDraftFooter

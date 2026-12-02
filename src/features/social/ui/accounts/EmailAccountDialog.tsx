@@ -77,12 +77,14 @@ export function EmailAccountDialog({
       : t("Leave empty to keep the saved key.");
 
   const submit = () =>
-    void pending.run("email", async () => {
-      setFailed(false);
-      const saved = await client.email.accounts.save(emailSaveInput(draft, account?.id));
-      update({ secret: "" });
-      onSaved(saved);
-    }).catch(() => setFailed(true));
+    void pending
+      .run("email", async () => {
+        setFailed(false);
+        const saved = await client.email.accounts.save(emailSaveInput(draft, account?.id));
+        update({ secret: "" });
+        onSaved(saved);
+      })
+      .catch(() => setFailed(true));
 
   return (
     <Modal
@@ -190,9 +192,7 @@ export function EmailAccountDialog({
           />
         </FieldGroup>
         {failed ? (
-          <InlineError>
-            {t("The email account could not be saved. Try again.")}
-          </InlineError>
+          <InlineError>{t("The email account could not be saved. Try again.")}</InlineError>
         ) : null}
       </form>
     </Modal>

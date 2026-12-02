@@ -33,6 +33,7 @@ export const APP_UI_SETTINGS = [
   "archive",
   "chat",
   "voice",
+  "dictation",
   "providers",
   "decisionModels",
   "usage",

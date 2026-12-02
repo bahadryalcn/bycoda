@@ -89,7 +89,13 @@ function SavedThemeMenu({
  * whole look including its background image. Each card has one menu to rename it, overwrite it
  * with the current look, or delete it (both of those after a confirmation).
  */
-export function SavedThemes({ appearance, themeOnly = false }: { appearance: AppearanceSettings; themeOnly?: boolean }) {
+export function SavedThemes({
+  appearance,
+  themeOnly = false,
+}: {
+  appearance: AppearanceSettings;
+  themeOnly?: boolean;
+}) {
   useLocale();
   const themes = useSavedThemes().filter((theme) => !theme.creation);
   const { images } = useBackgroundLibrary();

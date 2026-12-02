@@ -60,9 +60,13 @@ export function AccountPermissions({
     account.assistantGrantPending?.permissions ??
     account.assistantGrant?.permissions ??
     [];
-  const assistantConflict = assistantEdit !== undefined && assistantEdit.version !== assistantVersion;
+  const assistantConflict =
+    assistantEdit !== undefined && assistantEdit.version !== assistantVersion;
   const setAssistant = (permissions: AssistantPermission[]) =>
-    setAssistantEdit({ permissions, version: assistantEdit ? assistantEdit.version : assistantVersion });
+    setAssistantEdit({
+      permissions,
+      version: assistantEdit ? assistantEdit.version : assistantVersion,
+    });
   // The project picked by the owner (undefined: the first project) and the edits made to it.
   const [picked, setPicked] = useState<string>();
   const [edit, setEdit] = useState<{

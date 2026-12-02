@@ -7,7 +7,6 @@ it("offsets settings sticky surfaces from the page bar token", () => {
   const stuckBelowBar = [
     "src/features/settings/ui/AppearanceSettings.css",
     "src/features/settings/ui/ProviderSettings.css",
-    "src/features/settings/ui/appearance/controls/TypographySamples.css",
   ];
   for (const path of stuckBelowBar) {
     const source = readFileSync(path, "utf8");

@@ -156,7 +156,8 @@
 [data-working-preview="off"]::after,
 [data-working-preview="steady"]::after,
 :root[data-performance-no-shimmer] [data-project-working]::after,
-:root[data-working-row-motion="off"] [data-project-working]:not([data-working-preview-motion="on"])::after,
+:root[data-working-row-motion="off"]
+  [data-project-working]:not([data-working-preview-motion="on"])::after,
 [data-working-preview-motion="off"]::after,
 :root[data-window-visible="off"] [data-project-working]::after {
   display: none;

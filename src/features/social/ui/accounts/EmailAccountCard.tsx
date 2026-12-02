@@ -49,7 +49,9 @@ export function EmailAccountCard({
         setCheck(result.ok ? "verified" : "failed");
       })
       .catch((error: unknown) =>
-        setCheck(classifyRemoteError(error).message === RESTRICTED_RESEND_KEY ? "restricted" : "failed"),
+        setCheck(
+          classifyRemoteError(error).message === RESTRICTED_RESEND_KEY ? "restricted" : "failed",
+        ),
       );
 
   const remove = () =>
@@ -65,7 +67,9 @@ export function EmailAccountCard({
         } catch (error) {
           throw new Error(
             classifyRemoteError(error).message === ACCOUNT_IN_USE
-              ? t("A sequence still uses this sender. Change the sender in that sequence before removing it.")
+              ? t(
+                  "A sequence still uses this sender. Change the sender in that sequence before removing it.",
+                )
               : t("Could not remove this account."),
           );
         }
@@ -125,7 +129,9 @@ export function EmailAccountCard({
             {t("This Resend key can only send email. The connection check could not verify it.")}
           </InlineMessage>
         ) : check === "failed" ? (
-          <InlineError>{t("Connection test failed. Check your credentials and retry.")}</InlineError>
+          <InlineError>
+            {t("Connection test failed. Check your credentials and retry.")}
+          </InlineError>
         ) : null}
       </div>
       {editing ? (

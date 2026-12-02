@@ -1,7 +1,12 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { windowReading } from "./limits-pace";
 import { parseClaudeUsage, parseCodexLimits, resetTimestamp } from "./limits-parse";
-import { clearLimitsCache, readAccountQuota, readDesktopQuota, readUsageLimits } from "./limits-report";
+import {
+  clearLimitsCache,
+  readAccountQuota,
+  readDesktopQuota,
+  readUsageLimits,
+} from "./limits-report";
 import { setHostQuotaHistory, type QuotaHistoryStore } from "./quota-history";
 
 const NOW = Date.parse("2026-11-09T12:00:00Z");
@@ -89,7 +94,10 @@ it("normalises reset timestamps", () => {
 beforeEach(clearLimitsCache);
 
 it("serves fresh ordinary reads during refresh and coalesces expired reads", async () => {
-  const seed = { status: "ok" as const, limits: parseClaudeUsage({ seven_day: { utilization: 41 } }) };
+  const seed = {
+    status: "ok" as const,
+    limits: parseClaudeUsage({ seven_day: { utilization: 41 } }),
+  };
   const response = Promise.withResolvers<typeof seed>();
   const fetchAccount = vi.fn().mockResolvedValueOnce(seed).mockReturnValueOnce(response.promise);
   let now = NOW;

@@ -70,7 +70,8 @@ mockIPC(
       };
     if (scene === "link-actions" && command === "remote_request") {
       if (args.method === "environment.describe") return { capabilities: ["sessions.desktopLive"] };
-      if (args.method === "projects.list") return [{ id: "fixture", cwd: "/fixture", name: "Fixture" }];
+      if (args.method === "projects.list")
+        return [{ id: "fixture", cwd: "/fixture", name: "Fixture" }];
       if (
         args.method === "workspace.run" &&
         (args.params as { command?: string } | undefined)?.command === "session_checkpoint_status"

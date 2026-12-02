@@ -19,6 +19,7 @@ export {
   isTerminalProviderAccount,
   newProviderAccount,
   removeProviderAccount,
+  refreshProviderAccountChoices,
   setDefaultProviderAccount,
   SHARED_CLI_ACCOUNT_PROVIDERS,
 } from "../model/providerAccounts";

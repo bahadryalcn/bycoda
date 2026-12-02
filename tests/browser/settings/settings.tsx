@@ -298,10 +298,7 @@ if (seededJob && seededJob !== "silent")
       : {}),
   });
 /** The Host's job store, in memory: a start answers at once and the work finishes later. */
-function appearanceJobRequest(
-  method: string,
-  params: FixtureJobRequest,
-) {
+function appearanceJobRequest(method: string, params: FixtureJobRequest) {
   if (seededJob === "silent") throw new Error("Connection lost.");
   const job = appearanceJobs.get(params.jobId);
   switch (method) {
@@ -335,7 +332,10 @@ function appearanceJobRequest(
       return { jobs: [...appearanceJobs.values()].reverse() };
     case "appearance.jobs.result": {
       const review = appearanceReviews.get(params.jobId);
-      if (review) return { suggestions: [{ ...review.candidate, name: "Alpine refined", accent: "#7dc9b1" }] };
+      if (review)
+        return {
+          suggestions: [{ ...review.candidate, name: "Alpine refined", accent: "#7dc9b1" }],
+        };
       if (job?.kind === "motion")
         return {
           design: {

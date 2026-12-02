@@ -3,7 +3,7 @@ import { t } from "../../../shared/i18n/core";
 import type { AgentModel } from "./models";
 import { providerAccountSignedOut } from "../../providers/public/accountUsage";
 import type { ProviderRateLimits } from "../../providers/public/accountUsage";
-import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
+import { distinctProviderAccounts } from "../../providers/public/providerAccountId";
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
   defaultProviderAccountId,

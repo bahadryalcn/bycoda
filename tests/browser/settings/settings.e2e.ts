@@ -206,13 +206,17 @@ for (const theme of ["light", "dark"])
       await expect(studio.locator("iframe")).toHaveCount(1);
       const game = studio.frameLocator("iframe").frameLocator("iframe").locator("canvas");
       await expect(game).toHaveAttribute("data-laps", "0");
-      await expect.poll(() => game.getAttribute("data-lanterns"), { timeout: 12_000 }).toMatch(/[1-4]/);
+      await expect
+        .poll(() => game.getAttribute("data-lanterns"), { timeout: 12_000 })
+        .toMatch(/[1-4]/);
       await studio.screenshot({ path: `${output}/lantern-relay-${theme}-${width}.png` });
       if (theme === "dark" && width === 1280) {
         await expect(game).toHaveAttribute("data-laps", "1", { timeout: 20_000 });
         await expect(game).toHaveAttribute("data-lanterns", "0", { timeout: 5_000 });
         await page.emulateMedia({ reducedMotion: "reduce" });
-        await expect(studio.getByText("Your system asks for reduced motion, so this stays still.")).toBeVisible();
+        await expect(
+          studio.getByText("Your system asks for reduced motion, so this stays still."),
+        ).toBeVisible();
         await expect.poll(() => game.getAttribute("data-state")).toBe("run");
         await page.emulateMedia({ reducedMotion: "no-preference" });
       }
@@ -248,7 +252,9 @@ for (const theme of ["light", "dark"])
       await expect(studio.getByLabel("Design name", { exact: true })).toHaveCount(0);
       await studio.getByRole("tab", { name: "Saved designs", exact: true }).click();
       await studio.getByRole("button", { name: "Open", exact: true }).click();
-      await expect(studio.getByLabel("Design name", { exact: true })).toHaveValue("My Lantern Relay");
+      await expect(studio.getByLabel("Design name", { exact: true })).toHaveValue(
+        "My Lantern Relay",
+      );
       await expect(studio.getByText("Current", { exact: true })).toBeVisible();
       await page.screenshot({ path: `${output}/studio-current-${theme}-${width}.png` });
       expect(await studio.evaluate((node) => node.scrollWidth <= node.clientWidth + 2)).toBe(true);
@@ -284,7 +290,9 @@ for (const theme of ["light", "dark"])
 
 for (const theme of ["dark", "light"])
   for (const width of [1280, 800]) {
-    test(`generated motion stays separate from saved themes ${theme} ${width}`, async ({ page }) => {
+    test(`generated motion stays separate from saved themes ${theme} ${width}`, async ({
+      page,
+    }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.goto(
@@ -298,9 +306,11 @@ for (const theme of ["dark", "light"])
       const sample = studio.locator('[data-working-preview="sweep"]');
       await expect(sample).toBeVisible();
       await expect(sample).toBeInViewport({ ratio: 0.99 });
-      await expect.poll(() => sample.evaluate((element) =>
-        getComputedStyle(element, "::after").animationName),
-      ).toBe("project-row-working-sweep");
+      await expect
+        .poll(() =>
+          sample.evaluate((element) => getComputedStyle(element, "::after").animationName),
+        )
+        .toBe("project-row-working-sweep");
       await studio.getByRole("button", { name: "Save", exact: true }).click();
       await expect(studio.getByText("Saved", { exact: true })).toBeVisible();
       await studio.screenshot({
@@ -701,7 +711,9 @@ for (const theme of ["dark", "light"])
       await studio.getByRole("button", { name: "Generate themes", exact: true }).click();
       const original = studio.getByRole("button", { name: "Preview theme Alpine", exact: true });
       await original.click();
-      await expect(studio.getByRole("img", { name: "Conversation preview for Alpine" })).toBeVisible();
+      await expect(
+        studio.getByRole("img", { name: "Conversation preview for Alpine" }),
+      ).toBeVisible();
       const accent = () =>
         page
           .locator("html")

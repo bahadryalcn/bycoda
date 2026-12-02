@@ -32,7 +32,8 @@ async function openComposer(page: Page, theme: string, width: number, seedRefere
               name: "Composer fixture",
             };
           }
-          if (command === "remote_request" && args?.method?.startsWith("composerDrafts.")) return null;
+          if (command === "remote_request" && args?.method?.startsWith("composerDrafts."))
+            return null;
           if (command === "plugin:event|listen") return 1;
           if (command === "plugin:event|unlisten" || command === "session_set_draft") return null;
           // Images are saved before they join the draft; an isolated path stands in.
@@ -93,7 +94,10 @@ async function pasteShopNotes(page: Page, images: string[]) {
   }, images);
 }
 
-for (const [label, seedReference] of [["blank", false], ["populated", true]] as const) {
+for (const [label, seedReference] of [
+  ["blank", false],
+  ["populated", true],
+] as const) {
   test(`a pasted image and its chip undo and redo in a ${label} draft`, async ({ page }) => {
     await openComposer(page, "dark", 800, seedReference);
     const draft = page.locator("textarea").first();
@@ -108,7 +112,9 @@ for (const [label, seedReference] of [["blank", false], ["populated", true]] as 
       );
     });
     await expect(draft).toHaveValue(/pasted\.png[^\]]*\] $/);
-    await expect(page.getByRole("button", { name: "Details: Could not read attachments." })).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: "Details: Could not read attachments." }),
+    ).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeFocused();
     const after = await draft.inputValue();
     await page.keyboard.press("ControlOrMeta+z");
@@ -128,9 +134,11 @@ for (const theme of ["light", "dark"]) {
         for (const text of ["https://example.com/one", "[Guide](https://example.com/two)"]) {
           const data = new DataTransfer();
           data.setData("text/plain", text);
-          document.querySelector("[data-composer-inline-input]")!.dispatchEvent(
-            new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
-          );
+          document
+            .querySelector("[data-composer-inline-input]")!
+            .dispatchEvent(
+              new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+            );
         }
       });
       await expect(page.locator("textarea").first()).toHaveValue(
@@ -178,7 +186,9 @@ test("plain text copied through another editor restores the image after reload",
   // Like a plain text editor: the rich clipboard fragment is discarded.
   await page.evaluate((text) => navigator.clipboard.writeText(text), saved);
   await page.keyboard.press("ControlOrMeta+V");
-  await expect(draft).toHaveValue(/narrow:\n\[Image.1[^\]]+cart\.png[^\]]*\]\n2\.[\s\S]+total\.png/);
+  await expect(draft).toHaveValue(
+    /narrow:\n\[Image.1[^\]]+cart\.png[^\]]*\]\n2\.[\s\S]+total\.png/,
+  );
   await expect(draft).not.toHaveValue(/ref=bycoda-/);
   await page.screenshot({ path: `${referenceCaptureRoot}/restored-images-light-800.png` });
 });

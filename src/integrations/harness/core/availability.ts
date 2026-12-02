@@ -22,6 +22,7 @@ import {
   invokeProviderCommand,
 } from "./child";
 import { STREAM_MODE_LIMITS } from "../providers/antigravity/antigravityStreamProtocol";
+import { setAntigravitySteerSupported } from "../providers/antigravity/antigravitySteer";
 import { isLiveHarness } from "./registry";
 import {
   emitHarnessAvailability,
@@ -146,6 +147,8 @@ const CHECKS: Partial<Record<HarnessId, () => Promise<boolean>>> = {
     const binary = await resolveAntigravityBinary();
     // The agy CLI transport has no way to carry attachments.
     setHarnessAttachmentsSupported("antigravity", binary.transport !== "stream-json");
+    // Steering needs ACP too: stream-json would run the follow-up as a later turn.
+    setAntigravitySteerSupported(binary.transport !== "stream-json");
     // The same transport cannot ask before editing or hold a plan turn
     // back, so the pickers must not offer those.
     setHarnessModeLimits(

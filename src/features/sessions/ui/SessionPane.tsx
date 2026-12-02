@@ -113,6 +113,7 @@ import {
   sameLastTurnRecall,
   shallowArrayEqual,
 } from "../model/stableBlocks";
+import { waitingSteerRows, withWaitingSteers } from "../model/messageQueue";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { useStableValue } from "../../../shared/hooks/useStableValue";
 import { BtwSheet, useBtwConversation } from "./BtwSheet";
@@ -737,6 +738,8 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const stableSession = useStableValue(session, sameSessionIgnoringStreamingText);
   const stableBlocks = useStableValue(session.blocks, sameBlocksIgnoringStreamingText);
   const lastUserMessage = useMemo(() => lastUserTurnBlock(stableBlocks), [stableBlocks]);
+  // Rows the Host will steer read as sent messages in the transcript, not as queue rows.
+  const waitingSteers = useStableValue(waitingSteerRows(session), shallowArrayEqual);
   const editLastTurnSupported = Boolean(
     onRewindMessage &&
     lastUserMessage &&
@@ -2254,15 +2257,16 @@ const LocalSessionPane = memo(function LocalSessionPane({
                         approvalContext={approvalContext}
                         sessionId={session.id}
                         delegatedRunOwner={session.id}
-                        blocks={
+                        blocks={withWaitingSteers(
                           projectedDraft || recoveryErrorId
                             ? liveBlocks.filter(
                                 (block) =>
                                   block.id !== recoveryErrorId &&
                                   (!projectedDraft || block.id !== draftBlock?.id),
                               )
-                            : liveBlocks
-                        }
+                            : liveBlocks,
+                          waitingSteers,
+                        )}
                         performanceTraceId={performanceTraceId}
                         historyLoading={session.historyLoading}
                         historyLoadError={session.historyLoadError}

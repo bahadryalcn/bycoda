@@ -312,3 +312,20 @@ account, the Host refuses the run and every helper list shows one **Choose an ac
 provider (`accountFix`). That choice never sets `accountChosen`, so Claude chats keep their
 built-in advisor. The first card on Defaults shows the effective provider, account, model and
 effort of the chosen scope; the per-provider list offers only usable providers.
+
+## Antigravity runs over `agy acp` and steers there
+
+Owner decision, 2026-12-02, translated from Turkish: "make agy work with its new system like the
+other providers".
+
+Recorded decision: when the resolved `agy` CLI lists the `acp` subcommand in `agy --help`
+(checked once per path and modification time, `host/providers/antigravity-transport.ts`), the Host
+reports transport `acp` with args `["acp"]`; an older CLI keeps headless stream-json. Steer is an
+ACP-only capability: a second `session/prompt` joins the running turn, the first request answers
+`end_turn` at once and the last one answers at the real end, so the turn ends only when every
+outstanding prompt has settled. `canSteer` follows the probed transport; stream-json runs a second
+stdin line as a later turn, so it never offers Steer. `agy acp` offers the modes `default`,
+`accept-edits`, `auto` and `plan` instead of the standalone server's `auto_edit` and `yolo`, so the
+mode is picked from the session's `availableModes`. Its yolo is the launch flag
+`--dangerously-skip-permissions`, so a full-access turn (never a plan turn, whose edits the client
+refuses) runs on a process started with it, and a turn that changes this resumes on a new process.

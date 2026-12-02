@@ -4,9 +4,11 @@ import {
   forgetAntigravitySession,
   respondAntigravityApproval,
   sendAntigravityTurn,
+  antigravitySteerReady,
   steerAntigravityTurn,
   stopAntigravitySession,
 } from "./antigravity";
+import { antigravitySteerSupported } from "./antigravitySteer";
 import { refreshAntigravityCatalog } from "./antigravityCatalog";
 import { runAntigravityTextPrompt } from "./antigravityText";
 import {
@@ -46,9 +48,13 @@ async function sendTurn(input: SendTurnInput): Promise<void> {
 export const antigravityAdapter: HarnessAdapter = {
   id: "antigravity",
   live: true,
-  canSteer: false,
+  // Only `agy acp` joins a follow-up into the running turn; the probe sets this.
+  get canSteer() {
+    return antigravitySteerSupported();
+  },
   sendTurn,
   steerTurn: steerAntigravityTurn,
+  steerReady: antigravitySteerReady,
   cancelTurn: async (sessionId, context) => {
     await settleProviderRetirements([
       cancelAntigravityTurn(sessionId, context),

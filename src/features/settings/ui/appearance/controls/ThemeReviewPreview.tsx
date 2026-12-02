@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { t } from "../../../../../shared/i18n";
 import type { FileRefTone } from "../../../../../shared/lib/fileReferenceKind";
 import { themePalette } from "../../../../../shared/theme/palette";
@@ -261,12 +261,13 @@ export function ThemeReviewPreview({
   look: ThemeSuggestion;
   canvas: React.RefObject<HTMLCanvasElement | null>;
 }) {
-  const ref = useRef(0);
   // Render the sample again when the selected design or its requested fonts load.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- draws into the canvas DOM node and redraws once its fonts finish loading
   useEffect(() => {
     const ctx = canvas.current?.getContext("2d");
     if (!ctx) return;
-    const frame = ++ref.current;
+    // A newer design replaces this one; its late font load must not draw over it.
+    let current = true;
     drawPreview(ctx, look, appearance);
     const { regular, code, terminal, terminalWeight } = previewFonts(
       look,
@@ -285,11 +286,11 @@ export function ThemeReviewPreview({
     });
     void Promise.allSettled(pending)
       .then(() => {
-        if (ref.current === frame) drawPreview(ctx, look, appearance);
+        if (current) drawPreview(ctx, look, appearance);
       })
       .catch(console.error);
     return () => {
-      ref.current++;
+      current = false;
     };
   }, [appearance, canvas, look]);
   return (

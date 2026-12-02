@@ -205,7 +205,12 @@ it("keeps text local until the account has a live frame", async () => {
 it("does not send another input while a previous input is pending", async () => {
   const { client, browserViewInput } = clientWith(async () => FRAME);
   let sent!: () => void;
-  browserViewInput.mockImplementationOnce(() => new Promise<void>((resolve) => { sent = resolve; }));
+  browserViewInput.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        sent = resolve;
+      }),
+  );
   await mount(client);
   await typeInto("type once");
   await submit();

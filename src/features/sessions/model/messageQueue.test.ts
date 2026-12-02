@@ -19,6 +19,9 @@ import {
   failedTurnQueueNotice,
   holdQueueAfterFailedTurn,
   sentQueuedMessage,
+  keepUnlistedRowPlaces,
+  waitingSteerRows,
+  withWaitingSteers,
 } from "./messageQueue";
 import { catalogModelsFor, defaultModelSettings, modelEffortSetting } from "./models";
 import { HARNESSES, newSession, type QueuedMessage, type Session } from "./session";
@@ -588,5 +591,47 @@ describe("restoring a removed queue row", () => {
     expect(
       restoreQueuedMessage([], queued("r"), ["a", "b", "c"], "b").map((row) => row.id),
     ).toEqual(["r"]);
+  });
+});
+
+describe("waiting steers", () => {
+  const rows = [queued("a"), { ...queued("b"), deliveryUnknown: true as const }, queued("c")];
+
+  it("lists marked rows, but not one whose delivery is in doubt", () => {
+    expect(
+      waitingSteerRows({ queuedMessages: rows, queuedSteerIds: ["a", "b"] }).map((row) => row.id),
+    ).toEqual(["a"]);
+    expect(waitingSteerRows({ queuedMessages: rows })).toEqual([]);
+  });
+
+  it("adds each waiting row once, after the transcript, as a steer of the running prompt", () => {
+    const blocks = [
+      { id: "p", role: "user" as const, text: "prompt" },
+      { id: "r", role: "assistant" as const, text: "reply" },
+    ];
+    expect(withWaitingSteers(blocks, [])).toBe(blocks);
+    const shown = withWaitingSteers(blocks, [queued("a", "steer")]);
+    expect(shown.at(-1)).toEqual({
+      id: "a",
+      role: "user",
+      text: "steer",
+      continuationOf: "p",
+      steerWaiting: true,
+    });
+    // The Host wrote it into the transcript: the row does not show twice.
+    const written = [...blocks, { id: "a", role: "user" as const, text: "steer" }];
+    expect(withWaitingSteers(written, [queued("a", "steer")])).toBe(written);
+  });
+
+  it("keeps unlisted rows in place when the listed rows move", () => {
+    const queue = [queued("x"), queued("s"), queued("y"), queued("z")];
+    expect(keepUnlistedRowPlaces(queue, ["z", "x", "y"])).toEqual(["z", "s", "x", "y"]);
+    expect(keepUnlistedRowPlaces(queue, ["y", "x", "z", "new"])).toEqual([
+      "y",
+      "s",
+      "x",
+      "z",
+      "new",
+    ]);
   });
 });

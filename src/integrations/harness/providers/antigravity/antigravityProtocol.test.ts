@@ -23,6 +23,21 @@ describe.each(providers)("$id ACP protocol", ({ id, protocol, mode, blocks, mode
     for (const runtimeMode of RUNTIME_MODES) expect(mode(runtimeMode, true)).toBe(plan);
   });
 
+  it("uses the modes `agy acp` offers instead of the standalone server's", () => {
+    const offered = protocol.offeredModeIds({
+      modes: {
+        currentModeId: "default",
+        availableModes: [{ id: "default" }, { id: "accept-edits" }, { id: "auto" }, { id: "plan" }],
+      },
+    });
+    expect(offered).toEqual(["default", "accept-edits", "auto", "plan"]);
+    expect(RUNTIME_MODES.map((runtimeMode) => mode(runtimeMode, false, offered))).toEqual(
+      modes.map((id) => (id === "yolo" ? "auto" : id === "auto_edit" ? "accept-edits" : id)),
+    );
+    expect(mode("full-access", true, offered)).toBe(plan);
+    expect(protocol.offeredModeIds({})).toEqual([]);
+  });
+
   it("delivers image-only prompts and leaves attachments enabled", () => {
     const image = {
       id: "image",

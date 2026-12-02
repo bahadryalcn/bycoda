@@ -287,8 +287,7 @@ export async function listCrewRun(
     const tasks: HostTask[] = [];
     for (const row of rows) {
       const task = JSON.parse(String(row.value)) as HostTask;
-      if (task.crewRunId === runId && task.projectId === projectId)
-        tasks.push(task);
+      if (task.crewRunId === runId && task.projectId === projectId) tasks.push(task);
     }
     return tasks.sort((a, b) => a.createdAt - b.createdAt);
   };

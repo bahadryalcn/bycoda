@@ -99,7 +99,11 @@ function themeOnlyLook(look: AppearanceSnapshot): AppearanceSnapshot {
   return { ...theme, themeOnly: true };
 }
 
-export async function saveCurrentLook(appearance: AppearanceSettings, name: string, themeOnly = false) {
+export async function saveCurrentLook(
+  appearance: AppearanceSettings,
+  name: string,
+  themeOnly = false,
+) {
   const imageId = themeOnly ? undefined : await currentImageId(appearance);
   const current = captureAppearanceSnapshot();
   const before = loadSavedThemes();

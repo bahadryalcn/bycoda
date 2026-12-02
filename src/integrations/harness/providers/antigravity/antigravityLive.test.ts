@@ -42,6 +42,7 @@ const mock = vi.hoisted(() => {
     resolveGates: null as Array<() => void> | null,
     setupConfigOptions: null as unknown[] | null,
     setConfigResult: null as unknown,
+    binaryArgs: null as string[] | null,
   };
 });
 vi.mock("../../../../platform/tauri/fs", () => ({ homeDir: async () => "/home/test" }));
@@ -53,7 +54,9 @@ vi.mock("../../core/child", () =>
       if (mock.resolveGates) {
         await new Promise<void>((resolve) => mock.resolveGates.push(resolve));
       }
-      return { path: "/fake/agy_acp_server.par", args: ["--uid="] };
+      return mock.binaryArgs
+        ? { path: "/fake/agy", args: mock.binaryArgs }
+        : { path: "/fake/agy_acp_server.par", args: ["--uid="] };
     },
     spawnChild: mock.spawn,
     killChild: mock.kill,
@@ -210,6 +213,7 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     mock.resolveGates = null;
     mock.setupConfigOptions = null;
     mock.setConfigResult = null;
+    mock.binaryArgs = null;
     mock.spawn.mockClear();
     mock.kill.mockClear();
     events = [];
@@ -228,6 +232,70 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
   afterEach(async () => {
     await provider.forget("thread");
     resetHarnessModelOverlays();
+  });
+
+  describe("steering a running turn", () => {
+    const steer = (text = "also do b") =>
+      agy.steerAntigravityTurn({ sessionId: "thread", cwd: "/repo", model: input.model, text });
+    const prompts = () => mock.sent.filter((message) => message.method === "session/prompt");
+    const reply = (id: number | undefined, stopReason = "end_turn") =>
+      childListener()(JSON.stringify({ jsonrpc: "2.0", id, result: { stopReason } }));
+    const completed = () => events.filter((event) => event.type === "message.completed");
+
+    it("keeps the turn open until the last joined prompt answers", async () => {
+      const turn = provider.send(input);
+      await waitPrompt();
+      expect(agy.antigravitySteerReady("thread")).toBe(true);
+      await steer();
+      const [first, second] = prompts();
+      expect(second?.params).toMatchObject({ sessionId: "provider-session" });
+      // The server answers the first prompt at once while the agent keeps working.
+      reply(first.id);
+      await flush();
+      expect(completed()).toHaveLength(0);
+      expect(agy.antigravitySteerReady("thread")).toBe(true);
+      await steer("and c");
+      reply(second.id);
+      await flush();
+      expect(completed()).toHaveLength(0);
+      reply(prompts()[2].id);
+      await turn;
+      expect(completed()).toHaveLength(1);
+      expect(agy.antigravitySteerReady("thread")).toBe(false);
+    });
+
+    it("surfaces the last prompt's stop reason", async () => {
+      const turn = provider.send(input);
+      await waitPrompt();
+      await steer();
+      const [first, second] = prompts();
+      reply(first.id);
+      reply(second.id, "max_tokens");
+      await turn;
+      expect(completed()).toHaveLength(0);
+      expect(events).toContainEqual(expect.objectContaining({ type: "session.error" }));
+    });
+
+    it("is not ready without a running prompt", async () => {
+      expect(agy.antigravitySteerReady("thread")).toBe(false);
+      await expect(steer()).rejects.toThrow("waiting for the current turn");
+      const turn = provider.send(input);
+      await waitPrompt();
+      finishPrompt();
+      await turn;
+      expect(agy.antigravitySteerReady("thread")).toBe(false);
+      await expect(steer()).rejects.toThrow("waiting for the current turn");
+    });
+
+    it("cancel settles the turn and its outstanding steers", async () => {
+      const turn = provider.send(input);
+      await waitPrompt();
+      await steer();
+      await provider.cancel("thread");
+      await turn;
+      expect(completed()).toHaveLength(0);
+      expect(agy.antigravitySteerReady("thread")).toBe(false);
+    });
   });
 
   it.each([false, true])(
@@ -435,6 +503,21 @@ describe.each(providers)("$id offline ACP transport", (provider) => {
     expect(events.some((e) => e.type === "approval.requested")).toBe(false);
     finishPrompt();
     await turn;
+  });
+
+  it("gives `agy acp` full access as a launch flag and relaunches when it changes", async () => {
+    mock.binaryArgs = ["acp"];
+    mock.autoPrompt = true;
+    const spawnArgs = () => mock.spawn.mock.calls.map((call) => (call as unknown[])[2]);
+    await provider.send({ ...input, runtimeMode: "full-access" });
+    expect(spawnArgs()).toEqual([["acp", "--dangerously-skip-permissions"]]);
+    await provider.send({ ...input, runtimeMode: "full-access" });
+    expect(spawnArgs()).toHaveLength(1);
+    await provider.send(input);
+    expect(spawnArgs().at(-1)).toEqual(["acp"]);
+    // A plan turn keeps asking, so the client can refuse its edits.
+    await provider.send({ ...input, runtimeMode: "full-access", intent: "plan" });
+    expect(spawnArgs()).toHaveLength(2);
   });
 
   it("rejects permission requests outside an active prompt", async () => {

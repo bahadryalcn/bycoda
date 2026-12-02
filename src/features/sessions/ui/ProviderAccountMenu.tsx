@@ -19,7 +19,7 @@ import { useProviderAccounts } from "../../providers/public/useProviderAccounts"
 import { AccountColorDot } from "../../providers/ui/AccountColorDot";
 import { catalogText } from "../model/catalogText";
 import { useModelSource } from "./modelSource";
-import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
+import { distinctProviderAccounts } from "../../providers/public/providerAccountId";
 
 /**
  * Accounts of one provider with their cached limit state. `pill` is the

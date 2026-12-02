@@ -8816,7 +8816,18 @@ describe("a new chat whose account is not known yet", () => {
   });
 
   it.each([true, false])("sends a moved advisor only with a clear account (%s)", async (clear) => {
-    offerRemoteAccounts(clear);
+    // No profile is marked, so only a listed `default` names the Host's account clearly.
+    accountSwitchSupported = true;
+    catalog = {
+      models: { codex: [gpt] },
+      errors: {},
+      accounts: {
+        codex: [
+          ...(clear ? [{ id: "default", label: "Host default" }] : []),
+          { id: "remote-work", label: "Remote work" },
+        ],
+      },
+    };
     hostDefaults = async () => structuredClone(EMPTY_MACHINE_PROVIDER_DEFAULTS);
     saveDraftTarget("shell", {
       ...target,

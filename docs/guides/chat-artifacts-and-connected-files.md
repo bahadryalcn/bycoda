@@ -226,13 +226,12 @@ keeps the recovery action available. Removing several messages gives each its ow
 A Steer is saved on the Host as a queued row marked to steer the running turn. The
 Host sends it into the turn as soon as the turn can take it, in queue order, and only
 once. While the turn cannot take it yet (Claude only after its CLI reports command
-lifecycle events), the row waits in the queue labelled **Steers when ready**, without a
-Steer button of its own; it never goes back to the composer. If the turn ends first, or the provider
-certainly did not take the message, it runs next from the queue, in its place. If the
-Host cannot tell whether the provider received it, the row is held for your review and
-is never sent again on its own. Stopping the turn leaves the row queued, not sent.
-Removing the row while it waits cancels the steer. Editing it keeps the steer: it waits
-during the edit and the edited text is what is sent. Closing the app after sending a
+lifecycle events), it already shows in the conversation as a faded sent message with
+**Steers when ready** under it, not in the queue; it never goes back to the composer. If
+the turn ends first, or the provider certainly did not take the message, it moves to the
+queue and runs next, in its place. If the Host cannot tell whether the provider received
+it, the row is held in the queue for your review and is never sent again on its own.
+Stopping the turn leaves the row queued, not sent. Closing the app after sending a
 Steer does not lose it. Only a Steer you send from the app can run next from the queue;
 a steer from an agent or the assistant goes into its turn or is dropped, never queued
 as a turn. Explicitly choosing **Queue message** always waits for dispatch.

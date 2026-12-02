@@ -288,8 +288,11 @@ describe("editable bycoda defaults", () => {
       updatedAt: 10,
     }));
     await persistLegacy(f.store, { ...legacy, runs });
-    const managed = (await f.service.call("crews.list", { managedOnly: true }, f.project.id)) as
-      Awaited<ReturnType<HostCrews["list"]>>;
+    const managed = (await f.service.call(
+      "crews.list",
+      { managedOnly: true },
+      f.project.id,
+    )) as Awaited<ReturnType<HostCrews["list"]>>;
     expect(managed.agents).toEqual([]);
     expect(managed.definitions).toEqual([]);
     expect(managed.runs.map((run) => run.id)).toEqual(["active", "paused"]);

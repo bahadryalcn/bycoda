@@ -36,7 +36,9 @@ export function LinkedInPostManagement({
   const [reviewId, setReviewId] = useState("");
   const [review, setReview] = useState<LinkedInManagementReview>();
   const confirm = useConfirm();
-  const { failureTitle, details, is, setError, write } = useAccountWrite(t("Could not save changes."));
+  const { failureTitle, details, is, setError, write } = useAccountWrite(
+    t("Could not save changes."),
+  );
   const postRead = useAccountWrite(t("Could not load posts."));
   const [jobsLoaded, setJobsLoaded] = useState(false);
   const busy = is("review") || is("submit") || postRead.is("posts") || postRead.is("older");

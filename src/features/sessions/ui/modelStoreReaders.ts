@@ -5,7 +5,7 @@ import {
   type ModelPickerTab,
 } from "../model/models";
 import { isProviderHidden } from "../model/projectProviders";
-import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
+import { distinctProviderAccounts } from "../../providers/public/providerAccountId";
 import { menuSettings } from "../model/modelPickerData";
 import {
   accountModelChoices,

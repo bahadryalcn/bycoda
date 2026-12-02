@@ -231,13 +231,20 @@ it("closes without creating when the owner cancels", async () => {
 it("locks connection fields and alternative flows until account creation settles", async () => {
   let created!: (account: { id: string }) => void;
   const { client, create } = fakeClient(
-    vi.fn(() => new Promise<{ id: string }>((resolve) => { created = resolve; })),
+    vi.fn(
+      () =>
+        new Promise<{ id: string }>((resolve) => {
+          created = resolve;
+        }),
+    ),
   );
   const { onCreated } = render(client, { initialProjectId: "p1" });
   typeName("Studio");
   await submitForm();
   expect(isBlocked(nameInput())).toBe(true);
-  expect(isBlocked(element.querySelector<HTMLButtonElement>('button[aria-label="Platform: X"]'))).toBe(true);
+  expect(
+    isBlocked(element.querySelector<HTMLButtonElement>('button[aria-label="Platform: X"]')),
+  ).toBe(true);
   expect(isBlocked(button("Create a new X account instead"))).toBe(true);
   await submitForm();
   expect(create).toHaveBeenCalledTimes(1);

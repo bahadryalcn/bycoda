@@ -6,7 +6,7 @@ import { pathKey } from "../../../shared/lib/paths";
 import { t } from "../../../shared/i18n";
 import { remoteRequest } from "../model/connections";
 import { hostImplicitAccount } from "../../../shared/model/helperSettings";
-import { usableHostAccounts } from "../../providers/model/providerAccountId";
+import { usableHostAccounts } from "../../providers/public/providerAccountId";
 import { parseRemotePath } from "../model/remoteProjects";
 import type {
   HostDescriptor,

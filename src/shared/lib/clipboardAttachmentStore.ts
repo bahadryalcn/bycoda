@@ -29,7 +29,8 @@ export async function saveCopiedAttachments(files: CopiedAttachment[]): Promise<
       await new Promise<void>((resolve, reject) => {
         const write = db.transaction(STORE, "readwrite");
         write.oncomplete = () => resolve();
-        write.onabort = () => reject(write.error ?? new Error("Could not retain copied attachments."));
+        write.onabort = () =>
+          reject(write.error ?? new Error("Could not retain copied attachments."));
         const store = write.objectStore(STORE);
         files.forEach((file, index) => store.add(file, ids[index]));
       });

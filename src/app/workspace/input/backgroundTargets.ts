@@ -30,7 +30,11 @@ export function backgroundTargetAction(
     window.dispatchEvent(new CustomEvent("bycoda:open-assistant", { detail: { tab: "today" } }));
   const openSocial = (accountId?: string, machineId?: string) => {
     window.dispatchEvent(new CustomEvent(SOCIAL_PANEL_EVENT, { detail: { cwd: "" } }));
-    requestSocialScreen(accountId ? "accounts" : "command", accountId ? { accountId } : undefined, machineId);
+    requestSocialScreen(
+      accountId ? "accounts" : "command",
+      accountId ? { accountId } : undefined,
+      machineId,
+    );
   };
   const hostPrefix = `${BACKGROUND_NOTIFICATION_TARGETS.socialHost}:`;
   if (target.startsWith(hostPrefix)) {

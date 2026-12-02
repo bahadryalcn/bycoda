@@ -12,6 +12,7 @@ import * as hermes from "../../src/integrations/harness/providers/hermes/hermes"
 import * as genericAcp from "../../src/integrations/harness/providers/generic-acp/genericAcpAdapter";
 import * as antigravity from "../../src/integrations/harness/providers/antigravity/antigravity";
 import { antigravityAdapter } from "../../src/integrations/harness/providers/antigravity/antigravityAdapter";
+import { antigravitySteerOffered } from "./antigravity-transport";
 import type {
   SendTurnInput,
   SteerTurnInput,
@@ -63,6 +64,8 @@ export interface HostProvider {
   prepareOperationPolicy?<T extends HostPolicyInput>(input: T): Promise<T>;
   steer?(input: SteerTurnInput): Promise<void>;
   steerReady?(sessionId: string): boolean;
+  /** False while this machine's provider build cannot steer at all; absent means `steer` decides. */
+  steerSupported?(): boolean;
   compact?(input: CompactContextInput): Promise<void>;
   rewind?(input: RewindLastTurnInput): Promise<RewindLastTurnResult>;
   cancel(id: string, context?: HarnessOperationContext): Promise<void>;
@@ -219,6 +222,10 @@ const providers: Record<RemoteProvider, HostProvider> = {
   },
   // The adapter picks ACP or agy's headless stream-json from the resolved binary.
   antigravity: {
+    // Only `agy acp` joins a follow-up into the running turn; stream-json would run it later.
+    steer: antigravity.steerAntigravityTurn,
+    steerReady: antigravity.antigravitySteerReady,
+    steerSupported: antigravitySteerOffered,
     send: (input) =>
       leanContext(input.modelSettings)
         ? sendGeminiChatOnly(input)

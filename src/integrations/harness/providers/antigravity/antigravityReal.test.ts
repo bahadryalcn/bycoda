@@ -1,15 +1,23 @@
 // Real-endpoint integration test: drives the actual adapter against the
 // installed `agy_acp_server.par` over stdio. Skipped unless AGY_REAL=1 and the
 // endpoint exists — CI and machines without the binary are unaffected.
-import { existsSync } from "node:fs";
-import { homedir } from "node:os";
+// For the agy CLI's built-in server: AGY_BIN=<path to agy> AGY_ARGS=acp, and AGY_MODEL
+// to a model id the CLI lists (`agy models`).
+import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { HarnessEvent, SendTurnInput } from "../../core/types";
+import { processConstructions } from "../processConstruction.testSupport";
 
 const BIN = process.env.AGY_BIN ?? join(homedir(), ".local/bin/agy_acp_server.par");
 const REAL = process.env.AGY_REAL === "1" && existsSync(BIN);
-const ARGS = process.platform === "linux" ? ["--uid="] : [];
+const ARGS = process.env.AGY_ARGS
+  ? process.env.AGY_ARGS.split(" ")
+  : process.platform === "linux"
+    ? ["--uid="]
+    : [];
+const MODEL = `antigravity:${process.env.AGY_MODEL ?? "gemini-3.8-flash-high"}`;
 
 const live = vi.hoisted(() => ({
   children: new Map<string, import("node:child_process").ChildProcess>(),
@@ -22,7 +30,7 @@ const live = vi.hoisted(() => ({
 vi.mock("../../core/child", async () => {
   const { spawn } = await import("node:child_process");
   const readline = await import("node:readline");
-  return {
+  return processConstructions.mock({
     resolveAntigravityBinary: async () => ({ path: BIN, args: ARGS }),
     spawnChild: async (id: string, command: string, args: string[], cwd: string) => {
       const child = spawn(command, args, { cwd });
@@ -58,7 +66,7 @@ vi.mock("../../core/child", async () => {
       live.listeners.delete(id);
       live.exits.delete(id);
     },
-  };
+  });
 });
 vi.mock("../../../../platform/tauri/fs", () => ({ homeDir: async () => homedir() }));
 
@@ -73,18 +81,62 @@ const waitFor = (predicate: () => boolean, ms = 120_000) =>
 describe.skipIf(!REAL)("antigravity real ACP endpoint", () => {
   const resetWire = () => {
     live.sent.length = 0;
+    live.spawnCount = 0;
   };
   const turn = (text: string, events: HarnessEvent[]): Promise<void> => {
     const input: SendTurnInput = {
       sessionId: "real-thread",
-      cwd: "/tmp",
-      model: "antigravity:gemini-3.8-flash-high",
+      cwd: tmpdir(),
+      model: MODEL,
       text,
       runtimeMode: "supervised",
       onEvent: (event) => events.push(event),
     };
     return agy.sendAntigravityTurn(input);
   };
+
+  it("runs a command in full access without asking", async () => {
+    resetWire();
+    const events: HarnessEvent[] = [];
+    await agy.sendAntigravityTurn({
+      sessionId: "real-yolo",
+      cwd: mkdtempSync(join(tmpdir(), "agy-yolo-")),
+      model: MODEL,
+      text: "Run the shell command `echo yolo-ok` and reply with only its output.",
+      runtimeMode: "full-access",
+      onEvent: (event) => events.push(event),
+    });
+    expect(events.some((e) => e.type === "approval.requested")).toBe(false);
+    const reply = events.flatMap((e) => (e.type === "message.delta" ? [e.text] : [])).join("");
+    expect(reply).toContain("yolo-ok");
+    await agy.forgetAntigravitySession("real-yolo");
+  }, 300_000);
+
+  it("joins a steer into the running turn and ends the turn once", async () => {
+    resetWire();
+    const dir = mkdtempSync(join(tmpdir(), "agy-steer-"));
+    for (const name of ["a", "b", "c", "d"]) writeFileSync(join(dir, `${name}.txt`), `${name}\n`);
+    const events: HarnessEvent[] = [];
+    const pending = agy.sendAntigravityTurn({
+      sessionId: "real-steer",
+      cwd: dir,
+      model: MODEL,
+      text: "Read a.txt, then b.txt, then c.txt, then d.txt, one file per step, in that order. Then reply with the four values, one per line.",
+      runtimeMode: "full-access",
+      onEvent: (event) => events.push(event),
+    });
+    await waitFor(() => agy.antigravitySteerReady("real-steer"));
+    await waitFor(() => events.some((e) => e.type === "tool.updated" && e.status === "completed"));
+    await agy.steerAntigravityTurn({
+      sessionId: "real-steer",
+      text: "Also end your final answer with the word PINEAPPLE.",
+    } as never);
+    await pending;
+    const reply = events.flatMap((e) => (e.type === "message.delta" ? [e.text] : [])).join("");
+    expect(reply).toContain("PINEAPPLE");
+    expect(events.filter((e) => e.type === "message.completed")).toHaveLength(1);
+    await agy.forgetAntigravitySession("real-steer");
+  }, 300_000);
 
   it("runs a turn end-to-end and reuses the transport", async () => {
     resetWire();

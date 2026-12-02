@@ -25,6 +25,7 @@ vi.mock("../../core/child", () =>
 vi.mock("./antigravity", () => ({
   sendAntigravityTurn: mock.acp,
   steerAntigravityTurn: vi.fn(),
+  antigravitySteerReady: vi.fn(() => false),
   cancelAntigravityTurn: vi.fn(async () => undefined),
   respondAntigravityApproval: vi.fn(),
   stopAntigravitySession: vi.fn(async () => undefined),
@@ -41,6 +42,7 @@ vi.mock("./antigravityStream", () => ({
 vi.mock("./antigravityCatalog", () => ({ refreshAntigravityCatalog: vi.fn() }));
 
 const { antigravityAdapter } = await import("./antigravityAdapter");
+const { setAntigravitySteerSupported } = await import("./antigravitySteer");
 
 const input = { sessionId: "s" } as SendTurnInput;
 
@@ -70,7 +72,11 @@ describe("antigravity adapter transport choice", () => {
     expect(mock.acp).not.toHaveBeenCalled();
   });
 
-  it("cannot steer a running turn", () => {
+  it("offers steering only once the probe finds the ACP transport", () => {
+    expect(antigravityAdapter.canSteer).toBe(false);
+    setAntigravitySteerSupported(true);
+    expect(antigravityAdapter.canSteer).toBe(true);
+    setAntigravitySteerSupported(false);
     expect(antigravityAdapter.canSteer).toBe(false);
   });
 

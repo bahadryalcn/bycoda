@@ -34,7 +34,8 @@ describe("AgentMarkdown hard breaks", () => {
   it("breaks between lines that are each a single inline element", () => {
     expect(render("*a*\n*b*")).toContain("<em>a</em><br/><em>b</em>");
     expect(render("`a`\n`b`")).toMatch(
-      /<code\b[^>]*>a<\/code><\/span><br\/><span\b[^>]*><code\b[^>]*>b<\/code>/,
+      // Each inline code value carries its adjacent copy control inside the wrapper.
+      /<code\b[^>]*>a<\/code>(?:(?!<br\/>).)*<\/span><br\/><span\b[^>]*><code\b[^>]*>b<\/code>/,
     );
     expect(render("[a](https://x.com)\n[b](https://y.com)")).toMatch(/<\/a><br\/><a/);
   });

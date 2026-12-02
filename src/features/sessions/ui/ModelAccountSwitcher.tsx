@@ -31,7 +31,7 @@ import {
   type AccountUsageSummary,
 } from "../model/modelPanelData";
 import type { HarnessId } from "../model/session";
-import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
+import { distinctProviderAccounts } from "../../providers/public/providerAccountId";
 import { useModelSource } from "./modelSource";
 import { useShowRemainingUsage } from "../../settings/public/settings";
 

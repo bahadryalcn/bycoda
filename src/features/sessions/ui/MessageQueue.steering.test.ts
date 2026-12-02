@@ -41,17 +41,46 @@ const render = (steeringIds?: string[], onSteer = vi.fn(() => true)) =>
   );
 const row = (id: string) => container.querySelector(`[data-queue-handle="${id}"]`)?.closest("div");
 
-it("labels a row the Host steers when ready and offers no Steer on it", async () => {
+it("leaves a row the Host steers when ready out of the card; the transcript shows it", async () => {
   await render(["waiting"]);
-  const steering = [...container.querySelectorAll("[data-queue-steering]")];
-  expect(steering.map((node) => node.getAttribute("data-queue-steering"))).toEqual(["waiting"]);
-  expect(steering[0].textContent).toBe("Steers when ready");
-  // One Steer button remains: the ordinary row's.
+  expect(row("waiting")).toBeFalsy();
+  expect(container.querySelector("[data-queue-steering]")).toBeNull();
+  expect(row("plain")).toBeTruthy();
+  expect(container.textContent).toContain("1 queued");
   expect(container.querySelectorAll('button[aria-label="Steer"]')).toHaveLength(1);
-  // The waiting row can still be edited, reordered and removed.
-  expect(container.querySelectorAll('button[aria-label="Edit queued message"]')).toHaveLength(2);
-  expect(container.querySelectorAll('button[aria-label="Remove queued message"]')).toHaveLength(2);
-  expect(container.querySelectorAll('button[aria-label="Reorder queued message"]')).toHaveLength(2);
+});
+
+it("hides the card when every row waits to steer", async () => {
+  await act(async () =>
+    root.render(
+      createElement(MessageQueue, {
+        messages: [messages[0]],
+        steeringIds: ["waiting"],
+        busy: true,
+        steerSupported: true,
+        canAttach: true,
+        onDelete: () => true,
+        onEdit: () => true,
+      }),
+    ),
+  );
+  expect(container.textContent).toBe("");
+});
+
+it("keeps a row in doubt in the card even while it is marked to steer", async () => {
+  await act(async () =>
+    root.render(
+      createElement(MessageQueue, {
+        messages: [{ ...messages[0], deliveryUnknown: true }, messages[1]],
+        steeringIds: ["waiting"],
+        busy: true,
+        steerSupported: true,
+        canAttach: true,
+        onDelete: () => true,
+        onEdit: () => true,
+      }),
+    ),
+  );
   expect(row("waiting")).toBeTruthy();
 });
 

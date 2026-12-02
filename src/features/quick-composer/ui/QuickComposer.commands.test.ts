@@ -71,7 +71,13 @@ vi.mock("../../sessions/ui/useComposerSkills", () => ({
   }),
 }));
 vi.mock("./useQuickAttachments", () => ({
-  useQuickAttachments: () => ({ files: [], clear: () => {}, clearAfterHandoff: async () => {} }),
+  useQuickAttachments: () => ({
+    files: [],
+    clear: () => {},
+    clearAfterHandoff: async () => {},
+    historyKey: () => false,
+    copySelection: () => {},
+  }),
 }));
 vi.mock("../model/quickComposer", async (actual) => ({
   ...(await actual<object>()),

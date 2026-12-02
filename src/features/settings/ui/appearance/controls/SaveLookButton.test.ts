@@ -40,7 +40,7 @@ it("prefills every save entry with the selected name and keeps it editable", asy
   await act(async () => {
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
-  expect(save).toHaveBeenCalledWith(expect.anything(), "Gece");
+  expect(save).toHaveBeenCalledWith(expect.anything(), "Gece", false);
   expect(readGeneratorValue("selectedLookName", "")).toBe("Gece");
 });
 
@@ -72,5 +72,5 @@ it("explains that a pending generated image is excluded while keeping Save avail
   await act(async () => {
     input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
-  expect(save).toHaveBeenCalledWith(expect.anything(), "Current look");
+  expect(save).toHaveBeenCalledWith(expect.anything(), "Current look", false);
 });

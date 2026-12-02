@@ -1,6 +1,6 @@
 // The React-free core keeps this model usable from the headless Host bundle.
 import { t } from "../../../shared/i18n/core";
-import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
+import { distinctProviderAccounts } from "../../providers/public/providerAccountId";
 import { isModelEnabled, modelEffortSetting, type AgentModel, type ModelSetting } from "./models";
 import { modelDisplayName } from "./modelDisplayName";
 import { HARNESS_TITLE, type HarnessId } from "./session";

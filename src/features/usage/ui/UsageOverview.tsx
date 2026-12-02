@@ -215,7 +215,8 @@ export function UsageOverview({
   const [load, setLoad] = useState<Load>(() => recallUsageLoad(interval, initialLoad));
   // Keep only complete interval snapshots for reopening the page.
   useEffect(() => {
-    if (load.reportsKey === load.queryKey && load.turnsKey === load.queryKey) rememberUsageLoad(load);
+    if (load.reportsKey === load.queryKey && load.turnsKey === load.queryKey)
+      rememberUsageLoad(load);
   }, [load]);
   const { prices } = load;
   const [search, setSearch] = useState("");
@@ -277,15 +278,15 @@ export function UsageOverview({
         })),
         failed,
         reportsStale: reports.some(
-            ({ account, failed }) =>
-              failed &&
-              previousLoad.usage.some(
-                (report) =>
-                  report.account.id === account.id &&
-                  report.account.provider === account.provider &&
-                  report.rows.length > 0,
-              ),
-          ),
+          ({ account, failed }) =>
+            failed &&
+            previousLoad.usage.some(
+              (report) =>
+                report.account.id === account.id &&
+                report.account.provider === account.provider &&
+                report.rows.length > 0,
+            ),
+        ),
         refreshedAt: previousLoad.turnsKey === queryKey ? Date.now() : previousLoad.refreshedAt,
         error:
           accounts.length > 0 && failed === accounts.length
@@ -422,7 +423,7 @@ export function UsageOverview({
   );
   const { baseOptions, modelProviders } = useMemo(() => {
     const result = Object.fromEntries(
-      (Object.keys(filters) as (keyof UsageFilters)[]).map((key) => [
+      (Object.keys(emptyUsageFilters()) as (keyof UsageFilters)[]).map((key) => [
         key,
         new Map<string, string>(),
       ]),
@@ -771,16 +772,20 @@ export function UsageOverview({
               ) : null}
               {/* shortcut: the zone id is shown as the platform reports it; no i18n formatter returns only the zone. */}
               <p>{Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
-              {view !== "limits" && localReady && load.refreshedAt > 0 && !partial && !unavailable && (
-                <p>
-                  {t("Updated")}{" "}
-                  {formatDate(load.refreshedAt, {
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    hour12: false,
-                  })}
-                </p>
-              )}
+              {view !== "limits" &&
+                localReady &&
+                load.refreshedAt > 0 &&
+                !partial &&
+                !unavailable && (
+                  <p>
+                    {t("Updated")}{" "}
+                    {formatDate(load.refreshedAt, {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      hour12: false,
+                    })}
+                  </p>
+                )}
               {view === "limits" ? (
                 <p>
                   {t(

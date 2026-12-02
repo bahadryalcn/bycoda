@@ -224,6 +224,7 @@ describe("removeAttachmentFromText", () => {
     );
     expect(removeAttachmentFromText("[image1] fix", files, 0)).toBe("fix");
     expect(removeAttachmentFromText("fix [image1]", files, 0)).toBe("fix");
+    expect(removeAttachmentFromText("fix [image1] ", files, 0)).toBe("fix");
     expect(removeAttachmentFromText("fix [image1].", files, 0)).toBe("fix.");
     expect(removeAttachmentFromText("a [image1]\nb", files, 0)).toBe("a\nb");
   });
@@ -370,6 +371,7 @@ describe("deleteTokenAtCaret", () => {
 
   it("removes an attachment and its trailing separator at the end of the draft", () => {
     expect(deleteTokenAtCaret("[image1] ", 9, "back", files)).toEqual({ text: "", caret: 0 });
+    expect(deleteTokenAtCaret("[image1] ", 0, "forward", files)).toEqual({ text: "", caret: 0 });
   });
 
   it("does nothing away from a token or on the wrong side", () => {

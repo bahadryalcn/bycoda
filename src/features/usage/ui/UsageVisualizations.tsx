@@ -739,7 +739,9 @@ export function TimeDistribution({
         `[data-usage-hour="${key}"]:not([disabled]):not([aria-disabled="true"])`,
       );
     const target = enabledHour(focusedHour.current) ?? enabledHour(defaultHour);
-    for (const cell of grid.querySelectorAll<HTMLButtonElement>('[data-usage-hour][tabindex="0"]')) {
+    for (const cell of grid.querySelectorAll<HTMLButtonElement>(
+      '[data-usage-hour][tabindex="0"]',
+    )) {
       if (cell !== target) cell.tabIndex = -1;
     }
     if (target) target.tabIndex = 0;

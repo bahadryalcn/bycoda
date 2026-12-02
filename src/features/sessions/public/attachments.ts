@@ -15,10 +15,13 @@ export {
 export {
   attachmentDraftTokens,
   findTokens,
+  insertAtSelection,
+  isStandaloneDraftReference,
   rewriteTokenMatches,
   splitNamedAttachmentReferences,
   stripAttachmentTokens,
 } from "../model/attachmentTokens";
+export { editDraftText } from "../model/attachmentDraftEdit";
 export type { Attachment } from "../model/session";
 export { beginAttachmentRead, type AttachmentReadCapacity } from "../model/attachmentReadCapacity";
 export {

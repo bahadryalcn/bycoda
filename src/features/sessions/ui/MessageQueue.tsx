@@ -61,7 +61,12 @@ import { inboxCardTitle } from "../../inbox/public/inboxCard";
 import { hasMissingAttachment } from "../model/queuePersistence";
 import { inboxCardOf } from "../model/sentInboxCard";
 import { useQueuedSteerRoute, useQueuedTargetSummary } from "../model/reactiveReads";
-import { moveQueuedMessage, runningTargetOf } from "../model/messageQueue";
+import {
+  keepUnlistedRowPlaces,
+  moveQueuedMessage,
+  runningTargetOf,
+  waitingSteerRows,
+} from "../model/messageQueue";
 import { HarnessIcon } from "./HarnessIcon";
 import { useModelSource } from "./modelSource";
 import { useAnimatedReorder } from "../../../shared/hooks/useAnimatedReorder";
@@ -154,9 +159,19 @@ export function MessageQueue({
   const heldByOtherWindow = useSharedQueueLeaseHeld(sessionId ?? "");
   const holdReason = useQueueHoldReason(sessionId ?? "");
   const holdDetail = holdReason && holdReason !== "stopped" ? holdReason : undefined;
+  // A row waiting to steer reads as sent in the transcript (`withWaitingSteers`), not as queued.
+  const waiting = waitingSteerRows({ queuedMessages: queued, queuedSteerIds: steeringIds });
+  const listed = waiting.length ? queued.filter((row) => !waiting.includes(row)) : queued;
+  // Reordering the listed rows leaves the unlisted ones where they are.
+  // Without an admission the callback keeps its one public argument.
+  const reorder = (ids: string[], admission?: ParentAdmission) => {
+    const order = keepUnlistedRowPlaces(queued, ids);
+    if (admission) onReorder?.(order, admission);
+    else onReorder?.(order);
+  };
   // A subagent result waiting for the parent is not the owner's message and is never listed,
   // unless its own delivery needs the owner.
-  const messages = queueProblemRows(queued, {
+  const messages = queueProblemRows(listed, {
     holdDetail,
     deliveryProblem:
       delivery?.stage === "rejected" || delivery?.stage === "unknown"
@@ -289,15 +304,13 @@ export function MessageQueue({
         try {
           if (queueOwner.identity() !== drag.identity) return;
           drag.admission.apply(() =>
-            canMutateParentInputs(parentSessionId)
-              ? onReorder?.(ids)
-              : onReorder?.(ids, drag.admission),
+            canMutateParentInputs(parentSessionId) ? reorder(ids) : reorder(ids, drag.admission),
           );
           drag.committed = true;
         } catch {
           queueOwner();
         }
-      } else mutateParentInput(queueOwner, () => onReorder?.(ids));
+      } else mutateParentInput(queueOwner, () => reorder(ids));
     },
     "y",
     undefined,
@@ -338,7 +351,7 @@ export function MessageQueue({
     if (next === messages) return;
     if (hasMoreRows && index + 1 === visibleCount && event.key === "ArrowDown") showMoreRows();
     refocus.current = id;
-    onReorder?.(next.map((message) => message.id));
+    reorder(next.map((message) => message.id));
     announceDrag(
       t("Moved {p0} to position {p1} of {p2}", {
         p0: t("Queued message"),

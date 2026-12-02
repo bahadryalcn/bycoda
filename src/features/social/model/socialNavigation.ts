@@ -22,7 +22,11 @@ let pending: SocialScreenRequest | null = null;
  * target (Accounts takes `{ accountId }`). The request is kept until a surface with a selected
  * computer takes it, so a click that also opens the surface is not lost.
  */
-export function requestSocialScreen(screen: SocialNotificationScreen, target?: unknown, machineId?: string) {
+export function requestSocialScreen(
+  screen: SocialNotificationScreen,
+  target?: unknown,
+  machineId?: string,
+) {
   pending = { screen, target, ...(machineId ? { machineId } : {}), at: Date.now() };
   window.dispatchEvent(new Event(SOCIAL_SCREEN_EVENT));
 }

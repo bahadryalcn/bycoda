@@ -63,6 +63,7 @@ import {
   eventsFromAcpUpdate,
   extractModelConfigId,
   antigravityModeId,
+  offeredModeIds,
   antigravityPromptBlocks,
   antigravitySpawnCwd,
   permissionOptionId,
@@ -72,7 +73,13 @@ import {
   sessionIdFromResult,
   type SessionConfigOption,
 } from "./antigravityProtocol";
-import type { ApprovalDecision, HarnessEvent, SendTurnInput } from "../../core/types";
+import {
+  TurnNotReadyError,
+  type ApprovalDecision,
+  type HarnessEvent,
+  type SendTurnInput,
+  type SteerTurnInput,
+} from "../../core/types";
 
 type SessionSetupResult = {
   sessionId?: string;
@@ -96,6 +103,12 @@ type Live = {
   cwd: string;
   modelConfigId: string;
   configOptions: SessionConfigOption[];
+  /** Mode ids the session offered; which permission modes exist differs by server build. */
+  modeIds: string[];
+  /** Spawned as `agy acp`, whose full access is a launch flag rather than a `yolo` mode. */
+  agyCli: boolean;
+  /** Spawned with `--dangerously-skip-permissions`; a turn that wants otherwise recycles. */
+  skipPermissions: boolean;
   muteUpdates: boolean;
   cancelled: boolean;
   /** Server state is unknowable after a mid-prompt cancel; recycle before reuse. */
@@ -105,6 +118,10 @@ type Live = {
   onEvent: (event: HarnessEvent) => void;
   approvals: Map<number, PendingApproval>;
   promptInFlight: boolean;
+  /** Native-output origin of the latest prompt or steer response. */
+  responseScope: { work: NativeOutputWork | null };
+  /** Responses of steer prompts joined into the running turn, settled in send order. */
+  steers: Promise<{ value: unknown } | { error: unknown }>[];
   /** True while the owning turn may have state-changing requests in flight —
    *  a cancel here makes the transport indeterminate even mid-config. */
   turnActive: boolean;
@@ -202,7 +219,15 @@ const pendingSetupByThread = new Map<
 const turnsByThread = new Map<string, Promise<void>>();
 let childSeq = 0;
 
-/** Live Antigravity adapter. Spawns `agy_acp_server.par`, not `agy acp`. */
+/**
+ * `agy acp` has no `yolo` mode: full access is `--dangerously-skip-permissions` at launch. A plan
+ * turn never gets it, because the client must still refuse its edits.
+ */
+function agySkipsPermissions(input: Pick<SendTurnInput, "runtimeMode" | "intent">): boolean {
+  return input.runtimeMode === "full-access" && input.intent !== "plan";
+}
+
+/** Live Antigravity adapter over ACP: `agy acp`, or the older standalone `agy_acp_server`. */
 export async function sendAntigravityTurn(input: SendTurnInput): Promise<void> {
   assertProviderOperation(input.operationContext);
 
@@ -234,6 +259,10 @@ export async function sendAntigravityTurn(input: SendTurnInput): Promise<void> {
       turnsByThread.get(input.sessionId) ?? Promise.resolve(),
       async () => {
         if (cancelled()) return;
+        // `agy acp` sets full access at launch: a turn that changes it resumes on a new process.
+        const current = liveByThread.get(input.sessionId);
+        if (current?.agyCli && current.skipPermissions !== agySkipsPermissions(input))
+          current.stale = true;
         let live: Live;
         try {
           // This send owns the turn: it may recycle a stale or wrong-cwd
@@ -302,7 +331,53 @@ export async function sendAntigravityTurn(input: SendTurnInput): Promise<void> {
   }
 }
 
-export { steerAntigravityTurn } from "./antigravitySteer";
+/** True only while an ACP prompt is in flight on a live session, so a follow-up can join it. */
+export function antigravitySteerReady(sessionId: string): boolean {
+  const live = liveByThread.get(sessionId);
+  return !!live && live.promptInFlight && !live.cancelled && !live.muteUpdates;
+}
+
+/**
+ * Sends a follow-up into the running turn. `agy acp` joins a second prompt to the
+ * running one: the first request answers `end_turn` at once and the last one answers
+ * at the turn's true end, so `prompt()` waits for every outstanding steer.
+ */
+export async function steerAntigravityTurn(input: SteerTurnInput): Promise<void> {
+  assertProviderOperation(input.operationContext);
+
+  input = { ...input };
+  const notReady = "Antigravity follow-up is waiting for the current turn to finish.";
+  const live = liveByThread.get(input.sessionId);
+  if (!live || !antigravitySteerReady(input.sessionId)) throw new TurnNotReadyError(notReady);
+  if (!ownsOperation(input.operationContext, live.handle, live.operation))
+    throw new TurnNotReadyError("Provider operation replaced before steer");
+  const acp = await acpTurnWriter(
+    live.handle,
+    live.acp,
+    input.nativeControlTurn,
+    input.operationContext,
+  );
+  // The turn may have ended or been cancelled while the writer was captured. From
+  // here to the registration below nothing awaits, so prompt() cannot settle between.
+  if (liveByThread.get(input.sessionId) !== live || !antigravitySteerReady(input.sessionId))
+    throw new TurnNotReadyError(notReady);
+  if (!ownsOperation(input.operationContext, live.handle, live.operation))
+    throw new TurnNotReadyError("Provider operation replaced before steer");
+  const blocks = antigravityPromptBlocks(input.text, input.attachments);
+  if (blocks.length === 0) return;
+  const response = acp.request(
+    "session/prompt",
+    { sessionId: live.acpSessionId, prompt: blocks },
+    ACP_PROMPT_TIMEOUT_MS,
+    consumeResponse(live),
+  );
+  live.steers.push(
+    response.then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    ),
+  );
+}
 
 export function respondAntigravityApproval(
   sessionId: string,
@@ -531,6 +606,8 @@ async function startLive(
   const liveRef: { current: Live | null } = { current: null };
   try {
     const { path, args } = await resolveAntigravityBinary();
+    const agyCli = args[0] === "acp";
+    const skipPermissions = agyCli && agySkipsPermissions(input);
     if (retired()) throw new Error("Antigravity session stopped during startup");
     const handlers: AcpHandlers = {};
     const acp = new AcpClient(handle, handlers);
@@ -604,7 +681,7 @@ async function startLive(
     await spawnChild(
       handle,
       path,
-      args,
+      skipPermissions ? [...args, "--dangerously-skip-permissions"] : args,
       antigravitySpawnCwd(path, input.cwd),
       undefined,
       "antigravity",
@@ -710,6 +787,9 @@ async function startLive(
       cwd: input.cwd,
       modelConfigId: extractModelConfigId(configOptions),
       configOptions,
+      modeIds: offeredModeIds(setup),
+      agyCli,
+      skipPermissions,
       muteUpdates: didLoad,
       cancelled: false,
       stale: false,
@@ -718,6 +798,8 @@ async function startLive(
       onEvent: input.onEvent,
       approvals: new Map(),
       promptInFlight: false,
+      responseScope: { work: null },
+      steers: [],
       turnActive: false,
       stallNotified: false,
     };
@@ -781,7 +863,7 @@ async function applyRuntimeMode(
     "session/set_mode",
     {
       sessionId: live.acpSessionId,
-      modeId: antigravityModeId(runtimeMode, planning),
+      modeId: antigravityModeId(runtimeMode, planning, live.modeIds),
     },
     CONTROL_TIMEOUT_MS,
   );
@@ -829,8 +911,19 @@ async function setConfigOption(
   }
 }
 
+/** Keeps the latest response's native-output origin on the live turn, for prompts and steers alike. */
+function consumeResponse(live: Live) {
+  return (value: unknown, work: NativeOutputWork | null) => {
+    live.responseScope.work?.finish();
+    live.responseScope.work = work ? retainNativeOutputEventOrigin(work.origin) : null;
+    return value;
+  };
+}
+
 async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Promise<void> {
   const responseScope: { work: NativeOutputWork | null } = { work: null };
+  live.responseScope = responseScope;
+  live.steers = [];
   const emitNative = (event: HarnessEvent) =>
     nativeOutputSink(responseScope.work, () => live.onEvent(event))();
   try {
@@ -846,14 +939,18 @@ async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Pro
           prompt: blocks,
         },
         ACP_PROMPT_TIMEOUT_MS,
-        (value, work) => {
-          responseScope.work?.finish();
-          responseScope.work = work ? retainNativeOutputEventOrigin(work.origin) : null;
-          return value;
-        },
+        consumeResponse(live),
       );
       input.onAccepted?.();
-      const result = await response;
+      let result = await response;
+      // A steer joins this turn: this request answers `end_turn` early while the
+      // agent keeps working, and the last steer's response marks the real end.
+      // Checking and clearing run without awaiting, so no steer slips in after.
+      while (live.steers.length > 0) {
+        const outcome = await live.steers.shift()!;
+        if ("error" in outcome) throw outcome.error;
+        result = outcome.value;
+      }
       const stopReason = asRecord(result)?.stopReason;
       if (live.cancelled || stopReason === "cancelled") return;
       // A fulfilled request is not necessarily a normal end: refusals,
@@ -877,6 +974,7 @@ async function prompt(live: Live, input: SendTurnInput, acp: AcpWriterView): Pro
       throw failure;
     } finally {
       live.promptInFlight = false;
+      live.steers = [];
       if (live.watchdog) {
         cancelNativeOutputCallback(live.watchdog);
         live.watchdog = undefined;

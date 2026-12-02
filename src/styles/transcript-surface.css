@@ -81,12 +81,18 @@ html.theme-light[data-chat-message-color="neutral"] {
 }
 
 /* Art behind the pane can sit under any chrome line, so chrome keeps a legible share of body. */
-:is(html:is(.has-chat-background, .has-native-glass), [data-transcript-preview][data-transcript-art]) {
+:is(
+  html:is(.has-chat-background, .has-native-glass),
+  [data-transcript-preview][data-transcript-art]
+) {
   --transcript-chrome-ink-floor: 90%;
 }
 
 /* Backdrop blur only exists while art or native glass sits behind the pane. */
-:is(html:is(.has-chat-background, .has-native-glass), [data-transcript-preview][data-transcript-art]) {
+:is(
+  html:is(.has-chat-background, .has-native-glass),
+  [data-transcript-preview][data-transcript-art]
+) {
   --transcript-surface-filter: blur(var(--appearance-transcript-surface-blur, 0px));
 }
 html[data-performance-no-blur],
