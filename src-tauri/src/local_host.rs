@@ -2,9 +2,8 @@
 //! machine (installed earlier by an SSH pairing from elsewhere, or set up
 //! manually per `docs/guides/remote-access.md`), over loopback, with no SSH and no
 //! user action — so a machine that is both a paired host and its own
-//! desktop has a sync peer for its own library. Uses the same host CLI
-//! commands the SSH bootstrap already drives remotely
-//! (`remote_ssh.rs::pairing_script`), just as a local child process.
+//! desktop has a sync peer for its own library. Discovers the host through its
+//! private lifecycle endpoint and uses the local host CLI to pair.
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -117,70 +116,15 @@ fn run_launcher(
     parse_launcher_output(&run_with_timeout(command, timeout)?)
 }
 
-/// Identity of the host's `running.json`: a restart or port change rewrites it.
-type RunningStamp = Option<(std::time::SystemTime, u64)>;
-
-fn running_stamp(data_dir: &Path) -> RunningStamp {
-    let metadata = std::fs::metadata(data_dir.join("running.json")).ok()?;
-    Some((metadata.modified().ok()?, metadata.len()))
-}
-
-/// The last `connection-info` answer for one `running.json`.
-struct ConnectionInfoCache {
-    stamp: RunningStamp,
-    port: Option<u64>,
-    /// After a failed lookup, no new launcher run before this instant.
-    retry_at: Option<Instant>,
-    backoff: Duration,
-}
-
-static CONNECTION_INFO: std::sync::Mutex<Option<ConnectionInfoCache>> = std::sync::Mutex::new(None);
-const CONNECTION_RETRY_MIN: Duration = Duration::from_secs(15);
-const CONNECTION_RETRY_MAX: Duration = Duration::from_secs(300);
-
-/// The running host's port. The app asks on every focus and every 30 s, and
-/// `connection-info` starts a Node process each time; a verified answer is
-/// kept for as long as `running.json` is unchanged and the host still answers
-/// its lifecycle probe (a direct loopback request). Failures back off.
-fn connection_port(data_dir: &Path, program: &str, base_args: &[String]) -> Option<u64> {
-    let stamp = running_stamp(data_dir);
-    {
-        let cache = CONNECTION_INFO.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(cached) = cache.as_ref().filter(|cached| cached.stamp == stamp) {
-            if let Some(port) = cached.port {
-                match probe_lifecycle_status(data_dir) {
-                    Ok(_) => return Some(port),
-                    Err(LifecycleProbeError::Stopped) => return None,
-                    // Busy or mid-restart: ask the launcher below.
-                    Err(LifecycleProbeError::Unconfirmed) => {}
-                }
-            } else if cached.retry_at.is_some_and(|at| Instant::now() < at) {
-                return None;
-            }
-        }
+/// The same authenticated loopback probe used to confirm an installed Host.
+/// A startup failure does not make an unchanged running record unusable.
+fn connection_port(data_dir: &Path) -> Option<u64> {
+    let (record, status) = probe_lifecycle_status(data_dir).ok()?;
+    let pid = record.get("pid")?.as_u64()?;
+    if status.get("pid").and_then(Value::as_u64) != Some(pid) {
+        return None;
     }
-    let port = run_launcher(
-        program,
-        base_args,
-        &["connection-info"],
-        // Node cold start behind antivirus scanning can exceed 10 s once.
-        Duration::from_secs(30),
-    )
-    .and_then(|info| info.get("port").and_then(Value::as_u64));
-    let mut cache = CONNECTION_INFO.lock().unwrap_or_else(|e| e.into_inner());
-    let backoff = match cache.as_ref() {
-        Some(previous) if previous.stamp == stamp && previous.port.is_none() => {
-            (previous.backoff * 2).min(CONNECTION_RETRY_MAX)
-        }
-        _ => CONNECTION_RETRY_MIN,
-    };
-    *cache = Some(ConnectionInfoCache {
-        stamp,
-        port,
-        retry_at: port.is_none().then(|| Instant::now() + backoff),
-        backoff,
-    });
-    port
+    record.get("port")?.as_u64()
 }
 
 /// How this desktop appears in its own host's device list, distinct from
@@ -355,7 +299,7 @@ pub(crate) fn local_host_connect_blocking(app: AppHandle) -> Result<Option<Machi
             );
         }
     }
-    let Some(port) = connection_port(&data_dir, &program, &base_args) else {
+    let Some(port) = connection_port(&data_dir) else {
         return Ok(None);
     };
     let url = format!("http://127.0.0.1:{port}");
@@ -741,6 +685,53 @@ mod tests {
             std::env::temp_dir().join(format!("bycoda-local-host-{}", uuid::Uuid::new_v4()));
         assert!(launcher_command(&directory).is_none());
         let _ = fs::remove_dir_all(&directory);
+    }
+
+    #[test]
+    fn discovery_rechecks_the_same_host_record_after_startup_failure() {
+        use std::io::Write;
+        use std::net::TcpListener;
+
+        let directory =
+            std::env::temp_dir().join(format!("bycoda-local-host-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&directory).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        fs::write(
+            directory.join("running.json"),
+            format!(r#"{{"port":{port},"secret":"test","pid":123}}"#),
+        )
+        .unwrap();
+        let server = std::thread::spawn(move || {
+            for (status, body) in [
+                ("503 Service Unavailable", "{}"),
+                ("200 OK", r#"{"pid":123}"#),
+                ("200 OK", r#"{"pid":456}"#),
+            ] {
+                let (mut stream, _) = listener.accept().unwrap();
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0; 512];
+                while !request.ends_with(br#"{"action":"status"}"#) {
+                    let count = stream.read(&mut buffer).unwrap();
+                    assert!(count > 0);
+                    request.extend_from_slice(&buffer[..count]);
+                }
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+        });
+        assert_eq!(connection_port(&directory), None);
+        assert_eq!(connection_port(&directory), Some(u64::from(port)));
+        assert_eq!(connection_port(&directory), None);
+        server.join().unwrap();
+        fs::remove_dir_all(directory).unwrap();
     }
 
     #[cfg(not(windows))]

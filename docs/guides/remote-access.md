@@ -675,6 +675,8 @@ Each tagged release publishes `bycoda-host-{darwin,linux}-{arm64,x64}.tar.gz`, `
 
 **The host on this computer** ships inside the Windows and macOS installers. On start, an installed release app installs that host if this computer has none, and upgrades it when the bundled version is newer, using the same verified installer as SSH setup. It never downgrades, waits while the host has running sessions or another update is being installed, and treats an unreadable host database as busy. A waiting or failed update is shown in Settings → Machines and retried while the app is open. Nothing is shown while the running host is already the build that ships with this app, even if its install record still awaits a repair.
 
+If the desktop could not verify the saved conversations during a Host restart, **Retry** checks them again before reloading the saved tabs.
+
 **Unreleased development builds:** automatic first-time installation and **Update Host** require host archives published for the desktop version. Tagged releases include the matching archives; an unreleased checkout does not. Until the matching release is available, use the manual development connection above. A missing archive produces an explicit error in Settings. No fallback to an arbitrary latest release or unverified download is used. Connecting does not automatically upgrade a running host. When an SSH host lacks Explorer or Changes, Settings → Machines offers **Update Host**. This downloads and verifies the matching package, restarts the host service, and reconnects using the existing device credential. The restart interrupts active agent turns; sessions and history remain on the host. URL connections must be updated on the host manually.
 
 ## Automations during a connection outage

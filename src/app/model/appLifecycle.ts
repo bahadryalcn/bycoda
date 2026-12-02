@@ -115,10 +115,11 @@ export function acceptBlankWorkspace(): void {
   blankWorkspaceAccepted = true;
 }
 
-/** One more read of the saved workspace; true when it can be read now. */
-export async function canReadWorkspaceSnapshot(): Promise<boolean> {
+/** Check that the reads needed for restoration can now succeed. */
+async function canReadWorkspaceSnapshot(deletionCandidates?: string[]): Promise<boolean> {
   try {
     await loadWorkspaceSnapshot();
+    if (deletionCandidates) await listDeletedSessionIds(deletionCandidates);
     return true;
   } catch (error) {
     console.warn("appLifecycle workspace snapshot retry failed", error);
@@ -580,7 +581,10 @@ async function loadResumedWorkspaceOnce(): Promise<ResumedWorkspace | null> {
     // Unknown deletion status cannot authorize recreating saved layout shells.
     snapshotReadFailed = true;
     console.warn("[boot] deleted conversations could not be verified", error);
-    showBootRestoreNotice({ canRead: canReadWorkspaceSnapshot, startFresh: acceptBlankWorkspace });
+    showBootRestoreNotice({
+      canRead: () => canReadWorkspaceSnapshot([...deletionCandidates]),
+      startFresh: acceptBlankWorkspace,
+    });
     return null;
   }
   for (const id of deleted) claimIds.delete(id);
