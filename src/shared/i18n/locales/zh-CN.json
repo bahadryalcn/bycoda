@@ -2219,7 +2219,6 @@
   "Steer": "转向",
   "Edit queued message": "编辑排队消息",
   "Remove queued message": "删除排队的消息",
-  "Sent one at a time when the host finishes this turn, while {p0} is open.": "当主机完成本回合且 {p0} 处于打开状态时，一次发送一个。",
   "Drop files to attach": "拖放要附加的文件",
   "Select a branch or worktree to continue…": "选择一个分支或工作树以继续...",
   "Add a note, or send to start…": "添加注释，或发送以开始...",

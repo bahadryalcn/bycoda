@@ -2219,7 +2219,6 @@
   "Steer": "Diriger",
   "Edit queued message": "Modifier le message en file d'attente",
   "Remove queued message": "Supprimer le message en file d'attente",
-  "Sent one at a time when the host finishes this turn, while {p0} is open.": "Envoyé un par un lorsque l'hôte termine ce tour, alors que {p0} est ouvert.",
   "Drop files to attach": "Déposer les fichiers à joindre",
   "Select a branch or worktree to continue…": "Sélectionnez une branche ou un arbre de travail pour continuer…",
   "Add a note, or send to start…": "Ajouter une note, ou envoyer pour commencer…",

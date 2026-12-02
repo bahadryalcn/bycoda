@@ -2399,7 +2399,6 @@
   "Steer": "Yönlendir",
   "Edit queued message": "Sıraya alınmış mesajı düzenle",
   "Remove queued message": "Sıraya alınmış mesajı kaldır",
-  "Sent one at a time when the host finishes this turn, while {p0} is open.": "{p0} açıkken, sunucu bu turu tamamladığında birer birer gönderilir.",
   "Drop files to attach": "Eklenecek dosyaları bırakın",
   "Select a branch or worktree to continue…": "Devam etmek için bir dal veya çalışma ağacı seçin…",
   "Add a note, or send to start…": "Bir not ekleyin veya başlamak için gönderin…",
