@@ -8,6 +8,7 @@ import { useTurnScrollAnchor } from "./useTurnScrollAnchor";
 let frames: Map<number, FrameRequestCallback>;
 let nextFrameId: number;
 let observed: Element[];
+let unobserved: Element[];
 let root: Root;
 let host: HTMLDivElement;
 let turn: HTMLDivElement;
@@ -35,6 +36,7 @@ beforeEach(() => {
   frames = new Map();
   nextFrameId = 1;
   observed = [];
+  unobserved = [];
   vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
     const id = nextFrameId++;
     frames.set(id, callback);
@@ -50,7 +52,9 @@ beforeEach(() => {
       observe(target: Element) {
         observed.push(target);
       }
-      unobserve() {}
+      unobserve(target: Element) {
+        unobserved.push(target);
+      }
       disconnect() {}
     },
   );
@@ -268,4 +272,33 @@ describe("useTurnScrollAnchor class mutations", () => {
 
     expect(turn.style.contentVisibility).toBe("");
   });
+
+  it("skips class comparisons for changes inside the live turn", async () => {
+    turn.classList.add("transcript-turn-live");
+    const child = document.createElement("span");
+    turn.append(child);
+    await settleMutations();
+    const attribute = vi.spyOn(child, "getAttribute");
+    child.className = "word-fade";
+    attribute.mockClear();
+    await settleMutations();
+    expect(attribute).not.toHaveBeenCalled();
+  });
+});
+
+it("keeps existing resize subscriptions when a page replaces or reorders turns", async () => {
+  const inner = turn.parentElement!;
+  const kept = document.createElement("div");
+  kept.className = "transcript-turn";
+  inner.append(kept);
+  await settleMutations();
+  observed.length = 0;
+
+  const added = kept.cloneNode() as HTMLElement;
+  turn.replaceWith(added);
+  inner.prepend(kept);
+  await settleMutations();
+
+  expect(observed).toEqual([added]);
+  expect(unobserved).toEqual([turn]);
 });

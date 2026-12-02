@@ -35,6 +35,7 @@ export function DesktopHelperSetup({
   driver = "agent-desktop",
   disabled,
   autoPrepare = false,
+  compact = false,
   selectedPath = "",
   onUse,
   onPendingChange,
@@ -44,6 +45,8 @@ export function DesktopHelperSetup({
   driver?: DesktopDriver;
   disabled?: boolean;
   autoPrepare?: boolean;
+  /** Keep the embedded row for preparation, errors and helper selection. */
+  compact?: boolean;
   /** Currently selected helper path. An empty or stale bundled selection receives the verified helper automatically. */
   selectedPath?: string;
   onUse: (helper: VerifiedHelper) => void;
@@ -146,6 +149,8 @@ export function DesktopHelperSetup({
     onUse(helper);
   }, [autoPrepare, helper, onUse, selectedPath]);
   const message = error || state?.error;
+  if (compact && helper && selectedPath === helper.binaryPath && !message && !preparing)
+    return null;
   const failed = !helper && !preparing && (!!message || state?.phase === "interrupted");
   const label = preparing
     ? t("Preparing…")

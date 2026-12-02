@@ -67,16 +67,25 @@ export function knownNotificationProjectSelectionFrom(
   labels: Record<string, string>,
 ): { projects: NotificationProject[] } {
   const requested = new Map(paths.filter(looksLikeProject).map((path) => [pathKey(path), path]));
-  const projects = new Map(
-    stored
-      .filter(
-        (project) =>
-          project.paths.length === 0 || project.paths.some((path) => requested.has(pathKey(path))),
-      )
-      .map((project) => [project.id, project]),
-  );
-  for (const path of requested.values()) {
-    const project = knownNotificationProjectFrom(path, stored, labels)!;
+  const projects = new Map<string, NotificationProject>();
+  const firstByPath = new Map<string, NotificationProject>();
+  for (const project of stored) {
+    const storedPaths = project.paths;
+    let include = storedPaths.length === 0;
+    for (const path of storedPaths) {
+      const key = pathKey(path);
+      if (!requested.has(key)) continue;
+      include = true;
+      // Keep the same precedence as the single-path lookup.
+      if (!firstByPath.has(key)) firstByPath.set(key, project);
+    }
+    if (include) projects.set(project.id, project);
+  }
+  for (const [key, path] of requested) {
+    const storedProject = firstByPath.get(key);
+    const project = storedProject
+      ? { ...storedProject, name: projectDisplayNameFrom(path, labels) }
+      : localNotificationProject(path, labels);
     projects.set(project.id, project);
   }
   return { projects: [...projects.values()] };

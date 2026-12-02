@@ -267,7 +267,7 @@ it("takes a file URI back out when the webview inserted it and the file attached
 
   expect(event.defaultPrevented).toBe(true);
   // The URI is gone; the file is referenced by its token instead.
-  expect(field.value).toBe("keep [File 1 · report.pdf · 4 KB]");
+  expect(field.value).toBe("keep [File 1 · report.pdf · 4 KB] ");
 });
 
 it("sends a screenshot that is still being read when the turn is sent", async () => {
@@ -369,7 +369,7 @@ it.each(["button", "keyboard", "parent"])(
     release();
     await waitForAttachments(1);
     expect(submit).not.toHaveBeenCalled();
-    expect(field.value).toBe("keep for review [Image 1 · clipboard-image.png · 8 B]");
+    expect(field.value).toBe("keep for review [Image 1 · clipboard-image.png · 8 B] ");
     await send();
     expect(submit).toHaveBeenCalledOnce();
     expect(submit.mock.calls[0][1]).toHaveLength(1);
@@ -675,7 +675,7 @@ it("reserves the final slot across overlapping pastes before reading or writing 
 describe("pasted text with images", () => {
   const png = (name: string) => new File([PNG_BYTES], name, { type: "image/png" });
   const links = (gap: string) =>
-    `1. ![one.png](t3-context://v1/image/a)${gap}2. ![two.png](t3-context://v1/image/b)`;
+    `1. ![one.png](app://clipboard/image/a)${gap}2. ![two.png](app://clipboard/image/b)`;
 
   function pasteRich(
     target: HTMLTextAreaElement,

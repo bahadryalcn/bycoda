@@ -1,26 +1,25 @@
 # Voice companion
 
-In **Settings > Voice assistant**, the **Voice assistant** group holds **Enable voice
-companion**, the setup row, **Voice provider**, **Reply voice** (Local only; ElevenLabs
-adds its key), **Microphone** (the input device and **Record test**) and one **More
-options** with **Speaker**, **ElevenLabs voice ID**, **Processing**, **Visual style**,
-**Show a face while speaking** and **Wake and sleep phrases**. With the companion on, the
-**Conversation** group holds
-**Wait before replying** (it includes **I end my turn**), **Memory** with **Manage**,
-an **Assistant settings** link and one **More options** with **Interrupt replies by speaking**,
-**Remove filler words in replies**, **Hold spoken progress updates**, **Turn voice off
-when idle**, **Greet me when I return** and, for OpenAI Realtime, **Experimental
-OpenAI turn detection**. The **Dictation** group holds the **Dictation** switch,
-**Recognition** and its own **More options**. Opening settings never starts
-capture. A cloud provider shows a sentence saying that audio is sent to it.
+Open **Settings > Voice assistant** to enable spoken conversations, choose a provider
+and speaker, and manage local setup. **Audio devices** holds the microphone,
+**Record test**, playback output and **Processing** for Local voice.
+**Conversation** controls turn timing, interruptions, memory, progress updates,
+idle sleep and return greetings. **Appearance** previews the companion's visual
+styles. **Voice activation** holds wake and sleep phrases.
+
+Open **Settings > Dictation** to turn speech into text in the message box. Its
+**Speech recognition** group holds the switch, provider, model and language.
+The page also includes shortcuts, filters, text cleanup and the dictionary.
+The two pages share the microphone preference. Opening either page never starts
+capture. Cloud recognition settings show where your audio goes.
 
 **Assistant settings** is the one place for the assistant's name, how it addresses
 you and its tone. Microphone status, pending prompts, blocked access and errors stay
 visible in the rows they belong to.
 
-## Dictation controls
+## Audio devices
 
-Choose the **Microphone** independently of assistant setup. **Record test** records up
+Choose the shared **Microphone** from either settings page. **Record test** records up
 to ten seconds locally; **Play recording** lets you hear the input. Audio is never
 transcribed or uploaded by this test. Discarding, changing microphones or leaving
 the screen releases capture and removes the recording.
@@ -62,6 +61,9 @@ lost speech. System voices play on the system default on macOS, on Linux and in 
 browser. On Windows they do so only when bycoda cannot render the text itself, or when
 the request to repeat lost speech cannot play on the chosen speaker.
 
+## Dictation controls
+
+Open **Dictation settings** from the language menu beside the message box microphone.
 With the cursor in a message box, **hold** the dictation key to start dictation. It is
 Ctrl+Shift+M on Windows and Linux, or Command+Shift+M on macOS, at first. Dictation stays
 on when you let go. Press the key again, anywhere in the same bycoda window, to stop.
@@ -108,9 +110,8 @@ dictionary. Existing drafts are not rewritten when a dictionary entry changes.
 Dictionary edits and invalid wake/sleep phrase drafts survive navigation and closing Settings
 for this window. Save or Cancel clears the dictionary draft. A failed dictionary or voice-style
 save keeps the editor open; retry the same action. Automatic preferences retain their saved
-value and show Retry beside the failed setting. A settings search for a dictation
-setting opens **More options** and shows the row; the wake and sleep phrases need
-voice turned on first.
+value and show Retry beside the failed setting. Settings search opens the matching
+row on the **Dictation** page. Wake and sleep phrases need the voice assistant on.
 
 **Clean up text with Codex** is off by default. When enabled, it sends the recognized
 phrase and your cleanup instructions to a separate Codex utility turn. Surrounding
@@ -158,7 +159,7 @@ window cannot observe it, and running only when a live voice operation is known.
 
 Voice is **off by default**. Enable **Settings → Voice assistant → Voice assistant** on
 this device. When disabled, no voice launcher or companion is shown in chat.
-**Dictation** is a separate device preference in the same section. Turning
+**Dictation** is a separate device preference in **Settings > Dictation**. Turning
 voice companion off does not turn dictation off, and enabling dictation does not
 enable the companion or its tools.
 Disabling it unmounts the companion, cancels pending speech and side replies,
@@ -319,7 +320,7 @@ pill has no turn menu: while live in manual mode its **More voice options** menu
 offers **Finish turn**. The floating window's menu does the same. The same choice is
 **I end my turn** under **Wait before replying** in Voice settings; the other choices
 there set the pause length (**Natural pause**, **Longer pause**, **Extra time**).
-Barge-in and progress announcements are separate settings under **More options**.
+Barge-in and progress announcements are separate settings in **Conversation**.
 **Remove filler words in replies** applies the same filler removal to the
 assistant: your shown transcript and remembered turn omit hesitations, and a
 hesitation alone ("eee") does not start a turn.
@@ -412,7 +413,7 @@ Quiet hours, Away/Do not disturb and held announcements prevent this. **Talk**
 still opens the microphone; otherwise the output-only session sleeps after a
 minute. Explicit Disconnect stays off.
 
-Turn on **Greet me when I return** (Voice settings, Conversation, **More options**; off by default) and the
+Turn on **Greet me when I return** under **Voice assistant > Conversation** and the
 assistant speaks first when you come back: the welcome-back briefing if one is
 waiting, otherwise a short greeting. The microphone then opens for a fixed 20 seconds. If you answer, the conversation
 continues. If not, the microphone closes, the panel shows **I called you but you
@@ -436,7 +437,7 @@ are saved on this device. In the windowed call view, **Global** and **Project**
 stay with the call controls while the conversation scrolls. Double-click an
 edge to return to automatic sizing.
 
-Choose **Settings → Voice assistant → More options → Visual style** to select
+Choose **Settings > Voice assistant > Appearance > Visual style** to select
 **bycoda mark** (default), **Wave**, **Dots** or **Orb**. Each option has a live
 preview. The style applies to the launcher, the compact companion and the
 floating overlay; the expanded call view uses the particle orb. Changing
@@ -629,7 +630,7 @@ changing them ends a live connection; select **Start voice** to continue.
   Secret Service). An optional voice ID selects another ElevenLabs voice.
 - **System voice**: an installed local voice of the operating system.
 
-**Speaker** (Settings, **More options**) chooses who speaks: Supertonic has
+**Speaker** under **Settings > Voice assistant > Assistant** chooses who speaks. Supertonic has
 five male and five female voices, Grok Voice has Eve, Ara, Leo, Rex and Sal, and
 OpenAI Realtime has Marin, Cedar, Alloy, Ash, Ballad, Coral, Echo, Sage, Shimmer
 and Verse. ElevenLabs uses the voice ID field. VoxCPM2 has one built-in voice.
@@ -665,8 +666,8 @@ virtual environment, `~/.bycoda/voice`, PATH and standard Windows Python folders
 and launcher versions. The scan has a total time limit. A settings check that
 cannot finish offers **Try again**; **Install** remains available while checking.
 
-If starting local voice or dictation fails the setup check, open **Voice settings**
-from the error. Use **Try again** on the setup row to check again. If setup is not
+If local setup fails, open **Settings > Voice assistant** or **Settings > Dictation**
+for the feature you were using. Use **Try again** on the setup row. If setup is not
 ready, **Locate files** opens a dialog to choose the Python executable and the model
 directories or enter their paths. Blank paths mean automatic detection. Missing components and
 failure details are available behind **Technical details**. A custom model path
@@ -690,8 +691,8 @@ that the runtime can actually load them.
 
 ## GPU or CPU processing
 
-**Settings → Voice assistant → More options → Processing** chooses where speech models run (with only local dictation on, it is a plain row in the
-**Voice assistant** group):
+**Processing** chooses where local speech models run. Find it under **Audio devices**
+in **Voice assistant** or **Audio input** in **Dictation** when local recognition is on.
 
 - **Automatic** (default) uses a supported NVIDIA GPU when one is available and
   otherwise runs on the CPU.
@@ -738,7 +739,7 @@ for transcription and is not written to recordings or logs.
 
 ## Dictation in the message box
 
-Enable **Settings → Voice assistant → Dictation** to show a microphone button next to
+Enable **Settings > Dictation** to show a microphone button next to
 Send. It works even when voice companion is disabled. Both features default to off
 on a new device. Existing voice users retain dictation after upgrading; after that,
 each switch is independent. Turning dictation off closes the microphone, and what you
@@ -1208,7 +1209,7 @@ before cloud connection seeding. Missing registration or an uncertain reply keep
 the provider disconnected. Privacy revocation waits for that exact runtime's
 closure; reopening the panel does not prove an old connection has closed.
 
-**Wake and sleep phrases** (Settings → Voice assistant → More options, off by
+**Wake and sleep phrases** (Settings > Voice assistant > Voice activation, off by
 default) let you open and close the conversation by voice. While no conversation is
 open, the desktop is unlocked and you are not Away or on Do not disturb, the
 microphone listens on this computer only for your wake phrase. The assistant

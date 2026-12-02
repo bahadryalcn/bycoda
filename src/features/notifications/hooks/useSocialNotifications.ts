@@ -58,7 +58,7 @@ async function pollSocial(state: PollState) {
     if (!fresh.length) return;
     // Remembered before delivery: an item is announced once, whatever the gates decide now.
     rememberAnnouncedSocial(fresh.map((item) => item.id));
-    await notifySocialWaiting(fresh);
+    await notifySocialWaiting(fresh, undefined, machine.id);
   } catch {
     // A Host that cannot be read is tried again next time and counts toward the staleness limit.
     if (!state.cancelled) noteUnreadable(state);

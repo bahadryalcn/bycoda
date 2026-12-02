@@ -9,6 +9,13 @@ import { ImageDropZone } from "../../../src/features/settings/ui/appearance/cont
 import { AntigravityAccountSettings } from "../../../src/features/settings/ui/AntigravityAccountSettings";
 import { seedProvidersFixture, providersFixtureCommand } from "./settings-providers-fixture";
 import { registerBuiltinHarnesses } from "../../../src/integrations/harness/core/register";
+import { parseCodexModelList } from "../../../src/integrations/harness/providers/codex/codexCatalog";
+import {
+  markHarnessAvailabilityProbed,
+  markHarnessAvailabilitySettled,
+  setHarnessVerdict,
+} from "../../../src/integrations/harness/core/availabilityState";
+import { setHarnessModels } from "../../../src/features/sessions/model/models";
 import { agentDefaultsFixtureCommand } from "./agent-defaults-fixture";
 import { installSignedInAccountFixture, signedInAccountCommand } from "./settings-account-fixture";
 import { useState } from "react";
@@ -250,6 +257,7 @@ type FixtureJob = {
   name: string;
   prompt: string;
   imageProvider?: string;
+  revision?: boolean;
   status: string;
   interrupted?: boolean;
   damaged?: boolean;
@@ -258,6 +266,16 @@ type FixtureJob = {
 };
 const appearanceJobs = new Map<string, FixtureJob>();
 const appearanceDrawings = new Map<string, string>();
+const appearanceReviews = new Map<string, NonNullable<FixtureJobRequest["review"]>>();
+type FixtureJobRequest = {
+  jobId: string;
+  kind: string;
+  name: string;
+  prompt: string;
+  imageProvider?: string;
+  currentLook?: string;
+  review?: { candidate: Record<string, unknown>; preview?: string; feedback?: string };
+};
 if (seededJob && seededJob !== "silent")
   appearanceJobs.set("11111111-1111-4111-8111-111111111111", {
     jobId: "11111111-1111-4111-8111-111111111111",
@@ -282,7 +300,7 @@ if (seededJob && seededJob !== "silent")
 /** The Host's job store, in memory: a start answers at once and the work finishes later. */
 function appearanceJobRequest(
   method: string,
-  params: { jobId: string; kind: string; name: string; prompt: string; imageProvider?: string },
+  params: FixtureJobRequest,
 ) {
   if (seededJob === "silent") throw new Error("Connection lost.");
   const job = appearanceJobs.get(params.jobId);
@@ -290,13 +308,24 @@ function appearanceJobRequest(
     case "appearance.jobs.start": {
       if (job) return job;
       const { jobId, kind, name, prompt, imageProvider } = params;
+      const review = params.review;
+      if (review) {
+        appearanceReviews.set(jobId, review);
+        document.documentElement.dataset.fixtureAppearanceReview = JSON.stringify({
+          candidate: review.candidate.name,
+          hasPreview: Boolean(review.preview?.startsWith("/9j/")),
+          hasCurrentLook: Boolean(params.currentLook && JSON.parse(params.currentLook).preferences),
+          feedback: review.feedback,
+        });
+      }
       const started: FixtureJob = {
         jobId,
         kind,
         name,
         prompt,
         ...(kind === "image" ? { imageProvider: imageProvider ?? "codex" } : {}),
-        status: kind === "themes" || imageReviewFixture ? "done" : "running",
+        ...(review ? { revision: true } : {}),
+        status: kind === "themes" || kind === "motion" || imageReviewFixture ? "done" : "running",
         startedAt: Date.now(),
       };
       appearanceJobs.set(jobId, started);
@@ -305,6 +334,23 @@ function appearanceJobRequest(
     case "appearance.jobs.list":
       return { jobs: [...appearanceJobs.values()].reverse() };
     case "appearance.jobs.result": {
+      const review = appearanceReviews.get(params.jobId);
+      if (review) return { suggestions: [{ ...review.candidate, name: "Alpine refined", accent: "#7dc9b1" }] };
+      if (job?.kind === "motion")
+        return {
+          design: {
+            kind: "motion",
+            name: "Amber Sweep",
+            motion: {
+              name: "Amber Sweep",
+              hue: 0,
+              saturation: 0,
+              accent: "#808080",
+              interface: { workingStyle: "sweep", workingStrength: 180 },
+              motion: { decorative: true },
+            },
+          },
+        };
       if (job?.kind === "themes")
         return {
           suggestions: [
@@ -1430,6 +1476,28 @@ if (generationFixture) {
     [],
   );
   writeGeneratorValue("withImage", true, false);
+}
+if (new URLSearchParams(location.search).has("appearanceModelSpeed")) {
+  setHarnessVerdict("codex", "present");
+  markHarnessAvailabilityProbed();
+  markHarnessAvailabilitySettled();
+  setHarnessModels(
+    "codex",
+    parseCodexModelList([
+      {
+        model: "gpt-6.2-sol",
+        supportedReasoningEfforts: ["low", "high"],
+        serviceTiers: [{ id: "priority", name: "Fast" }, { id: "ultrafast" }],
+      },
+      {
+        model: "gpt-6.2-astra",
+        supportedReasoningEfforts: ["low", "high"],
+        serviceTiers: [{ id: "priority", name: "Fast" }],
+      },
+      { model: "without-speed", supportedReasoningEfforts: ["low", "high"] },
+    ]),
+  );
+  writeGeneratorValue("choice", { harness: "codex", model: "codex:gpt-6.2-sol" }, undefined);
 }
 if (new URLSearchParams(location.search).has("generatorSuggestions")) {
   writeGeneratorValue(

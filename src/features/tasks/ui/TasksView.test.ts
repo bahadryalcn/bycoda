@@ -421,7 +421,7 @@ it("defers hidden board reads, resumes on focus and pauses interval requests whi
   }
 });
 
-it("applies a Crews or assistant link as the board's source filter", async () => {
+it("clears stale board filters before applying a source link from another tool", async () => {
   host([
     task({ id: "mine", title: "My own task", status: "todo" }),
     task({
@@ -433,8 +433,11 @@ it("applies a Crews or assistant link as the board's source filter", async () =>
   ]);
   await render();
   expect(card("My own task")).toBeTruthy();
+  const search = container.querySelector<HTMLInputElement>('input[type="search"]')!;
+  await act(async () => type(search, "My own task"));
   await act(async () => openWorkBoardAt({ source: "assistant" }));
   await act(async () => {});
+  expect(search.value).toBe("");
   expect(card("Asked by the assistant")).toBeTruthy();
   expect(card("My own task")).toBeFalsy();
   expect(button(container, "Filter")?.textContent).toContain("1");
@@ -487,7 +490,7 @@ it("opens New epic in the work composer on Plan first, with its plan options", a
   expect(form.textContent).toContain("Other projects");
   expect(button(form.closest('[role="dialog"]')!, "Plan")).toBeTruthy();
   await act(async () => button(form.closest('[role="dialog"]')!, "Cancel")!.click());
-  await act(async () => button(container, "New task")!.click());
+  await act(async () => button(container, "New work")!.click());
   const task = document.querySelector('[role="dialog"] form[aria-label="New task"]')!;
   expect(task).toBeTruthy();
   expect(task.textContent).not.toContain("Other projects");
@@ -528,12 +531,46 @@ it("starts across all projects and creates in the explicitly selected project", 
   await act(async () => choice.click());
   expect(list()?.textContent).not.toContain("Project A work");
   expect(list()?.textContent).toContain("Project B work");
-  await act(async () => button(container, "New task")!.click());
+  await act(async () => button(container, "New work")!.click());
   const form = document.querySelector('form[aria-label="New task"]')!;
   await act(async () => type(form.querySelector('input[aria-label="Task title"]')!, "New B work"));
   await act(async () => toDoButton().click());
   expect(saved).toHaveLength(1);
   expect(saved[0].projectId).toBe("project-2");
+});
+
+it("opens the exact automation after scheduling it from New work", async () => {
+  host([], ["tasks", "tasks.todo", WORK_COMPOSE_CAPABILITY]);
+  const original = invoke.getMockImplementation()!;
+  invoke.mockImplementation((command: string, args?: unknown) =>
+    command.endsWith("_status") ? Promise.resolve({ connected: false }) : original(command, args),
+  );
+  const onOpenAutomation = vi.fn();
+  await act(async () =>
+    root.render(
+      createElement(TasksView, {
+        cwd: "/work/project",
+        recents: [],
+        onClose: vi.fn(),
+        onOpenBackgroundSession: vi.fn(),
+        onOpenAutomation,
+      }),
+    ),
+  );
+  await act(async () => button(container, "New work")!.click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  await act(async () =>
+    type(dialog.querySelector("textarea")!, "Check this project every morning"),
+  );
+  await act(async () => button(dialog, "Repeat")!.click());
+  await act(async () => button(dialog, "Schedule")!.click());
+  expect(onOpenAutomation).toHaveBeenCalledExactlyOnceWith({
+    id: expect.stringMatching(/^work-/),
+    machineId: "machine-local",
+    environmentId: "env-local",
+    projectId: "project-1",
+    resetFilters: true,
+  });
 });
 
 it("starts a queued task explicitly on its own host", async () => {
@@ -799,10 +836,10 @@ it("explains a genuinely empty board once, with the one New task action inside i
   const empty = container.querySelector('[data-kind="empty"]');
   expect(empty?.textContent).toContain("No tasks yet");
   // The empty state carries the only New task action; the toolbar leaves it out.
-  expect(empty && button(empty, "New task")).toBeTruthy();
+  expect(empty && button(empty, "New work")).toBeTruthy();
   expect(
     Array.from(container.querySelectorAll("button")).filter(
-      (entry) => buttonText(entry) === "New task",
+      (entry) => buttonText(entry) === "New work",
     ),
   ).toHaveLength(1);
   expect(container.querySelector('ol[aria-label="How it works"]')).toBeNull();
@@ -820,7 +857,7 @@ it("resets a search that hides every task instead of asking for a new one", asyn
   await act(async () => type(search, "zzz-no-match"));
   const filtered = container.querySelector('[data-kind="filtered"]');
   expect(filtered?.textContent).toContain("No tasks match your search or filters.");
-  expect(filtered && button(filtered, "New task")).toBeUndefined();
+  expect(filtered && button(filtered, "New work")).toBeUndefined();
   await act(async () => button(filtered!, "Reset filters")!.click());
   expect(container.textContent).toContain("Ship the report");
   expect(container.querySelector('[data-kind="filtered"]')).toBeNull();
@@ -972,7 +1009,7 @@ it("removes the old host's cards and write targets while a reused machine identi
   await reloadBoardInventory();
   await act(async () => {});
   expect(card("Old host task")).toBeNull();
-  await act(async () => button(container, "New task")!.click());
+  await act(async () => button(container, "New work")!.click());
   const form = document.querySelector('form[aria-label="New task"]')!;
   await act(async () =>
     type(form.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!, "A new task"),
@@ -1121,7 +1158,7 @@ it("confirms before discarding the branch of an unmerged task", async () => {
 it("offers the branch, check and review options on a new task", async () => {
   host([]);
   await render();
-  await act(async () => button(container, "New task")!.click());
+  await act(async () => button(container, "New work")!.click());
   const form = document.querySelector('form[aria-label="New task"]')!;
   const workspace = await openWorkspace(form);
   expect(workspace.querySelector('button[aria-label="Execution mode: Automatic"]')).toBeTruthy();
@@ -1172,7 +1209,7 @@ it("keeps the helper choice when saving and reopening a task", async () => {
 it("shows one Working branch and worktree heading and keeps the machine limit out of the task", async () => {
   host([], LIMIT_CAPABILITIES, [], [], LIMITS);
   await render();
-  await act(async () => button(container, "New task")!.click());
+  await act(async () => button(container, "New work")!.click());
   const form = document.querySelector('form[aria-label="New task"]')!;
   const workspace = await openWorkspace(form);
   const visible = Array.from(workspace.querySelectorAll("legend")).filter(
@@ -1247,7 +1284,7 @@ it.each(["local", "remote"])(
     );
     await act(async () => {});
     await allProjects();
-    await act(async () => button(container, "New task")!.click());
+    await act(async () => button(container, "New work")!.click());
     const form = document.querySelector('form[aria-label="New task"]')!;
     expect(form.querySelector('[aria-label="Machine: This computer"]')).toBeTruthy();
     expect(form.textContent).not.toContain("Runs on this computer");
@@ -1312,7 +1349,7 @@ it("does not silently use a remote host in global scope when this computer is un
   );
   await act(async () => {});
   await allProjects();
-  await act(async () => button(container, "New task")!.click());
+  await act(async () => button(container, "New work")!.click());
   const form = document.querySelector('form[aria-label="New task"]')!;
   await act(async () => type(textbox(form, "Description"), "Keep this work local"));
   expect(form.textContent).not.toContain("Runs on MacBook");
@@ -1409,7 +1446,7 @@ it("refuses to silently ignore continuous execution on an older host", async () 
     return original(command, args);
   });
   await render();
-  await act(async () => button(container, "New task")!.click());
+  await act(async () => button(container, "New work")!.click());
   const form = document.querySelector('form[aria-label="New task"]')!;
   await act(async () => {
     type(form.querySelector('input[aria-label="Task title"]')!, "Keep going");
@@ -1454,7 +1491,7 @@ it("says so when the project's machine cannot take a task", async () => {
   await render();
   const problem = await openProblem();
   expect(problem.textContent).toContain("Update bycoda Host on this computer to see its tasks.");
-  expect(button(container, "New task")).toBeUndefined();
+  expect(button(container, "New work")).toBeUndefined();
   expect(requests.some(({ method }) => method === "tasks.save" || method === "tasks.start")).toBe(
     false,
   );
@@ -1620,6 +1657,10 @@ it("shows a plan waiting for approval and asks the epic's machine to approve it"
     ],
   );
   await render();
+  const needsYou = button(container, "Needs you · 1")!;
+  await act(async () => needsYou.click());
+  expect(needsYou.getAttribute("aria-pressed")).toBe("true");
+  await act(async () => needsYou.click());
   // On the board the epic is a card in the column of its state: a plan to approve needs you.
   const card = column("review").querySelector<HTMLElement>(
     'article[aria-label="Launch the beta"]',
@@ -1707,7 +1748,7 @@ it("defaults a new epic to direct work with final acceptance on and plan/task re
 it("applies a workflow to the typed task objective and submits its total budget", async () => {
   const requests = host([], ["tasks", "tasks.todo", "tasks.run-budget"]);
   await render();
-  await act(async () => button(container, "New task")!.click());
+  await act(async () => button(container, "New work")!.click());
   const form = document.querySelector('form[aria-label="New task"]')!;
   await act(async () => {
     type(form.querySelector('input[aria-label="Task title"]')!, "Repair card checkout");
@@ -1757,7 +1798,7 @@ it("discards a preparation display when its resource requirements change", async
     return original(command, args);
   });
   await render();
-  await act(async () => button(container, "New task")!.click());
+  await act(async () => button(container, "New work")!.click());
   const form = document.querySelector('form[aria-label="New task"]')!;
   await act(async () =>
     type(form.querySelector('textarea[aria-label="Description"]')!, "Inspect the source material"),
@@ -1824,7 +1865,7 @@ it("adds a to-do item with a title and description, or adds and starts it", asyn
   const requests = host([]);
   await render();
   const open = async (title?: string) => {
-    await act(async () => button(container, "New task")!.click());
+    await act(async () => button(container, "New work")!.click());
     const form = document.querySelector('form[aria-label="New task"]')!;
     if (title)
       await act(async () =>
@@ -1984,7 +2025,7 @@ it("keeps the structured brief in task details", async () => {
 it("offers to update an older host instead of adding a to-do item", async () => {
   const requests = host([], ["tasks"]);
   await render();
-  await act(async () => button(container, "New task")!.click());
+  await act(async () => button(container, "New work")!.click());
   const form = document.querySelector('form[aria-label="New task"]')!;
   await act(async () =>
     type(form.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!, "Idea"),
@@ -2350,7 +2391,7 @@ it("lists stewards in a panel with their schedule and last run", async () => {
   await render();
   // Hidden until asked for.
   expect(stewardCard()).toBeNull();
-  await pickAction(container, "Repeats");
+  await pickAction(container, "Automations");
   const card = stewardCard();
   expect(card.textContent).toContain("on this computer");
   expect(card.textContent).toContain("Daily at");
@@ -2358,6 +2399,7 @@ it("lists stewards in a panel with their schedule and last run", async () => {
   expect(card.textContent).toContain("The steward’s reply has no json block.");
   expect(card.textContent).toContain("Next run");
   expect(Array.from(card.querySelectorAll("button"), buttonName)).toEqual([
+    "Suggestions",
     "Enabled",
     "Run now",
     "More actions",
@@ -2388,11 +2430,40 @@ it("shows no steward panel on a machine without stewards", async () => {
   await render();
   await act(async () => button(container, "More actions")!.click());
   expect(button(document.querySelector('[role="menu"]')!, "Stewards")).toBeUndefined();
-  await pickAction(container, "Repeats");
+  await pickAction(container, "Automations");
   expect(container.querySelector('section[aria-label="Stewards"]')).toBeNull();
 });
 
-it("switches between Work items, Repeats and Sprints and shows the Repeats content", async () => {
+it("disables a second scan and opens the steward's suggestions in Work items", async () => {
+  host(
+    [
+      task({
+        id: "proposal",
+        title: "Suggested by the steward",
+        status: "todo",
+        source: "steward",
+      }),
+      task({ id: "manual", title: "Created by me", status: "todo" }),
+    ],
+    CAPABILITIES,
+    [],
+    [steward({ lastRunStatus: "running" })],
+  );
+  await render();
+  await pickAction(container, "Automations");
+  const card = stewardCard();
+  expect(card.dataset.stewardStatus).toBe("running");
+  expect(card.textContent).toContain("In progress");
+  expect(isDisabled(button(card, "Run now")!)).toBe(true);
+  await act(async () => button(card, "Suggestions")!.click());
+  expect(container.querySelector('[data-tab-value="backlog"]')?.getAttribute("aria-selected")).toBe(
+    "true",
+  );
+  expect(container.textContent).toContain("Suggested by the steward");
+  expect(container.textContent).not.toContain("Created by me");
+});
+
+it("switches between Work items, Sprints and Automations", async () => {
   host([], CAPABILITIES, [], [steward()]);
   const changes: boolean[] = [];
   const view = (repeatsOpen: boolean) =>
@@ -2412,9 +2483,9 @@ it("switches between Work items, Repeats and Sprints and shows the Repeats conte
   await view(false);
   const tabs = () =>
     Array.from(container.querySelectorAll('[role="tab"]'), (tab) => tab.textContent?.trim());
-  expect(tabs()).toEqual(["Work items", "Repeats", "Sprints"]);
+  expect(tabs()).toEqual(["Work items", "Sprints", "Automations"]);
   expect(container.querySelector("[data-repeats-slot]")).toBeNull();
-  await pickAction(container, "Repeats");
+  await pickAction(container, "Automations");
   // The workspace owns the route; the view asks for it and waits.
   expect(changes).toEqual([true]);
   await view(true);
@@ -2431,7 +2502,7 @@ it("switches between Work items, Repeats and Sprints and shows the Repeats conte
 it("opens a steward form with auto-start off and warns when it is turned on", async () => {
   host([], CAPABILITIES);
   await render();
-  await pickAction(container, "Repeats");
+  await pickAction(container, "Automations");
   await act(async () => button(container, "Add steward")!.click());
   const form = document.querySelector('form[aria-label="New steward"]')!;
   const auto = taskSwitch(form, "Start suggestions automatically");
@@ -2491,7 +2562,7 @@ const LIMIT_CAPABILITIES = ["tasks", "tasks.todo", "host.settings"];
 it("does not enable automatic delivery from a new task preference", async () => {
   const requests = host([]);
   await render();
-  await act(async () => button(container, "New task")!.click());
+  await act(async () => button(container, "New work")!.click());
   const form = document.querySelector('form[aria-label="New task"]')!;
   await act(async () =>
     type(form.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!, "Ship it"),
@@ -2551,7 +2622,7 @@ it("does not enable automatic delivery from epic or steward preferences", async 
   const created = requests.find((request) => request.method === "work.compose")!;
   expect((created.params as any).draft.autoMerge).not.toBe(true);
 
-  await pickAction(container, "Repeats");
+  await pickAction(container, "Automations");
   await act(async () => button(container, "Add steward")!.click());
   const stewardForm = document.querySelector('form[aria-label="New steward"]')!;
   await openAgentSettings(stewardForm);
@@ -2613,7 +2684,7 @@ it("keeps limit settings out of overflow while time remains", async () => {
 
 it.each([
   {
-    action: "New task",
+    action: "New work",
     form: "New task",
     title: "Task title",
     body: "Description",
@@ -2629,7 +2700,7 @@ it.each([
     method: "work.compose",
   },
   {
-    action: "Repeats",
+    action: "Automations",
     form: "New steward",
     title: undefined,
     body: "Focus",
@@ -2657,7 +2728,7 @@ it.each([
     });
     await render();
     await pickAction(container, action);
-    if (action === "Repeats") await act(async () => button(container, "Add steward")!.click());
+    if (action === "Automations") await act(async () => button(container, "Add steward")!.click());
     const form = document.querySelector<HTMLFormElement>(`form[aria-label="${label}"]`)!;
     if (title)
       await act(async () =>
@@ -2765,7 +2836,7 @@ it("keeps a successfully saved task's identity when its separate start fails", a
     return original(command, args);
   });
   await render();
-  await act(async () => button(container, "New task")!.click());
+  await act(async () => button(container, "New work")!.click());
   const form = document.querySelector<HTMLFormElement>('form[aria-label="New task"]')!;
   await act(async () =>
     type(form.querySelector<HTMLInputElement>('input[aria-label="Task title"]')!, "One saved task"),
@@ -2839,7 +2910,7 @@ it("disables unrelated task, epic, steward and note mutations while a board acti
   expect(button(notes, "Mark fixed")!.getAttribute("aria-disabled")).toBe("true");
   const epicCard = container.querySelector('article[aria-label="Launch the beta"]')!;
   expect(button(epicCard, "Approve")!.disabled).toBe(true);
-  await pickAction(container, "Repeats");
+  await pickAction(container, "Automations");
   const stewardRow = stewardCard()!;
   expect(button(stewardRow, "Run now")!.disabled).toBe(true);
   expect(
@@ -3002,7 +3073,7 @@ it("keeps the sprint collection separate from an unscoped backlog", async () => 
   host([task({ title: "Backlog task", status: "todo" })]);
   await render(undefined, "sprints");
   expect(container.querySelector(".task-board-area")).toBeNull();
-  expect(button(container, "New task")).toBeUndefined();
+  expect(button(container, "New work")).toBeUndefined();
   await act(async () =>
     container.querySelector<HTMLButtonElement>('[role="tab"][data-tab-value="backlog"]')!.click(),
   );

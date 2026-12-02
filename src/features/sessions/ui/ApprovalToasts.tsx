@@ -7,15 +7,14 @@ import { Motion } from "../../../shared/ui/Motion";
 import { ConfirmMorph } from "../../../shared/ui/ConfirmMorph";
 import { Surface } from "../../../shared/ui/Surface";
 import { Divider } from "../../../shared/ui/Divider";
-import { Switch } from "../../../shared/ui/Switch";
-import { Popover } from "../../../shared/ui/Popover";
 import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { Sheet } from "../../../shared/ui/Sheet";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { ToastCard, ToastSlot, useAutoDismiss } from "../../../shared/ui/ToastRegion";
 import { useT } from "../../../shared/i18n";
 import { useToday } from "../../../shared/ui/useToday";
-import { CheckCheck, Settings } from "../../../shared/ui/icons";
+import { ButtonGroup } from "../../../shared/ui/ButtonGroup";
+import { CheckCheck, CircleX, Eye, EyeOff, Settings, Trash2 } from "../../../shared/ui/icons";
 import {
   Fragment,
   type ComponentType,
@@ -176,7 +175,7 @@ export function ApprovalToasts({
   const [answering, setAnswering] = useState<string>();
   const [occurred, setOccurred] = useState<ReadonlyMap<string, number>>(() => new Map());
   const trigger = useRef<HTMLButtonElement>(null);
-  const [optionsAnchor, setOptionsAnchor] = useState<HTMLButtonElement | null>(null);
+  const [confirmingClear, setConfirmingClear] = useState(false);
   const panelId = useId();
   // Keep arrival times while hidden/focused so project mute/resume cannot replay old requests.
   // Synced before paint; a notice without a recorded time yet counts as arriving now.
@@ -233,12 +232,14 @@ export function ApprovalToasts({
     ),
   );
   const eligible = popupNotices.filter((notice) => eligibleKeys.includes(noticeKey(notice)));
+  const hasPopups =
+    popupsEnabled && (eligible.length > 0 || (hasLocked && !dismissed.has("locked")));
   const dismiss = (key: string) => setDismissed((previous) => new Set([...previous, key]));
   const dismissAll = () =>
     setDismissed(new Set([...dismissed, ...notices.map(noticeKey), "locked"]));
   const openPanel = () => setExpanded(true);
   const hidePanel = () => {
-    setOptionsAnchor(null);
+    setConfirmingClear(false);
     setExpanded(false);
   };
   const closePanel = () => {
@@ -372,7 +373,7 @@ export function ApprovalToasts({
       aria-expanded={expanded}
       aria-controls={expanded ? panelId : undefined}
       onClick={() => {
-        setOptionsAnchor(null);
+        setConfirmingClear(false);
         if (expanded) hidePanel();
         else openPanel();
       }}
@@ -397,102 +398,98 @@ export function ApprovalToasts({
           scroll="none"
           onClose={closePanel}
           headerActions={
-            <>
-              {unreadCount > 0 ? (
+            confirmingClear ? (
+              // The question replaces the toolbar in place, so Clear stays one press away.
+              <ConfirmMorph
+                label={t("Clear all")}
+                prompt={t("Clear history?")}
+                confirmLabel={t("Clear")}
+                defaultState="confirming"
+                onConfirm={clearHistory}
+                onStateChange={(state) => {
+                  if (state === "idle") setConfirmingClear(false);
+                }}
+              />
+            ) : (
+              <ButtonGroup surface="transparent" aria-label={t("Notification options")}>
+                {unreadCount > 0 ? (
+                  <Button
+                    iconOnly
+                    label={t("Mark all read")}
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    onClick={() => markNotificationsSeen()}
+                  >
+                    <CheckCheck aria-hidden className="icon-sm" />
+                  </Button>
+                ) : null}
                 <Button
                   iconOnly
-                  label={t("Mark all read")}
+                  label={t("Show request popups")}
                   variant="ghost"
                   size="sm"
                   type="button"
-                  onClick={() => markNotificationsSeen()}
-                >
-                  <CheckCheck aria-hidden className="icon-sm" />
-                </Button>
-              ) : null}
-              <Button
-                iconOnly
-                size="sm"
-                label={t("Notification options")}
-                variant="ghost"
-                aria-expanded={Boolean(optionsAnchor)}
-                aria-controls={optionsAnchor ? `${panelId}-options` : undefined}
-                onClick={(event) => setOptionsAnchor(optionsAnchor ? null : event.currentTarget)}
-              >
-                <Settings className="icon-sm" />
-              </Button>
-            </>
-          }
-        >
-          {optionsAnchor ? (
-            <Popover
-              id={`${panelId}-options`}
-              anchor={optionsAnchor}
-              role="region"
-              aria-label={t("Notification options")}
-              variant="panel"
-              className="flex flex-col gap-0.5"
-              width={292}
-              flow="scroll"
-              onDismiss={(reason) => {
-                setOptionsAnchor(null);
-                if (reason === "escape") optionsAnchor.focus();
-              }}
-            >
-              {/* One row geometry: every option shares the item inset, the track sits at the end. */}
-              <Switch
-                className="w-full"
-                padding={{ inline: "md", block: "sm" }}
-                labelPosition="start"
-                label={t("Show request popups")}
-                checked={popupsEnabled}
-                onCheckedChange={(enabled) => {
-                  setPopupsEnabled(enabled);
-                  try {
-                    localStorage.setItem(POPUP_PREFERENCE, String(enabled));
-                  } catch {
-                    /* Still works for this window. */
-                  }
-                }}
-              />
-              <Button
-                variant="item"
-                fullWidth
-                padding={{ inline: "md" }}
-                type="button"
-                onClick={dismissAll}
-              >
-                {t("Hide all popups")}
-              </Button>
-              {onOpenSettings ? (
-                <Button
-                  variant="item"
-                  fullWidth
-                  padding={{ inline: "md" }}
-                  type="button"
+                  aria-pressed={popupsEnabled}
                   onClick={() => {
-                    hidePanel();
-                    onOpenSettings();
+                    const enabled = !popupsEnabled;
+                    setPopupsEnabled(enabled);
+                    try {
+                      localStorage.setItem(POPUP_PREFERENCE, String(enabled));
+                    } catch {
+                      /* Still works for this window. */
+                    }
                   }}
                 >
-                  {t("All notification settings…")}
+                  {popupsEnabled ? (
+                    <Eye aria-hidden className="icon-sm" />
+                  ) : (
+                    <EyeOff aria-hidden className="icon-sm" />
+                  )}
                 </Button>
-              ) : null}
-              {history.length > 0 ? (
-                <>
-                  <Divider decorative />
-                  <div className="flex min-h-8 items-center">
-                    <ConfirmMorph
-                      label={t("Clear all")}
-                      prompt={t("Clear history?")}
-                      confirmLabel={t("Clear")}
-                      onConfirm={clearHistory}
-                    />
-                  </div>
-                </>
-              ) : null}
-            </Popover>
-          ) : null}
+                {hasPopups ? (
+                  <Button
+                    iconOnly
+                    label={t("Hide all popups")}
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    onClick={dismissAll}
+                  >
+                    <CircleX aria-hidden className="icon-sm" />
+                  </Button>
+                ) : null}
+                {history.length > 0 ? (
+                  <Button
+                    iconOnly
+                    label={t("Clear all")}
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    onClick={() => setConfirmingClear(true)}
+                  >
+                    <Trash2 aria-hidden className="icon-sm" />
+                  </Button>
+                ) : null}
+                {onOpenSettings ? (
+                  <Button
+                    iconOnly
+                    label={t("All notification settings…")}
+                    variant="ghost"
+                    size="sm"
+                    type="button"
+                    onClick={() => {
+                      hidePanel();
+                      onOpenSettings();
+                    }}
+                  >
+                    <Settings aria-hidden className="icon-sm" />
+                  </Button>
+                ) : null}
+              </ButtonGroup>
+            )
+          }
+        >
           <ScrollArea
             as="section"
             gutter="stable"
@@ -556,7 +553,7 @@ export function ApprovalToasts({
             ) : null}
           </ScrollArea>
         </Sheet>
-      ) : popupsEnabled && (eligible.length > 0 || (hasLocked && !dismissed.has("locked"))) ? (
+      ) : hasPopups ? (
         <ToastSlot>
           <div className="flex w-[min(360px,calc(100vw-24px))] flex-col gap-2">
             {eligible.slice(0, MAX_POPUPS).map((notice) => (

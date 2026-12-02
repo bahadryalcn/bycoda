@@ -31,6 +31,7 @@ import { DesktopSessions } from "./desktop/desktopSessions";
 import { mockWorkspaceTerminal } from "./workspaces/terminal-test-fixture";
 import { HostNotes } from "./notes/host-notes";
 import { GenericAcpService } from "./providers/generic-acp";
+import { MobileLanAccess } from "./mobile/mobile-lan";
 import * as accessCenter from "./security/access/access-center";
 import { ConversationDesktopRelay } from "./conversation/conversation-tools";
 import { storeInlineVisual } from "./conversation/inline-visual-store";
@@ -154,6 +155,24 @@ it("exposes safe Host account catalog only to owner model discovery, preserving 
     expect(catalog).not.toHaveBeenCalled();
   } finally {
     catalog.mockRestore();
+  }
+});
+
+it("reads each mobile listener once for the environment descriptor", async () => {
+  const s = await setup();
+  const status = vi.spyOn(MobileLanAccess.prototype, "status");
+  try {
+    const described = await s.call("environment.describe");
+    expect(described.status).toBe(200);
+    expect(described.value.result.mobileRoutes).toBeDefined();
+    expect(status).toHaveBeenCalledTimes(2);
+    expect(status.mock.calls).toEqual([
+      [{ includeNetworkHint: false }],
+      [{ includeNetworkHint: false }],
+    ]);
+    expect(new Set(status.mock.contexts).size).toBe(2);
+  } finally {
+    status.mockRestore();
   }
 });
 
@@ -5567,6 +5586,14 @@ describe("host settings commands", () => {
       maxRunningTasks: 4,
       dailyAgentMinutes: 240,
     });
+    const preferences = (await s.call("host.settings.get", { includeUsage: false })).value.result;
+    expect(preferences).toMatchObject({
+      maxRunningTasks: 4,
+      dailyAgentMinutes: 240,
+      agentDevices: expect.any(Boolean),
+    });
+    expect(preferences).not.toHaveProperty("usedMinutes");
+    expect(preferences).not.toHaveProperty("limitReached");
     expect(
       (
         await s.call("host.settings.save", {

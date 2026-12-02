@@ -6,10 +6,10 @@ import { TranscriptViewGroup, type SliderField } from "../controls/TranscriptVie
 import { ConversationDisplaySettings } from "../../ConversationDisplaySettings";
 import { AppearanceSaveFeedback, type AppearanceSettings } from "../../useAppearanceSettings";
 import { AppearanceSection } from "./AppearanceSection";
+import styles from "../controls/TranscriptPreview.module.css";
 
 /**
- * Appearance > Chat: one live preview of the reading rules above the reading presets, their
- * fine-tuning rows and the conversation layout.
+ * Keep the live transcript beside the reading settings where space permits.
  */
 export function ChatSection({ appearance }: { appearance: AppearanceSettings }) {
   useLocale();
@@ -17,43 +17,47 @@ export function ChatSection({ appearance }: { appearance: AppearanceSettings }) 
   const preview: TranscriptPreviewValues = { ...appearance.preferences, ...draft };
   return (
     <AppearanceSection id="chat" title={t("Chat")}>
-      <Group
-        title={t("Conversation view")}
-        layout="full"
-        feedback={
-          <AppearanceSaveFeedback
-            settingIds={[
-              "appearance-preferences",
-              "transcript-layout",
-              "streaming-text-mode",
-              "transcript-surface",
-              "transcript-surface-opacity",
-              "transcript-surface-blur",
-              "chat-message-color",
-              "user-message-opacity",
-              "transcript-body-ink",
-              "transcript-chrome-ink",
-              "transcript-cards",
-              "transcript-actions",
-              "transcript-preset",
-            ]}
-          />
-        }
-      >
+      <div className={styles.layout}>
         <TranscriptPreview appearance={appearance} values={preview} />
-        <TranscriptViewGroup
-          appearance={appearance}
-          onDraft={(change) =>
-            setDraft((current) => {
-              const next = { ...current, ...change };
-              for (const key of Object.keys(next) as SliderField[])
-                if (next[key] === undefined) delete next[key];
-              return next;
-            })
-          }
-        />
-        <ConversationDisplaySettings appearance={appearance} />
-      </Group>
+        <div className={styles.readingControls}>
+          <Group
+            title={t("Conversation view")}
+            layout="full"
+            feedback={
+              <AppearanceSaveFeedback
+                settingIds={[
+                  "appearance-preferences",
+                  "transcript-surface",
+                  "transcript-surface-opacity",
+                  "transcript-surface-blur",
+                  "chat-message-color",
+                  "user-message-opacity",
+                  "transcript-body-ink",
+                  "transcript-chrome-ink",
+                  "transcript-cards",
+                  "transcript-actions",
+                  "transcript-preset",
+                ]}
+              />
+            }
+          >
+            <TranscriptViewGroup
+              appearance={appearance}
+              onDraft={(change) =>
+                setDraft((current) => {
+                  const next = { ...current, ...change };
+                  for (const key of Object.keys(next) as SliderField[])
+                    if (next[key] === undefined) delete next[key];
+                  return next;
+                })
+              }
+            />
+          </Group>
+          <Group title={t("Layout")} layout="full">
+            <ConversationDisplaySettings appearance={appearance} />
+          </Group>
+        </div>
+      </div>
     </AppearanceSection>
   );
 }

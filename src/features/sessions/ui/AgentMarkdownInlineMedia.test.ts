@@ -15,6 +15,7 @@ vi.mock("../../../platform/tauri/fs", async (importOriginal) => ({
 }));
 
 it.each([
+  ["Snapshot: `temp/showcase/square.png`", "img", "asset:/repo/temp/showcase/square.png"],
   ["Film: `temp/film/bycoda.mp4`", "video", "asset:/repo/temp/film/bycoda.mp4"],
   ["Music: `/repo/out/theme.mp3`", "audio", "asset:/repo/out/theme.mp3"],
 ] as const)("plays a media path written as code: %s", async (text, tag, src) => {

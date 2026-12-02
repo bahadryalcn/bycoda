@@ -25,7 +25,7 @@ export function machinePathKey(path: string): string {
  * (see `host-contracts/provider-defaults.ts`). Desktop and phone resolve a draft that targets
  * another machine with this, so both pick what the machine itself would.
  *
- * Order, as in T3 Code's draft seeding: the folder's project (or group) default provider and
+ * Order: the folder's project (or group) default provider and
  * model, then this device's last choice, then the first provider the machine offers. A model
  * always comes from the machine's own catalog.
  */

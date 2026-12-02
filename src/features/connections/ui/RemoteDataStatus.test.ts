@@ -34,6 +34,26 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("does no clock formatting for a healthy notice during streamed updates", () => {
+  const clock = vi.spyOn(Date.prototype, "toLocaleTimeString");
+  try {
+    for (const updatedAt of [1000, 2000, 3000]) {
+      act(() =>
+        root.render(
+          createElement(RemoteDataStatus, {
+            state: { phase: "ready", updatedAt },
+            presentation: "notice",
+          }),
+        ),
+      );
+    }
+    expect(container.childNodes).toHaveLength(0);
+    expect(clock).not.toHaveBeenCalled();
+  } finally {
+    clock.mockRestore();
+  }
+});
+
 it("puts routine verification in one named refresh action without a banner", async () => {
   const onRefresh = vi.fn();
   act(() =>

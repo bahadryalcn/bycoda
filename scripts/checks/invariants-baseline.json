@@ -760,9 +760,6 @@
     "src/features/connections/ui/RemoteConnectionFeedback.tsx": {
       "bycoda/effect-names-its-sync": 4
     },
-    "src/features/connections/ui/RemoteDataStatus.tsx": {
-      "bycoda/app-locale-formatting": 3
-    },
     "src/features/connections/ui/RemoteSession.tsx": {
       "bycoda/effect-names-its-sync": 24
     },
@@ -802,9 +799,6 @@
       "bycoda/effect-names-its-sync": 3
     },
     "src/features/connections/ui/useForwardStatuses.ts": {
-      "bycoda/effect-names-its-sync": 1
-    },
-    "src/features/connections/ui/useMachineProbes.ts": {
       "bycoda/effect-names-its-sync": 1
     },
     "src/features/connections/ui/useSshHttpProxyApproval.tsx": {
@@ -1588,9 +1582,6 @@
     "src/features/sessions/ui/useCitedTurnHistory.ts": {
       "bycoda/effect-names-its-sync": 1
     },
-    "src/features/sessions/ui/useClampOverflow.ts": {
-      "bycoda/effect-names-its-sync": 1
-    },
     "src/features/sessions/ui/useCliCommands.ts": {
       "bycoda/compiler-owns-memo": 3,
       "bycoda/effect-names-its-sync": 2
@@ -1642,8 +1633,7 @@
       "bycoda/effect-names-its-sync": 1
     },
     "src/features/sessions/ui/useParsedMarkdown.ts": {
-      "bycoda/compiler-owns-memo": 1,
-      "bycoda/effect-names-its-sync": 2
+      "bycoda/compiler-owns-memo": 1
     },
     "src/features/sessions/ui/useQuestionAttachmentRecovery.ts": {
       "bycoda/effect-names-its-sync": 3
@@ -1715,10 +1705,6 @@
     "src/features/settings/ui/JiraSettings.tsx": {
       "bycoda/effect-names-its-sync": 2,
       "oxlint/no-restricted-imports": 1
-    },
-    "src/features/settings/ui/LiveBackgroundCanvas.tsx": {
-      "bycoda/effect-names-its-sync": 3,
-      "bycoda/shared-resize-observer": 2
     },
     "src/features/settings/ui/PoliciesSettings.tsx": {
       "bycoda/effect-names-its-sync": 1,

@@ -58,10 +58,12 @@ describe("saveCampaign", () => {
 
 describe("publishCampaign refusals and failures", () => {
   it("refuses a target the Host cannot publish to, without approving or scheduling", async () => {
+    const targets = [...variants, { ...variants[0]!, accountId: "y1" }];
+    const campaign = { ...saved, variants: targets };
     const client = host({
-      "campaigns.create": () => saved,
+      "campaigns.create": () => campaign,
       "campaigns.preview": () => ({
-        campaign: saved,
+        campaign,
         targets: [
           { accountId: "x1", capability: available },
           {
@@ -71,7 +73,7 @@ describe("publishCampaign refusals and failures", () => {
         ],
       }),
     });
-    const result = await publishCampaign(client as never, input);
+    const result = await publishCampaign(client as never, { ...input, variants: targets });
     expect(result.scheduled).toBe(false);
     expect(result.blocked.map((target) => target.accountId)).toEqual(["y1"]);
     expect(actions(client)).toEqual(["campaigns.create", "campaigns.preview"]);
@@ -137,7 +139,7 @@ describe("publishCampaign refusals and failures", () => {
         campaign: saved,
         targets: [{ accountId: "x1", capability: available }],
       }),
-      "campaigns.schedule": () => {
+      "campaigns.scheduleReviewed": () => {
         throw new Error("Scheduling is offline.");
       },
     });
@@ -146,15 +148,16 @@ describe("publishCampaign refusals and failures", () => {
       "campaigns.create",
       "campaigns.preview",
       "campaigns.approveReviewed",
-      "campaigns.schedule",
+      "campaigns.scheduleReviewed",
     ]);
   });
 
   it("approves and schedules exactly the campaign the Host saved", async () => {
+    const campaign = { ...saved, id: "c9", revision: 7 };
     const client = host({
-      "campaigns.create": () => ({ ...saved, id: "c9", revision: 7 }),
+      "campaigns.create": () => campaign,
       "campaigns.preview": () => ({
-        campaign: saved,
+        campaign,
         targets: [{ accountId: "x1", capability: available }],
       }),
     });
@@ -164,7 +167,10 @@ describe("publishCampaign refusals and failures", () => {
       id: "c9",
       expectedRevision: 7,
     });
-    expect(client.request).toHaveBeenCalledWith("campaigns.schedule", { id: "c9" });
+    expect(client.request).toHaveBeenCalledWith("campaigns.scheduleReviewed", {
+      id: "c9",
+      expectedRevision: 7,
+    });
   });
 });
 

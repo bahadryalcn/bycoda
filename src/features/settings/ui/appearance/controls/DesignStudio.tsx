@@ -2,20 +2,23 @@ import { useRef, useState } from "react";
 import { t, useLocale } from "../../../../../shared/i18n";
 import { errorText } from "../../../../../shared/lib/errors";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
-import { Divider } from "../../../../../shared/ui/Divider";
+import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { ErrorDetails } from "../../../../../shared/ui/ErrorDetails";
 import { SegmentedControl } from "../../../../../shared/ui/SegmentedControl";
 import { SettingsFeedback } from "../../../../../shared/ui/settings";
-import { Sheet } from "../../../../../shared/ui/Sheet";
+import { surfaceAttributes } from "../../../../../shared/ui/Surface";
+import { Modal } from "../../../../../shared/ui/Modal";
+import { Tab, TabList, TabPanel, Tabs } from "../../../../../shared/ui/Tabs";
 import { setStudioKind, type StudioKind, type StudioTarget } from "../../../model/aiStudio";
 import type { DesignDraft } from "../../../model/designs";
 import {
   loadAppearanceResult,
+  isActiveJob,
   readAppearanceJobs,
   useAppearanceJobs,
   type AppearanceJobView,
 } from "../../../runtime/appearanceJobs";
-import { replaceSuggestions } from "../../../runtime/deliverAppearanceJob";
+import { presentReviewedThemes, replaceSuggestions } from "../../../runtime/deliverAppearanceJob";
 import { draftReplaceable, openDraft, readDraftSlot } from "../../../runtime/designDrafts";
 import { useAppearanceSettings } from "../../useAppearanceSettings";
 import { DesignEditor } from "./DesignEditor";
@@ -31,7 +34,7 @@ import "./ThemeControls.css";
  * belong to the Host, so closing this never stops them; drafts stay for the app session.
  */
 export function DesignStudio({
-  target: { kind, project, onApplied },
+  target: { kind, project, onApplied, initialView },
   onClose,
 }: {
   target: StudioTarget;
@@ -44,6 +47,7 @@ export function DesignStudio({
   const [error, setError] = useState<unknown>(null);
   const [applyTo, setApplyTo] = useState<"global" | "project">(project ? "project" : "global");
   const [working, setWorking] = useState(false);
+  const [tab, setTab] = useState<string>(initialView ?? "create");
   const operation = useRef(false);
   const { confirm, dialog } = useConfirm();
 
@@ -80,13 +84,15 @@ export function DesignStudio({
     openDraft(draft, jobId);
     fillPrompt(draft.prompt);
     setStudioKind(draft.kind);
+    setTab("create");
   };
 
   const openResult = async (job: AppearanceJobView) => {
     setError(null);
     const content = await loadAppearanceResult(job.jobId);
     if (content.suggestions) {
-      replaceSuggestions(content.suggestions, job.prompt);
+      if (job.revision) presentReviewedThemes(job.jobId, content.suggestions, job.prompt);
+      else replaceSuggestions(content.suggestions, job.prompt);
       fillPrompt(job.prompt);
       setStudioKind("themes");
     } else if (content.image) {
@@ -97,13 +103,28 @@ export function DesignStudio({
       );
       fillPrompt(job.prompt);
       setStudioKind("themes");
-    } else if (content.draft) await openDesign(content.draft, job.jobId);
+    } else if (content.draft) {
+      await openDesign(content.draft, job.jobId);
+      return;
+    }
+    setTab("create");
   };
+  const activityHandlers = {
+    onOpen: (job: AppearanceJobView) => void openResult(job).catch(setError),
+    onReuse: (job: AppearanceJobView) => {
+      setPrompt(job.prompt);
+      setStudioKind(job.kind);
+      setTab("create");
+    },
+  };
+  const latest = jobs.find((job) => job.kind === kind && !job.look);
 
   return (
-    <Sheet
+    <Modal
       title={t("Generate with AI")}
       size="xl"
+      height="tall"
+      solid
       initialFocus=".ai-studio-composer textarea"
       onClose={() => {
         // The large preview belongs to this visit; it must not cover the next one.
@@ -112,41 +133,83 @@ export function DesignStudio({
       }}
     >
       <div className="ai-studio">
-        <SegmentedControl
-          label={t("What to create")}
-          value={kind}
-          options={[
-            { value: "themes", label: t("Theme") },
-            { value: "image", label: t("Image") },
-            { value: "scene", label: t("Live scene") },
-            { value: "motion", label: t("Motion preset") },
-          ]}
-          onValueChange={(value) => setStudioKind(value as StudioKind)}
-        />
-        <GenerationComposer kind={kind} project={project} />
-        <ThemeGenerationActivity
-          jobs={jobs}
-          onOpen={(job) => void openResult(job).catch(setError)}
-          onReuse={(job) => {
-            setPrompt(job.prompt);
-            setStudioKind(job.kind);
-          }}
-        />
-        <Divider />
-        {kind === "themes" ? (
-          <ThemeGenerator appearance={appearance} />
-        ) : (
-          <DesignEditor
-            key={kind}
-            {...actions}
-            kind={kind}
-            project={project}
-            target={applyTo}
-            onTarget={setApplyTo}
-            openDesign={openDesign}
-            confirm={confirm}
-          />
-        )}
+        <Tabs value={tab} onValueChange={setTab}>
+          <div
+            {...surfaceAttributes(
+              { variant: "floating", edge: "block-end", frame: "pane" },
+              "studio-nav",
+            )}
+          >
+            <TabList label={t("Generate with AI")}>
+              <Tab value="create" label={t("Create")}>
+                {t("Create")}
+              </Tab>
+              <Tab
+                value="activity"
+                label={t("Recent activity")}
+                count={jobs.filter(isActiveJob).length || undefined}
+              >
+                {t("Recent activity")}
+              </Tab>
+              <Tab value="saved" label={t("Saved designs")}>
+                {t("Saved designs")}
+              </Tab>
+            </TabList>
+          </div>
+          <TabPanel value="create">
+            <div className="studio-tab-panel studio-inputs">
+              <div className="studio-kind">
+                <SegmentedControl
+                  label={t("What to create")}
+                  value={kind}
+                  options={[
+                    { value: "themes", label: t("Theme") },
+                    { value: "image", label: t("Image") },
+                    { value: "scene", label: t("Live scene") },
+                    { value: "motion", label: t("Motion preset") },
+                  ]}
+                  onValueChange={(value) => setStudioKind(value as StudioKind)}
+                />
+              </div>
+              <div className="studio-creation" data-kind={kind}>
+                <div className="studio-inputs">
+                  <GenerationComposer kind={kind} project={project} />
+                  {latest && (isActiveJob(latest) || latest.phase === "failed") ? (
+                    <ThemeGenerationActivity jobs={[latest]} {...activityHandlers} />
+                  ) : null}
+                </div>
+                {kind === "themes" ? (
+                  <ThemeGenerator appearance={appearance} />
+                ) : (
+                  <DesignEditor
+                    key={kind}
+                    {...actions}
+                    kind={kind}
+                    project={project}
+                    target={applyTo}
+                    onTarget={setApplyTo}
+                    openDesign={openDesign}
+                    confirm={confirm}
+                  />
+                )}
+              </div>
+            </div>
+          </TabPanel>
+          <TabPanel value="activity" className="studio-tab-panel">
+            {jobs.length ? (
+              <ThemeGenerationActivity jobs={jobs} {...activityHandlers} />
+            ) : (
+              <EmptyState context="panel" title={t("No recent activity")} />
+            )}
+          </TabPanel>
+          <TabPanel value="saved" className="studio-tab-panel">
+            <SavedDesigns
+              {...actions}
+              project={applyTo === "project" ? project : undefined}
+              openDesign={openDesign}
+            />
+          </TabPanel>
+        </Tabs>
         {error ? (
           <SettingsFeedback
             state="error"
@@ -161,13 +224,8 @@ export function DesignStudio({
             {t("Could not complete this action.")}
           </SettingsFeedback>
         ) : null}
-        <SavedDesigns
-          {...actions}
-          project={applyTo === "project" ? project : undefined}
-          openDesign={openDesign}
-        />
       </div>
       {dialog}
-    </Sheet>
+    </Modal>
   );
 }

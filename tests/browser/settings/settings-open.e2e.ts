@@ -79,6 +79,44 @@ for (const theme of ["light", "dark"]) {
   }
 }
 
+test("bundled appearance fonts load and persist independently", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto("/tests/browser/settings/settings.html?section=appearance&theme=dark&lang=en");
+  const typography = page.getByRole("tab", { name: "Typography", exact: true });
+  await typography.click();
+  const pairing = page.getByRole("radio", { name: /Lora.*Inconsolata/ });
+  await pairing.click();
+  await expect(pairing).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator(".font-specimen")).toHaveCSS("font-family", /Lora Variable/);
+  await expect(page.locator(".code-sample")).toHaveCSS("font-family", /Inconsolata Variable/);
+
+  await page.getByRole("button", { name: /^Terminal font:/ }).click();
+  await page.getByRole("combobox", { name: "Search fonts…" }).fill("Google Sans Code");
+  await page.getByRole("option", { name: "Google Sans Code", exact: true }).click();
+  await expect(page.locator(".terminal-sample code")).toHaveCSS(
+    "font-family",
+    /Google Sans Code Variable/,
+  );
+
+  await page.reload();
+  const loadedFaces = await page.evaluate(async () => {
+    const families = ["Lora Variable", "Inconsolata Variable", "Google Sans Code Variable"];
+    return Promise.all(
+      families.map(async (family) => {
+        const faces = await document.fonts.load(`400 14px "${family}"`, "Şağ");
+        return faces.filter((face) => face.status === "loaded").length;
+      }),
+    );
+  });
+  expect(loadedFaces).toEqual([2, 2, 2]);
+  await typography.click();
+  await expect(pairing).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator(".terminal-sample")).toHaveCSS(
+    "font-family",
+    /Google Sans Code Variable/,
+  );
+});
+
 test("settings expose advanced controls without opening a menu", async ({ page }) => {
   for (const section of [
     "general",

@@ -139,6 +139,34 @@ describe("host stewards", () => {
     await stewards.runNow("steward");
     expect(await automations.runs(projectScanAutomationId("steward"))).toHaveLength(1);
   });
+  it("shows the active scan while a repeat request is skipped", async () => {
+    const { stewards, automations, input, steward } = await setup();
+    await stewards.save(input());
+    const id = projectScanAutomationId("steward");
+    const started = await automations.runNow(id);
+    expect(started.status).toBe("pending");
+    expect((await automations.runNow(id)).status).toBe("skipped");
+    expect((await automations.list())[0]).toMatchObject({
+      lastRunStatus: "pending",
+      lastRunAt: started.createdAt,
+      lastRunError: undefined,
+    });
+    expect(await steward()).toMatchObject({ lastRunStatus: "running", lastRunError: undefined });
+    expect((await stewards.stopRun("steward")).run.id).toBe(started.id);
+    expect((await steward()).lastRunStatus).toBe("cancelled");
+  });
+  it("leaves no steward definition when its project scan could not be saved", async () => {
+    const { stewards, automations, input, store } = await setup();
+    await store.db.exec(`
+      CREATE TRIGGER reject_project_scan BEFORE INSERT ON automations
+      BEGIN SELECT RAISE(ABORT, 'Could not save scan'); END;
+    `);
+    await expect(stewards.save(input())).rejects.toThrow("Could not save scan");
+    expect(await stewards.list()).toEqual([]);
+    expect(await automations.list()).toEqual([]);
+    await store.db.exec("DROP TRIGGER reject_project_scan");
+    await expect(stewards.save(input())).resolves.toMatchObject({ id: "steward" });
+  });
   it("stopRun cancels the project-scan automation's current run", async () => {
     const { stewards, automations, input } = await setup();
     await stewards.save(input());

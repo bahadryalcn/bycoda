@@ -11,10 +11,12 @@ import {
   DICTATION_HOLD_TIMES,
   VOICE_SETTINGS_DEFAULTS as DEFAULTS,
   dictationRuntimeSettings,
+  useVoiceSettings,
   type DictationEngine,
   type VoiceSettings as Preferences,
 } from "../model/voiceSettings";
-import type { VoiceSetup } from "./useVoiceSetup";
+import { saveVoiceSettingsPatch } from "../model/voiceSettingsSave";
+import { useVoiceSetup } from "./useVoiceSetup";
 import { useLocalPreviewReady } from "./useLocalPreviewReady";
 import { LocalDictationModels } from "./LocalDictationModels";
 import { CLEANUP_ROW_IDS, DictationCleanupSettings } from "./DictationCleanupSettings";
@@ -22,9 +24,12 @@ import { DictationModelSettings } from "./DictationModelSettings";
 import { VoiceCloudKey } from "./VoiceCloudKey";
 import { DictationDictionarySettings } from "./DictationDictionarySettings";
 import { VoiceSetupRow } from "./VoiceSetupRow";
+import { MicrophoneInputSettings } from "./MicrophoneInputSettings";
+import { ProcessingRow } from "./VoiceProcessingRow";
 
 /** Dictation detail rows; a settings search for one of them shows them while dictation is off. */
 const DETAIL_ROW_IDS = [
+  "dictation-engine",
   "dictation-language",
   "dictation-key",
   "dictation-hold-time",
@@ -36,17 +41,11 @@ const DETAIL_ROW_IDS = [
   "dictation-remove-fillers",
 ];
 
-/** Dictation on/off, its engine and model, and every detail row while dictation is on. */
-export function DictationSettings({
-  settings,
-  change,
-  setup,
-}: {
-  settings: Preferences;
-  change: (patch: Partial<Preferences>) => void;
-  setup: VoiceSetup;
-}) {
-  const { speechEnabled } = setup;
+/** Speech-to-text preferences for the message box. */
+export function DictationSettings() {
+  const settings = useVoiceSettings();
+  const change = saveVoiceSettingsPatch;
+  const setup = useVoiceSetup(settings, change, "dictation");
   const key = useKeybindingShortcut(DICTATION_COMMAND);
   const revealed = useContext(RevealedSetting);
   const cloud = settings.dictationEngine !== "local";
@@ -59,11 +58,13 @@ export function DictationSettings({
     !!revealed && revealed !== "dictation-enabled" && DETAIL_ROW_IDS.includes(revealed);
   const showDetails = settings.dictationEnabled || detailRevealed;
   return (
-    <>
-      <Group title={t("Dictation")}>
+    <div className="settings-topics">
+      <Group title={t("Speech recognition")}>
         <Row
           id="dictation-enabled"
           label={t("Dictation")}
+          description={t("Turn speech into text in the message box.")}
+          descriptionVisible
           modified={settings.dictationEnabled !== DEFAULTS.dictationEnabled}
           onReset={() => change({ dictationEnabled: DEFAULTS.dictationEnabled })}
         >
@@ -73,7 +74,7 @@ export function DictationSettings({
             onChange={(dictationEnabled) => change({ dictationEnabled })}
           />
         </Row>
-        {settings.dictationEnabled && (
+        {showDetails ? (
           <>
             <Row
               id="dictation-engine"
@@ -117,19 +118,13 @@ export function DictationSettings({
                 onChange={(value) => change({ dictationEngine: value as DictationEngine })}
               />
             </Row>
-            {speechEnabled &&
-            !settings.enabled &&
-            !/(?:^|[/\\])gguf-/i.test(settings.dictationLocalModelPath) ? (
-              <VoiceSetupRow setup={setup} settings={settings} change={change} />
+            {setup.speechEnabled ? (
+              <VoiceSetupRow setup={setup} settings={settings} change={change} recognitionOnly />
             ) : null}
             <DictationModelSettings settings={settings} change={change} />
             {settings.dictationEngine === "openrouter" ? (
               <VoiceCloudKey provider="openrouter" />
             ) : null}
-          </>
-        )}
-        {showDetails ? (
-          <>
             {settings.dictationEngine === "local" || revealed === "dictation-local-models" ? (
               <LocalDictationModels settings={settings} change={change} />
             ) : null}
@@ -157,11 +152,27 @@ export function DictationSettings({
                 }
               />
             </Row>
+          </>
+        ) : null}
+      </Group>
+      <Group
+        title={t("Audio input")}
+        description={t("Voice assistant and dictation share this microphone.")}
+        descriptionVisible
+      >
+        <MicrophoneInputSettings />
+        {settings.dictationEnabled && !cloud ? (
+          <ProcessingRow setup={setup} value={settings.device} change={change} />
+        ) : null}
+      </Group>
+      {showDetails ? (
+        <>
+          <Group title={t("Shortcuts")}>
             <Row
               id="dictation-key"
               label={t("Dictation key")}
               description={t(
-                "Hold it in a message box to start. Dictation stays on after you let go. Press it again to stop.",
+                "Hold the shortcut in the message box to start. Press it again to stop.",
               )}
               descriptionVisible
             >
@@ -186,11 +197,16 @@ export function DictationSettings({
                 value={String(settings.dictationHoldMs)}
                 options={DICTATION_HOLD_TIMES.map((ms) => ({
                   value: String(ms),
-                  label: t("{p0} seconds", { p0: formatNumber(ms / 1000) }),
+                  label:
+                    ms === 1000
+                      ? t("1 second")
+                      : t("{p0} seconds", { p0: formatNumber(ms / 1000) }),
                 }))}
                 onChange={(value) => change({ dictationHoldMs: Number(value) })}
               />
             </Row>
+          </Group>
+          <Group title={t("Dictation filters")}>
             <Row
               id="dictation-silence-filter"
               label={t("Filter silence and noise")}
@@ -223,15 +239,11 @@ export function DictationSettings({
                 onChange={(dictationRemoveFillers) => change({ dictationRemoveFillers })}
               />
             </Row>
-          </>
-        ) : null}
-      </Group>
-      {showDetails ? (
-        <>
+          </Group>
           <DictationCleanupSettings settings={settings} change={change} />
           <DictationDictionarySettings settings={settings} change={change} />
         </>
       ) : null}
-    </>
+    </div>
   );
 }

@@ -28,6 +28,22 @@ export function backgroundTargetAction(
 ): (() => void) | null {
   const openAssistant = () =>
     window.dispatchEvent(new CustomEvent("bycoda:open-assistant", { detail: { tab: "today" } }));
+  const openSocial = (accountId?: string, machineId?: string) => {
+    window.dispatchEvent(new CustomEvent(SOCIAL_PANEL_EVENT, { detail: { cwd: "" } }));
+    requestSocialScreen(accountId ? "accounts" : "command", accountId ? { accountId } : undefined, machineId);
+  };
+  const hostPrefix = `${BACKGROUND_NOTIFICATION_TARGETS.socialHost}:`;
+  if (target.startsWith(hostPrefix)) {
+    const [host, account, extra] = target.slice(hostPrefix.length).split(":");
+    if (!host || extra !== undefined) return null;
+    try {
+      const machineId = decodeURIComponent(host);
+      const accountId = account ? decodeURIComponent(account) : undefined;
+      return () => openSocial(accountId, machineId);
+    } catch {
+      return null;
+    }
+  }
   const accountPrefix = `${BACKGROUND_NOTIFICATION_TARGETS.socialAccounts}:`;
   if (
     target === BACKGROUND_NOTIFICATION_TARGETS.socialAccounts ||
@@ -55,10 +71,7 @@ export function backgroundTargetAction(
       return openAssistant;
     case BACKGROUND_NOTIFICATION_TARGETS.social:
       // Command lists the waiting account requests and browser tasks.
-      return () => {
-        window.dispatchEvent(new CustomEvent(SOCIAL_PANEL_EVENT, { detail: { cwd: "" } }));
-        requestSocialScreen("command");
-      };
+      return () => openSocial();
     case BACKGROUND_NOTIFICATION_TARGETS.account:
       return () => actions.openSettings("account");
     default:

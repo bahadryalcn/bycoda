@@ -15,6 +15,7 @@ import {
   type AttachmentReadCapacity,
 } from "../../features/sessions/public/attachments";
 import { decodeBase64 } from "../../shared/lib/base64";
+import { saveCopiedAttachments } from "../../shared/lib/clipboardAttachmentStore";
 import { REMOTE_PATH_PREFIX } from "../../shared/lib/remotePaths";
 import { withTimeout } from "../../shared/lib/withTimeout";
 
@@ -114,8 +115,28 @@ export async function copyMessage(text: string, attachments: Attachment[] = []):
   // while a remote attachment is loading. Every format waits for validation.
   const content = Promise.resolve().then(async () => {
     const files = await loadCopiedFiles(fileAttachments);
+    let plain = payload;
+    if (typeof indexedDB !== "undefined") {
+      const ids = await saveCopiedAttachments(files);
+      const tokens = files.map(({ name, mimeType }, index) => {
+        const label = name.replace(/[[\]\r\n]/g, " ").trim().slice(0, 256) || "Attachment";
+        return `[${mimeType.startsWith("image/") ? "Image" : "File"}: ${label}; ref=${ids[index]}]`;
+      });
+      plain = textWithFolderPaths(
+        rewriteTokenMatches(text, matches, ({ index }) =>
+          fileSlots[index] < 0 ? (folderPaths[index] ?? "") : tokens[fileSlots[index]],
+        ),
+        [
+          ...loosePaths,
+          ...fileSlots.flatMap((slot, index) =>
+            slot >= 0 && !referenced.has(index) ? [tokens[slot]] : [],
+          ),
+        ],
+      );
+    }
     return {
       files,
+      plain,
       html: messageClipboardHtml(
         payload,
         files,
@@ -124,7 +145,7 @@ export async function copyMessage(text: string, attachments: Attachment[] = []):
     };
   });
   const formats: Record<string, Promise<Blob>> = {
-    "text/plain": content.then(() => new Blob([payload], { type: "text/plain" })),
+    "text/plain": content.then(({ plain }) => new Blob([plain], { type: "text/plain" })),
     "text/html": content.then(({ html }) => html),
   };
   // A native bitmap can make other editors treat a mixed clipboard as an image paste.
@@ -250,12 +271,17 @@ export function messageFromClipboard(
 ): ClipboardMessage | null {
   const files = messageFilesFromClipboard(clipboard);
   if (!files?.length) return null;
+  const plain = clipboard.getData("text/plain");
+  const html = clipboard.getData("text/html");
+  // The rich fragment retains the original prose. The OS text includes durable references.
+  const ownProse = plain.includes("; ref=bycoda-")
+    ? /<pre(?: data-bycoda-reference-text="[^"]*")?>([\s\S]*?)<\/pre>/.exec(html)?.[1]
+    : undefined;
   // Older copies included the source message's tokens in the plain text.
   const text = stripAttachmentTokens(
-    clipboard.getData("text/plain"),
+    ownProse === undefined ? plain : unescapeHtml(ownProse),
     files.map(({ type, size }) => ({ kind: type.startsWith("image/") ? "image" : "file", size })),
   );
-  const html = clipboard.getData("text/html");
   const marker = html.indexOf(REFERENCE_ATTRIBUTE);
   if (marker < 0) return { text, files };
   const start = marker + REFERENCE_ATTRIBUTE.length;

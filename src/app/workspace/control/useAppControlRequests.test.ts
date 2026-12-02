@@ -36,6 +36,75 @@ import { AppRequestUnknownError } from "./appRequest";
 import type { QuickLaunchDelivery } from "../../model/quickLaunchSession";
 import { newSession } from "../../../features/sessions/model/session";
 import { resetSessionsStore } from "../../../features/sessions/model/sessionsStore";
+import { registerToolsUiControl } from "../../../features/host-tools/toolsUiControl";
+
+it("checks the original relay before opening a conversation tools panel", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const source = { ...newSession("codex", "/shop"), id: "source" };
+  resetSessionsStore([source]);
+  let deliver!: (event: { payload: unknown }) => void;
+  mocks.label = "main";
+  mocks.listen.mockImplementation(async (_event: string, callback: typeof deliver) => {
+    deliver = callback;
+    return vi.fn();
+  });
+  let authorized = false;
+  mocks.invoke.mockReset().mockImplementation(async (method) => {
+    if (method === "control_desktop_authorize_effect") return authorized;
+  });
+  const panel = { open: true, placement: "right", panels: [] } as const;
+  const openPanel = vi.fn(async () => ({ ...panel, panels: [] }));
+  const unregister = registerToolsUiControl(openPanel);
+  const deps = {
+    launchQuickSessionRef: { current: vi.fn() },
+    openChatRef: { current: vi.fn() },
+  } as unknown as AppControlRequestDeps;
+  function Harness() {
+    useAppControlRequests(deps);
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  const input = { tab: "browser", projectHost: true };
+  const action = "ui.tools.open";
+  const call = (id: string) =>
+    deliver({
+      payload: { id, namespace: "conversation-ui", sessionId: source.id, action, input },
+    });
+  try {
+    await act(async () => root.render(createElement(Harness)));
+    call("revoked");
+    await vi.waitFor(() =>
+      expect(mocks.invoke).toHaveBeenCalledWith("control_reply", {
+        id: "revoked",
+        response: { ok: false, error: "Conversation tools authority is unavailable." },
+      }),
+    );
+    expect(openPanel).not.toHaveBeenCalled();
+
+    authorized = true;
+    call("allowed");
+    await vi.waitFor(() =>
+      expect(mocks.invoke).toHaveBeenCalledWith("control_reply", {
+        id: "allowed",
+        response: { ok: true, result: panel },
+      }),
+    );
+    expect(mocks.invoke).toHaveBeenCalledWith("control_desktop_authorize_effect", {
+      id: "allowed",
+      action,
+    });
+    expect(openPanel).toHaveBeenCalledWith(
+      expect.objectContaining({ sessionId: source.id }),
+      action,
+      input,
+    );
+  } finally {
+    await act(async () => root.unmount());
+    unregister();
+    resetSessionsStore([]);
+    vi.unstubAllGlobals();
+  }
+});
 
 it("marks every message, draft and new chat that an agent asks for", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

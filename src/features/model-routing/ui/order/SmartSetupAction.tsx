@@ -212,6 +212,7 @@ export function SmartSetupAction({
             accountChoices
             allowedHarnesses={allowedHarnesses}
             settingsScope="reasoning-and-speed"
+            editInheritedSettings
             presentation="field"
             openRequest={1}
             externalTrigger={{ anchor: pickerButton, onDismiss: () => setPickerOpen(false) }}

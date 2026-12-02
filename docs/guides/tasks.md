@@ -1,9 +1,9 @@
 # Tasks: progress and recovery
 
-Tasks live in the **Work** tool (rail and tool tabs), which has three tabs: **Work items**
-(tasks and epics), **Repeats** (automations, recipes and the stewards that scan a project
-and suggest work) and **Sprints**. The Automations shortcut, links from a task to its
-automation and automation notifications open **Repeats**. Settings → Workspace has one
+The **Work** tool has three tabs. **Work items** shows tasks and epics. **Sprints**
+groups them for planning and reporting. **Automations** shows schedules, recipes and
+the stewards that scan projects for suggestions. The Automations shortcut, links from a task
+to its automation and automation notifications open this tab. Settings → Workspace has one
 **Work** switch for all three tabs. A saved repeat that runs on a project's Host shows its
 schedule and recent runs; **Edit** opens it in the **New work** form, which keeps what each run
 makes (a task or an epic) and whether its work is reviewed. Repeats on this computer, recipes and
@@ -16,8 +16,10 @@ project, sprint and status filters retain their own list position.
 Work items and a selected sprint both offer List and Board views. The first visit uses
 the list; the chosen view is retained. The list groups tasks under Needs you, Blocked,
 Running, To do and Done. The counts above it filter the list when clicked; a count of
-zero is hidden. While the board loads, placeholder rows hold its place; an empty board
-offers **New task**, a filtered one **Reset**, and an unreadable one **Retry**.
+zero is hidden. Epic plans awaiting approval appear in **Needs you**, even before they have tasks.
+Search, filters and the list/board switch sit together under the main Work actions.
+While the board loads, placeholder rows hold its place; an empty board
+offers **New work**, a filtered one **Reset**, and an unreadable one **Retry**.
 
 An epic is a parent row (marked **Epic**) in the group of its own state: a plan waiting
 for approval sits under Needs you. It shows its progress (for example "3/7 done") and
@@ -28,14 +30,19 @@ board an epic is a card in its state's column, with its tasks under **Details**.
 Every task stays on Work items when it is planned into a sprint; its row names the sprint.
 **Filter** narrows by server, project, status, sprint (**No sprint** lists work no sprint
 holds), **Source** (Me, Assistant, Repeat, Crew, Steward), **Team** and epic. A task created
-for a sprint it could not join says **Couldn't add to sprint** with the reason and **Retry**. Empty board lanes stay compact, and narrower work areas stack lanes
-with a status picker. Crew role instructions remain in the task detail and editor
+for a sprint it could not join says **Couldn't add to sprint** with the reason and **Retry**.
+Empty board lanes show their headers and expand as drop targets during a drag.
+Narrower work areas stack lanes with a status picker. Crew role instructions remain in the task detail and editor
 rather than repeating as list and card previews.
 
-Sprints shows sprint collections until a sprint is selected. Selecting a sprint opens
+Sprints groups active and planned work together and shows completed and archived sprints
+in its history. Open a sprint to see its dates, project scope and focus. **Edit sprint**
+appears beside the main action or under **More actions** in a narrow pane. Selecting a sprint opens
 its scoped tasks, with its report (completed tasks and points, capacity and burndown)
-under **Report**. A sprint's optional **Focus** says what it is for. The board refreshes on its own. Sprint capacity and project budgets
+under **Report**. Select **Open sprint** in a task's **Planning** section to go directly to
+the sprint that holds it. A sprint's optional **Focus** says what it is for. The board refreshes on its own. Sprint capacity and project budgets
 are optional; expand Capacity in the sprint editor to change them.
+The selected sprint's progress can appear while historical reports are still loading.
 
 Bulk actions show the number of eligible selected tasks before execution. An action
 with no eligible tasks is disabled with a reason. Inactive crew assignments can be
@@ -45,13 +52,35 @@ revisions and unmerged branches retain their Host protections. Successful deleti
 leave the selection; failures remain available for Retry failed tasks. Identical
 failure reasons share one explanation with the affected task names.
 
-Work opens on the current project's Host. Select All projects under **Filter** to include other machines. During a brief interruption, the board keeps loaded data and retries in the background. For a sustained interruption or a failure that needs attention, a status chip appears in the toolbar; it names the affected machine, offers **Retry** (which refreshes the selected scope) and keeps the original error under **Technical details**.
+Work starts across projects and Hosts. Use **Filter** to focus on a project or machine.
+During a brief interruption, the board keeps the loaded data and retries in the background.
+For a sustained interruption or a failure that needs attention, the toolbar names the
+affected machine, offers **Retry** for the selected scope, and keeps the original error
+under **Technical details**.
 
 Local project options can appear while other sources are still loading. Sprint data appears as soon as its planning Host answers; source history synchronization can continue afterward. Actions that require current history still wait for that synchronization. Repeated refresh ticks do not accumulate an unlimited queue.
 
 ## Creating a task
 
-**New task** opens the **New work** form. A description is needed, except for a task added to To do. The title is optional: an empty title is taken from the description's first line. The chips under the description choose the machine (when more than one is connected), project, model, access and working copy, as in a conversation. **How** is **Do it directly** or **Plan first** (an epic; then **Review the plan before starting** and the epic's concurrent tasks appear). **When** is **Now**, **Later** or **Repeat**, which shows the trigger in the form. The one button names what the choice creates: **Start**, **Add to To do**, **Plan**, **Save plan draft** or **Schedule**. When a switch would leave settings behind (for example a check command on a repeat), the form names them above the button; switching back keeps them. **More options** holds the time limit, check command, subagents, run budget, required resources, **Run with** (Agent, a saved crew or Auto, where the Host picks a fitting crew or one agent when the task starts) and reviewer. **Template** applies a saved setup to the draft at once and can save the current one. **New epic** is in the menu beside **New task** and opens the same form on **Plan first**; **Plan this** on a task does too, with the task's words. A plan can add **Other projects** on the same machine, up to eight in all; a check command then has no single project to run in, so remove it or plan in one project. A repeating plan runs in one project. A plan made while a sprint is shown joins that sprint once its planning Host catches up; a repeat never targets a sprint. **Edit** on an epic opens this form with only what an epic can change once planned: its time limit, concurrent tasks, run budget and **Keep fixing until done**.
+Open **New work** to start or save a task, plan an epic, or set up a repeat. **How** offers
+**Do it directly** for a task and **Plan first** for an epic. Planning shows plan approval
+and task concurrency. **When** offers **Now**, **Later** and **Repeat**. Choosing **Repeat**
+shows the trigger. Saving a schedule opens it under **Automations** and clears the automation
+filters. An unfinished automation draft stays open until you save or close it. **New epic**
+beside **New work** opens the same form on **Plan first**. **Plan this** starts it with an
+existing task's request and project.
+
+Enter instructions or a title for a To do item. An empty title comes from the first line
+of the instructions. The chips choose the machine, project, model, access and working copy.
+**More options** holds the time limit, check command, subagents, run budget, required
+resources, **Run with** and reviewer. **Template** applies a saved setup or saves the
+current one. When a choice would leave settings behind, the form names them above the
+submit button. Switching back restores those settings.
+
+A plan can cover up to eight projects on one machine. A check command and a repeating plan
+each need one project. A task or plan created while a sprint is open joins it after the
+planning Host syncs. Repeating work uses its trigger without a sprint assignment. **Edit**
+on an epic shows its time limit, concurrent tasks, run budget and **Keep fixing until done**.
 
 ## Creating tasks
 
@@ -94,7 +123,8 @@ choose helper models and an effort cap. A task may narrow, but never widen, the 
 effort cap the settings allow, whichever model it runs on. The worker, its reviewer and a crew's
 coordinator and members follow the same helper policy.
 
-A task's menu offers **Add to sprint** (when a sprint can hold it) and **Plan this**, which opens **New work** on **Plan first** with the task's request and project. A finished task also offers **Make it repeat**, which saves its request and run choices as a recipe under Work › Repeats.
+A task's menu offers **Add to sprint** when a sprint can hold it. **Make it repeat** on a
+finished task saves its request and run choices as a recipe under **Work › Automations**.
 
 ## Understanding progress
 

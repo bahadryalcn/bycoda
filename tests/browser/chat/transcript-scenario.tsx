@@ -8,10 +8,11 @@
 // instead of the default ones; streaming=1 makes the last block a streaming reply of a busy session.
 // scene=branch makes a new chat from a reply and opens it: result=ok|wait|fail|uncertain, and
 // approval=open leaves an approval of the first turn open.
+// scene=link-actions shows a full setup conversation with links and copyable values.
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { mockIPC } from "@tauri-apps/api/mocks";
+import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { SessionPane, type SessionPaneProps } from "../../../src/features/sessions/ui/SessionPane";
 import { ModelSourceContext } from "../../../src/features/sessions/ui/modelSource";
 import { AgentTranscript } from "../../../src/features/sessions/ui/AgentTranscript";
@@ -34,6 +35,7 @@ import {
 } from "../../../src/features/sessions/model/sessionsStore";
 import { languageReady } from "../../../src/shared/i18n";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
+import { saveCrewSceneEnabled } from "../../../src/features/settings/model/settings";
 import {
   applyAppearancePreferences,
   normalizeAppearancePreferences,
@@ -41,13 +43,40 @@ import {
 import "../../../src/styles/index.css";
 
 const q = new URLSearchParams(location.search);
+const scene = q.get("scene");
+if (scene === "link-actions") {
+  mockWindows("fixture");
+  Object.assign(window, { isTauri: true });
+  saveCrewSceneEnabled(false);
+}
 const num = (key: string, fallback: number) => {
   const value = Number(q.get(key));
   return q.has(key) && Number.isFinite(value) ? value : fallback;
 };
 
 mockIPC(
-  (command) => {
+  (command, args) => {
+    if (scene === "link-actions" && command === "plugin:opener|open_url") {
+      document.documentElement.dataset.fixtureOpenedUrl = String(args.url);
+      return null;
+    }
+    if (scene === "link-actions" && command === "local_host_connect")
+      return {
+        id: "fixture",
+        environmentId: "fixture-env",
+        name: "Fixture",
+        endpoint: "http://127.0.0.1:1",
+        localHost: true,
+      };
+    if (scene === "link-actions" && command === "remote_request") {
+      if (args.method === "environment.describe") return { capabilities: ["sessions.desktopLive"] };
+      if (args.method === "projects.list") return [{ id: "fixture", cwd: "/fixture", name: "Fixture" }];
+      if (
+        args.method === "workspace.run" &&
+        (args.params as { command?: string } | undefined)?.command === "session_checkpoint_status"
+      )
+        return { files: [] };
+    }
     if (command === "session_checkpoint_status")
       return {
         files: [
@@ -526,14 +555,64 @@ const liveWorkBlocks: Block[] = [
   ),
 ];
 
+const linkActionBlocks: Block[] = [
+  {
+    id: "links-user-1",
+    role: "user",
+    text: "Resend webhook kurulumu için adresi, olayları ve ayar adlarını yazar mısın?",
+    startedAt: now - minutes(3),
+    durationMs: 7000,
+    turnModel,
+  },
+  {
+    id: "links-reply-1",
+    role: "assistant",
+    text: [
+      "## Webhook kurulumu",
+      "1. Örnek [Webhook ayarları](https://example.com/dashboard/webhooks) sayfasını aç.",
+      "2. Adresi gir: `https://example.com/resend/webhook?mode=test&source=chat`",
+      "3. Olayları seç: `email.bounced` ve `email.complained`.",
+      "",
+      "| Bycoda ayarı | Değerin kaynağı |",
+      "| --- | --- |",
+      "| `RESEND_API_KEY` | Hesabında oluşturduğun API anahtarı |",
+      "| `RESEND_WEBHOOK_SECRET` | Webhook oluşturulduğunda gösterilen imza anahtarı |",
+      "",
+      "`re_…` ve `whsec_…` örnek öneklerdir. Anahtar değerlerini doğrudan Secrets alanına gir.",
+    ].join("\n"),
+  },
+  {
+    id: "links-user-2",
+    role: "user",
+    text: "`email.bounced` için örnek test gövdesi de verir misin?",
+    startedAt: now - minutes(1),
+    durationMs: 4000,
+    turnModel,
+  },
+  {
+    id: "links-reply-2",
+    role: "assistant",
+    text: [
+      "## Örnek olay gövdesi",
+      "```json",
+      '{ "type": "email.bounced", "data": { "email_id": "demo-123" } }',
+      "```",
+      "",
+      "Kurulum notu: `docs/webhook-runbook.md` · https://example.com/docs/webhooks",
+    ].join("\n"),
+  },
+];
+
 const sceneBlocks = (
-  q.get("scene") === "interleaved"
+  scene === "interleaved"
     ? interleavedBlocks
-    : q.get("scene") === "switch"
+    : scene === "switch"
       ? switchBlocks
-      : q.get("scene") === "live-work"
+      : scene === "live-work"
         ? liveWorkBlocks
-        : blocks
+        : scene === "link-actions"
+          ? linkActionBlocks
+          : blocks
 ).map((block, index, all) =>
   streaming && index === all.length - 1 ? { ...block, streaming: true } : block,
 );
@@ -584,8 +663,12 @@ const initial: Session = {
 };
 setSessions([
   initial,
-  child(1, "W19: Benchmark review", {}, toolBlocks("t1", 23, 2)),
-  child(2, "W20: Migration check", { busy: true }, toolBlocks("t2", 7, 0)),
+  ...(scene === "link-actions"
+    ? []
+    : [
+        child(1, "W19: Benchmark review", {}, toolBlocks("t1", 23, 2)),
+        child(2, "W20: Migration check", { busy: true }, toolBlocks("t2", 7, 0)),
+      ]),
 ]);
 
 function Fixture() {
@@ -625,7 +708,9 @@ function Fixture() {
     onUsageLimitDismiss: noop,
     onApproval: noop,
     onQuestionReply: () => setTick((value) => value + 1),
-    onOpenFile: noop,
+    onOpenFile: (path) => {
+      if (scene === "link-actions") document.documentElement.dataset.fixtureOpenedFile = path;
+    },
     onOpenDiff: noop,
     onSecondOpinion: noop,
     onOpenPlan: noop,

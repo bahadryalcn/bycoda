@@ -60,17 +60,17 @@ Recorded decision: the delivery status notice no longer renders in the queue car
 
 ## Subagent notices do not wait for sibling subagents
 
-Owner decision, 2026-11-29, queued head while delegated subagents run, source: owner chat, after comparing t3code and Orca, which both wake the parent on every child result or question:
+Owner decision, 2026-11-29, queued head while delegated subagents run, source: owner chat, after comparing reference tools that wake the parent on every child result or question:
 
 > tamam dediğine göre yapalım
 
 Recorded decision: after the parent's turn, only an owner's queued head waits for the session's delegated subagents. A head authored by a subagent (its completion or its message) is sent at once, also while siblings still run (`queuedHeadWaitsForSubagents`, used by `autoSendMode`). Queue order is unchanged: a notice behind an owner's message waits with it. The Host batches notices that arrive during a parent turn into one row, and a completion notice states how many of the group's background runs have finished.
 
-## Steering works like T3 Code: a queued row the Host sends when the turn is ready
+## Steering is a queued row the Host sends when the turn is ready
 
-Owner decision, 2026-11-30, steering and queue intake, source: owner chat:
+Owner decision, 2026-11-30, steering and queue intake, source: owner chat (translated):
 
-> steer ve kuyruk alma mantığınada bak ... bunların da t3code gibi olmasını istiyorum
+> Look at the steer and queue intake logic too ... these should work the same way as well
 
 Recorded decision: every accepted steer is a durable Host queue row with a Host-only "steer when ready" mark for that run (`steerWhenReady` on the queue, written only by the Host, read-only on the wire). The Host sends marked rows in queue order, one at a time and at most once, when the turn can take them (for Claude never before its first `command_lifecycle` record). If the turn ends first, or the provider certainly did not take the message, the row runs next from the queue, in its place; an uncertain delivery is held and never sent again. The Host never refuses a steer for readiness and never hands the message back to the client: the old undelivered draft and its refusal are gone. If the turn ended or is ending normally when the steer reaches the Host, or another turn replaced it, an owner's steer is queued as an ordinary row with the same id and never written into another turn; in a conversation that was stopped or interrupted it is refused. A steer's receipt never says it was delivered. Stop leaves the rows queued; removing a waiting row cancels its steer, while editing keeps the mark (promotion waits during the edit and the edited text steers).
 
@@ -80,7 +80,7 @@ Refinement, 2026-11-30 (review of the first version): only a steer that an owner
 
 Owner decision, 2026-11-30, steering a running command, source: owner chat (translated from Turkish):
 
-> Say a job is running, a command is executing. If I steer a message, the earlier job is cut off completely and the new message is handled. But shouldn't the earlier job keep going? Please study how T3 Code does it and let us follow that.
+> Say a job is running, a command is executing. If I steer a message, the earlier job is cut off completely and the new message is handled. But shouldn't the earlier job keep going?
 
 Recorded decision: Steer never stops, cancels or kills running work, and the earlier turn finishes. This replaces the earlier rule that the queued row's Steer for another model, provider or settings stopped the turn and restarted it with the row's own model (nothing in the app stops a turn on Steer now). Steer on such a row leaves the turn alone: the row keeps its place and its own model and runs next from the queue, and the row says "Steer waits for the turn". Claude steers are written with `priority: "next"` (never `"now"`, which cancels in-flight tools) and, before the write, move foreground subagents of the turn to the background (control request `background_tasks`, bounded wait, Stop cancels the wait) so the steer is read at the next step. Codex steers wait for `turn/start` to report the turn id (`steerReady`). When Claude Code drops a steer unread (`cancelled`, `discarded` or `refused` before it started, not caused by Stop), the turn still ends and the owner gets a notice; the message is not written again by itself. Not decided here: showing an unread Claude steer as "waiting to be read", and sending a dropped steer again automatically.
 
@@ -120,7 +120,7 @@ Same decision, a `/task` that created nothing: its text goes back to the compose
 
 Owner decision, 2026-12-01, steering and scrolling, source: owner chat:
 
-> Steer edince bütün sohbet silinip yeniden yazılıyormuş gibi yenileniyor. Son mesajım en üste atılıyor ve altı boş kalıyor. Mevcut içerik yerinde kalmalı. T3 Code steer sırasında mesajı ve kaydırmayı nasıl yönetiyorsa bizde de öyle çalışsın.
+> Steer edince bütün sohbet silinip yeniden yazılıyormuş gibi yenileniyor. Son mesajım en üste atılıyor ve altı boş kalıyor. Mevcut içerik yerinde kalmalı.
 
 Recorded decision: in the transcript, the turn that started the run and the steers after it (`continuationOf`) are one run (`runStartIndex`). No part of it settles, folds or shows its changed files before the run ends. Only the prompt that starts a run returns the reader to the end and plays the prompt animation; a steer never does. A reader at the end keeps following; a reader who scrolled up is not moved. The space "prompt to top" reserves belongs to the whole run: its last turn reserves only what the turns above it leave (`data-transcript-run`, `syncTranscriptViewport`).
 
@@ -162,7 +162,9 @@ Owner decision, 2026-12-01, pasting a message with images, source: owner's 0.7.4
 
 > İçinde görsel olan metin dosyaya dönüşmesin. Metin mesaj kutusunda kalsın, görseller metindeki yerlerinde ve sırasında eklensin. Model de görselleri görebilsin. ... Panoda görselin kendisi yoksa ve görsele güvenli şekilde ulaşılamıyorsa görseller sessizce kaybolmasın. Metin yine kutuda kalsın, hangi görsellerin eklenemediği açıkça gösterilsin.
 
-Recorded decision: see "Pasted text with images" in `attachments.md`. Only bytes already in the clipboard are used. `t3-context:` links, local paths and web addresses are never opened. Text without images still becomes a file when it is long.
+Recorded decision: see "Pasted text with images" in `attachments.md`. Image addresses in copied text stay literal. Text without images still becomes a file when it is long.
+
+On 2026-12-02 the owner said, “bir yazımı not defterine kaydedip tekrar chat e yazamıyorum.” Copy now retains explicitly copied attachment bytes in the current app profile and leaves opaque references in plain text. Paste can resolve those references through the profile store. External app IDs, paths and web addresses grant no file access.
 
 ## Long answers to questions
 

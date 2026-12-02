@@ -42,17 +42,19 @@ async function hasSuppression(ctx: SocialActionContext, person: SocialPerson): P
 
 /** people.list: keyset page. A dynamic list is evaluated by its own filter, a static list by membership. */
 export async function listPeople(ctx: SocialActionContext, input: Record<string, unknown>) {
-  exact(input, ["filter", "listId", "cursor", "limit"]);
+  exact(input, ["filter", "listId", "search", "cursor", "limit"]);
   const listId = input.listId === undefined ? undefined : str(input.listId, "list", 300);
   const list = listId ? await ctx.store.getList(listId) : undefined;
   if (listId && !list) throw new Error("List not found.");
   const filter = input.filter === undefined ? undefined : parseFilter(input.filter);
   if (list?.kind === "dynamic" && filter)
     throw new Error("A dynamic list is already filtered. Remove the filter or use a static list.");
+  const search = input.search === undefined ? undefined : str(input.search, "search text", 200);
   const cursor = parseCursor(input.cursor);
   const page = await ctx.store.listPeople({
     ...(list?.kind === "dynamic" ? { filter: list.filter } : filter ? { filter } : {}),
     ...(list?.kind === "static" ? { listId: list.id } : {}),
+    search,
     ...(cursor !== undefined ? { cursor } : {}),
     limit: parseLimit(input.limit, 200, 50),
   });

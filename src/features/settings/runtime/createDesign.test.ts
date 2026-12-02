@@ -29,13 +29,13 @@ it("keeps a generated preset's live scene and lets it move on a fast display", a
   noteDisplayRefreshRate(240);
   const draft = await preset({ background: { liveScene: "silk", liveIntensity: 40 } });
   expect(draft.look.live).toEqual({ scene: "silk", intensity: 0.4 });
-  expect(draft.look.motion).not.toHaveProperty("motionChoice");
+  expect(draft.look.motion).toBeUndefined();
   expect(designLook("motion", draft.look).live?.scene).toBe("silk");
 });
 
 it("stores only a motion switch the preset asks for, never the owner's current one", async () => {
   for (const decorative of [false, true])
-    expect((await preset({ motion: { decorative } })).look.motion?.motionChoice).toBe(decorative);
+    expect((await preset({ motion: { decorative } })).look.motion).toEqual({ motionChoice: decorative });
   saveDecorativeMotionEnabled(false);
   expect((await preset({ motion: { showCrew: true } })).look.motion).not.toHaveProperty(
     "motionChoice",
@@ -44,4 +44,13 @@ it("stores only a motion switch the preset asks for, never the owner's current o
 
 it("rejects a reply with neither motion settings nor a scene", async () => {
   await expect(preset({})).rejects.toThrow("no motion preset");
+});
+
+it("keeps a working project effect without taking any crew or theme settings", async () => {
+  const draft = await preset({ interface: { workingStyle: "beacon", workingStrength: 180 } });
+  expect(designLook("motion", draft.look)).toEqual({
+    working: { style: "beacon", strength: 180, color: "auto", customColor: null },
+    motion: undefined,
+    live: undefined,
+  });
 });

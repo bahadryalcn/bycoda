@@ -60,6 +60,7 @@ function extraSettingsJson(
   usage: ReturnType<typeof getAllRateLimits>,
   t: ReturnType<typeof useT>,
   merged: Record<string, string>,
+  accountId?: string,
 ): string {
   return JSON.stringify(
     menuSettings({
@@ -70,6 +71,7 @@ function extraSettingsJson(
       ),
       source,
       accountChoices: true,
+      currentAccountId: accountId,
       signedOutAccounts: source.accounts === undefined ? signedOutAccountKeys(usage) : undefined,
       signedOutLabel: t("Not signed in"),
       savedAccountLabel: t("Saved account"),
@@ -80,7 +82,12 @@ function extraSettingsJson(
 }
 
 /** The current model's extras, their effective values and which differ from the defaults. */
-function useModelExtras(harness: HarnessId, model: string, values: Record<string, string>) {
+function useModelExtras(
+  harness: HarnessId,
+  model: string,
+  values: Record<string, string>,
+  accountId?: string,
+) {
   useSyncExternalStore(subscribeModels, getModelSnapshot, getModelSnapshot);
   const source = useModelSource();
   const usage = useSyncExternalStore(subscribeRateLimits, getAllRateLimits, getAllRateLimits);
@@ -98,8 +105,8 @@ function useModelExtras(harness: HarnessId, model: string, values: Record<string
   const settings: ModelSetting[] = JSON.parse(
     useSyncExternalStore(
       subscribeExtrasSources,
-      () => extraSettingsJson(current, source, usage, t, merged),
-      () => extraSettingsJson(current, source, usage, t, merged),
+      () => extraSettingsJson(current, source, usage, t, merged, accountId),
+      () => extraSettingsJson(current, source, usage, t, merged, accountId),
     ),
   );
   const effective = Object.fromEntries(
@@ -131,6 +138,7 @@ function useModelExtras(harness: HarnessId, model: string, values: Record<string
 export function ModelExtrasPanel({
   harness,
   model,
+  accountId,
   values,
   onSettingsChange,
   disabled = false,
@@ -141,6 +149,7 @@ export function ModelExtrasPanel({
 }: {
   harness: HarnessId;
   model: string;
+  accountId?: string;
   values: Record<string, string>;
   /** `repicked` is set when the owner picked the value that setting already has. */
   onSettingsChange: (values: Record<string, string>, repicked?: string) => void;
@@ -159,6 +168,7 @@ export function ModelExtrasPanel({
     harness,
     model,
     values,
+    accountId,
   );
   const id = useId();
   const renderSetting = (setting: ModelSetting) => {
@@ -353,8 +363,9 @@ export function useModelExtrasSummary(
   harness: HarnessId,
   model: string,
   values: Record<string, string>,
+  accountId?: string,
 ) {
-  const { settings, changed } = useModelExtras(harness, model, values);
+  const { settings, changed } = useModelExtras(harness, model, values, accountId);
   return { available: settings.length > 0, changed };
 }
 

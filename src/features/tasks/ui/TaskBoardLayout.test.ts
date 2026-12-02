@@ -37,11 +37,15 @@ it("gives the board area a floor so the panels above it shrink first", () => {
   expect(area).toMatch(/min-block-size:\s*min\(\d+rem,\s*\d+dvh\)/);
 });
 
-// #1157: lanes are drop targets for their whole height and keep one width.
-it("stretches every lane to the board height so the whole column accepts a drop", () => {
+// Empty lanes make room until a drag needs the full drop target.
+it("keeps empty lanes compact at rest and stretches them during a drag", () => {
   const lane = block(boardCss, ".task-board-columns > section.bycoda-task-column");
+  const emptyLane = block(
+    boardCss,
+    ".task-board-columns:not([data-dragging]) > section.bycoda-task-column[data-empty]",
+  );
   expect(lane).toMatch(/align-self:\s*stretch/);
-  expect(boardCss).not.toMatch(/align-self:\s*start/);
+  expect(emptyLane).toMatch(/align-self:\s*start/);
 });
 
 it("gives empty lanes the same width as lanes with cards", () => {

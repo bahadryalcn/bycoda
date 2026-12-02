@@ -65,6 +65,8 @@ import {
  * library image by id.
  */
 export type AppearanceSnapshot = {
+  /** A saved theme applies its visual styles while leaving separate media and motion in place. */
+  themeOnly?: true;
   scheme?: ThemePreference;
   hue?: number;
   saturation?: number;
@@ -99,12 +101,12 @@ export type AppearanceSnapshot = {
     effect: NewThreadBackgroundEffect;
   };
   motion?: {
-    crewTheme: CrewTheme;
-    showCrew: boolean;
-    crewGrowth: boolean;
+    crewTheme?: CrewTheme;
+    showCrew?: boolean;
+    crewGrowth?: boolean;
     /** Only an explicit choice. Without one, applying the look leaves the owner's setting alone. */
     motionChoice?: boolean;
-    tabAnimations: boolean;
+    tabAnimations?: boolean;
   };
 };
 
@@ -191,6 +193,7 @@ const DENSITIES: readonly SessionListDensity[] = APPEARANCE_CHOICES.rowDensity;
 export function normalizeAppearanceSnapshot(input: unknown): AppearanceSnapshot {
   const raw: Raw = isRecord(input) ? input : {};
   const snapshot: AppearanceSnapshot = {};
+  if (raw.themeOnly === true) snapshot.themeOnly = true;
   const put = <K extends keyof AppearanceSnapshot>(key: K, value: AppearanceSnapshot[K]) => {
     if (value !== undefined) snapshot[key] = value;
   };
@@ -243,16 +246,16 @@ export function normalizeAppearanceSnapshot(input: unknown): AppearanceSnapshot 
       effect: choice(APPEARANCE_CHOICES.newThreadEffect, image.effect),
     })),
   );
-  const motion = whole<Omit<NonNullable<AppearanceSnapshot["motion"]>, "motionChoice">>(
-    raw.motion,
-    (motion) => ({
-      crewTheme: choice(APPEARANCE_CHOICES.crewTheme, motion.crewTheme),
-      showCrew: flag(motion.showCrew),
-      crewGrowth: flag(motion.crewGrowth),
-      tabAnimations: flag(motion.tabAnimations),
-    }),
-  );
-  const motionChoice = isRecord(raw.motion) ? flag(raw.motion.motionChoice) : undefined;
-  put("motion", motion && motionChoice !== undefined ? { ...motion, motionChoice } : motion);
+  if (isRecord(raw.motion)) {
+    const motion = {
+      crewTheme: choice(APPEARANCE_CHOICES.crewTheme, raw.motion.crewTheme),
+      showCrew: flag(raw.motion.showCrew),
+      crewGrowth: flag(raw.motion.crewGrowth),
+      tabAnimations: flag(raw.motion.tabAnimations),
+      motionChoice: flag(raw.motion.motionChoice),
+    };
+    const entries = Object.entries(motion).filter(([, value]) => value !== undefined);
+    if (entries.length) put("motion", Object.fromEntries(entries));
+  }
   return snapshot;
 }

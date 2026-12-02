@@ -34,6 +34,7 @@ const account = z.strictObject({
   isDefault: z.boolean().optional(),
   id: z.string(),
   label: z.string(),
+  duplicateOf: z.string().max(80).optional(),
   color: z.string().optional(),
   kind: z.enum(["personal", "work"]).optional(),
   derivedKind: z.enum(["personal", "work"]).optional(),

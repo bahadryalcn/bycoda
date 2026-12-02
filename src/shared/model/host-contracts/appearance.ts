@@ -40,7 +40,7 @@ export const AppearanceThemeSuggestionSchema = z.strictObject({
   hue: z.number().min(0).max(360),
   saturation: z.number().min(0).max(60),
   accent: HexColorSchema,
-  scheme: z.enum(["light", "dark"]).optional(),
+  scheme: z.enum(["system", "light", "dark"]).optional(),
   darkLightness: z.number().min(0).max(30).optional(),
   canvas: z.enum(["pure", "tinted"]).optional(),
   gradient: AppearanceBackgroundSuggestionSchema.optional(),
@@ -59,6 +59,13 @@ export const AppearanceThemeSuggestionSchema = z.strictObject({
 
 export const AppearanceThemeSuggestionsResultSchema = z.strictObject({
   suggestions: z.array(AppearanceThemeSuggestionSchema).max(3),
+});
+
+export const AppearanceThemeReviewSchema = z.strictObject({
+  candidate: AppearanceThemeSuggestionSchema,
+  feedback: z.string().max(500).optional(),
+  /** JPEG of the generated sample only. No desktop or project content. */
+  preview: z.string().min(4).max(180_000).optional(),
 });
 
 /** A text-only model writes one gradient for the workspace background; the Host validates it too. */
@@ -97,6 +104,9 @@ export const AppearanceJobStartParamsSchema = AppearanceCreateDesignParamsSchema
   kind: z.enum(["themes", "image", "scene", "motion"]),
   /** Short label for status rows and the toast. */
   name: z.string().min(1).max(160),
+  /** Current appearance values only, serialized locally without artwork paths or project details. */
+  currentLook: z.string().max(6000).optional(),
+  review: AppearanceThemeReviewSchema.optional(),
 });
 
 export const AppearanceJobSchema = z.strictObject({
@@ -107,6 +117,8 @@ export const AppearanceJobSchema = z.strictObject({
   prompt: z.string().max(2000),
   imageProvider: z.enum(["codex", "gemini"]).optional(),
   status: z.enum(["running", "done", "failed", "cancelled"]),
+  /** This theme job reviewed an existing candidate. */
+  revision: z.boolean().optional(),
   /** With `failed`: the Host stopped while it ran. Only the owner may start a new attempt. */
   interrupted: z.boolean().optional(),
   /** With `failed`: its saved files cannot be used. Only the owner may start a new attempt. */

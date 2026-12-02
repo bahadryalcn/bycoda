@@ -78,7 +78,12 @@ function GenerationToast() {
       action={{
         label: t("Open"),
         ariaLabel: t("Open Generate with AI"),
-        onClick: () => openAiStudio({ kind: job.look ? "themes" : job.kind, project: job.project }),
+        onClick: () =>
+          openAiStudio({
+            kind: job.look ? "themes" : job.kind,
+            project: job.project,
+            initialView: "activity",
+          }),
       }}
       actionOnCardClick
       onDismiss={() => {

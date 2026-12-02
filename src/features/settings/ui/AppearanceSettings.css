@@ -28,7 +28,7 @@
 }
 .appearance-tabs {
   /* Tabs keep a readable run; in a narrow pane the launcher wraps below them. */
-  flex: 1 1 16rem;
+  flex: 1 1 min(100%, 29rem);
   min-inline-size: 0;
 }
 .appearance-generation-launcher {

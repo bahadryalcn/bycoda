@@ -75,7 +75,8 @@ export function useLiveBrowserView(client: SocialClient, accountId: string) {
           seen = next.seq;
           publish({ frame: next, status: "live" });
         } else {
-          publish({ status: "waiting" });
+          seen = undefined;
+          publish({ frame: null, status: "waiting" });
         }
       },
       intervalMs: LIVE_VIEW_POLL_MS,

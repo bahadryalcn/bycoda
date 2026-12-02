@@ -176,21 +176,23 @@ Open **Crews** from the compact rail, the command palette (**Open Crews**) or
 Ctrl/Cmd+Shift+E. The page has **Teams** and **Members** tabs and one header button
 that follows the tab: **New crew** or **New member**. It opens on **Teams**, which also
 lists members working elsewhere. Crew work lives on the Work board: **View team work**
-opens it filtered to crew work, and a team's menu opens it filtered to that team.
+opens it filtered to crew work. Use **Crew work** on a team to open its work.
 
 **Teams** lists saved crews as cards. A card shows the crew seated around a table;
 the props on the table show whether the crew is idle, working, needs a decision or
-is blocked. With more than six crews, **Filter crews** and the **Cards** / **List**
-switch appear; a list row shows the members' faces overlapping, as the project
-rail does. Each crew has **New work** and an options menu (**{crew} options**)
-containing **Open coordinator** when one active run is available, **Edit crew**,
+is blocked. Use **Filter crews**, **All statuses**, or the **Cards** / **List**
+switch on any populated Teams page. An active work title opens its run. Teams with
+multiple ongoing runs show their count. List rows show the members' faces, as the project rail does.
+Each card and list row has **New work**, **Crew work**, and
+**Edit crew**. The options menu (**{crew} options**) contains
+**Open coordinator** when one active run is available,
 **Duplicate**, **Copy to all projects** or **Copy to this project** and, on a
 compatible host, **Delete crew**. Deleting asks for confirmation and is blocked
 while the crew has running work.
 
 The project rail lists the same crews with overlapping member faces. A row opens
 that crew's work on the Work board (**Team** filter), the play icon starts new work, **New crew**
-(+) creates a crew and the options menu matches the Teams menu. The **Crews**
+(+) creates a crew and the options menu includes **Edit crew**. The **Crews**
 heading opens the page; its separate chevron collapses or expands the list.
 
 **Members** is the member library. Each member shows the teams it is in. Use **Add

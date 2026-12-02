@@ -262,7 +262,7 @@ export class HostAssistantOwnerQuestions {
   }
   async list(): Promise<AssistantOwnerQuestion[]> {
     await this.ready;
-    const rows = await this.store.db.prepare(LIST_SQL).all();
+    const rows = await this.store.db.readScope(() => this.store.db.prepare(LIST_SQL).all());
     // Resolved history keeps its stored fields; only pending decisions need a live source check.
     return Promise.all(
       rows.map((row) => {

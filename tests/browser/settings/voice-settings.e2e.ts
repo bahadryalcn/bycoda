@@ -64,7 +64,7 @@ for (const [theme, width] of [
     page,
   }) => {
     const region = await openVoice(page, "ready", theme, width);
-    const output = join(process.cwd(), "temp/verification/assistant-settings-simplify/voice");
+    const output = join(process.cwd(), "temp/verification/voice-settings");
     await mkdir(output, { recursive: true });
     const capture = async (name: string) => {
       await page.mouse.move(0, 0);
@@ -99,7 +99,6 @@ for (const [theme, width] of [
     await assertVoiceRows(region);
     for (const [name, id] of [
       ["engine-expanded", "voice-device"],
-      ["dictation-expanded", "dictation-language"],
       ["conversation-expanded", "voice-idle-sleep"],
       ["appearance-expanded", "voice-visual-style"],
     ]) {
@@ -227,6 +226,44 @@ async function openVoice(
   return page
     .locator(".settings-topics")
     .filter({ has: page.locator('[data-setting-id="voice-companion"]') });
+}
+
+test("dictation opens its own settings page and keeps the assistant enabled", async ({ page }) => {
+  await openVoice(page, "ready");
+  await expect(page.locator('[data-setting-id="dictation-enabled"]')).toHaveCount(0);
+  await page.getByRole("tab", { name: "Dictation", exact: true }).click();
+  const dictation = page.locator(".settings-topics").filter({
+    has: page.locator('[data-setting-id="dictation-enabled"]'),
+  });
+  await expect(dictation.getByRole("switch", { name: "Dictation", exact: true })).toBeChecked();
+  await expect(page.locator('[data-setting-id="voice-companion"]')).toHaveCount(0);
+  await expect(dictation.locator('[data-setting-id="voice-microphone-input"]')).toBeVisible();
+  await dictation.getByRole("switch", { name: "Dictation", exact: true }).uncheck();
+  await page.getByRole("tab", { name: "Voice assistant", exact: true }).click();
+  await expect(page.getByRole("switch", { name: "Voice assistant", exact: true })).toBeChecked();
+});
+
+for (const theme of ["light", "dark"]) {
+  for (const width of [1280, 800]) {
+    test(`dictation settings geometry ${theme} ${width}`, async ({ page }) => {
+      await openVoice(page, "ready", theme, width);
+      await page.getByRole("tab", { name: "Dictation", exact: true }).click();
+      const region = page.locator(".settings-topics").filter({
+        has: page.locator('[data-setting-id="dictation-enabled"]'),
+      });
+      await expect(region.getByRole("switch", { name: "Dictation", exact: true })).toBeChecked();
+      await expect(setupStatus(region, "Ready")).toBeVisible();
+      await assertVoiceRows(region);
+      const output = join(process.cwd(), "temp/verification/voice-settings");
+      await mkdir(output, { recursive: true });
+      await page.mouse.move(0, 0);
+      await page.screenshot({ path: join(output, `${theme}-${width}-dictation.png`) });
+      await region.getByRole("switch", { name: "Clean up text with Codex" }).check();
+      await region.locator('[data-setting-id="dictation-dictionary"]').scrollIntoViewIfNeeded();
+      await assertVoiceRows(region);
+      await page.screenshot({ path: join(output, `${theme}-${width}-dictation-text.png`) });
+    });
+  }
 }
 
 test("settings search takes wake up to voice activation", async ({ page }) => {

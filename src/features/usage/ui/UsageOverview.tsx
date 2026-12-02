@@ -117,22 +117,28 @@ const metricKeys: UsageMetric[] = [
 ];
 type Load = {
   queryKey: string;
+  reportsKey: string;
+  turnsKey: string;
   prices?: ModelPrices | null;
   usage: AccountUsage[];
   turns: UsageTurnReport | null;
   failed: number;
   turnsFailed: boolean;
-  stale: boolean;
+  reportsStale: boolean;
+  turnsStale: boolean;
   refreshedAt: number;
   error: string | null;
 };
 const initialLoad: Load = {
   queryKey: "",
+  reportsKey: "",
+  turnsKey: "",
   usage: [],
   turns: null,
   failed: 0,
   turnsFailed: false,
-  stale: false,
+  reportsStale: false,
+  turnsStale: false,
   refreshedAt: 0,
   error: null,
 };
@@ -207,7 +213,10 @@ export function UsageOverview({
   const [reload, setReload] = useState(0);
   const [version, setVersion] = useState(0);
   const [load, setLoad] = useState<Load>(() => recallUsageLoad(interval, initialLoad));
-  useEffect(() => rememberUsageLoad(load), [load]);
+  // Keep only complete interval snapshots for reopening the page.
+  useEffect(() => {
+    if (load.reportsKey === load.queryKey && load.turnsKey === load.queryKey) rememberUsageLoad(load);
+  }, [load]);
   const { prices } = load;
   const [search, setSearch] = useState("");
   const [selectedSession, setSelectedSession] = useState<string | null>(null);
@@ -242,7 +251,8 @@ export function UsageOverview({
     !limitsOnly && view !== "limits",
   );
   const otherMachines = machineUsage.machines;
-  const refreshing = !limitsOnly && (load.queryKey !== queryKey || machineUsage.loading);
+  const localReady = load.reportsKey === queryKey && load.turnsKey === queryKey;
+  const refreshing = !limitsOnly && (!localReady || machineUsage.loading);
   useEffect(() => {
     if (limitsOnly) return;
     let cancelled = false;
@@ -250,12 +260,13 @@ export function UsageOverview({
     void sources.prices.then((nextPrices) => {
       if (!cancelled) setLoad((previous) => ({ ...previous, prices: nextPrices }));
     });
-    void Promise.all([sources.reports, sources.turns]).then(([reports, turns]) => {
+    void sources.reports.then((reports) => {
       if (cancelled) return;
       const failed = reports.filter((r) => r.failed).length;
       setLoad((previousLoad) => ({
-        queryKey,
-        prices: previousLoad.prices,
+        ...previousLoad,
+        queryKey: previousLoad.turnsKey === queryKey ? queryKey : previousLoad.queryKey,
+        reportsKey: queryKey,
         usage: reports.map(({ account, rows, failed: unavailable }) => ({
           account,
           rows: unavailable
@@ -264,12 +275,8 @@ export function UsageOverview({
               )?.rows ?? [])
             : rows,
         })),
-        turns: turns ?? previousLoad.turns,
         failed,
-        turnsFailed: turns === null,
-        stale:
-          (turns === null && previousLoad.turns !== null) ||
-          reports.some(
+        reportsStale: reports.some(
             ({ account, failed }) =>
               failed &&
               previousLoad.usage.some(
@@ -279,11 +286,23 @@ export function UsageOverview({
                   report.rows.length > 0,
               ),
           ),
-        refreshedAt: Date.now(),
+        refreshedAt: previousLoad.turnsKey === queryKey ? Date.now() : previousLoad.refreshedAt,
         error:
           accounts.length > 0 && failed === accounts.length
             ? "Usage could not be read for the selected accounts. Reload usage to try again."
             : null,
+      }));
+    });
+    void sources.turns.then((turns) => {
+      if (cancelled) return;
+      setLoad((previous) => ({
+        ...previous,
+        queryKey: previous.reportsKey === queryKey ? queryKey : previous.queryKey,
+        turnsKey: queryKey,
+        turns: turns ?? previous.turns,
+        turnsFailed: turns === null,
+        turnsStale: turns === null && previous.turns !== null,
+        refreshedAt: previous.reportsKey === queryKey ? Date.now() : previous.refreshedAt,
       }));
     });
     return () => {
@@ -401,25 +420,33 @@ export function UsageOverview({
     () => usageColorMap(accounts, chartSamples, "model"),
     [accounts, chartSamples],
   );
-  const options = useMemo(() => {
+  const { baseOptions, modelProviders } = useMemo(() => {
     const result = Object.fromEntries(
       (Object.keys(filters) as (keyof UsageFilters)[]).map((key) => [
         key,
         new Map<string, string>(),
       ]),
     ) as Record<keyof UsageFilters, Map<string, string>>;
+    const modelProviders = new Map<string, (typeof samples)[number]["provider"]>();
     for (const s of [...samples, ...runtime]) {
       result.provider.set(s.provider, usageProviderLabel(s.provider));
       result.account.set(s.account, `${usageProviderLabel(s.provider)} · ${s.accountLabel}`);
-      result.model.set(s.model, modelDisplayName(s.model, s.provider));
+      modelProviders.set(s.model, s.provider);
       result.project.set(s.project, s.projectLabel);
       result.group.set(s.group, s.groupLabel);
       result.machine.set(s.machine, usageLabel(s.machineLabel));
     }
-    if (view === "limits") {
-      result.provider.clear();
-      result.account.clear();
+    for (const [model, provider] of modelProviders) {
+      result.model.set(model, modelDisplayName(model, provider));
     }
+    return { baseOptions: result, modelProviders };
+  }, [samples, runtime, locale]);
+  const options = useMemo(() => {
+    const result = {
+      ...baseOptions,
+      provider: new Map(view === "limits" ? undefined : baseOptions.provider),
+      account: new Map(view === "limits" ? undefined : baseOptions.account),
+    };
     for (const account of accounts) {
       if (view === "limits" && account.provider !== "codex" && account.provider !== "claude")
         continue;
@@ -434,13 +461,7 @@ export function UsageOverview({
       result.account.set("grok:default", usageProviderLabel("grok"));
     }
     return result;
-  }, [samples, runtime, accounts, view]);
-  // The provider each model was used through, for its icon in the filter.
-  const modelProviders = useMemo(() => {
-    const result = new Map<string, string>();
-    for (const s of [...samples, ...runtime]) result.set(s.model, s.provider);
-    return result;
-  }, [samples, runtime]);
+  }, [baseOptions, accounts, view]);
   const quotaFilters = {
     ...emptyUsageFilters(),
     provider: filters.provider.filter(
@@ -551,11 +572,12 @@ export function UsageOverview({
     [selectedSession, turns, window, filters, pricing, groupFor, locale],
   );
   const hasCachedUsage = load.usage.some(({ rows }) => rows.length > 0);
-  const firstLoad = !load.refreshedAt;
+  const firstLoad = !load.refreshedAt && !hasCachedUsage && !load.turns?.turns.length;
   const unavailable =
     !firstLoad &&
-    ((!!load.error && !hasCachedUsage) || (!accounts.length && load.turnsFailed && !load.turns));
-  const stale = load.stale;
+    ((!!load.error && !hasCachedUsage && !load.turns?.turns.length) ||
+      (!accounts.length && load.turnsFailed && !load.turns));
+  const stale = load.reportsStale || load.turnsStale;
   const partial = !unavailable && (load.failed > 0 || load.turnsFailed || !!load.turns?.truncated);
   const hasFilteredData = filtered.length > 0 || runtime.length > 0;
   const showAnalytics = !firstLoad && !unavailable;
@@ -611,7 +633,7 @@ export function UsageOverview({
           {metricName(key)}
         </Text>
         <Text as="strong" size="heading" tone="primary" weight="medium" leading="inherit">
-          {!load.refreshedAt ||
+          {!(key === "duration" ? load.turnsKey : load.reportsKey) ||
           (key !== "duration" && !!load.error && !filtered.length) ||
           (key === "duration" && load.turns === null) ||
           (key === "cost" && unpriced.length > 0 && pricedTokens === 0)
@@ -749,7 +771,7 @@ export function UsageOverview({
               ) : null}
               {/* shortcut: the zone id is shown as the platform reports it; no i18n formatter returns only the zone. */}
               <p>{Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
-              {view !== "limits" && load.refreshedAt > 0 && !partial && !unavailable && (
+              {view !== "limits" && localReady && load.refreshedAt > 0 && !partial && !unavailable && (
                 <p>
                   {t("Updated")}{" "}
                   {formatDate(load.refreshedAt, {

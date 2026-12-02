@@ -38,13 +38,13 @@ it("independently gates the task and epic actions of the split button", async ()
     );
   try {
     await render(true);
-    expect(isDisabled(button(container, "New task")!)).toBe(true);
+    expect(isDisabled(button(container, "New work")!)).toBe(true);
     await act(async () => button(container, "More creation options")!.click());
     await act(async () => button(document.body, "New epic")!.click());
     expect(choices).toEqual(["epic"]);
     await render(false);
     expect(isDisabled(button(container, "More creation options")!)).toBe(true);
-    await act(async () => button(container, "New task")!.click());
+    await act(async () => button(container, "New work")!.click());
     expect(choices).toEqual(["epic", "task"]);
   } finally {
     await act(async () => root.unmount());

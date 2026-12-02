@@ -368,6 +368,10 @@ describe("deleteTokenAtCaret", () => {
     });
   });
 
+  it("removes an attachment and its trailing separator at the end of the draft", () => {
+    expect(deleteTokenAtCaret("[image1] ", 9, "back", files)).toEqual({ text: "", caret: 0 });
+  });
+
   it("does nothing away from a token or on the wrong side", () => {
     expect(deleteTokenAtCaret("[image1]", 8, "forward", files)).toBeNull();
     expect(deleteTokenAtCaret("[image1]", 0, "back", files)).toBeNull();

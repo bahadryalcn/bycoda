@@ -1,4 +1,5 @@
 import { CODE_FONT_CATALOG, findFont } from "./fontCatalog";
+import { FILE_REF_TONES } from "../../../shared/lib/fileReferenceKind";
 import { APPEARANCE_CHOICES as CHOICES, APPEARANCE_RANGES as RANGES } from "./themeRanges";
 
 /**
@@ -14,13 +15,14 @@ type ChoiceSpec<T extends string | number> = {
 };
 type FlagSpec = { kind: "flag" };
 type FontSpec = { kind: "font" };
-type FieldSpec = NumberSpec | ChoiceSpec<string | number> | FlagSpec | FontSpec;
+type ColorSpec = { kind: "color" };
+type FieldSpec = NumberSpec | ChoiceSpec<string | number> | FlagSpec | FontSpec | ColorSpec;
 
 type FieldValue<S> = S extends NumberSpec
   ? number
   : S extends FlagSpec
     ? boolean
-    : S extends FontSpec
+    : S extends FontSpec | ColorSpec
       ? string
       : S extends ChoiceSpec<infer T>
         ? T
@@ -38,6 +40,7 @@ const choice = <T extends string | number>(values: readonly T[]): ChoiceSpec<T> 
 });
 const flag: FlagSpec = { kind: "flag" };
 const font: FontSpec = { kind: "font" };
+const color: ColorSpec = { kind: "color" };
 const percent = (range: { min: number; max: number }, floor = 0, cap = 1) =>
   number(Math.round(Math.max(range.min, floor) * 100), Math.round(Math.min(range.max, cap) * 100));
 
@@ -56,6 +59,7 @@ export const THEME_FIELD_SPECS = {
     codeSize: number(RANGES.codeSize.min, RANGES.codeSize.max),
     ligatures: flag,
     terminalFont: font,
+    terminalFontSource: choice(["code", "custom"] as const),
     terminalSize: number(RANGES.codeSize.min, RANGES.codeSize.max),
     terminalWeight: choice(CHOICES.terminalWeight),
     terminalLineHeight: choice(CHOICES.terminalLineHeight),
@@ -71,8 +75,9 @@ export const THEME_FIELD_SPECS = {
       RANGES.contrast.max,
     ),
     surfaceContrast: number(RANGES.surfaceContrast.min, RANGES.surfaceContrast.max),
-    // Only ever raises the accent contrast target; the default "auto" is never lowered.
+    // Generated themes can strengthen contrast. Existing stronger choices are preserved.
     accentReadability: choice(["strong"] as const),
+    glassBlur: number(RANGES.glassBlur.min, RANGES.glassBlur.max),
     diffPalette: choice(CHOICES.diffPalette),
     rowDensity: choice(CHOICES.rowDensity),
     showModel: flag,
@@ -80,10 +85,12 @@ export const THEME_FIELD_SPECS = {
     scrollbarColor: choice(CHOICES.scrollbarColor),
     scrollbarSize: choice(CHOICES.scrollbarSize),
     scrollbarVisibility: choice(CHOICES.scrollbarVisibility),
-    tintSource: choice(CHOICES.tintSource),
+    tintSource: choice([...CHOICES.tintSource, "custom"] as const),
+    tintColor: color,
     interactionStrength: number(RANGES.interactionStrength.min, RANGES.interactionStrength.max),
     scrollbarStrength: number(RANGES.scrollbarStrength.min, RANGES.scrollbarStrength.max),
-    workingColor: choice(CHOICES.workingColor),
+    workingColor: choice([...CHOICES.workingColor, "custom"] as const),
+    workingCustomColor: color,
     workingStyle: choice(CHOICES.workingStyle),
     workingStrength: number(RANGES.workingStrength.min, RANGES.workingStrength.max),
   },
@@ -91,6 +98,7 @@ export const THEME_FIELD_SPECS = {
     layout: choice(CHOICES.transcriptLayout),
     width: choice(CHOICES.chatWidth),
     streaming: choice(CHOICES.streamingTextMode),
+    wordWrap: flag,
     surface: choice(CHOICES.transcriptSurface),
     surfaceOpacity: number(
       RANGES.transcriptSurfaceOpacity.min,
@@ -104,6 +112,14 @@ export const THEME_FIELD_SPECS = {
     cards: choice(CHOICES.transcriptCards),
     actions: choice(CHOICES.transcriptActions),
     fileRefs: choice(CHOICES.fileRefStyle),
+    fileToneCode: choice(FILE_REF_TONES),
+    fileToneMarkup: choice(FILE_REF_TONES),
+    fileToneDocs: choice(FILE_REF_TONES),
+    fileToneData: choice(FILE_REF_TONES),
+    fileToneMedia: choice(FILE_REF_TONES),
+    fileToneArchive: choice(FILE_REF_TONES),
+    fileToneFolder: choice(FILE_REF_TONES),
+    fileToneOther: choice(FILE_REF_TONES),
   },
   background: {
     sidebarOpacity: percent(RANGES.sidebarOpacity, THEME_SUGGESTION_GUARDS.paneOpacityMin),
@@ -114,12 +130,15 @@ export const THEME_FIELD_SPECS = {
     liveScene: choice(CHOICES.liveScene),
     liveIntensity: percent(RANGES.liveIntensity),
     newThreadEffect: choice(CHOICES.newThreadEffect),
+    workspaceArtworkEnabled: flag,
+    workspaceArtworkStrength: number(0, 100),
   },
   image: {
     scope: choice(CHOICES.chatBackgroundScope),
     emptyOpacity: percent(RANGES.chatBackgroundOpacity, 0.3),
     sessionOpacity: percent(RANGES.chatBackgroundOpacity, 0.15),
     blur: number(RANGES.chatBackgroundBlur.min, Math.min(12, RANGES.chatBackgroundBlur.max)),
+    layer: flag,
   },
   motion: {
     crewTheme: choice(CHOICES.crewTheme),
@@ -167,6 +186,10 @@ function sanitizeField(spec: FieldSpec, value: unknown): string | number | boole
       return typeof value === "boolean" ? value : undefined;
     case "font":
       return typeof value === "string" && findFont(CODE_FONT_CATALOG, value) ? value : undefined;
+    case "color":
+      return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)
+        ? value.toLowerCase()
+        : undefined;
   }
 }
 
@@ -197,16 +220,21 @@ function describeSpec(spec: FieldSpec): string {
       return "true|false";
     case "font":
       return "a codeFont id";
+    case "color":
+      return '"#rrggbb"';
   }
 }
 
 /** One compact line per group for the model prompt, for example `"image": {"scope": "empty"|"all"}`. */
-export function describeThemeFieldGroups(): string[] {
-  return THEME_FIELD_GROUPS.map((group) => {
+export function describeThemeFieldGroups(
+  include: (group: (typeof THEME_FIELD_GROUPS)[number], field: string) => boolean = () => true,
+): string[] {
+  return THEME_FIELD_GROUPS.flatMap((group) => {
     const fields = Object.entries(THEME_FIELD_SPECS[group] as Record<string, FieldSpec>)
+      .filter(([key]) => include(group, key))
       .map(([key, spec]) => `"${key}": ${describeSpec(spec)}`)
       .join(", ");
-    return `"${group}": {${fields}}`;
+    return fields ? [`"${group}": {${fields}}`] : [];
   });
 }
 
@@ -219,8 +247,10 @@ export const THEME_IMAGE_DEFAULTS = {
   emptyOpacity: 40,
   sessionOpacity: 18,
   blur: 6,
-} as const satisfies Required<ThemeImage>;
+} as const satisfies Required<Omit<ThemeImage, "layer">>;
 
-export function resolveImageTuning(image: ThemeImage | undefined): Required<ThemeImage> {
+export function resolveImageTuning(
+  image: ThemeImage | undefined,
+): Required<Omit<ThemeImage, "layer">> & ThemeImage {
   return { ...THEME_IMAGE_DEFAULTS, ...sanitizeThemeGroup("image", image) };
 }

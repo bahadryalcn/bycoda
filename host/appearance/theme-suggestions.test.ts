@@ -170,6 +170,41 @@ it("runs the prompt under the chosen bycoda provider account", async () => {
   expect(run).toHaveBeenCalledWith(expect.objectContaining({ providerAccountId: "account-1" }));
 });
 
+it("passes the generated sample and keeps unaffected settings in the revision", async () => {
+  const candidate = {
+    name: "Kiln",
+    hue: 25,
+    saturation: 20,
+    accent: "#f59e0b",
+    chat: { userMessageOpacity: 65, bodyInk: 91 },
+    typography: { codeSize: 13 },
+  };
+  const preview = "/9j/";
+  const run = vi.fn(async () =>
+    JSON.stringify([{ ...candidate, chat: { bodyInk: 98 }, typography: {} }]),
+  );
+  const { suggestions } = await generateThemeSuggestions(
+    {
+      prompt: "warm kiln",
+      harness: "claude",
+      model: "claude:opus-5-5",
+      currentLook: '{"effectiveScheme":"dark"}',
+      review: { candidate, preview, feedback: "Clearer text" },
+    },
+    run,
+  );
+  expect(run).toHaveBeenCalledWith(
+    expect.objectContaining({
+      previewImage: preview,
+      prompt: expect.stringMatching(/Inspect the attached render[\s\S]*Clearer text/),
+    }),
+  );
+  expect(suggestions[0]).toMatchObject({
+    chat: { userMessageOpacity: 65, bodyInk: 98 },
+    typography: { codeSize: 13 },
+  });
+});
+
 it("retries once when the first reply holds no usable theme, then explains the reply", async () => {
   const params = { prompt: "kiln", harness: "claude", model: "claude:opus-5-5" };
   const flaky = vi

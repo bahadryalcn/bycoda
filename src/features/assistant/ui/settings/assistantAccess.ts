@@ -45,6 +45,7 @@ export type NativeConsent =
   | {
       state: "active";
       permissionLevel: PermissionLevel;
+      projectIds?: string[];
       criticalExclusions: CriticalExclusions;
     };
 
@@ -55,8 +56,25 @@ export function nativeConsentFromGrant(grant: NativeConsentGrant | null): Native
   return {
     state: "active",
     permissionLevel: grant.permissionLevel,
+    ...(grant.projectIds ? { projectIds: grant.projectIds } : {}),
     criticalExclusions: grant.criticalExclusions,
   };
+}
+
+export function nativeConsentDiffers(
+  native: Extract<NativeConsent, { state: "active" }>,
+  profile: AssistantProfilePatch,
+): boolean {
+  function differs(saved: readonly string[], draft: readonly string[]) {
+    return saved.length !== draft.length || saved.some((key) => !draft.includes(key));
+  }
+  if (native.permissionLevel !== profile.permissionLevel) return true;
+  if (native.permissionLevel === "ask" || native.permissionLevel === "watch") return false;
+  return (
+    differs(native.criticalExclusions, profile.criticalExclusions ?? DEFAULT_CRITICAL_EXCLUSIONS) ||
+    (native.permissionLevel === "projects" &&
+      differs(native.projectIds ?? [], profile.permissionProjectIds ?? []))
+  );
 }
 
 /**

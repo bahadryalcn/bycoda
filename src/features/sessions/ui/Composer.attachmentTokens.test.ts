@@ -190,7 +190,7 @@ it("appends at the end when the input is not focused", async () => {
   field.blur();
   await pasteFiles(field, "/p/b.png");
 
-  expect(field.value).toBe(`look ${img(1)} ${img(2)}`);
+  expect(field.value).toBe(`look ${img(1)} ${img(2)} `);
 });
 
 it("keeps the chip when its token is deleted by hand", async () => {
@@ -205,7 +205,7 @@ it("keeps the chip when its token is deleted by hand", async () => {
 it("removes the attachment when the user deletes its token and renumbers the rest", async () => {
   const field = render("");
   await pasteFiles(field, "/p/a.png", "/p/b.png");
-  expect(field.value).toBe(`${img(1)} ${img(2)}`);
+  expect(field.value).toBe(`${img(1)} ${img(2)} `);
 
   userType(field, ` ${img(2)}`, "deleteByCut");
 
@@ -228,7 +228,7 @@ it("Backspace after a token removes the whole token and its attachment", async (
   await pasteFiles(field, "/p/a.png");
   field.focus();
   field.setSelectionRange(field.value.length, field.value.length);
-  expect(field.value).toBe(`hi ${img(1)}`);
+  expect(field.value).toBe(`hi ${img(1)} `);
 
   userType(field, `hi ${img(1).slice(0, -1)}`, "deleteContentBackward");
 
@@ -325,7 +325,7 @@ it("inserts a token using the attachment menu", async () => {
   pickAttachmentAction("a.png", `Insert ${img(1)} into the message`);
 
   // The typed legacy token stays; the inserted one is in the new form.
-  expect(field.value).toBe(`see [image1] and ${img(1)}`);
+  expect(field.value).toBe(`see [image1] and ${img(1)} `);
 });
 
 it("removes the token and renumbers the rest when a chip is removed", async () => {

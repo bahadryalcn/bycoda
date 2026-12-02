@@ -48,7 +48,9 @@ export function AssistantCostFields({
   onChange: (patch: AssistantProfilePatch) => void;
 }) {
   const rows = useProfileRows();
-  const [advancedWorkerContext, setAdvancedWorkerContext] = useState(false);
+  const [advancedWorkerContext, setAdvancedWorkerContext] = useState(
+    () => !validWorkerContextSettings(value),
+  );
   const [workerReset, setWorkerReset] = useState(0);
   const workerContext = workerContextSettings(value);
   const automatic = Object.entries(DEFAULT_WORKER_CONTEXT_SETTINGS).every(
@@ -154,8 +156,18 @@ export function AssistantCostFields({
     return (
       <>
         {contextMode}
-        {limits}
-        {workerLimits}
+        <Disclosure summary={t("Supervisor limits")} variant="row" chevron="end">
+          {limits}
+        </Disclosure>
+        <Disclosure
+          summary={t("Advanced worker context limits")}
+          variant="row"
+          chevron="end"
+          open={advancedWorkerContext || !validWorkerContextSettings(value)}
+          onOpenChange={setAdvancedWorkerContext}
+        >
+          {workerLimits}
+        </Disclosure>
         {contextError}
       </>
     );

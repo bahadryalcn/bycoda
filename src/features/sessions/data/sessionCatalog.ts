@@ -370,17 +370,17 @@ export class SessionCatalog {
   private listQuery(key: string, limit: number | undefined): SessionListQuery {
     const { since, title, archived } = this.query;
     const common = {
+      ...(since === undefined ? {} : { since }),
       ...(title ? { title } : {}),
       ...(archived ? { archived: true } : {}),
       ...(limit === undefined ? {} : { limit }),
     };
-    const sinceField = since === undefined ? {} : { since };
     if (key === PINNED) return { pinned: true, ...common };
     if (key === "settled")
       return { pinned: false, settled: this.marks, settledMode: "only", ...common };
     const unsettled = { pinned: false, settled: this.marks, settledMode: "exclude" as const };
-    if (key === "project" || key === "flat") return { ...unsettled, ...sinceField, ...common };
-    return { ...unsettled, ...sinceField, ...common, cwds: this.projectCwds(key) };
+    if (key === "project" || key === "flat") return { ...unsettled, ...common };
+    return { ...unsettled, ...common, cwds: this.projectCwds(key) };
   }
 
   private publish(keepStored = false): void {

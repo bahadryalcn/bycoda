@@ -16,10 +16,12 @@ import { useGeneratorState } from "./themeGeneratorSession";
 export function SaveLookButton({
   appearance,
   pendingImage,
+  themeOnly = false,
 }: {
   appearance: AppearanceSettings;
   /** The generator is still drawing an image; saving captures the current applied look only. */
   pendingImage?: boolean;
+  themeOnly?: boolean;
 }) {
   useLocale();
   const [asking, setAsking] = useState(false);
@@ -28,7 +30,7 @@ export function SaveLookButton({
   const imagePending =
     pendingImage ?? Object.values(chipImages).some((image) => image.status === "loading");
   const full = useSavedThemes().length >= SAVED_THEMES_MAX;
-  const label = t("Save current look");
+  const label = themeOnly ? t("Save theme only") : t("Save current look");
   const blocked = full ? t("Delete a saved theme to save another.") : undefined;
   return (
     <>
@@ -49,7 +51,7 @@ export function SaveLookButton({
           confirmLabel={t("Save")}
           initialName={selectedLookName}
           description={
-            imagePending
+            imagePending && !themeOnly
               ? t(
                   "The image is still generating. This saves your current look without the pending image.",
                 )
@@ -57,7 +59,7 @@ export function SaveLookButton({
           }
           onClose={() => setAsking(false)}
           onSubmit={async (name) => {
-            if (!(await saveCurrentLook(appearance, name)))
+            if (!(await saveCurrentLook(appearance, name, themeOnly)))
               throw new Error(t("Could not save the theme."));
             setSelectedLookName(name);
           }}

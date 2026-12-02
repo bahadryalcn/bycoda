@@ -11,6 +11,7 @@ import {
   machineCapabilities,
 } from "../../automations/public/hostMachines";
 import type { RemoteMachine } from "../../connections/public/protocol";
+import type { AutomationOpenTarget } from "./taskLinks";
 import type { HostTask } from "./hostTasks";
 import {
   boardTaskFromHost,
@@ -32,7 +33,25 @@ type Creation = NonNullable<TaskDraft["creation"]>;
 export type ComposedWork = WorkComposeResult & {
   /** An earlier, uncertain save of this draft had landed; nothing new was written. */
   recovered?: true;
+  automationTarget?: AutomationOpenTarget;
 };
+
+function withAutomationTarget(
+  result: ComposedWork,
+  machine: RemoteMachine,
+  projectId: string,
+): ComposedWork {
+  if (result.kind !== "automation") return result;
+  return {
+    ...result,
+    automationTarget: {
+      id: result.id,
+      machineId: machine.id,
+      environmentId: machine.environmentId,
+      projectId,
+    },
+  };
+}
 
 /** The draft now goes to another machine, Host or project than its earlier, uncertain attempt. */
 export class WorkTargetChangedError extends Error {}
@@ -55,7 +74,9 @@ async function findCreated(
         : ["automations.list", {}];
   const listed = await taskHostRequest<{ id: string }[]>(machine.id, method, params);
   if (!Array.isArray(listed)) throw new Error(taskClientErrors.creationUnchecked());
-  return listed.some((record) => record.id === id) ? { kind, id, recovered: true } : undefined;
+  return listed.some((record) => record.id === id)
+    ? withAutomationTarget({ kind, id, recovered: true }, machine, projectId)
+    : undefined;
 }
 
 /** Before a task create goes through `tasks.save`, settles an uncertain `work.compose` attempt of
@@ -118,13 +139,14 @@ export async function composeWork(
   creation.sent = sent;
   creation.via = draft.when === "repeat" ? "automation" : draft.shape === "plan" ? "goal" : "task";
   try {
-    return await taskHostRequest<WorkComposeResult>(
+    const result = await taskHostRequest<WorkComposeResult>(
       machine.id,
       "work.compose",
       { draft: wire },
       false,
       true,
     );
+    return withAutomationTarget(result, machine, project.id);
   } finally {
     if (creation.via === "automation") invalidateHostAutomationReads(machine.id);
   }

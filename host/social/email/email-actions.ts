@@ -8,26 +8,84 @@ import type { SecretValueStore } from "../../secrets/secret-store";
 import { pageInput } from "../outreach/outreach-input";
 import { isEmailAddress } from "./email-message";
 import { assertSendingAllowed, recordOutboundEmail, sendEmailToPerson } from "./email-dispatch";
-import { parseEmailSecret, verifyEmailAccount } from "./email-sender";
-import { emailSecretRef, readEmailSecret } from "./email-secrets";
+import { verifyEmailAccount } from "./email-sender";
+import { emailCredentialBinding, emailSecretRef, readEmailSecret } from "./email-secrets";
 
 const EMAIL_KINDS: readonly EmailAccount["kind"][] = ["smtp", "resend", "postmark"];
 
 /** Email credentials live in the host vault. The host passes it as `emailSecrets` (see email-secrets.ts). */
 function emailSecretStore(ctx: SocialActionContext): SecretValueStore {
-  const secrets = (ctx as SocialActionContext & { emailSecrets?: SecretValueStore }).emailSecrets;
+  const secrets = ctx.emailSecrets;
   if (!secrets) throw new Error("Email credentials are not available on this host.");
   return secrets;
-}
-
-function optionalEmailSecrets(ctx: SocialActionContext): SecretValueStore | undefined {
-  return (ctx as SocialActionContext & { emailSecrets?: SecretValueStore }).emailSecrets;
 }
 
 async function requireEmailAccount(ctx: SocialActionContext, id: string): Promise<EmailAccount> {
   const account = await ctx.store.getRecord("email-account", id);
   if (!account) throw new Error("Email account not found.");
   return account;
+}
+
+const accountWrites = new WeakMap<SocialActionContext["store"], Promise<unknown>>();
+
+/** Keep the next account write behind both the transaction and any vault recovery. */
+function writeEmailAccount<T>(
+  ctx: SocialActionContext,
+  write: (changeSecret: (id: string, value: string | undefined) => Promise<void>) => Promise<T>,
+): Promise<T> {
+  const pending = (accountWrites.get(ctx.store) ?? Promise.resolve()).then(async () => {
+    let restoreSecret: (() => Promise<void>) | undefined;
+    try {
+      return await ctx.store.transaction(() =>
+        write(async (id, value) => {
+          const secrets = emailSecretStore(ctx);
+          const ref = emailSecretRef(id);
+          const previous = await secrets.get(ref);
+          restoreSecret = async () => {
+            if ((await secrets.get(ref)) === previous) return;
+            if (previous === undefined) await secrets.delete(ref);
+            else await secrets.set(ref, previous);
+          };
+          if (value === undefined) await secrets.delete(ref);
+          else await secrets.set(ref, value);
+        }),
+      );
+    } catch (error) {
+      try {
+        await restoreSecret?.();
+      } catch {
+        throw new Error("Email credentials could not be restored. Save them again.");
+      }
+      throw error;
+    }
+  });
+  accountWrites.set(
+    ctx.store,
+    pending.catch(() => undefined),
+  );
+  return pending;
+}
+
+async function assertEmailAccountUnused(
+  ctx: SocialActionContext,
+  accountId: string,
+): Promise<void> {
+  let cursor: string | undefined;
+  do {
+    const page = await ctx.store.listRecords("sequence", { cursor, limit: 200 });
+    if (
+      page.items.some(
+        (sequence) =>
+          sequence.status !== "done" &&
+          sequence.steps.some((step) => step.channel === "email" && step.accountId === accountId),
+      )
+    ) {
+      throw new Error(
+        "This email account is used by an outreach sequence. Edit the sequence before removing the account.",
+      );
+    }
+    cursor = page.next;
+  } while (cursor);
 }
 
 export const emailActions: SocialActionModule = {
@@ -42,89 +100,89 @@ export const emailActions: SocialActionModule = {
   "email.accounts.save": {
     readOnly: false,
     ownerOnly: true,
-    run: async (ctx, input) => {
-      exact(input, [
-        "id",
-        "kind",
-        "from",
-        "name",
-        "host",
-        "port",
-        "secure",
-        "unsubscribeUrl",
-        "secret",
-      ]);
-      const existing =
-        input.id === undefined
-          ? undefined
-          : await requireEmailAccount(ctx, str(input.id, "email account", 200));
-      if (!EMAIL_KINDS.includes(input.kind as EmailAccount["kind"]))
-        throw new Error("Invalid email provider.");
-      const kind = input.kind as EmailAccount["kind"];
-      const from = str(input.from, "sender address", 254);
-      if (!isEmailAddress(from)) throw new Error("Invalid sender address.");
-      const name = str(input.name, "name", 120);
-      // The unsubscribe link is mandatory: every outbound email carries it.
-      const unsubscribeUrl = url(input.unsubscribeUrl, "unsubscribe link");
-      const smtp = kind === "smtp";
-      if (
-        !smtp &&
-        (input.host !== undefined || input.port !== undefined || input.secure !== undefined)
-      )
-        throw new Error("Host, port and secure apply to SMTP only.");
-      if (input.secure !== undefined && typeof input.secure !== "boolean")
-        throw new Error("Invalid secure flag.");
-      const host = smtp ? str(input.host, "SMTP host", 253) : undefined;
-      const port = smtp ? finite(input.port, "SMTP port", 1, 65535) : undefined;
-      const secure = smtp && typeof input.secure === "boolean" ? input.secure : undefined;
-      const id = existing?.id ?? randomUUID();
-      if (input.secret !== undefined) {
-        const secrets = emailSecretStore(ctx);
-        const value = str(input.secret, "secret", 1000);
-        // SMTP logs in as the sender address with the secret as password; HTTP providers take it as the API key.
-        const raw = smtp ? { user: from, pass: value } : { apiKey: value };
-        await secrets.set(
-          emailSecretRef(id),
-          JSON.stringify(parseEmailSecret(kind, JSON.stringify(raw))),
-        );
-      } else if (!existing || existing.kind !== kind || (smtp && existing.from !== from)) {
-        throw new Error(
-          "Enter the provider secret again: it is needed for a new provider or sender address.",
-        );
-      }
-      const account: EmailAccount = {
-        id,
-        kind,
-        from,
-        name,
-        ...(host !== undefined ? { host } : {}),
-        ...(port !== undefined ? { port } : {}),
-        ...(secure !== undefined ? { secure } : {}),
-        unsubscribeUrl,
-        createdAt: existing?.createdAt ?? ctx.now(),
-      };
-      return await ctx.store.putRecord("email-account", id, account);
-    },
+    run: (ctx, input) =>
+      writeEmailAccount(ctx, async (changeSecret) => {
+        exact(input, [
+          "id",
+          "kind",
+          "from",
+          "name",
+          "host",
+          "port",
+          "secure",
+          "unsubscribeUrl",
+          "secret",
+        ]);
+        const existing =
+          input.id === undefined
+            ? undefined
+            : await requireEmailAccount(ctx, str(input.id, "email account", 200));
+        if (!EMAIL_KINDS.includes(input.kind as EmailAccount["kind"]))
+          throw new Error("Invalid email provider.");
+        const kind = input.kind as EmailAccount["kind"];
+        const from = str(input.from, "sender address", 254);
+        if (!isEmailAddress(from)) throw new Error("Invalid sender address.");
+        const name = str(input.name, "name", 120);
+        // The unsubscribe link is mandatory: every outbound email carries it.
+        const unsubscribeUrl = url(input.unsubscribeUrl, "unsubscribe link");
+        const smtp = kind === "smtp";
+        if (
+          !smtp &&
+          (input.host !== undefined || input.port !== undefined || input.secure !== undefined)
+        )
+          throw new Error("Host, port and secure apply to SMTP only.");
+        if (input.secure !== undefined && typeof input.secure !== "boolean")
+          throw new Error("Invalid secure flag.");
+        const host = smtp ? str(input.host, "SMTP host", 253) : undefined;
+        const port = smtp ? finite(input.port, "SMTP port", 1, 65535) : undefined;
+        const secure = smtp && typeof input.secure === "boolean" ? input.secure : undefined;
+        const id = existing?.id ?? randomUUID();
+        const account: EmailAccount = {
+          id,
+          kind,
+          from,
+          name,
+          ...(host !== undefined ? { host } : {}),
+          ...(port !== undefined ? { port } : {}),
+          ...(secure !== undefined ? { secure } : {}),
+          unsubscribeUrl,
+          createdAt: existing?.createdAt ?? ctx.now(),
+        };
+        const binding = emailCredentialBinding(account);
+        const secret = input.secret === undefined ? undefined : str(input.secret, "secret", 1000);
+        if (!secret && (!existing || emailCredentialBinding(existing) !== binding))
+          throw new Error(
+            "Enter the provider secret again when changing the provider or SMTP connection.",
+          );
+        const saved = await ctx.store.putRecord("email-account", id, account);
+        if (secret) {
+          const credential = smtp ? { user: from, pass: secret } : { apiKey: secret };
+          await changeSecret(id, JSON.stringify({ ...credential, binding }));
+        }
+        return saved;
+      }),
   },
   "email.accounts.remove": {
     readOnly: false,
     ownerOnly: true,
-    run: async (ctx, input) => {
-      exact(input, ["accountId"]);
-      const id = str(input.accountId, "email account", 200);
-      const secrets = emailSecretStore(ctx);
-      const removed = await ctx.store.deleteRecord("email-account", id);
-      if (removed) await secrets.delete(emailSecretRef(id));
-      return { removed };
-    },
+    run: (ctx, input) =>
+      writeEmailAccount(ctx, async (changeSecret) => {
+        exact(input, ["accountId"]);
+        const id = str(input.accountId, "email account", 200);
+        if (!(await ctx.store.getRecord("email-account", id))) return { removed: false };
+        await assertEmailAccountUnused(ctx, id);
+        const removed = await ctx.store.deleteRecord("email-account", id);
+        if (removed) await changeSecret(id, undefined);
+        return { removed };
+      }),
   },
   "email.accounts.test": {
     readOnly: false,
-    ownerOnly: false,
+    ownerOnly: true,
     run: async (ctx, input) => {
       exact(input, ["accountId"]);
       const account = await requireEmailAccount(ctx, str(input.accountId, "email account", 200));
-      await verifyEmailAccount(account, await readEmailSecret(optionalEmailSecrets(ctx), account));
+      await verifyEmailAccount(account, await readEmailSecret(ctx.emailSecrets, account));
       return { ok: true };
     },
   },
@@ -162,7 +220,7 @@ export const emailActions: SocialActionModule = {
       const result = await sendEmailToPerson({
         account,
         person,
-        secrets: optionalEmailSecrets(ctx),
+        secrets: ctx.emailSecrets,
         subject,
         body,
         assertSendable: (target, channel) => ctx.service.assertSendable(target, channel),

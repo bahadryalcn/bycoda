@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { t } from "../../../shared/i18n";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
 import { AccountColorDot } from "../../providers/public/accountIdentity";
+import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
 import {
   providerAccounts,
   subscribeProviderAccounts,
@@ -47,9 +48,9 @@ const accountsSnapshot = () =>
   JSON.stringify([providerAccounts("claude"), providerAccounts("codex")]);
 
 /** Accounts whose defaults can be set apart; none when the provider has one account. */
-export function defaultsAccounts(harness: HarnessId) {
+export function defaultsAccounts(harness: HarnessId, accountId?: string) {
   if (!supportsProviderAccounts(harness)) return [];
-  const accounts = providerAccounts(harness);
+  const accounts = distinctProviderAccounts(providerAccounts(harness), accountId);
   return accounts.length > 1 ? accounts : [];
 }
 
@@ -64,7 +65,7 @@ export function AccountDefaultsScope({
   onChange: (accountId: string) => void;
 }) {
   useSyncExternalStore(subscribeProviderAccounts, accountsSnapshot, accountsSnapshot);
-  const accounts = defaultsAccounts(harness);
+  const accounts = defaultsAccounts(harness, value);
   if (!accounts.length) return null;
   return (
     <Select
@@ -99,7 +100,7 @@ export function ProjectAccountChoice({
   onChange: (accountId: string) => void;
 }) {
   useSyncExternalStore(subscribeProviderAccounts, accountsSnapshot, accountsSnapshot);
-  const accounts = defaultsAccounts(harness);
+  const accounts = defaultsAccounts(harness, value);
   if (!accounts.length) return null;
   const fallback = accounts.find((account) => account.isDefault) ?? accounts[0];
   const missing = value && !accounts.some((account) => account.id === value);

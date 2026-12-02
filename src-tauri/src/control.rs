@@ -17,11 +17,14 @@ pub(crate) mod owner_approval;
 #[path = "control_receipts.rs"]
 pub(crate) mod receipts;
 mod scratch;
+mod session_source;
 #[path = "control_turns.rs"]
 pub(crate) mod turns;
 pub(crate) mod work_items;
 pub use receipts::ControlTurnReceipt;
 use receipts::WindowIssuer;
+pub(crate) use session_source::conversation_ssh_activity_owner;
+use session_source::ConversationWindow;
 #[path = "workspace_effect_receipts.rs"]
 pub(crate) mod workspace_effect_receipts;
 
@@ -42,6 +45,7 @@ struct Pending {
     reply: mpsc::Sender<Value>,
     authority: Option<DesktopAuthority>,
     assistant_source: Option<(String, String, Arc<WindowIssuer>)>,
+    conversation_source: Option<Arc<ConversationWindow>>,
     window_issuer: Option<Arc<WindowIssuer>>,
     effect_started: bool,
 }
@@ -121,16 +125,21 @@ struct ActiveTurn {
     receipt: ControlTurnReceipt,
     issuer: Arc<WindowIssuer>,
 }
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HistorySource {
     session_id: String,
     cwd: String,
+    #[serde(default)]
+    project_cwd: Option<String>,
+    #[serde(default)]
+    history: Option<bool>,
 }
 struct HistoryWindow {
     environment: String,
     seen: std::time::Instant,
-    sources: HashMap<String, String>,
+    issuer: Arc<WindowIssuer>,
+    sources: HashMap<String, HistorySource>,
 }
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -591,6 +600,7 @@ fn admit(
                 reply: tx,
                 authority: None,
                 assistant_source: None,
+                conversation_source: None,
                 window_issuer: None,
                 effect_started: false,
             },
@@ -651,81 +661,6 @@ fn remove_pending(inner: &Arc<Mutex<Inner>>, id: &str) {
     if let Ok(mut host) = inner.lock() {
         host.pending.remove(id);
     }
-}
-
-fn conversation_ui_window(
-    host: &Inner,
-    session: &str,
-    cwd: &str,
-    environment: &str,
-) -> Result<String, String> {
-    let active = host
-        .active
-        .get(session)
-        .ok_or("The conversation is not active in a desktop window")?;
-    if !active.issuer.is_live() {
-        return Err("The conversation's original desktop window is closed".into());
-    }
-    let normalize = |path: &str| {
-        let path = path
-            .replace('\\', "/")
-            .trim_end_matches('/')
-            .trim_start_matches("//?/")
-            .to_owned();
-        let path = if let Some(unc) = path.strip_prefix("UNC/") {
-            format!("//{unc}")
-        } else {
-            path
-        };
-        if path.as_bytes().get(1) == Some(&b':') || path.starts_with("//") {
-            path.to_lowercase()
-        } else {
-            path
-        }
-    };
-    let actual = if let Some(remote) = active.cwd.strip_prefix(&format!("remote://{environment}/"))
-    {
-        if remote.as_bytes().get(1) == Some(&b':') {
-            remote.to_owned()
-        } else {
-            format!("/{remote}")
-        }
-    } else if active.cwd.starts_with("remote://") {
-        return Err("Conversation belongs to another host".into());
-    } else {
-        std::fs::canonicalize(&active.cwd)
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| active.cwd.clone())
-    };
-    let expected = if active.cwd.starts_with("remote://") {
-        cwd.to_owned()
-    } else {
-        std::fs::canonicalize(cwd)
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| cwd.to_owned())
-    };
-    if normalize(&actual) != normalize(&expected) {
-        return Err("Conversation belongs to another project".into());
-    }
-    Ok(active.window.clone())
-}
-
-pub(crate) fn conversation_ssh_activity_owner(
-    app: &AppHandle,
-    session: &str,
-    cwd: &str,
-    environment: &str,
-) -> Result<Arc<WindowIssuer>, String> {
-    let state = app.state::<ControlHost>();
-    let host = state
-        .inner
-        .lock()
-        .map_err(|_| "Control service unavailable")?;
-    conversation_ui_window(&host, session, cwd, environment)?;
-    host.active
-        .get(session)
-        .map(|active| active.issuer.clone())
-        .ok_or_else(|| "Conversation window unavailable".into())
 }
 
 fn history_import_input(
@@ -849,43 +784,6 @@ fn history_import_input(
     Ok(Value::Object(fields))
 }
 
-fn history_source_window(
-    host: &Inner,
-    session: &str,
-    cwd: &str,
-    environment: &str,
-) -> Result<String, String> {
-    let canonical = |path: &str| {
-        let path = std::fs::canonicalize(path)
-            .map(|value| value.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| path.into());
-        let path = path
-            .replace('\\', "/")
-            .trim_start_matches("//?/")
-            .trim_end_matches('/')
-            .to_owned();
-        if path.as_bytes().get(1) == Some(&b':') || path.starts_with("//") {
-            path.to_lowercase()
-        } else {
-            path
-        }
-    };
-    let mut owners = host.history_sources.iter().filter(|(_, owner)| {
-        owner.environment == environment
-            && owner.seen.elapsed() < Duration::from_secs(45)
-            && owner.sources.get(session).is_some_and(|actual| {
-                !actual.starts_with("remote://") && canonical(actual) == canonical(cwd)
-            })
-    });
-    let (window, _) = owners
-        .next()
-        .ok_or("Open the source conversation in the local bycoda desktop")?;
-    if owners.next().is_some() {
-        return Err("History source is open in multiple desktop windows".into());
-    }
-    Ok(window.clone())
-}
-
 pub(crate) fn validate_history_source_owner(
     app: &AppHandle,
     window: &str,
@@ -894,14 +792,19 @@ pub(crate) fn validate_history_source_owner(
     environment: &str,
 ) -> Result<(), String> {
     let state = app.state::<ControlHost>();
-    let host = state.inner.lock().unwrap_or_else(|e| e.into_inner());
-    if history_source_window(&host, session, cwd, environment)? != window {
+    let host = state
+        .inner
+        .lock()
+        .map_err(|_| "Control service unavailable")?;
+    let source = ConversationWindow::resolve(&host, session, cwd, environment, true)?;
+    if source.claim.label != window {
         return Err("Source owner window changed".into());
     }
     Ok(())
 }
 
-/// Only advertises local open sources for the history-import relay. It grants no agent/operator access.
+/// Advertises local checkout scopes for open tabs. Native tab claims and the
+/// Host relay still control delivery and authority.
 /// Off the main thread: it waits on the connection store lock every heartbeat.
 #[tauri::command(async)]
 pub fn control_history_sources(
@@ -910,44 +813,60 @@ pub fn control_history_sources(
     host: State<'_, ControlHost>,
     sources: Vec<HistorySource>,
 ) -> Result<(), String> {
+    let valid_path = |path: &str| {
+        path.len() <= 4096
+            && !path.contains('\0')
+            && (Path::new(path).is_absolute() || path == "~" || path.starts_with("~/"))
+    };
     if sources.len() > 1000
         || sources.iter().any(|source| {
             source.session_id.is_empty()
-                || source.session_id.len() > 200
-                || source.cwd.len() > 4096
-                || source.cwd.contains('\0')
-                || source.cwd.starts_with("remote://")
-                || !Path::new(&source.cwd).is_absolute()
+                || source.session_id.len() > 512
+                || !valid_path(&source.cwd)
+                || source
+                    .project_cwd
+                    .as_deref()
+                    .is_some_and(|path| !valid_path(path))
+                || (source.history != Some(false)
+                    && (source.session_id.len() > 200 || !Path::new(&source.cwd).is_absolute()))
         })
     {
-        return Err("Invalid local history sources".into());
+        return Err("Invalid local conversation sources".into());
     }
+    let issuer = receipts::capture(&window)?;
     let environment = if sources.is_empty() {
         None
     } else {
         Some(crate::remote::local_conversation_environment(&app)?)
     };
-    let mut inner = host
-        .inner
-        .lock()
-        .map_err(|_| "Control service unavailable")?;
-    if sources.is_empty() {
-        inner.history_sources.remove(window.label());
-        return Ok(());
-    }
-    let environment = environment.ok_or("Local history environment unavailable")?;
-    inner.history_sources.insert(
-        window.label().into(),
-        HistoryWindow {
-            environment,
-            seen: std::time::Instant::now(),
-            sources: sources
-                .into_iter()
-                .map(|source| (source.session_id, source.cwd))
-                .collect(),
-        },
-    );
-    Ok(())
+    let sources = sources
+        .into_iter()
+        .map(|source| (source.session_id.clone(), source))
+        .collect();
+    issuer.with_live(|| {
+        let mut inner = host
+            .inner
+            .lock()
+            .map_err(|_| "Control service unavailable")?;
+        if let Some(environment) = environment {
+            inner.history_sources.insert(
+                window.label().into(),
+                HistoryWindow {
+                    environment,
+                    seen: std::time::Instant::now(),
+                    issuer: issuer.clone(),
+                    sources,
+                },
+            );
+        } else if inner
+            .history_sources
+            .get(window.label())
+            .is_some_and(|source| Arc::ptr_eq(&source.issuer, &issuer))
+        {
+            inner.history_sources.remove(window.label());
+        }
+        Ok(())
+    })
 }
 
 /// Advertise the open Room thread for its local Host. This does not grant access.
@@ -1180,6 +1099,7 @@ pub(crate) fn assistant_ui_request_pinned(
                 authority,
                 window_issuer: Some(window_issuer.clone()),
                 assistant_source: Some((thread.into(), environment.into(), window_issuer.clone())),
+                conversation_source: None,
                 effect_started: false,
             },
         );
@@ -1352,6 +1272,7 @@ pub(crate) fn start_workspace_owner(
                 reply: tx,
                 window_issuer: Some(window_issuer.clone()),
                 assistant_source: Some((thread.into(), environment.into(), window_issuer.clone())),
+                conversation_source: None,
                 authority: Some(DesktopAuthority {
                     relay_id: id.clone(),
                     action: action.into(),
@@ -1485,6 +1406,7 @@ fn privacy_scope_pinned(
                 reply,
                 authority: None,
                 assistant_source: None,
+                conversation_source: None,
                 window_issuer: Some(expected.clone()),
                 effect_started: false,
             },
@@ -1699,22 +1621,14 @@ fn conversation_ui_request_inner(
             .inner
             .lock()
             .map_err(|_| "Control service unavailable")?;
-        let window = if history {
-            history_source_window(&host, session, cwd, environment)?
-        } else {
-            conversation_ui_window(&host, session, cwd, environment)?
-        };
-        let window_issuer = if action.starts_with("ui.background.") {
-            Some(
-                host.active
-                    .get(session)
-                    .ok_or("Background source turn unavailable")?
-                    .issuer
-                    .clone(),
-            )
-        } else {
-            None
-        };
+        let owner = Arc::new(ConversationWindow::resolve(
+            &host,
+            session,
+            cwd,
+            environment,
+            history,
+        )?);
+        let window = owner.claim.label.clone();
         if host.pending.len() >= 24 {
             return Err("Too many pending control requests".into());
         }
@@ -1725,18 +1639,19 @@ fn conversation_ui_request_inner(
                 reply: tx,
                 authority,
                 assistant_source: None,
-                window_issuer,
+                conversation_source: Some(owner.clone()),
+                window_issuer: Some(owner.claim.issuer.clone()),
                 effect_started: false,
             },
         );
-        Ok(window)
+        Ok((window, owner))
     };
     let prepared = match target {
         Some(target) => source.with_device_projection(target, |_| prepare()),
         None => source.project(|_| prepare()),
     };
-    let window = match prepared {
-        Ok(window) => window,
+    let (window, owner) = match prepared {
+        Ok(source) => source,
         Err(error) => {
             if let Ok(mut host) = state.inner.lock() {
                 host.pending.remove(&id);
@@ -1757,6 +1672,7 @@ fn conversation_ui_request_inner(
             Some(target) => source.with_device_projection(target, |_| Ok(()))?,
             None => source.check()?,
         }
+        owner.check_app(app)?;
         if matches!(
             action,
             "ui.tools.open" | "ui.tools.place" | "ui.workspace.open"
@@ -1800,6 +1716,7 @@ fn conversation_ui_request_inner(
                 .unwrap_or("Conversation UI action failed")
                 .to_owned());
         }
+        owner.check_app(app)?;
         Ok(value["result"].clone())
     };
     match target {
@@ -2168,9 +2085,11 @@ pub fn control_reply(
                         | "inbox.room.scope"
                 )
             );
-            let workspace_effect = action.is_some_and(|value| {
-                value.starts_with("workspace.") || value == "organization.patch"
-            }) && !read_only;
+            let workspace_effect = pending.assistant_source.is_some()
+                && action.is_some_and(|value| {
+                    value.starts_with("workspace.") || value == "organization.patch"
+                })
+                && !read_only;
             let guarded_effect = workspace_effect || action == Some("ui.tools.open");
             let receipt_saved =
                 if workspace_effect && response["ok"] == true && pending.effect_started {
@@ -2279,6 +2198,9 @@ fn pending_desktop_authority(
         .get(id)
         .filter(|entry| entry.window == window)
         .ok_or("Desktop effect request is no longer pending in this window")?;
+    if let Some(source) = &pending.conversation_source {
+        source.check(inner)?;
+    }
     if let Some((thread, environment, issuer)) = &pending.assistant_source {
         if action == "voice.generation.retire" {
             if !retirement_source_current(inner, window, thread, environment, issuer) {
@@ -2506,6 +2428,7 @@ mod tests {
                 window: "source-window".into(),
                 reply,
                 assistant_source: None,
+                conversation_source: None,
                 window_issuer: None,
                 effect_started: false,
                 authority: Some(super::DesktopAuthority {
@@ -3006,6 +2929,7 @@ mod tests {
                 window_issuer: Some(issuer.clone()),
                 effect_started: false,
                 assistant_source: Some(("thread".into(), "host".into(), issuer.clone())),
+                conversation_source: None,
                 authority: Some(DesktopAuthority {
                     relay_id: "relay".into(),
                     action: "voice.generation.retire".into(),
@@ -3241,53 +3165,9 @@ mod tests {
         host.close_window("room");
         assert!(host.assistant_sources.is_empty());
     }
-    #[test]
-    fn history_import_routes_idle_sources_without_active_turn_or_app_grants() {
-        let mut host = Inner::default();
-        host.history_sources.insert(
-            "owner".into(),
-            HistoryWindow {
-                environment: "host".into(),
-                seen: std::time::Instant::now(),
-                sources: HashMap::from([("idle".into(), "G:/project/worktree".into())]),
-            },
-        );
-        assert!(host.active.is_empty());
-        assert!(host.app_grants.is_empty());
-        assert_eq!(
-            history_source_window(&host, "idle", "g:/PROJECT/worktree", "host").unwrap(),
-            "owner"
-        );
-        assert!(history_source_window(&host, "idle", "G:/project", "host").is_err());
-        assert!(history_source_window(&host, "idle", "G:/project/worktree", "other-host").is_err());
-        assert!(conversation_ui_window(&host, "idle", "G:/project/worktree", "host").is_err());
-        host.history_sources.insert(
-            "duplicate".into(),
-            HistoryWindow {
-                environment: "host".into(),
-                seen: std::time::Instant::now(),
-                sources: HashMap::from([("idle".into(), "G:/project/worktree".into())]),
-            },
-        );
-        assert!(history_source_window(&host, "idle", "G:/project/worktree", "host").is_err());
-        host.history_sources.remove("duplicate");
-        host.history_sources.get_mut("owner").unwrap().seen =
-            std::time::Instant::now() - Duration::from_secs(46);
-        assert!(history_source_window(&host, "idle", "G:/project/worktree", "host").is_err());
-        host.history_sources.get_mut("owner").unwrap().seen = std::time::Instant::now();
-        host.history_sources
-            .get_mut("owner")
-            .unwrap()
-            .sources
-            .insert("idle".into(), "G:/moved".into());
-        assert!(history_source_window(&host, "idle", "G:/project/worktree", "host").is_err());
-        host.close_window("owner");
-        assert!(host.history_sources.is_empty());
-        assert!(history_source_window(&host, "idle", "G:/moved", "host").is_err());
-    }
     use super::*;
     #[test]
-    fn closed_actual_window_revokes_app_and_conversation_reads_without_retirement_ack() {
+    fn closed_actual_window_revokes_app_reads_without_retirement_ack() {
         let mut inner = Inner::default();
         let issuer = Arc::new(WindowIssuer::default());
         inner.app_grants.insert(
@@ -3322,7 +3202,6 @@ mod tests {
         tauri::Resource::close(issuer);
         assert!(request_grant(&inner, "app", "token").is_err());
         assert!(request_grant_for_action(&inner, "app", "token", "sessions.read").is_err());
-        assert!(conversation_ui_window(&inner, "session", "/repo", "host").is_err());
         assert!(
             inner.active.contains_key("session"),
             "revocation is not physical/cohort completion"
@@ -3360,38 +3239,7 @@ mod tests {
         assert!(failed.is_err());
         assert!(request_grant(&inner, "app", "token").is_err());
         assert!(request_grant_for_action(&inner, "app", "token", "sessions.list").is_err());
-        assert!(conversation_ui_window(&inner, "session", "/repo", "host").is_err());
         assert!(inner.active.contains_key("session"));
-    }
-    #[test]
-    fn conversation_ui_routes_only_the_active_owning_window_without_operator_access() {
-        let mut host = Inner::default();
-        host.active.insert(
-            "session".into(),
-            ActiveTurn {
-                window: "own-window".into(),
-                cwd: "G:/demo/project".into(),
-                app_allowed: false,
-                receipt: ControlTurnReceipt::issue("session".into()),
-                issuer: Arc::new(WindowIssuer::default()),
-            },
-        );
-        assert_eq!(
-            conversation_ui_window(&host, "session", "g:/DEMO/project", "host").unwrap(),
-            "own-window"
-        );
-        assert!(conversation_ui_window(&host, "session", "G:/other", "host").is_err());
-        assert!(conversation_ui_window(&host, "other-session", "G:/demo/project", "host").is_err());
-        host.active.get_mut("session").unwrap().cwd = "remote://mac-host/Users/me/project".into();
-        assert_eq!(
-            conversation_ui_window(&host, "session", "/Users/me/project", "mac-host").unwrap(),
-            "own-window"
-        );
-        assert!(
-            conversation_ui_window(&host, "session", "/Users/me/project", "wrong-host").is_err()
-        );
-        assert!(conversation_ui_window(&host, "session", "/users/me/project", "mac-host").is_err());
-        assert!(!host.active["session"].app_allowed);
     }
     #[test]
     fn app_tokens_are_bound_to_active_turns_and_cannot_control_orchestration() {
@@ -3579,6 +3427,7 @@ mod tests {
                 reply,
                 authority: None,
                 assistant_source: None,
+                conversation_source: None,
                 window_issuer: None,
                 effect_started: false,
             },
@@ -3591,6 +3440,7 @@ mod tests {
                 reply,
                 authority: None,
                 assistant_source: None,
+                conversation_source: None,
                 window_issuer: None,
                 effect_started: false,
             },

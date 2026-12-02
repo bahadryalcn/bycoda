@@ -17,6 +17,59 @@ const setTheme = (page: Page, light: boolean) =>
 const fitsWidth = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
+for (const width of [390, 800, 1280])
+  for (const theme of ["light", "dark"]) {
+    test(`work automations show project scheduling at ${width}px in ${theme}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 780 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(`${PAGE}?workScope`);
+      await setTheme(page, theme === "light");
+
+      const projectReview = page.getByRole("button", { name: "Open Project review" });
+      const scan = page.getByRole("button", { name: "Open Review code health" });
+      const briefing = page.getByRole("button", { name: "Open Daily briefing" });
+      await expect(projectReview).toBeVisible();
+      await expect(scan).toHaveAccessibleDescription(/Project scan/);
+      await expect(scan.getByText(/^Project scan · Daily at /)).toBeVisible();
+      await expect(scan.getByText(/^Next: /)).toBeVisible();
+      await expect(briefing.getByText("Pending", { exact: true })).toBeVisible();
+      await expect(briefing.getByText(/^Next: /)).toBeVisible();
+      await expect(page.getByText("New automation", { exact: true })).toBeVisible();
+      const scanTitle = scan.getByText("Review code health", { exact: true });
+      expect(await scanTitle.evaluate((title) => title.scrollWidth <= title.clientWidth)).toBe(
+        true,
+      );
+      await expect.poll(() => fitsWidth(page)).toBe(true);
+      await page.screenshot({
+        path: `temp/verification/work-design/automations/${theme}-${width}.png`,
+        animations: "disabled",
+      });
+
+      await page.getByRole("button", { name: "Filter automations" }).click();
+      await page.getByRole("button", { name: /^Project:/ }).click();
+      await page.getByRole("option", { name: "project", exact: true }).click();
+      await expect(projectReview).toBeVisible();
+      await expect(briefing).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Reset filters", exact: true }).click();
+      await expect(briefing).toBeVisible();
+
+      if (width === 390) {
+        await projectReview.click();
+        await expect(projectReview).toBeHidden();
+        await expect(page.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Project review" })).toBeVisible();
+        await expect(page.getByText("Next run", { exact: true })).toBeVisible();
+        await page.screenshot({
+          path: `temp/verification/work-design/automations/${theme}-${width}-detail.png`,
+          animations: "disabled",
+        });
+        await page.getByRole("button", { name: /Show automation list/ }).click();
+        await expect(projectReview).toBeVisible();
+      }
+    });
+  }
+
 for (const width of [800, 1280])
   for (const theme of ["light", "dark"]) {
     test(`automation working copy is a chip with a Worktree choice in ${theme} at ${width}px`, async ({
@@ -387,8 +440,7 @@ for (const width of [390, 1440]) {
     const showList = page.getByRole("button", {
       name: /^Show automation list/,
     });
-    const back = page.getByRole("button", { name: "Back", exact: true });
-    if (width === 390) await showList.click();
+    const details = page.getByRole("button", { name: "Details", exact: true });
     await page.getByRole("button", { name: "Open Daily review", exact: true }).click();
     const name = page.getByRole("textbox", {
       name: "Automation name",
@@ -396,6 +448,7 @@ for (const width of [390, 1440]) {
       includeHidden: true,
     });
     await name.fill("Edited fixture review");
+    if (width === 390) await showList.click();
     const filters = page.getByRole("button", {
       name: "Filter automations",
       exact: true,
@@ -408,14 +461,13 @@ for (const width of [390, 1440]) {
     await filter.fill("no matching fixture");
     await expect(name).toHaveValue("Edited fixture review");
     // The filter trigger owns the one reset.
-    if (width === 390) await showList.click();
     await expect(page.getByText("No matching automations", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Reset filters", exact: true }).click();
     await expect(
       page.getByRole("button", { name: "Open Extra review 1", exact: true }),
     ).toBeVisible();
     await expect(filter).toBeHidden();
-    if (width === 390) await back.click();
+    if (width === 390) await details.click();
     await expect(name).toHaveValue("Edited fixture review");
     // A new automation never drops the open draft silently.
     await page.getByRole("button", { name: "New automation", exact: true }).click();
@@ -430,13 +482,12 @@ for (const width of [390, 1440]) {
     await expect(name).toHaveValue("Edited fixture review");
     await page.getByRole("button", { name: "Save", exact: true }).click();
     if (width === 390) await showList.click();
-    await expect(
-      page.getByRole("button", {
-        name: "Open Edited fixture review",
-        exact: true,
-      }),
-    ).toBeVisible();
-    if (width === 390) await back.click();
+    const savedReview = page.getByRole("button", {
+      name: "Open Edited fixture review",
+      exact: true,
+    });
+    await expect(savedReview).toBeVisible();
+    if (width === 390) await savedReview.click();
     // Delete is one direct button; its confirmation can be cancelled.
     await expect(page.getByRole("button", { name: "Automation actions" })).toHaveCount(0);
     await page.getByRole("button", { name: "Delete", exact: true }).click();
@@ -659,12 +710,12 @@ for (const theme of ["light", "dark"])
         exact: true,
       });
       await expect(card).toBeVisible();
-      // The enable switch is a sibling control before the row button, never overlapping it.
+      // The enable switch follows the row button and stays outside its hit area.
       const toggle = page.getByRole("switch", { name: "Pause Daily review" });
       await expect(toggle).toBeVisible();
       const toggleBox = (await toggle.boundingBox())!;
       const cardBox = (await card.boundingBox())!;
-      expect(toggleBox.x + toggleBox.width).toBeLessThanOrEqual(cardBox.x + 0.5);
+      expect(cardBox.x + cardBox.width).toBeLessThanOrEqual(toggleBox.x + 0.5);
       const list = page.locator(".automation-list");
       await expect(list).toHaveCSS("border-inline-end-width", "1px");
       await page.screenshot({
@@ -687,7 +738,6 @@ for (const theme of ["light", "dark"])
       await page.goto(PAGE);
       await setTheme(page, theme === "light");
       await page.setViewportSize({ width: 600, height: 900 });
-      await page.getByRole("button", { name: /Show automation list/ }).click();
       await expect(page.locator(".automation-list")).toBeVisible();
       await expect(page.locator(".automation-list")).toHaveCSS("border-inline-end-width", "0px");
       await expect(page.locator(".automation-list")).toHaveCSS("border-block-end-width", "0px");

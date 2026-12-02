@@ -10,7 +10,13 @@ export const SECRET_TOOLS = {
   "secrets.request": object(
     {
       requestId: ref,
-      name: { type: "string", minLength: 1, maxLength: 80 },
+      name: {
+        type: "string",
+        minLength: 1,
+        maxLength: 80,
+        description:
+          "Credential identifier within the current project. Include the deployment environment or account when it matters. The Host adds the project prefix to the saved name and returns it with the reference.",
+      },
       purpose: { type: "string", minLength: 1, maxLength: 300 },
       ttlMinutes: { type: "integer", minimum: 1, maximum: 1440 },
       replace: { type: "boolean" },
@@ -40,7 +46,7 @@ export const isSecretTool = (action: string): action is SecretTool =>
   Object.hasOwn(SECRET_TOOLS, action);
 export const describeSecretTool = (action: string): string | undefined =>
   isSecretTool(action)
-    ? "Whenever you need a password, token, API key or any secret from the owner, call secrets.request; never ask for it in chat. The owner has about 4 minutes to answer; without an answer the call fails and you may ask again. The owner types it into an in-app dialog and the result is only a secretRef, name and expiry (or cancelled), never the value. Secrets persist for the project until the owner removes them (ttlMinutes optional), so request reuses an existing secret of the same name without prompting; replace:true asks again. Prefer secrets.run: it runs a command in the project directory with env NAME=secretRef injected, the values never enter the agent shell, and output is redacted. Use secrets.materialize only when the command must run in the agent's own shell; it writes an owner-only file whose path is returned and which is deleted after 10 minutes. List shows metadata, never values; revoke deletes."
+    ? "Whenever you need a password, token, API key or any secret from the owner, call secrets.request. The Host prefixes the saved name using the current project. Include the deployment environment or account in the credential name when needed. Refer to the name returned by the tool. Direct the owner to enter the value in the secure request card. Settings > Secrets shows saved credentials and allows removal. The owner has about 4 minutes to answer. The result contains only a secretRef, name and expiry (or cancelled). A matching secret in this project is reused; replace:true asks again. Prefer secrets.run and map the environment variable expected by the command to the returned secretRef. Output is redacted. Use secrets.materialize only for a command that must run in your shell; the owner-only file expires after 10 minutes. List shows metadata; revoke deletes."
     : undefined;
 
 export type SecretRequestInput = {
@@ -59,8 +65,7 @@ export type SecretRunInput = {
 
 const REQUEST_ID = /^[A-Za-z0-9_-]{1,100}$/;
 const SECRET_REF = /^[A-Za-z0-9_-]{1,100}$/;
-const hasControl = (value: string) =>
-  [...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127);
+const hasControl = (value: string) => /\p{Cc}/u.test(value);
 
 function text(input: Record<string, unknown>, key: string, max: number): string {
   const value = input[key];

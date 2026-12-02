@@ -21,6 +21,7 @@ const PROVIDER_RAIL_PADDING = 12;
 export type ModelFlyoutExtras = {
   harness: HarnessId;
   model: string;
+  accountId?: string;
   values: Record<string, string>;
   onSettingsChange: (values: Record<string, string>) => void;
   disabled?: boolean;
@@ -89,7 +90,12 @@ export function ModelFlyout({
 /** Footer row that opens the current selection's extras. */
 function ExtrasEntry({ extras, onOpen }: { extras: ModelFlyoutExtras; onOpen: () => void }) {
   const t = useT();
-  const { available, changed } = useModelExtrasSummary(extras.harness, extras.model, extras.values);
+  const { available, changed } = useModelExtrasSummary(
+    extras.harness,
+    extras.model,
+    extras.values,
+    extras.accountId,
+  );
   if (!available) return null;
   return (
     <Button
@@ -131,6 +137,7 @@ function ExtrasView({ extras, onBack }: { extras: ModelFlyoutExtras; onBack: () 
       <ModelExtrasPanel
         harness={extras.harness}
         model={extras.model}
+        accountId={extras.accountId}
         values={extras.values}
         onSettingsChange={extras.onSettingsChange}
         disabled={extras.disabled}

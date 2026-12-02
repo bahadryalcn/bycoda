@@ -53,6 +53,7 @@ pub(crate) fn read(
                 reply,
                 authority: None,
                 assistant_source: None,
+                conversation_source: None,
                 window_issuer: Some(issuer.clone()),
                 effect_started: false,
             },

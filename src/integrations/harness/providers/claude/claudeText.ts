@@ -1,4 +1,9 @@
-import { captureTextInput, prepareTextProcess, runTextOperation } from "../../core/textSource";
+import {
+  captureTextInput,
+  prepareTextProcess,
+  runTextOperation,
+  textPreviewAttachment,
+} from "../../core/textSource";
 import { isTauri } from "@tauri-apps/api/core";
 import { captureByteTurnWriter } from "../turnWriter";
 import { killChild } from "../../core/child";
@@ -327,6 +332,7 @@ async function promptOnLive(input: TextPromptInput): Promise<string> {
           buildClaudeUserMessage({
             // Built for one answer, often from text the owner did not type, so nothing in it runs.
             text: withoutOutsideCommand(input.prompt, ""),
+            attachments: textPreviewAttachment(input.previewImage),
             skillText: "",
             effort: settings.promptEffort,
           }),

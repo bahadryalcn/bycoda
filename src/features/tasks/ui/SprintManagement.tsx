@@ -3,6 +3,7 @@ import { Text } from "../../../shared/ui/Text";
 import { useRef, useState } from "react";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
+import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { ArrowLeft, MoreHorizontal, Plus } from "../../../shared/ui/icons";
@@ -52,7 +53,9 @@ export function SprintManagement({
   const [editing, setEditing] = useState<HostSprint | "new" | null>(null);
   const [completing, setCompleting] = useState<SprintReport | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [menu, setMenu] = useState<HTMLButtonElement | null>(null);
+  const [menu, setMenu] = useState<{ anchor: HTMLButtonElement; includeEdit: boolean } | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const pending = useRef(false);
   const accessible = new Set(projects.map(sprintProjectKey));
@@ -82,10 +85,29 @@ export function SprintManagement({
   const lifecycleBlock = selected ? board.lifecycleIssue(selected) : null;
   const server = sprintServerChoice(board, t("Selected Host is unavailable"));
   const manage = selected && fullyAccessible(selected);
+  const canEdit = manage && (selected?.state === "planned" || selected?.state === "active");
   const dates = selected ? sprintDateRange(selected, t) : "";
+  const projectNames = selected?.projects
+    .filter((project) => accessible.has(sprintProjectKey(project)))
+    .map((project) => project.name)
+    .filter(Boolean)
+    .join(", ");
+  const moreActions = (includeEdit: boolean) => (
+    <Button
+      variant="ghost"
+      iconOnly
+      label={t("More actions")}
+      aria-haspopup="menu"
+      aria-expanded={menu?.includeEdit === includeEdit}
+      disabled={!!busy}
+      onClick={(event) => setMenu({ anchor: event.currentTarget, includeEdit })}
+    >
+      <MoreHorizontal aria-hidden className="icon-sm" />
+    </Button>
+  );
   const menuItems = selected
     ? [
-        ...(manage && (selected.state === "planned" || selected.state === "active")
+        ...(canEdit && menu?.includeEdit
           ? [{ kind: "item" as const, id: "edit", label: t("Edit sprint") }]
           : []),
         ...(manage && selected.state === "completed"
@@ -118,7 +140,6 @@ export function SprintManagement({
             </Button>
           }
           title={selected.name}
-          meta={<SprintStatusBadge state={selected.state} />}
           primaryAction={
             manage && selected.state === "planned" ? (
               <Button
@@ -145,18 +166,21 @@ export function SprintManagement({
             ) : undefined
           }
           actions={
-            <Button
-              variant="ghost"
-              iconOnly
-              label={t("More actions")}
-              aria-haspopup="menu"
-              aria-expanded={menu !== null}
-              disabled={!!busy}
-              onClick={(event) => setMenu(event.currentTarget)}
-            >
-              <MoreHorizontal aria-hidden className="icon-sm" strokeWidth={1.75} />
-            </Button>
+            <>
+              {canEdit ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!!busy}
+                  onClick={() => setEditing(selected)}
+                >
+                  {t("Edit sprint")}
+                </Button>
+              ) : null}
+              {moreActions(false)}
+            </>
           }
+          overflow={canEdit ? moreActions(true) : undefined}
         />
       ) : (
         <PaneHeader
@@ -180,10 +204,18 @@ export function SprintManagement({
       )}
       <div className="sprint-management-body">
         <SprintHostBar board={board} error={error || (selected ? board.error : null)} />
-        {selected && dates ? (
-          <Text tone="secondary" size="caption" leading="inherit">
-            {dates}
-          </Text>
+        {selected ? (
+          <DescriptionList size="sm" columns={dates || projectNames ? 2 : 1}>
+            <DescriptionItem term={t("Status")}>
+              <SprintStatusBadge state={selected.state} />
+            </DescriptionItem>
+            {dates ? <DescriptionItem term={t("Date range")}>{dates}</DescriptionItem> : null}
+            {projectNames ? (
+              <DescriptionItem term={t("Projects")} truncate>
+                {projectNames}
+              </DescriptionItem>
+            ) : null}
+          </DescriptionList>
         ) : null}
         {selected?.goal ? <SprintGoalDescription goal={selected.goal} /> : null}
         {selected && !fullyAccessible(selected) ? (
@@ -217,7 +249,7 @@ export function SprintManagement({
       </div>
       {menu && selected ? (
         <DropdownMenu
-          anchor={menu}
+          anchor={menu.anchor}
           label={t("More actions")}
           items={menuItems}
           onClose={() => setMenu(null)}

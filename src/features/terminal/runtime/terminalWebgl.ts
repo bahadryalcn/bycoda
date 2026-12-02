@@ -69,17 +69,18 @@ export function createTerminalWebgl(
     }, WEBGL_IDLE_DROP_MS);
   };
 
-  /** Frees the oldest hidden terminals' contexts until the cap holds again. */
-  const enforceCap = () => {
-    for (const [owner, dropIfHidden] of held) {
-      if (held.size <= WEBGL_CONTEXT_CAP) return;
-      if (owner !== id) dropIfHidden();
+  /** Free a hidden context before Chromium has to allocate one and evict an older renderer. */
+  const admitContext = () => {
+    for (const dropIfHidden of held.values()) {
+      if (held.size < WEBGL_CONTEXT_CAP) break;
+      dropIfHidden();
     }
+    return held.size < WEBGL_CONTEXT_CAP;
   };
 
   const load = async () => {
     cancelDrop();
-    if (webgl || loading || disposed) return;
+    if (webgl || loading || disposed || !canRender()) return;
     // Use the DOM renderer in WKWebView to avoid macOS WebGL rendering failures.
     if (IS_MAC && isTauri()) return;
     loading = true;
@@ -88,6 +89,8 @@ export function createTerminalWebgl(
     try {
       const { WebglAddon } = await import("@xterm/addon-webgl");
       if (disposed || !canRender()) return;
+      // If every context is visible, leave this terminal on xterm's DOM renderer.
+      if (!admitContext()) return;
       const addon = new WebglAddon();
       created = addon;
       addon.onContextLoss(() => {
@@ -107,7 +110,6 @@ export function createTerminalWebgl(
       held.set(id, () => {
         if (!canRender()) drop();
       });
-      enforceCap();
       // DOM and WebGL round character metrics differently. A retained PTY must
       // be fitted to the new renderer even when its host size did not change.
       onRendererChange();

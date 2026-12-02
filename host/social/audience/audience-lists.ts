@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { SocialList } from "../../../src/features/social/model/audience";
+import { LIST_MEMBER_BATCH_LIMIT } from "../../../src/features/social/model/socialActions";
 import { array, exact, str } from "../core/social-helpers";
 import type { SocialActionContext } from "../core/social-actions";
 import {
@@ -11,8 +12,6 @@ import {
 } from "./audience-access";
 import { identityBlocked } from "./audience-person";
 import { isEmptyFilter, parseFilter } from "./audience-validation";
-
-const MAX_BATCH = 500;
 
 /** A list the action may touch: it exists, is visible to the principal, and is not a system list when changed. */
 async function existingList(ctx: SocialActionContext, id: string): Promise<SocialList> {
@@ -115,7 +114,7 @@ function memberInput(input: Record<string, unknown>) {
   exact(input, ["listId", "personIds"]);
   return {
     listId: str(input.listId, "list", 300),
-    personIds: array(input.personIds, "people", MAX_BATCH),
+    personIds: array(input.personIds, "people", LIST_MEMBER_BATCH_LIMIT),
   };
 }
 

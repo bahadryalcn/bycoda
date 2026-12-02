@@ -11,6 +11,7 @@ import { loadProviderBinaryPath, saveProviderBinaryPath } from "./providerBinary
 beforeEach(() => {
   mocks.hostCommand.mockReset();
   mocks.hostCommand.mockResolvedValue(undefined);
+  vi.stubGlobal("window", {});
   vi.stubGlobal("localStorage", {
     getItem: vi.fn(() => null),
     setItem: vi.fn(),

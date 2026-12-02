@@ -8,7 +8,7 @@ import { Heading } from "../../../../../shared/ui/Heading";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
 import { useSavedThemes, loadSavedThemes, type SavedTheme } from "../../../model/savedThemes";
-import type { DesignDraft } from "../../../model/designs";
+import type { DesignDraft, DesignKind } from "../../../model/designs";
 import { exportDesign, importDesign } from "../../../runtime/savedDesigns";
 import { renameTheme, deleteTheme } from "./savedThemeActions";
 import { ThemeNameDialog } from "./ThemeNameDialog";
@@ -64,6 +64,7 @@ function DesignMenu({
 
 /** Every saved design of every kind, with its actions. */
 export function SavedDesignLibrary({
+  filter,
   disabled,
   disabledReason,
   onOpen,
@@ -72,6 +73,7 @@ export function SavedDesignLibrary({
   onRemove,
   onError,
 }: {
+  filter: "all" | "theme" | DesignKind;
   disabled: boolean;
   /** Why the parent disabled the library; shown on each disabled action. */
   disabledReason?: string;
@@ -83,7 +85,9 @@ export function SavedDesignLibrary({
   onRemove: (applied: DesignDraft) => Promise<void>;
   onError: (error: unknown) => void;
 }) {
-  const themes = useSavedThemes().filter((theme) => theme.creation);
+  const themes = useSavedThemes().filter(
+    (theme) => theme.creation && (filter === "all" || theme.creation.kind === filter),
+  );
   const [renaming, setRenaming] = useState<SavedTheme | null>(null);
   const [pending, setPending] = useState(false);
   const { confirm, dialog } = useConfirm();
@@ -144,7 +148,7 @@ export function SavedDesignLibrary({
           {t("Import design")}
         </Button>
       </div>
-      {themes.length === 0 ? (
+      {filter === "theme" ? null : themes.length === 0 ? (
         <EmptyState size="inline" context="list" title={t("No saved designs")} />
       ) : (
         <ul className="grid min-w-0 gap-2">

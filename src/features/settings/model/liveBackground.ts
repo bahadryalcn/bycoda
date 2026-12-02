@@ -184,7 +184,7 @@ export function saveLiveBackgroundIntensity(value: number) {
 }
 
 /** Other windows follow through storage events. */
-const subscribe = createWindowStore({
+export const subscribeLiveBackground = createWindowStore({
   event: LIVE_BACKGROUND_CHANGE_EVENT,
   storageKeys: [LIVE_BACKGROUND_KEY, LIVE_BACKGROUND_INTENSITY_KEY],
   onStorage: (event) => acceptAppearanceStorageChange(event.key),
@@ -192,12 +192,12 @@ const subscribe = createWindowStore({
 }).subscribe;
 
 export function useLiveBackground(): LiveBackground {
-  return useSyncExternalStore(subscribe, loadLiveBackground, () => LIVE_BACKGROUND_DEFAULT);
+  return useSyncExternalStore(subscribeLiveBackground, loadLiveBackground, () => LIVE_BACKGROUND_DEFAULT);
 }
 
 export function useLiveBackgroundIntensity(): number {
   return useSyncExternalStore(
-    subscribe,
+    subscribeLiveBackground,
     loadLiveBackgroundIntensity,
     () => LIVE_BACKGROUND_INTENSITY_DEFAULT,
   );

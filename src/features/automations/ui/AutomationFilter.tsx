@@ -5,24 +5,30 @@ import { Popover } from "../../../shared/ui/Popover";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { TextField } from "../../../shared/ui/TextField";
 
-/** Search and status in one popover; the trigger's own reset clears both. */
+/** Search, project and status in one popover with a single reset. */
 export function AutomationFilter({
   query,
   status,
+  project,
+  projects,
   onQueryChange,
   onStatusChange,
+  onProjectChange,
   onReset,
 }: {
   query: string;
   status: string;
+  project: string;
+  projects: ReadonlyMap<string, string>;
   onQueryChange: (query: string) => void;
   onStatusChange: (status: string) => void;
+  onProjectChange: (project: string) => void;
   onReset: () => void;
 }) {
   useLocale();
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
-  const activeCount = (query.trim() ? 1 : 0) + (status !== "all" ? 1 : 0);
+  const activeCount = Number(!!query.trim()) + Number(status !== "all") + Number(project !== "all");
   return (
     <>
       <FilterTrigger
@@ -54,6 +60,18 @@ export function AutomationFilter({
             spellCheck={false}
             autoComplete="off"
           />
+          {projects.size > 1 || project !== "all" ? (
+            <SearchableSelect
+              hideLabel
+              label={t("Project")}
+              value={project}
+              options={[
+                { value: "all", label: t("All projects"), pinned: true },
+                ...Array.from(projects, ([value, label]) => ({ value, label })),
+              ]}
+              onChange={onProjectChange}
+            />
+          ) : null}
           <SearchableSelect
             hideLabel
             label={t("Status")}

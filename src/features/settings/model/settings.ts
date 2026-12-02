@@ -73,6 +73,7 @@ export type SettingsSectionId =
   | "terminal"
   | "chat"
   | "voice"
+  | "dictation"
   | "providers"
   | "decisionModels"
   | "usage"
@@ -260,10 +261,20 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
       return t("Voice assistant");
     },
     get description() {
-      return t("Dictation, voice companion, speakers and conversation style.");
+      return t("Talk with your assistant and hear spoken replies.");
     },
-    keywords:
-      "voice speech dictation microphone companion speaker whisper realtime grok openai ses dikte mikrofon",
+    keywords: "voice speech microphone companion speaker realtime grok openai ses mikrofon",
+  },
+  {
+    id: "dictation",
+    group: "conversation",
+    get label() {
+      return t("Dictation");
+    },
+    get description() {
+      return t("Turn speech into text in the message box.");
+    },
+    keywords: "speech to text dictate whisper transcription microphone dikte yazdır mikrofon",
   },
   {
     id: "providers",
@@ -858,7 +869,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   },
   {
     id: "dictation-enabled",
-    section: "voice",
+    section: "dictation",
     get label() {
       return t("Dictation");
     },
@@ -875,7 +886,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   },
   {
     id: "dictation-key",
-    section: "voice",
+    section: "dictation",
     get label() {
       return t("Dictation key");
     },
@@ -884,7 +895,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   },
   {
     id: "dictation-hold-time",
-    section: "voice",
+    section: "dictation",
     get label() {
       return t("Hold time");
     },
@@ -892,7 +903,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   },
   {
     id: "dictation-dictionary",
-    section: "voice",
+    section: "dictation",
     get label() {
       return t("Dictionary");
     },
@@ -900,7 +911,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   },
   {
     id: "dictation-cleanup",
-    section: "voice",
+    section: "dictation",
     get label() {
       return t("Clean up text with Codex");
     },
@@ -909,11 +920,28 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   },
   {
     id: "dictation-local-models",
-    section: "voice",
+    section: "dictation",
     get label() {
       return t("Manage models");
     },
     keywords: "dictation whisper model download delete test local dikte model indir sil yerel",
+  },
+  {
+    id: "dictation-engine",
+    section: "dictation",
+    get label() {
+      return t("Recognition");
+    },
+    keywords:
+      "dictation transcription provider model whisper openai openrouter grok dikte tanıma sağlayıcı",
+  },
+  {
+    id: "dictation-language",
+    section: "dictation",
+    get label() {
+      return t("Language");
+    },
+    keywords: "dictation language transcription dikte dili algılama",
   },
   {
     id: "voice-companion",

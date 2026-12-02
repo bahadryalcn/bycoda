@@ -200,7 +200,7 @@ describe("AudienceScreen bulk list and sequence", () => {
     clickButton("Add to list");
     await loaded();
     expect(mock.lists.addMembers).toHaveBeenCalledWith({ listId: "l1", personIds: ["p1"] });
-    expect(bodyText()).toContain("1 updated, 0 could not be updated");
+    expect(bodyText()).toContain("1 added, 0 skipped");
   });
 
   it("puts people into a sequence by adding them to the sequence's own list", async () => {
@@ -243,6 +243,25 @@ describe("AudienceScreen bulk list and sequence", () => {
 
     expect(mock.lists.removeMembers).toHaveBeenCalledWith({ listId: "l1", personIds: ["p1"] });
     expect(bodyText()).toContain("1 removed from Buyers");
+  });
+
+  it("explains why removing more members than the Host accepts is unavailable", async () => {
+    const members = Array.from({ length: 501 }, (_, index) => person({ id: `person-${index}` }));
+    render({
+      people: { ...clientMock().people, list: vi.fn(async () => ({ items: members })) },
+    });
+    await loaded();
+    clickButton("Buyers");
+    await loaded();
+    act(() =>
+      document
+        .querySelector<HTMLInputElement>('input[aria-label="Select all people on this page"]')!
+        .click(),
+    );
+    clickButton("Actions");
+    expect(menuItem("Remove from this list")?.disabled).toBe(true);
+    expect(bodyText()).toContain("Select up to 500 people for this action.");
+    expect(mock.lists.removeMembers).not.toHaveBeenCalled();
   });
 });
 

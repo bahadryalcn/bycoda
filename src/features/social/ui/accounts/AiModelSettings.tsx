@@ -84,7 +84,7 @@ export function AiModelSettings({ client, policies, onChanged }: AiModelSettings
             values={effective?.modelSettings ?? {}}
             accountId={effective?.providerAccountId}
             accountChoices
-            showExtras
+            settingsScope="reasoning-and-speed"
             extrasDisabled={is("ai.model")}
             allowedHarnesses={REMOTE_PROVIDERS}
             presentation="field"

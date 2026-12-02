@@ -8,6 +8,7 @@ import {
   type ProviderAccount,
 } from "../../../providers/public/providerAccounts";
 import { useProviderAccounts } from "../../../providers/public/useProviderAccounts";
+import { distinctProviderAccounts } from "../../../providers/model/providerAccountId";
 import { useModelSource, type ModelSource } from "../../../sessions/public/modelSource";
 
 type EntryAccountProfile = Pick<ProviderAccount, "id" | "label" | "isDefault" | "kind"> & {
@@ -96,7 +97,7 @@ export function useEntryAccount(
   return {
     supported: provider !== undefined,
     id,
-    accounts,
+    accounts: distinctProviderAccounts(accounts, id),
     known: source.accountsKnown?.(entry.harness) !== false,
     account,
     kind: account ? (account.kind ?? "personal") : undefined,

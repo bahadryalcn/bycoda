@@ -19,6 +19,7 @@ import { useProviderAccounts } from "../../providers/public/useProviderAccounts"
 import { AccountColorDot } from "../../providers/ui/AccountColorDot";
 import { catalogText } from "../model/catalogText";
 import { useModelSource } from "./modelSource";
+import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
 
 /**
  * Accounts of one provider with their cached limit state. `pill` is the
@@ -47,13 +48,14 @@ export function ProviderAccountMenu({
   const trigger = useRef<HTMLButtonElement>(null);
   const storedAccounts = useProviderAccounts(source.accounts === undefined ? provider : null);
   useEffect(() => subscribeProviderAccounts(() => setVersion((value) => value + 1)), []);
-  const accounts =
+  const offeredAccounts =
     source.accounts === undefined ? storedAccounts : (source.accounts[provider] ?? []);
+  const currentId = accountId ?? defaultProviderAccountIdIn(offeredAccounts);
+  const accounts = distinctProviderAccounts(offeredAccounts, currentId);
   const usage = useProviderAccountUsage(version, {
     provider,
     enabled: source.accounts === undefined && open && accounts.length > 1,
   });
-  const currentId = accountId ?? defaultProviderAccountIdIn(accounts);
   // A replacement may be the only account left after deleting the old one.
   if (accounts.length < 2 && accounts.some((account) => account.id === currentId)) return null;
   if (accounts.length === 0) return null;

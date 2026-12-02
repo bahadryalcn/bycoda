@@ -158,7 +158,6 @@ test("pastes local clipboard text with Shift+Insert and a terminal right click",
 
 for (const theme of ["light", "dark"]) {
   test(`terminal returns from a hidden panel: ${theme}`, async ({ page }, info) => {
-    test.setTimeout(WEBGL_IDLE_DROP_MS + 20_000);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     await page.setViewportSize({ width: 1000, height: 800 });
@@ -250,6 +249,7 @@ for (const theme of ["light", "dark"]) {
           .toBeGreaterThan(before.cellWidth);
         expect(await page.evaluate(() => window.visualViewport?.scale)).toBe(1);
       }
+      if (index === 2) await page.clock.install();
       const retained = await canvas.elementHandles();
       const previousPrompt = await root.getAttribute("data-terminal-prompt");
       await panel.evaluate((element) => {
@@ -265,17 +265,20 @@ for (const theme of ["light", "dark"]) {
       await expect(canvas).toHaveCount(retained.length);
       for (const node of retained)
         expect(await node.evaluate((element) => element.isConnected)).toBe(true);
-      await page.evaluate(() =>
-        document.dispatchEvent(
-          new CustomEvent("test-pty-output", {
-            detail: `\r\n${"background output ".repeat(20)}\r\nreturned> `,
-          }),
-        ),
+      await page.evaluate(
+        (largeReplay) =>
+          document.dispatchEvent(
+            new CustomEvent("test-pty-output", {
+              detail: `${largeReplay ? "\u001b[0m".repeat(20_000) : ""}\r\n${"background output ".repeat(20)}\r\nreturned> `,
+            }),
+          ),
+        index === 1,
       );
       if (index === 2) {
         // One genuinely idle hide must reclaim the renderer after its canonical
         // grace period, without retiring the PTY or parsing its held output.
-        await expect(canvas).toHaveCount(0, { timeout: WEBGL_IDLE_DROP_MS + 3_000 });
+        await page.clock.fastForward(WEBGL_IDLE_DROP_MS);
+        await expect(canvas).toHaveCount(0);
         for (const node of retained)
           expect(await node.evaluate((element) => element.isConnected)).toBe(false);
         await expect(root).toHaveAttribute("data-terminal-prompt", previousPrompt!);

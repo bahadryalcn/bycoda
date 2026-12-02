@@ -15,7 +15,8 @@ export type AudienceData = {
   hasMore: boolean;
   loading: boolean;
   loadingMore: boolean;
-  error?: string;
+  error?: { details: string; searchUnsupported: boolean };
+  moreError?: string;
   loadMore: () => void;
   reload: () => void;
   /** Replaces one loaded row after a successful edit, without a round trip. */
@@ -23,11 +24,22 @@ export type AudienceData = {
   removePeople: (personIds: readonly string[]) => void;
 };
 
+type LoadedPeople = {
+  client: SocialClient;
+  listId: string | null;
+  search: string;
+  input: PeopleListInput;
+  items: SocialPerson[];
+  next?: string;
+};
+
 /** The people query for a list and a text search. The search is part of the filter. */
 export function audienceQuery(list: SocialList | undefined, query: string): PeopleListInput {
   const scope = peopleScope(list);
   const text = query.trim();
   if (!text) return scope;
+  if (list?.kind === "dynamic" && list.filter?.query?.trim())
+    return { listId: list.id, search: text };
   return { ...scope, filter: { ...scope.filter, query: text } };
 }
 
@@ -40,88 +52,119 @@ export function useAudienceData(
   client: SocialClient,
   selection: { listId: string | null; query: string },
 ): AudienceData {
-  const { listId, query } = selection;
+  const { listId } = selection;
+  const search = selection.query.trim();
   const [lists, setLists] = useState<SocialList[]>([]);
   const [accounts, setAccounts] = useState<SocialAccount[]>([]);
-  const [people, setPeople] = useState<SocialPerson[]>([]);
-  const [next, setNext] = useState<string>();
+  const [loaded, setLoaded] = useState<LoadedPeople>();
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<string>();
+  const [error, setError] = useState<AudienceData["error"]>();
+  const [moreError, setMoreError] = useState<string>();
   const [revision, setRevision] = useState(0);
   const requestRef = useRef(0);
-  const queryRef = useRef<PeopleListInput>({});
+  const current =
+    loaded?.client === client && loaded.listId === listId && loaded.search === search
+      ? loaded
+      : undefined;
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- load the selected people window and cancel reads when it changes
   useEffect(() => {
     const request = ++requestRef.current;
+    setLoading(true);
+    setLoadingMore(false);
+    setError(undefined);
+    setMoreError(undefined);
     const timer = window.setTimeout(
       () => {
-        setLoading(true);
-        setLoadingMore(false);
-        setError(undefined);
+        let segmentSearch = false;
         Promise.all([client.lists.list(), client.snapshot()])
           .then(async ([listResult, snapshot]) => {
             if (request !== requestRef.current) return;
-            const list = listResult.items.find((item) => item.id === listId);
-            const input = audienceQuery(list, query);
-            queryRef.current = input;
-            const page = await client.people.list({ ...input, limit: PEOPLE_PAGE_SIZE });
-            if (request !== requestRef.current) return;
             setLists(listResult.items);
             setAccounts(snapshot.accounts);
-            setPeople(page.items);
-            setNext(page.next);
+            const list = listResult.items.find((item) => item.id === listId);
+            const input = audienceQuery(list, search);
+            segmentSearch = input.search !== undefined;
+            const page = await client.people.list({ ...input, limit: PEOPLE_PAGE_SIZE });
+            if (request !== requestRef.current) return;
+            setLoaded({ client, listId, search, input, items: page.items, next: page.next });
           })
           .catch((err: unknown) => {
-            if (request === requestRef.current) setError(errorMessage(err));
+            if (request !== requestRef.current) return;
+            const details = errorMessage(err);
+            setError({
+              details,
+              searchUnsupported:
+                segmentSearch && details.includes("Unknown or protected social field."),
+            });
           })
           .finally(() => {
             if (request === requestRef.current) setLoading(false);
           });
       },
-      query ? SEARCH_DELAY_MS : 0,
+      search ? SEARCH_DELAY_MS : 0,
     );
-    return () => window.clearTimeout(timer);
-  }, [client, listId, query, revision]);
+    return () => {
+      window.clearTimeout(timer);
+      ++requestRef.current;
+    };
+  }, [client, listId, search, revision]);
 
   const loadMore = useCallback(() => {
-    if (!next || loadingMore) return;
+    if (!current?.next || loading || loadingMore || error) return;
     const request = requestRef.current;
     setLoadingMore(true);
     client.people
-      .list({ ...queryRef.current, cursor: next, limit: PEOPLE_PAGE_SIZE })
+      .list({ ...current.input, cursor: current.next, limit: PEOPLE_PAGE_SIZE })
       .then((page) => {
         if (request !== requestRef.current) return;
-        setPeople((rows) => [...rows, ...page.items]);
-        setNext(page.next);
+        setLoaded(
+          (previous) =>
+            previous && { ...previous, items: [...previous.items, ...page.items], next: page.next },
+        );
+        setMoreError(undefined);
       })
       .catch((err: unknown) => {
-        if (request === requestRef.current) setError(errorMessage(err));
+        if (request === requestRef.current) setMoreError(errorMessage(err));
       })
       .finally(() => {
         if (request === requestRef.current) setLoadingMore(false);
       });
-  }, [client, next, loadingMore]);
+  }, [client, current, error, loading, loadingMore]);
 
   const reload = useCallback(() => setRevision((value) => value + 1), []);
 
   const patchPerson = useCallback((person: SocialPerson) => {
-    setPeople((rows) => rows.map((row) => (row.id === person.id ? person : row)));
+    setLoaded(
+      (previous) =>
+        previous && {
+          ...previous,
+          items: previous.items.map((row) => (row.id === person.id ? person : row)),
+        },
+    );
   }, []);
 
   const removePeople = useCallback((personIds: readonly string[]) => {
     const removed = new Set(personIds);
-    setPeople((rows) => rows.filter((row) => !removed.has(row.id)));
+    setLoaded(
+      (previous) =>
+        previous && {
+          ...previous,
+          items: previous.items.filter((row) => !removed.has(row.id)),
+        },
+    );
   }, []);
 
   return {
     lists,
     accounts,
-    people,
-    hasMore: Boolean(next),
-    loading,
-    loadingMore,
+    people: current?.items ?? [],
+    hasMore: Boolean(current?.next),
+    loading: loading || (!current && !error),
+    loadingMore: Boolean(current) && loadingMore,
     error,
+    moreError: current ? moreError : undefined,
     loadMore,
     reload,
     patchPerson,

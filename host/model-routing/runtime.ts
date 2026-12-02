@@ -1,4 +1,6 @@
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
+import { withTimeout } from "../../src/shared/lib/withTimeout";
+import type { ModelRoutingDraft } from "../../src/shared/model/host-contracts/model-routing";
 import {
   AssistantQuotaReader,
   QUOTA_WARM_TIMEOUT_MS,
@@ -19,6 +21,7 @@ import type { ModelRoutingCatalog } from "./validation";
 
 const RUN_START_PROBE_WAIT_MS = 1_000;
 const RUN_START_CATALOG_WAIT_MS = 2_000;
+const STATUS_AUTH_WAIT_MS = 2_000;
 const CATALOG_FRESH_MS = 30_000;
 
 const services = new WeakMap<ModelRoutingStore, ModelRoutingService>();
@@ -57,11 +60,19 @@ export function createHostModelRoutingService(ports: {
 }): ModelRoutingService {
   const quota = new AssistantQuotaReader({ readLimits: ports.readLimits });
   const catalog = () => ports.catalog().catch(() => undefined);
-  const probeAuth = (provider: "claude" | "codex", id: string) =>
-    ports
+  const authProbes = new Map<string, ReturnType<typeof providerAuthStatus>>();
+  const probeAuth = (provider: "claude" | "codex", id: string) => {
+    const key = `${provider}\n${id}`;
+    const pending = authProbes.get(key);
+    if (pending) return pending;
+    const probe = ports
       .command(provider)
       .then((command) => providerAuthStatus(provider, command, id))
-      .catch(() => "unknown" as const);
+      .catch(() => "unknown" as const)
+      .finally(() => authProbes.delete(key));
+    authProbes.set(key, probe);
+    return probe;
+  };
   // Run start waits at most this long for a first sign-in probe; a slow one reads as unknown.
   const accountStatuses = createProviderAccountStatusCache({
     probe: probeAuth,
@@ -80,35 +91,73 @@ export function createHostModelRoutingService(ports: {
       .finally(() => {
         refreshing = undefined;
       }));
-  const runStartCatalog = async () => {
-    if (lastKnown.at !== undefined && elapsedSince(lastKnown.at) < CATALOG_FRESH_MS)
+  const readCatalog = async (fresh: boolean) => {
+    if (!fresh && lastKnown.at !== undefined && elapsedSince(lastKnown.at) < CATALOG_FRESH_MS)
       return lastKnown.value;
     const pending = refreshCatalog();
-    // The refresh maps failures to undefined, so the discarded promise cannot reject.
-    if (lastKnown.value) return lastKnown.value;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
-      pending,
-      new Promise<void>((resolve) => {
-        timer = setTimeout(resolve, RUN_START_CATALOG_WAIT_MS);
-      }),
-    ]);
-    clearTimeout(timer);
+    if (!fresh && lastKnown.value) return lastKnown.value;
+    await withTimeout(pending, RUN_START_CATALOG_WAIT_MS, "Model routing catalog").catch(
+      () => undefined,
+    );
     return lastKnown.value;
+  };
+  const readAuth = async (
+    entries: ModelRoutingDraft["entries"],
+    accounts: HostProviderAccountCatalog,
+    fresh: boolean,
+  ) => {
+    const auth = new Map<string, boolean>();
+    const accountKeys = new Set(
+      entries
+        .filter((entry) => entry.harness === "claude" || entry.harness === "codex")
+        .map((entry) => `${entry.harness}\n${entry.providerAccountId ?? "default"}`),
+    );
+    const known: { provider: "claude" | "codex"; id: string; key: string }[] = [];
+    for (const key of accountKeys) {
+      const [provider, id] = key.split("\n") as ["claude" | "codex", string];
+      if (id !== "default" && !accounts[provider]?.some((account) => account.id === id))
+        auth.set(key, false);
+      else known.push({ provider, id, key });
+    }
+    if (fresh) {
+      await Promise.all(
+        known.map(async ({ provider, id, key }) => {
+          const status = await withTimeout(
+            probeAuth(provider, id),
+            STATUS_AUTH_WAIT_MS,
+            "Model routing sign-in",
+          ).catch(() => "unknown" as const);
+          // A slow or unsupported probe is unknown, not proof of sign-out.
+          auth.set(key, status !== "signedOut");
+        }),
+      );
+    } else {
+      // Run start reuses the last known sign-in state instead of spawning a CLI per account.
+      const statuses = await accountStatuses.read({
+        claude: known.filter((a) => a.provider === "claude").map((a) => ({ id: a.id })),
+        codex: known.filter((a) => a.provider === "codex").map((a) => ({ id: a.id })),
+      } as HostProviderAccountCatalog);
+      for (const { key } of known) auth.set(key, statuses.get(key) !== "signed-out");
+    }
+    return auth;
   };
   const service = createModelRoutingService({
     store: ports.store,
     accounts: () => hostProviderAccounts(),
     catalog,
     async signals(state, options) {
-      const [models, disabled, accounts, providersOff] = await Promise.all([
-        options?.awaitQuota ? catalog() : runStartCatalog(),
+      const fresh = options?.awaitQuota === true;
+      const accountsRead = hostProviderAccounts();
+      const authRead = accountsRead.then((accounts) => readAuth(state.entries, accounts, fresh));
+      const [models, disabled, accounts, providersOff, auth] = await Promise.all([
+        readCatalog(fresh),
         readDisabledModels(ports.store),
-        hostProviderAccounts(),
+        accountsRead,
         // An unreadable list must not stop routing; every provider then stays usable.
         readDisabledProviders(ports.store).catch(() => undefined),
+        authRead,
         // Settings status only: run-start resolution stays non-blocking.
-        options?.awaitQuota
+        fresh
           ? (async () => {
               // One shared budget across the accounts actually named by the routing list.
               const started = monotonicNow();
@@ -126,37 +175,6 @@ export function createHostModelRoutingService(ports: {
             })()
           : undefined,
       ]);
-      const auth = new Map<string, boolean>();
-      const accountKeys = [
-        ...new Set(
-          state.entries
-            .filter((entry) => entry.harness === "claude" || entry.harness === "codex")
-            .map((entry) => `${entry.harness}\n${entry.providerAccountId ?? "default"}`),
-        ),
-      ];
-      const known: { provider: "claude" | "codex"; id: string; key: string }[] = [];
-      for (const key of accountKeys) {
-        const [provider, id] = key.split("\n") as ["claude" | "codex", string];
-        if (id !== "default" && !accounts[provider]?.some((account) => account.id === id))
-          auth.set(key, false);
-        else known.push({ provider, id, key });
-      }
-      if (options?.awaitQuota) {
-        // The settings status read shows the live state, so it probes every account afresh.
-        await Promise.all(
-          known.map(async ({ provider, id, key }) => {
-            // Operational/unsupported probes are unknown, not proof of sign-out.
-            auth.set(key, (await probeAuth(provider, id)) !== "signedOut");
-          }),
-        );
-      } else {
-        // Run start reuses the last known sign-in state instead of spawning a CLI per account.
-        const statuses = await accountStatuses.read({
-          claude: known.filter((a) => a.provider === "claude").map((a) => ({ id: a.id })),
-          codex: known.filter((a) => a.provider === "codex").map((a) => ({ id: a.id })),
-        } as HostProviderAccountCatalog);
-        for (const { key } of known) auth.set(key, statuses.get(key) !== "signed-out");
-      }
       // Match the disabled-model preference's dotted/CLI Claude equivalence, without
       // the picker decoration's intentional fallback when every model is disabled.
       const preferenceKey = (id: string) =>

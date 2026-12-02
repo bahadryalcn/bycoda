@@ -20,6 +20,7 @@ import { createLanIdentity } from "./mobile-lan-crypto";
 import { createLanGateway, MobileLanAccess, stablePortCandidates } from "./mobile-lan";
 import { lanContext } from "../../src/integrations/mobile-lan";
 import { MobilePairing } from "./mobile-pairing";
+import * as mobileNetwork from "./mobile-network";
 
 const servers: Server[] = [];
 const folders: string[] = [];
@@ -341,6 +342,26 @@ describe("encrypted mobile LAN access", () => {
     expect(await access.enable("192.168.1.21")).toMatchObject({ state: "setup-required" });
     await access.close();
     await expect(access.enable()).rejects.toThrow("closing");
+  });
+
+  it("can describe the route without starting the Windows network hint probe", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "bycoda-mobile-lan-"));
+    folders.push(folder);
+    const access = new MobileLanAccess(
+      join(folder, "mobile-lan.json"),
+      "pc",
+      () => 3776,
+      () => ["192.168.1.20"],
+    );
+    const hint = vi.spyOn(mobileNetwork, "windowsNetworkHint").mockResolvedValue("hint");
+    try {
+      const lightweight = await access.status({ includeNetworkHint: false });
+      expect(hint).not.toHaveBeenCalled();
+      expect(await access.status()).toEqual({ ...lightweight, networkHint: "hint" });
+      expect(hint).toHaveBeenCalledOnce();
+    } finally {
+      hint.mockRestore();
+    }
   });
   it("persists an explicitly enabled listener, resumes its pin and disables only LAN access", async () => {
     const folder = await mkdtemp(join(tmpdir(), "bycoda-mobile-lan-"));

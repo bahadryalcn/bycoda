@@ -1,6 +1,6 @@
 /**
  * Moving a running subagent to the background when the owner steers, so the steer is read at the
- * next step instead of after the subagent returns (T3 Code does the same). Claude Code answers
+ * next step instead of after the subagent returns. Claude Code answers
  * the control request `{ subtype: "background_tasks", tool_use_id }` by returning the blocking
  * Agent call at once with a "running in the background" result; the task keeps running and ends in
  * a `task_notification`. A foreground command is never moved.

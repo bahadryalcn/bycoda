@@ -1,122 +1,69 @@
-/* Pairings are compact chips; code theme chips use RadioTiles too. Hover comes from the shared
-   item Button; selection is the accent border role shared with the mode and palette cards. */
-.font-pairings {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px 0;
-}
-.font-pairing {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 6px;
-  width: auto;
-  height: auto;
-  min-inline-size: 0;
-  max-inline-size: 100%;
-  padding: 4px 10px;
-  text-align: start;
-  border: 1px solid var(--ui-settings-hairline);
-  border-radius: var(--ui-radius-card);
-}
-.font-pairing-interface {
-  font-size: var(--ui-font-body);
-  line-height: 1.3;
-  color: var(--color-content);
-}
-.font-pairing-code {
-  font-size: var(--ui-font-caption);
-  line-height: 1.3;
-  color: var(--ui-text-secondary);
-}
-.font-pairing > span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.font-pairing[aria-checked="true"] {
-  border-color: var(--ui-border-accent);
-  box-shadow: inset 0 0 0 1px var(--ui-border-accent);
+[data-appearance-topic="typography"] {
+  container: typography-pane / inline-size;
 }
 
-/* Typography tab: controls left, one sticky preview right; stacked (preview last) when narrow. */
-.typography-layout {
+/* The shared tile owns the frame and selection ring; keep the nine pairs in balanced rows. */
+.font-pairings {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@container typography-pane (width < 29rem) {
+  .font-pairings {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.font-pairing {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 28px;
+  gap: var(--ui-space-1);
+  padding: var(--ui-space-2) var(--ui-space-3);
+}
+.font-pairing-family {
+  font-family: var(--font-pairing-family);
+}
+
+/* Pane width decides whether each specimen appears beside its settings or underneath. */
+.typography-detail {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--ui-space-4);
   align-items: start;
   min-inline-size: 0;
 }
-@media (min-width: 1000px) {
-  .typography-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(18rem, 26rem);
-  }
-  .typography-preview {
-    position: sticky;
-    inset-block-start: calc(
-      var(--settings-page-bar-height) + 8px + var(--appearance-generator-height, 0px)
-    );
-  }
-}
-.typography-controls {
-  min-inline-size: 0;
-}
-.typography-preview {
+.typography-specimen {
+  margin: 0;
   display: grid;
-  gap: 14px;
-  min-inline-size: 0;
-}
-.typography-preview-block {
-  display: grid;
-  gap: 6px;
+  gap: var(--ui-space-2);
   min-inline-size: 0;
 }
 
-/* Interface specimen */
 .font-specimen {
   display: grid;
-  gap: 6px;
-  padding: 12px 14px;
-  border: 1px solid var(--ui-settings-hairline);
-  border-radius: var(--ui-control-radius);
-  color: var(--color-content);
-  line-height: 1.45;
-  min-inline-size: 0;
+  gap: var(--ui-space-1);
+  font-family: var(--font-sans);
 }
-.font-specimen-headline {
-  margin: 0;
-  font-size: 1.8em;
-  font-weight: 500;
-  line-height: 1.15;
-  overflow-wrap: anywhere;
-}
-.font-specimen-body {
-  margin: 0;
-  color: var(--ui-text-secondary);
-  overflow-wrap: anywhere;
+.font-specimen > p {
+  margin-block: 0;
 }
 
-/* Code sample: a code viewer surface inside its labeled Preview row. */
-.code-sample {
+/* Code and terminal specimens render the actual families, sizes and syntax colors. */
+.code-sample,
+.terminal-sample {
   margin: 0;
-  inline-size: 100%;
-  padding: 10px 0;
-  border: 1px solid var(--ui-settings-hairline);
-  border-radius: var(--ui-control-radius);
-  background: var(--ui-surface);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.code-sample {
   font-family: var(--font-mono);
   font-size: var(--appearance-code-size);
   line-height: 1.6;
-  overflow: hidden;
+}
+.code-sample > code,
+.terminal-sample > code {
+  font: inherit;
+  white-space: inherit;
 }
 .code-sample-line {
   display: block;
-  padding: 0 14px;
-  white-space: pre;
   color: var(--color-content);
-}
-.code-sample-comment {
-  color: var(--syntax-comment);
 }
 .code-sample-keyword {
   color: var(--syntax-keyword);
@@ -136,15 +83,10 @@
   color: var(--color-diff-add-fg);
 }
 
-/* Terminal sample: a terminal viewer surface inside its labeled Preview row. */
 .terminal-sample {
-  margin: 0;
-  inline-size: 100%;
-  padding: 10px 14px;
-  border: 1px solid var(--ui-settings-hairline);
-  border-radius: var(--ui-control-radius);
-  background: var(--ui-surface);
+  font-family: var(--terminal-specimen-font, var(--font-mono));
+  font-size: var(--terminal-specimen-size);
+  font-weight: var(--terminal-specimen-weight);
+  line-height: var(--terminal-specimen-leading);
   color: var(--color-content);
-  white-space: pre;
-  overflow: hidden;
 }

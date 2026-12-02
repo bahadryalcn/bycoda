@@ -66,7 +66,9 @@ import { WorkspacePage } from "./WorkspaceSettings";
 import { WorkspaceEditorSettings } from "./WorkspaceEditorSettings";
 import { PrivacyStartupSettings } from "./PrivacyStartupSettings";
 import { SourceControlSettings } from "./SourceControlSettings";
-import { ChatPage, VoicePage } from "./ChatSettings";
+import { ChatPage } from "./ChatSettings";
+import { VoiceSettings } from "../../voice/ui/VoiceSettings";
+import { DictationSettings } from "../../voice/ui/DictationSettings";
 import { IntegrationsPage } from "./integrations/IntegrationsSettings";
 import { AppearanceSaveFeedback, useAppearanceSettings } from "./useAppearanceSettings";
 import { AppearancePage } from "./AppearanceSettings";
@@ -613,7 +615,8 @@ export function SettingsView({
                           </div>
                         ) : null}
                         {section === "chat" ? <ChatPage /> : null}
-                        {section === "voice" ? <VoicePage /> : null}
+                        {section === "voice" ? <VoiceSettings /> : null}
+                        {section === "dictation" ? <DictationSettings /> : null}
                         {section === "policies" ? (
                           <div className="settings-topics">
                             <HelpSettings />

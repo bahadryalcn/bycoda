@@ -63,6 +63,27 @@ function renderDialog(mock: ClientMock, overrides: Partial<BulkDialogProps> = {}
 }
 
 describe("BulkDialog list", () => {
+  it.each(["list", "sequence"] as const)(
+    "explains the Host's batch limit for %s",
+    async (action) => {
+      const mock = clientMock();
+      renderDialog(mock, {
+        action,
+        people: Array.from({ length: 501 }, (_, index) => ({
+          id: `person-${index}`,
+          name: `Person ${index}`,
+          tags: [],
+        })),
+      });
+      await flush();
+      expect(bodyText()).toContain("Select up to 500 people for this action.");
+      const label = action === "list" ? "Add to list" : "Add to sequence";
+      expect(buttonByText(label)?.getAttribute("aria-disabled")).toBe("true");
+      clickButton(label);
+      expect(mock.lists.addMembers).not.toHaveBeenCalled();
+    },
+  );
+
   it("states how many people are selected and starts on the first static list", async () => {
     renderDialog(clientMock());
     await flush();
@@ -118,7 +139,7 @@ describe("BulkDialog list", () => {
   });
 
   it("blocks a second press while the first one is still running", async () => {
-    const pending = deferred<{ changed: number }>();
+    const pending = deferred<{ added: number; skipped: number }>();
     const mock = clientMock({
       lists: { ...clientMock().lists, addMembers: vi.fn(() => pending.promise) },
     });
@@ -132,9 +153,9 @@ describe("BulkDialog list", () => {
     clickButton("Add to list");
     await flush();
     expect(mock.lists.addMembers).toHaveBeenCalledTimes(1);
-    pending.resolve({ changed: 2 });
+    pending.resolve({ added: 1, skipped: 1 });
     await flush();
-    expect(bodyText()).toContain("2 updated, 0 could not be updated");
+    expect(bodyText()).toContain("1 added, 1 skipped");
   });
 });
 

@@ -24,7 +24,7 @@ import {
   THEME_SATURATION_MIN,
 } from "./themeRanges";
 
-export const THEME_SUGGESTION_SCHEMES = ["light", "dark"] as const;
+export const THEME_SUGGESTION_SCHEMES = ["system", "light", "dark"] as const;
 export const THEME_SUGGESTION_CANVASES = ["pure", "tinted"] as const;
 export const THEME_SUGGESTION_CODE_THEMES = ["github", "dracula"] as const;
 export const THEME_SUGGESTION_DENSITIES = ["compact", "comfortable", "touch"] as const;
@@ -243,7 +243,7 @@ export function normalizeThemeSuggestion(input: unknown): ThemeSuggestion | null
 }
 
 /** Accepts `[...]` or `{ "suggestions": [...] }`, keeps valid entries, at most three. */
-export function parseThemeSuggestions(input: unknown): ThemeSuggestion[] {
+export function parseThemeSuggestions(input: unknown, motionOnly = false): ThemeSuggestion[] {
   const list = Array.isArray(input)
     ? input
     : input &&
@@ -252,9 +252,35 @@ export function parseThemeSuggestions(input: unknown): ThemeSuggestion[] {
       ? (input as { suggestions: unknown[] }).suggestions
       : [];
   return list
-    .map(normalizeThemeSuggestion)
+    .map((entry) =>
+      normalizeThemeSuggestion(
+        motionOnly && entry && typeof entry === "object"
+          ? { ...entry, hue: 0, saturation: 0, accent: "#808080" }
+          : entry,
+      ),
+    )
     .filter((entry): entry is ThemeSuggestion => entry !== null)
+    .filter((entry) => !motionOnly || hasMotionSuggestion(entry))
     .slice(0, THEME_SUGGESTION_COUNT);
+}
+
+/** Only project working-indicator fields belong in a motion preset. */
+export function suggestedWorkingIndicator(ui: ThemeSuggestion["interface"]) {
+  return {
+    ...(ui?.workingStyle ? { style: ui.workingStyle } : {}),
+    ...(ui?.workingColor ? { color: ui.workingColor } : {}),
+    ...(ui?.workingCustomColor ? { customColor: ui.workingCustomColor } : {}),
+    ...(ui?.workingStrength !== undefined ? { strength: ui.workingStrength } : {}),
+  };
+}
+
+export function hasMotionSuggestion(suggestion: ThemeSuggestion): boolean {
+  return (
+    Object.keys(suggestion.motion ?? {}).length > 0 ||
+    suggestion.background?.liveScene !== undefined ||
+    suggestion.background?.liveIntensity !== undefined ||
+    Object.keys(suggestedWorkingIndicator(suggestion.interface)).length > 0
+  );
 }
 
 export const RANDOM_LOOK_COUNT = 6;

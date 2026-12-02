@@ -50,9 +50,19 @@ export function AccountPermissions({
   onChanged,
 }: AccountPermissionsProps) {
   const cache = useQueryClient();
-  const [assistant, setAssistant] = useState<AssistantPermission[]>(
-    () => account.assistantGrantPending?.permissions ?? account.assistantGrant?.permissions ?? [],
-  );
+  const assistantVersion = account.assistantGrant?.version ?? null;
+  const [assistantEdit, setAssistantEdit] = useState<{
+    permissions: AssistantPermission[];
+    version: string | null;
+  }>();
+  const assistant =
+    assistantEdit?.permissions ??
+    account.assistantGrantPending?.permissions ??
+    account.assistantGrant?.permissions ??
+    [];
+  const assistantConflict = assistantEdit !== undefined && assistantEdit.version !== assistantVersion;
+  const setAssistant = (permissions: AssistantPermission[]) =>
+    setAssistantEdit({ permissions, version: assistantEdit ? assistantEdit.version : assistantVersion });
   // The project picked by the owner (undefined: the first project) and the edits made to it.
   const [picked, setPicked] = useState<string>();
   const [edit, setEdit] = useState<{
@@ -75,10 +85,14 @@ export function AccountPermissions({
           accountId: account.id,
           permissions: assistant,
           // The Host refuses the save when the grant changed since this version was read.
-          expectedVersion: account.assistantGrant?.version ?? null,
+          expectedVersion: assistantEdit ? assistantEdit.version : assistantVersion,
         }),
       )
-      .then((result) => result !== undefined && onChanged())
+      .then((result) => {
+        if (result === undefined) return;
+        setAssistantEdit(undefined);
+        onChanged();
+      })
       .catch(() => undefined);
 
   const saveProject = () =>
@@ -118,12 +132,12 @@ export function AccountPermissions({
         className="social-field-row"
         onSubmit={(event) => {
           event.preventDefault();
-          saveAssistant();
+          if (!locked && !assistantConflict) saveAssistant();
         }}
       >
         <FieldGroup legend={t("Assistant permissions")} layout="row">
           <Checkbox
-            disabled={locked}
+            disabled={locked || assistantConflict}
             disabledReason={accountBlockedReason(disabled)}
             checked={assistant.includes("read")}
             onChange={(event) => setAssistant(event.target.checked ? ["read"] : [])}
@@ -133,7 +147,7 @@ export function AccountPermissions({
             className="social-check"
           />
           <Checkbox
-            disabled={locked || !assistant.includes("read")}
+            disabled={locked || assistantConflict || !assistant.includes("read")}
             disabledReason={locked ? accountBlockedReason(disabled) : t("Allow reading first.")}
             checked={assistant.includes("draft")}
             onChange={(event) => setAssistant(event.target.checked ? ["read", "draft"] : ["read"])}
@@ -148,13 +162,25 @@ export function AccountPermissions({
           variant="secondary"
           size="sm"
           loading={assistantWrite.is("assistant")}
-          disabled={locked}
+          disabled={locked || assistantConflict}
           disabledReason={accountBlockedReason(disabled)}
         >
           {t("Save permissions")}
         </Button>
       </form>
-      {assistantWrite.failureTitle ? (
+      {assistantConflict ? (
+        <InlineError
+          action={{
+            label: t("Discard changes"),
+            onClick: () => {
+              setAssistantEdit(undefined);
+              assistantWrite.setError("");
+            },
+          }}
+        >
+          {t("Assistant permissions changed while you were editing.")}
+        </InlineError>
+      ) : assistantWrite.failureTitle ? (
         <InlineError details={assistantWrite.details}>{assistantWrite.failureTitle}</InlineError>
       ) : null}
 
@@ -179,7 +205,7 @@ export function AccountPermissions({
           className="social-field-row"
           onSubmit={(event) => {
             event.preventDefault();
-            saveProject();
+            if (!locked && projectId) saveProject();
           }}
         >
           <FieldGroup legend={t("Reading and sending are separate permissions")} layout="row">

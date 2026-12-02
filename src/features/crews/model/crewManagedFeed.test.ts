@@ -4,13 +4,16 @@ import { act, createElement, Profiler } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { CrewManagedSessionsFeed, feedRefetchInterval } from "./crewManagedFeed";
-import { HOST_CREWS } from "./crew";
-const hostRead = vi.hoisted(() => vi.fn(async () => ({ runs: [] })));
+import { HOST_CREWS, HOST_CREW_MANAGED_LIST } from "./crew";
+const { hostRead, advertise } = vi.hoisted(() => ({
+  hostRead: vi.fn(async () => ({ runs: [] })),
+  advertise: vi.fn(async () => ["crews.v1"]),
+}));
 
 vi.mock("../../automations/public/hostMachines", () => ({
   backgroundMachines: async () => [{ id: "m" }],
   backgroundMachineFor: (machines: unknown[]) => machines[0],
-  machineCapabilities: async () => ["crews.v1"],
+  machineCapabilities: advertise,
   machineProjects: async () => [{ id: "p" }],
   hostProjectCwd: () => "/a",
 }));
@@ -23,6 +26,7 @@ const cwds = ["/a"];
 
 afterEach(() => {
   document.body.innerHTML = "";
+  advertise.mockReset().mockResolvedValue([HOST_CREWS]);
 });
 
 it("backs off only projects that confirmed no managed session", () => {
@@ -32,6 +36,29 @@ it("backs off only projects that confirmed no managed session", () => {
   expect(feedRefetchInterval(undefined)).toBe(10_000); // not answered yet: discover quickly
   expect(feedRefetchInterval(managed)).toBe(10_000);
   expect(feedRefetchInterval([])).toBe(30_000);
+});
+
+it.each([false, true])("uses the list supported by the Host (narrow read: %s)", async (managed) => {
+  advertise.mockResolvedValue(managed ? [HOST_CREWS, HOST_CREW_MANAGED_LIST] : [HOST_CREWS]);
+  const client = new QueryClient();
+  const root = createRoot(document.body.appendChild(document.createElement("div")));
+  try {
+    await act(async () => {
+      root.render(
+        createElement(QueryClientProvider, { client }, createElement(CrewManagedSessionsFeed, { cwds })),
+      );
+    });
+    await act(async () => {
+      await client.refetchQueries({ queryKey: [HOST_CREWS, "managed", "/a"] });
+    });
+    expect(hostRead).toHaveBeenLastCalledWith("m", "crews.list", {
+      projectId: "p",
+      ...(managed ? { managedOnly: true } : { historyLimit: 1 }),
+    });
+  } finally {
+    act(() => root.unmount());
+    client.clear();
+  }
 });
 
 it("polling with unchanged data does not re-render the host component", async () => {

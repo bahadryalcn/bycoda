@@ -17,7 +17,8 @@ import {
   useDevelopmentLinkMachine,
 } from "../../connections/public/workspaceUrls";
 import { TranscriptSessionId } from "./TranscriptSessionId";
-import { openExternal } from "../../../platform/tauri/openExternal";
+import { isExternalUrl, openExternal } from "../../../platform/tauri/openExternal";
+import { hasControlCharacters } from "../../../shared/lib/controlCharacters";
 import {
   createContext,
   isValidElement,
@@ -93,7 +94,6 @@ import { resolveInboxMediaUrl } from "../../inbox/model/inboxMedia";
 import { isNoteImagePath } from "../../notes";
 import { InboxMedia } from "../../inbox/ui/InboxMedia";
 import { isLocalMediaPath, LocalMedia } from "./LocalMedia";
-import { mediaKind } from "../../files/public/mediaPreview";
 import { DocumentImage, ImageAltText } from "./DocumentImage";
 import { resolveDocumentImage } from "../../../shared/lib/paths";
 import { rehypeHoldImageSources, rehypeRestoreImageSources } from "./documentImageSources";
@@ -122,6 +122,7 @@ import { parseLocalSessionLink } from "../model/localSessionReference";
 import { LocalSessionReferenceLink } from "./LocalSessionReferenceLink";
 import { remarkLocalSessionLinks } from "./remarkLocalSessionLinks";
 import {
+  isLocalSessionLinkAddress,
   rehypeHoldLocalSessionLinks,
   rehypeRestoreLocalSessionLinks,
 } from "./localSessionLinkSources";
@@ -262,6 +263,7 @@ const FileOpenContext = createContext<{
 
 const RemoteMediaContext = createContext<{ enabled: boolean; base?: string }>({ enabled: false });
 const LocalMediaContext = createContext(false);
+const MarkdownLinkLabelContext = createContext(false);
 
 // What DirectionalBlock needs to pick each block's rehype plugins. The plugin
 // list handed to Streamdown never changes, so a reply that stops streaming
@@ -312,6 +314,9 @@ function MarkdownLink({
   const fileIsDir = fileSlash || fileVerifiedDir;
   const fileChip = file ? fileReferenceChip(fileLeaf, fileIsDir) : undefined;
   const sessionReference = href ? parseLocalSessionLink(href) : null;
+  const labelContent = (
+    <MarkdownLinkLabelContext.Provider value>{children}</MarkdownLinkLabelContext.Provider>
+  );
   if (href && sessionReference) {
     return (
       <LocalSessionReferenceLink
@@ -320,11 +325,12 @@ function MarkdownLink({
         reference={sessionReference}
         className={className}
       >
-        {children}
+        {labelContent}
       </LocalSessionReferenceLink>
     );
   }
-  const mediaUrl = allowRemoteMedia && href ? resolveInboxMediaUrl(href, remoteBase) : null;
+  const mediaUrl =
+    previewMedia && allowRemoteMedia && href ? resolveInboxMediaUrl(href, remoteBase) : null;
   if (mediaUrl) {
     return <InboxMedia src={mediaUrl} alt={label} />;
   }
@@ -373,10 +379,10 @@ function MarkdownLink({
       {machine ? `${machine} · ` : null}
       {file ? (
         <FileReferenceBody name={fileLeaf} isDir={fileIsDir}>
-          {children}
+          {labelContent}
         </FileReferenceBody>
       ) : (
-        children
+        labelContent
       )}
     </Link>
   );
@@ -432,19 +438,35 @@ function scrollToMessageAnchor(link: Element, id: string) {
 
 type MarkdownCodeProps = ComponentProps<"code"> & { node?: unknown };
 
+function inlineWebLink(text: string): string | undefined {
+  const href = text.trim();
+  if (
+    /^(?:https?:\/\/[^/?#]|mailto:[^?])/i.test(href) &&
+    !/[\s<>\\]/.test(href) &&
+    !hasControlCharacters(href) &&
+    !isLocalSessionLinkAddress(href) &&
+    isExternalUrl(href)
+  ) {
+    return href;
+  }
+}
+
 function MarkdownCode({ children, className, node, onContextMenu, ...props }: MarkdownCodeProps) {
-  useLocale();
+  const t = useT();
   const incomplete = useIsCodeFenceIncomplete();
   const block = Object.prototype.hasOwnProperty.call(props, "data-block");
   const { cwd, onOpenFile, onFileContextMenu } = useContext(FileOpenContext);
   const localMedia = useContext(LocalMediaContext);
+  const inLinkLabel = useContext(MarkdownLinkLabelContext);
   const resolveFile = useWorkspaceFileResolver();
   const text = block ? "" : textContent(children);
+  const href = !inLinkLabel ? inlineWebLink(text) : undefined;
+  const canBeFile = !block && !inLinkLabel && !href;
   const slashCommand = /^\/[\p{L}\p{N}_-]+$/u.test(text.trim());
-  const fileName = inlineFileName(text);
+  const fileName = canBeFile ? inlineFileName(text) : undefined;
   const reference = /^[\p{L}\p{N}_-]+$/u.test(text.trim()) ? `./${text.trim()}` : text;
   const candidate =
-    !block &&
+    canBeFile &&
     !slashCommand &&
     text.length <= 4096 &&
     /[\\/]/.test(reference) &&
@@ -453,6 +475,7 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
       : undefined;
   const [verified, setVerified] = useState<{ path: string; isDir: boolean }>();
   const ambiguousPath = candidate?.path;
+  // Only the matching filesystem result may turn an ambiguous literal into a file link.
   useEffect(() => {
     if (!ambiguousPath) return;
     let cancelled = false;
@@ -478,50 +501,81 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
       (/[\\/]$/.test(text.trim()) || (!!verified && verified.path === file.path && verified.isDir));
     const fileChip = file ? fileReferenceChip(leafName(file.path), fileIsDir) : undefined;
     const open = file && onOpenFile ? () => onOpenFile(file.path, file.navigation) : undefined;
-    const span = (
-      <span className="inline-flex max-w-full items-center align-baseline">
-        <Code
-          {...props}
-          // A file reference brings its own tinted chip; other inline code keeps the neutral one.
-          variant={fileChip ? "plain" : "chip"}
-          size="caption"
-          dir="ltr"
-          {...fileChip}
-          className={`inline-flex items-center gap-1 max-w-full [overflow-wrap:anywhere] align-baseline ${
-            fileChip?.className ?? ""
-          } ${className ?? ""}`}
-          role={open ? "link" : undefined}
-          tabIndex={open ? 0 : undefined}
-          onClick={open}
-          onContextMenu={(event) => {
-            onContextMenu?.(event);
-            if (event.defaultPrevented || !file || !onFileContextMenu) return;
-            onFileContextMenu(event, file.path, file.navigation);
-          }}
-          onKeyDown={
-            open
-              ? (event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    open();
-                  }
+    const code = (
+      <Code
+        {...props}
+        // A file reference brings its own tinted chip; other inline code keeps the neutral one.
+        variant={fileChip ? "plain" : "chip"}
+        size="caption"
+        dir="ltr"
+        {...fileChip}
+        className={`inline-flex items-center gap-1 min-w-0 max-w-full [overflow-wrap:anywhere] align-baseline ${
+          fileChip?.className ?? ""
+        } ${className ?? ""}`}
+        role={open ? "link" : undefined}
+        tabIndex={open ? 0 : undefined}
+        onClick={open}
+        onContextMenu={(event) => {
+          onContextMenu?.(event);
+          if (event.defaultPrevented || !file || !onFileContextMenu) return;
+          onFileContextMenu(event, file.path, file.navigation);
+        }}
+        onKeyDown={
+          open
+            ? (event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  open();
                 }
-              : undefined
-          }
-        >
-          {file ? (
-            <FileReferenceBody name={leafName(file.path)} isDir={fileIsDir}>
-              {children}
-            </FileReferenceBody>
-          ) : (
-            children
-          )}
-        </Code>
+              }
+            : undefined
+        }
+      >
+        {file ? (
+          <FileReferenceBody name={leafName(file.path)} isDir={fileIsDir}>
+            {children}
+          </FileReferenceBody>
+        ) : (
+          children
+        )}
+      </Code>
+    );
+    // The outer link owns labels containing Markdown code. Interactive children would
+    // compete with that destination and make the resulting anchor invalid.
+    if (inLinkLabel) return code;
+    const span = (
+      <span className="inline-flex max-w-full items-center gap-1 align-baseline">
+        {href ? (
+          <MarkdownLink href={href} className="min-w-0" dir="ltr" previewMedia={false}>
+            {code}
+          </MarkdownLink>
+        ) : (
+          code
+        )}
+        {text ? (
+          <span data-inline-code-copy="" className="shrink-0 select-none">
+            <CopyButton
+              motion="none"
+              size="xs"
+              iconOnly
+              label={href ? t("Copy link") : t("Copy value")}
+              resetKeys={[text]}
+              text={text}
+            />
+          </span>
+        ) : null}
       </span>
     );
-    // A video or audio path written as code plays above its path, like a linked one.
-    return localMedia && file && mediaKind(file.path) && isLocalMediaPath(file.path) ? (
-      <LocalMedia key={file.path} path={file.path} label={fileName || text} fallback={span} />
+    // Use the same local preview for a media path written as code or as a link.
+    return localMedia && file && isLocalMediaPath(file.path) ? (
+      <LocalMedia
+        key={file.path}
+        path={file.path}
+        label={fileName || text}
+        onOpen={open}
+        onContextMenu={(event) => onFileContextMenu?.(event, file.path, file.navigation)}
+        fallback={span}
+      />
     ) : (
       span
     );
@@ -902,7 +956,11 @@ function MarkdownTable(props: ComponentProps<typeof defaultComponents.table>) {
   // as it is shown, and links and inline code come out as their text.
   const getMarkdown = useCallback(() => {
     const table = shell.current?.querySelector<HTMLElement>('table[data-streamdown="table"]');
-    return table ? tableDataToMarkdown(extractTableDataFromElement(table)) : "";
+    if (!table) return "";
+    const content = table.cloneNode(true) as HTMLElement;
+    // Strip the inline controls and their live confirmations from exported cell text.
+    content.querySelectorAll("[data-inline-code-copy]").forEach((action) => action.remove());
+    return tableDataToMarkdown(extractTableDataFromElement(content));
   }, []);
   return (
     <div ref={shell} className="markdown-table-shell">

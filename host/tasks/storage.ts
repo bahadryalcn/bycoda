@@ -275,9 +275,10 @@ export async function listCrewRun(
   context: TaskContext,
   runId: string,
   projectId: string,
+  repairNotes = true,
 ): Promise<HostTask[]> {
   await context.ready;
-  return await context.store.db.scope(async () => {
+  const read = async () => {
     const rows = await context.store.db
       .prepare(
         "SELECT value FROM tasks WHERE CASE WHEN json_valid(value) THEN json_extract(value,'$.crewRunId') END=?",
@@ -287,9 +288,26 @@ export async function listCrewRun(
     for (const row of rows) {
       const task = JSON.parse(String(row.value)) as HostTask;
       if (task.crewRunId === runId && task.projectId === projectId)
-        tasks.push(await context.withReviewNotes(task));
+        tasks.push(task);
     }
     return tasks.sort((a, b) => a.createdAt - b.createdAt);
+  };
+  const tasks = await context.store.db.readScope(read);
+  if (
+    !repairNotes ||
+    tasks.every(
+      (task) =>
+        task.reviewNotes !== undefined &&
+        coalesceReviewNotes(task.reviewNotes).length === task.reviewNotes.length,
+    )
+  )
+    return tasks;
+  // Legacy note repair can write. Read again under the writer before repairing a changed task.
+  return context.store.db.scope(async () => {
+    const current = await read();
+    const repaired: HostTask[] = [];
+    for (const task of current) repaired.push(await context.withReviewNotes(task));
+    return repaired;
   });
 }
 

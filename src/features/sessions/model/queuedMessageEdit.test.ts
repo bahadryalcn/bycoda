@@ -100,7 +100,7 @@ describe("addDraftAttachments", () => {
     });
     expect(result.draft.attachments).toHaveLength(20);
     expect(result.draft.attachments.some((item) => item.id === "f0")).toBe(false);
-    expect(result.draft.text).toBe("[Image 20 · new · 1 B]");
+    expect(result.draft.text).toBe("[Image 20 · new · 1 B] ");
   });
   it("appends the files and puts their tokens at the caret", () => {
     const draft = { text: "hello", attachments: [file("x")] };
@@ -109,7 +109,7 @@ describe("addDraftAttachments", () => {
       end: 5,
     });
     expect(result.draft.attachments.map((f) => f.id)).toEqual(["x", "y", "d"]);
-    expect(result.draft.text).toBe("hello [Image 2 · y · 1 B] [File 1 · d · 1 B]");
+    expect(result.draft.text).toBe("hello [Image 2 · y · 1 B] [File 1 · d · 1 B] ");
     expect(result.caret).toBe(result.draft.text.length);
   });
 

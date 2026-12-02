@@ -28,17 +28,25 @@ export async function assertUniqueProviderAccount(account: ProviderAccount): Pro
       "identityUnverified",
       "Could not verify the signed-in account. Please try again.",
     );
-  const existing = providerAccounts(account.provider).filter((entry) => entry.id !== account.id);
-  const identities = await Promise.all(
-    existing.map((entry) => readProviderAccountIdentity(entry.provider, entry.id)),
-  );
-  const duplicate = existing.find((_, index) => sameSignedInIdentity(identity, identities[index]));
+  const duplicate = await findDuplicateProviderAccount(account, identity);
   if (duplicate)
     throw new ProviderAccountError(
       "duplicate",
       `This account is already added as “${duplicate.label}”.`,
       { label: duplicate.label },
     );
+}
+
+export async function findDuplicateProviderAccount(
+  account: Pick<ProviderAccount, "provider" | "id">,
+  identity: ProviderAccountIdentity | null | undefined,
+): Promise<ProviderAccount | undefined> {
+  if (!identity?.email?.trim()) return undefined;
+  const existing = providerAccounts(account.provider).filter((entry) => entry.id !== account.id);
+  const identities = await Promise.all(
+    existing.map((entry) => readProviderAccountIdentity(entry.provider, entry.id)),
+  );
+  return existing.find((_, index) => sameSignedInIdentity(identity, identities[index]));
 }
 
 const registering = new Set<string>();
@@ -48,25 +56,33 @@ export async function registerProviderAccount(
   account: ProviderAccount,
   signal?: AbortSignal,
 ): Promise<void> {
+  return withProviderAccountRegistration(account.provider, () => register(account, signal), signal);
+}
+
+/** Serialize account additions across the provider's login and terminal-profile flows. */
+export async function withProviderAccountRegistration<T>(
+  provider: ProviderAccount["provider"],
+  operation: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   signal?.throwIfAborted();
-  if (registering.has(account.provider))
+  if (registering.has(provider))
     throw new ProviderAccountError(
       "registrationInProgress",
       "An account sign-in is already in progress for this provider.",
     );
-  registering.add(account.provider);
+  registering.add(provider);
   try {
     if (typeof navigator !== "undefined" && navigator.locks) {
-      await navigator.locks.request(
-        `bycoda-account-registration:${account.provider}`,
+      return await navigator.locks.request(
+        `bycoda-account-registration:${provider}`,
         { signal },
-        () => register(account, signal),
+        operation,
       );
-    } else {
-      await register(account, signal);
     }
+    return await operation();
   } finally {
-    registering.delete(account.provider);
+    registering.delete(provider);
   }
 }
 

@@ -12,6 +12,7 @@ import {
   notificationProjectsSnapshot,
   notificationProjectsViewSnapshot,
   knownNotificationProjectSelectionFrom,
+  type NotificationProject,
 } from "./notificationProjects";
 
 beforeEach(() => localStorage.clear());
@@ -122,6 +123,44 @@ it("includes requested paths and provider-only catalog projects", () => {
   expect(
     knownNotificationProjectSelection(["/work/app"]).projects.map((project) => project.id),
   ).toEqual(["linear:project:roadmap", "local:/work/app"]);
+});
+
+it("joins a large catalog with one scan of its stored paths", () => {
+  const paths = Array.from({ length: 64 }, (_, index) => `/work/project-${index}`);
+  const readPaths = vi.fn((path: string) => [path]);
+  const stored: NotificationProject[] = paths.map((path, index) => ({
+    id: `repository-${index}`,
+    name: "Cached name",
+    detail: path,
+    kind: "repository",
+    get paths() {
+      return readPaths(path);
+    },
+  }));
+  const projects = knownNotificationProjectSelectionFrom(paths, stored, {
+    [projectKey(paths[0])]: "Current name",
+  }).projects;
+  expect(projects.map((project) => project.id)).toEqual(stored.map((project) => project.id));
+  expect(projects[0].name).toBe("Current name");
+  // One catalog read and one copy of the matches returned to the caller.
+  expect(readPaths.mock.calls.length).toBeLessThanOrEqual(2 * paths.length);
+});
+
+it("preserves first-match precedence when catalog paths overlap", () => {
+  const path = "G:/Projects/App";
+  const first: NotificationProject = {
+    id: "first",
+    name: "First catalog entry",
+    detail: "Repository",
+    kind: "repository",
+    paths: [path],
+  };
+  const second = { ...first, id: "second", name: "Second catalog entry" };
+  expect(
+    knownNotificationProjectSelectionFrom(["g:\\projects\\app"], [first, second], {
+      [projectKey(path)]: "Rail name",
+    }).projects,
+  ).toEqual([{ ...first, name: "Rail name" }, second]);
 });
 
 it("uses the same local ID when Inbox enriches a path with repository metadata", () => {

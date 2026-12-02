@@ -9,8 +9,10 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { TabStrip } from "../../../shared/ui/Tabs";
 import { TextField } from "../../../shared/ui/TextField";
 import {
+  CalendarDays,
   ChartBreakoutSquare,
   CheckList,
+  Clock,
   LayoutGrid,
   ListBullet,
   MoreHorizontal,
@@ -22,7 +24,7 @@ import { sprintProjectKey } from "../model/hostSprints";
 import { TaskToolbarFilters, type TaskToolbarFilterProps } from "./TaskToolbarFilters";
 import { TaskBoardProblem, type TaskBoardProblemProps } from "./TasksViewDialogs";
 
-/** The Work tool's tabs. Repeats follows the workspace route, so it is never retained here. */
+/** Automations follows the workspace route. */
 export type TaskSection = "backlog" | "repeats" | "sprints";
 /** The retained tab; "reports" is the former name of Sprints. */
 export type RetainedTaskSection = "backlog" | "sprints" | "reports";
@@ -102,7 +104,7 @@ export function TaskCreationSplit({ create, epic }: Pick<TaskToolbarProps, "crea
       variant="primary"
       size="sm"
       type="button"
-      label={t("New task")}
+      label={t("New work")}
       menuLabel={t("More creation options")}
       startIcon={<Plus className="icon-sm" />}
       onClick={create.onCreate}
@@ -140,106 +142,122 @@ export function TaskToolbar({
     <header
       {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "task-board-toolbar")}
       data-remote-data-state={phase}
+      data-compact-toolbar={!search.visible && !view.visible ? "" : undefined}
     >
       <Heading size="page" className="sr-only">
         {t("Work")}
       </Heading>
-      <TabStrip
-        label={t("Work sections")}
-        value={section}
-        items={[
-          {
-            value: "backlog",
-            label: t("Work items"),
-            count: newReviewNotes || undefined,
-            countLabel:
-              newReviewNotes === 1
-                ? t("{p0} new review note", { p0: newReviewNotes })
-                : t("{p0} new review notes", { p0: newReviewNotes }),
-          },
-          { value: "repeats", label: t("Repeats") },
-          { value: "sprints", label: t("Sprints") },
-        ]}
-        onValueChange={onSection}
-      />
-      <div className="task-board-actions">
-        {problem ? <TaskBoardProblem {...problem} /> : null}
-        {search.visible ? (
-          <TextField
-            fieldClassName="task-search-field"
-            label={t("Search tasks")}
-            hideLabel
-            placeholder={t("Search tasks")}
-            type="search"
-            value={search.value}
-            onChange={(event) => search.onChange(event.currentTarget.value)}
-          />
+      <div className="task-board-navigation">
+        <TabStrip
+          label={t("Work sections")}
+          value={section}
+          items={[
+            {
+              value: "backlog",
+              label: t("Work items"),
+              icon: <CheckList aria-hidden className="icon-sm" />,
+              count: newReviewNotes || undefined,
+              countLabel:
+                newReviewNotes === 1
+                  ? t("{p0} new review note", { p0: newReviewNotes })
+                  : t("{p0} new review notes", { p0: newReviewNotes }),
+            },
+            {
+              value: "sprints",
+              label: t("Sprints"),
+              icon: <CalendarDays aria-hidden className="icon-sm" />,
+            },
+            {
+              value: "repeats",
+              label: t("Automations"),
+              icon: <Clock aria-hidden className="icon-sm" />,
+            },
+          ]}
+          onValueChange={onSection}
+        />
+        {section !== "repeats" ? (
+          <div className="task-board-commands">
+            <Button
+              variant="ghost"
+              size="sm"
+              iconOnly
+              label={t("More actions")}
+              aria-haspopup="menu"
+              aria-expanded={!!menuAnchor}
+              onClick={(event) => setMenuAnchor(event.currentTarget)}
+            >
+              <MoreHorizontal className="icon-sm" />
+            </Button>
+            {create.visible ? <TaskCreationSplit create={create} epic={epic} /> : null}
+          </div>
         ) : null}
-        {filters.visible ? <TaskToolbarFilters {...filters} /> : null}
-        {view.visible ? (
-          <SegmentedControl
-            label={t("Task view")}
-            value={view.list ? "list" : "board"}
-            options={[
-              {
-                value: "list",
-                label: t("List view"),
-                icon: <ListBullet className="icon-sm" />,
-                iconOnly: true,
-              },
-              {
-                value: "board",
-                label: t("Board view"),
-                icon: <LayoutGrid className="icon-sm" />,
-                iconOnly: true,
-              },
-            ]}
-            onValueChange={(value) => view.onList(value === "list")}
-          />
-        ) : null}
-        {section === "repeats" ? null : (
-          <Button
-            variant="ghost"
-            size="sm"
-            iconOnly
-            label={t("More actions")}
-            aria-haspopup="menu"
-            aria-expanded={!!menuAnchor}
-            onClick={(event) => setMenuAnchor(event.currentTarget)}
-          >
-            <MoreHorizontal className="icon-sm" />
-          </Button>
-        )}
-        {menuAnchor && section !== "repeats" ? (
-          <DropdownMenu
-            anchor={menuAnchor}
-            label={t("More actions")}
-            items={[
-              ...(select.visible
-                ? [
-                    {
-                      kind: "item" as const,
-                      id: "select",
-                      label: t("Select tasks"),
-                      checked: select.active,
-                      disabled: select.disabled,
-                      icon: <CheckList className="icon-sm" />,
-                    },
-                  ]
-                : []),
-              {
-                kind: "item",
-                id: "metrics",
-                label: t("Compare accepted results"),
-                icon: <ChartBreakoutSquare className="icon-sm" />,
-              },
-            ]}
-            onClose={() => setMenuAnchor(null)}
-            onPick={(id) => (id === "select" ? select.onToggle() : menu.onPick(id))}
-          />
-        ) : null}
-        {create.visible ? <TaskCreationSplit create={create} epic={epic} /> : null}
       </div>
+      {problem || search.visible || filters.visible || view.visible ? (
+        <div className="task-board-actions">
+          {problem ? <TaskBoardProblem {...problem} /> : null}
+          {search.visible ? (
+            <TextField
+              fieldClassName="task-search-field"
+              label={t("Search tasks")}
+              hideLabel
+              placeholder={t("Search tasks")}
+              type="search"
+              value={search.value}
+              onChange={(event) => search.onChange(event.currentTarget.value)}
+            />
+          ) : null}
+          {filters.visible ? <TaskToolbarFilters {...filters} /> : null}
+          {view.visible ? (
+            <SegmentedControl
+              label={t("Task view")}
+              value={view.list ? "list" : "board"}
+              options={[
+                {
+                  value: "list",
+                  label: t("List view"),
+                  icon: <ListBullet className="icon-sm" />,
+                  iconOnly: true,
+                },
+                {
+                  value: "board",
+                  label: t("Board view"),
+                  icon: <LayoutGrid className="icon-sm" />,
+                  iconOnly: true,
+                },
+              ]}
+              onValueChange={(value) => view.onList(value === "list")}
+            />
+          ) : null}
+        </div>
+      ) : null}
+      {menuAnchor && section !== "repeats" ? (
+        <DropdownMenu
+          anchor={menuAnchor}
+          label={t("More actions")}
+          items={[
+            ...(select.visible
+              ? [
+                  {
+                    kind: "item" as const,
+                    id: "select",
+                    label: t("Select tasks"),
+                    checked: select.active,
+                    disabled: select.disabled,
+                    icon: <CheckList className="icon-sm" />,
+                  },
+                ]
+              : []),
+            {
+              kind: "item",
+              id: "metrics",
+              label: t("Compare accepted results"),
+              icon: <ChartBreakoutSquare className="icon-sm" />,
+            },
+          ]}
+          onClose={() => setMenuAnchor(null)}
+          onPick={(id) => (id === "select" ? select.onToggle() : menu.onPick(id))}
+        />
+      ) : null}
     </header>
   );
 }

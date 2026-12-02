@@ -8,6 +8,7 @@ import { PickerList } from "../../../shared/ui/picker";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { type ProviderAccountProvider } from "../../providers/model/providerAccounts";
 import { useProviderAccounts } from "../../providers/public/useProviderAccounts";
+import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
 import { AccountColorDot } from "../../providers/ui/AccountColorDot";
 
 /** Recover an existing conversation without silently choosing a different identity. */
@@ -23,7 +24,7 @@ export function ProviderAccountRecoveryDialog({
   onClose: () => void;
 }) {
   const t = useT();
-  const accounts = useProviderAccounts(provider);
+  const accounts = distinctProviderAccounts(useProviderAccounts(provider));
   const [busy, setBusy] = useState(false);
   const [pendingAccount, setPendingAccount] = useState<string | null>(null);
   const selecting = useRef(false);

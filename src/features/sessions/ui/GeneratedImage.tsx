@@ -24,10 +24,14 @@ const KNOWN_HEIGHT_LIMIT = 200;
  * Keeps the visible transcript still when this image changes height entirely
  * above the viewport (scroll anchoring is disabled on the transcript).
  */
-function useAboveViewportCompensation(ref: { current: HTMLElement | null }, key: string) {
+function useAboveViewportCompensation(
+  ref: { current: HTMLElement | null },
+  key: string,
+  gallery: boolean,
+) {
   useEffect(() => {
     const element = ref.current;
-    if (!element || typeof ResizeObserver === "undefined") return;
+    if (gallery || !element || typeof ResizeObserver === "undefined") return;
     let previous = element.offsetHeight;
     const observer = new ResizeObserver(() => {
       const height = element.offsetHeight;
@@ -59,7 +63,7 @@ function useAboveViewportCompensation(ref: { current: HTMLElement | null }, key:
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [ref, key]);
+  }, [ref, key, gallery]);
 }
 
 /** The session reader (remote Host) wins over a local path, like the preview. */
@@ -92,9 +96,11 @@ type State =
 export function GeneratedImage({
   image,
   generation,
+  gallery = false,
 }: {
   image?: GeneratedImageMeta;
   generation?: ImageGenerationMeta;
+  gallery?: boolean;
 }) {
   const t = useT();
   const [state, setState] = useState<State>({ status: "loading" });
@@ -108,7 +114,7 @@ export function GeneratedImage({
     box.current = element;
     nearBoxRef.current = element;
   };
-  useAboveViewportCompensation(box, generation?.itemId ?? image?.path ?? "");
+  useAboveViewportCompensation(box, generation?.itemId ?? image?.path ?? "", gallery);
 
   useEffect(() => {
     // Read only after the provider publishes the asset and the frame nears the viewport.
@@ -144,7 +150,9 @@ export function GeneratedImage({
   const ready = image && state.status === "ready";
   const alt = image?.alt || image?.name || "";
   const loadingHeight =
-    !generation && image && state.status === "loading" ? knownHeights.get(image.path) : undefined;
+    !gallery && !generation && image && state.status === "loading"
+      ? knownHeights.get(image.path)
+      : undefined;
   return (
     <div
       ref={attachBox}
@@ -162,17 +170,19 @@ export function GeneratedImage({
       ) : state.status === "error" ? (
         <InlineError>{t("Could not open generated image.")}</InlineError>
       ) : (
-        <div className="min-w-0 px-4 py-3">
+        <div className={gallery ? "min-w-0" : "min-w-0 px-4 py-3"}>
           <div
             {...surfaceAttributes(
               { frame: "card", radius: "card" },
-              generation
+              gallery
+                ? "relative aspect-video w-full overflow-hidden"
+                : generation
                 ? "relative overflow-hidden"
                 : ready
                   ? "w-fit max-w-full overflow-hidden"
                   : "aspect-video w-[min(100%,32.5rem)] overflow-hidden",
             )}
-            data-generated-image-fixed-frame={generation ? "" : undefined}
+            data-generated-image-fixed-frame={generation && !gallery ? "" : undefined}
             data-generated-image-placeholder={ready ? undefined : ""}
             style={
               generation?.aspectRatio === undefined
@@ -188,7 +198,7 @@ export function GeneratedImage({
                 variant="item"
                 type="button"
                 onClick={() => setOpen(true)}
-                className={generation ? "absolute inset-0 max-w-full" : "max-w-full"}
+                className={generation || gallery ? "absolute inset-0 max-w-full" : "max-w-full"}
               >
                 <img
                   src={state.url}
@@ -197,16 +207,16 @@ export function GeneratedImage({
                   decoding="async"
                   draggable={false}
                   className={
-                    generation
+                    generation || gallery
                       ? "block size-full object-contain"
                       : "mx-auto block h-auto w-auto max-h-[min(50dvh,480px)] max-w-full object-contain"
                   }
                 />
               </Button>
-            ) : generation ? (
+            ) : generation || gallery ? (
               <Skeleton
                 delay={false}
-                label={generation.status === "running" ? t("Generating image…") : undefined}
+                label={generation?.status === "running" ? t("Generating image…") : undefined}
                 className="absolute inset-0"
                 placeholder={<SkeletonBar height="100%" className="absolute inset-0" />}
               />

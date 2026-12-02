@@ -878,12 +878,17 @@ already lives on this computer's Host.
 An agent that needs a credential calls `secrets.request` with a `requestId`, a `name`
 such as `NPM_TOKEN`, and a `purpose`. bycoda shows a masked dialog in the source
 conversation, or in the application confirmation when that conversation is not visible.
+Keep the conversation open in bycoda on its Host computer. The tab can be in the
+background or in another desktop window.
 The source Host rechecks the original request before opening the input and before saving
 the value; another device or a revoked request cannot authorize it.
 The owner types the value there. Secrets persist per project until the owner removes
-them in Settings > Secrets. If a secret with the same name already exists in the project,
-`secrets.request` reuses it without asking; pass `replace: true` to ask the owner for a new
-value. The agent receives only a `secretRef` and its name. If the owner cancels, or does
+them in Settings > Secrets. The Host derives a prefix from the project. For example,
+`RESEND_API_KEY` in Clinic is saved as `CLINIC_RESEND_API_KEY`. Use a credential name
+that identifies the deployment environment or account when the project uses more than one.
+A matching credential in the same project is reused. Pass `replace: true` to request a
+new value. Existing unprefixed credentials keep their references and get the project
+prefix when replaced. The agent receives only a `secretRef` and its name. If the owner cancels, or does
 not answer within about four minutes, the result is `cancelled`.
 
 Settings > Secrets lists metadata from this computer's local Host, grouped by
@@ -897,7 +902,9 @@ the open form with a length error until corrected; it is not truncated or submit
 The draft exists only in memory. Cancelling or closing the request discards it.
 
 `secrets.run` runs a command in the project with the secrets injected as environment
-variables and returns output with the secret values redacted. Use it first. When a command
+variables and returns output with the secret values redacted. Map each expected environment
+variable to its reference. For example, map `RESEND_API_KEY` to the reference for
+`CLINIC_RESEND_API_KEY`. When a command
 must run in the agent's own shell, `secrets.materialize` writes the value to an owner-only
 file and returns its path; the file is deleted after 10 minutes. Values are stored in the
 operating system's credential vault, not in the chat or the transcript. Tool results
@@ -905,6 +912,9 @@ returned to agents show saved values as `[secret:<name>]`. Repeating the same `r
 returns the earlier result without asking again.
 
 ## Where approvals appear
+
+Moving a conversation to another window ends its pending approval. A fresh
+request can open in the destination window.
 
 Required approvals appear inside the source conversation when it is visible, or in an application confirmation when it is not. SSH, MCP tool calls, desktop actions, management, Inbox, Room delegation, file access, privacy recovery and quit confirmations use this flow. The exact target and operation remain visible. Expired requests, closed source windows and changed privacy scope cannot authorize work. Application-owned approvals never fall back to an operating-system or browser confirmation dialog; system permission prompts and file pickers remain platform-owned.
 

@@ -138,11 +138,11 @@ import { StewardsSection, useTaskStewards } from "./TaskStewards";
 import { TaskCountChips, useTaskCountsRequest } from "./TaskSummaryPanel";
 
 type Props = {
-  /** Reveals the automation that started a task on the Repeats tab. */
+  /** Reveals the automation that started a task on the Automations tab. */
   onOpenAutomation?: (target: AutomationOpenTarget) => void;
-  /** The Repeats tab's automation list; the workspace owns its launch handlers. */
+  /** The workspace owns the Automations tab's launch handlers. */
   repeats?: ReactNode;
-  /** Whether Repeats is shown. The workspace routes it so links and Back reach it. */
+  /** Whether Automations is shown. The workspace routes it for deep links and Back. */
   repeatsOpen?: boolean;
   onRepeatsChange?: (open: boolean) => void;
   taskReveal?: import("../model/taskReveal").TaskRevealTarget & { token: number };
@@ -241,6 +241,21 @@ function TasksContent({
   const viewStateKey = `tasks:${cwd ? projectKey(cwd) : "global"}`;
   const lock = useLockSnapshot();
   const [projectFilter, setProjectFilter] = useState("all");
+  const [retainedSection, setRetainedSection] = useRetainedState<RetainedTaskSection>(
+    `${viewStateKey}:section`,
+    "backlog",
+  );
+  // Without a workspace route (tests, fixtures) the tab is local.
+  const [localRepeats, setLocalRepeats] = useState(false);
+  const repeatsActive = repeatsOpen ?? localRepeats;
+  const showRepeats = useStableCallback((open: boolean) =>
+    (onRepeatsChange ?? setLocalRepeats)(open),
+  );
+  const setSection = useStableCallback((value: RetainedTaskSection) => {
+    if (repeatsActive) showRepeats(false);
+    setRetainedSection(value);
+  });
+  const section: TaskSection = repeatsActive ? "repeats" : normalizeTaskSection(retainedSection);
   // The board query owns every confirmed collection. A mutation writes the
   // host's answer back through the put/remove functions, so a later poll cannot
   // roll it back; only drafts and selections below are local state.
@@ -254,7 +269,7 @@ function TasksContent({
     removeEpic,
     putSteward,
     removeSteward,
-  } = useTaskBoardQueries(projectFilter, { planningCatalog: true });
+  } = useTaskBoardQueries(projectFilter, { planningCatalog: true, stewardCatalog: repeatsActive });
   const ops = useTaskBoardOperations(refreshQueries);
   const {
     error,
@@ -322,22 +337,6 @@ function TasksContent({
     null,
   );
   const [machineFilter, setMachineFilter] = useRetainedState(`${viewStateKey}:machine`, "all");
-  const [retainedSection, setRetainedSection] = useRetainedState<RetainedTaskSection>(
-    `${viewStateKey}:section`,
-    "backlog",
-  );
-  // Without a workspace route (tests, fixtures) the tab is local.
-  const [localRepeats, setLocalRepeats] = useState(false);
-  const repeatsActive = repeatsOpen ?? localRepeats;
-  const showRepeats = useStableCallback((open: boolean) =>
-    (onRepeatsChange ?? setLocalRepeats)(open),
-  );
-  // Every jump to a task or sprint tab leaves Repeats.
-  const setSection = useStableCallback((value: RetainedTaskSection) => {
-    if (repeatsActive) showRepeats(false);
-    setRetainedSection(value);
-  });
-  const section: TaskSection = repeatsActive ? "repeats" : normalizeTaskSection(retainedSection);
   const [sprintFilter, setSprintFilter] = useRetainedState(`${viewStateKey}:sprint`, "");
   const [sourceFilter, setSourceFilter] = useRetainedState(`${viewStateKey}:source`, "all");
   const [crewFilter, setCrewFilter] = useRetainedState(`${viewStateKey}:crew`, "all");
@@ -348,21 +347,20 @@ function TasksContent({
     if (!boardRequest) return;
     setSourceFilter(boardRequest.source ?? "all");
     setCrewFilter(boardRequest.crewId ?? "all");
-    if (boardRequest.epic || boardRequest.task) {
-      setProjectFilter("all");
-      setSearchQuery("");
-      setStatusFilter("all");
-      setCountFilter(null);
-      setMachineFilter("all");
-      setSprintFilter("");
-      setEpicFilter(
-        boardRequest.epic
-          ? epicKey(boardRequest.epic.machineId, boardRequest.epic.epicId)
-          : ALL_EPICS,
-      );
-    }
-    if (boardRequest.task)
-      setSelectedKey(`${boardRequest.task.machineId}:${boardRequest.task.taskId}`);
+    setProjectFilter("all");
+    setSearchQuery("");
+    setStatusFilter("all");
+    setCountFilter(null);
+    setMachineFilter("all");
+    setSprintFilter("");
+    setEpicFilter(
+      boardRequest.epic
+        ? epicKey(boardRequest.epic.machineId, boardRequest.epic.epicId)
+        : ALL_EPICS,
+    );
+    setSelectedKey(
+      boardRequest.task ? `${boardRequest.task.machineId}:${boardRequest.task.taskId}` : null,
+    );
     setSection("backlog");
     consumeWorkBoardRequest(boardRequest);
   }, [
@@ -565,7 +563,7 @@ function TasksContent({
   ]);
   const stewards = useTaskStewards({
     ops,
-    scope: { cwd, recents, projectFilter, lock, machines, selectedProject },
+    scope: { cwd, recents, lock, selectedProject },
     stored: board.stewards,
     capable: stewardCapable,
     putSteward,
@@ -629,7 +627,7 @@ function TasksContent({
     (board.limitErrors.length ? t("Daily agent time is unavailable.") : null);
   // The epics listed as parent rows: the board's scope, then its state filter and chips. Their
   // tasks open under them; a task whose epic is not listed is a row of its own.
-  const scopedEpics = scopeEpics(epicList, {
+  const matchingEpics = scopeEpics(epicList, {
     tasks: visibleTasks,
     epicFilter,
     sourceFilter,
@@ -640,7 +638,10 @@ function TasksContent({
     sprintBoard,
     accessibleSprints,
     sprintFilter,
-  }).filter((epic) => epicMatchesState(epic, statusFilter, countFilter));
+  });
+  const scopedEpics = matchingEpics.filter((epic) =>
+    epicMatchesState(epic, statusFilter, countFilter),
+  );
   const outsideSprint = currentSprint
     ? epicTasksOutsideSprint(currentSprint, scopedEpics, visibleTasks, sprintBoard)
     : 0;
@@ -934,7 +935,7 @@ function TasksContent({
   const openCard = useStableCallback((key: string) => setSelectedKey(key));
   // A task opened from its epic or crew task is not a row of the filtered list.
   const selected = selectedKey
-    ? storedTasks.find((task) => `${task.machineId}:${task.id}` === selectedKey)
+    ? visibleTasks.find((task) => `${task.machineId}:${task.id}` === selectedKey)
     : undefined;
   // A task that is gone from the board takes its panel with it.
   if (selectedKey && !loading && !selected) setSelectedKey(null);
@@ -1228,10 +1229,12 @@ function TasksContent({
       {showTaskArea && !loading ? (
         <TaskCountChips
           tasks={scoped}
+          epics={matchingEpics}
           now={now}
           selected={countFilter}
           onSelect={(filter) => {
             setStatusFilter("all");
+            setCompactColumn("all");
             setCountFilter((value) => (value === filter ? null : filter));
           }}
           incomplete={Boolean(board.taskError || scoped.some((task) => task.stale))}
@@ -1305,6 +1308,12 @@ function TasksContent({
             setDraft(null);
             setError(null);
             refresh().catch(reportError);
+            if (result.kind === "automation") {
+              if (result.automationTarget && onOpenAutomation)
+                onOpenAutomation({ ...result.automationTarget, resetFilters: true });
+              else showRepeats(true);
+              return;
+            }
             const machineId = resolveTaskMachineId(machines, composed.cwd, composed.machineId);
             if (result.kind === "goal" && machineId) {
               setSection("backlog");
@@ -1375,6 +1384,19 @@ function TasksContent({
           saving={saving}
           acting={acting}
           now={now}
+          onBrowseSuggestions={(steward) => {
+            resetTaskFilters();
+            const machine = machineOptions.find((entry) => entry.id === steward.machineId);
+            setProjectFilter(
+              machine?.environmentId
+                ? taskProjectIdentity(machine.environmentId, steward.projectId)
+                : initialTaskProjectScope(steward.cwd),
+            );
+            setMachineFilter(steward.machineId);
+            setSourceFilter("steward");
+            setSelectedKey(null);
+            setSection("backlog");
+          }}
         />
         {repeats}
       </ToolPanel>
@@ -1504,7 +1526,18 @@ function TasksContent({
               {...actionsFor(selected)}
               onClose={() => setSelectedKey(null)}
               onSaveDetails={(title, prompt) => onSaveDetails(selected, title, prompt)}
-              planning={<SprintPlanningControls board={accessibleSprintBoard} tasks={[selected]} />}
+              planning={
+                <SprintPlanningControls
+                  board={accessibleSprintBoard}
+                  tasks={[selected]}
+                  onOpenSprint={(id) => {
+                    resetTaskFilters();
+                    setSprintFilter(id);
+                    setSelectedKey(null);
+                    setSection("sprints");
+                  }}
+                />
+              }
               assignments={crewAssignments(selected, storedTasks)}
               onOpenTask={(task) => openCard(`${task.machineId}:${task.id}`)}
             />

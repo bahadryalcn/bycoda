@@ -1,14 +1,17 @@
 /*
- * A project with a working agent reads at a glance: a soft active tint, and a band of light that pulses
- * across the row. A collapsed project group carries the same decoration for the work inside it. The layer
- * sits above the row's ground and state fills but below its content, so a custom row colour, hover and
- * selection all stay visible. Reduced motion and the no-shimmer performance switch keep the tint and stop
- * the sweep; the spinner and the "Working" name and tooltip carry the state as well.
- * Appearance > Motion picks the colour and strength (tokens in index.css) and the style: "steady" keeps the
- * tint without the pulse, "off" drops the row decoration and leaves the spinner.
+ * Project rows and collapsed project groups share a tint and an optional animated light layer.
+ * Paint both below the row content, keeping its custom color and interaction fills visible.
+ * Preview tiles opt into their own effect while sharing global color, strength and motion policy.
  */
 [data-project-working] {
   isolation: isolate;
+}
+
+[data-project-working]:dir(rtl) {
+  --working-row-sweep-end: -233.33%;
+  --working-row-ripple-center: 76%;
+  --working-row-ripple-origin: right;
+  --working-row-beacon-angle: 270deg;
 }
 
 [data-project-working]::before {
@@ -22,14 +25,81 @@
 }
 
 [data-project-working]::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  pointer-events: none;
-  background: var(--ui-working-row-sweep-layer);
-  animation: project-row-working-pulse 2.4s ease-in-out infinite alternate;
+  content: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-project-working]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background: var(--ui-working-row-sweep-layer);
+    /* Stepped transform and opacity keep repeated updates off the layout and paint paths. */
+    animation: project-row-working-pulse 2.4s steps(20, jump-none) infinite alternate;
+  }
+
+  :is(
+    :where(:root[data-working-indicator="sweep"])
+      [data-project-working]:not([data-working-preview]),
+    [data-working-preview="sweep"]
+  )::after {
+    inset-inline-end: 70%;
+    animation: project-row-working-sweep 2.8s steps(36, jump-none) infinite;
+  }
+
+  :is(
+    :where(:root[data-working-indicator="glow"]) [data-project-working]:not([data-working-preview]),
+    [data-working-preview="glow"]
+  )::after {
+    background: radial-gradient(ellipse at 50% 100%, var(--ui-working-row-sweep), transparent 75%);
+    animation: project-row-working-pulse 3.6s steps(24, jump-none) infinite alternate;
+  }
+
+  :is(
+    :where(:root[data-working-indicator="ripple"])
+      [data-project-working]:not([data-working-preview]),
+    [data-working-preview="ripple"]
+  )::after {
+    background: radial-gradient(
+      ellipse at var(--working-row-ripple-center, 24%) 50%,
+      var(--ui-working-row-sweep),
+      transparent 68%
+    );
+    transform-origin: var(--working-row-ripple-origin, left) center;
+    animation: project-row-working-ripple 3s steps(36, jump-none) infinite;
+  }
+
+  :is(
+    :where(:root[data-working-indicator="beacon"])
+      [data-project-working]:not([data-working-preview]),
+    [data-working-preview="beacon"]
+  )::after {
+    inset-inline-end: 78%;
+    background: linear-gradient(
+      var(--working-row-beacon-angle, 90deg),
+      var(--ui-working-row-sweep),
+      transparent
+    );
+    animation: project-row-working-beacon 2s steps(20, jump-none) infinite alternate;
+  }
+
+  [role="radio"] [data-working-preview]::after {
+    animation-delay: -1.2s;
+    animation-play-state: paused;
+  }
+
+  [role="radio"]:is([aria-checked="true"], :focus-visible) [data-working-preview]::after {
+    animation-play-state: running;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    [role="radio"]:hover [data-working-preview]::after {
+      animation-play-state: running;
+    }
+  }
 }
 
 @keyframes project-row-working-pulse {
@@ -41,17 +111,60 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  [data-project-working]::after {
-    display: none;
+@keyframes project-row-working-sweep {
+  from {
+    opacity: 0;
+    transform: translateX(0);
+  }
+  25%,
+  65% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translateX(var(--working-row-sweep-end, 233.33%));
   }
 }
 
-:root[data-working-indicator="off"] [data-project-working]::before,
-:root[data-working-indicator="off"] [data-project-working]::after,
-:root[data-working-indicator="steady"] [data-project-working]::after,
+@keyframes project-row-working-ripple {
+  from {
+    opacity: 0.85;
+    transform: scaleX(0.2);
+  }
+  70%,
+  to {
+    opacity: 0;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes project-row-working-beacon {
+  from {
+    opacity: 0.24;
+    transform: scaleY(0.48);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+:root[data-working-indicator="off"] [data-project-working]:not([data-working-preview])::before,
+:root[data-working-indicator="off"] [data-project-working]:not([data-working-preview])::after,
+:root[data-working-indicator="steady"] [data-project-working]:not([data-working-preview])::after,
+[data-working-preview="off"]::before,
+[data-working-preview="off"]::after,
+[data-working-preview="steady"]::after,
 :root[data-performance-no-shimmer] [data-project-working]::after,
-:root[data-decorative-motion="off"] [data-project-working]::after,
+:root[data-working-row-motion="off"] [data-project-working]:not([data-working-preview-motion="on"])::after,
+[data-working-preview-motion="off"]::after,
 :root[data-window-visible="off"] [data-project-working]::after {
   display: none;
+}
+
+@media (forced-colors: active) {
+  [data-project-working]::before,
+  [data-project-working]::after {
+    display: none;
+  }
 }

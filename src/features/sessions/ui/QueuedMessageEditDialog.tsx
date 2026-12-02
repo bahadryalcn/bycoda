@@ -44,7 +44,11 @@ import {
 } from "../model/attachments";
 import { collectSkippedAttachments } from "../model/attachmentSkips";
 import { beginAttachmentRead, type AttachmentReadCapacity } from "../model/attachmentReadCapacity";
-import { attachmentDraftTokens, insertAtSelection } from "../model/attachmentTokens";
+import {
+  attachmentDraftTokens,
+  insertAtSelection,
+  isStandaloneDraftReference,
+} from "../model/attachmentTokens";
 import {
   attachPastedImages,
   pastedImageText,
@@ -399,12 +403,13 @@ function QueueEditContent({
       } else revokeAttachment(file);
     }
     pendingCaret.current = result.caret;
-    // Text that already names its images: undo takes the tokens and the files back together.
-    if (pasteLayout?.caret) {
-      const at = { start: result.caret, end: result.caret };
-      const before = { ...draftRef.current, ...at };
+    if (el) {
+      const start = selection?.start ?? draftRef.current.text.length;
+      const end = selection?.end ?? start;
+      const after = { start: result.caret, end: result.caret };
+      const before = { ...draftRef.current, start, end };
       cuts.current = [
-        { before, after: { ...result.draft, ...at }, native: false },
+        { before, after: { ...result.draft, ...after }, native: false },
         ...cuts.current,
       ].slice(0, 12);
     }
@@ -423,7 +428,7 @@ function QueueEditContent({
   const insertToken = (token: string) => {
     const el = field.current;
     if (!el) return;
-    const edit = insertAtSelection(el.value, captureDraft(el), token);
+    const edit = insertAtSelection(el.value, captureDraft(el), token, true);
     change(edit.text, edit.caret);
     el.focus();
   };
@@ -496,8 +501,8 @@ function QueueEditContent({
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (isImeComposition(event.nativeEvent)) return;
     if (!parentChanged.canMutate()) return;
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "z") {
-      const undo = !event.shiftKey;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && /^[zy]$/i.test(event.key)) {
+      const undo = event.key.toLowerCase() === "z" && !event.shiftKey;
       const cut = findCut(undo);
       if (cut) {
         event.preventDefault();
@@ -647,6 +652,17 @@ function QueueEditContent({
     // A webview reports a pasted screenshot or copied file as text only (or
     // nothing); both live on the native clipboard.
     const text = data.getData("text/plain");
+    if (target && isStandaloneDraftReference(text, draftRef.current.attachments)) {
+      event.preventDefault();
+      const { start, end, value } = target;
+      const edit = insertAtSelection(value, { start, end }, text, true);
+      applyUndoableDraft(
+        event.currentTarget,
+        { ...draftRef.current, start, end },
+        editDraftText(draftRef.current, edit.text, edit.caret),
+      );
+      return;
+    }
     const paste =
       canAttach && !message && !isFileReferenceText(text)
         ? capturePastedTextAttachment(event.currentTarget, text)
@@ -692,9 +708,18 @@ function QueueEditContent({
     setCitations(citationsAfterEdit(value, edited.draft.text, citations));
     applyUndoableDraft(el, { ...before, start, end }, edited);
     pendingCaret.current = edited.caret;
-    const notice = () => settlePastedImages(paste, draftRef.current.text, 0).notice;
+    const settle = () => {
+      const current = draftRef.current;
+      const caret = pendingCaret.current ?? field.current?.selectionStart ?? current.text.length;
+      const result = settlePastedImages(paste, current.text, caret);
+      if (result.text !== current.text && alive.current && !saved.current) {
+        pendingCaret.current = result.caret;
+        updateDraft({ ...current, text: result.text });
+      }
+      return result.notice;
+    };
     if (!pasteNeedsRead(paste) || (!canAttach && !paste.longText)) {
-      setError(notice());
+      setError(settle());
       releasePastedImages(paste);
       return;
     }
@@ -723,7 +748,7 @@ function QueueEditContent({
         };
       },
     )
-      .then(() => addNotice(notice()))
+      .then(() => addNotice(settle()))
       .finally(() => releasePastedImages(paste));
   };
 

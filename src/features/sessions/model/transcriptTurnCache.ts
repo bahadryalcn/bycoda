@@ -1,6 +1,10 @@
-import { sameBlocksIgnoringStreamingText } from "./stableBlocks";
+import {
+  sameBlocksIgnoringStreamingText,
+  shallowArrayEqual,
+  streamingBlockUpdate,
+} from "./stableBlocks";
 import type { Block } from "./session";
-import { isHandoffCoveredBySwitch } from "./modelSwitchHistory";
+import { coveredHandoffBlocks } from "./modelSwitchHistory";
 import { groupTurnItems, groupTurnsStable, type TurnItem } from "./transcriptActivity";
 
 /** Reuse unchanged history while immutable updates replace the live blocks. */
@@ -9,25 +13,31 @@ export class TranscriptTurnCache {
   private managed = false;
   private grouped: Block[][] = [];
   private turns: Block[][] = [];
+  private coveredHandoffs = new Set<Block>();
   private items = new WeakMap<Block[], Map<boolean, TurnItem[]>>();
 
   group(blocks: Block[], managed = false): Block[][] {
     if (this.blocks === blocks && this.managed === managed) return this.turns;
+    const previous = this.blocks;
+    const update = previous && this.managed === managed && streamingBlockUpdate(previous, blocks);
     // Text-only streaming frames reuse every turn array but the live one.
     const grouped = groupTurnsStable(blocks, managed, this.grouped);
-    if (grouped !== this.grouped) {
-      this.grouped = grouped;
-      // A finished handoff the switch row above already names gets no divider of its own.
-      const shown = grouped.filter(
-        (turn) =>
-          !(
-            turn.length === 1 &&
-            turn[0].role === "handoff" &&
-            isHandoffCoveredBySwitch(blocks, blocks.indexOf(turn[0]))
-          ),
-      );
-      this.turns = shown.length === grouped.length ? grouped : shown;
+    if (update && previous) {
+      if (this.coveredHandoffs.delete(previous[update.index]))
+        this.coveredHandoffs.add(blocks[update.index]);
+    } else if (grouped.some((turn) => turn[0].role === "handoff")) {
+      this.coveredHandoffs = coveredHandoffBlocks(blocks);
+    } else {
+      this.coveredHandoffs.clear();
     }
+    const groupingChanged = grouped !== this.grouped;
+    if (!update || groupingChanged) {
+      const shown = this.coveredHandoffs.size
+        ? grouped.filter((turn) => !this.coveredHandoffs.has(turn[0]))
+        : grouped;
+      if (groupingChanged || !shallowArrayEqual(shown, this.turns)) this.turns = shown;
+    }
+    this.grouped = grouped;
     this.blocks = blocks;
     this.managed = managed;
     return this.turns;

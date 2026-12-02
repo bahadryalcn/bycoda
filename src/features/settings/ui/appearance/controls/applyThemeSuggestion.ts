@@ -1,6 +1,8 @@
 import { updateSessionListDisplay } from "../../../../sessions/public/sessionListDisplay";
 import { backgroundGradientChange } from "../../../model/backgroundGradient";
 import type { AppearancePreferences } from "../../../model/appearancePreferences";
+import { FILE_TONE_FIELDS } from "../../../model/appearancePreferences";
+import { saveGlassBlur } from "../../../model/glassBlur";
 import { saveTranscriptLayout } from "../../../model/appearance";
 import { saveDecorativeMotionEnabled } from "../../../model/decorativeMotion";
 import { loadInteractionTint, saveInteractionTint } from "../../../model/interactionTint";
@@ -43,6 +45,7 @@ function preferenceChanges(
     changes.terminalFont = type.terminalFont;
     changes.terminalFontSource = "custom";
   }
+  if (type?.terminalFontSource) changes.terminalFontSource = type.terminalFontSource;
   if (type?.terminalSize !== undefined) changes.terminalSize = type.terminalSize;
   if (type?.terminalWeight !== undefined) changes.terminalWeight = type.terminalWeight;
   if (type?.terminalLineHeight !== undefined) changes.terminalLineHeight = type.terminalLineHeight;
@@ -51,6 +54,7 @@ function preferenceChanges(
   if (ui?.accentReadability) changes.accentReadability = ui.accentReadability;
   const chat = suggestion.chat;
   if (chat?.width) changes.chatWidth = chat.width;
+  if (chat?.wordWrap !== undefined) changes.wordWrap = chat.wordWrap;
   if (chat?.surface) changes.transcriptSurface = chat.surface;
   if (chat?.surfaceOpacity !== undefined) changes.transcriptSurfaceOpacity = chat.surfaceOpacity;
   if (chat?.surfaceBlur !== undefined) changes.transcriptSurfaceBlur = chat.surfaceBlur;
@@ -61,6 +65,11 @@ function preferenceChanges(
   if (chat?.cards) changes.transcriptCards = chat.cards;
   if (chat?.actions) changes.transcriptActions = chat.actions;
   if (chat?.fileRefs) changes.transcriptFileRefs = chat.fileRefs;
+  for (const field of Object.values(FILE_TONE_FIELDS)) {
+    const tone = chat?.[field];
+    if (tone) changes[field] = tone;
+  }
+  if (suggestion.image?.layer !== undefined) changes.chatBackgroundLayer = suggestion.image.layer;
   return changes;
 }
 
@@ -70,6 +79,7 @@ function applyInterface(
 ) {
   if (ui.uiScale !== undefined) appearance.onUiScale(ui.uiScale);
   if (ui.diffPalette) appearance.onDiffPalette(ui.diffPalette);
+  if (ui.glassBlur !== undefined) saveGlassBlur(ui.glassBlur);
   const row = {
     ...(ui.rowDensity ? { density: ui.rowDensity } : {}),
     ...(ui.showModel !== undefined ? { showModel: ui.showModel } : {}),
@@ -86,11 +96,13 @@ function applyInterface(
     saveScrollbarStyle({ ...loadScrollbarStyle(), ...scrollbar });
   const tint = {
     ...(ui.tintSource ? { source: ui.tintSource } : {}),
+    ...(ui.tintColor ? { customColor: ui.tintColor } : {}),
     ...(ui.interactionStrength !== undefined ? { strength: ui.interactionStrength } : {}),
   };
   if (Object.keys(tint).length > 0) saveInteractionTint({ ...loadInteractionTint(), ...tint });
   const working = {
     ...(ui.workingColor ? { color: ui.workingColor } : {}),
+    ...(ui.workingCustomColor ? { customColor: ui.workingCustomColor } : {}),
     ...(ui.workingStyle ? { style: ui.workingStyle } : {}),
     ...(ui.workingStrength !== undefined ? { strength: ui.workingStrength } : {}),
   };
@@ -152,14 +164,18 @@ export function applyThemeSuggestion(
   // A suggestion is a whole new look: without its own gradient, the previous look's gradient
   // (tinted for other colours) is switched off instead of left behind.
   const background = loadWorkspaceBackground();
-  if (!suggestion.gradient && background.enabled) {
-    saveWorkspaceBackground(
-      { ...background, enabled: false },
-      { base: background, fields: ["enabled"] },
-    );
-  }
-  if (suggestion.gradient) {
-    const change = backgroundGradientChange(suggestion.gradient);
+  const change = {
+    ...(suggestion.gradient ? backgroundGradientChange(suggestion.gradient) : {}),
+    enabled: suggestion.background?.workspaceArtworkEnabled ?? Boolean(suggestion.gradient),
+    ...(suggestion.background?.workspaceArtworkStrength !== undefined
+      ? { strength: suggestion.background.workspaceArtworkStrength }
+      : {}),
+  };
+  if (
+    suggestion.gradient ||
+    change.enabled !== background.enabled ||
+    change.strength !== undefined
+  ) {
     saveWorkspaceBackground(
       { ...background, ...change },
       {

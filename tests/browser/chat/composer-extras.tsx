@@ -17,7 +17,7 @@ import {
 } from "../../../src/shared/model/host-contracts/delegation";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState, useRef, useEffect } from "react";
-import { ModelControlPills } from "../../../src/features/sessions/ui/ModelPicker";
+import { ModelControlPills, ModelPicker } from "../../../src/features/sessions/ui/ModelPicker";
 import { createRoot } from "react-dom/client";
 import { Composer } from "../../../src/features/sessions/ui/Composer";
 import {
@@ -141,7 +141,7 @@ const remoteAccountCatalog = new URLSearchParams(location.search).has("remote-ac
   ? {
       claude: [
         { id: "default", label: "Host default" },
-        { id: "mac-work", label: "Mac work" },
+        { id: "mac-work", label: "Mac work", isDefault: true },
         { id: "mac-review", label: "Mac review" },
         { id: "mac-personal", label: "Mac personal" },
       ],
@@ -873,6 +873,41 @@ function SurfaceProbeFixture() {
     </ModelSourceContext.Provider>
   );
 }
+function SingleAccountAdvisorFixture() {
+  const [values, setValues] = useState<Record<string, string>>({
+    [CROSS_ADVISOR_KEY]: encodeAdvisor({
+      harness: "claude",
+      model: "claude:opus-5-5",
+      providerAccountId: "default",
+      accountChosen: true,
+    })!,
+  });
+  const theme = new URLSearchParams(location.search).get("theme");
+  // The fixture follows the selected theme so both picker appearances can be captured.
+  useEffect(() => {
+    if (theme === "light" || theme === "dark") applyThemePreference(theme);
+  }, [theme]);
+  return (
+    <ModelSourceContext.Provider value={source}>
+      <main className="p-4">
+        <ModelPicker
+          harness="claude"
+          model="claude:opus-5-5"
+          accountId="default"
+          accountChoices
+          hideSettings
+          showExtras
+          values={values}
+          onChange={() => {}}
+          onSettingsChange={setValues}
+        />
+        <output data-testid="advisor-value" className="sr-only">
+          {values[CROSS_ADVISOR_KEY]}
+        </output>
+      </main>
+    </ModelSourceContext.Provider>
+  );
+}
 function PickerRootConsumersFixture() {
   const [active, setActive] = useState(0),
     [picked, setPicked] = useState("");
@@ -1096,6 +1131,8 @@ void languageReady.then(() =>
         <BtwHostFixture />
       ) : new URLSearchParams(location.search).has("surfaceProbes") ? (
         <SurfaceProbeFixture />
+      ) : new URLSearchParams(location.search).has("single-account-advisor") ? (
+        <SingleAccountAdvisorFixture />
       ) : new URLSearchParams(location.search).has("scalar") ? (
         <ScalarFixture />
       ) : (

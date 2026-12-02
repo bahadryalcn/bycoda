@@ -291,12 +291,25 @@ pub fn provider_terminal_profile_connect(
     app: AppHandle,
     provider: String,
     path: PathBuf,
+    inspect_only: Option<bool>,
+    expected_id: Option<String>,
 ) -> Result<TerminalProfile, String> {
     validate_provider(&provider)?;
     let app_data = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    let profile = candidate(&provider, path, Some(&managed_root(&app_data, &provider)))?;
+    let mut profile = candidate(&provider, path, Some(&managed_root(&app_data, &provider)))?;
+    if expected_id.as_deref().is_some_and(|id| id != profile.id) {
+        return Err("The terminal profile changed. Select its folder again".into());
+    }
     // The default home and managed folders are already addressable by their own id.
-    if is_terminal_id(&profile.id) {
+    if inspect_only.unwrap_or(false) {
+        profile.identity =
+            crate::account_identity::profile_identity(&provider, Some(profile.path.clone())).map(
+                |identity| ProfileIdentity {
+                    email: identity.email,
+                    organization: identity.organization,
+                },
+            );
+    } else if is_terminal_id(&profile.id) {
         let _lock = REGISTRY_LOCK.lock().map_err(|e| e.to_string())?;
         let path = registry_path(&app)?;
         let mut registry = read_registry(&path)?;

@@ -91,7 +91,8 @@
   animation-play-state: paused;
 }
 
-:global(html[data-decorative-motion="off"]) .indicator {
+:global(html[data-decorative-motion="off"]) .indicator,
+:global([data-working-preview]) .indicator {
   animation: none;
 }
 

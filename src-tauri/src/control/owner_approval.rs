@@ -139,23 +139,25 @@ fn ask_conversation_as<T>(
         .as_str()
         .ok_or("Approval Host required")?;
     let session = request["sessionId"].as_str();
-    let resolve = || -> Result<String, String> {
-        if let Some(session) = session {
-            let cwd = request["cwd"].as_str().ok_or("Approval project required")?;
-            let state = app.state::<ControlHost>();
-            let host = state
-                .inner
-                .lock()
-                .map_err(|_| "Control service unavailable")?;
-            conversation_ui_window(&host, session, cwd, environment)
-        } else {
-            let thread = request["threadId"]
-                .as_str()
-                .ok_or("Approval source required")?;
-            validate_assistant_source(app, thread, environment).map(|(window, _)| window)
-        }
+    let thread = request["threadId"].as_str();
+    let (label, issuer, conversation) = if let Some(session) = session {
+        let cwd = request["cwd"].as_str().ok_or("Approval project required")?;
+        let state = app.state::<ControlHost>();
+        let host = state
+            .inner
+            .lock()
+            .map_err(|_| "Control service unavailable")?;
+        let owner = ConversationWindow::resolve(&host, session, cwd, environment, false)?;
+        (
+            owner.claim.label.clone(),
+            owner.claim.issuer.clone(),
+            Some(owner),
+        )
+    } else {
+        let (window, issuer) =
+            validate_assistant_source(app, thread.ok_or("Approval source required")?, environment)?;
+        (window, issuer, None)
     };
-    let label = resolve()?;
     let window = app
         .get_webview_window(&label)
         .ok_or("Approval window unavailable")?;
@@ -176,9 +178,20 @@ fn ask_conversation_as<T>(
             if request["deadline"]
                 .as_u64()
                 .is_none_or(|deadline| deadline <= now)
-                || resolve()? != label
             {
-                return Err("Approval source expired or changed".into());
+                return Err("Approval source expired".into());
+            }
+            if let Some(owner) = &conversation {
+                owner.check_app(app)?;
+            } else {
+                let (current, current_issuer) = validate_assistant_source(
+                    app,
+                    thread.ok_or("Approval source required")?,
+                    environment,
+                )?;
+                if current != label || !Arc::ptr_eq(&current_issuer, &issuer) {
+                    return Err("Approval source changed".into());
+                }
             }
             Ok(())
         },
@@ -262,6 +275,7 @@ fn ask_as<T>(
                 reply,
                 authority: None,
                 assistant_source: None,
+                conversation_source: None,
                 window_issuer: Some(issuer.clone()),
                 effect_started: false,
             },

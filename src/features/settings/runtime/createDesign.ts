@@ -3,12 +3,13 @@ import type { z } from "zod";
 import { t } from "../../../shared/i18n";
 import type { DesignDraft, DesignKind } from "../model/designs";
 import { captureAppearanceSnapshot } from "../model/appearanceSnapshot";
+import { CHAT_BACKGROUND_OPACITY_MAX } from "../model/appearance";
 import { authoredSceneSource, packOfflineScene } from "../model/designSource";
 import {
   saveChatBackgroundFrom,
   validateChatBackgroundMedia,
 } from "../../projects/public/chatBackground";
-import { parseThemeSuggestions } from "../model/themeSuggestions";
+import { parseThemeSuggestions, suggestedWorkingIndicator } from "../model/themeSuggestions";
 import type { AppearanceCreateDesignResultSchema } from "../../../shared/model/host-contracts/appearance";
 
 /** Turns a finished job's result into a draft. Its media is stored; no preference changes. */
@@ -19,28 +20,31 @@ export async function designDraftFromResult(
   const current = captureAppearanceSnapshot();
   if (result.kind !== params.kind) throw new Error(t("The model returned a different design type"));
   if (params.kind === "motion") {
-    const suggestion = parseThemeSuggestions([result.motion])[0];
-    const { decorative, ...motion } = suggestion?.motion ?? {};
-    const { motionChoice: _current, ...currentMotion } = current.motion!;
-    const scene = suggestion?.background?.liveScene;
-    const intensity = suggestion?.background?.liveIntensity;
-    if (!scene && decorative === undefined && !Object.keys(motion).length)
-      throw new Error(t("The model returned no motion preset"));
+    const suggestion = parseThemeSuggestions([result.motion], true)[0];
+    if (!suggestion) throw new Error(t("The model returned no motion preset"));
+    const { decorative, ...motion } = suggestion.motion ?? {};
+    const scene = suggestion.background?.liveScene;
+    const intensity = suggestion.background?.liveIntensity;
+    const working = suggestedWorkingIndicator(suggestion.interface);
     return {
       kind: "motion",
       name: result.name,
       prompt: params.prompt,
       look: {
-        motion: {
-          ...currentMotion,
-          ...motion,
-          // Only a switch the preset asks for. Otherwise the owner's setting decides.
-          ...(decorative === undefined ? {} : { motionChoice: decorative }),
-        },
-        ...(scene
+        ...(suggestion.motion ? {
+          motion: {
+            ...motion,
+            // Only a switch the preset asks for. Otherwise the owner's setting decides.
+            ...(decorative === undefined ? {} : { motionChoice: decorative }),
+          },
+        } : {}),
+        ...(Object.keys(working).length > 0 && current.working
+          ? { working: { ...current.working, ...working } }
+          : {}),
+        ...(scene || intensity !== undefined
           ? {
               live: {
-                scene,
+                scene: scene ?? current.live?.scene ?? "none",
                 intensity:
                   intensity === undefined ? (current.live?.intensity ?? 0.3) : intensity / 100,
               },
@@ -63,7 +67,6 @@ export async function designDraftFromResult(
     path,
     look: {
       image: { ...current.image!, blur: 0, effect: "none" },
-      live: { scene: "none", intensity: current.live?.intensity ?? 0.3 },
     },
     origin: "generated",
     ...(result.html ? { source: authoredSceneSource(result.html) } : {}),
@@ -82,19 +85,25 @@ export async function previewEditedSource(
   return { ...draft, path, source, kind: "scene" };
 }
 
-export async function loadLandscapeExample(): Promise<DesignDraft> {
-  const { default: html } = await import("../data/backgrounds/mountain-lake.html?raw");
+export async function loadLanternRelayExample(): Promise<DesignDraft> {
+  const { default: html } = await import("../data/backgrounds/lantern-relay.html?raw");
   const path = await invoke<string>("save_chat_background_html", { content: html });
   const current = captureAppearanceSnapshot();
   return {
     kind: "scene",
-    name: t("Mountain lake at dusk"),
-    prompt: t("A mountain lake, pine forests and reflected peaks at dusk."),
+    name: "Lantern Relay",
+    prompt: t("A lantern courier races across rooftops and through ruined arches."),
     path,
     source: authoredSceneSource(html),
     look: {
-      image: { ...current.image!, blur: 0, effect: "none" },
-      live: { scene: "none", intensity: 0.3 },
+      image: {
+        ...current.image!,
+        scope: "all",
+        emptyOpacity: CHAT_BACKGROUND_OPACITY_MAX,
+        sessionOpacity: 0.4,
+        blur: 0,
+        effect: "none",
+      },
     },
   };
 }

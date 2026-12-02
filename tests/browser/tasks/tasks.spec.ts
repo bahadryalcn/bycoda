@@ -66,7 +66,7 @@ for (const width of [1280, 800])
       await page.getByRole("option", { name: "All projects", exact: true }).click();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("button", { name: "New sprint", exact: true })).toBeVisible();
-      await expect(page.getByRole("button", { name: "New task", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "New work", exact: true })).toHaveCount(0);
       await expect(page.locator('[data-task-column="todo"]')).toBeHidden();
       await capture("sprints-empty");
       await page.getByRole("button", { name: "New sprint", exact: true }).click();
@@ -156,7 +156,7 @@ for (const width of [1280, 800])
         ),
       ).toBe(0);
       await bulk.getByRole("button", { name: "Finish selection", exact: true }).click();
-      await page.getByRole("button", { name: "New task", exact: true }).click();
+      await page.getByRole("button", { name: "New work", exact: true }).click();
       const form = page.getByRole("dialog", { name: "New work", exact: true });
       await form.getByLabel("Task title", { exact: true }).fill("Verify release packaging");
       await form
@@ -532,7 +532,7 @@ for (const width of [1280, 800])
       });
       await page.keyboard.press("Escape");
       await settings.getByRole("button", { name: "Cancel", exact: true }).click();
-      await page.getByRole("tab", { name: "Repeats", exact: true }).click();
+      await page.getByRole("tab", { name: "Automations", exact: true }).click();
       await page.getByRole("button", { name: "Add steward", exact: true }).click();
       const steward = formDialog(page, "New steward");
       await openOptions(steward);
@@ -631,15 +631,19 @@ for (const width of [800, 1280])
         (light) => document.documentElement.classList.toggle("theme-light", light),
         theme === "light",
       );
-      await mkdir("temp/verification/task-ops-visual", { recursive: true });
-      await page.getByRole("tab", { name: "Repeats", exact: true }).click();
+      const captures = "temp/verification/work-management/stewards";
+      await mkdir(captures, { recursive: true });
+      await page.getByRole("tab", { name: "Automations", exact: true }).click();
       const stewards = page.getByRole("region", { name: "Stewards", exact: true });
       await expect(stewards.getByRole("article")).toBeVisible();
-      await stewards.screenshot({
-        path: `temp/verification/task-ops-visual/${theme}-${width}-stewards.png`,
+      await expect(
+        stewards.getByRole("button", { name: "Suggestions", exact: true }),
+      ).toBeVisible();
+      await page.screenshot({
+        path: `${captures}/${theme}-${width}-stewards.png`,
         animations: "disabled",
       });
-      // Stewards live on Repeats; the count chips belong to Work items.
+      // The count chips belong to Work items.
       await page.getByRole("tab", { name: "Work items", exact: true }).click();
       const counts = page.getByRole("region", { name: "Task counts", exact: true });
       await expect(counts).toBeVisible();
@@ -647,7 +651,7 @@ for (const width of [800, 1280])
       const breakdown = page.getByRole("dialog", { name: "Agent time today", exact: true });
       await expect(breakdown).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/task-ops-visual/${theme}-${width}-counts.png`,
+        path: `${captures}/${theme}-${width}-counts.png`,
         animations: "disabled",
       });
     });
@@ -1554,7 +1558,7 @@ async function openCreate(page: Page, kind: "task" | "goal") {
   if (kind === "goal") {
     await page.getByRole("button", { name: "More creation options", exact: true }).click();
     await page.getByRole("menuitem", { name: "New epic", exact: true }).click();
-  } else await page.getByRole("button", { name: "New task", exact: true }).click();
+  } else await page.getByRole("button", { name: "New work", exact: true }).click();
 }
 /** A plan is created through work.compose, so an epic run's Host offers it. */
 async function start(page: Page, kind: "task" | "goal", query = "") {
@@ -1718,7 +1722,7 @@ test("task and epic controls stay inside a narrow viewport", async ({ page }, te
       await expect(page.getByRole("region", { name: "Work", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Filter", exact: true })).toBeEnabled();
       await expect(page.getByText("No task board", { exact: true })).toHaveCount(0);
-      for (const label of ["More actions", "New task", "More creation options"]) {
+      for (const label of ["More actions", "New work", "More creation options"]) {
         const control = page.getByRole("button", { name: label, exact: true });
         await expect(control).toBeVisible();
         const bounds = await control.boundingBox();
@@ -1853,7 +1857,7 @@ for (const method of ["environment.describe", "epics.list"]) {
       "true",
     );
     await expect(page.getByText("No task board", { exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "New task", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "New work", exact: true })).toBeEnabled();
     expect(
       await page.evaluate(() =>
         (window as unknown as { taskFixtureCalls: HostCall[] }).taskFixtureCalls.some(
@@ -1861,7 +1865,7 @@ for (const method of ["environment.describe", "epics.list"]) {
         ),
       ),
     ).toBe(false);
-    await page.getByRole("button", { name: "New task", exact: true }).click();
+    await page.getByRole("button", { name: "New work", exact: true }).click();
     const form = formDialog(page, "New task");
     await expect(project(form)).toHaveAccessibleName("Project: local-project");
     await fillTask(form);
@@ -1889,7 +1893,7 @@ for (const method of ["environment.describe", "epics.list"]) {
     await expect(localCard).toHaveCount(1);
     await confirmation.getByRole("button", { name: "Delete", exact: true }).click();
     await expect(localCard).toHaveCount(0);
-    await page.getByRole("button", { name: "New task", exact: true }).click();
+    await page.getByRole("button", { name: "New work", exact: true }).click();
     await form.getByRole("radio", { name: "Later", exact: true }).click();
     await expect(form.getByRole("button", { name: "Add to To do", exact: true })).toBeDisabled();
     await fillTask(form);

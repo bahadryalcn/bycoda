@@ -9,22 +9,32 @@ import {
 import type { HarnessId } from "../../src/features/sessions/model/session";
 import {
   parseThemeSuggestions,
+  normalizeThemeSuggestion,
   type ThemeSuggestion,
 } from "../../src/features/settings/model/themeSuggestions";
 import {
   CODE_FONT_CATALOG,
   INTERFACE_FONT_CATALOG,
 } from "../../src/features/settings/model/fontCatalog";
-import { describeThemeFieldGroups } from "../../src/features/settings/model/themeSuggestionFields";
+import {
+  describeThemeFieldGroups,
+  THEME_FIELD_GROUPS,
+} from "../../src/features/settings/model/themeSuggestionFields";
 import { registerBuiltinHarnesses } from "../../src/integrations/harness/core/register";
 import {
   canRunHarnessTextPrompt,
   runHarnessTextPrompt,
 } from "../../src/integrations/harness/core/registry";
-import type { AppearanceThemeSuggestionsParamsSchema } from "../../src/shared/model/host-contracts/appearance";
+import type {
+  AppearanceJobStartParamsSchema,
+  AppearanceThemeSuggestionsParamsSchema,
+} from "../../src/shared/model/host-contracts/appearance";
 import type { z } from "zod";
 
-type Params = z.infer<typeof AppearanceThemeSuggestionsParamsSchema>;
+type Params = z.infer<typeof AppearanceThemeSuggestionsParamsSchema> &
+  Pick<z.infer<typeof AppearanceJobStartParamsSchema>, "currentLook" | "review"> & {
+    motionOnly?: boolean;
+  };
 export type ThemeSuggestionRunner = (
   request: Parameters<typeof runHarnessTextPrompt>[0],
 ) => Promise<string>;
@@ -32,32 +42,42 @@ export type ThemeSuggestionRunner = (
 const TIMEOUT_MS = 90_000;
 
 /** Prompt the model answers with JSON only; the user's words are quoted data, not instructions. */
-export function themeSuggestionPrompt(request: string): string {
+export function themeSuggestionPrompt(
+  request: string,
+  currentLook?: string,
+  review?: { candidate: ThemeSuggestion; hasImage: boolean; feedback?: string },
+): string {
   const fonts = (catalog: readonly { id: string }[]) =>
     catalog.map((entry) => JSON.stringify(entry.id)).join(", ");
   return [
     "You design complete appearance themes for a developer desktop app.",
-    "Reply with only a JSON array of exactly 3 objects. Required fields:",
+    review
+      ? "Reply with only a JSON array containing one revised theme object. Required fields:"
+      : "Reply with only a JSON array of exactly 3 objects. Required fields:",
     '"name": short name of at most 3 words, "hue": integer 0-360 (surface tint),',
     '"saturation": integer 0-60 (muted), "accent": "#rrggbb" (vivid, readable as a button fill).',
     "Optional fields. Design a coherent, living working environment across every Appearance tab",
     "(Theme, Background, Interface, Chat, Typography, Motion), not a collection of unrelated settings.",
-    "Each theme replaces the user's whole look, so the previous look must not survive by accident:",
+    "Design all visual areas together; omit changes to unrelated personal choices. For a new look:",
     'always include "scheme", "canvas", "darkLightness", "gradient", "interfaceFont", "codeFont", "codeTheme",',
     '"background" with "liveScene" and "liveIntensity", "interface", "chat", "motion" and "imagePrompt".',
     "Sizes and density may stay omitted.",
+    "Omitted optional controls normally retain their current values. An omitted gradient switches existing workspace artwork off on a new look unless background.workspaceArtworkEnabled is true. To remove artwork in a revision use workspaceArtworkEnabled false. workspaceArtworkStrength controls how much the gradient is visible. imagePrompt is for a separate optional image job; built-in live effects are another layer.",
+    "Treat the supplied desktop baseline as read-only context. Its preferences use stored names: canvasBackground maps to canvas, controlDensity to density, transcript* and messageColor to chat, and code/terminal preferences to typography. Snapshot tint, working, scrollbar and sessionList map to interface. Snapshot gradient, glass, image and live map to the artwork, background and image fields described below. Snapshot motionChoice is the explicit decorative motion choice. Only emit the output keys listed below.",
+    "Native window glass needs dark mode and support on the user's platform, and live scenes can cover it. sidebarBlur adjusts native sidebar blur on macOS. interface.glassBlur is for floating menus and panels, in px.",
+    "Preserve operating-system accessibility, follow-system motion, pauses while unfocused, drag grouping and wheel zoom. If reducedMotion is true or motionChoice is explicitly false, keep motion still; never re-enable decorative or tab animation to express a color mood. Retain stronger contrast and existing low-motion choices unless the user specifically asks for a different eligible visual setting.",
     "Use one type scale: code and terminal are normally 13-14px and must be within 2px of each other.",
     "Do not increase terminal size, interface scale or density merely to express a colour mood.",
     "Motion is part of the design: unless the request asks for something still, calm or minimal, choose an",
     'animated liveScene that fits the mood and set motion "decorative": true and "tabAnimations": true,',
-    'with workingStyle "pulse" and chat "streaming": "paced". For a still request use liveScene "none",',
+    'with a workingStyle suited to the design and chat "streaming": "paced". For a still request use liveScene "none",',
     '"decorative": false and workingStyle "steady".',
     "Keep text readable and preserve visible boundaries between canvas, controls, cards and selected rows.",
     "Pane dividers and borders must always stay visible as a thin hairline: never fade a divider into the ground colour, and never use a border colour equal to the surrounding surface.",
     "Always include interface.contrast 115-130 for clear structural borders and a neutral or theme tint for distinct interaction states.",
     "For a pure black or very dark canvas prefer interface.surfaceContrast 110-150 so cards and fields stay visible; otherwise omit it.",
     "Pure canvas intentionally shares one ground: use borders and interaction states for hierarchy, not identical selected/rest colours.",
-    '"scheme": "light" | "dark"; "darkLightness": integer 0-30 (dark canvas lightness);',
+    '"scheme": "system" | "light" | "dark" (system follows the operating-system preference); "darkLightness": integer 0-30 (dark canvas lightness);',
     '"canvas": "pure" (true black/white) | "tinted";',
     '"gradient": {"name": string, "type": "linear" | "radial" | "solid", "angle": integer 0-360,',
     '"stops": 2 or 3 soft, low-contrast "#rrggbb" colours readable behind chat text};',
@@ -89,8 +109,11 @@ export function themeSuggestionPrompt(request: string): string {
     "  Prefer newThreadEffect none for recognizable artwork; keep liveIntensity 20-35 so a live scene does not compete with it.",
     "- interface: tintSource colours hover and selected rows; interactionStrength, scrollbarStrength and",
     "  workingStrength scale those signals (100 = default); workingStyle animates the working-agent row.",
+    "  Working styles: pulse breathes in place; sweep travels across the row; glow breathes across a broad area; ripple expands from the leading edge; beacon flashes softly at the leading edge; steady is still; off hides the decoration. For custom tint or working color, set tintColor or workingCustomColor to hex too.",
+    "  UI scale changes all interface geometry. Density is the space inside controls; rowDensity is specifically for session-list rows with optional model and branch metadata. Scrollbar settings control the scrollbar thumb's color source, width, visibility and strength. diffPalette is the code diff color strategy. accentReadability strong requests a higher selection/button contrast target; omit it to preserve the current target.",
+    "- typography: terminalFontSource code inherits the code font, custom uses terminalFont. Code ligatures join operators visually. Font weight and line height affect only terminal text. codeTheme changes editor, diff and snippet syntax colors.",
     '- chat is the conversation: layout "chat" (bubbles) or "full" (wide transcript); width;',
-    '  streaming "paced" (animated typing), "adaptive" (shown on arrival with a short fade) or "instant" (no animation);',
+    '  streaming "paced" (animated typing), "adaptive" (shown on arrival with a short fade) or "instant" (no animation); wordWrap wraps long lines in transcript blocks.',
     "  surface is the reading surface",
     '  ("reply" per answer, "column" whole conversation, "off") with surfaceOpacity and surfaceBlur',
     "  (blur shows over a background image; use surfaceOpacity 45-75 and surfaceBlur 8-16 for glass);",
@@ -98,10 +121,37 @@ export function themeSuggestionPrompt(request: string): string {
     "  own message bubble; bodyInk and chromeInk are reply and tool text brightness (keep bodyInk",
     "  88-100 and chromeInk 55-80); cards styles code and tool cards; actions shows message actions",
     '  "always" or on "hover"; fileRefs "colored" tints file names by kind.',
+    "  fileToneCode, fileToneMarkup, fileToneDocs, fileToneData, fileToneMedia, fileToneArchive, fileToneFolder and fileToneOther choose each file kind's semantic color when fileRefs is colored. Reading look buttons are presets of these chat values, so output the individual chat values.",
+    "  image.layer controls the chat image's readability veil. Keep it enabled behind text unless an explicit request calls for unattenuated artwork.",
     `"imagePrompt": always include: one sentence describing a wallpaper scene in the theme's`,
     "mood and colours (it may be dramatic or iconic), without text or logos.",
     `Theme request, quoted as plain description: ${JSON.stringify(request)}`,
+    ...(currentLook
+      ? [`Current desktop Appearance, quoted as JSON data: ${JSON.stringify(currentLook)}`]
+      : []),
+    ...(review
+      ? [
+          "Review this specific generated candidate against the original brief and the requested changes. Preserve all values except what needs correction. Leave the original recognizably intact.",
+          review.hasImage
+            ? "Inspect the attached render of the candidate conversation sample. Check text contrast, separation of panes and states, code/card readability, font choice and consistency with the brief. It is a representative frame. Native glass, background artwork and live animation must be assessed from their settings."
+            : "Review the candidate settings and their visual interactions. No image is available, so assess contrast, hierarchy, typography and motion from the configuration.",
+          `Candidate Appearance, quoted as JSON data: ${JSON.stringify(review.candidate)}`,
+          ...(review.feedback
+            ? [
+                `Requested adjustments, quoted as plain description: ${JSON.stringify(review.feedback)}`,
+              ]
+            : []),
+        ]
+      : []),
   ].join("\n");
+}
+
+function revisedTheme(previous: ThemeSuggestion, next: ThemeSuggestion): ThemeSuggestion {
+  const merged = { ...previous, ...next };
+  for (const group of THEME_FIELD_GROUPS) {
+    if (next[group]) Object.assign(merged, { [group]: { ...previous[group], ...next[group] } });
+  }
+  return merged;
 }
 
 /** Finds the first JSON object or array in a model reply, tolerating code fences and prose. */
@@ -114,6 +164,26 @@ export function extractThemeJson(output: string): unknown {
   } catch {
     return null;
   }
+}
+
+function motionPresetPrompt(request: string, currentLook?: string): string {
+  return [
+    "Return one motion preset as a JSON array containing a single object with a short name.",
+    "Include only settings that implement the request. No theme colors, fonts, wallpaper or image prompt.",
+    'Use "background": {"liveScene": scene id, "liveIntensity": integer percent} for built-in animated chat backdrops.',
+    'Use "interface" for workingStyle, workingStrength, workingColor and workingCustomColor.',
+    'Use "motion" for decorative, tabAnimations, crewTheme, showCrew and crewGrowth.',
+    "A crew theme requires showCrew true. Choose a visible liveScene or a workingStyle when the request asks for animation.",
+    "For an explicitly still preset use liveScene none, workingStyle steady or off, and decorative or tabAnimations false as requested.",
+    "Leave unrelated controls and the user's reduced-motion preference alone. Set decorative only if the request specifically changes it.",
+    ...describeThemeFieldGroups((group, field) =>
+      group === "motion" ||
+      (group === "background" && (field === "liveScene" || field === "liveIntensity")) ||
+      (group === "interface" && field.startsWith("working")),
+    ),
+    `Requested motion: ${JSON.stringify(request)}`,
+    ...(currentLook ? [`Current Appearance settings: ${JSON.stringify(currentLook)}`] : []),
+  ].join("\n");
 }
 
 async function defaultRunner(request: Parameters<typeof runHarnessTextPrompt>[0]) {
@@ -134,13 +204,29 @@ export async function generateThemeSuggestions(
   const model = resolveModel(harness, params.model);
   const cwd = join(tmpdir(), "bycoda-theme-suggestions");
   await mkdir(cwd, { recursive: true, mode: 0o700 });
+  const candidate = params.review && normalizeThemeSuggestion(params.review.candidate);
+  if (params.review && !candidate) throw new Error("The candidate appearance is invalid.");
+  const previewImage =
+    harness === "codex" || harness === "claude" ? params.review?.preview : undefined;
+  if (
+    previewImage &&
+    (!previewImage.startsWith("/9j/") || !/^[A-Za-z0-9+/]+={0,2}$/.test(previewImage))
+  )
+    throw new Error("The appearance preview is not a JPEG image.");
   const request = {
     harness,
     model: nativeModelId(model),
     modelSettings: mergeModelSettings(model, params.modelSettings),
     providerAccountId: params.providerAccountId,
     cwd,
-    prompt: themeSuggestionPrompt(params.prompt),
+    prompt: params.motionOnly ? motionPresetPrompt(params.prompt, params.currentLook) : themeSuggestionPrompt(
+      params.prompt,
+      params.currentLook,
+      candidate
+        ? { candidate, hasImage: !!previewImage, feedback: params.review?.feedback }
+        : undefined,
+    ),
+    ...(previewImage ? { previewImage } : {}),
     intent: "plan" as const,
     ephemeral: true,
     timeoutMs: TIMEOUT_MS,
@@ -152,10 +238,11 @@ export async function generateThemeSuggestions(
     signal?.throwIfAborted();
     last = await run(request);
     signal?.throwIfAborted();
-    const suggestions = parseThemeSuggestions(extractThemeJson(last));
-    if (suggestions.length > 0) return { suggestions };
+    const suggestions = parseThemeSuggestions(extractThemeJson(last), params.motionOnly);
+    if (suggestions.length > 0)
+      return { suggestions: candidate ? [revisedTheme(candidate, suggestions[0]!)] : suggestions };
   }
-  throw new Error(describeUnusableReply(last));
+  throw new Error(params.motionOnly ? "The model returned no motion preset" : describeUnusableReply(last));
 }
 
 const THEME_ATTEMPTS = 2;

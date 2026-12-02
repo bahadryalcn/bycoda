@@ -109,6 +109,8 @@ export type TextPromptInput = import("./providerRetirement").ProviderRetirementO
   onCompacted?: (receipt: { threadId: string }) => Promise<void>;
   intent?: TurnIntent;
   prompt: string;
+  /** Host-only visual evidence for an isolated utility prompt, as JPEG base64. */
+  previewImage?: string;
   /** Internal isolated utility allowance; adapters must not invent unsupported provider fields. */
   maxOutputTokens?: number;
   /** Local bound on received assistant/reasoning text, not provider tokens or charges. */
@@ -1550,6 +1552,7 @@ async function runTextPromptOnHost(
 ): Promise<string> {
   const { signal, onEvent, onThreadId } = request;
   if (
+    request.previewImage ||
     request.operationContext ||
     request.retirementIdentity ||
     request.onRetired ||

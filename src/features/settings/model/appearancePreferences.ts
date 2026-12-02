@@ -372,7 +372,7 @@ export function applyAppearancePreferences(value: AppearancePreferences) {
   // Bundled faces register on demand; the platform fallback shows until they load.
   preloadBundledFont(fontFamilyValue(INTERFACE_FONT_CATALOG, value.interfaceFont));
   preloadBundledFont(fontFamilyValue(CODE_FONT_CATALOG, value.codeFont));
-  preloadBundledFont(fontFamilyValue(CODE_FONT_CATALOG, terminalFont));
+  preloadBundledFont(terminalFont);
   root.style.setProperty("--appearance-code-size", `${value.codeSize}px`);
   root.style.setProperty("--appearance-stroke-strength", `${(7 * value.contrast) / 100}%`);
   root.style.setProperty(

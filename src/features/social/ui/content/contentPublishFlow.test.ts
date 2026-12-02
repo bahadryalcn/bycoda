@@ -54,31 +54,36 @@ describe("publishCampaign partial and failed results", () => {
         targets: [
           { accountId: "x1", capability: available },
           { accountId: "y1", contentError: "Too long.", capability: available },
-          { accountId: "z1", capability: { status: "pending", reasonCode: "api.pending" } },
         ],
       },
     });
     const result = await publishCampaign(client as never, input);
     expect(result.scheduled).toBe(false);
     expect(result.campaign).toEqual(saved);
-    expect(result.blocked.map((target) => target.accountId)).toEqual(["y1", "z1"]);
+    expect(result.blocked.map((target) => target.accountId)).toEqual(["y1"]);
     expect(actions(client)).toEqual(["campaigns.create", "campaigns.preview"]);
   });
 
   it("treats a target with no capability at all as refused", async () => {
     const client = fakeClient({
-      "campaigns.preview": { campaign: saved, targets: [{ accountId: "x1" }] },
+      "campaigns.preview": {
+        campaign: saved,
+        targets: [{ accountId: "x1" }, { accountId: "y1", capability: available }],
+      },
     });
     const result = await publishCampaign(client as never, input);
     expect(result.blocked).toEqual([{ accountId: "x1" }]);
     expect(result.scheduled).toBe(false);
   });
 
-  it("previews the saved campaign by id and approves the saved revision", async () => {
+  it("previews the saved campaign by id and approves and schedules its revision", async () => {
     const client = fakeClient({
       "campaigns.preview": {
-        campaign: { ...saved, revision: 9 },
-        targets: [{ accountId: "x1", capability: available }],
+        campaign: saved,
+        targets: [
+          { accountId: "x1", capability: available },
+          { accountId: "y1", capability: available },
+        ],
       },
     });
     await publishCampaign(client as never, input);
@@ -87,13 +92,39 @@ describe("publishCampaign partial and failed results", () => {
       "campaigns.approveReviewed",
       { id: "c1", expectedRevision: 2 },
     ]);
-    expect(client.request.mock.calls[3]).toEqual(["campaigns.schedule", { id: "c1" }]);
+    expect(client.request.mock.calls[3]).toEqual([
+      "campaigns.scheduleReviewed",
+      { id: "c1", expectedRevision: 2 },
+    ]);
   });
 
-  it("schedules nothing when the preview has no targets to refuse and no targets at all", async () => {
-    const client = fakeClient({ "campaigns.preview": { campaign: saved, targets: [] } });
-    const result = await publishCampaign(client as never, input);
-    expect(result).toEqual({ campaign: saved, blocked: [], scheduled: true });
+  it.each([
+    { targets: [] },
+    { targets: [{ accountId: "x1", capability: available }] },
+    {
+      targets: [
+        { accountId: "x1", capability: available },
+        { accountId: "x1", capability: available },
+      ],
+    },
+  ])("stops before approval when the preview omits a saved target", async ({ targets }) => {
+    const client = fakeClient({ "campaigns.preview": { campaign: saved, targets } });
+    await expect(publishCampaign(client as never, input)).rejects.toThrow("target accounts");
+    expect(actions(client)).toEqual(["campaigns.create", "campaigns.preview"]);
+  });
+
+  it("stops before approval when a newer revision was previewed", async () => {
+    const client = fakeClient({
+      "campaigns.preview": {
+        campaign: { ...saved, revision: 9 },
+        targets: [
+          { accountId: "x1", capability: available },
+          { accountId: "y1", capability: available },
+        ],
+      },
+    });
+    await expect(publishCampaign(client as never, input)).rejects.toThrow("preview changed");
+    expect(actions(client)).toEqual(["campaigns.create", "campaigns.preview"]);
   });
 
   it("stops after a failed save without previewing", async () => {
@@ -112,7 +143,10 @@ describe("publishCampaign partial and failed results", () => {
     const client = fakeClient({
       "campaigns.preview": {
         campaign: saved,
-        targets: [{ accountId: "x1", capability: available }],
+        targets: [
+          { accountId: "x1", capability: available },
+          { accountId: "y1", capability: available },
+        ],
       },
       "campaigns.approveReviewed": () => {
         throw new Error("Revision changed.");

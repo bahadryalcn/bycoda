@@ -159,3 +159,21 @@ it("reports a deleted selected run instead of selecting the first run", async ()
   expect(detail()).toBe("a");
   expect(container.textContent).not.toContain("This work no longer exists.");
 });
+
+it("pins the linked run when its saved crew hint has changed", async () => {
+  const linked = {
+    ...run("linked", "finished", 2),
+    definition: { ...definition, id: "crew-2" },
+  };
+  await act(async () =>
+    root.render(
+      createElement(CrewWorkManager, {
+        cwd: "/repo",
+        state: crewState([run("active", "active", 3), linked]),
+        definitionId: definition.id,
+        initialRunId: linked.id,
+      }),
+    ),
+  );
+  expect(detail()).toBe(linked.id);
+});

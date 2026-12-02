@@ -27,6 +27,7 @@ import {
   subscribeConnectionInvalidated,
 } from "./remoteLifecycle";
 import { boundedSet } from "../../../shared/lib/store";
+import { t } from "../../../shared/i18n";
 
 export const cachedSessionSnapshots = new Map<string, HostSession>();
 export const cachedDescriptors = new Map<string, HostDescriptor>();
@@ -35,7 +36,7 @@ export const machineSupportsLazyHistory = (machineId: string) =>
   !!cachedDescriptors.get(machineId)?.capabilities.includes("sessions.lazyHistory");
 
 /** The connection state an `environment.describe` was asked under. */
-export type DescriptorValidation = {
+type DescriptorValidation = {
   environmentId: string;
   generation: number;
   epoch: number;
@@ -43,6 +44,10 @@ export type DescriptorValidation = {
 };
 type ValidatedDescriptor = DescriptorValidation & { descriptor: HostDescriptor; expiresAt: number };
 const validatedDescriptors = new Map<string, ValidatedDescriptor>();
+const descriptorLookups = new Map<
+  string,
+  { validation: DescriptorValidation | undefined; promise: Promise<HostDescriptor> }
+>();
 /** Bumped by every outage, recovery or failed read, so an answer in flight cannot be trusted. */
 const validationEpochs = new Map<string, number>();
 /** A recovery that names no machine applies to environments with no epoch of their own yet. */
@@ -75,7 +80,7 @@ function watchConnections() {
 }
 
 /** Call before asking the Host, so anything that happens during the request voids its answer. */
-export function captureDescriptorValidation(environmentId: string): DescriptorValidation {
+function captureDescriptorValidation(environmentId: string): DescriptorValidation {
   watchConnections();
   return {
     environmentId,
@@ -93,7 +98,7 @@ const validationIsCurrent = (validation: DescriptorValidation) =>
   readRemoteConnection(validation.environmentId).status === "connected";
 
 /** Stores a descriptor whose identity the caller checked against `validation.environmentId`. */
-export function rememberValidatedDescriptor(
+function rememberValidatedDescriptor(
   machineId: string,
   validation: DescriptorValidation,
   descriptor: HostDescriptor,
@@ -111,10 +116,7 @@ export function rememberValidatedDescriptor(
 
 /** The descriptor this Host proved on the current connection, if it can still be trusted.
  * Requests stay fenced by their own expected environment; this only skips the repeat describe. */
-export function validatedDescriptor(
-  machineId: string,
-  environmentId: string,
-): HostDescriptor | undefined {
+function validatedDescriptor(machineId: string, environmentId: string): HostDescriptor | undefined {
   const entry = validatedDescriptors.get(machineId);
   if (!entry) return undefined;
   if (
@@ -127,6 +129,56 @@ export function validatedDescriptor(
     return entry.descriptor;
   validatedDescriptors.delete(machineId);
   return undefined;
+}
+
+/** Preload and session open negotiate the same providers and share a read on the same connection. */
+export function describeSessionHost(
+  machineId: string,
+  environmentId = environmentForMachine(machineId),
+): Promise<HostDescriptor> {
+  const cached = environmentId ? validatedDescriptor(machineId, environmentId) : undefined;
+  if (cached) return Promise.resolve(cached);
+
+  const validation = environmentId ? captureDescriptorValidation(environmentId) : undefined;
+  const pending = descriptorLookups.get(machineId);
+  if (
+    pending &&
+    validation &&
+    pending.validation?.environmentId === validation.environmentId &&
+    pending.validation.generation === validation.generation &&
+    pending.validation.epoch === validation.epoch &&
+    pending.validation.capabilities === validation.capabilities
+  )
+    return pending.promise;
+
+  const promise = remoteRequest<HostDescriptor>(
+    machineId,
+    "environment.describe",
+    { supportedProviders: REMOTE_PROVIDERS },
+    false,
+    false,
+    environmentId,
+  )
+    .then((result) => {
+      const host = requireHostDescriptor(result);
+      if (environmentId && host.environmentId !== environmentId)
+        throw Object.assign(
+          new Error(t("Host identity changed. Reconnect this machine before continuing.")),
+          { code: "RPC_WS_IDENTITY" },
+        );
+      // A reconnect may start a newer lookup before this one answers.
+      if (descriptorLookups.get(machineId)?.promise === promise) {
+        if (validation) rememberValidatedDescriptor(machineId, validation, host);
+        else boundedSet(cachedDescriptors, machineId, host);
+      }
+      return host;
+    })
+    .finally(() => {
+      if (descriptorLookups.get(machineId)?.promise === promise)
+        descriptorLookups.delete(machineId);
+    });
+  descriptorLookups.set(machineId, { validation, promise });
+  return promise;
 }
 
 export const snapshotKey = (machineId: string, sessionId: string) => `${machineId}:${sessionId}`;
@@ -164,6 +216,7 @@ export function resetRemoteSessionCachesForTests() {
   cachedSessionSnapshots.clear();
   cachedDescriptors.clear();
   validatedDescriptors.clear();
+  descriptorLookups.clear();
   validationEpochs.clear();
   resetRemoteModelCatalogCacheForTests();
 }
@@ -173,23 +226,7 @@ export function resetRemoteSessionCachesForTests() {
 export async function preloadRemoteSession(machineId: string, sessionId: string): Promise<void> {
   const key = snapshotKey(machineId, sessionId);
   if (cachedSessionSnapshots.has(key)) return;
-  const environmentId = environmentForMachine(machineId);
-  let host = environmentId ? validatedDescriptor(machineId, environmentId) : undefined;
-  if (!host) {
-    const validation = environmentId ? captureDescriptorValidation(environmentId) : undefined;
-    host = requireHostDescriptor(
-      await remoteRequest<HostDescriptor>(machineId, "environment.describe", {
-        supportedProviders: REMOTE_PROVIDERS,
-      }),
-    );
-    if (environmentId && host.environmentId !== environmentId)
-      throw Object.assign(
-        new Error("Host identity changed. Reconnect this machine before continuing."),
-        { code: "RPC_WS_IDENTITY" },
-      );
-    if (validation) rememberValidatedDescriptor(machineId, validation, host);
-    else boundedSet(cachedDescriptors, machineId, host);
-  }
+  const host = await describeSessionHost(machineId);
   const lazyHistory = host.capabilities.includes("sessions.lazyHistory");
   const pages = lazyHistory || host.capabilities.includes("sessions.pages");
   const snapshot = await loadRemoteSession(machineId, sessionId, undefined, {

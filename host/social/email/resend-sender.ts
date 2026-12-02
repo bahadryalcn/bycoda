@@ -50,5 +50,15 @@ export async function verifyResend(apiKey: string, fetcher: typeof fetch = fetch
   } catch {
     throw new SocialPlatformError("unknown");
   }
+  if (response.status === 401) {
+    const result = (await response
+      .clone()
+      .json()
+      .catch(() => undefined)) as { name?: unknown } | undefined;
+    if (result?.name === "restricted_api_key")
+      throw new Error(
+        "This Resend key can only send email. The connection check could not verify it.",
+      );
+  }
   if (!response.ok) throw await providerFailure("Resend", response);
 }

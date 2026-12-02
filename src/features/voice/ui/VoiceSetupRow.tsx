@@ -17,17 +17,19 @@ export function VoiceSetupRow({
   setup,
   settings,
   change,
+  recognitionOnly = false,
 }: {
   setup: VoiceSetup;
   settings: Preferences;
   change: (patch: Partial<Preferences>) => void;
+  recognitionOnly?: boolean;
 }) {
   const { installing, busy, ready, visibleError, pythonMissing, message, detail } = setup;
   const paths: [PathKey, string, string][] = [
     ["python", t("Python"), "voice-python"],
     ["whisperPath", t("Speech recognition model"), "voice-whisper"],
     // Only VoxCPM2 uses a model folder the owner can choose.
-    ...(settings.natural && settings.engine === "voxcpm2"
+    ...(!recognitionOnly && settings.natural && settings.engine === "voxcpm2"
       ? [["ttsPath", t("Natural voice model"), "voice-tts"] as [PathKey, string, string]]
       : []),
   ];

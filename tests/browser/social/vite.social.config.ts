@@ -14,7 +14,7 @@ export default defineConfig({
           return code
             .replace(
               '@import "tailwindcss" source("..");',
-              '@import "tailwindcss" source(none);\n@source "../shared";\n@source "../app/shell";\n@source "../app/workspace/surfaces";\n@source "../features/social";\n@source "../features/sessions/ui";\n@source "../integrations/social";',
+              '@import "tailwindcss" source(none);\n@source "../shared";\n@source "../app/shell";\n@source "../app/workspace/surfaces";\n@source "../features/social";\n@source "../features/live-stream";\n@source "../features/sessions/ui";\n@source "../integrations/social";',
             )
             .replaceAll(/@source "\.\.\/\.\.\/node_modules[^;]+;/g, "");
       },

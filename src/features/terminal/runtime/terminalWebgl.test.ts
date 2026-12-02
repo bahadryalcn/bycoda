@@ -42,7 +42,11 @@ vi.mock("@xterm/addon-webgl", () => ({
   },
 }));
 
-import { createTerminalWebgl, WEBGL_CONTEXT_CAP, WEBGL_IDLE_DROP_MS } from "./terminalWebgl";
+import {
+  createTerminalWebgl as createRenderer,
+  WEBGL_CONTEXT_CAP,
+  WEBGL_IDLE_DROP_MS,
+} from "./terminalWebgl";
 import { fitTerminal } from "../model/terminalLayout";
 
 // Everything a PTY bridge hangs off the terminal. The renderer adapter must
@@ -69,11 +73,23 @@ function expectNoPtyTraffic(pty: ReturnType<typeof fakeTerminal>["pty"]) {
   for (const callback of Object.values(pty)) expect(callback).not.toHaveBeenCalled();
 }
 
+const adapters = new Set<ReturnType<typeof createRenderer>>();
+function createTerminalWebgl(...args: Parameters<typeof createRenderer>) {
+  const adapter = createRenderer(...args);
+  adapters.add(adapter);
+  return adapter;
+}
+
 beforeEach(() => {
   webgl.addons.length = 0;
   webgl.constructFailures = 0;
   webgl.mac = false;
   webgl.tauri = false;
+});
+
+afterEach(() => {
+  for (const adapter of adapters) adapter.dispose();
+  adapters.clear();
 });
 
 describe("terminal WebGL renderer adapter", () => {
@@ -386,7 +402,7 @@ describe("terminal WebGL renderer adapter", () => {
     });
   });
 
-  it("releases the longest-hidden contexts at once when more than the cap are held", async () => {
+  it("releases the longest-hidden context before attaching another at capacity", async () => {
     // The held-context registry is module state: start from an empty one.
     vi.resetModules();
     const { createTerminalWebgl } = await import("./terminalWebgl");
@@ -404,15 +420,39 @@ describe("terminal WebGL renderer adapter", () => {
     expect(before).toBe(WEBGL_CONTEXT_CAP);
     expect(webgl.addons.every((a) => !a.dispose.mock.calls.length)).toBe(true);
 
-    const extra = createTerminalWebgl(fakeTerminal().term, () => true);
+    const { term, loadAddon } = fakeTerminal();
+    loadAddon.mockImplementation(() => expect(webgl.addons[0].dispose).toHaveBeenCalledOnce());
+    const extra = createTerminalWebgl(term, () => true);
     await extra.load();
     const fresh = webgl.addons;
     // The oldest hidden one (0) is freed; the visible one (3) and the newcomer are kept.
     expect(fresh[0].dispose).toHaveBeenCalledOnce();
     expect(fresh[1].dispose).not.toHaveBeenCalled();
     expect(fresh[3].dispose).not.toHaveBeenCalled();
+    expect(loadAddon).toHaveBeenCalledOnce();
     expect(fresh[WEBGL_CONTEXT_CAP].dispose).not.toHaveBeenCalled();
     for (const adapter of [...adapters, extra]) adapter.dispose();
+  });
+
+  it("keeps visible renderers under the context cap and admits a fallback on a later show", async () => {
+    vi.resetModules();
+    const { createTerminalWebgl } = await import("./terminalWebgl");
+    const adapters = Array.from({ length: WEBGL_CONTEXT_CAP }, () =>
+      createTerminalWebgl(fakeTerminal().term, () => true),
+    );
+    const { term, loadAddon } = fakeTerminal();
+    const extra = createTerminalWebgl(term, () => true);
+    try {
+      await Promise.all(adapters.map((adapter) => adapter.load()));
+      await extra.load();
+      expect(webgl.addons).toHaveLength(WEBGL_CONTEXT_CAP);
+      expect(loadAddon).not.toHaveBeenCalled();
+      adapters[0].dispose();
+      await extra.load();
+      expect(loadAddon).toHaveBeenCalledOnce();
+    } finally {
+      for (const adapter of [...adapters, extra]) adapter.dispose();
+    }
   });
 
   it("frees the attached WebGL context when the renderer is dropped", async () => {

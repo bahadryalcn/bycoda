@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
-import { LiveBackgroundLayer } from "../../settings/public/LiveBackgroundCanvas";
+import {
+  LiveBackgroundLayer,
+  useLiveBackground,
+  type LiveBackground,
+} from "../../settings/public/LiveBackgroundCanvas";
 import { useSessionSshActivity } from "../hooks/useSessionSshActivity";
 import { useDelegatedCardBlocks } from "../model/reactiveReads";
 import type { Block, Session } from "../model/session";
@@ -53,12 +57,41 @@ export function LiveSessionBackground({
   active: boolean;
   visible: boolean;
 }) {
-  const live = usePaneSession(sessionId, visible);
-  const session = follow ? (live ?? fallback) : fallback;
+  const effect = useLiveBackground();
+  // Keep the scene and its live transcript subscription only while it can paint.
+  if (!visible || effect === "none") return null;
+  return follow ? (
+    <FollowedSessionBackground
+      sessionId={sessionId}
+      fallback={fallback}
+      effect={effect}
+      active={active}
+    />
+  ) : (
+    sessionBackground(fallback, effect, active)
+  );
+}
+
+function FollowedSessionBackground({
+  sessionId,
+  fallback,
+  effect,
+  active,
+}: {
+  sessionId: string;
+  fallback: Session;
+  effect: LiveBackground;
+  active: boolean;
+}) {
+  const live = usePaneSession(sessionId, true);
+  return sessionBackground(live ?? fallback, effect, active);
+}
+
+function sessionBackground(session: Session, effect: LiveBackground, active: boolean) {
   return (
     <LiveBackgroundLayer
+      effect={effect}
       active={active}
-      visible={visible}
       speech={streamingReplyLength(session)}
       activity={liveTurnActivity(session)}
     />

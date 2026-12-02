@@ -143,6 +143,7 @@ import {
   GitPullRequest,
   Inbox,
   ListFilter,
+  MessageMultiple,
   NewSession,
   PanelLeft,
   Pin,
@@ -1895,21 +1896,10 @@ function SidebarComponent({
   useEffect(() => {
     onSessionNavigationOrder?.(sessionNavigationItems);
   }, [onSessionNavigationOrder, sessionOrderKey]);
-  // The time filter narrows the project groups only: Pinned and the Settled shelf list every
-  // age, like a project's own list. The Settled filter lists settled sessions by time.
-  const filterGlobalSessionsByTime = (rows: SessionSummary[]) => {
-    const recent = new Set(filterSessionsByTime(rows, globalSessionFilters.time, now));
-    return rows.filter(
-      (session) =>
-        session.pinned ||
-        recent.has(session) ||
-        (!globalSessionFilters.showSettled && isGlobalSessionSettled(session)),
-    );
-  };
   const globalVisibleSessions = lastSessionsOpen
     ? filterSessionsByQuery(
         filterSessionsByStatus(
-          filterGlobalSessionsByTime(
+          filterSessionsByTime(
             filterSessionsByHarness(
               filterAssistantManagedSessions(
                 filterSessionsByArchive(
@@ -1925,6 +1915,8 @@ function SidebarComponent({
               ),
               globalSessionFilters.hiddenHarnesses,
             ),
+            globalSessionFilters.time,
+            now,
           ),
           globalSessionFilters.status,
           busySessionIds,
@@ -1971,26 +1963,14 @@ function SidebarComponent({
         }
       : lastSessionsData?.catalog,
   );
-  // The shelf's segment pages every age, newest first. Under the Settled filter with a time
-  // window, once its oldest loaded row is older than the window no later page can show a row.
-  const settledPagingFloor = globalSessionFilters.showSettled
-    ? globalSessionQuerySince(globalSessionFilters.time, now)
-    : undefined;
-  const settledPastFloor =
-    settledPagingFloor !== undefined &&
-    (lastSessionsData?.rows ?? []).some(
-      (session) =>
-        isGlobalSessionSettled(session) &&
-        (session.lastActivityAt ?? session.updatedAt) < settledPagingFloor,
+  const globalPaging = lastSessionsData?.catalog;
+  const globalSegment = globalSessionFilters.showSettled ? "settled" : "flat";
+  const globalHasMore =
+    (globalSessionFilters.showSettled || globalListView.groupBy !== "project") &&
+    globalPaging?.segment(globalSegment).status !== "done" &&
+    Boolean(
+      globalSessionFilters.showSettled ? globalPaging?.settledCount : globalPaging?.projects.length,
     );
-  const catalogPaging = lastSessionsData?.catalog;
-  const globalPaging: GlobalSessionPaging | undefined =
-    catalogPaging && settledPastFloor
-      ? {
-          segment: (key) => (key === "settled" ? { status: "done" } : catalogPaging.segment(key)),
-          loadMore: catalogPaging.loadMore,
-        }
-      : catalogPaging;
   const lastSessionsSetQuery = lastSessionsData?.setQuery;
   const lastSessionsArchived = globalSessionFilters.showArchived;
   const lastSessionsQuerySince = globalSessionQuerySince(globalSessionFilters.time, now);
@@ -4013,6 +3993,7 @@ function SidebarComponent({
         dragRegion
         data-workspace-header
         className={styles.workspaceHeader}
+        icon={lastSessionsOpen ? <MessageMultiple className="icon-sm" /> : undefined}
         titleAs={switcher ? "div" : "h2"}
         title={
           switcher ? (
@@ -4388,7 +4369,7 @@ function SidebarComponent({
                 />
               ) : (
                 (() => {
-                  return globalSections.length ? (
+                  return globalSections.length || globalHasMore ? (
                     <GlobalSessionListWindow
                       sections={globalSections}
                       scrollRef={sessionsScrollRef}
@@ -4407,7 +4388,7 @@ function SidebarComponent({
                       onDeleteSettled={(settled) =>
                         deleteGlobalSelection(settled.map(globalSessionKey))
                       }
-                      renderSession={(session, active, inPinnedSection) => (
+                      renderSession={(session, active, inPinnedSection, projectGrouped) => (
                         <SessionCard
                           session={session}
                           inPinnedSection={inPinnedSection}
@@ -4454,6 +4435,7 @@ function SidebarComponent({
                           showModel={listDisplay.showModel}
                           showBranch={listDisplay.showBranch}
                           showProjectAppearance
+                          projectGrouped={projectGrouped}
                           remoteMachineName={projectlessMachineName(session.cwd)}
                           settleable={!isRemoteProjectPath(session.cwd)}
                           onContextMenu={(_, event) => {
@@ -4793,8 +4775,6 @@ function SidebarComponent({
           settled={lastSessionsOpen || !remoteProject || !!projectLifecycleViews}
           filters={lastSessionsOpen ? globalSessionFilters : sessionFilters}
           defaultFilters={lastSessionsOpen ? GLOBAL_SESSION_FILTERS : undefined}
-          listView={lastSessionsOpen ? globalListView : undefined}
-          onListViewChange={lastSessionsOpen ? setGlobalListView : undefined}
           onChange={lastSessionsOpen ? setGlobalSessionFilters : onSessionFiltersChange}
           onClose={() => setFilterMenu(null)}
         />
@@ -4803,6 +4783,9 @@ function SidebarComponent({
           x={filterMenu.x}
           y={filterMenu.y}
           canImport={!remoteProject || lastSessionsOpen}
+          organization={
+            lastSessionsOpen ? { view: globalListView, onChange: setGlobalListView } : undefined
+          }
           onClose={() => setFilterMenu(null)}
         />
       ) : null}
@@ -5532,7 +5515,7 @@ function CompactProjectRail({
         {onOpenLastSessions ? (
           <CompactRailAction
             label={t("All sessions")}
-            icon={Clock}
+            icon={MessageMultiple}
             active={lastSessionsOpen}
             onClick={onOpenLastSessions}
           />
@@ -6007,6 +5990,7 @@ const SessionCard = memo(function SessionCard({
   remoteMachineName,
   copyMachine,
   showProjectAppearance = false,
+  projectGrouped = false,
   session,
   isActive,
   isSelected,
@@ -6048,6 +6032,7 @@ const SessionCard = memo(function SessionCard({
   /** The machine of a session that belongs to another copy of this project: icon and tooltip only. */
   copyMachine?: { label: string; local: boolean };
   showProjectAppearance?: boolean;
+  projectGrouped?: boolean;
   session: SessionSummary;
   isActive: boolean;
   isSelected: boolean;
@@ -6700,7 +6685,10 @@ const SessionCard = memo(function SessionCard({
     showModel || remoteSession || copyMachine ? (
       <span
         data-session-row-model={showModel ? "" : undefined}
-        className="flex shrink-0 items-center gap-1.5"
+        {...actionContentAttributes(
+          { phase: projectGrouped ? "interaction" : "always", display: "flex" },
+          "flex shrink-0 items-center gap-1.5",
+        )}
         aria-label={showModel ? model : undefined}
       >
         {showModel ? (
@@ -6790,6 +6778,7 @@ const SessionCard = memo(function SessionCard({
   const timeYields =
     trailingActionCount > 0 &&
     idle &&
+    (compact || !projectGrouped) &&
     (!compact || (!linkedWorkItem && !session.automationId && !orchestration));
   const statusSlot = (
     <span className="flex shrink-0 items-center gap-1.5">
@@ -6967,7 +6956,7 @@ const SessionCard = memo(function SessionCard({
       >
         {/* The landing mark (line, group frame) is drawn on this card by setDropIndicator. */}
         {/* Actions sit beside the row's button, never inside it. */}
-        {!compact ? (
+        {!compact && !projectGrouped ? (
           <Text
             data-session-row-project
             size="caption"
@@ -7073,6 +7062,7 @@ const SessionCard = memo(function SessionCard({
           )}
           {compact ? actions : null}
           {compact ? rowCommands : null}
+          {!compact && projectGrouped ? statusSlot : null}
         </span>
         {!compact
           ? metaLine(
@@ -7081,6 +7071,7 @@ const SessionCard = memo(function SessionCard({
                 <span className="min-w-0 flex-1" />
                 {actions}
                 {modelLabel}
+                {projectGrouped ? rowCommands : null}
               </>,
             )
           : null}

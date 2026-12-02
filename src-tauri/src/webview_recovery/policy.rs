@@ -12,8 +12,20 @@ pub(super) enum FailureKind {
     BrowserExited,
     /// This webview's renderer exited.
     RendererFailed,
+    /// An unresponsive renderer can resume, keeping its live page.
+    RendererUnresponsive,
     /// GPU, utility, sandbox helper and other processes WebView2 restarts itself.
     Other,
+}
+
+impl FailureKind {
+    pub(super) fn log_level(self) -> log::Level {
+        match self {
+            Self::BrowserExited | Self::RendererFailed => log::Level::Error,
+            Self::RendererUnresponsive => log::Level::Warn,
+            Self::Other => log::Level::Info,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +50,10 @@ pub(super) fn classify(raw_kind: i32) -> (FailureKind, &'static str) {
     match raw_kind {
         0 => (FailureKind::BrowserExited, "browser process exited"),
         1 => (FailureKind::RendererFailed, "render process exited"),
-        2 => (FailureKind::Other, "render process unresponsive"),
+        2 => (
+            FailureKind::RendererUnresponsive,
+            "render process unresponsive",
+        ),
         3 => (FailureKind::Other, "frame render process exited"),
         4 => (FailureKind::Other, "utility process exited"),
         5 => (FailureKind::Other, "sandbox helper process exited"),
@@ -50,7 +65,7 @@ pub(super) fn classify(raw_kind: i32) -> (FailureKind, &'static str) {
 /// Kind plus the attempts already made inside their windows gives the action.
 fn decide(kind: FailureKind, recent_reloads: usize, recent_recreations: usize) -> Action {
     match kind {
-        FailureKind::Other => Action::Ignore,
+        FailureKind::Other | FailureKind::RendererUnresponsive => Action::Ignore,
         FailureKind::RendererFailed if recent_reloads < MAX_RELOADS_PER_WINDOW => Action::Reload,
         FailureKind::BrowserExited if recent_recreations < MAX_RECREATIONS_PER_WINDOW => {
             Action::Recreate
@@ -127,8 +142,20 @@ mod tests {
     fn only_a_dead_main_renderer_reloads() {
         assert_eq!(classify(0).0, FailureKind::BrowserExited);
         assert_eq!(classify(1).0, FailureKind::RendererFailed);
-        for recoverable_or_partial in [2, 3, 4, 5, 6, 99] {
+        assert_eq!(classify(2).0, FailureKind::RendererUnresponsive);
+        assert_eq!(decide(classify(2).0, 0, 0), Action::Ignore);
+        for recoverable_or_partial in [3, 4, 5, 6, 99] {
             assert_eq!(classify(recoverable_or_partial).0, FailureKind::Other);
+        }
+    }
+
+    #[test]
+    fn logs_unresponsive_and_auxiliary_processes_without_counting_them_as_crashes() {
+        assert_eq!(classify(0).0.log_level(), log::Level::Error);
+        assert_eq!(classify(1).0.log_level(), log::Level::Error);
+        assert_eq!(classify(2).0.log_level(), log::Level::Warn);
+        for auxiliary in [3, 4, 5, 6, 99] {
+            assert_eq!(classify(auxiliary).0.log_level(), log::Level::Info);
         }
     }
 

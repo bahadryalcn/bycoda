@@ -15,7 +15,7 @@ async function assertSettingsGeometry(dialog: Locator, region: Locator) {
     const bounds = content.getBoundingClientRect();
     for (const row of content.querySelectorAll<HTMLElement>(".settings-row")) {
       const rowBounds = row.getBoundingClientRect();
-      if (!rowBounds.height) continue;
+      if (!rowBounds.height || row.closest("details:not([open])")) continue;
       const label = row.querySelector(":scope > .settings-row-label");
       const control = row.querySelector(":scope > .settings-row-control");
       const name = label?.textContent?.trim().slice(0, 65) ?? "row";
@@ -84,7 +84,7 @@ for (const [theme, width] of [
   ["dark", 560],
 ] as const)
   test(`assistant settings compact row containment ${theme} ${width}`, async ({ page }) => {
-    const directory = "temp/verification/assistant-settings-simplify/assistant";
+    const directory = "temp/verification/arif-settings";
     await mkdir(directory, { recursive: true });
     await page.setViewportSize({ width, height: 900 });
     await page.goto(
@@ -105,13 +105,14 @@ for (const [theme, width] of [
       };
       await capture("top");
       if (tab === "Personal") {
+        await region.locator("summary").getByText("Avatar", { exact: true }).click();
         const avatarField = await dialog
           .getByRole("textbox", { name: "Emoji or initials", exact: true })
           .boundingBox();
         const rowLabel = await region.locator(".settings-row-label").first().boundingBox();
         expect(avatarField).not.toBeNull();
         expect(rowLabel).not.toBeNull();
-        expect(Math.abs(avatarField!.x - rowLabel!.x)).toBeLessThanOrEqual(1);
+        expect(Math.abs(avatarField!.x - rowLabel!.x)).toBeLessThanOrEqual(16);
         await dialog
           .getByRole("button", { name: "Generate avatar", exact: true })
           .scrollIntoViewIfNeeded();
@@ -120,7 +121,7 @@ for (const [theme, width] of [
         await dialog.getByRole("radio", { name: "Full access", exact: true }).click();
         await expect(
           dialog.getByRole("switch", { name: "Enable computer use", exact: true }),
-        ).toHaveCount(0);
+        ).toBeChecked();
         await expect(
           dialog.getByRole("switch", { name: "Allow physical input", exact: true }),
         ).toHaveCount(0);
@@ -128,7 +129,7 @@ for (const [theme, width] of [
           dialog.getByRole("switch", { name: "Run commands without asking", exact: true }),
         ).toHaveCount(0);
         await capture("full-access");
-        await dialog.getByRole("radio", { name: "Custom", exact: true }).click();
+        await region.locator("summary").getByText("Customize access", { exact: true }).click();
         await dialog
           .locator(".settings-row")
           .filter({ has: page.getByText("Assistant folders", { exact: true }) })
@@ -137,6 +138,10 @@ for (const [theme, width] of [
         await expect(
           dialog.getByText(/International-Platform-Development/, { exact: false }).first(),
         ).toBeVisible();
+        await region
+          .locator("summary")
+          .getByText("Advanced helper settings", { exact: true })
+          .click();
         await dialog
           .getByRole("textbox", { name: "Helper file", exact: true })
           .fill(
@@ -146,7 +151,9 @@ for (const [theme, width] of [
           .getByRole("textbox", { name: "Helper file", exact: true })
           .scrollIntoViewIfNeeded();
         await capture("helper");
-        await dialog.locator("summary").filter({ hasText: "All checks" }).click();
+      } else if (tab === "Advanced") {
+        await region.locator("summary").getByText("Ready for 24/7", { exact: true }).click();
+        await region.locator("summary").getByText("All checks", { exact: true }).click();
       }
       await assertSettingsGeometry(dialog, region);
       await capture("expanded-bottom");
@@ -286,7 +293,9 @@ for (const theme of ["light", "dark"])
       await sectionCapture("Manual session supervision", "manual-supervision");
 
       await tab("Computer use").click();
-      await dialog.getByRole("radio", { name: tr("Custom"), exact: true }).click();
+      const helperOptions = dialog.locator("summary").getByText(tr("Advanced helper settings"), {
+        exact: true,
+      });
       const helperPath = dialog.getByRole("textbox", {
         name: tr("Helper file"),
         exact: true,
@@ -294,20 +303,25 @@ for (const theme of ["light", "dark"])
       await expect(
         dialog.getByRole("switch", { name: tr("Enable computer use"), exact: true }),
       ).not.toBeChecked();
-      await expect(
-        dialog.getByRole("switch", { name: tr("Allow physical input"), exact: true }),
-      ).not.toBeChecked();
       // Emergency stop is offered only while computer use is on.
       await expect(
         dialog.getByRole("button", { name: tr("Stop computer use"), exact: true }),
       ).toHaveCount(0);
       await capture("computer");
+      await helperOptions.click();
+      await expect(
+        dialog.getByRole("switch", { name: tr("Allow physical input"), exact: true }),
+      ).not.toBeChecked();
       await expect(helperPath).toBeVisible();
       await helperPath.scrollIntoViewIfNeeded();
       await capture("computer-helper-expanded");
       await sectionCapture("Computer use", "computer-all");
 
       await tab("Advanced").click();
+      const supervisorLimits = dialog.locator("summary").getByText(tr("Supervisor limits"), {
+        exact: true,
+      });
+      await supervisorLimits.click();
       await dialog
         .getByRole("spinbutton", { name: tr("Reserve per review"), exact: true })
         .fill("9000");
@@ -340,6 +354,7 @@ for (const theme of ["light", "dark"])
         exact: true,
       });
       await reservation.fill("1");
+      await supervisorLimits.click();
       await tab("Personal").click();
       await dialog.getByRole("button", { name: tr("Save"), exact: true }).click();
       await expect(tab("Advanced")).toHaveAttribute("aria-selected", "true");

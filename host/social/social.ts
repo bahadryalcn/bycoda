@@ -2338,6 +2338,20 @@ export class SocialService implements SocialServiceApi {
       }
       case "campaigns.schedule":
         return await this.scheduleCampaign(p, str(input.id, "campaign"), operationId);
+      case "campaigns.scheduleReviewed": {
+        this.owner(p);
+        exact(input, ["id", "expectedRevision"]);
+        const expectedRevision = finite(input.expectedRevision, "expected campaign revision", 1);
+        if (!Number.isSafeInteger(expectedRevision))
+          throw new Error("Invalid expected campaign revision.");
+        return await this.scheduleCampaign(
+          p,
+          str(input.id, "campaign"),
+          operationId,
+          undefined,
+          expectedRevision,
+        );
+      }
       case "campaigns.status": {
         const campaign = await this.campaign(p, str(input.id, "campaign"));
         if (input.page === true)
@@ -4235,8 +4249,12 @@ export class SocialService implements SocialServiceApi {
     id: string,
     operationId: string,
     automated?: AutonomyDecision,
+    expectedRevision?: number,
   ): Promise<SocialJob[]> {
     const campaign = await this.campaign(p, id);
+    const changed = "Campaign changed. Review the current campaign before scheduling.";
+    if (expectedRevision !== undefined && campaign.revision !== expectedRevision)
+      throw new Error(changed);
     // A program occurrence already holds its autonomy decision; owner-approved campaigns skip it.
     const decisions =
       automated !== undefined
@@ -4279,43 +4297,47 @@ export class SocialService implements SocialServiceApi {
       });
       if (unsupported) throw new Error(unsupported);
     }
-    return await this.transaction(
-      async () =>
-        await mapAsync(campaign.variants, async (variant) => {
-          const key = `campaign:${campaign.id}:${campaign.revision}:${variant.accountId}`;
-          const previous = await this.queuedJob(key);
-          if (previous) return previous;
-          const decision = decisions.get(variant.accountId);
-          return await this.writeJob({
-            id: randomUUID(),
-            operationId,
-            dedupeKey: key,
-            accountId: variant.accountId,
-            projectIds: campaign.projectIds,
-            sessionId: p.sessionId,
-            provider: p.provider,
-            actorId: p.actorId,
-            campaignId: campaign.id,
-            kind: "publish",
-            payload: {
-              text: variant.text,
-              media: variant.media,
-              link: variant.link,
-              youtube: variant.youtube,
-              tiktok: variant.tiktok,
-              snapchat: variant.snapchat,
-              facebook: variant.facebook,
-              instagram: variant.instagram,
-              ...(variant.x ? { x: variant.x } : {}),
-              linkedinFormat: variant.linkedinFormat,
-              ...(variant.reddit ? { reddit: variant.reddit } : {}),
-            },
-            ...approvalJobFields(decision, variant.scheduledAt),
-            attempts: 0,
-            createdAt: this.now(),
-          });
-        }),
-    );
+    return await this.transaction(async () => {
+      if (
+        expectedRevision !== undefined &&
+        (await this.get<SocialCampaign>("campaign", id)).revision !== expectedRevision
+      )
+        throw new Error(changed);
+      return await mapAsync(campaign.variants, async (variant) => {
+        const key = `campaign:${campaign.id}:${campaign.revision}:${variant.accountId}`;
+        const previous = await this.queuedJob(key);
+        if (previous) return previous;
+        const decision = decisions.get(variant.accountId);
+        return await this.writeJob({
+          id: randomUUID(),
+          operationId,
+          dedupeKey: key,
+          accountId: variant.accountId,
+          projectIds: campaign.projectIds,
+          sessionId: p.sessionId,
+          provider: p.provider,
+          actorId: p.actorId,
+          campaignId: campaign.id,
+          kind: "publish",
+          payload: {
+            text: variant.text,
+            media: variant.media,
+            link: variant.link,
+            youtube: variant.youtube,
+            tiktok: variant.tiktok,
+            snapchat: variant.snapchat,
+            facebook: variant.facebook,
+            instagram: variant.instagram,
+            ...(variant.x ? { x: variant.x } : {}),
+            linkedinFormat: variant.linkedinFormat,
+            ...(variant.reddit ? { reddit: variant.reddit } : {}),
+          },
+          ...approvalJobFields(decision, variant.scheduledAt),
+          attempts: 0,
+          createdAt: this.now(),
+        });
+      });
+    });
   }
   async createDraft(
     p: SocialPrincipal,

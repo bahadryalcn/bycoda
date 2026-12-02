@@ -236,6 +236,52 @@ it("shows the setup card instead of a generic error when no AI model is set, and
   expect(client.ai.runPlan).not.toHaveBeenCalled();
 });
 
+it("keeps the selected model and request available when saving the model fails", async () => {
+  const client = fakeClient({
+    command: async () => {
+      throw new Error(AI_MODEL_REQUIRED_MESSAGE);
+    },
+  });
+  client.request.mockRejectedValueOnce(new Error("Host temporarily unavailable"));
+  await mount(client);
+  await typeCommand("Weekly posts");
+  await click(buttonWithText("Plan"));
+  await click(buttonWithText("Pick model"));
+  await click(buttonWithText("Use this model"));
+  expect(element.textContent).toContain("The AI model could not be saved. Try again.");
+  expect(buttonWithText("Use this model")?.disabled).toBe(false);
+  expect(area().value).toBe("Weekly posts");
+
+  await click(buttonWithText("Use this model"));
+  expect(buttonWithText("Use this model")).toBeUndefined();
+  expect(area().value).toBe("Weekly posts");
+});
+
+it("shows pending state only on the action in progress and disables conflicting actions", async () => {
+  const client = fakeClient();
+  let finish!: (value: { results: [{ stepId: string; status: string }] }) => void;
+  client.ai.runPlan.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  await mount(client);
+  await typeCommand("Weekly posts");
+  await click(buttonWithText("Plan"));
+  await typeCommand("Another request");
+  await click(buttonWithText("Run plan"));
+  expect(buttonWithText("Run plan")?.getAttribute("aria-busy")).toBe("true");
+  expect(buttonWithText("Plan")?.getAttribute("aria-busy")).toBeNull();
+  expect(buttonWithText("Plan")?.getAttribute("aria-disabled")).toBe("true");
+  expect(buttonWithText("Create report")?.getAttribute("aria-busy")).toBeNull();
+  expect(buttonWithText("Create report")?.getAttribute("aria-disabled")).toBe("true");
+  expect(buttonWithText("Approve")?.getAttribute("aria-disabled")).toBe("true");
+  expect(buttonWithText("Undo")?.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => finish({ results: [{ stepId: "s2", status: "done" }] }));
+  expect(buttonWithText("Plan")?.disabled).toBe(false);
+});
+
 it("renders no stop or resume control even when the Host reports AI as stopped", async () => {
   const client = fakeClient({ snapshot: async () => ({ aiStopped: true }) });
   await mount(client);

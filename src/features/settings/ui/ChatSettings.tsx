@@ -44,16 +44,6 @@ import { HelperModelsSettings } from "./HelperModelsSettings";
 import { TemplatesSettings } from "./TemplatesSettings";
 import { AppearanceSaveFeedback } from "./useAppearanceSettings";
 import "./ChatSettings.css";
-import { VoiceSettings } from "../../voice/ui/VoiceSettings";
-
-/** Voice moved out of Chat into its own section; Settings keeps one import for both pages. */
-export function VoicePage() {
-  return (
-    <div className="settings-topics">
-      <VoiceSettings />
-    </div>
-  );
-}
 
 /** Chat behavior: prompts, spelling, usage limits, interrupted turns, helper models and templates. Its look lives in Appearance > Chat. */
 export function ChatPage() {

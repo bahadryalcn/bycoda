@@ -1129,16 +1129,19 @@ export class HostAssistant {
     return this.runtime("presence", { state: "present", since: this.now(), updatedAt: this.now() });
   }
   private async effectivePresence(): Promise<AssistantEffectivePresence> {
-    const manual = await this.ownerPresence();
-    if (manual.state !== "present") return manual.state;
-    const automatic = await this.runtime<AssistantAutomaticPresence | null>(
-      "automaticPresence",
-      null,
-    );
-    // No current reading of this computer cannot certify the owner present, so it is away.
-    if (!automatic?.supported || this.now() - automatic.updatedAt > ASSISTANT_PRESENCE_FRESH_MS)
-      return "away";
-    return automatic.state === "locked" ? "away" : automatic.state;
+    await this.ready;
+    return this.store.db.readScope(async () => {
+      const manual = await this.ownerPresence();
+      if (manual.state !== "present") return manual.state;
+      const automatic = await this.runtime<AssistantAutomaticPresence | null>(
+        "automaticPresence",
+        null,
+      );
+      // No current reading of this computer cannot certify the owner present, so it is away.
+      if (!automatic?.supported || this.now() - automatic.updatedAt > ASSISTANT_PRESENCE_FRESH_MS)
+        return "away";
+      return automatic.state === "locked" ? "away" : automatic.state;
+    });
   }
   /**
    * Reads this computer now instead of at the next minute tick when the owner shows activity
@@ -3003,7 +3006,7 @@ export class HostAssistant {
     );
   }
   private async safeOutput(text: string) {
-    const entries = await this.repository.memory<AssistantMemory>();
+    const entries = await this.store.db.readScope(() => this.repository.memory<AssistantMemory>());
     const blocked = entries
       .filter((entry) => entry.active && entry.kind === "rule")
       .flatMap((entry) => entry.forbiddenTerms);

@@ -4,7 +4,7 @@ import { FACEBOOK_PRIVATE_REPLY_WINDOW_MS } from "../../../../integrations/socia
 import { t } from "../../../../shared/i18n";
 import { useConfirm } from "../../../../shared/ui/ConfirmDialog";
 import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
-import { Button } from "../../../../shared/ui/Button";
+import { Button, type ButtonProps } from "../../../../shared/ui/Button";
 import { Checkbox } from "../../../../shared/ui/Checkbox";
 import { FileField } from "../../../../shared/ui/FileField";
 import { Sparkles } from "../../../../shared/ui/icons";
@@ -100,13 +100,14 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
 
   const blocked = options.data ? replyBlockedText(options.data) : undefined;
   // Until the Host answers, Send says why it is off instead of guessing that a reply is allowed.
-  const unknownReason = options.isError
-    ? t("The reply options could not be loaded. Reload the conversation.")
-    : options.data
+  const unknownReason =
+    options.isError || options.data
       ? undefined
       : t("Checking whether this conversation can take a reply.");
+  const resuming = operation?.sendAttempted || Boolean(operation?.facebookDraft);
+  const replyOptionsUnavailable = options.isError && !resuming;
   const blockedReason =
-    operation?.sendAttempted || operation?.facebookDraft ? undefined : (unknownReason ?? blocked);
+    resuming || replyOptionsUnavailable ? undefined : (unknownReason ?? blocked);
   const facts = projectFacts.data ?? [];
 
   const aiPrerequisite = !thread.projectId
@@ -122,18 +123,20 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
         ? { disabled: true, disabledReason: t("Working…") }
         : { disabled: false };
 
-  const sendGate: ActionGate = blockedReason
-    ? { disabled: true, disabledReason: blockedReason }
-    : busy
-      ? { disabled: true, disabledReason: busy === "send" ? t("Sending…") : t("Working…") }
-      : !hasContent
-        ? { disabled: true, disabledReason: t("Write a reply first.") }
-        : text.trim() && hasAttachment
-          ? {
-              disabled: true,
-              disabledReason: t("Send Instagram attachments separately from text."),
-            }
-          : { disabled: false };
+  const sendGate: Pick<ButtonProps, "disabled" | "disabledReason"> = replyOptionsUnavailable
+    ? { disabled: true }
+    : blockedReason
+      ? { disabled: true, disabledReason: blockedReason }
+      : busy
+        ? { disabled: true, disabledReason: busy === "send" ? t("Sending…") : t("Working…") }
+        : !hasContent
+          ? { disabled: true, disabledReason: t("Write a reply first.") }
+          : text.trim() && hasAttachment
+            ? {
+                disabled: true,
+                disabledReason: t("Send Instagram attachments separately from text."),
+              }
+            : { disabled: false };
 
   const suggest = async () => {
     if (state.snapshot().busy || state.snapshot().operation) return;
@@ -381,17 +384,17 @@ function ThreadReplyBox({ client, thread }: ReplyBoxProps) {
           </>
         }
       />
-      {options.isError ? (
-        <Button
-          variant="link"
-          layout="text"
-          loading={options.isFetching}
-          onClick={() => {
-            void options.refetch().catch(() => undefined);
+      {replyOptionsUnavailable ? (
+        <InlineError
+          retry={{
+            pending: options.isFetching,
+            onRetry: () => {
+              void options.refetch().catch(() => undefined);
+            },
           }}
         >
-          {t("Try again")}
-        </Button>
+          {t("Could not load reply options.")}
+        </InlineError>
       ) : null}
       {summary ? <InlineError details={errorDetail || undefined}>{summary}</InlineError> : null}
       {!summary && (terminalReceipt || receipt?.status === "review") ? (

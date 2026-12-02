@@ -2385,7 +2385,7 @@ export class HostStore {
   }
   /** Sessions whose latest state is still in memory, for readers that query SQLite directly. */
   pendingSessionValues(): HostSession[] {
-    return [...this.pending.values()].map((entry) => entry.value);
+    return [...this.readPending.values()].map((entry) => entry.value);
   }
   /** Usage reads expose only timing/token metadata. SQLite projects persisted JSON;
    * no transcript text or full snapshot is parsed into JS on this read path. */

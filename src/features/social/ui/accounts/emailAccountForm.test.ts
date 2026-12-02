@@ -14,17 +14,17 @@ const draft: EmailDraft = {
 
 describe("email account form", () => {
   it("refuses an account without an https unsubscribe link", () => {
-    expect(emailFormError({ ...draft, unsubscribeUrl: "" }, "create")).toBe(
+    expect(emailFormError({ ...draft, unsubscribeUrl: "" }, true)).toBe(
       "Add an unsubscribe link before sending email.",
     );
-    expect(emailFormError({ ...draft, unsubscribeUrl: "http://example.com/u" }, "create")).toBe(
+    expect(emailFormError({ ...draft, unsubscribeUrl: "http://example.com/u" }, true)).toBe(
       "The unsubscribe link must start with https://.",
     );
   });
 
   it("requires the secret when the account is created, but not when it is edited", () => {
-    expect(emailFormError({ ...draft, secret: "" }, "create")).toBe("Enter the provider API key.");
-    expect(emailFormError({ ...draft, secret: "" }, "edit")).toBeUndefined();
+    expect(emailFormError({ ...draft, secret: "" }, true)).toBe("Enter the provider API key.");
+    expect(emailFormError({ ...draft, secret: "" }, false)).toBeUndefined();
   });
 
   it("checks SMTP server and port", () => {
@@ -34,8 +34,8 @@ describe("email account form", () => {
       host: "",
       port: "70000",
     };
-    expect(emailFormError(smtp, "create")).toBe("Enter the SMTP server.");
-    expect(emailFormError({ ...smtp, host: "smtp.example.com" }, "create")).toBe(
+    expect(emailFormError(smtp, true)).toBe("Enter the SMTP server.");
+    expect(emailFormError({ ...smtp, host: "smtp.example.com" }, true)).toBe(
       "Enter a port between 1 and 65535.",
     );
   });

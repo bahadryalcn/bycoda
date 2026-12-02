@@ -1,9 +1,15 @@
+/* Hallmark · app · modern-minimal · Bycoda tokens · project-grouped sessions */
+/* Project headers carry identity; sessions keep the title and activity in view. */
 .pane:global(.bycoda-sidebar.body-glass) {
   container: workspace-pane / inline-size;
 }
 
 .folder {
   padding-inline-start: var(--session-folder-indent, 0px);
+}
+
+.projectGroup[data-project-group-separated] {
+  padding-block-start: var(--space-2);
 }
 
 /* Groups and sections (Pinned, Reminders, a folder) are told apart by space; only the Pinned

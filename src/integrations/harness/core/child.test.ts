@@ -239,6 +239,7 @@ describe("child bridge", () => {
   );
 
   it("passes stored overrides through resolution and command validation", async () => {
+    vi.stubGlobal("window", {});
     vi.stubGlobal("localStorage", {
       getItem: (key: string) =>
         key === "bycoda.providerBinaryPaths.v1"

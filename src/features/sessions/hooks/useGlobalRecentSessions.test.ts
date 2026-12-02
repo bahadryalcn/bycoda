@@ -219,6 +219,37 @@ it("builds no projection and makes no request while closed, and opens with curre
   }
 });
 
+it("reads current settled marks on open without rendering for updates while closed", async () => {
+  enabled = false;
+  db = numbered(10);
+  const root = await mount();
+  try {
+    const before = renders;
+    await act(async () =>
+      setSessionLifecycleList({
+        records: [{ sessionId: "s001", state: "settled", participants: [], settledAt: NOW }],
+        autoSettle: { afterDays: 7, archiveAfterDays: 30 },
+      }),
+    );
+    expect(renders).toBe(before);
+    expect(feed.page).not.toHaveBeenCalled();
+
+    enabled = true;
+    await act(async () => root.render(createElement(Probe)));
+    await settle(0);
+    await act(async () => result.catalog.loadMore("flat"));
+    expect(pageQueries()).toContainEqual(
+      expect.objectContaining({
+        settledMode: "exclude",
+        settled: [{ id: "s001", settledAt: NOW }],
+      }),
+    );
+    expect(result.catalog.settledCount).toBe(1);
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("loads the pinned rows of any age completely, page by page, and nothing else", async () => {
   pageCap = 2;
   db = [
@@ -309,7 +340,12 @@ it("resets every segment when the owner changes the query and applies it to the 
     expect(feed.counts.mock.calls.map((call) => call[0])).toContainEqual(
       expect.objectContaining({ since: NOW - 10_500, settledMode: "exclude" }),
     );
-    expect(pageQueries().at(-1)).toMatchObject({ pinned: true, title: "S0" });
+    expect(feed.counts.mock.calls.map((call) => call[0])).toContainEqual(
+      expect.objectContaining({ since: NOW - 10_500, settledMode: "only" }),
+    );
+    expect(pageQueries().at(-1)).toMatchObject({ pinned: true, title: "S0", since: NOW - 10_500 });
+    await act(async () => result.catalog.loadMore("settled"));
+    expect(pageQueries().at(-1)).toMatchObject({ settledMode: "only", since: NOW - 10_500 });
     await act(async () => result.catalog.loadMore("flat"));
     expect(pageQueries().at(-1)).toMatchObject({ since: NOW - 10_500, title: "S0" });
     expect(result.catalog.segment("flat")).toEqual({ status: "done", loaded: 11 });

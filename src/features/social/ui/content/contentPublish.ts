@@ -6,6 +6,9 @@ import type { RepeatDraft } from "./contentDraft";
 /** The Host operations this screen calls. Every write carries its own request id. */
 export type PublishClient = Pick<SocialClient, "request">;
 
+/** The selected Host predates revision-bound scheduling. */
+export class ReviewedScheduleUnavailable extends Error {}
+
 export type PreviewTarget = {
   accountId: string;
   contentError?: string;
@@ -54,6 +57,16 @@ export async function publishCampaign(
     "campaigns.preview",
     { id: campaign.id },
   );
+  if (preview.campaign?.id !== campaign.id || preview.campaign.revision !== campaign.revision)
+    throw new Error("Campaign preview changed. Review the current campaign before approving.");
+  const accounts = new Set(input.variants.map((variant) => variant.accountId));
+  if (
+    !Array.isArray(preview.targets) ||
+    !preview.targets.length ||
+    preview.targets.some((target) => !accounts.delete(target.accountId)) ||
+    accounts.size
+  )
+    throw new Error("The preview did not include the expected target accounts.");
   const blocked = preview.targets.filter(
     (target) => target.contentError || target.capability?.status !== "available",
   );
@@ -62,7 +75,16 @@ export async function publishCampaign(
     id: campaign.id,
     expectedRevision: campaign.revision,
   });
-  await client.request("campaigns.schedule", { id: campaign.id });
+  try {
+    await client.request("campaigns.scheduleReviewed", {
+      id: campaign.id,
+      expectedRevision: campaign.revision,
+    });
+  } catch (error) {
+    if (String(error).includes("Unsupported social operation."))
+      throw new ReviewedScheduleUnavailable();
+    throw error;
+  }
   return { campaign, blocked: [], scheduled: true };
 }
 

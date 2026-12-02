@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import type { HostStore } from "../store";
-import type { HostAutomation } from "../../src/features/automations/model/hostAutomations";
+import type {
+  HostAutomation,
+  HostAutomationInput,
+} from "../../src/features/automations/model/hostAutomations";
 import type { AutomationSchedule } from "../../src/features/automations/model/automationSchedule";
 import type { HostSteward } from "../../src/features/tasks/model/hostStewards";
 
@@ -20,6 +23,7 @@ export async function migrateSteward(
   store: HostStore,
   steward: StoredSteward,
   schedule?: StewardSchedule,
+  automationInput?: HostAutomationInput,
 ): Promise<string> {
   return store.transaction(async () => {
     await store.db.exec(
@@ -48,10 +52,12 @@ export async function migrateSteward(
         : undefined);
     if (!source) throw new Error("Steward schedule is missing.");
     const previous = row ? (JSON.parse(String(row.value)) as HostAutomation) : undefined;
+    const configuration = automationInput ?? previous;
     const automation: HostAutomation = {
+      ...configuration,
       id,
       template: { kind: "project-scan", sourceStewardId: steward.id },
-      name: "Project scan",
+      name: configuration?.name ?? "Project scan",
       prompt: steward.focus || "Inspect project and propose next work.",
       projectId: steward.projectId,
       harness: steward.harness,
@@ -61,8 +67,8 @@ export async function migrateSteward(
       modelSettings: steward.modelSettings,
       runtimeMode: steward.runtimeMode,
       isolate: steward.isolate,
-      maxRunMinutes: 20,
-      maxRunsPerDay: 0,
+      maxRunMinutes: configuration?.maxRunMinutes ?? 20,
+      maxRunsPerDay: configuration?.maxRunsPerDay ?? 0,
       enabled: steward.enabled,
       scheduleKind: source.scheduleKind,
       minute: source.minute,
@@ -70,11 +76,13 @@ export async function migrateSteward(
       dayOfWeek: source.dayOfWeek,
       nextRunAt: source.nextRunAt,
       createdAt: previous?.createdAt ?? steward.createdAt,
-      updatedAt: steward.updatedAt,
+      updatedAt: Math.max(steward.updatedAt, (previous?.updatedAt ?? -1) + 1),
+      nativeMigrationState: previous?.nativeMigrationState,
       lastRunAt: previous?.lastRunAt ?? steward.lastRunAt,
       lastRunStatus: previous?.lastRunStatus ?? steward.lastRunStatus,
       lastRunError: previous?.lastRunError ?? steward.lastRunError,
       lastSessionId: previous?.lastSessionId ?? steward.lastSessionId,
+      needsInput: previous?.needsInput,
     };
     await store.db
       .prepare(

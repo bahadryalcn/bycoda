@@ -19,6 +19,10 @@ import {
   type ProviderAccountProvider,
   type ProviderAccount,
 } from "../../providers/model/providerAccounts";
+import {
+  findDuplicateProviderAccount,
+  withProviderAccountRegistration,
+} from "../../providers/model/providerAccountRegistration";
 
 export type TerminalProfile = {
   id: string;
@@ -27,6 +31,40 @@ export type TerminalProfile = {
   path: string;
   identity?: { email?: string; organization?: string };
 };
+
+function existingTerminalAccount(profile: TerminalProfile) {
+  return (
+    providerAccounts(profile.provider).find((account) => account.id === profile.id) ??
+    findDuplicateProviderAccount(profile, profile.identity)
+  );
+}
+
+export async function saveConnectedTerminalProfile(
+  profile: TerminalProfile,
+  metadata?: Pick<ProviderAccount, "label" | "kind" | "color">,
+): Promise<{ account: ProviderAccount; alreadyAdded: boolean }> {
+  return withProviderAccountRegistration(profile.provider, async () => {
+    const existing = await existingTerminalAccount(profile);
+    if (existing) return { account: existing, alreadyAdded: true };
+    const connected = await invoke<TerminalProfile>("provider_terminal_profile_connect", {
+      provider: profile.provider,
+      path: profile.path,
+      expectedId: profile.id,
+    });
+    const account = metadata
+      ? { id: connected.id, provider: connected.provider, ...metadata }
+      : connected;
+    saveTerminalProviderAccount(account);
+    return { account, alreadyAdded: false };
+  });
+}
+
+export function inspectTerminalProfile(
+  provider: ProviderAccountProvider,
+  path: string,
+): Promise<TerminalProfile> {
+  return invoke("provider_terminal_profile_connect", { provider, path, inspectOnly: true });
+}
 
 const profilePriority = (profile: { id: string }, connectedIds: ReadonlySet<string>) =>
   connectedIds.has(profile.id)
@@ -186,16 +224,15 @@ export function TerminalProfileDiscovery({
   };
 
   const connect = async (path: string, current: () => boolean) => {
-    const profile = await invoke<TerminalProfile>("provider_terminal_profile_connect", {
-      provider,
-      path,
-    });
+    const profile = await inspectTerminalProfile(provider, path);
     if (!current()) return;
     if (profile.provider !== provider) {
       throw new Error("The discovered terminal profile belongs to another provider");
     }
     if (onAdd) {
-      if (providerAccounts(provider).some((account) => account.id === profile.id)) {
+      const added = await existingTerminalAccount(profile);
+      if (!current()) return;
+      if (added) {
         setMessage(t("This account is already added."));
         return;
       }
@@ -203,8 +240,13 @@ export function TerminalProfileDiscovery({
       onAdd(profile, trigger.current);
       return;
     }
-    saveTerminalProviderAccount(profile);
-    onConnected?.(profile);
+    const { account, alreadyAdded } = await saveConnectedTerminalProfile(profile);
+    if (!current()) return;
+    onConnected?.(account);
+    if (alreadyAdded) {
+      setMessage(t("This account is already added."));
+      return;
+    }
     setMessage(
       onConnected
         ? t("Account selected for new conversations.")

@@ -33,10 +33,9 @@ import {
   type DesignKind,
 } from "../../../model/designs";
 import { authoredSceneSource } from "../../../model/designSource";
-import { useLiveBackground } from "../../../model/liveBackground";
 import { SAVED_THEME_NAME_MAX, useSavedThemes } from "../../../model/savedThemes";
 import { dismissAppearanceJob } from "../../../runtime/appearanceJobs";
-import { loadLandscapeExample, previewEditedSource } from "../../../runtime/createDesign";
+import { loadLanternRelayExample, previewEditedSource } from "../../../runtime/createDesign";
 import {
   readDraftSlot,
   sourcePending,
@@ -74,7 +73,7 @@ async function currentDraft(kind: DesignKind, project?: string): Promise<DesignD
       kind,
       name: t("Motion preset"),
       prompt: "",
-      look: { motion: look.motion, live: look.live },
+      look: { motion: look.motion, live: look.live, working: look.working },
     };
   const override = project ? loadProjectChatBackgroundSettings(projectKey(project)) : null;
   const path = override?.path ?? loadChatBackgroundPath();
@@ -165,7 +164,6 @@ export function DesignEditor({
   const pending = sourcePending(slot);
   const [sourceOpen, setSourceOpen] = useState(false);
   const scopedProject = kind !== "motion" && target === "project" ? project : undefined;
-  useLiveBackground(); // The live scene is part of the selection but not of its subscriptions.
   const active = useSyncExternalStore(
     subscribeSelection,
     () => readSelection(scopedProject),
@@ -361,9 +359,9 @@ export function DesignEditor({
                 variant="ghost"
                 disabled={working}
                 disabledReason={waitReason}
-                onClick={() => run(async () => openDesign(await loadLandscapeExample()))}
+                onClick={() => run(async () => openDesign(await loadLanternRelayExample()))}
               >
-                {t("Try mountain lake")}
+                {t("Try Lantern Relay")}
               </Button>
             ) : null}
             {kind === "motion" ? null : (

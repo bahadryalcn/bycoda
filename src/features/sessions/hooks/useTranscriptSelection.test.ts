@@ -47,11 +47,13 @@ it.each([
             range.startOffset,
           );
       else window.getSelection()!.addRange(range);
+      const readText = vi.spyOn(window.getSelection()!, "toString");
       await act(async () => {
         document.dispatchEvent(new Event("selectionchange"));
         await new Promise((resolve) => requestAnimationFrame(resolve));
       });
       expect(selected?.text ?? null).toBe(outsideText ? null : "Last paragraph.");
+      if (outsideText) expect(readText).not.toHaveBeenCalled();
       if (!outsideText) expect(selected?.responseId).toBe("answer");
     } finally {
       act(() => root.unmount());

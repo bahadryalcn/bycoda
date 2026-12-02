@@ -18,7 +18,9 @@ function agentDevices(value: unknown): boolean {
 /** Whether agents on this computer's Host may use device tools. */
 export async function loadHostAgentDevices(): Promise<boolean> {
   const machine = await localHost();
-  return agentDevices(await remoteRequest<unknown>(machine.id, "host.settings.get"));
+  return agentDevices(
+    await remoteRequest<unknown>(machine.id, "host.settings.get", { includeUsage: false }),
+  );
 }
 
 /** Stores the switch on this computer's Host; resolves with the value the Host now holds. */
@@ -27,6 +29,7 @@ export async function saveHostAgentDevices(enabled: boolean): Promise<boolean> {
   return agentDevices(
     await remoteRequest<unknown>(machine.id, "host.settings.save", {
       agentDevices: enabled,
+      includeUsage: false,
     }),
   );
 }

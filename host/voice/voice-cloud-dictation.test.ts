@@ -135,7 +135,7 @@ it("rejects bad input and missing sign-in before any request", async () => {
       credential: async () => undefined,
       request: request as unknown as typeof fetch,
     }),
-  ).rejects.toThrow("OpenRouter is not signed in");
+  ).rejects.toThrow(/OpenRouter is not signed in.*Settings > Dictation/);
   expect(request).not.toHaveBeenCalled();
 });
 

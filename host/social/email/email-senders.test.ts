@@ -283,4 +283,57 @@ describe("SMTP sender", () => {
     await verifyEmailAccount(resendAccount, { apiKey: "k" }, { fetcher });
     expect(calls[0].url).toBe("https://api.resend.com/domains");
   });
+
+  it("reports an inconclusive Resend check for a sending-only key", async () => {
+    const { fetcher, calls } = fetchReturning(401, { name: "restricted_api_key" });
+    await expect(verifyEmailAccount(resendAccount, { apiKey: "k" }, { fetcher })).rejects.toThrow(
+      "This Resend key can only send email. The connection check could not verify it.",
+    );
+    expect(calls.map((call) => [call.url, call.init?.method])).toEqual([
+      ["https://api.resend.com/domains", "GET"],
+    ]);
+  });
+
+  it("authenticates over loopback SMTP without submitting a message", async () => {
+    const verbs: string[] = [];
+    const sockets = new Set<Socket>();
+    const server = createServer((socket) => {
+      sockets.add(socket);
+      socket.on("close", () => sockets.delete(socket));
+      socket.on("error", () => socket.destroy());
+      socket.setTimeout(2_000, () => socket.destroy());
+      socket.setEncoding("utf8");
+      socket.write("220 localhost ready\r\n");
+      let buffer = "";
+      socket.on("data", (chunk: string) => {
+        const lines = (buffer + chunk).split("\r\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) {
+          const [verb = ""] = line.split(" ", 1);
+          verbs.push(verb);
+          if (verb === "EHLO") socket.write("250-localhost\r\n250 AUTH PLAIN\r\n");
+          else if (verb === "AUTH") socket.write("235 Authentication successful\r\n");
+          else if (verb === "QUIT") socket.end("221 Goodbye\r\n");
+          else socket.write("500 Unexpected command\r\n");
+        }
+      });
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const address = server.address();
+      if (!address || typeof address === "string") throw new Error("Expected a loopback TCP port");
+      await verifyEmailAccount(
+        { ...resendAccount, kind: "smtp", host: "127.0.0.1", port: address.port, secure: false },
+        { user: "fixture@example.test", pass: "fixture-password" },
+      );
+      expect(verbs).toEqual(expect.arrayContaining(["EHLO", "AUTH"]));
+      expect(verbs.every((verb) => ["EHLO", "AUTH", "QUIT"].includes(verb))).toBe(true);
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((done) => server.close(() => done()));
+    }
+  });
 });
+import { once } from "node:events";
+import { createServer, type Socket } from "node:net";

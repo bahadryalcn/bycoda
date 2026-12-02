@@ -95,6 +95,83 @@ afterEach(() => {
 });
 
 describe("crossDelegationSettings", () => {
+  it("shows one row for two profiles of the same sign-in and keeps the saved fixed profile", () => {
+    const saved = {
+      ...ref("claude", CLAUDE_OPUS.id),
+      providerAccountId: "alias",
+      accountChosen: true,
+    };
+    const value = encodeAdvisor(saved)!;
+    const values = { [CROSS_ADVISOR_KEY]: value };
+    const { advisor } = settingsFor({
+      currentAccountId: "default",
+      accountChoices: true,
+      harnesses: ["claude"],
+      source: {
+        ...source,
+        accounts: {
+          claude: [
+            { id: "default", label: "Default account" },
+            { id: "alias", label: "Terminal", duplicateOf: "default" },
+          ],
+        },
+      },
+      values,
+    });
+    expect(advisor.options).toHaveLength(3);
+    expect(advisor.options[1]?.label).toBe("Claude Code · Opus 5.5");
+    expect(advisorPick(advisor, advisor.options[1]!.value)).toBe(value);
+  });
+
+  it.each([
+    {},
+    { currentAccountId: "default" },
+    { currentAccountId: "default", chatAccountKnown: false },
+  ])("offers one advisor per model with a single Claude account (%j)", (context) => {
+    const profile = { id: "default", label: "Default account" };
+    const saved = {
+      ...ref("claude", CLAUDE_OPUS.id),
+      providerAccountId: profile.id,
+      accountChosen: true,
+    };
+    for (const value of [undefined, encodeAdvisor(saved)]) {
+      const values = value ? { [CROSS_ADVISOR_KEY]: value } : {};
+      const { advisor } = settingsFor({
+        ...context,
+        accountChoices: true,
+        harnesses: ["claude"],
+        source: { ...source, accounts: { claude: [profile] } },
+        values,
+      });
+      expect(advisor.options).toHaveLength(3);
+      expect(advisor.options.map(({ label }) => label)).toEqual([
+        "Off",
+        "Claude Code · Opus 5.5",
+        "Claude Code · Sonnet 5",
+      ]);
+      if (value) {
+        const selected = advisor.options.filter((row) =>
+          delegationOptionSelected(advisor, values, row.value),
+        );
+        expect(selected).toHaveLength(1);
+        expect(advisorPick(advisor, selected[0]!.value)).toBe(value);
+      }
+    }
+  });
+
+  it("shows the account labels when the chat and the only offered profile differ", () => {
+    const { advisor } = settingsFor({
+      currentAccountId: "legacy",
+      accountChoices: true,
+      harnesses: ["claude"],
+      source: { ...source, accounts: { claude: [{ id: "work", label: "Work" }] } },
+    });
+    expect(advisor.options.map(({ label }) => label)).toContain("Claude Code · Opus 5.5 · Work");
+    expect(advisor.options.map(({ label }) => label)).toContain(
+      "Claude Code · Opus 5.5 · Chat's account",
+    );
+  });
+
   it.each([CLAUDE_OPUS, CODEX_A])(
     "matches a legacy implicit default account for $harness",
     (model) => {
@@ -815,12 +892,13 @@ describe("saved delegation against a Host account list", () => {
     expect(labelsOf(run(without).advisor).join()).not.toContain("Choose an account");
   });
 
-  it("labels the saved ref with its account when the known list has it", () => {
+  it("keeps a saved advisor on its sole known account without repeating the account label", () => {
     const { advisor, subagents } = run(
       remote({ claude: [{ id: "account-win", label: "Windows" }] }, true),
+      true,
     );
     expect(labelsOf(subagents)).toContain("Claude Code · Opus 5.5 · Windows");
-    expect(labelsOf(advisor)).toContain("Claude Code · Opus 5.5 · Windows");
+    expect(labelsOf(advisor)).toContain("Claude Code · Opus 5.5");
     expect(labelsOf(advisor).join()).not.toContain("Unavailable");
   });
 });

@@ -2,6 +2,7 @@ import type { Attachment } from "./session";
 import { formatAttachmentSize } from "./attachmentPresentation";
 import { runNow, scanMarkdown } from "./markdownScan";
 import { parser, GFM, Subscript, Superscript, Emoji } from "@lezer/markdown";
+import { parseStandaloneHttpUrl } from "./linkPreview";
 
 // Match the editor's Markdown dialect without loading the editor and its DOM runtime.
 const markdownParser = parser.configure([GFM, Subscript, Superscript, Emoji]);
@@ -275,6 +276,24 @@ export function splitAttachmentTokens(text: string, files: Attachment[]): TextSe
 
 export type TextSelection = { start: number; end: number };
 
+/** URL, explicit Markdown link, or a recognized attachment reference copied as one item. */
+export function isStandaloneDraftReference(text: string, attachments: Attachment[]): boolean {
+  if (!text || text.length > 4096 || /^\s|\s$|[\r\n]/.test(text)) return false;
+  if (parseStandaloneHttpUrl(text)) return true;
+  if (/^\[(Image|File): [^[\]\r\n]{1,256}; ref=[\w-]{1,100}\]$/.test(text)) return true;
+  if (findTokens(text, attachments).some(({ start, end }) => start === 0 && end === text.length))
+    return true;
+  if (!/^(?:!?\[|<)/.test(text)) return false;
+  const node = markdownParser.parse(text).topNode.firstChild?.firstChild;
+  return (
+    !!node &&
+    node.from === 0 &&
+    node.to === text.length &&
+    (node.name === "Autolink" ||
+      ((node.name === "Link" || node.name === "Image") && !!node.getChild("URL")))
+  );
+}
+
 /**
  * Put `insertion` into `text` over `selection`, or at the end when the input
  * has no caret. A space goes on a side only where the neighbouring text would
@@ -284,13 +303,14 @@ export function insertAtSelection(
   text: string,
   selection: TextSelection | null,
   insertion: string,
+  trailingAtEnd = false,
 ): { text: string; caret: number } {
   const start = Math.min(selection?.start ?? text.length, text.length);
   const end = Math.min(selection?.end ?? text.length, text.length);
   const before = text.slice(0, start);
   const after = text.slice(end);
   const leading = before && !/\s$/.test(before) ? " " : "";
-  const trailing = after && !/^[\s,.;:!?)]/.test(after) ? " " : "";
+  const trailing = (after || trailingAtEnd) && !/^[\s,.;:!?)]/.test(after) ? " " : "";
   const inserted = `${leading}${insertion}${trailing}`;
   return {
     text: before + inserted + after,
@@ -367,16 +387,21 @@ export function deleteTokenAtCaret(
   /** Recognized non-bracket references, already parsed by their owning feature. */
   ranges: readonly { start: number; end: number }[] = [],
 ): { text: string; caret: number } | null {
-  const touchesBracket = direction === "back" ? text[caret - 1] === "]" : text[caret] === "[";
+  const afterSpace =
+    direction === "back" && caret === text.length && text[caret - 1] === " " && text[caret - 2] === "]";
+  const touchesBracket =
+    direction === "back" ? text[caret - 1] === "]" || afterSpace : text[caret] === "[";
   const candidates = touchesBracket
     ? [...findTokens(text, files), ...findTokenMatches(text, extra), ...ranges]
     : ranges;
   const hit = candidates.find((match) =>
-    direction === "back" ? match.end === caret : match.start === caret,
+    direction === "back"
+      ? match.end === caret || (afterSpace && match.end === caret - 1)
+      : match.start === caret,
   );
   if (!hit) return null;
   const doubled = text[hit.start - 1] === " " && text[hit.end] === " ";
-  const end = hit.end + (doubled ? 1 : 0);
+  const end = hit.end + (doubled || (afterSpace && hit.end === caret - 1) ? 1 : 0);
   return { text: text.slice(0, hit.start) + text.slice(end), caret: hit.start };
 }
 

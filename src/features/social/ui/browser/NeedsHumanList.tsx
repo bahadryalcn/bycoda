@@ -5,7 +5,7 @@ import { Text } from "../../../../shared/ui/Text";
 import { useEffect, useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
-import { InlineError, InlineMessage } from "../../../../shared/ui/InlineError";
+import { InlineError } from "../../../../shared/ui/InlineError";
 import { usePollingRefresh } from "../../hooks/usePollingRefresh";
 import { SOCIAL_PLATFORM_NAMES } from "../../model/social";
 import type { NeedsHumanItem } from "../../model/socialActions";
@@ -54,6 +54,7 @@ export function NeedsHumanList({
   const [doneFailed, setDoneFailed] = useState<string | null>(null);
 
   const count = items?.length;
+  // Reports the current Host queue count to its parent panel.
   useEffect(() => {
     if (count !== undefined) onCountChange?.(count);
   }, [count, onCountChange]);
@@ -76,11 +77,14 @@ export function NeedsHumanList({
   });
 
   const done = async (id: string) => {
+    if (busyId !== null) return;
     setBusyId(id);
     setDoneFailed(null);
     try {
       await client.browser.needsHuman.resolve(id);
-      await refresh();
+      setItems((current) => current?.filter((item) => item.id !== id) ?? null);
+      setOpenAccount((current) => (current === id ? null : current));
+      await refresh().catch(() => undefined);
     } catch {
       setDoneFailed(id);
     } finally {
@@ -109,9 +113,9 @@ export function NeedsHumanList({
   return (
     <div className="needs-human">
       {failed ? (
-        <InlineMessage tone="warning" live="off">
+        <InlineError retry={{ onRetry: refresh }}>
           {t("Waiting items could not be refreshed.")}
-        </InlineMessage>
+        </InlineError>
       ) : null}
       <ul className="needs-human-list">
         {items.map((item, index) => (
@@ -143,6 +147,8 @@ export function NeedsHumanList({
               <Button
                 size="sm"
                 variant="ghost"
+                disabled={busyId !== null}
+                disabledReason={t("Wait for the current action to finish.")}
                 loading={busyId === item.id}
                 onClick={() => void done(item.id)}
               >

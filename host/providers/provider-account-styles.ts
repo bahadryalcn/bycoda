@@ -14,6 +14,7 @@ export type ProviderAccountStyles = Partial<
       string,
       {
         isDefault?: boolean;
+        duplicateOf?: string;
         label?: string;
         color?: string;
         kind?: "personal" | "work";
@@ -38,6 +39,7 @@ export function parseProviderAccountStyles(raw: unknown): ProviderAccountStyles 
       string,
       {
         isDefault?: boolean;
+        duplicateOf?: string;
         label?: string;
         color?: string;
         kind?: "personal" | "work";
@@ -46,12 +48,20 @@ export function parseProviderAccountStyles(raw: unknown): ProviderAccountStyles 
     > = {};
     for (const [id, value] of Object.entries(entries).slice(0, MAX_ACCOUNTS)) {
       if (!ACCOUNT_ID.test(id) || !value || typeof value !== "object") continue;
-      const { label, color, kind, derivedKind, isDefault } = value as Record<string, unknown>;
+      const { label, color, kind, derivedKind, isDefault, duplicateOf } = value as Record<
+        string,
+        unknown
+      >;
+      const alias =
+        typeof duplicateOf === "string" && duplicateOf !== id && ACCOUNT_ID.test(duplicateOf)
+          ? duplicateOf
+          : undefined;
       const cleaned =
         typeof label === "string" ? label.replace(/\s+/g, " ").trim().slice(0, 48) : "";
       const palette = PROVIDER_ACCOUNT_COLORS.some((entry) => entry.id === color);
       if (
         typeof isDefault === "boolean" ||
+        alias ||
         cleaned ||
         palette ||
         kind === "personal" ||
@@ -61,6 +71,7 @@ export function parseProviderAccountStyles(raw: unknown): ProviderAccountStyles 
       )
         styles[id] = {
           ...(typeof isDefault === "boolean" ? { isDefault } : {}),
+          ...(alias ? { duplicateOf: alias } : {}),
           ...(cleaned ? { label: cleaned } : {}),
           ...(kind === "personal" || kind === "work" ? { kind } : {}),
           ...(derivedKind === "personal" || derivedKind === "work" ? { derivedKind } : {}),
@@ -128,6 +139,7 @@ export function applyProviderAccountStyles<
       return {
         ...account,
         ...(style.isDefault !== undefined ? { isDefault: style.isDefault } : {}),
+        ...(style.duplicateOf ? { duplicateOf: style.duplicateOf } : {}),
         kind: style.kind,
         derivedKind: style.derivedKind,
         ...(style.label && account.id !== "default" ? { label: style.label } : {}),

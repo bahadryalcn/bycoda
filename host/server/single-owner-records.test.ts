@@ -109,6 +109,42 @@ describe("projects.rebase", () => {
 });
 
 describe("usage.turns.read", () => {
+  it("lets an unrelated writer advance while the transcript read is pending", async () => {
+    const cwd = folder("usage-reader");
+    const store = new HostStore(join(cwd, "host.db"));
+    stores.push(store);
+    const project = await store.addProject(cwd, "p");
+    await store.save(
+      hostSession("usage", project.id, cwd, [{ id: "u1", role: "user", startedAt: 1000 }], 1500),
+      { type: "test" },
+    );
+    const reached = Promise.withResolvers<boolean>();
+    const resume = Promise.withResolvers<void>();
+    const prepare = store.db.prepare.bind(store.db);
+    vi.spyOn(store.db, "prepare").mockImplementation((sql) => {
+      const statement = prepare(sql);
+      if (sql.startsWith("WITH base AS MATERIALIZED")) {
+        const all = statement.all.bind(statement);
+        vi.spyOn(statement, "all").mockImplementation(async (...parameters) => {
+          reached.resolve(store.db.ownsScope);
+          await resume.promise;
+          return all(...parameters);
+        });
+      }
+      return statement;
+    });
+    const report = readUsageTurns(store, { sinceMs: 0, untilMs: 2000 });
+    void report.catch(reached.reject);
+    try {
+      expect(await reached.promise).toBe(false);
+      await store.db.scope(() => store.db.exec("CREATE TABLE audit_write (id INTEGER)"));
+    } finally {
+      resume.resolve();
+      await report;
+    }
+    expect((await report).turns[0]?.sessionId).toBe("usage");
+  });
+
   it("reads finished user turns inside the window, newest first, without drafts", async () => {
     const store = memoryStore();
     const cwd = folder();

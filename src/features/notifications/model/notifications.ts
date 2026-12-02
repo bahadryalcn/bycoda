@@ -284,6 +284,7 @@ export const BACKGROUND_NOTIFICATION_TARGETS = {
   account: "background:account",
   /** Social items that wait for the owner (account requests, browser tasks needing a person). */
   social: "background:social",
+  socialHost: "background:social-host",
   /** Social accounts that need a new sign-in; the account id follows after a colon. */
   socialAccounts: "background:social-accounts",
 } as const;
@@ -403,9 +404,14 @@ function socialWaitingTitle(item: SocialWaitingItem): string {
 }
 
 /** Where a click on this item goes: the account itself for a sign-in, Command otherwise. */
-export function socialWaitingTarget(item: SocialWaitingItem): string {
-  return item.kind === "signIn" && item.accountId
-    ? `${BACKGROUND_NOTIFICATION_TARGETS.socialAccounts}:${item.accountId}`
+export function socialWaitingTarget(item?: SocialWaitingItem, machineId?: string): string {
+  const accountId = item?.kind === "signIn" ? item.accountId : undefined;
+  if (machineId) {
+    const host = `${BACKGROUND_NOTIFICATION_TARGETS.socialHost}:${encodeURIComponent(machineId)}`;
+    return accountId ? `${host}:${encodeURIComponent(accountId)}` : host;
+  }
+  return accountId
+    ? `${BACKGROUND_NOTIFICATION_TARGETS.socialAccounts}:${accountId}`
     : BACKGROUND_NOTIFICATION_TARGETS.social;
 }
 
@@ -419,6 +425,7 @@ export function socialWaitingTarget(item: SocialWaitingItem): string {
 export async function notifySocialWaiting(
   items: readonly SocialWaitingItem[],
   now = Date.now(),
+  machineId?: string,
 ): Promise<boolean> {
   if (!loadNotificationEvents().input) return false;
   const open: SocialWaitingItem[] = [];
@@ -430,7 +437,7 @@ export async function notifySocialWaiting(
       key: `social:${item.id}`,
       title: socialWaitingTitle(item),
       label: `${SOCIAL_PLATFORM_NAMES[item.platform]} · ${socialWaitingReason(item)}`,
-      target: socialWaitingTarget(item),
+      target: socialWaitingTarget(item, machineId),
       occurredAt: item.at,
       locked: visibility === "locked",
     });
@@ -448,7 +455,7 @@ export async function notifySocialWaiting(
     return false;
   const single = open.length === 1 ? open[0] : undefined;
   return deliver({
-    sessionId: single ? socialWaitingTarget(single) : BACKGROUND_NOTIFICATION_TARGETS.social,
+    sessionId: socialWaitingTarget(single, machineId),
     kind: "input",
     title: single ? socialWaitingTitle(single) : t("Social Media"),
     subtitle: "",

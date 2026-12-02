@@ -28,6 +28,20 @@ import {
   readProviderAccountStyles,
   saveProviderAccountStyles,
 } from "../providers/provider-account-styles";
+
+async function readSettings(
+  { tasks, engine }: Pick<ServerBindings, "tasks" | "engine">,
+  includeUsage: boolean,
+) {
+  const [settings, providerAccountStyles, stallProfiles, agentDevices] = await Promise.all([
+    includeUsage ? tasks.limits.state() : tasks.limits.settings(),
+    readProviderAccountStyles(engine.store),
+    readStallProfilesEnabled(engine.store),
+    readAgentDevicesEnabled(engine.store),
+  ]);
+  return { ...settings, providerAccountStyles, stallProfiles, agentDevices };
+}
+
 export async function handleDevicesRpc(
   dependencies: Pick<
     ServerBindings,
@@ -87,12 +101,7 @@ export async function handleDevicesRpc(
       );
       break;
     case "host.settings.get":
-      request.result = {
-        ...(await dependencies.tasks.limits.state()),
-        providerAccountStyles: await readProviderAccountStyles(dependencies.engine.store),
-        stallProfiles: await readStallProfilesEnabled(dependencies.engine.store),
-        agentDevices: await readAgentDevicesEnabled(dependencies.engine.store),
-      };
+      request.result = await readSettings(dependencies, request.params.includeUsage !== false);
       break;
     case "host.settings.save":
       if (request.params.providerAccountStyles !== undefined)
@@ -117,12 +126,7 @@ export async function handleDevicesRpc(
         await saveAgentDevicesEnabled(dependencies.engine.store, request.params.agentDevices);
       if (request.params.settings !== undefined)
         await dependencies.tasks.limits.save(request.params.settings);
-      request.result = {
-        ...(await dependencies.tasks.limits.state()),
-        providerAccountStyles: await readProviderAccountStyles(dependencies.engine.store),
-        stallProfiles: await readStallProfilesEnabled(dependencies.engine.store),
-        agentDevices: await readAgentDevicesEnabled(dependencies.engine.store),
-      };
+      request.result = await readSettings(dependencies, request.params.includeUsage !== false);
       void dependencies.tasks
         .tick()
         .catch((error) => console.warn("Task scheduler tick failed", error));

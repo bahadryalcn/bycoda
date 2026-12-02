@@ -26,7 +26,7 @@ export function epicStatusLabel(status: EpicStatus): string {
 export function stewardStatusLabel(status: StewardRunStatus): string {
   switch (status) {
     case "running":
-      return t("Running");
+      return t("In progress");
     case "succeeded":
       return t("Succeeded");
     case "failed":

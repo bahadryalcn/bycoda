@@ -192,6 +192,38 @@ it("sends nothing when the text field is empty", async () => {
   expect(browserViewInput).not.toHaveBeenCalled();
 });
 
+it("keeps text local until the account has a live frame", async () => {
+  const { client, browserViewInput } = clientWith(async () => null);
+  await mount(client);
+  await typeInto("keep this text");
+  await submit();
+  await act(async () => button("Press Enter").click());
+  expect(browserViewInput).not.toHaveBeenCalled();
+  expect(textInput().value).toBe("keep this text");
+});
+
+it("does not send another input while a previous input is pending", async () => {
+  const { client, browserViewInput } = clientWith(async () => FRAME);
+  let sent!: () => void;
+  browserViewInput.mockImplementationOnce(() => new Promise<void>((resolve) => { sent = resolve; }));
+  await mount(client);
+  await typeInto("type once");
+  await submit();
+  await submit();
+  expect(browserViewInput).toHaveBeenCalledTimes(1);
+  await act(async () => sent());
+});
+
+it("does not carry typed text from one account to another", async () => {
+  const { client, browserViewInput } = clientWith(async () => FRAME);
+  await mount(client, "first");
+  await typeInto("first account text");
+  await mount(client, "second");
+  expect(textInput().value).toBe("");
+  await submit();
+  expect(browserViewInput).not.toHaveBeenCalled();
+});
+
 it("sends Enter and Tab only when the owner presses those buttons", async () => {
   const { client, browserViewInput } = clientWith(async () => FRAME);
   await mount(client);
@@ -214,6 +246,8 @@ it("keeps the typed text and reports the failure when the input could not be del
   await submit();
   expect(element.textContent).toContain("The live view is unavailable.");
   expect(textInput().value).toBe("keep me");
+  expect(button("Type into the page").disabled).toBe(true);
+  await advance(700);
   expect(button("Type into the page").disabled).toBe(false);
 });
 

@@ -14,19 +14,27 @@ const crews = vi.hoisted(() => ({
 const managed = vi.hoisted(() => vi.fn());
 const library = vi.hoisted(() => vi.fn());
 const board = vi.hoisted(() => vi.fn());
+const readCrews = vi.hoisted(() => vi.fn());
+const lockedProjects = vi.hoisted(() => new Set<string>());
 
 vi.mock("../../model/crewClient", () => ({
-  useProjectCrews: () => ({
-    isSuccess: true,
-    data: {
-      modelPoolsSupported: true,
-      taskExecutionSupported: true,
-      machine: { id: "host" },
-      project: { id: "p" },
-      definitions: crews.definitions,
-      runs: crews.runs,
-    },
-  }),
+  useProjectCrews: (cwd: string, enabled = true) => {
+    if (enabled) readCrews(cwd);
+    return {
+      isSuccess: true,
+      data: {
+        modelPoolsSupported: true,
+        taskExecutionSupported: true,
+        machine: { id: "host" },
+        project: { id: cwd },
+        definitions: crews.definitions,
+        runs: crews.runs,
+      },
+    };
+  },
+}));
+vi.mock("../../../group-lock/public/useGroupLock", () => ({
+  useLockSnapshot: () => ({ lockedProjectKeys: lockedProjects }),
 }));
 vi.mock("../../../tasks/public/workBoard", () => ({ openWorkBoardAt: board }));
 vi.mock("../CrewDialogHost", () => ({ CrewDialogHost: () => null }));
@@ -73,6 +81,7 @@ afterEach(() => {
   host?.remove();
   crews.definitions = [{ id: "d1", name: "Crew One" }];
   crews.runs = [];
+  lockedProjects.clear();
   vi.clearAllMocks();
 });
 
@@ -127,6 +136,47 @@ it("opens a requested run in the crew work dialog over the page", () => {
     expect.objectContaining({ definitionId: "d9", initialRunId: "r9" }),
   );
   act(() => button(page, "work-dialog")!.click());
+  expect(page.textContent).not.toContain("work-dialog");
+});
+
+it("opens work in its owning project while keeping the current Teams page", () => {
+  const page = mount();
+  act(() => openCrewsPageAt({ cwd: "/other", definitionId: "d1", runId: "r1" }));
+  expect(page.textContent).toContain("teams-body");
+  expect(managed).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      cwd: "/other",
+      definitionId: "d1",
+      initialRunId: "r1",
+      state: expect.objectContaining({
+        data: expect.objectContaining({ project: { id: "/other" } }),
+      }),
+    }),
+  );
+});
+
+it("does not load a linked run in a locked project", () => {
+  lockedProjects.add("/other");
+  const page = mount();
+  act(() => openCrewsPageAt({ cwd: "/other", runId: "r1" }));
+  expect(page.textContent).toContain("teams-body");
+  expect(managed).not.toHaveBeenCalled();
+  expect(readCrews).not.toHaveBeenCalledWith("/other");
+});
+
+it("retires an open run when its project is locked", () => {
+  const page = mount();
+  act(() => openCrewsPageAt({ cwd: "/other", runId: "r1" }));
+  expect(page.textContent).toContain("work-dialog");
+  readCrews.mockClear();
+
+  lockedProjects.add("/other");
+  act(() => root!.render(createElement(CrewsPage, { cwd: "/p" })));
+  expect(page.textContent).not.toContain("work-dialog");
+  expect(readCrews).not.toHaveBeenCalledWith("/other");
+
+  lockedProjects.clear();
+  act(() => root!.render(createElement(CrewsPage, { cwd: "/p" })));
   expect(page.textContent).not.toContain("work-dialog");
 });
 

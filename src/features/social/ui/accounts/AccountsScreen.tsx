@@ -10,6 +10,7 @@ import type { SocialScreenProps } from "../shell/screens";
 import { AccountDetail } from "./AccountDetail";
 import { AccountRow } from "./AccountRow";
 import { ConnectAccountDialog } from "./ConnectAccountDialog";
+import { EmailAccountCard } from "./EmailAccountCard";
 import { GeneralSettings } from "./GeneralSettings";
 import { accountHealth } from "./accountsModel";
 import { useAccountsData } from "./useAccountsData";
@@ -32,25 +33,34 @@ export function AccountsScreen({
   active,
   target,
 }: SocialScreenProps) {
-  const data = useAccountsData({ client, machineId, projectId, active });
+  const targetAccountId = accountTargetId(target);
+  const data = useAccountsData({
+    client,
+    machineId,
+    projectId,
+    active,
+    target: targetAccountId ? target : undefined,
+  });
   const [selectedId, setSelectedId] = useState<string>();
   // A navigation target `{ accountId }` (an approved account request) opens that account once.
   const [seenTarget, setSeenTarget] = useState<unknown>();
   if (target !== seenTarget) {
     setSeenTarget(target);
-    const id = accountTargetId(target);
-    if (id) setSelectedId(id);
+    if (targetAccountId) setSelectedId(targetAccountId);
   }
   const [connectOpen, setConnectOpen] = useState(false);
   const { snapshot } = data;
   const accounts = snapshot?.accounts ?? [];
+  const emailAccounts = data.emailAccounts ?? [];
   const selected = accounts.find((account) => account.id === selectedId);
+  const targetMissing =
+    !!targetAccountId && selectedId === targetAccountId && !selected && data.snapshotCurrent;
   const youtubeSection =
     target &&
     typeof target === "object" &&
     "youtubeSection" in target &&
     target.youtubeSection === "videos" &&
-    accountTargetId(target) === selectedId
+    targetAccountId === selectedId
       ? "videos"
       : undefined;
   const hostOnline = snapshot?.hostOnline ?? shellState.hostOnline;
@@ -63,14 +73,15 @@ export function AccountsScreen({
     (data.projectsError
       ? t("Could not read projects. Previous results may be out of date.")
       : "") ||
-    (data.needsHumanError ? t("Could not check whether accounts need your attention.") : "");
+    (data.needsHumanError ? t("Could not check whether accounts need your attention.") : "") ||
+    (data.emailError ? t("Could not read email accounts. Try again.") : "");
 
   return (
     <div className="social-accounts-screen">
       <SectionLabel
         className="social-accounts-toolbar"
         as="h3"
-        count={snapshot ? accounts.length : null}
+        count={snapshot ? accounts.length + emailAccounts.length : null}
         actions={
           <DisabledReason
             variant="primary"
@@ -91,6 +102,9 @@ export function AccountsScreen({
         >
           {loadProblem}
         </InlineError>
+      ) : null}
+      {targetMissing ? (
+        <InlineError>{t("This account is not available on the owning Host.")}</InlineError>
       ) : null}
       <section className="social-accounts-section" aria-label={t("Accounts")}>
         {!snapshot && data.loading ? (
@@ -115,10 +129,27 @@ export function AccountsScreen({
               />
             ))}
           </ul>
-        ) : snapshot ? (
+        ) : snapshot && data.emailAccounts?.length === 0 && !data.emailError ? (
           <EmptyHint message={t("No accounts yet. Connect one to start.")} />
         ) : null}
       </section>
+      {emailAccounts.length ? (
+        <section className="social-accounts-section" aria-label={t("Email accounts")}>
+          <SectionLabel as="h4">{t("Email accounts")}</SectionLabel>
+          <ul className="social-account-list">
+            {emailAccounts.map((account) => (
+              <EmailAccountCard
+                key={account.id}
+                account={account}
+                client={client}
+                disabled={shellState.unreachable}
+                onSaved={(saved) => data.updateEmailAccount(saved.id, saved)}
+                onRemoved={data.updateEmailAccount}
+              />
+            ))}
+          </ul>
+        </section>
+      ) : null}
       {snapshot ? (
         <GeneralSettings
           client={client}
@@ -153,6 +184,10 @@ export function AccountsScreen({
           onCreated={(accountId) => {
             setConnectOpen(false);
             setSelectedId(accountId);
+            data.reload();
+          }}
+          onEmailCreated={() => {
+            setConnectOpen(false);
             data.reload();
           }}
         />

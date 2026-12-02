@@ -55,7 +55,7 @@ export async function openSavedDesign(theme: SavedTheme): Promise<DesignDraft> {
     kind: source ? "scene" : kind,
     name: theme.name,
     prompt: theme.creation?.prompt ?? "",
-    look: theme.look,
+    look: theme.creation ? designLook(theme.creation.kind, theme.look) : theme.look,
     path: image?.path,
     source,
     saved: theme,

@@ -75,11 +75,11 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("keeps a long T3 Code message in the box and marks and names every missing image", () => {
+it("keeps a long message in the box and marks and names every missing image", () => {
   const prose = "A long line about the shop. ".repeat(400);
-  const plain = `1. First ![image.png](t3-context://v1/image/a)\n${prose}\n2. Second ![image.png](t3-context://v1/image/b) end`;
+  const plain = `1. First ![image.png](app://clipboard/image/a)\n${prose}\n2. Second ![image.png](app://clipboard/image/b) end`;
   // The copy button writes the same text in a <pre> with image ids, and never any bytes.
-  const result = paste(plain, `<pre data-t3-context-fragment="%7B%7D">${plain}</pre>`)!;
+  const result = paste(plain, `<pre data-clipboard-fragment="%7B%7D">${plain}</pre>`)!;
   expect(result.text).toBe(
     `1. First [Image not attached: image.png]\n${prose}\n2. Second [Image not attached: image.png (2)] end`,
   );
@@ -89,8 +89,8 @@ it("keeps a long T3 Code message in the box and marks and names every missing im
   );
 });
 
-it("gives a copied T3 Code snapshot the bitmap that is next to its reference", async () => {
-  const result = paste("See ![Checkout](t3-context://v1/image/a) here", "<pre>See</pre>", [
+it("pairs a copied reference with its clipboard bitmap", async () => {
+  const result = paste("See ![Checkout](app://clipboard/image/a) here", "<pre>See</pre>", [
     png("image.png"),
   ])!;
   const done = await attach(result);
@@ -100,7 +100,7 @@ it("gives a copied T3 Code snapshot the bitmap that is next to its reference", a
 
 it("leaves ordinary text and text that only looks like an image alone", () => {
   expect(paste("plain words ".repeat(1_000))).toBeNull();
-  expect(paste("```md\n![a](t3-context://v1/image/a)\n```")).toBeNull();
+  expect(paste("```md\n![a](app://clipboard/image/a)\n```")).toBeNull();
   expect(paste("Write `![a](b.png)` for an image")).toBeNull();
   expect(paste("    ![a](b.png)")).toBeNull();
   expect(paste("\\![a](b.png) and ![a] and ![a]( and [a](b.png)")).toBeNull();
@@ -195,7 +195,7 @@ it("uses one attachment for an image the text names twice", async () => {
   const result = paste(`![a](${PNG}) and again ![a](${PNG})`)!;
   const done = await attach(result);
   expect(done.attachments).toHaveLength(1);
-  expect(done.text).toBe(`${done.tokens[0]} and again ${done.tokens[0]}`);
+  expect(done.text).toBe(`${done.tokens[0]} and again ${done.tokens[0]} `);
 });
 
 it("matches files by a unique name and keeps the others after the text", () => {
@@ -252,7 +252,7 @@ it("keeps markers, names the reason once and still attaches the others after a f
   });
   const done = await attach(result);
   expect(done.text).toBe(
-    `[Image not attached: big.png] [Image not attached: bad.png] ${done.tokens[0]}`,
+    `[Image not attached: big.png] [Image not attached: bad.png] ${done.tokens[0]} `,
   );
   expect(done.failed).toBe(true);
   expect(done.notice).toContain("big.png, bad.png");
@@ -298,7 +298,7 @@ it("keeps text with images in the draft, however long, and attaches its images",
   expect(result.text).toBe(" [Text not attached: Pasted text.txt]");
   const done = await attach(result, [], `See${result.text}`);
   expect(done.attachments.map(({ name }) => name)).toEqual(["here.png"]);
-  expect(done.text).toBe(`See [Image not attached: gone.png] ${prose} ${done.tokens[0]}`);
+  expect(done.text).toBe(`See [Image not attached: gone.png] ${prose} ${done.tokens[0]} `);
   expect(done.failed).toBe(false);
   expect(done.notice).toContain("gone.png");
   expect(done.notice).not.toContain("here.png");
@@ -486,7 +486,7 @@ describe("two pastes that are read at the same time", () => {
       const token = (index: number) =>
         tokens[state.files.findIndex(({ path }) => path === `/saved/${index}`)];
       expect(state.text.startsWith(`${token(0)} Shop notes.`)).toBe(true);
-      expect(state.text.endsWith(`See ${token(1)}`)).toBe(true);
+      expect(state.text.endsWith(`See ${token(1)} `)).toBe(true);
       expect(state.text).not.toContain("not attached");
       expect(pendingPasteCount()).toBe(0);
     },

@@ -176,6 +176,8 @@ function syncDecorativeMotionAttribute(snapshot?: ReturnType<typeof exposedState
   const state = snapshot ?? exposedState();
   const root = document.documentElement.dataset;
   root.decorativeMotion = state.decorative ? "on" : "off";
+  // Working rows use stepped effects, so they can follow the capped playback policy.
+  root.workingRowMotion = state.capped ? "on" : "off";
   root.windowVisible = state.visible ? "on" : "off";
 }
 

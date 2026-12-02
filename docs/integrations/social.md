@@ -670,9 +670,14 @@ or email. The owner decided that automatic merge is allowed only on an exact ema
 names never merge people.
 
 - **Lists** are owner-named sets of people. Adding or removing members is a list operation,
-  not a consent operation.
+  not a consent operation. `lists.addMembers` reports `added` and `skipped` counts.
+  `lists.removeMembers` reports `removed`. Both accept up to 500 people per action.
+  Audience uses these counts for list and sequence membership feedback.
 - **Segments** are saved filters over people fields and interactions. They do not infer
-  sensitive traits.
+  sensitive traits. `people.list` accepts an optional `search` name criterion (up to 200
+  characters). The Host combines it with the saved segment or supplied filter before
+  applying the page cursor. Older Hosts require an update to search within a segment that
+  already has a saved name criterion.
 - **Capture rules** (`captureRules.*`) collect people from public sources, for example
   keyword search or a post's commenters, into lists. Rules can be enabled or disabled.
   Browser capture covers public data only, as the owner decided.
@@ -703,6 +708,10 @@ records remain informational data that the owner can read and edit.
   (`resend-sender`, `postmark-sender`). Credentials are host secrets. Every message has a
   visible unsubscribe link and a `List-Unsubscribe` header. A message without an HTTPS
   unsubscribe link cannot be built, and the email account must have one set.
+- Sender save, removal and connection checks require the owner. SMTP credentials are
+  bound to their login address, server, port and TLS mode. An existing sequence
+  that can still run must change senders before the old sender can be removed.
+  The connection check verifies the saved endpoint or credential without sending a message.
 - Email actions go through `email.send`. The design applies the same autonomy, suppression
   and limit checks as other channels. The live email path is not verified.
 

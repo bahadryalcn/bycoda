@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { DesignDraft } from "../../../model/designs";
+import type { StudioTarget } from "../../../model/aiStudio";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(async () => []),
@@ -31,9 +32,15 @@ const { readGeneratorValue, resetGeneratorSession, writeGeneratorValue } =
 
 let root: Root;
 const props = () => library.props as Library;
-const render = (kind: "themes" | "image", project?: string) =>
+const render = (
+  kind: "themes" | "image",
+  project?: string,
+  initialView?: StudioTarget["initialView"],
+) =>
   act(async () =>
-    root.render(createElement(DesignStudio, { target: { kind, project }, onClose: () => {} })),
+    root.render(
+      createElement(DesignStudio, { target: { kind, project, initialView }, onClose: () => {} }),
+    ),
   );
 const design: DesignDraft = {
   kind: "image",
@@ -55,8 +62,18 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("shows the saved designs on every tab, for the project it was opened for", async () => {
+const openSaved = () =>
+  act(async () => {
+    const tab = [...document.querySelectorAll<HTMLElement>("[role=tab]")].find(
+      (entry) => entry.textContent === "Saved designs",
+    );
+    expect(tab).toBeTruthy();
+    tab?.click();
+  });
+
+it("opens the shared library for the project from any kind", async () => {
   await render("themes", "/shop");
+  await openSaved();
   expect(document.querySelectorAll("[data-saved-designs]")).toHaveLength(1);
   expect(props().project).toBe("/shop");
   await render("image", "/shop");
@@ -65,6 +82,7 @@ it("shows the saved designs on every tab, for the project it was opened for", as
 
 it("fills in the description of an opened design, but keeps typed text", async () => {
   await render("image");
+  await openSaved();
   await act(async () => props().openDesign(design));
   expect(readDraftSlot("image")?.draft.name).toBe("Lake");
   expect(document.querySelector("textarea")?.value).toBe("A quiet lake");
@@ -81,4 +99,12 @@ it("shows the submit shortcut on the create button", async () => {
   )!;
   // A text button owns a tooltip only when it has something to add, here the shortcut.
   expect(create.hasAttribute("data-tooltip-owner")).toBe(true);
+});
+
+it("opens Activity directly from the job toast", async () => {
+  await render("image", undefined, "activity");
+  expect(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain(
+    "Recent activity",
+  );
+  expect(document.querySelector("textarea")).toBeNull();
 });

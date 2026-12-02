@@ -6,7 +6,36 @@
   flex-direction: row;
 }
 .automation-list {
-  inline-size: 17rem;
+  inline-size: clamp(17rem, 38cqi, 24rem);
+}
+.automation-list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  padding-inline-end: var(--ui-space-2);
+}
+.automation-list-row-content {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--ui-space-1) var(--ui-space-2);
+  min-inline-size: 0;
+}
+.automation-list-row-context {
+  display: grid;
+  grid-column: 2;
+  gap: var(--ui-space-1);
+  min-inline-size: 0;
+}
+.automation-list-row-timing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ui-space-1) var(--ui-space-2);
+}
+.automation-list-row-switch {
+  margin-block-start: var(--ui-space-2);
 }
 .automation-workspace {
   container-type: inline-size;
@@ -23,6 +52,7 @@
     display: none;
   }
   .automation-layout:not([data-list-open]) .automation-list,
+  .automation-layout:not([data-list-open]) .automation-list-filter,
   .automation-layout[data-list-open] .automation-workspace {
     display: none;
   }
@@ -32,6 +62,12 @@
     min-block-size: 0;
     --surface-frame-visible: 0;
   }
+}
+
+.automation-detail-summary {
+  display: grid;
+  gap: var(--ui-space-3);
+  padding-block-end: var(--ui-space-4);
 }
 
 /* Shared content padding for the editor and its runs. */

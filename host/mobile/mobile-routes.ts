@@ -7,6 +7,21 @@ import type { MobileAccessStatus } from "../../src/integrations/mobile-access";
  */
 export type MobileRoute = { endpoint: string; lanKey: string } | { endpoint: string; public: true };
 
+export function mobileRoutesFromStatus(
+  statuses: (MobileAccessStatus | undefined)[],
+  publicUrls: string[] = [],
+): MobileRoute[] {
+  const listeners = statuses.flatMap((status) =>
+    status?.state === "ready" && status.endpoint && status.lanKey
+      ? [{ endpoint: status.endpoint, lanKey: status.lanKey }]
+      : [],
+  );
+  const publicRoutes = publicUrls
+    .filter((endpoint) => endpoint.startsWith("https://"))
+    .map((endpoint) => ({ endpoint, public: true as const }));
+  return [...listeners, ...publicRoutes];
+}
+
 /**
  * The ways a paired phone can reach this Host, advertised in `environment.describe` so a
  * phone paired over one learns the other: the local network listener and the tailnet
@@ -19,20 +34,11 @@ export function createMobileRoutes(dependencies: {
   tailnet: () => Promise<MobileAccessStatus>;
   publicUrls?: () => string[];
 }) {
-  const route = async (read: () => Promise<MobileAccessStatus>): Promise<MobileRoute[]> => {
-    const status = await read().catch(() => undefined);
-    return status?.state === "ready" && status.endpoint && status.lanKey
-      ? [{ endpoint: status.endpoint, lanKey: status.lanKey }]
-      : [];
-  };
   return async function mobileRoutes(): Promise<MobileRoute[]> {
-    const [lan, tailnet] = await Promise.all([
-      route(dependencies.lan),
-      route(dependencies.tailnet),
+    const statuses = await Promise.all([
+      dependencies.lan().catch(() => undefined),
+      dependencies.tailnet().catch(() => undefined),
     ]);
-    const publicRoutes = (dependencies.publicUrls?.() ?? [])
-      .filter((endpoint) => endpoint.startsWith("https://"))
-      .map((endpoint) => ({ endpoint, public: true as const }));
-    return [...lan, ...tailnet, ...publicRoutes];
+    return mobileRoutesFromStatus(statuses, dependencies.publicUrls?.());
   };
 }

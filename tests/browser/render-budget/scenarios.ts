@@ -124,7 +124,7 @@ async function cycleWindowFocus(page: Page, roots: string[]) {
 async function tasksBoard(page: Page, roots: string[]) {
   await sleep(TASKS_SECONDS * 1000);
   const boardStay = phase(await snapshot(page), roots);
-  await page.getByRole("button", { name: "New task", exact: true }).click();
+  await page.getByRole("button", { name: "New work", exact: true }).click();
   const form = page.getByRole("form", { name: "New task", exact: true });
   await form.waitFor({ timeout: 15_000 });
   await sleep(1500);
@@ -162,7 +162,7 @@ export const scenarios: Record<string, Scenario> = {
       await page.getByRole("button", { name: /^Project:/ }).click();
       await page.getByRole("option", { name: "All projects", exact: true }).click();
       await page
-        .getByRole("button", { name: "New task", exact: true })
+        .getByRole("button", { name: "New work", exact: true })
         .waitFor({ timeout: 30_000 });
     },
     act: tasksBoard,

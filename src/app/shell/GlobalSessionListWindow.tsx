@@ -17,7 +17,7 @@ import {
   useProjectLabels,
 } from "../../features/projects/model/projectNames";
 import { useT } from "../../shared/i18n";
-import { FolderOpen } from "../../shared/ui/icons";
+import { StandaloneChat } from "../../shared/ui/icons";
 import { SectionLabel } from "../../shared/ui/SectionLabel";
 import { surfaceAttributes } from "../../shared/ui/Surface";
 import { SessionGroupListRow } from "./SessionFolderListRows";
@@ -89,6 +89,7 @@ type ProjectRow = {
     cwd: string;
     collapseKey: string;
     collapsed: boolean;
+    separated: boolean;
     sessions: SessionSummary[];
   };
   /** Set on the row that loads a segment's next page once it scrolls into view. */
@@ -139,7 +140,12 @@ export function GlobalSessionListWindow({
   sections: readonly GlobalSessionSection[];
   scrollRef: RefObject<HTMLDivElement | null>;
   isActive: (session: SessionSummary) => boolean;
-  renderSession: (session: SessionSummary, active: boolean, inPinnedSection: boolean) => ReactNode;
+  renderSession: (
+    session: SessionSummary,
+    active: boolean,
+    inPinnedSection: boolean,
+    projectGrouped: boolean,
+  ) => ReactNode;
   view: GlobalSessionListView;
   isCollapsed: (key: string) => boolean;
   /** Search shows the matches inside collapsed groups too. */
@@ -199,6 +205,7 @@ export function GlobalSessionListWindow({
           cwd: projectless ? "" : section.cwd,
           collapseKey: globalSectionCollapseKey(section, view)!,
           collapsed,
+          separated: rows.length > 0,
           sessions: section.sessions,
         },
       });
@@ -240,7 +247,12 @@ export function GlobalSessionListWindow({
         if (row.kind === "session")
           return (
             <li {...virtual} key={row.key}>
-              {renderSession(row.session, isActive(row.session), row.groupSection === "pinned")}
+              {renderSession(
+                row.session,
+                isActive(row.session),
+                row.groupSection === "pinned",
+                view.groupBy === "project" && row.groupSection === undefined,
+              )}
             </li>
           );
         if (row.kind === "group") {
@@ -294,10 +306,9 @@ export function GlobalSessionListWindow({
             {...virtual}
             key={row.key}
             data-global-project-group={project.collapseKey}
-            data-section-divided=""
             data-section-collapsed={project.collapsed ? "" : undefined}
-            className={`${virtual.className ?? "relative"} ${styles.folder}`}
-            style={virtual.style}
+            data-project-group-separated={project.separated ? "" : undefined}
+            className={`${virtual.className ?? "relative"} ${styles.projectGroup}`}
           >
             <div {...surfaceAttributes({ radius: "row" }, "overflow-hidden")}>
               <FolderRow
@@ -320,7 +331,7 @@ export function GlobalSessionListWindow({
                   project.cwd ? (
                     <SessionProjectIcon cwd={project.cwd} />
                   ) : (
-                    <FolderOpen className="icon-sm" strokeWidth={1.75} />
+                    <StandaloneChat className="icon-sm" />
                   )
                 }
                 onToggle={() => onToggleCollapsed(project.collapseKey)}

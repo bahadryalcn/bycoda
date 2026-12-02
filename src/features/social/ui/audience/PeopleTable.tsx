@@ -7,6 +7,7 @@ import { ListBullet } from "../../../../shared/ui/icons";
 import { Timestamp } from "../../../../shared/ui/Timestamp";
 import { Button } from "../../../../shared/ui/Button";
 import { CollectionFooter } from "../../../../shared/ui/ContinuousList";
+import { InlineError } from "../../../../shared/ui/InlineError";
 import { SortableDataTable, type DataColumn } from "../../../../shared/ui/SortableDataTable";
 import { OverflowTooltip } from "../../../../shared/ui/Tooltip";
 import type { SocialPerson } from "../../model/audience";
@@ -21,6 +22,7 @@ export type PeopleTableProps = {
   activePersonId?: string;
   hasMore: boolean;
   loadingMore: boolean;
+  moreError?: string;
   onToggle: (personId: string) => void;
   onToggleAll: (personIds: readonly string[], checked: boolean) => void;
   onOpen: (personId: string) => void;
@@ -121,6 +123,7 @@ export function PeopleTable({
   activePersonId,
   hasMore,
   loadingMore,
+  moreError,
   onToggle,
   onToggleAll,
   onOpen,
@@ -221,7 +224,11 @@ export function PeopleTable({
       onRowActivate={(key) => onOpen(key)}
       activeKey={activePersonId}
       footer={
-        hasMore ? (
+        moreError ? (
+          <InlineError details={moreError} retry={{ onRetry: onLoadMore, pending: loadingMore }}>
+            {t("Could not load more people.")}
+          </InlineError>
+        ) : hasMore ? (
           <CollectionFooter
             standalone
             hasMore

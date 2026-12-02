@@ -226,12 +226,13 @@ function crewEditor(page: Page) {
 }
 
 async function openCrewEditorFromTeam(page: Page, name: string) {
-  // The sidebar rail lists the same crew; the Teams tab owns this menu.
   await page
     .getByRole("tabpanel", { name: "Teams" })
-    .getByRole("button", { name: `${name} options`, exact: true })
+    .getByRole("list", { name: "Crews", exact: true })
+    .getByRole("listitem")
+    .filter({ has: page.getByText(name, { exact: true }) })
+    .getByRole("button", { name: "Edit crew", exact: true })
     .click();
-  await page.getByRole("menuitem", { name: "Edit crew", exact: true }).click();
 }
 
 async function openStart(page: Page) {
@@ -1464,23 +1465,43 @@ for (const theme of ["light", "dark"] as const) {
       page,
     }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
-      // The filter and the cards/list switch appear only for a long list of crews.
-      await page.goto(`/tests/browser/crews/crews.html?manyCrews&theme=${theme}`);
+      await page.goto(`/tests/browser/crews/crews.html?manyCrews&work-model&theme=${theme}`);
       await page.getByRole("button", { name: "Crews page", exact: true }).click();
       const content = page.locator("[data-app-crews]");
       await expect(content.getByRole("heading", { name: "Crews", exact: true })).toBeVisible();
       await expect(content.getByRole("tab")).toHaveText(["Teams", "Members"]);
       await content.getByRole("tab", { name: "Teams", exact: true }).click();
       const teams = content.getByRole("list", { name: "Crews", exact: true });
-      await expect(teams.getByRole("listitem").first()).toBeVisible();
-      await page.screenshot({
-        path: `${"temp/verification/crews-hub"}/crews-page-teams-${theme}-${width}-${testInfo.project.name}.png`,
-      });
+      const team = teams.getByRole("listitem").first();
+      await expect(team.getByRole("button", { name: "Edit crew", exact: true })).toBeVisible();
+      await expect(team.getByText("Needs decision", { exact: true })).toBeVisible();
+      const capture = async (layout: "teams" | "list") => {
+        const box = (await content.boundingBox())!;
+        await page.screenshot({
+          path: `temp/verification/work-design/crews/${layout}-${theme}-${width}-${testInfo.project.name}.png`,
+          clip: { ...box, height: Math.min(box.height, 900 - box.y) },
+          animations: "disabled",
+        });
+      };
+      await capture("teams");
+      await team.getByRole("button", { name: "Build settings page", exact: true }).click();
+      const work = page.getByRole("dialog", { name: "Crew work", exact: true });
+      await expect(work.locator('[data-crew-run="run"]')).toBeVisible();
+      await page.keyboard.press("Escape");
+      await team.getByRole("button", { name: "Crew work", exact: true }).click();
+      await expect(page.getByLabel("Work board")).toHaveText("crew:crew");
+      await content.getByRole("button", { name: "Status: All statuses", exact: true }).click();
+      await page.getByRole("option", { name: "Needs attention", exact: true }).click();
+      await expect(teams.getByRole("listitem")).toHaveCount(1);
+      await expect(team.getByRole("heading", { name: "Website Crew", exact: true })).toBeVisible();
       await content.getByRole("textbox", { name: "Filter crews" }).fill("no such crew");
       await expect(content.getByText("No matching crews")).toBeVisible();
       await content.getByRole("button", { name: "Reset filters", exact: true }).click();
+      await expect(teams.getByRole("listitem")).toHaveCount(8);
       await content.getByRole("radio", { name: "List", exact: true }).click();
-      await expect(teams.getByRole("listitem").first()).toBeVisible();
+      await expect(team.getByRole("button", { name: "Edit crew", exact: true })).toBeVisible();
+      await expect(team.getByRole("button", { name: "Crew work", exact: true })).toBeVisible();
+      await capture("list");
       await content.getByRole("tab", { name: "Members", exact: true }).click();
       await expect(content.getByRole("region", { name: "Member library" })).toBeVisible();
       // The crews' work is on the Work board, one click from the header.
@@ -1566,8 +1587,7 @@ for (const theme of ["light", "dark"] as const) {
         2,
       );
       await shot("teams-cards");
-      // Two crews need no filter or layout switch.
-      await expect(content.getByRole("radio", { name: "List", exact: true })).toHaveCount(0);
+      await expect(content.getByRole("radio", { name: "List", exact: true })).toBeVisible();
       await noOverflow();
       await content.getByRole("tab", { name: "Members", exact: true }).click();
       await expect(content.getByText("Researcher", { exact: true })).toBeVisible();

@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
-import { t, useLocale } from "../../../shared/i18n";
+import { formatDate, t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
+import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { Heading } from "../../../shared/ui/Heading";
 import { ModalActions } from "../../../shared/ui/Modal";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
@@ -16,6 +17,7 @@ import {
 } from "../../tasks/public/taskCreation";
 import {
   automationScheduleLabel,
+  type Automation,
   type AutomationDraft,
   type AutomationRun,
 } from "../model/automations";
@@ -31,6 +33,8 @@ export function HostRepeatDetail({
   editing,
   onEditingChange: setEditing,
   draft,
+  automation,
+  projectLabel,
   machines,
   recents,
   runs,
@@ -50,6 +54,8 @@ export function HostRepeatDetail({
   editing: boolean;
   onEditingChange: (editing: boolean) => void;
   draft: AutomationDraft;
+  automation: Automation | null;
+  projectLabel?: string;
   machines: RemoteMachine[];
   recents: RecentProject[];
   runs: AutomationRun[];
@@ -80,6 +86,8 @@ export function HostRepeatDetail({
     setNotice(undefined);
     setEditing(true);
   };
+  const host = automation?.host;
+  const nextRunAt = automation?.nextRunAt ?? 0;
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <div
@@ -87,14 +95,46 @@ export function HostRepeatDetail({
         className="automation-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-none"
       >
         <div className="automation-content automation-editor">
-          <Heading size="section" truncate>
-            {draft.name}
-          </Heading>
-          <Text as="p" size="secondary" tone="secondary">
-            {draft.hostAction === "plan" ? t("Plans an epic each run") : t("Opens a task each run")}
-            {" · "}
-            {automationScheduleLabel(draft)}
-          </Text>
+          <div
+            {...surfaceAttributes(
+              { frame: "pane", edge: "block-end" },
+              "automation-detail-summary",
+            )}
+          >
+            <div>
+              <Heading size="heading" lines={2}>
+                {draft.name}
+              </Heading>
+              <Text as="p" size="secondary" tone="secondary">
+                {draft.hostTemplate?.kind === "project-scan"
+                  ? t("Project scan")
+                  : draft.hostAction === "plan"
+                    ? t("Plans an epic each run")
+                    : t("Opens a task each run")}
+              </Text>
+            </div>
+            <DescriptionList columns={2} size="sm">
+              {projectLabel ? (
+                <DescriptionItem term={t("Project")}>{projectLabel}</DescriptionItem>
+              ) : null}
+              {host ? <DescriptionItem term={t("Host")}>{host.machineName}</DescriptionItem> : null}
+              <DescriptionItem term={t("Trigger")}>
+                {automationScheduleLabel(draft)}
+              </DescriptionItem>
+              {draft.enabled && !host?.stale && nextRunAt > 0 ? (
+                <DescriptionItem term={t("Next run")}>
+                  {formatDate(nextRunAt, {
+                    weekday: "short",
+                    month: "short",
+                    day: "numeric",
+                    hour: "numeric",
+                    minute: "2-digit",
+                    timeZoneName: "short",
+                  })}
+                </DescriptionItem>
+              ) : null}
+            </DescriptionList>
+          </div>
           <AutomationRuns
             runs={runs}
             loading={historyLoading}

@@ -89,6 +89,8 @@ export type SocialReadAction = (typeof SOCIAL_READ_ACTIONS)[number];
 export type PeopleListInput = {
   filter?: AudienceFilter;
   listId?: string;
+  /** Additional name search applied alongside the selected list or filter. */
+  search?: string;
   cursor?: string;
   limit?: number;
 };
@@ -113,6 +115,7 @@ export type ListSaveInput = {
   filter?: AudienceFilter;
   projectIds: string[];
 };
+export const LIST_MEMBER_BATCH_LIMIT = 500;
 export type ListMembersInput = { listId: string; personIds: string[] };
 export type CollectInput = { source: CaptureSource; targetListId?: string; limit?: number };
 export type CollectResult = { collected: number; skipped: number; unsupported?: string };

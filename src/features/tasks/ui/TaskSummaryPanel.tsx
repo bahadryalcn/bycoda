@@ -2,20 +2,26 @@ import { useEffect, useRef, useState, type Ref } from "react";
 import { useFormat, useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Popover } from "../../../shared/ui/Popover";
+import { StatusDot, type StatusDotProps } from "../../../shared/ui/StatusDot";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Gauge } from "../../../shared/ui/icons";
 import { DAILY_SUMMARY_OPEN_EVENT, takeSummaryPanelRequest } from "../model/dailySummaryClient";
 import { formatAgentMinutes } from "../model/hostSettings";
 import type { MachineLimits } from "../model/settingsClient";
 import type { BoardTask } from "../model/taskClient";
-import { TASK_GROUPS, taskGroupLabel } from "../model/taskGroups";
-import { matchesTaskCount, type TaskCountFilter } from "./TasksViewFilter";
+import { taskGroupLabel, type GroupableEpic } from "../model/taskGroups";
+import { epicMatchesState, matchesTaskCount, type TaskCountFilter } from "./TasksViewFilter";
 
-const countFilters = [
-  ...TASK_GROUPS.filter((group) => group !== "done" && group !== "blocked"),
-  "blocked",
-  "doneToday",
-] satisfies TaskCountFilter[];
+const countTones = {
+  needsYou: "warning",
+  blocked: "danger",
+  suggestions: "info",
+  running: "accent",
+  todo: "muted",
+  doneToday: "success",
+} satisfies Record<TaskCountFilter, StatusDotProps["tone"]>;
+const countFilters = Object.keys(countTones) as TaskCountFilter[];
 
 /** Both live and pending notification requests reveal the counts. */
 export function useTaskCountsRequest(onOpen: () => void) {
@@ -32,6 +38,7 @@ export function useTaskCountsRequest(onOpen: () => void) {
 
 export function TaskCountChips({
   tasks,
+  epics,
   now,
   selected,
   onSelect,
@@ -41,6 +48,7 @@ export function TaskCountChips({
   focusRef,
 }: {
   tasks: readonly BoardTask[];
+  epics: readonly GroupableEpic[];
   now: number;
   selected: TaskCountFilter | null;
   onSelect: (filter: TaskCountFilter) => void;
@@ -52,7 +60,9 @@ export function TaskCountChips({
   const t = useT();
   const { formatNumber } = useFormat();
   const chip = (filter: TaskCountFilter) => {
-    const count = tasks.filter((task) => matchesTaskCount(task, filter, now)).length;
+    const count =
+      tasks.filter((task) => matchesTaskCount(task, filter, now)).length +
+      epics.filter((epic) => epicMatchesState(epic, "all", filter)).length;
     // A zero count is noise: the chip stays only while it is the active filter.
     if (!count && filter !== selected) return null;
     const label =
@@ -68,6 +78,7 @@ export function TaskCountChips({
         variant="chip"
         size="sm"
         pressed={filter === selected}
+        startIcon={<StatusDot tone={countTones[filter]} />}
         trailing={amount}
         aria-label={`${label} · ${amount}`}
         onClick={() => onSelect(filter)}
@@ -81,11 +92,10 @@ export function TaskCountChips({
       ref={focusRef}
       tabIndex={-1}
       aria-label={t("Task counts")}
-      className="task-count-chips"
+      {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "task-count-chips")}
     >
-      {countFilters.map(chip)}
+      <div className="task-count-statuses">{countFilters.map(chip)}</div>
       <TaskAgentTime limits={limits} missingUsage={missingUsage} />
-      {chip("suggestions")}
       {incomplete ? (
         <Text size="caption" tone="secondary">
           {t("Task counts may be incomplete.")}

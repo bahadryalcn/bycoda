@@ -15,6 +15,10 @@ export function recordHostConnection(status: string, previous?: string): void {
 }
 
 const CODE = /^[A-Za-z0-9_.:-]{1,48}$/;
+const HOST_REFUSAL_CODE =
+  /^Host rejected request: \[(HOST_STOPPING|HOST_RPC_DEADLINE|HOST_DB_CLOSING|REQUEST_CANCELLED|RPC_WS_RETRYABLE|PROVIDER_BINARY_UNAVAILABLE)\] /u;
+const LEGACY_MISSING_PROVIDER =
+  /^Host rejected request: [a-z]+ is not installed on this host or is missing from its PATH\. Install its native CLI or standard npm package\.$/u;
 
 /** A short machine-readable reason: an error code, else its class name, never its message. */
 export function rpcErrorCode(error: unknown): string {
@@ -26,11 +30,12 @@ export function rpcErrorCode(error: unknown): string {
     if (error === "Host rejected request: Attachment file is missing on this machine.")
       return "ATTACHMENT_MISSING";
     if (error === "Host rejected request: Invalid attachment ID") return "ATTACHMENT_INVALID_ID";
+    if (LEGACY_MISSING_PROVIDER.test(error)) return "PROVIDER_BINARY_UNAVAILABLE";
     const nativeCode =
       /^(RPC_WS_(?:DETACHED|DEADLINE|OVERLOAD|CANCELLED|INTERRUPTED|BLOCKED|SCHEMA|UNAVAILABLE|IDENTITY|UNSUPPORTED|DISABLED)):/u.exec(
         error,
       );
-    return nativeCode?.[1] ?? "string";
+    return nativeCode?.[1] ?? HOST_REFUSAL_CODE.exec(error)?.[1] ?? "string";
   }
   if (typeof error === "object" && error !== null) {
     const { code, name } = error as { code?: unknown; name?: unknown };
@@ -49,11 +54,16 @@ export function rpcErrorCode(error: unknown): string {
 export function traceHostRpc<T>(method: string, request: Promise<T>): Promise<T> {
   const startedAt = monotonicNow();
   request.catch((error: unknown) => {
-    recordUiLog("warn", "ui.rpc", "request failed", {
-      method,
-      code: rpcErrorCode(error),
-      ms: Math.round(elapsedSince(startedAt)),
-    });
+    const code = rpcErrorCode(error);
+    const missingCliProbe =
+      code === "PROVIDER_BINARY_UNAVAILABLE" &&
+      /^harness\.command:binary\.(?:resolve|inspect)(?:\.|$)/u.test(method);
+    recordUiLog(
+      missingCliProbe ? "info" : "warn",
+      "ui.rpc",
+      missingCliProbe ? "provider unavailable" : "request failed",
+      { method, code, ms: Math.round(elapsedSince(startedAt)) },
+    );
   });
   return request;
 }

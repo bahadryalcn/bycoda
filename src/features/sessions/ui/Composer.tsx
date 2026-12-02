@@ -128,6 +128,7 @@ import {
 import { collectSkippedAttachments } from "../model/attachmentSkips";
 import {
   attachmentDraftTokens,
+  isStandaloneDraftReference,
   compactAttachmentDraftTokens,
   expandAttachmentDraftTokens,
   attachmentsDroppedByEdit,
@@ -861,6 +862,7 @@ export const Composer = memo(function Composer({
       after: { text: string; attachments: Attachment[]; start: number; end: number };
       borrowed: ReadonlySet<string>;
       native: boolean;
+      inline: boolean;
     }[]
   >([]);
   const applyingAttachmentCut = useRef(false);
@@ -1440,9 +1442,31 @@ export const Composer = memo(function Composer({
     setPasteError,
   });
 
+  const recordAttachmentEdit = useCallback(
+    (
+      field: HTMLTextAreaElement,
+      before: ComposerDraftVersion,
+      after: ComposerDraftVersion,
+      borrowedOverride?: ReadonlySet<string>,
+    ) => {
+      const borrowed = borrowedOverride ?? borrowedAttachmentIdsRef.current;
+      // A failed persistence attempt invalidates active reads, while this draft still owns its edits.
+      const generation = pasteGenerationRef.current - pasteFailuresRef.current;
+      const entry = { generation, before, after, borrowed, native: false, inline: inlineActive };
+      attachmentCutHistory.current = [
+        entry,
+        ...attachmentCutHistory.current.filter((item) => item.generation === generation),
+      ].slice(0, 12);
+      userEditBeforeRef.current = null;
+      if (before.text !== after.text)
+        entry.native = applyUndoableTextareaEdit(field, after.text, after.start, applyingAttachmentCut);
+    },
+    [inlineActive],
+  );
+
   /** Text goes at the caret when the input has focus, otherwise at the end. */
   const insertIntoDraft = useCallback(
-    (insertion: string) => {
+    (insertion: string, previous?: Attachment[]) => {
       if (!canMutateDraft()) return;
       const el = ref.current;
       if (!insertion) return;
@@ -1455,14 +1479,18 @@ export const Composer = memo(function Composer({
         return;
       }
       const focused = composerInputFocused(el);
-      const edit = insertAtSelection(
-        el.value,
-        focused ? { start: el.selectionStart, end: el.selectionEnd } : null,
-        insertion,
-      );
-      applyTextareaEdit(el, edit.text, edit.caret);
+      const start = focused ? el.selectionStart : el.value.length;
+      const end = focused ? el.selectionEnd : start;
+      const edit = insertAtSelection(el.value, { start, end }, insertion, true);
+      if (previous) {
+        recordAttachmentEdit(
+          el,
+          { text: el.value, attachments: previous, start, end },
+          { text: edit.text, attachments: attachmentsRef.current, start: edit.caret, end: edit.caret },
+        );
+      } else applyUndoableTextareaEdit(el, edit.text, edit.caret, applyingAttachmentCut);
     },
-    [canMutateDraft, publishDraft],
+    [canMutateDraft, publishDraft, recordAttachmentEdit],
   );
 
   const addAttachments = useCallback(
@@ -1486,7 +1514,7 @@ export const Composer = memo(function Composer({
       draftRevisionRef.current += 1;
       // Skipped duplicates are not in `next`, so they get no token either.
       if (!insertCopiedText?.(next))
-        insertIntoDraft(tokensForIncoming(previous, next.slice(previous.length)));
+        insertIntoDraft(tokensForIncoming(previous, next.slice(previous.length)), previous);
       syncHasText(ref.current?.value ?? "");
       // Said after the token insertion: that edit's input event clears the notice line.
       // Files the full draft left out, and blobs a read skipped, are said, not silently dropped.
@@ -3025,8 +3053,9 @@ export const Composer = memo(function Composer({
       const undo = e.key.toLowerCase() === "z" && !e.shiftKey;
       const el = e.currentTarget;
       const cut = findAttachmentCut(undo, el.value);
-      if (cut && !cut.native) {
+      if (cut && (!cut.native || cut.inline !== inlineActive)) {
         e.preventDefault();
+        cut.native = false;
         const version = undo ? cut.before : cut.after;
         restoreCutAttachments(version.attachments, cut.borrowed);
         replaceCitations(citationsAfterEdit(el.value, version.text, citationsRef.current));
@@ -3331,7 +3360,7 @@ export const Composer = memo(function Composer({
       const current = undo ? cut.after : cut.before;
       const target = undo ? cut.before : cut.after;
       return (
-        cut.generation === pasteGenerationRef.current &&
+        cut.generation === pasteGenerationRef.current - pasteFailuresRef.current &&
         current.text === previous &&
         (next === undefined || target.text === next) &&
         current.attachments.length === attachmentsRef.current.length &&
@@ -3388,24 +3417,12 @@ export const Composer = memo(function Composer({
           start,
         );
         const borrowed = borrowedAttachmentIdsRef.current;
-        const entry = {
-          generation,
-          before: { text: value, attachments, start, end },
-          after: { ...edit.draft, start: edit.caret, end: edit.caret },
-          borrowed,
-          native: false,
-        };
-        attachmentCutHistory.current = [
-          entry,
-          ...attachmentCutHistory.current.filter((item) => item.generation === generation),
-        ].slice(0, 12);
         restoreCutAttachments(edit.draft.attachments, borrowed);
-        userEditBeforeRef.current = null;
-        entry.native = applyUndoableTextareaEdit(
+        recordAttachmentEdit(
           el,
-          edit.draft.text,
-          edit.caret,
-          applyingAttachmentCut,
+          { text: value, attachments, start, end },
+          { ...edit.draft, start: edit.caret, end: edit.caret },
+          borrowed,
         );
       })
       .catch((error: unknown) => {
@@ -3443,28 +3460,6 @@ export const Composer = memo(function Composer({
   };
 
   const pasteTarget = (): ComposerPasteTarget => {
-    // Recorded like a cut, so undo and redo move the text and its attachments together.
-    const record = (
-      field: HTMLTextAreaElement,
-      before: ComposerDraftVersion,
-      after: ComposerDraftVersion,
-      borrowedBefore?: ReadonlySet<string>,
-    ) => {
-      const generation = pasteGenerationRef.current;
-      const borrowed = borrowedBefore ?? new Set(borrowedAttachmentIdsRef.current);
-      const entry = { generation, before, after, borrowed, native: false };
-      attachmentCutHistory.current = [
-        entry,
-        ...attachmentCutHistory.current.filter((item) => item.generation === generation),
-      ].slice(0, 12);
-      userEditBeforeRef.current = null;
-      entry.native = applyUndoableTextareaEdit(
-        field,
-        after.text,
-        after.start,
-        applyingAttachmentCut,
-      );
-    };
     return {
       attachmentsSupported,
       field: () => ref.current,
@@ -3477,9 +3472,9 @@ export const Composer = memo(function Composer({
         if (after.attachments !== before.attachments)
           restoreCutAttachments(after.attachments, borrowed);
         replaceCitations(citationsAfterEdit(before.text, after.text, citationsRef.current));
-        record(field, before, after, borrowed);
+        recordAttachmentEdit(field, before, after, borrowed);
       },
-      record,
+      record: recordAttachmentEdit,
       publish: (text) => {
         setDraft(text);
         publishDraft(text);
@@ -3567,6 +3562,7 @@ export const Composer = memo(function Composer({
               return;
             }
             const canReplace = draftRevisionRef.current === revision;
+            const beforeFiles = attachmentsRef.current;
             addAttachments(pasted, skips.notice(accepted.capacity), (attachments) => {
               if (
                 !captured ||
@@ -3579,10 +3575,16 @@ export const Composer = memo(function Composer({
                 return false;
               const text = clipboardTextWithAttachments(message, pasted, attachments);
               if (text === undefined) return false;
-              applyTextareaEdit(
+              const edit = text.endsWith("]")
+                ? insertAtSelection(expected, { start: captured.start, end: pasteEnd }, text, true)
+                : {
+                    text: expected.slice(0, captured.start) + text + expected.slice(pasteEnd),
+                    caret: captured.start + text.length,
+                  };
+              recordAttachmentEdit(
                 el,
-                expected.slice(0, captured.start) + text + expected.slice(pasteEnd),
-                captured.start + text.length,
+                { text: expected, attachments: beforeFiles, start: captured.start, end: pasteEnd },
+                { text: edit.text, attachments, start: edit.caret, end: edit.caret },
               );
               return true;
             });
@@ -3601,6 +3603,21 @@ export const Composer = memo(function Composer({
     }
     const files = filesFromClipboard(e.clipboardData);
     if (files.length === 0) {
+      const text = e.clipboardData.getData("text/plain");
+      if (!shell && landing && isStandaloneDraftReference(text, attachmentsRef.current)) {
+        const { value, start, end } = landing;
+        const attachments = attachmentsRef.current;
+        const spaced = insertAtSelection(value, { start, end }, text, true);
+        if (spaced.text === value.slice(0, start) + text + value.slice(end)) return;
+        e.preventDefault();
+        const edit = editDraftText({ text: value, attachments }, spaced.text, spaced.caret);
+        pasteTarget().replace(
+          e.currentTarget,
+          { text: value, attachments, start, end },
+          { ...edit.draft, start: edit.caret, end: edit.caret },
+        );
+        return;
+      }
       // A webview reports a paste as text only, so a screenshot or a file
       // copied in a file manager arrives with nothing to attach; both live on
       // the native clipboard.
@@ -3610,7 +3627,6 @@ export const Composer = memo(function Composer({
           setPasteError(t("This conversation does not accept attachments."));
         return;
       }
-      const text = e.clipboardData.getData("text/plain");
       const paste =
         !shell && !isFileReferenceText(text)
           ? capturePastedTextAttachment(e.currentTarget, text)
@@ -3885,7 +3901,7 @@ export const Composer = memo(function Composer({
               if (!field || !canMutateDraft() || composingRef.current) return;
               field.focus();
               // Recorded like a cut, so undo brings back the text and its attachments together.
-              const generation = pasteGenerationRef.current;
+              const generation = pasteGenerationRef.current - pasteFailuresRef.current;
               const borrowed = borrowedAttachmentIdsRef.current;
               const entry = {
                 generation,
@@ -3898,6 +3914,7 @@ export const Composer = memo(function Composer({
                 after: { text: "", attachments: [], start: 0, end: 0 },
                 borrowed,
                 native: false,
+                inline: inlineActive,
               };
               attachmentCutHistory.current = [
                 entry,

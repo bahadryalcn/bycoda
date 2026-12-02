@@ -395,7 +395,7 @@ it("explains through the button why AI is unavailable without a project or witho
   expect(noFacts.calls.some((call) => call.action === "replies.suggest")).toBe(false);
 });
 
-it("says why Send is off while the reply options are unknown or cannot be read", async () => {
+it("explains why Send is off while checking reply options and recovers a failed check in place", async () => {
   const pending = fakeClient({
     handlers: { "inbox.replyOptions": () => new Promise(() => undefined) },
   });
@@ -408,17 +408,23 @@ it("says why Send is off while the reply options are unknown or cannot be read",
 
   const failing = fakeClient({
     handlers: {
-      "inbox.replyOptions": () => {
-        throw new Error("offline");
-      },
+      "inbox.replyOptions": vi
+        .fn()
+        .mockImplementationOnce(() => {
+          throw new Error("offline");
+        })
+        .mockReturnValue({ canReply: true }),
     },
   });
   await mount(failing.client);
   await type("Thanks");
   expect(off(button("Send"))).toBe(true);
-  expect(button("Send").getAttribute("aria-description")).toBe(
-    "The reply options could not be loaded. Reload the conversation.",
+  expect(element.querySelector('[role="alert"]')?.textContent).toContain(
+    "Could not load reply options.",
   );
+  await click(button("Try again"));
+  expect(off(button("Send"))).toBe(false);
+  expect(editor().value).toBe("Thanks");
   expect(failing.writes()).toEqual([]);
 });
 

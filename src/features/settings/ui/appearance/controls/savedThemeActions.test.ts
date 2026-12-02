@@ -25,6 +25,7 @@ import { loadScrollbarStyle } from "../../../model/scrollbarStyle";
 import { loadCrewTheme, saveCrewTheme } from "../../../model/settings";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { applyAppearanceSnapshot, applySavedTheme } from "./savedThemeActions";
+import { loadWorkingIndicator, saveWorkingIndicator } from "../../../model/workingIndicator";
 import { generatorSession } from "./themeGeneratorSession";
 
 function mockAppearance() {
@@ -80,6 +81,7 @@ describe("motion on a 240 Hz display", () => {
     // Neither frozen backgrounds nor uncapped CSS animations.
     expect(backgroundPlaybackEnabled()).toBe(true);
     expect(decorativeMotionEnabled()).toBe(false);
+    expect(document.documentElement.dataset.workingRowMotion).toBe("on");
   });
 
   it.each([true, false])("restores an explicit choice (%s)", async (choice) => {
@@ -89,6 +91,7 @@ describe("motion on a 240 Hz display", () => {
       saveDecorativeMotionEnabled(!choice);
       await apply(look, preset);
       expect(savedMotionChoice()).toBe(choice);
+      expect(document.documentElement.dataset.workingRowMotion).toBe(choice ? "on" : "off");
     }
   });
 
@@ -100,6 +103,34 @@ describe("motion on a 240 Hz display", () => {
 });
 
 describe("applyAppearanceSnapshot", () => {
+  it("combines a saved theme-only entry with active media and a separately saved motion preset", async () => {
+    const { appearance, fns } = mockAppearance();
+    const onClearChatBackground = vi.fn();
+    const activeAppearance = {
+      ...appearance,
+      chatBackgroundPath: "/asset/lantern-relay.html",
+      onClearChatBackground,
+    };
+    const entry = { id: "one", name: "One", createdAt: 1, updatedAt: 1 };
+    const working = { ...loadWorkingIndicator(), style: "sweep" as const };
+    await applySavedTheme(activeAppearance, {
+      ...entry,
+      creation: { kind: "motion", prompt: "Sweep" },
+      look: normalizeAppearanceSnapshot({
+        working, live: { scene: "silk", intensity: 0.45 }, motion: { tabAnimations: true },
+      }),
+    });
+    await applySavedTheme(activeAppearance, {
+      ...entry,
+      look: normalizeAppearanceSnapshot({ themeOnly: true, hue: 120, saturation: 10 }),
+    });
+    expect(fns.onTint).toHaveBeenCalledWith(120, 10);
+    expect(onClearChatBackground).not.toHaveBeenCalled();
+    expect(loadWorkingIndicator()).toEqual(working);
+    expect(loadLiveBackground()).toBe("silk");
+    expect(loadCrewTheme()).toBe("classic");
+    saveWorkingIndicator({ ...working, style: "pulse" });
+  });
   it("revokes pending generated image intent before applying a saved look", async () => {
     const { appearance } = mockAppearance();
     generatorSession.select(2);

@@ -426,8 +426,7 @@ export function useAppControlRequests({
         if (payload.namespace === "conversation-ui" && !conversationRead) {
           const source = sessionsRef.current.find((session) => session.id === payload.sessionId);
           if (!source) throw new Error("Conversation is not open in this window.");
-          if (isProjectLockedIn(getGroupLockView().lock, source.cwd))
-            throw new Error("Conversation project is locked.");
+          if (isChatLocked(source)) throw new Error("Conversation project is locked.");
           if (
             ["ui.background.apply", "ui.background.read", "ui.background.save"].includes(
               payload.action,
@@ -799,6 +798,17 @@ export function useAppControlRequests({
             );
           }
           const { requestToolsUi } = await import("../../../features/host-tools/toolsUiControl");
+          if (
+            (payload.action === "ui.tools.open" || payload.action === "ui.tools.status") &&
+            !(await invoke<boolean>("control_desktop_authorize_effect", {
+              id: payload.id,
+              action: payload.action,
+            }))
+          )
+            throw new Error("Conversation tools authority is unavailable.");
+          const current = sessionsRef.current.find((session) => session.id === source.id);
+          if (!current || current.cwd !== source.cwd || isChatLocked(current))
+            throw new Error("Conversation tools source changed.");
           return requestToolsUi(
             { cwd: source.cwd, sessionId: source.id, title: source.title },
             payload.action,

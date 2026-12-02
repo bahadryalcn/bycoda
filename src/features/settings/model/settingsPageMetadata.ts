@@ -22,6 +22,7 @@ export const AUTOMATIC_SAVE_SECTIONS: readonly string[] = [
   "workspace",
   "chat",
   "voice",
+  "dictation",
   "terminal",
 ];
 
@@ -38,6 +39,7 @@ const SETTINGS_PRESENTATION: Record<SettingsSectionId, SettingsPresentation> = {
   terminal: "bounded",
   chat: "bounded",
   voice: "bounded",
+  dictation: "bounded",
   notifications: "bounded",
   permissions: "bounded",
   groupLock: "bounded",

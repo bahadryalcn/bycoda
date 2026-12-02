@@ -14,6 +14,19 @@ export function emailSecretRef(accountId: string): string {
   return `outreach-email.${accountId}`;
 }
 
+/** Credentials may only travel to the provider and SMTP connection they were saved for. */
+export function emailCredentialBinding(account: EmailAccount): string {
+  return account.kind === "smtp"
+    ? JSON.stringify([
+        account.kind,
+        account.from,
+        account.host?.toLowerCase(),
+        account.port,
+        account.secure ?? account.port === 465,
+      ])
+    : account.kind;
+}
+
 /** Reads and parses the vault entry of one account. */
 export async function readEmailSecret(
   secrets: SecretValueStore | undefined,
@@ -22,5 +35,5 @@ export async function readEmailSecret(
   if (!secrets) throw new EmailCredentialsUnavailable();
   const raw = await secrets.get(emailSecretRef(account.id));
   if (!raw) throw new Error("Email credentials are missing. Save them again.");
-  return parseEmailSecret(account.kind, raw);
+  return parseEmailSecret(account.kind, raw, emailCredentialBinding(account));
 }

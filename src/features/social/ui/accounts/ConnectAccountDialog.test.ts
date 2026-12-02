@@ -78,6 +78,7 @@ function render(
         initialProjectId: props.initialProjectId,
         onClose,
         onCreated,
+        onEmailCreated: vi.fn(),
       }),
     ),
   );
@@ -225,6 +226,23 @@ it("closes without creating when the owner cancels", async () => {
   await act(async () => button("Cancel")?.click());
   expect(onClose).toHaveBeenCalledTimes(1);
   expect(create).not.toHaveBeenCalled();
+});
+
+it("locks connection fields and alternative flows until account creation settles", async () => {
+  let created!: (account: { id: string }) => void;
+  const { client, create } = fakeClient(
+    vi.fn(() => new Promise<{ id: string }>((resolve) => { created = resolve; })),
+  );
+  const { onCreated } = render(client, { initialProjectId: "p1" });
+  typeName("Studio");
+  await submitForm();
+  expect(isBlocked(nameInput())).toBe(true);
+  expect(isBlocked(element.querySelector<HTMLButtonElement>('button[aria-label="Platform: X"]'))).toBe(true);
+  expect(isBlocked(button("Create a new X account instead"))).toBe(true);
+  await submitForm();
+  expect(create).toHaveBeenCalledTimes(1);
+  await act(async () => created({ id: "new-1" }));
+  expect(onCreated).toHaveBeenCalledExactlyOnceWith("new-1");
 });
 
 it("switches to the email account form from the platform select", async () => {

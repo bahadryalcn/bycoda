@@ -174,6 +174,7 @@ function CommitModelPicker({
       project={cwd}
       allowedHarnesses={allowed}
       settingsScope="reasoning-and-speed"
+      editInheritedSettings
       openRequest={1}
       externalTrigger={externalTrigger}
       inheritChoice={{

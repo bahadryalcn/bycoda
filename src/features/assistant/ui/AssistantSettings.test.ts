@@ -299,6 +299,20 @@ async function press(label: string) {
   await act(async () => button!.click());
 }
 
+function accessDetails() {
+  return [...page("access").querySelectorAll("details")].find((element) =>
+    element.querySelector("summary")?.textContent?.startsWith("Customize access"),
+  )!;
+}
+
+async function setAccessDetails(open: boolean) {
+  const details = accessDetails();
+  await act(async () => {
+    details.open = open;
+    details.dispatchEvent(new Event("toggle"));
+  });
+}
+
 function footerText() {
   return document.querySelector("footer")?.textContent ?? "";
 }
@@ -436,21 +450,21 @@ it("offers four tabs: Personal, Work, Access and Advanced", async () => {
 it("groups every setting under the tab that answers its question", async () => {
   await render();
   expect(titles("personal")).toEqual(["Identity", "Conversation"]);
-  expect(sections("personal")).toEqual(["language", "personality", "behavior"]);
+  expect(sections("personal")).toEqual(["language", "personality", "persona", "behavior"]);
   expect(titles("work")).toEqual(["Work limits", "Presence and hours", "Notifications"]);
   expect(sections("work")).toEqual(["budget", "presence", "notifications"]);
   expect(titles("access")).toEqual([
-    "Permissions",
-    "Customize access",
+    "Access presets",
+    "Permission",
+    "Job permissions",
     "Folders and commands",
     "Computer use",
     "Manual session supervision",
-    "Ready for 24/7",
   ]);
-  expect(titles("advanced")).toEqual(["Cost and context", "Retention and usage"]);
+  expect(titles("advanced")).toEqual(["Retention and usage", "Cost and context"]);
   // Collapsed disclosures keep their sections mounted, so drafts survive.
   expect(page("access").textContent).toContain("Customize access");
-  expect(page("access").textContent).toContain("Ready for 24/7");
+  expect(page("advanced").textContent).toContain("Ready for 24/7");
   expect(page("personal").textContent).toContain("Conversation");
 });
 
@@ -490,18 +504,17 @@ it("keeps preset grants selected while customizing and preserves the mounted own
   await press("Access");
   const full = control("Full access")!;
   expect(full.getAttribute("aria-checked")).toBe("true");
-  expect(sections("access")).toEqual([]);
-  expect(page("access").querySelectorAll('[data-individual-controls="false"]')).toHaveLength(2);
-  await press("Custom");
-  expect(full.getAttribute("aria-checked")).toBe("true");
+  expect(accessDetails().open).toBe(false);
   expect(sections("access")).toEqual(["jobs", "permissions"]);
+  await setAccessDetails(true);
+  expect(full.getAttribute("aria-checked")).toBe("true");
+  expect(accessDetails().open).toBe(true);
   expect(control("Save")!.disabled).toBe(true);
-  await press("Done");
-  expect(sections("access")).toEqual([]);
   await press("Add folder");
+  await setAccessDetails(false);
   await press("Save");
   expect(page("access").textContent).toContain("Folder rejected");
-  expect(sections("access")).toEqual(["jobs", "permissions"]);
+  expect(accessDetails().open).toBe(true);
   expect(mock.calls).toEqual(["folders"]);
 });
 
@@ -558,9 +571,7 @@ it("Full access grants everything with no exclusions only when the owner picks i
   expect(control("Full access")!.getAttribute("aria-checked")).toBe("false");
   await press("Full access");
   expect(control("Full access")!.getAttribute("aria-checked")).toBe("true");
-  expect(page("access").textContent).toContain(
-    "Save to apply the permission you chose on this device.",
-  );
+  expect(control("Save")!.disabled).toBe(false);
   expect(mock.consentSets).toEqual([]);
   await press("Save");
   expect(mock.consentSets).toEqual([
@@ -572,7 +583,7 @@ it("Full access grants everything with no exclusions only when the owner picks i
       criticalExclusions: [],
     },
   ]);
-  expect(page("access").textContent).toContain("Standing permission on this device: Everything.");
+  expect(page("access").textContent).not.toContain("On this computer");
 });
 
 it("Work and ask replaces a broad native grant with ask", async () => {
@@ -598,9 +609,7 @@ it("Work and ask replaces a broad native grant with ask", async () => {
       ],
     },
   ]);
-  expect(page("access").textContent).toContain(
-    "Standing permission on this device: Ask for each operation.",
-  );
+  expect(page("access").textContent).not.toContain("On this computer");
 });
 
 it("Full autonomy grants everything without spend only on Save, and Work and ask restores spend", async () => {
@@ -680,6 +689,7 @@ it("keeps owner-selected critical exclusions when Full access is chosen first", 
   await render(withExecution());
   await press("Access");
   await press("Full access");
+  await setAccessDetails(true);
   const spend = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find(
     (input) => input.closest("label")?.textContent === "Spend money",
   )!;

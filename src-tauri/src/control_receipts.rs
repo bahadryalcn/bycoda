@@ -243,6 +243,7 @@ mod tests {
             reply,
             authority: None,
             assistant_source: None,
+            conversation_source: None,
             window_issuer: Some(first.clone()),
             effect_started: false,
         };

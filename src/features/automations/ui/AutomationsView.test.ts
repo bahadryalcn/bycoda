@@ -389,6 +389,25 @@ it("parks assistant navigation behind an unsaved draft and owner filters, then r
         .click(),
     );
     expect(container.textContent).not.toContain("requested automation is hidden by your filters");
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('[aria-label="Filter automations"]')!.click(),
+    );
+    await changeInput(
+      document.querySelector<HTMLInputElement>(
+        '[role="dialog"][aria-label="Filter automations"] input',
+      )!,
+      "exclude newly scheduled work",
+    );
+    await act(async () =>
+      root.render(
+        createElement(AutomationsView, {
+          ...props,
+          revealAutomation: { ...target, token: 3, resetFilters: true },
+        }),
+      ),
+    );
+    expect(container.textContent).not.toContain("requested automation is hidden by your filters");
+    expect(container.querySelector('[aria-label="Open Requested Host automation"]')).not.toBeNull();
     expect(fakeHost.save).not.toHaveBeenCalled();
     expect(fakeHost.run).not.toHaveBeenCalled();
     expect(props.onLaunch).not.toHaveBeenCalled();
@@ -630,7 +649,7 @@ async function renderControlEditor(overrides: Partial<Automation> = {}, fillers 
 function shownName() {
   return (
     container.querySelector<HTMLInputElement>('[aria-label="Automation name"]')?.value ??
-    container.querySelector(".automation-editor h3")?.textContent ??
+    container.querySelector(".automation-detail-summary h2")?.textContent ??
     undefined
   );
 }
@@ -645,6 +664,29 @@ async function changeInput(input: HTMLInputElement, value: string) {
 it("offers the filter only once the list is long enough to need it", async () => {
   await renderControlEditor();
   expect(container.querySelector('[aria-label="Filter automations"]')).toBeNull();
+});
+
+it("opens the collection before a detail on a narrow pane", async () => {
+  const automation = hostRow();
+  installFakeHost([automation]);
+  await act(async () => root.render(createElement(AutomationsView, props(automation.cwd))));
+  await vi.waitFor(() => expect(shownName()).toBe(automation.name));
+  expect(container.querySelector(".automation-layout")?.hasAttribute("data-list-open")).toBe(true);
+
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>('[aria-label="Open Controls review"]')!.click(),
+  );
+  expect(container.querySelector(".automation-layout")?.hasAttribute("data-list-open")).toBe(false);
+});
+
+it("shows Host next runs and project-scan origin in the collection", async () => {
+  await renderControlEditor({
+    hostTemplate: { kind: "project-scan", sourceStewardId: "steward" },
+    nextRunAt: new Date(2030, 4, 8, 9).getTime(),
+  });
+  const row = container.querySelector('[aria-label="Open Controls review"]');
+  expect(row?.textContent).toContain("Project scan");
+  expect(row?.textContent).toContain("Next:");
 });
 
 it("keeps edited drafts while the compact filter popover changes and resets the collection", async () => {

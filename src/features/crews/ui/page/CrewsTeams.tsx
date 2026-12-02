@@ -5,7 +5,10 @@ import { InlineError } from "../../../../shared/ui/InlineError";
 import { LayoutGrid, ListBullet } from "../../../../shared/ui/icons";
 import { SearchInput } from "../../../../shared/ui/SearchInput";
 import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
+import { Select } from "../../../../shared/ui/Select";
+import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import type { ProjectCrews, CrewRunView } from "../../model/crewClient";
+import { crewRunAttention } from "../../model/crewPresentation";
 import { activeCrewRuns } from "../../model/crewRoster";
 import type { OpenCrewSession } from "../CrewWorkManager";
 import { crewMenuDialog, type CrewDialog } from "../crewMenuItems";
@@ -14,31 +17,34 @@ import { presentRemoteError } from "../../../connections/public/remoteFailure";
 
 type Layout = "cards" | "list";
 
-/** The filter and the layout switch appear only past this many crews, as in the member roster. */
-const TOOLBAR_MIN_CREWS = 6;
-
-/** Saved crews as cards; a long list adds a name filter and a cards/list switch. */
+/** Saved teams with name and live-state filters independent of the chosen layout. */
 export function CrewsTeams({
   cwd,
   data,
   setDialog,
+  onOpenRun,
   onOpenSession,
 }: {
   cwd: string;
   data: ProjectCrews;
   setDialog: Dispatch<SetStateAction<CrewDialog | null>>;
+  onOpenRun: (run: CrewRunView) => void;
   onOpenSession?: OpenCrewSession;
 }) {
   const [layout, setLayout] = useState<Layout>("cards");
   const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("all");
   const [error, setError] = useState("");
   const needle = query.trim().toLocaleLowerCase();
-  const toolbar = data.definitions.length > TOOLBAR_MIN_CREWS || needle !== "";
-  // The list layout is chosen in the toolbar, which a short list does not show.
-  const shown: Layout = toolbar ? layout : "cards";
-  const crews = needle
-    ? data.definitions.filter((crew) => crew.name.toLocaleLowerCase().includes(needle))
-    : data.definitions;
+  const crews = data.definitions
+    .filter((crew) => crew.name.toLocaleLowerCase().includes(needle))
+    .map((crew) => ({ crew, runs: activeCrewRuns(data.runs, crew.id) }))
+    .filter(({ runs }) => {
+      if (status === "attention") return runs.some((run) => crewRunAttention(run) !== null);
+      if (status === "active") return runs.length > 0;
+      if (status === "idle") return runs.length === 0;
+      return true;
+    });
   const openCoordinator = (run: CrewRunView) => {
     const sessionId = run.coordinatorSessionId;
     if (!sessionId || !onOpenSession) return;
@@ -63,16 +69,29 @@ export function CrewsTeams({
     );
   return (
     <div className="flex min-h-0 flex-col gap-3 p-4">
-      {toolbar ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <SearchInput
-            appearance="field"
-            containerClassName="min-w-0 max-w-96 flex-1"
-            aria-label={t("Filter crews")}
-            placeholder={t("Filter crews")}
-            clearable
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <SearchInput
+          appearance="field"
+          containerClassName="min-w-0 max-w-96 basis-36 flex-1"
+          aria-label={t("Filter crews")}
+          placeholder={t("Filter crews")}
+          clearable
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Select
+            label={t("Status")}
+            value={status}
+            options={[
+              { value: "all", label: t("All statuses") },
+              { value: "attention", label: t("Needs attention") },
+              { value: "active", label: t("Active") },
+              { value: "idle", label: t("Idle") },
+            ]}
+            onValueChange={setStatus}
+            controlWidth="compact"
+            hideLabel
           />
           <SegmentedControl
             label={t("Crew layout")}
@@ -84,31 +103,34 @@ export function CrewsTeams({
             ]}
           />
         </div>
-      ) : null}
+      </div>
       {error ? <InlineError details={error} /> : null}
       {crews.length === 0 ? (
         <EmptyState
           context="panel"
           kind="filtered"
           title={t("No matching crews")}
-          description={t("Try a different search.")}
-          onReset={() => setQuery("")}
+          onReset={() => {
+            setQuery("");
+            setStatus("all");
+          }}
         />
       ) : (
         <ul
           aria-label={t("Crews")}
-          className={
-            shown === "cards"
-              ? "grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3"
-              : "flex flex-col gap-2"
-          }
+          {...(layout === "cards"
+            ? { className: "grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-3" }
+            : surfaceAttributes(
+                { frame: "card", radius: "card", dividers: "card" },
+                "flex flex-col",
+              ))}
         >
-          {crews.map((crew) => (
+          {crews.map(({ crew, runs }) => (
             <CrewTeamItem
               key={crew.id}
               crew={crew}
-              runs={activeCrewRuns(data.runs, crew.id)}
-              layout={shown}
+              runs={runs}
+              layout={layout}
               deleteSupported={data.deleteSupported}
               canOpenCoordinator={!!onOpenSession}
               startDisabledReason={
@@ -117,6 +139,7 @@ export function CrewsTeams({
                   : t("This host does not support crew work yet.")
               }
               onStart={() => setDialog({ kind: "start", definitionId: crew.id })}
+              onOpenRun={onOpenRun}
               onPick={(id, single) => {
                 if (id === "open" && single) openCoordinator(single);
                 else {

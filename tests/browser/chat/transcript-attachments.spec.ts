@@ -1,6 +1,36 @@
 import { expect, test } from "@playwright/test";
 import { scrollToAsReader } from "../support/readerScroll";
 
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [800, 1280]) {
+    test(`chat images wrap after three in ${theme} at ${width}px`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 850 });
+      await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
+      await page.goto("/tests/browser/chat/transcript.html?image-gallery");
+      await page.evaluate((light) => {
+        document.documentElement.classList.toggle("theme-light", light);
+      }, theme === "light");
+      for (const files of [
+        page.getByRole("group", { name: "Attachments" }).locator('[data-attachment-chip="image"]'),
+        page.getByRole("button", { name: /Open variation-\d+\.png full screen/ }),
+      ]) {
+        await expect(files).toHaveCount(4);
+        await expect(files.first().locator("img")).toHaveCSS("object-fit", "contain");
+        const positions = await Promise.all((await files.all()).map((item) => item.boundingBox()));
+        expect(positions[0]!.y).toBeCloseTo(positions[2]!.y, 0);
+        expect(positions[3]!.y).toBeGreaterThan(positions[2]!.y);
+        expect(positions[0]!.x).toBeLessThan(positions[2]!.x);
+      }
+      if (info.project.name === "chromium")
+        await page.screenshot({ path: `temp/verification/chat-image-gallery/${theme}-${width}.png` });
+      await page.getByRole("button", { name: "Open variation-4.png full screen" }).click();
+      await expect(page.getByRole("dialog").getByRole("img")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(page.getByRole("button", { name: "Open variation-4.png full screen" })).toBeFocused();
+    });
+  }
+}
+
 for (const width of [800, 1000]) {
   for (const theme of ["light", "dark"] as const) {
     test(`attachment copy failure stays compact at ${width}px in ${theme}`, async ({

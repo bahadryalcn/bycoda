@@ -1,14 +1,54 @@
 /* Frame and sticky placement only; every reading rule comes from styles/transcript-surface.css,
    keyed on [data-transcript-preview], so the preview cannot drift from the transcript. */
+.layout,
+.readingControls,
 .dock {
-  position: sticky;
-  inset-block-start: calc(
-    var(--settings-page-bar-height, 0px) + var(--appearance-generator-height, 0px)
-  );
-  z-index: 1;
   display: grid;
-  gap: var(--space-2);
   min-inline-size: 0;
+}
+
+.layout,
+.readingControls {
+  gap: var(--settings-group-gap);
+}
+
+.dock {
+  align-self: start;
+  gap: var(--space-2);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+@container settings (min-width: 62rem) {
+  .layout {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-areas: "settings preview";
+  }
+
+  .readingControls {
+    grid-area: settings;
+  }
+
+  .dock {
+    grid-area: preview;
+  }
+}
+
+@media (min-height: 46rem) {
+  @container settings (min-width: 62rem) {
+    .dock {
+      position: sticky;
+      inset-block-start: calc(
+        var(--settings-page-bar-height, 0px) + var(--appearance-generator-height, 0px) + var(--space-3)
+      );
+    }
+  }
 }
 
 .stage {
@@ -25,33 +65,33 @@
   position: absolute;
   inset: 0;
   z-index: -1;
+  opacity: var(--preview-art-opacity, 1);
   background-size: cover;
   background-position: center;
-}
-
-.sample {
-  background-image:
+  --preview-sample:
     radial-gradient(
-      circle at 20% 25%,
-      color-mix(in srgb, var(--accent) 70%, transparent),
-      transparent 55%
+      ellipse at 22% 82%,
+      color-mix(in oklab, var(--accent) 30%, transparent),
+      transparent 68%
     ),
     radial-gradient(
-      circle at 80% 70%,
-      color-mix(in srgb, var(--color-content) 45%, transparent),
-      transparent 50%
+      ellipse at 86% 28%,
+      color-mix(in oklab, var(--accent) 19%, transparent),
+      transparent 54%
     ),
-    repeating-linear-gradient(
-      45deg,
-      color-mix(in srgb, var(--color-content) 25%, transparent) 0 6px,
-      transparent 6px 12px
+    linear-gradient(
+      160deg,
+      var(--ui-chat-pane-canvas) 35%,
+      color-mix(in oklab, var(--ui-chat-pane-canvas) 86%, var(--color-content)) 65%,
+      var(--ui-chat-pane-canvas)
     );
+  background-image: var(--preview-art, var(--preview-sample));
 }
 
 .scene {
   display: grid;
   gap: var(--space-2);
-  padding: var(--space-2);
+  padding: var(--space-3);
 }
 
 .bubble {
@@ -63,6 +103,7 @@
 .reply {
   display: grid;
   gap: var(--space-1);
+  min-inline-size: 0;
 }
 
 .reply p {
@@ -78,7 +119,8 @@
   color: var(--transcript-ink-body);
   font-family: var(--font-mono);
   font-size: var(--text-ui-caption);
-  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .chip {
@@ -93,6 +135,7 @@
 
 .actions {
   display: flex;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--space-2);
   color: var(--transcript-ink-chrome);

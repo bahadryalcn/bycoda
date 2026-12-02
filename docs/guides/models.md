@@ -45,6 +45,11 @@ within the limit. When every match is selected, the same button clears those sel
 
 In **Advisor**, use **Add** to choose a model and the edit icon to change it.
 Choose **Off** in the model picker to clear the advisor.
+With a single Claude account, each advisor model appears once without an account
+label. A saved advisor on a fixed account keeps that account when you pick its
+current row again.
+Separate sign-ins have their own rows. If two profiles match the same sign-in,
+the picker offers one profile and keeps any profile already saved on the conversation.
 
 Subagent rows show the provider icon, model name and any known account name.
 Saved models stay listed and can be removed when they are no longer offered.

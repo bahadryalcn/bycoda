@@ -1,5 +1,3 @@
-import { copyMessage } from "../../../platform/tauri/clipboard";
-import { selectedComposerAttachments } from "../../sessions/public/composerMentions";
 import { errorText } from "../../../shared/lib/errors";
 import { usePickerList } from "../../../shared/ui/picker";
 import { Divider } from "../../../shared/ui/Divider";
@@ -249,16 +247,17 @@ export function QuickComposer({
   const submitting = useRef(false);
   const attachmentsSupported = harnessSupportsAttachments(choice.harness);
   const frameRef = useRef<HTMLDivElement>(null);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
   const attachments = useQuickAttachments(
     attachmentsSupported && !busy,
     setError,
     (added, previous) => insertPromptText(tokensForIncoming(previous, added)),
     owner,
     frameRef,
+    promptRef,
   );
   const pickerRef = useRef<HTMLDivElement>(null);
   const plusRef = useRef<HTMLButtonElement>(null);
-  const promptRef = useRef<HTMLTextAreaElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -278,10 +277,14 @@ export function QuickComposer({
       field.value,
       focused ? { start: field.selectionStart, end: field.selectionEnd } : null,
       insertion,
+      true,
     );
     setPrompt(edit.text);
+    field.setSelectionRange(edit.caret, edit.caret);
     // A controlled value moves the caret to the end when it is set.
-    requestAnimationFrame(() => field.setSelectionRange(edit.caret, edit.caret));
+    requestAnimationFrame(() => {
+      if (field.value === edit.text) field.setSelectionRange(edit.caret, edit.caret);
+    });
   }
 
   const focusPrompt = useCallback(() => {
@@ -542,6 +545,7 @@ export function QuickComposer({
       event.preventDefault();
       return;
     }
+    if (attachments.historyKey(event)) return;
     const field = event.currentTarget;
     if (
       (event.key === "Backspace" || event.key === "Delete") &&
@@ -809,21 +813,8 @@ export function QuickComposer({
           setPrompt(event.target.value);
           syncPromptCommand(event.currentTarget);
         }}
-        onCopy={(event) => {
-          const { value, selectionStart, selectionEnd } = event.currentTarget;
-          const selection = selectedComposerAttachments(
-            value,
-            selectionStart,
-            selectionEnd,
-            attachments.files,
-          );
-          if (!selection) return;
-          event.preventDefault();
-          void copyMessage(selection.text, selection.selected).catch((error: unknown) => {
-            if (owner.canMutate())
-              setError({ title: t("Could not copy the selection."), message: errorText(error) });
-          });
-        }}
+        onCopy={(event) => attachments.copySelection(event, false)}
+        onCut={(event) => attachments.copySelection(event, true)}
         onClick={(event) => syncPromptCommand(event.currentTarget)}
         onKeyDown={onPromptKeyDown}
         onKeyUp={(event) => {

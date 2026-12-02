@@ -1,19 +1,12 @@
+import { useColorScheme } from "../../shared/hooks/useColorScheme";
 import { useDelayedVisible } from "../../shared/hooks/useDelayedVisible";
 import { useT } from "../../shared/i18n";
+import { brandSrc } from "../../shared/ui/BrandMark";
 import { Button } from "../../shared/ui/Button";
 import { LiveText } from "../../shared/ui/LiveText";
 
 /** A normal boot never shows the recovery text or Retry; they appear once the workspace read is this slow. */
 export const BOOT_SLOW_AFTER_MS = 10_000;
-
-const DARK_BOOT_LOGO = "/brand/bycoda/mark-tea-red-loading.svg";
-const DARK_BOOT_WORDMARK = "/brand/bycoda/wordmark-white.svg";
-
-/** The asset the HTML splash drew (picked from the saved scheme), so the handoff keeps one lockup. */
-function splashSrc(key: "__bootLogo" | "__bootWordmark", fallback: string): string {
-  const chosen = (window as { __bootLogo?: unknown; __bootWordmark?: unknown })[key];
-  return typeof chosen === "string" && chosen ? chosen : fallback;
-}
 
 /**
  * First React frame under the HTML splash: the same centred mark and wordmark on the themed canvas.
@@ -21,11 +14,16 @@ function splashSrc(key: "__bootLogo" | "__bootWordmark", fallback: string): stri
  */
 export function BootLoading({ onRetry }: { onRetry: () => void }) {
   const t = useT();
+  const scheme = useColorScheme();
   const slow = useDelayedVisible(true, { delay: BOOT_SLOW_AFTER_MS });
   return (
     <div className="bycoda-boot-loading">
       <img
-        src={splashSrc("__bootLogo", DARK_BOOT_LOGO)}
+        src={
+          scheme === "light"
+            ? "/brand/bycoda/mark-tea-red-loading-light.svg"
+            : "/brand/bycoda/mark-tea-red-loading.svg"
+        }
         alt=""
         aria-hidden="true"
         width={72}
@@ -34,7 +32,7 @@ export function BootLoading({ onRetry }: { onRetry: () => void }) {
       />
       <img
         className="bycoda-boot-loading-wordmark"
-        src={splashSrc("__bootWordmark", DARK_BOOT_WORDMARK)}
+        src={brandSrc("wordmark", scheme)}
         alt=""
         aria-hidden="true"
         width={120}

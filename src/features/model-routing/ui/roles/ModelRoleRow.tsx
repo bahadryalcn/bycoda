@@ -154,6 +154,13 @@ export function ModelRoleRow({
               values={choice.target.modelSettings}
               presentation="field"
               hideAgentSettings
+              settingsScope={
+                helper
+                  ? role === "text.themeGenerator"
+                    ? "speed"
+                    : "reasoning-and-speed"
+                  : undefined
+              }
               accountChoices
               accountId={choice.target.providerAccountId}
               showExtras

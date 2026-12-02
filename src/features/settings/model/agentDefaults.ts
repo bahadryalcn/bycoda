@@ -51,7 +51,7 @@ async function refresh() {
     const result = await remoteRequest<{ agentDefaults: AgentDefaultsRecord }>(
       target.id,
       "host.settings.get",
-      {},
+      { includeUsage: false },
       false,
       true,
     );

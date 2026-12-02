@@ -168,13 +168,13 @@ it.each([false, true])(
       });
       // Restoring the attachment is asynchronous and slower on shared runners.
       const pastedDraft = oldClipboard
-        ? "Before See image after [Image 1 · shot.png · 3 B]"
+        ? "Before See image after [Image 1 · shot.png · 3 B] "
         : "Before [Image 1 · shot.png · 3 B] See image after";
       await act(async () => vi.waitFor(() => expect(textarea.value).toBe(pastedDraft)));
       await act(async () =>
         container.querySelector<HTMLButtonElement>('button[aria-label="Send"]')!.click(),
       );
-      expect(submit.mock.calls[0][0]).toBe(pastedDraft.replace(" · shot.png", ""));
+      expect(submit.mock.calls[0][0]).toBe(pastedDraft.replace(" · shot.png", "").trimEnd());
       expect(submit.mock.calls[0][1]).toHaveLength(1);
       expect(submit.mock.calls[0][1][0]).toMatchObject({
         name: "shot.png",

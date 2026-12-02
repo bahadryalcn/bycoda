@@ -200,6 +200,16 @@ it("renders local usage with built-in estimates while prices load and ignores a 
   expect(host.textContent).not.toContain("Using built-in prices while model prices load.");
 });
 
+it("shows account usage while the recorded turns are still loading", async () => {
+  vi.setSystemTime(new Date(2026, 9, 19, 10, 20));
+  const turns = Promise.withResolvers<{ turns: []; truncated: boolean }>();
+  invoke.mockReturnValue(turns.promise);
+  await render(0);
+  expect(JSON.stringify(chart.mock.lastCall)).toContain('"input":10');
+  expect(host.querySelector(".usage-metrics strong")?.textContent).not.toBe("—");
+  await act(async () => turns.resolve({ turns: [], truncated: false }));
+});
+
 it("reuses the last completed prices on reopen until the new read settles", async () => {
   vi.setSystemTime(new Date(2026, 9, 19, 10, 20));
   fetchPrices.mockResolvedValue({

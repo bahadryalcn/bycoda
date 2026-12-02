@@ -441,7 +441,7 @@ export class MobileLanAccess {
     await rename(temp, this.file);
     this.saved = saved;
   }
-  async status(): Promise<MobileAccessStatus> {
+  async status({ includeNetworkHint = true } = {}): Promise<MobileAccessStatus> {
     await this.load();
     if (this.addresses === localMobileAddresses) await defaultRouteAddress();
     const addresses = this.orderedAddresses();
@@ -451,9 +451,9 @@ export class MobileLanAccess {
         return name ? [[address, name]] : [];
       }),
     );
-    const networkHint = await windowsNetworkHint(
-      addressInterfaces[this.saved?.address ?? addresses[0]],
-    );
+    const networkHint = includeNetworkHint
+      ? await windowsNetworkHint(addressInterfaces[this.saved?.address ?? addresses[0]])
+      : undefined;
     const active = this.gateway?.address();
     const ready = active && typeof active !== "string" && addresses.includes(active.address);
     const tlsActive = this.wssGateway?.address();

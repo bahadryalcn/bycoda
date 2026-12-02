@@ -1,11 +1,13 @@
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
 import { formatDate, t, useLocale } from "../../../shared/i18n";
-import { CollectionRow } from "../../../shared/ui/CollectionRow";
+import { ActionHost } from "../../../shared/ui/ActionHost";
+import { Button } from "../../../shared/ui/Button";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { StatusText } from "../../../shared/ui/StatusText";
 import { Switch } from "../../../shared/ui/Switch";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
+import { Text } from "../../../shared/ui/Text";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import { formatGithubRelativeTime } from "../../../shared/i18n/format";
 import { isoTimestamp } from "../../../shared/lib/time/timestamps";
@@ -19,6 +21,7 @@ import {
   type AutomationTrigger,
 } from "../model/automations";
 import { RunStatusPill } from "./AutomationRuns";
+import { TriggerMark } from "./TriggerEditor";
 
 /** The automations as one column of rows; each row's switch pauses or resumes it at once. */
 export function AutomationList({
@@ -109,65 +112,97 @@ function AutomationCard({
   const lastRunIso = automation.lastRunAt ? isoTimestamp(automation.lastRunAt) : undefined;
   const lastRun = lastRunIso ? formatGithubRelativeTime(lastRunIso) : null;
   const triggers = automationTriggers(automation);
+  const trigger = triggers[0];
+  const stale = automation.host?.stale;
+  const status = automation.lastRunStatus;
   const nextRun =
-    automation.enabled && !automation.host && triggers.length > 0 && automation.nextRunAt > 0
+    automation.enabled && !stale && automation.nextRunAt > 0
       ? t("Next: {p0}", {
           p0: formatDate(automation.nextRunAt, {
-            weekday: "short",
+            month: "short",
+            day: "numeric",
             hour: "numeric",
             minute: "2-digit",
           }),
         })
       : "";
-  const secondary = [
-    !triggers.length && !automation.hostTrigger && automation.enabled
-      ? t("No trigger, never runs")
-      : triggerLabel(automation) + (triggers.length > 1 ? ` +${triggers.length - 1}` : ""),
-    nextRun,
-    automation.host ? t("on {p0}", { p0: automation.host.machineName }) : "",
-    automation.host?.stale ? t("offline, last known") : "",
+  const context = [
     project,
+    automation.host ? t("on {p0}", { p0: automation.host.machineName }) : "",
   ]
     .filter(Boolean)
     .join(" · ");
   const label = automation.enabled
     ? t("Pause {p0}", { p0: automation.name })
     : t("Enable {p0}", { p0: automation.name });
+  const schedule = [
+    automation.hostTemplate?.kind === "project-scan" ? t("Project scan") : "",
+    triggerLabel(automation, trigger),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const timing = nextRun || (!stale && (automation.enabled ? lastRun : t("Paused")));
+  const activity = stale ? (
+    <StatusText tone="idle" wrap>
+      {t("offline, last known")}
+    </StatusText>
+  ) : automation.host?.needsInput ? (
+    <StatusText tone="needs-you" wrap>
+      {t("Needs input")}
+    </StatusText>
+  ) : status === "failed" || status === "running" || status === "pending" ? (
+    <RunStatusPill status={status} />
+  ) : null;
   return (
-    <CollectionRow
-      data-paused={automation.enabled ? undefined : ""}
-      selected={active}
-      before={
-        // The switch is named by its aria-label; a tooltip would only repeat that name.
-        <Switch
-          aria-label={label}
-          checked={automation.enabled}
-          disabled={disabled}
-          aria-busy={pending || undefined}
-          aria-disabled={pending || disabled || undefined}
-          onCheckedChange={(value) => {
-            if (!pending && !disabled) onToggle(value);
-          }}
-          compact
-        />
-      }
-      title={automation.name}
-      secondary={secondary}
-      trailing={
-        automation.host?.needsInput ? (
-          <StatusText tone="needs-you">{t("Needs input")}</StatusText>
-        ) : automation.lastRunStatus === "failed" || automation.lastRunStatus === "running" ? (
-          <RunStatusPill status={automation.lastRunStatus} />
-        ) : (
-          lastRun
-        )
-      }
-      primary={{
-        "aria-current": active ? "true" : undefined,
-        "aria-label": t("Open {p0}", { p0: automation.name }),
-      }}
-      onOpen={onSelect}
-    />
+    <ActionHost variant="row" selected={active} className="automation-list-row">
+      <Button
+        data-action-primary=""
+        variant="item"
+        align="start"
+        controlHeight="auto"
+        padding={{ block: "md" }}
+        aria-current={active ? "true" : undefined}
+        aria-label={t("Open {p0}", { p0: automation.name })}
+        aria-description={`${context} · ${schedule}`}
+        className="min-w-0 flex-1"
+        onClick={onSelect}
+      >
+        <span className="automation-list-row-content">
+          <TriggerMark kind={trigger?.kind ?? "time"} className="icon-sm" tone="muted" />
+          <Text as="span" size="secondary" tone="primary" weight="medium" truncate>
+            {automation.name}
+          </Text>
+          <span className="automation-list-row-context">
+            <Text as="span" size="caption" tone="secondary" truncate>
+              {context}
+            </Text>
+            <span className="automation-list-row-timing">
+              <Text as="span" size="caption" tone="secondary" wrap="anywhere">
+                {schedule}
+                {triggers.length > 1 ? ` +${triggers.length - 1}` : null}
+              </Text>
+              {activity}
+              {timing ? (
+                <Text as="span" size="caption" tone="primary" wrap="anywhere">
+                  {timing}
+                </Text>
+              ) : null}
+            </span>
+          </span>
+        </span>
+      </Button>
+      <Switch
+        className="automation-list-row-switch"
+        aria-label={label}
+        checked={automation.enabled}
+        disabled={disabled}
+        busy={pending}
+        onCheckedChange={(value) => {
+          if (!pending && !disabled) onToggle(value);
+        }}
+        compact
+      />
+    </ActionHost>
   );
 }
 
@@ -178,9 +213,8 @@ function triggerText(trigger: AutomationTrigger): string {
 }
 
 /** The first trigger; the card lists the others behind a "+N". */
-function triggerLabel(automation: Automation): string {
+function triggerLabel(automation: Automation, first: AutomationTrigger | undefined): string {
   if (automation.hostTrigger || automation.hostRunAt !== undefined)
     return automationScheduleLabel(automation);
-  const first = automationTriggers(automation)[0];
-  return first ? triggerText(first) : "No trigger";
+  return first ? triggerText(first) : t("No trigger, never runs");
 }

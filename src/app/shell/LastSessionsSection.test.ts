@@ -96,7 +96,7 @@ it("keeps collapse and radio count selection with focus returning to the native 
   expect(collapse.getAttribute("data-button-size")).toBe("sm");
   expect(collapse.closest("[data-compact-rail]")).not.toBeNull();
   const title = Array.from(container.querySelectorAll("button")).find(
-    (button) => button.textContent === "Last sessions",
+    (button) => button.textContent === "All sessions",
   )!;
   expect(title.getAttribute("data-button-selected")).toBeNull();
   expect(collapse.getAttribute("aria-expanded")).toBe("true");
@@ -164,7 +164,7 @@ it("opens the global workspace from its title independently of collapse", async 
   );
   const title = container.querySelector<HTMLButtonElement>('button[aria-current="page"]')!;
   const collapse = container.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
-  expect(title.textContent).toContain("Last sessions");
+  expect(title.textContent).toContain("All sessions");
   const header = collapse.closest("[data-action-host]")!;
   expect(header.contains(title)).toBe(true);
   expect(header.hasAttribute("data-selected")).toBe(true);

@@ -42,11 +42,16 @@ describe("task links", () => {
       crewRunId: "run-1",
       executor: { kind: "crew" as const, crewDefinitionId: "crew-1" },
       machineId: "local",
+      cwd: "/work/crew-project",
     };
     expect(taskCrewRunTarget(task, [local, remote])).toEqual({
       runId: "run-1",
       definitionId: "crew-1",
+      cwd: "/work/crew-project",
     });
+    expect(
+      taskCrewRunTarget({ ...task, crewRunId: undefined, crewExecutionId: "worker-run" }, [local]),
+    ).toMatchObject({ runId: "worker-run", cwd: task.cwd });
     expect(taskCrewRunTarget({ ...task, machineId: "far" }, [local, remote])).toBeUndefined();
     expect(taskCrewRunTarget({ ...task, crewRunId: undefined }, [local])).toBeUndefined();
   });

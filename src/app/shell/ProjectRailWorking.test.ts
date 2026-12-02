@@ -12,10 +12,14 @@ it("keeps working decoration compositor-friendly and disables it with motion con
   expect(css).toMatch(
     /@keyframes project-row-working-pulse\s*\{[\s\S]*?opacity: 0;[\s\S]*?opacity: 1;/,
   );
-  expect(css).not.toMatch(/animation:\s*project-row-working-sweep/);
-  expect(css).toContain('[data-decorative-motion="off"]');
+  expect(css).toContain("prefers-reduced-motion: no-preference");
+  for (const style of ["sweep", "glow", "ripple", "beacon"]) {
+    expect(css).toContain(`[data-working-indicator="${style}"]`);
+    expect(css).toContain(`[data-working-preview="${style}"]`);
+  }
+  expect(css).toContain('[data-working-row-motion="off"]');
   expect(css).toContain('[data-window-visible="off"]');
-  expect(css).toContain("prefers-reduced-motion: reduce");
+  expect(css).toContain("forced-colors: active");
   expect(css).toContain("data-performance-no-shimmer");
   // Appearance > Motion: "steady" stops only the pulse, "off" also drops the tint.
   expect(css).toMatch(/\[data-working-indicator="steady"\][^,{]*::after/);

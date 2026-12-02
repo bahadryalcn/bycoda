@@ -42,21 +42,22 @@ export const sequenceActions: SocialActionModule = {
     readOnly: false,
     ownerOnly: false,
     tool: true,
-    run: async (ctx, input) => {
-      exact(input, ["id", "name", "listId", "steps", "pacing", "status"]);
-      const existing =
-        input.id === undefined
-          ? undefined
-          : await requireSequence(ctx, str(input.id, "sequence", 200));
-      const sequence = await parseSequence(input, {
-        store: ctx.store,
-        service: ctx.service,
-        principal: ctx.principal,
-        now: ctx.now(),
-        ...(existing ? { existing } : {}),
-      });
-      return await ctx.store.putRecord("sequence", sequence.id, sequence);
-    },
+    run: (ctx, input) =>
+      ctx.store.transaction(async () => {
+        exact(input, ["id", "name", "listId", "steps", "pacing", "status"]);
+        const existing =
+          input.id === undefined
+            ? undefined
+            : await requireSequence(ctx, str(input.id, "sequence", 200));
+        const sequence = await parseSequence(input, {
+          store: ctx.store,
+          service: ctx.service,
+          principal: ctx.principal,
+          now: ctx.now(),
+          ...(existing ? { existing } : {}),
+        });
+        return await ctx.store.putRecord("sequence", sequence.id, sequence);
+      }),
   },
   "sequences.start": {
     readOnly: false,

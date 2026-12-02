@@ -35,21 +35,12 @@
           }
           var scheme = localStorage.getItem("bycoda.colorScheme");
           // No stored choice follows the system, matching THEME_PREFERENCE_DEFAULT.
-          if (scheme === null || scheme === "system") {
+          if (scheme !== "light" && scheme !== "dark") {
             scheme = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
           }
           if (scheme === "light") {
             root.classList.add("theme-light");
           }
-          // Light grounds need the graphite-ink loader; the white one vanishes on them.
-          window.__bootLogo =
-            scheme === "light"
-              ? "/brand/bycoda/mark-tea-red-loading-light.svg"
-              : "/brand/bycoda/mark-tea-red-loading.svg";
-          window.__bootWordmark =
-            scheme === "light"
-              ? "/brand/bycoda/wordmark-full-dark.svg"
-              : "/brand/bycoda/wordmark-white.svg";
           var bodyGlass = localStorage.getItem("bycoda.bodyGlass");
           if (bodyGlass == null || bodyGlass === "1" || bodyGlass === "true") {
             root.classList.add("glass-body");
@@ -123,9 +114,10 @@
       <img id="boot-wordmark" src="/brand/bycoda/wordmark-white.svg" alt="" />
     </div>
     <script>
-      if (window.__bootLogo) document.getElementById("boot-logo").src = window.__bootLogo;
-      if (window.__bootWordmark)
-        document.getElementById("boot-wordmark").src = window.__bootWordmark;
+      if (document.documentElement.classList.contains("theme-light")) {
+        document.getElementById("boot-logo").src = "/brand/bycoda/mark-tea-red-loading-light.svg";
+        document.getElementById("boot-wordmark").src = "/brand/bycoda/wordmark-full-dark.svg";
+      }
     </script>
     <div id="root"></div>
     <script type="module" src="/apps/desktop/src/main.ts"></script>

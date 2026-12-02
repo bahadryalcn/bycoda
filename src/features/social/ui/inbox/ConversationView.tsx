@@ -111,16 +111,17 @@ export function ConversationView({
   const instagram = snapshot.data?.accounts.find(
     (account) => account.id === conversation.accountId && account.platform === "instagram",
   );
-  const lines: MessageLine[] = item?.person
-    ? timelineLines(timeline.data?.pages ?? [])
-    : [...conversation.events]
-        .sort((a, b) => a.at - b.at)
-        .map((event) => ({
-          id: event.id,
-          at: event.at,
-          direction: event.direction,
-          text: event.text,
-        }));
+  const lines: MessageLine[] =
+    item?.person && timeline.data
+      ? timelineLines(timeline.data.pages)
+      : [...conversation.events]
+          .sort((a, b) => a.at - b.at)
+          .map((event) => ({
+            id: event.id,
+            at: event.at,
+            direction: event.direction,
+            text: event.text,
+          }));
 
   const run = async (task: () => Promise<unknown>): Promise<boolean> => {
     setSaving(true);

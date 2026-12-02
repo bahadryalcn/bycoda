@@ -21,7 +21,8 @@ vi.mock("../../model/socialClient", () => ({
 }));
 // This computer is identified by its id here; the real check reads the local endpoint.
 vi.mock("../../../connections/model/localSync", () => ({
-  isLocalSyncMachine: (machine: { id: string }) => machine.id === "local",
+  isLocalSyncMachine: (machine: { id: string; localHost?: boolean }) =>
+    machine.id === "local" || machine.localHost === true,
 }));
 
 const SAVED_HOST_KEY = "bycoda.social.host";
@@ -196,13 +197,15 @@ it("reads the Host's AI stop and offline scheduler as reported", async () => {
   expect(latest.shell).toEqual({ hostOnline: false, unreachable: false, aiStopped: true });
 });
 
-it("does not mark the workspace loaded when the Host returns no snapshot", async () => {
+it("offers recovery instead of waiting when the Host returns no snapshot", async () => {
   mocks.sectionSnapshot.mockResolvedValue({ snapshot: null });
   await mount();
-  expect(latest.loaded).toBe(false);
+  expect(latest.loaded).toBe(true);
+  expect(latest.shell).toMatchObject({ hostOnline: false, unreachable: true });
 });
 
 it("follows the working folder's project until the owner chooses a project or all projects", async () => {
+  machines = [{ ...machine("m1"), localHost: true }, machine("m2")];
   projectsByHost.m1 = [
     { id: "p1", name: "Brand", cwd: "/work/brand" },
     { id: "p2", name: "Other", cwd: "/work/other" },
@@ -216,6 +219,7 @@ it("follows the working folder's project until the owner chooses a project or al
 });
 
 it("keeps every Host's choices and scheduler facts apart and remembers the chosen Host", async () => {
+  machines = [{ ...machine("m1"), localHost: true }, machine("m2")];
   projectsByHost.m1 = [{ id: "p1", name: "Brand", cwd: "/work/brand" }];
   mocks.sectionSnapshot.mockImplementation(async (id: string) =>
     snapshotOf({ aiStopped: id === "m2" }),
@@ -230,10 +234,42 @@ it("keeps every Host's choices and scheduler facts apart and remembers the chose
   expect(latest.shellFor("m1").aiStopped).toBe(false);
   expect(latest.projectFor("m2")).toBe("p-other");
   expect(latest.projectFor("m1")).toBe("p1");
+  await act(async () => latest.selectHost("m2"));
+  expect(latest.projectId).toBe("p-other");
+  await act(async () => latest.selectHost("m1"));
+  await flush();
+  expect(latest.projectId).toBe("p1");
   await act(async () => latest.selectWorkspace({ machineId: "m1" }));
   await flush();
   expect(latest.machineId).toBe("m1");
+  expect(latest.projectId).toBeUndefined();
   expect(latest.projectFor("m2")).toBe("p-other");
+});
+
+it("uses a remote working folder only on the matching Host", async () => {
+  machines = [{ ...machine("m1"), localHost: true }, machine("m2")];
+  projectsByHost.m1 = [{ id: "local-copy", name: "Local copy", cwd: "/work/brand" }];
+  projectsByHost.m2 = [{ id: "remote-brand", name: "Brand", cwd: "/work/brand" }];
+  await mount("remote://m2-env/work/brand");
+  expect(latest.machineId).toBe("m2");
+  expect(latest.projectId).toBe("remote-brand");
+  await act(async () => latest.selectWorkspace({ machineId: "m1" }));
+  await flush();
+  expect(latest.machineId).toBe("m1");
+  expect(latest.projectId).toBeUndefined();
+});
+
+it("opens a new working folder even after an explicit selection for the previous folder", async () => {
+  machines = [{ ...machine("m1"), localHost: true }, machine("m2")];
+  projectsByHost.m1 = [
+    { id: "brand", name: "Brand", cwd: "/work/brand" },
+    { id: "news", name: "News", cwd: "/work/news" },
+  ];
+  await mount("/work/brand");
+  await act(async () => latest.selectWorkspace({ machineId: "m1" }));
+  expect(latest.projectId).toBeUndefined();
+  await mount("/work/news");
+  expect(latest.projectId).toBe("news");
 });
 
 it("changes only the selected Host when the owner stops or resumes AI", async () => {

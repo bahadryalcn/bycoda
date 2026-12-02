@@ -372,6 +372,7 @@
                 "kind": { "enum": ["themes", "image", "scene", "motion"], "type": "string" },
                 "name": { "maxLength": 160, "minLength": 1, "type": "string" },
                 "prompt": { "maxLength": 2000, "type": "string" },
+                "revision": { "type": "boolean" },
                 "startedAt": { "type": "number" },
                 "status": { "enum": ["running", "done", "failed", "cancelled"], "type": "string" }
               },
@@ -502,7 +503,7 @@
                   },
                   "name": { "maxLength": 40, "minLength": 1, "type": "string" },
                   "saturation": { "maximum": 60, "minimum": 0, "type": "number" },
-                  "scheme": { "enum": ["light", "dark"], "type": "string" },
+                  "scheme": { "enum": ["system", "light", "dark"], "type": "string" },
                   "typography": {
                     "additionalProperties": {
                       "anyOf": [
@@ -610,7 +611,7 @@
                 },
                 "name": { "maxLength": 40, "minLength": 1, "type": "string" },
                 "saturation": { "maximum": 60, "minimum": 0, "type": "number" },
-                "scheme": { "enum": ["light", "dark"], "type": "string" },
+                "scheme": { "enum": ["system", "light", "dark"], "type": "string" },
                 "typography": {
                   "additionalProperties": {
                     "anyOf": [
@@ -645,6 +646,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "currentLook": { "maxLength": 6000, "type": "string" },
           "harness": {
             "enum": [
               "codex",
@@ -676,7 +678,117 @@
           "name": { "maxLength": 160, "minLength": 1, "type": "string" },
           "previousSource": { "maxLength": 120000, "type": "string" },
           "prompt": { "maxLength": 2000, "minLength": 1, "type": "string" },
-          "providerAccountId": { "maxLength": 80, "minLength": 1, "type": "string" }
+          "providerAccountId": { "maxLength": 80, "minLength": 1, "type": "string" },
+          "review": {
+            "additionalProperties": false,
+            "properties": {
+              "candidate": {
+                "additionalProperties": false,
+                "properties": {
+                  "accent": { "maxLength": 7, "minLength": 7, "type": "string" },
+                  "background": {
+                    "additionalProperties": {
+                      "anyOf": [
+                        { "maxLength": 100, "type": "string" },
+                        { "type": "number" },
+                        { "type": "boolean" }
+                      ]
+                    },
+                    "propertyNames": { "maxLength": 40, "type": "string" },
+                    "type": "object"
+                  },
+                  "canvas": { "enum": ["pure", "tinted"], "type": "string" },
+                  "chat": {
+                    "additionalProperties": {
+                      "anyOf": [
+                        { "maxLength": 100, "type": "string" },
+                        { "type": "number" },
+                        { "type": "boolean" }
+                      ]
+                    },
+                    "propertyNames": { "maxLength": 40, "type": "string" },
+                    "type": "object"
+                  },
+                  "codeFont": { "maxLength": 60, "minLength": 1, "type": "string" },
+                  "codeTheme": { "enum": ["github", "dracula"], "type": "string" },
+                  "darkLightness": { "maximum": 30, "minimum": 0, "type": "number" },
+                  "density": { "enum": ["compact", "comfortable", "touch"], "type": "string" },
+                  "gradient": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "angle": { "maximum": 360, "minimum": 0, "type": "number" },
+                      "name": { "maxLength": 40, "type": "string" },
+                      "stops": {
+                        "items": { "maxLength": 7, "minLength": 7, "type": "string" },
+                        "maxItems": 3,
+                        "minItems": 2,
+                        "type": "array"
+                      },
+                      "type": { "enum": ["linear", "radial", "solid"], "type": "string" }
+                    },
+                    "required": ["name", "stops", "angle", "type"],
+                    "type": "object"
+                  },
+                  "hue": { "maximum": 360, "minimum": 0, "type": "number" },
+                  "image": {
+                    "additionalProperties": {
+                      "anyOf": [
+                        { "maxLength": 100, "type": "string" },
+                        { "type": "number" },
+                        { "type": "boolean" }
+                      ]
+                    },
+                    "propertyNames": { "maxLength": 40, "type": "string" },
+                    "type": "object"
+                  },
+                  "imagePrompt": { "maxLength": 400, "minLength": 1, "type": "string" },
+                  "interface": {
+                    "additionalProperties": {
+                      "anyOf": [
+                        { "maxLength": 100, "type": "string" },
+                        { "type": "number" },
+                        { "type": "boolean" }
+                      ]
+                    },
+                    "propertyNames": { "maxLength": 40, "type": "string" },
+                    "type": "object"
+                  },
+                  "interfaceFont": { "maxLength": 60, "minLength": 1, "type": "string" },
+                  "motion": {
+                    "additionalProperties": {
+                      "anyOf": [
+                        { "maxLength": 100, "type": "string" },
+                        { "type": "number" },
+                        { "type": "boolean" }
+                      ]
+                    },
+                    "propertyNames": { "maxLength": 40, "type": "string" },
+                    "type": "object"
+                  },
+                  "name": { "maxLength": 40, "minLength": 1, "type": "string" },
+                  "saturation": { "maximum": 60, "minimum": 0, "type": "number" },
+                  "scheme": { "enum": ["system", "light", "dark"], "type": "string" },
+                  "typography": {
+                    "additionalProperties": {
+                      "anyOf": [
+                        { "maxLength": 100, "type": "string" },
+                        { "type": "number" },
+                        { "type": "boolean" }
+                      ]
+                    },
+                    "propertyNames": { "maxLength": 40, "type": "string" },
+                    "type": "object"
+                  }
+                },
+                "required": ["name", "hue", "saturation", "accent"],
+                "type": "object"
+              },
+              "feedback": { "maxLength": 500, "type": "string" },
+              "preview": { "maxLength": 180000, "minLength": 4, "type": "string" }
+            },
+            "required": ["candidate"],
+            "type": "object"
+          }
         },
         "required": ["prompt", "harness", "model", "kind", "jobId", "name"],
         "type": "object"
@@ -698,6 +810,7 @@
           "kind": { "enum": ["themes", "image", "scene", "motion"], "type": "string" },
           "name": { "maxLength": 160, "minLength": 1, "type": "string" },
           "prompt": { "maxLength": 2000, "type": "string" },
+          "revision": { "type": "boolean" },
           "startedAt": { "type": "number" },
           "status": { "enum": ["running", "done", "failed", "cancelled"], "type": "string" }
         },
@@ -19457,6 +19570,7 @@
         "properties": {
           "historyCursor": { "type": "string" },
           "historyLimit": { "maximum": 100, "minimum": 1, "type": "integer" },
+          "managedOnly": { "type": "boolean" },
           "projectId": { "type": "string" }
         },
         "required": ["projectId"],
@@ -40209,6 +40323,7 @@
                   "properties": {
                     "color": { "type": "string" },
                     "derivedKind": { "enum": ["personal", "work"], "type": "string" },
+                    "duplicateOf": { "maxLength": 80, "type": "string" },
                     "id": { "type": "string" },
                     "isDefault": { "type": "boolean" },
                     "kind": { "enum": ["personal", "work"], "type": "string" },
@@ -40226,6 +40341,7 @@
                   "properties": {
                     "color": { "type": "string" },
                     "derivedKind": { "enum": ["personal", "work"], "type": "string" },
+                    "duplicateOf": { "maxLength": 80, "type": "string" },
                     "id": { "type": "string" },
                     "isDefault": { "type": "boolean" },
                     "kind": { "enum": ["personal", "work"], "type": "string" },
@@ -40243,6 +40359,7 @@
                   "properties": {
                     "color": { "type": "string" },
                     "derivedKind": { "enum": ["personal", "work"], "type": "string" },
+                    "duplicateOf": { "maxLength": 80, "type": "string" },
                     "id": { "type": "string" },
                     "isDefault": { "type": "boolean" },
                     "kind": { "enum": ["personal", "work"], "type": "string" },
@@ -74007,6 +74124,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "at": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
+                    "clientTurnId": { "maxLength": 200, "minLength": 1, "type": "string" },
                     "responseId": { "maxLength": 200, "type": "string" },
                     "text": { "maxLength": 16000, "type": "string" },
                     "type": {
@@ -74105,6 +74223,7 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "clientTurnId": { "maxLength": 200, "minLength": 1, "type": "string" },
           "lease": { "maxLength": 200, "minLength": 1, "type": "string" },
           "text": { "maxLength": 4000, "minLength": 1, "type": "string" }
         },
@@ -77758,6 +77877,7 @@
             "params": {
               "additionalProperties": false,
               "properties": {
+                "clientTurnId": { "maxLength": 200, "minLength": 1, "type": "string" },
                 "lease": { "maxLength": 200, "minLength": 1, "type": "string" },
                 "text": { "maxLength": 4000, "minLength": 1, "type": "string" }
               },
@@ -83657,6 +83777,7 @@
             "params": {
               "additionalProperties": false,
               "properties": {
+                "currentLook": { "maxLength": 6000, "type": "string" },
                 "harness": {
                   "enum": [
                     "codex",
@@ -83688,7 +83809,120 @@
                 "name": { "maxLength": 160, "minLength": 1, "type": "string" },
                 "previousSource": { "maxLength": 120000, "type": "string" },
                 "prompt": { "maxLength": 2000, "minLength": 1, "type": "string" },
-                "providerAccountId": { "maxLength": 80, "minLength": 1, "type": "string" }
+                "providerAccountId": { "maxLength": 80, "minLength": 1, "type": "string" },
+                "review": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "candidate": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "accent": { "maxLength": 7, "minLength": 7, "type": "string" },
+                        "background": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              { "maxLength": 100, "type": "string" },
+                              { "type": "number" },
+                              { "type": "boolean" }
+                            ]
+                          },
+                          "propertyNames": { "maxLength": 40, "type": "string" },
+                          "type": "object"
+                        },
+                        "canvas": { "enum": ["pure", "tinted"], "type": "string" },
+                        "chat": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              { "maxLength": 100, "type": "string" },
+                              { "type": "number" },
+                              { "type": "boolean" }
+                            ]
+                          },
+                          "propertyNames": { "maxLength": 40, "type": "string" },
+                          "type": "object"
+                        },
+                        "codeFont": { "maxLength": 60, "minLength": 1, "type": "string" },
+                        "codeTheme": { "enum": ["github", "dracula"], "type": "string" },
+                        "darkLightness": { "maximum": 30, "minimum": 0, "type": "number" },
+                        "density": {
+                          "enum": ["compact", "comfortable", "touch"],
+                          "type": "string"
+                        },
+                        "gradient": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "angle": { "maximum": 360, "minimum": 0, "type": "number" },
+                            "name": { "maxLength": 40, "type": "string" },
+                            "stops": {
+                              "items": { "maxLength": 7, "minLength": 7, "type": "string" },
+                              "maxItems": 3,
+                              "minItems": 2,
+                              "type": "array"
+                            },
+                            "type": { "enum": ["linear", "radial", "solid"], "type": "string" }
+                          },
+                          "required": ["name", "stops", "angle", "type"],
+                          "type": "object"
+                        },
+                        "hue": { "maximum": 360, "minimum": 0, "type": "number" },
+                        "image": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              { "maxLength": 100, "type": "string" },
+                              { "type": "number" },
+                              { "type": "boolean" }
+                            ]
+                          },
+                          "propertyNames": { "maxLength": 40, "type": "string" },
+                          "type": "object"
+                        },
+                        "imagePrompt": { "maxLength": 400, "minLength": 1, "type": "string" },
+                        "interface": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              { "maxLength": 100, "type": "string" },
+                              { "type": "number" },
+                              { "type": "boolean" }
+                            ]
+                          },
+                          "propertyNames": { "maxLength": 40, "type": "string" },
+                          "type": "object"
+                        },
+                        "interfaceFont": { "maxLength": 60, "minLength": 1, "type": "string" },
+                        "motion": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              { "maxLength": 100, "type": "string" },
+                              { "type": "number" },
+                              { "type": "boolean" }
+                            ]
+                          },
+                          "propertyNames": { "maxLength": 40, "type": "string" },
+                          "type": "object"
+                        },
+                        "name": { "maxLength": 40, "minLength": 1, "type": "string" },
+                        "saturation": { "maximum": 60, "minimum": 0, "type": "number" },
+                        "scheme": { "enum": ["system", "light", "dark"], "type": "string" },
+                        "typography": {
+                          "additionalProperties": {
+                            "anyOf": [
+                              { "maxLength": 100, "type": "string" },
+                              { "type": "number" },
+                              { "type": "boolean" }
+                            ]
+                          },
+                          "propertyNames": { "maxLength": 40, "type": "string" },
+                          "type": "object"
+                        }
+                      },
+                      "required": ["name", "hue", "saturation", "accent"],
+                      "type": "object"
+                    },
+                    "feedback": { "maxLength": 500, "type": "string" },
+                    "preview": { "maxLength": 180000, "minLength": 4, "type": "string" }
+                  },
+                  "required": ["candidate"],
+                  "type": "object"
+                }
               },
               "required": ["prompt", "harness", "model", "kind", "jobId", "name"],
               "type": "object"
@@ -84771,6 +85005,7 @@
               "properties": {
                 "historyCursor": { "type": "string" },
                 "historyLimit": { "maximum": 100, "minimum": 1, "type": "integer" },
+                "managedOnly": { "type": "boolean" },
                 "projectId": { "type": "string" }
               },
               "required": ["projectId"],
@@ -102505,5 +102740,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "e94551283fc4972faedbec189f518c91f516de7f4285563aab98fcc9d1b130dc"
+  "schemaHash": "0f146b11ad9c5a580b3da1e770ff29dc00ccd019b15733cfe77698dd6f3af4de"
 }

@@ -125,8 +125,8 @@ export function clientMock(overrides: Record<string, unknown> = {}) {
       list: vi.fn(async () => ({ items: [] })),
       save: vi.fn(async (input: Record<string, unknown>) => ({ id: "l-new", ...input })),
       delete: vi.fn(async () => ({ deleted: true })),
-      addMembers: vi.fn(async () => ({ changed: 1 })),
-      removeMembers: vi.fn(async () => ({ changed: 1 })),
+      addMembers: vi.fn(async () => ({ added: 1, skipped: 0 })),
+      removeMembers: vi.fn(async () => ({ removed: 1 })),
     },
     people: {
       list: vi.fn(async () => ({ items: [] as SocialPerson[] })),

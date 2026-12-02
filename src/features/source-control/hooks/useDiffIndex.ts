@@ -1,5 +1,6 @@
 import { CheckoutCache } from "../model/checkoutCache";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { startForegroundPolling } from "../../../shared/lib/foregroundPolling";
 import {
   subscribeGitChanged,
   type GitChangedFile,
@@ -196,9 +197,6 @@ export function useDiffIndex(
     void load(explicitRefresh, GIT_PANEL_ENTRY_FRESH_MS).finally(() => {
       if (!cancelled) setChecking(false);
     });
-    const onResume = () => {
-      if (polling && !document.hidden) void load();
-    };
     const pane = panel.current;
     const onPanelInteraction = () => {
       // Keep pending optimistic changes until their mutation confirms the index.
@@ -212,13 +210,17 @@ export function useDiffIndex(
     };
     pane?.addEventListener("focusin", onPanelFocus);
     pane?.addEventListener("pointerdown", onPanelInteraction);
-    // Polling slows while a remote machine is unreachable.
-    const timer = window.setInterval(() => {
-      // Local polls wait for window focus; `focus` above refreshes on return.
-      if (remote ? remotePollDue(cwd) : document.hasFocus()) onResume();
-    }, ACTIVE_PROJECT_REFRESH_MS);
-    window.addEventListener("focus", onResume);
-    document.addEventListener("visibilitychange", onResume);
+    const fallback = polling
+      ? startForegroundPolling(
+          (wake) => {
+            if (document.hidden) return;
+            // Check on return even if a periodic local or remote read would be deferred.
+            if (wake || (remote ? remotePollDue(cwd) : document.hasFocus())) return load();
+          },
+          ACTIVE_PROJECT_REFRESH_MS,
+          { immediate: false, urgent: true },
+        )
+      : undefined;
     const unsubGit = subscribeGitChanged(
       () => {
         if (!announcingObservedChange) {
@@ -236,9 +238,7 @@ export function useDiffIndex(
       retryRun.current = null;
       pane?.removeEventListener("focusin", onPanelFocus);
       pane?.removeEventListener("pointerdown", onPanelInteraction);
-      window.clearInterval(timer);
-      window.removeEventListener("focus", onResume);
-      document.removeEventListener("visibilitychange", onResume);
+      fallback?.stop();
       unsubGit();
       releaseCache();
     };

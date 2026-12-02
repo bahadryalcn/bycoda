@@ -1,13 +1,17 @@
 import { expect, it, vi } from "vitest";
 import { MarkdownParseQueue } from "./markdownParseQueue";
 
-function fixture() {
-  const worker = {
+function makeWorker() {
+  return {
     postMessage: vi.fn(),
     terminate: vi.fn(),
     onmessage: null as ((event: MessageEvent) => void) | null,
     onerror: null as ((event: ErrorEvent) => void) | null,
   };
+}
+
+function fixture() {
+  const worker = makeWorker();
   const queue = new MarkdownParseQueue(() => worker);
   const complete = (blocks: string[]) =>
     worker.onmessage!({
@@ -51,6 +55,44 @@ it("rejects obsolete rewrites and releases the last worker on unmount", () => {
   expect(worker.terminate).toHaveBeenCalledOnce();
 });
 
+it("starts the next visible reply when the in-flight reply leaves", async () => {
+  const abandoned = makeWorker();
+  const fresh = makeWorker();
+  const create = vi.fn().mockReturnValueOnce(abandoned).mockReturnValueOnce(fresh);
+  const queue = new MarkdownParseQueue(create);
+  const first = { result: vi.fn(), error: vi.fn() };
+  const second = { result: vi.fn(), error: vi.fn() };
+  const leave = queue.subscribe("old", first);
+  const release = queue.subscribe("visible", second);
+  let releaseRemount = () => {};
+  try {
+    queue.request("old", "abandoned reply");
+    queue.request("visible", "visible reply");
+    leave();
+    await Promise.resolve();
+
+    expect(abandoned.terminate).toHaveBeenCalledOnce();
+    expect(fresh.postMessage).toHaveBeenCalledWith({
+      stream: "visible",
+      text: "visible reply",
+      sequence: 2,
+    });
+    abandoned.onmessage!({ data: { sequence: 1, blocks: ["abandoned"] } } as MessageEvent);
+    expect(first.result).not.toHaveBeenCalled();
+    fresh.onmessage!({ data: { sequence: 2, blocks: ["visible"] } } as MessageEvent);
+    expect(second.result).toHaveBeenCalledWith("visible reply", ["visible"]);
+    expect(second.error).not.toHaveBeenCalled();
+
+    releaseRemount = queue.subscribe("old", first);
+    queue.request("old", "abandoned reply");
+    fresh.onmessage!({ data: { sequence: 3, blocks: ["old"] } } as MessageEvent);
+    expect(first.result).toHaveBeenCalledWith("abandoned reply", ["old"]);
+  } finally {
+    releaseRemount();
+    release();
+  }
+});
+
 it("settles a stalled worker as failure and ignores its late result", () => {
   vi.useFakeTimers();
   try {
@@ -75,12 +117,6 @@ it("isolates a slow parse: only that reply falls back, siblings continue in orde
   vi.useFakeTimers();
   try {
     const workers: ReturnType<typeof makeWorker>[] = [];
-    const makeWorker = () => ({
-      postMessage: vi.fn(),
-      terminate: vi.fn(),
-      onmessage: null as ((event: MessageEvent) => void) | null,
-      onerror: null as ((event: ErrorEvent) => void) | null,
-    });
     const queue = new MarkdownParseQueue(() => {
       const worker = makeWorker();
       workers.push(worker);

@@ -463,8 +463,8 @@ export class HostTasks {
   }
 
   /** Tasks of one crew run in creation order, read by the run index instead of the whole project. */
-  listCrewRun(runId: string, projectId: string): Promise<HostTask[]> {
-    return storage.listCrewRun(this.context, runId, projectId);
+  listCrewRun(runId: string, projectId: string, repairNotes = true): Promise<HostTask[]> {
+    return storage.listCrewRun(this.context, runId, projectId, repairNotes);
   }
 
   /** Shared read-only index; task writes invalidate the revision cache. */

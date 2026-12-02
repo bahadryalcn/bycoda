@@ -29,11 +29,11 @@ export class MarkdownParseQueue {
       this.timedOut.delete(stream);
       if (!this.listeners.size) {
         this.failed = false;
-        this.worker?.terminate();
-        this.worker = null;
-        this.flight = null;
-        clearTimeout(this.deadline);
-        this.deadline = undefined;
+        this.stopWorker();
+      } else if (this.flight?.stream === stream) {
+        this.stopWorker();
+        // Finish this batch of unmounts before starting another parse.
+        queueMicrotask(() => this.pump());
       }
     };
   }
@@ -95,10 +95,7 @@ export class MarkdownParseQueue {
   /** A slow parse blocks the single worker: replace it, fail only that reply, keep the rest in order. */
   private expire() {
     const slow = this.flight?.stream;
-    this.deadline = undefined;
-    this.worker?.terminate();
-    this.worker = null;
-    this.flight = null;
+    this.stopWorker();
     if (slow === undefined) return;
     this.latest.delete(slow);
     this.queued.delete(slow);
@@ -112,12 +109,17 @@ export class MarkdownParseQueue {
 
   private fail() {
     this.failed = true;
-    clearTimeout(this.deadline);
-    this.deadline = undefined;
-    this.worker?.terminate();
-    this.worker = null;
-    this.flight = null;
+    this.stopWorker();
     this.queued.clear();
     for (const listener of this.listeners.values()) listener.error();
+  }
+
+  private stopWorker() {
+    clearTimeout(this.deadline);
+    this.deadline = undefined;
+    const worker = this.worker;
+    this.worker = null;
+    this.flight = null;
+    worker?.terminate();
   }
 }

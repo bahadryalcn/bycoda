@@ -18,12 +18,14 @@ export function SprintPlanningControls({
   tasks,
   disabled = false,
   layout = "panel",
+  onOpenSprint,
 }: {
   board: SprintBoardController;
   tasks: readonly BoardTask[];
   disabled?: boolean;
   /** `bar` is the slim row under the toolbar in selection mode; `panel` sits inside the detail. */
   layout?: "bar" | "panel";
+  onOpenSprint?: (id: string) => void;
 }) {
   const t = useT();
   const [target, setTarget] = useState("");
@@ -163,6 +165,17 @@ export function SprintPlanningControls({
           </Button>
         ) : null}
       </div>
+      {single && currentSprint && onOpenSprint ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={busy || disabled}
+          disabledReason={t("Wait for the current action to finish.")}
+          onClick={() => onOpenSprint(currentSprint.id)}
+        >
+          {t("Open sprint")}
+        </Button>
+      ) : null}
       {results.length ? (
         <LiveText
           text={t("Updated {p0} of {p1} tasks", {

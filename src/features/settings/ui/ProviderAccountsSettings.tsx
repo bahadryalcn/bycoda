@@ -20,7 +20,6 @@ import {
   PROVIDER_ACCOUNT_PROVIDERS,
   removeProviderAccount,
   editProviderAccount,
-  saveTerminalProviderAccount,
   setDefaultProviderAccount,
   DEFAULT_PROVIDER_ACCOUNT_ID,
   isTerminalProviderAccount,
@@ -39,6 +38,7 @@ import {
   assertUniqueProviderAccount,
   registerProviderAccount,
 } from "../../providers/model/providerAccountRegistration";
+import { refreshProviderAccountChoices } from "../../providers/model/providerAccounts";
 import {
   ProviderAccountError,
   providerAccountErrorText,
@@ -68,7 +68,12 @@ import { AccountStatusLabel, AccountUsageRefresh } from "../../providers/ui/Prov
 
 import { AntigravityAccountSettings } from "./AntigravityAccountSettings";
 import { AccountKindTag, SharedCliAccountCard } from "./SharedCliAccountCard";
-import { TerminalProfileDiscovery, type TerminalProfile } from "./TerminalProfileDiscovery";
+import {
+  inspectTerminalProfile,
+  saveConnectedTerminalProfile,
+  TerminalProfileDiscovery,
+  type TerminalProfile,
+} from "./TerminalProfileDiscovery";
 import { ProviderAccountDialog, type AccountEditor } from "../../providers/public/accountIdentity";
 import { Button } from "../../../shared/ui/Button";
 import { probeHarnessAvailability } from "../../../integrations/harness/core/availability";
@@ -79,6 +84,10 @@ const SETTINGS_HARNESSES: readonly HarnessId[] = [
   "cursor",
   ...SHARED_CLI_ACCOUNT_PROVIDERS,
 ];
+
+type SettingsAccountEditor = AccountEditor & {
+  existing?: Pick<TerminalProfile, "provider" | "id" | "path">;
+};
 
 export function ProviderAccountsSettings({
   harness,
@@ -103,7 +112,7 @@ export function ProviderAccountsSettings({
   // Local refreshes cover sign-in and removal results the account list itself does not show.
   const [refreshes, setVersion] = useState(0);
   const version = `${refreshes}|${accountsRevision}`;
-  const [editor, setEditorState] = useState<AccountEditor | null>(null);
+  const [editor, setEditorState] = useState<SettingsAccountEditor | null>(null);
   const [working, setWorking] = useState<string | null>(null);
   // The failure is kept as an error plus its action and presented at render, so a language
   // change retranslates an open banner and the error's code is never flattened to text early.
@@ -125,7 +134,7 @@ export function ProviderAccountsSettings({
   const editorOpen = useRef(false);
   const addTrigger = useRef<HTMLButtonElement | null>(null);
   // The parent hears about busy where it changes: an operation starts or ends, or the editor opens or closes.
-  const setEditor = (next: AccountEditor | null) => {
+  const setEditor = (next: SettingsAccountEditor | null) => {
     editorOpen.current = next !== null;
     setEditorState(next);
     onBusyChange?.(busy.current || editorOpen.current);
@@ -199,7 +208,7 @@ export function ProviderAccountsSettings({
       label: generic ? "" : profile.label,
       kind: "personal",
       adding: true,
-      existing: { identity: profile.identity ?? null },
+      existing: { ...profile, identity: profile.identity ?? null },
     });
   };
 
@@ -224,13 +233,18 @@ export function ProviderAccountsSettings({
     if (!begin(key)) return;
     try {
       if (editor.existing) {
-        saveTerminalProviderAccount({
-          id: editor.accountId,
-          provider,
+        const inspected = await inspectTerminalProfile(provider, editor.existing.path);
+        if (inspected.id !== editor.existing.id)
+          throw new ProviderAccountError("accountMissing", "Account no longer exists");
+        const { account, alreadyAdded } = await saveConnectedTerminalProfile(inspected, {
           label: editor.label.trim(),
           kind: editor.kind,
           color: editor.color,
         });
+        if (alreadyAdded)
+          throw new ProviderAccountError("duplicate", "This account is already added.", {
+            label: account.label,
+          });
       } else if (!editor.adding) {
         if (!editProviderAccount(provider, editor.accountId, editor))
           throw new ProviderAccountError("accountMissing", "Account no longer exists");
@@ -290,6 +304,7 @@ export function ProviderAccountsSettings({
       setError({ error: caught, action: "signIn" });
     } finally {
       setVersion((value) => value + 1);
+      refreshProviderAccountChoices();
       finish();
     }
   };

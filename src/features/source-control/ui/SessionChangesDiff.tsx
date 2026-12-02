@@ -293,6 +293,7 @@ export function SessionChangesDiff({ cwd, sessionId, focusPath }: Props) {
           files={models}
           focusPath={focusPath}
           totals={totals}
+          deferFileChrome
           onSectionNeeded={onSectionNeeded}
         />
       )}

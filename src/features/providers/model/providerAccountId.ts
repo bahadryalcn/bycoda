@@ -2,6 +2,45 @@
  * imports this module, so it stays free of UI state. */
 export const PROVIDER_ACCOUNT_PROVIDERS = ["claude", "codex", "grok"] as const;
 
+type CatalogAccount = {
+  id: string;
+  isDefault?: boolean;
+  duplicateOf?: string;
+  status?: "ready" | "signed-out" | "unknown" | "disabled";
+};
+
+/** Keep one choice per verified sign-in, retaining the exact profile used by a saved selection. */
+export function distinctProviderAccounts<T extends Pick<CatalogAccount, "id" | "duplicateOf">>(
+  accounts: readonly T[],
+  selectedId?: string,
+): T[] {
+  const ids = new Set(accounts.filter(({ duplicateOf }) => !duplicateOf).map(({ id }) => id));
+  const selected = accounts.find(({ id }) => id === selectedId);
+  const replace =
+    selected?.duplicateOf && ids.has(selected.duplicateOf) ? selected.duplicateOf : undefined;
+  return accounts.filter(
+    ({ id, duplicateOf }) =>
+      id === selectedId || (id !== replace && (!duplicateOf || !ids.has(duplicateOf))),
+  );
+}
+
+/** Account offers shared by clients of both current and older Hosts. */
+export function usableHostAccounts<T extends CatalogAccount>(accounts: readonly T[]): T[] {
+  const hasNamedDefault = accounts.some(({ id, isDefault }) => id !== "default" && isDefault);
+  const hasMarkedDefault = accounts.some(({ isDefault }) => isDefault);
+  const seen = new Set<string>();
+  return accounts.filter(({ id, isDefault, status }) => {
+    if (id === "default" && isDefault === undefined && hasNamedDefault) return false;
+    if (seen.has(id)) return false;
+    const usable =
+      status === undefined ||
+      status === "ready" ||
+      (status === "unknown" && (isDefault || (id === "default" && !hasMarkedDefault)));
+    if (usable) seen.add(id);
+    return !!usable;
+  });
+}
+
 /** Account profile names are local identifiers, never paths or credentials. */
 export function parseProviderAccountId(value: unknown, provider: string): string | undefined {
   if (value === undefined) return undefined;

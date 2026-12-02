@@ -78,11 +78,11 @@ export function applyAppearanceSnapshot(appearance: AppearanceSettings, look: Ap
   }
   const motion = look.motion;
   if (motion) {
-    saveCrewTheme(motion.crewTheme);
-    saveCrewSceneEnabled(motion.showCrew);
-    saveCrewGrowthEnabled(motion.crewGrowth);
+    if (motion.crewTheme !== undefined) saveCrewTheme(motion.crewTheme);
+    if (motion.showCrew !== undefined) saveCrewSceneEnabled(motion.showCrew);
+    if (motion.crewGrowth !== undefined) saveCrewGrowthEnabled(motion.crewGrowth);
     if (motion.motionChoice !== undefined) saveDecorativeMotionEnabled(motion.motionChoice);
-    saveTabAnimationsEnabled(motion.tabAnimations);
+    if (motion.tabAnimations !== undefined) saveTabAnimationsEnabled(motion.tabAnimations);
   }
 }
 
@@ -94,12 +94,18 @@ async function currentImageId(appearance: AppearanceSettings): Promise<string | 
 }
 
 /** Stores the current look under `name`; `false` when storage failed or the list is full. */
-export async function saveCurrentLook(appearance: AppearanceSettings, name: string) {
-  const imageId = await currentImageId(appearance);
+function themeOnlyLook(look: AppearanceSnapshot): AppearanceSnapshot {
+  const { image: _image, motion: _motion, live: _live, working: _working, ...theme } = look;
+  return { ...theme, themeOnly: true };
+}
+
+export async function saveCurrentLook(appearance: AppearanceSettings, name: string, themeOnly = false) {
+  const imageId = themeOnly ? undefined : await currentImageId(appearance);
+  const current = captureAppearanceSnapshot();
   const before = loadSavedThemes();
   const after = addSavedTheme(
     before,
-    { name, look: captureAppearanceSnapshot(), imageId },
+    { name, look: themeOnly ? themeOnlyLook(current) : current, imageId },
     Date.now(),
     crypto.randomUUID(),
   );
@@ -107,12 +113,14 @@ export async function saveCurrentLook(appearance: AppearanceSettings, name: stri
 }
 
 export async function overwriteWithCurrentLook(appearance: AppearanceSettings, id: string) {
-  const imageId = await currentImageId(appearance);
+  const themeOnly = loadSavedThemes().find((theme) => theme.id === id)?.look.themeOnly;
+  const imageId = themeOnly ? undefined : await currentImageId(appearance);
+  const current = captureAppearanceSnapshot();
   return saveSavedThemes(
     overwriteSavedTheme(
       loadSavedThemes(),
       id,
-      { look: captureAppearanceSnapshot(), imageId },
+      { look: themeOnly ? themeOnlyLook(current) : current, imageId },
       Date.now(),
     ),
   );
@@ -134,10 +142,14 @@ export async function applySavedTheme(
   appearance: AppearanceSettings,
   theme: SavedTheme,
 ): Promise<"applied" | "image-missing"> {
-  generatorSession.invalidateImageIntent();
   if (theme.creation && theme.creation.kind !== "motion" && !theme.imageId) return "image-missing";
   if (theme.creation?.kind === "motion") {
-    applyAppearanceSnapshot(appearance, { motion: theme.look.motion, live: theme.look.live });
+    applyAppearanceSnapshot(appearance, designLook("motion", theme.look));
+    return "applied";
+  }
+  generatorSession.invalidateImageIntent();
+  if (!theme.creation && theme.look.themeOnly) {
+    applyAppearanceSnapshot(appearance, themeOnlyLook(theme.look));
     return "applied";
   }
   if (!theme.imageId) {

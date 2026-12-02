@@ -6,6 +6,7 @@ import {
   useState,
   type ClipboardEvent,
   type DragEvent,
+  type KeyboardEvent,
   type RefObject,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -39,10 +40,14 @@ import {
   type AttachmentDropBlock,
 } from "../../sessions/model/attachmentDrop";
 import { collectSkippedAttachments } from "../../sessions/model/attachmentSkips";
+import { insertAtSelection, isStandaloneDraftReference } from "../../sessions/model/attachmentTokens";
+import { editDraftText } from "../../sessions/model/attachmentDraftEdit";
+import { selectedComposerAttachments } from "../../sessions/public/composerMentions";
 import { t } from "../../../shared/i18n";
 import { harnessSupportsAttachments, type Attachment } from "../../sessions/model/session";
 import {
   clipboardTextWithAttachments,
+  copyMessage,
   isFileReferenceText,
   messageFromClipboard,
   readClipboardFilePaths,
@@ -69,6 +74,9 @@ import {
 } from "../../../shared/lib/externalDrop";
 import { useExternalDropFeedback } from "../../../shared/hooks/useExternalDropFeedback";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
+import { errorText } from "../../../shared/lib/errors";
+
+type QuickHistoryVersion = CapturedDraft & { attachments: Attachment[] };
 
 async function releaseCaptures(files: Attachment[]) {
   const paths = files.flatMap((file) => (file.path ? [file.path] : []));
@@ -102,10 +110,14 @@ export function useQuickAttachments(
   owner?: QuickComposerOwner,
   /** The element that receives drops; it carries the shared drop mark. */
   dropTarget?: RefObject<HTMLElement | null>,
+  promptField?: RefObject<HTMLTextAreaElement | null>,
 ) {
   const [files, setFiles] = useState<Attachment[]>(() => owner?.draft().attachments ?? []);
   const [loading, setLoading] = useState(false);
   const filesRef = useRef(files);
+  const history = useRef<
+    { intent: string | undefined; before: QuickHistoryVersion; after: QuickHistoryVersion }[]
+  >([]);
   const queueRef = useRef(
     owner?.queue ?? { tail: Promise.resolve(), pending: 0, screenshot: false },
   );
@@ -138,6 +150,85 @@ export function useQuickAttachments(
     filesRef.current = next;
     if (owner) owner.update((draft) => ({ ...draft, attachments: next }));
     if (alive.current) setFiles(next);
+  };
+  const record = (before: QuickHistoryVersion | null) => {
+    if (!before) return;
+    const after = captureDraft(before.field);
+    if (!after || before.value === after.value) return;
+    history.current = [
+      { intent: owner?.intentId, before, after: { ...after, attachments: currentFiles() } },
+      ...history.current.filter((item) => item.intent === owner?.intentId),
+    ].slice(0, 12);
+  };
+  const applyVersion = ({ field, value, start, end, attachments }: QuickHistoryVersion) => {
+    updateFiles(attachments);
+    field.value = value;
+    field.setSelectionRange(start, end);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const historyKey = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((!event.ctrlKey && !event.metaKey) || event.altKey || !/^[zy]$/i.test(event.key))
+      return false;
+    const undo = event.key.toLowerCase() === "z" && !event.shiftKey;
+    const text = event.currentTarget.value;
+    const present = currentFiles();
+    const entry = history.current.find(({ intent, before, after }) => {
+      const from = undo ? after : before;
+      return (
+        intent === owner?.intentId &&
+        from.field === event.currentTarget &&
+        from.value === text &&
+        from.attachments.length === present.length &&
+        from.attachments.every(({ id }, index) => id === present[index].id)
+      );
+    });
+    if (!entry) return false;
+    event.preventDefault();
+    applyVersion(undo ? entry.before : entry.after);
+    return true;
+  };
+  const copySelection = (event: ClipboardEvent<HTMLTextAreaElement>, cut: boolean) => {
+    const captured = captureDraft(event.currentTarget);
+    const attachments = currentFiles();
+    if (!captured) return;
+    const { value, start, end, field } = captured;
+    const intent = owner?.intentId;
+    const selected = selectedComposerAttachments(value, start, end, attachments);
+    if (!selected) return;
+    event.preventDefault();
+    if (!canMutate()) return;
+    void copyMessage(selected.text, selected.selected)
+      .then(() => {
+        if (
+          !cut ||
+          !field.isConnected ||
+          intent !== owner?.intentId ||
+          !canMutate() ||
+          currentFiles() !== attachments ||
+          field.value !== value ||
+          field.selectionStart !== start ||
+          field.selectionEnd !== end
+        )
+          return;
+        const edit = editDraftText(
+          { text: value, attachments },
+          value.slice(0, selected.start) + value.slice(selected.end),
+          selected.start,
+        );
+        const before = { ...captured, attachments };
+        applyVersion({
+          field,
+          value: edit.draft.text,
+          start: edit.caret,
+          end: edit.caret,
+          attachments: edit.draft.attachments,
+        });
+        record(before);
+      })
+      .catch((error: unknown) => {
+        if (canMutate())
+          onError({ title: t("Could not copy the selection."), message: errorText(error) });
+      });
   };
 
   useEffect(() => {
@@ -178,6 +269,7 @@ export function useQuickAttachments(
         wanted: (file: Attachment) => boolean;
         /** Runs once, however the read ends, after its error is shown. */
         finish: () => void;
+        before?: (current: CapturedDraft) => CapturedDraft;
       },
     ): Promise<void> => {
       const queue = queueRef.current;
@@ -261,6 +353,7 @@ export function useQuickAttachments(
         }
         accepted.apply(() => {
           const before = currentFiles();
+          const draftBefore = captureDraft(promptField?.current ?? null);
           // The window owner can retry this after the paste was already put back as text.
           const unwanted = stored.filter((file) => paste && !paste.wanted(file));
           unwanted.forEach(revokeAttachment);
@@ -273,6 +366,10 @@ export function useQuickAttachments(
           updateFiles(attachments);
           if (additions.length && !restorePaste?.(additions, attachments))
             onAddedRef.current?.(additions, before);
+          if (additions.length && draftBefore) {
+            const original = paste?.before?.(draftBefore) ?? draftBefore;
+            record({ ...original, attachments: before });
+          }
         });
       };
       const actual = owner ? owner.prepare(operation) : operation(localPreparation());
@@ -455,6 +552,7 @@ export function useQuickAttachments(
       !field.ownerDocument.execCommand?.("insertText", false, paste.text)
     )
       insertRestoredText(landing, paste.text);
+    const pending = field.value;
     // The window owner keeps the prompt when this view is gone.
     const currentText = () =>
       field.isConnected ? field.value : (owner?.draft().prompt ?? field.value);
@@ -509,7 +607,11 @@ export function useQuickAttachments(
         changeText(value, placed);
         return true;
       },
-      { wanted: (file) => pastedImages?.wanted(file, currentText()) ?? true, finish },
+      {
+        wanted: (file) => pastedImages?.wanted(file, currentText()) ?? true,
+        finish,
+        before: (current) => current.value === pending ? landing : current,
+      },
     );
   };
   const onPaste = (event: ClipboardEvent) => {
@@ -565,21 +667,40 @@ export function useQuickAttachments(
           if (captured.field.value !== expected) return false;
           const restored = clipboardTextWithAttachments(message, additions, attachments);
           if (restored === undefined) return false;
-          insertRestoredText(
-            {
-              ...captured,
-              value: captured.field.value,
-              end: message.text ? pasteEnd : captured.end,
-            },
-            restored,
-          );
+          const range = { start: captured.start, end: message.text ? pasteEnd : captured.end };
+          if (restored.endsWith("]")) {
+            const edit = insertAtSelection(captured.field.value, range, restored, true);
+            applyVersion({
+              field: captured.field,
+              value: edit.text,
+              start: edit.caret,
+              end: edit.caret,
+              attachments,
+            });
+          } else insertRestoredText({ ...captured, value: captured.field.value, ...range }, restored);
           return true;
         },
       );
       return;
     }
-    if (!supported) return;
     const text = event.clipboardData.getData("text/plain");
+    if (target && isStandaloneDraftReference(text, currentFiles())) {
+      event.preventDefault();
+      const { value, start, end, field } = target;
+      const edit = insertAtSelection(value, { start, end }, text, true);
+      const attachments = currentFiles();
+      const next = editDraftText({ text: value, attachments }, edit.text, edit.caret);
+      applyVersion({
+        field,
+        value: next.draft.text,
+        start: next.caret,
+        end: next.caret,
+        attachments: next.draft.attachments,
+      });
+      record({ ...target, attachments });
+      return;
+    }
+    if (!supported) return;
     const paste =
       !message && !isFileReferenceText(text)
         ? capturePastedTextAttachment(event.target, text)
@@ -695,6 +816,8 @@ export function useQuickAttachments(
     },
     clearAfterHandoff,
     onPaste,
+    historyKey,
+    copySelection,
     onDragOver: (event: DragEvent) => {
       if (!Array.from(event.dataTransfer.types).includes("Files")) return;
       event.preventDefault();

@@ -75,7 +75,8 @@ async function setup(
     | "cost"
     | "presence"
     | "identity"
-    | "personality" = "jobs",
+    | "personality"
+    | "persona" = "jobs",
   rows = false,
 ) {
   observed.patches = [];
@@ -400,9 +401,9 @@ it("saves address frequency, tone, profanity and persona as profile drafts witho
   expect(never.labels?.[0]?.textContent).toContain("Never");
   await act(async () => never.click());
   expect(observed.patches.at(-1)).toEqual({ addressFrequency: "never" });
-  await setup({ tone: "friendly", allowProfanity: false, persona: "" }, "personality");
   await choose("Tone", "Blunt");
   expect(observed.patches.at(-1)).toEqual({ tone: "blunt" });
+  await setup({ allowProfanity: false, persona: "" }, "persona");
   const toggle = container.querySelector<HTMLButtonElement>(
     'button[role="switch"][aria-label="Allow profanity"]',
   )!;

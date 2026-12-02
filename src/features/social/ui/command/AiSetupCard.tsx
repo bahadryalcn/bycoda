@@ -3,6 +3,7 @@ import { useState } from "react";
 import { t } from "../../../../shared/i18n";
 import { Button } from "../../../../shared/ui/Button";
 import { Heading } from "../../../../shared/ui/Heading";
+import { InlineError } from "../../../../shared/ui/InlineError";
 import { Surface } from "../../../../shared/ui/Surface";
 import { REMOTE_PROVIDERS, isRemoteProvider } from "../../../connections/public/protocol";
 import type { SocialAgent } from "../../model/social";
@@ -11,6 +12,8 @@ import { SocialModelSource } from "../shell/SocialModelSource";
 
 export type AiSetupCardProps = {
   busy: boolean;
+  disabled?: boolean;
+  error?: string;
   onSave: (agent: SocialAgent) => void;
 };
 
@@ -18,7 +21,7 @@ export type AiSetupCardProps = {
  * First use: no agent is set, so AI cannot plan or report. The app's own model picker chooses the
  * provider and model; this card only saves that choice as the global Social agent.
  */
-export function AiSetupCard({ busy, onSave }: AiSetupCardProps) {
+export function AiSetupCard({ busy, disabled, error, onSave }: AiSetupCardProps) {
   const [choice, setChoice] = useState<Partial<SocialAgent> & { model: string }>({ model: "" });
   return (
     <Surface
@@ -45,8 +48,8 @@ export function AiSetupCard({ busy, onSave }: AiSetupCardProps) {
             values={choice.modelSettings ?? {}}
             accountId={choice.providerAccountId}
             accountChoices
-            showExtras
-            extrasDisabled={busy}
+            settingsScope="reasoning-and-speed"
+            extrasDisabled={busy || disabled}
             allowedHarnesses={REMOTE_PROVIDERS}
             presentation="field"
             inheritChoice={{
@@ -74,8 +77,14 @@ export function AiSetupCard({ busy, onSave }: AiSetupCardProps) {
           variant="primary"
           size="sm"
           loading={busy}
-          disabled={!choice.provider}
-          disabledReason={t("Choose a model first.")}
+          disabled={!choice.provider || disabled}
+          disabledReason={
+            disabled
+              ? t("Wait for the current action to finish.")
+              : !choice.provider
+                ? t("Choose a model first.")
+                : undefined
+          }
           onClick={() => {
             if (choice.provider)
               onSave({
@@ -91,6 +100,11 @@ export function AiSetupCard({ busy, onSave }: AiSetupCardProps) {
           {t("Use this model")}
         </Button>
       </div>
+      {error ? (
+        <InlineError details={error}>
+          {t("The AI model could not be saved. Try again.")}
+        </InlineError>
+      ) : null}
     </Surface>
   );
 }

@@ -12,6 +12,15 @@ import {
 import { captureAppearanceSnapshot } from "../../../model/appearanceSnapshot";
 import { designIsCurrent, type DesignDraft } from "../../../model/designs";
 import { removeAppliedDesign } from "../../../runtime/savedDesigns";
+import { subscribeWorkingIndicator } from "../../../model/workingIndicator";
+import { subscribeLiveBackground } from "../../../model/liveBackground";
+import { subscribeDecorativeMotion } from "../../../model/decorativeMotion";
+import {
+  subscribeCrewGrowthEnabled,
+  subscribeCrewSceneEnabled,
+  subscribeCrewTheme,
+  subscribeTabAnimationsEnabled,
+} from "../../../model/settings";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
 
 export function subscribeSelection(listener: () => void) {
@@ -19,6 +28,13 @@ export function subscribeSelection(listener: () => void) {
     subscribeChatBackgroundPath(listener),
     subscribeThemeStorage(listener),
     subscribeProjectChatBackground(listener),
+    subscribeWorkingIndicator(listener),
+    subscribeLiveBackground(listener),
+    subscribeDecorativeMotion(listener),
+    subscribeCrewSceneEnabled(listener),
+    subscribeCrewTheme(listener),
+    subscribeCrewGrowthEnabled(listener),
+    subscribeTabAnimationsEnabled(listener),
   ];
   return () => releases.forEach((release) => release());
 }
@@ -26,8 +42,8 @@ export function subscribeSelection(listener: () => void) {
 /** What the app or a project shows now, as one comparable value. */
 export function readSelection(project?: string): string {
   if (project) return JSON.stringify(loadProjectChatBackgroundSettings(projectKey(project)));
-  const { image, motion, live } = captureAppearanceSnapshot();
-  return JSON.stringify({ path: loadChatBackgroundPath(), image, motion, live });
+  const { image, motion, live, working } = captureAppearanceSnapshot();
+  return JSON.stringify({ path: loadChatBackgroundPath(), image, motion, live, working });
 }
 
 /** Takes a design off, unless something else has replaced it since the owner was asked. */

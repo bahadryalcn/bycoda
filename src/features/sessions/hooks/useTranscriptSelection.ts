@@ -89,25 +89,37 @@ export function useTranscriptSelection(
     if (!enabled || !root) return;
 
     let pointerSelecting = false;
+    let reported = false;
 
     const cancelFrame = () => {
       if (frame.current == null) return;
       window.cancelAnimationFrame(frame.current);
       frame.current = null;
     };
+    const clearReport = () => {
+      if (!reported) return;
+      reported = false;
+      setSelection(null);
+    };
     const reportSelection = () => {
       frame.current = null;
       const nativeSelection = window.getSelection();
-      if (!nativeSelection || nativeSelection.rangeCount === 0) {
-        setSelection(null);
+      if (!nativeSelection || nativeSelection.isCollapsed || nativeSelection.rangeCount === 0) {
+        clearReport();
         return;
       }
       const range = clampToResponse(nativeSelection.getRangeAt(0), root);
+      const anchorResponseId = responseIdForNode(range.startContainer, root);
+      const focusResponseId = responseIdForNode(range.endContainer, root);
+      if (!anchorResponseId || anchorResponseId !== focusResponseId) {
+        clearReport();
+        return;
+      }
       const text = validateTranscriptSelection({
         text: nativeSelection.toString(),
-        collapsed: nativeSelection.isCollapsed,
-        anchorResponseId: responseIdForNode(range.startContainer, root),
-        focusResponseId: responseIdForNode(range.endContainer, root),
+        collapsed: false,
+        anchorResponseId,
+        focusResponseId,
       });
       const rect = text ? firstRangeRect(range) : null;
       const next =
@@ -115,11 +127,12 @@ export function useTranscriptSelection(
           ? {
               text,
               rect,
-              responseId: responseIdForNode(range.startContainer, root) ?? undefined,
+              responseId: anchorResponseId,
               measure: liveMeasure(range),
               resolveSource: liveSource(range, text),
             }
           : null;
+      reported = next !== null;
       setSelection((previous) => {
         if (!previous || !next) return previous === next ? previous : next;
         return previous.text === next.text &&
@@ -134,6 +147,15 @@ export function useTranscriptSelection(
     };
     const scheduleReport = () => {
       cancelFrame();
+      const selection = window.getSelection();
+      if (
+        !selection?.rangeCount ||
+        selection.isCollapsed ||
+        !responseIdForNode(selection.getRangeAt(0).startContainer, root)
+      ) {
+        clearReport();
+        return;
+      }
       frame.current = window.requestAnimationFrame(reportSelection);
     };
     const onPointerDown = (event: PointerEvent) => {

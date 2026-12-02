@@ -220,7 +220,6 @@ it("limits a backlog of twenty requests to three popups and lists all in the cen
   );
   act(() => button("View all pending requests (20)").click());
   expect(visibleRequests()).toHaveLength(20);
-  act(() => button("Notification options").click());
   act(() => button("Hide all popups").click());
   act(() => button("Close").click());
   expect(visibleRequests()).toHaveLength(0);
@@ -231,7 +230,6 @@ it("limits a backlog of twenty requests to three popups and lists all in the cen
 it("persists the popup switch while keeping requests accessible", () => {
   act(() => render([notice("work", "question")]));
   act(() => button("Notifications").click());
-  act(() => button("Notification options").click());
   act(() => button("Show request popups").click());
   expect(localStorage.getItem("bycoda.notifications.agentInput.popups.v1")).toBe("false");
   act(() => button("Close").click());
@@ -239,7 +237,6 @@ it("persists the popup switch while keeping requests accessible", () => {
   expect(visibleRequests()).toHaveLength(0);
   act(() => button("Notifications").click());
   expect(visibleRequests()).toHaveLength(1);
-  act(() => button("Notification options").click());
   act(() => button("Show request popups").click());
   act(() => button("Close").click());
   expect(visibleRequests()).toHaveLength(1);
@@ -284,16 +281,14 @@ it("keeps expired requests in history without approval controls and can clear th
   expect(button("Deny")).toBeUndefined();
   expect(document.body.textContent).not.toContain("What this app announced");
   expect(JSON.parse(localStorage.getItem(NOTIFICATION_HISTORY_KEY)!)).toHaveLength(1);
-  // Clear all lives in the options menu, not in the header.
-  expect(button("Clear all")).toBeUndefined();
-  act(() => button("Notification options").click());
+  // Clear all is a header icon; its question replaces the toolbar in place.
   let now = 1000;
   vi.spyOn(performance, "now").mockImplementation(() => now);
   const morph = (label: string) =>
     [...document.querySelectorAll<HTMLButtonElement>("button")].find(
       (item) => !item.closest("[inert]") && item.textContent?.includes(label),
     )!;
-  act(() => morph("Clear all").click());
+  act(() => button("Clear all").click());
   now += 300;
   await act(async () => morph("Clear").click());
   expect(document.body.textContent).toContain("All clear");
@@ -645,7 +640,6 @@ it("keeps history when the durable clear fails and offers a retry", async () => 
   act(() => button("Notifications").click());
   let now = 1000;
   vi.spyOn(performance, "now").mockImplementation(() => now);
-  act(() => button("Notification options").click());
   const morph = (label: string) =>
     [...document.querySelectorAll<HTMLButtonElement>("button")].find(
       (item) => !item.closest("[inert]") && item.textContent?.includes(label),
@@ -655,7 +649,7 @@ it("keeps history when the durable clear fails and offers a retry", async () => 
     if (key === NOTIFICATION_HISTORY_KEY) throw new Error("quota");
     realSetItem(key, value);
   });
-  act(() => morph("Clear all").click());
+  act(() => button("Clear all").click());
   now += 300;
   await act(async () => morph("Clear").click());
   expect(document.querySelector(".notification-sheet-list")?.textContent).toContain("Request work");

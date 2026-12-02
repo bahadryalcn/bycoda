@@ -89,7 +89,7 @@ function lastPart(url: string): string {
   return path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
 }
 
-/** Schemes such as `t3-context:` mean something only inside the app that wrote them. */
+/** Private schemes are interpreted within the application that issued the address. */
 function hasPrivateScheme(url: string): boolean {
   // One letter is a Windows drive, not a scheme.
   const scheme = /^<?([a-z][a-z0-9+.-]+):/i.exec(url.slice(0, 256))?.[1].toLowerCase();

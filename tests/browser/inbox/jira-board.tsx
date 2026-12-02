@@ -66,6 +66,7 @@ const seedIssues = [
   issue("ENG-3", "Prepare the next release", "1"),
 ];
 const dense = new URLSearchParams(location.search).has("dense");
+const windowing = new URLSearchParams(location.search).has("windowing");
 const filterParity = new URLSearchParams(location.search).has("filterParity");
 const issues = dense
   ? Array.from({ length: 80 }, (_, index) =>
@@ -77,7 +78,15 @@ const issues = dense
         ["1", "2", "3", "4", "5", "6", "7", "9"][index % 8]!,
       ),
     )
-  : seedIssues;
+  : windowing
+    ? Array.from({ length: 65 }, (_, index) =>
+        issue(
+          `ENG-${index + 1}`,
+          index === 0 ? "Review feature scope" : `Review release ${index + 1}`,
+          "1",
+        ),
+      )
+    : seedIssues;
 if (filterParity) {
   seedIssues[2]!.assignees = [];
   seedIssues[1]!.updatedAt = new Date().toISOString();

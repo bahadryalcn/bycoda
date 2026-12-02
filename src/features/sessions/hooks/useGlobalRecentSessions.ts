@@ -56,14 +56,17 @@ export function useGlobalRecentSessions(
   const [failure, setFailure] = useState<{ cause: unknown } | null>(null);
   const [query, setQueryState] = useState<CatalogQuery>(NO_QUERY);
   const engine = useRef<SessionCatalog | null>(null);
-  const { views } = useSessionLifecycleSnapshot();
+  const { views } = useSessionLifecycleSnapshot(enabled);
   // The Host's settled records are the native list's settle state; only a change of them matters.
-  const marksKey = JSON.stringify(
-    [...views.values()]
-      .filter((entry) => entry.state === "settled")
-      .map((entry): SettledMark => ({ id: entry.sessionId, settledAt: entry.settledAt ?? null }))
-      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)),
-  );
+  const { marks, marksKey } = useMemo(() => {
+    const marks: SettledMark[] = [];
+    for (const entry of views.values()) {
+      if (entry.state === "settled")
+        marks.push({ id: entry.sessionId, settledAt: entry.settledAt ?? null });
+    }
+    marks.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return { marks, marksKey: JSON.stringify(marks) };
+  }, [views]);
   const refresh = useCallback(() => engine.current?.refresh(), []);
   const setQuery = useCallback((next: { since?: number; title?: string; archived?: boolean }) => {
     const title = next.title?.trim() || undefined;
@@ -81,7 +84,7 @@ export function useGlobalRecentSessions(
     );
   }, []);
   const loadMore = useCallback((key: CatalogSegmentKey) => engine.current?.loadMore(key), []);
-  const latest = useStableCallback(() => ({ query, marksKey }));
+  const latest = useStableCallback(() => ({ query, marks, marksKey }));
   const freshKeys = useMemo(() => new Set(freshRemoteProjects.map(pathKey)), [freshRemoteProjects]);
   // Only the open panel reads the rows, so a closed one builds nothing: tool starts and status
   // changes in any open session would otherwise re-merge all history and rescan every live
@@ -124,14 +127,13 @@ export function useGlobalRecentSessions(
   useEffect(() => {
     if (!enabled) return;
     const initial = latest();
-    const marks = JSON.parse(initial.marksKey) as SettledMark[];
     const catalog = new SessionCatalog(
       {
         onChange: setView,
         onError: (cause) => setFailure(cause === null ? null : { cause }),
       },
       initial.query,
-      marks,
+      initial.marks,
       initial.marksKey,
     );
     engine.current = catalog;
@@ -149,8 +151,8 @@ export function useGlobalRecentSessions(
   }, [query]);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Push changed settled records into the running catalog, which re-queries without resetting.
   useEffect(() => {
-    engine.current?.setMarks(JSON.parse(marksKey) as SettledMark[], marksKey);
-  }, [marksKey]);
+    engine.current?.setMarks(marks, marksKey);
+  }, [marks, marksKey]);
   const remoteHistoryLimited = useMemo(
     () => [...allowedProjectKeys].some((key) => isRemoteProjectPath(key) && !freshKeys.has(key)),
     [allowedProjectKeys, freshKeys],

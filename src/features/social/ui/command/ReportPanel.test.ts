@@ -87,6 +87,18 @@ it("blocks a second request while a report is being created", () => {
   expect(onLoad).not.toHaveBeenCalled();
 });
 
+it("selects a retained weekly report and identifies it when the day is selected", () => {
+  const onLoad = render({
+    report: { period: "week", data: { done: ["Weekly summary"], results: [], suggestions: [] } },
+  });
+  expect(period("Week")?.getAttribute("aria-checked")).toBe("true");
+  expect(element.textContent).toContain("Weekly summary");
+  act(() => period("Day")?.click());
+  expect(onLoad).toHaveBeenCalledWith("day");
+  expect(element.querySelector(".command-report-body h4")?.textContent).toBe("Weekly");
+  expect(element.textContent).toContain("Weekly summary");
+});
+
 it("shows a suggestion failure alongside available report results", () => {
   render({
     report: {

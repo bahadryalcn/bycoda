@@ -1,4 +1,5 @@
 /* Hallmark: Bycoda settings, with the existing canvas and room controls. */
+/* Critique: show the access preset and computer controls before individual grants. */
 .form {
   display: flex;
   flex-direction: column;

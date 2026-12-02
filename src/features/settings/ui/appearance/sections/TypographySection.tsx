@@ -4,22 +4,26 @@ import { InterfaceFontGroup } from "../controls/InterfaceFontGroup";
 import { TerminalFontGroup } from "../controls/TerminalFontGroup";
 import { TypographyPairings } from "../controls/TypographyPairings";
 import { TypographyPreview } from "../controls/TypographyPreview";
-import { type AppearanceSettings } from "../../useAppearanceSettings";
-
+import type { AppearanceSettings } from "../../useAppearanceSettings";
 import { AppearanceSection } from "./AppearanceSection";
-/** Settings on the left, one sticky live preview on the right (stacked below 1000px). */
+
+/** Each live specimen stays next to its controls as the pane widens or stacks. */
 export function TypographySection({ appearance }: { appearance: AppearanceSettings }) {
   useLocale();
   return (
     <AppearanceSection id="typography" title={t("Typography")}>
-      <div className="typography-layout">
-        <div className="typography-controls settings-topics">
-          <TypographyPairings appearance={appearance} />
-          <InterfaceFontGroup appearance={appearance} />
-          <CodeFontGroup appearance={appearance} />
-          <TerminalFontGroup appearance={appearance} />
-        </div>
-        <TypographyPreview appearance={appearance} />
+      <TypographyPairings appearance={appearance} />
+      <div className="typography-detail">
+        <InterfaceFontGroup appearance={appearance} />
+        <TypographyPreview kind="interface" preferences={appearance.preferences} />
+      </div>
+      <div className="typography-detail">
+        <CodeFontGroup appearance={appearance} />
+        <TypographyPreview kind="code" preferences={appearance.preferences} />
+      </div>
+      <div className="typography-detail">
+        <TerminalFontGroup appearance={appearance} />
+        <TypographyPreview kind="terminal" preferences={appearance.preferences} />
       </div>
     </AppearanceSection>
   );

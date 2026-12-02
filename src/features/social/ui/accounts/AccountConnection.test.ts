@@ -166,12 +166,14 @@ it("offers the account the platform returned only as an explicit choice and refr
   await act(async () => button("Check connection")?.click());
   expect(client.oauthStatus).toHaveBeenCalledWith("a1");
   expect(element.querySelector('[aria-label="Choose the account to connect"]')).not.toBeNull();
+  expect(element.textContent).toContain("Select the verified account");
   // Nothing is selected for the owner.
   expect(client.oauthSelect).not.toHaveBeenCalled();
   expect(onChanged).not.toHaveBeenCalled();
   await act(async () => button("Second candidate")?.click());
   expect(client.oauthSelect).toHaveBeenCalledExactlyOnceWith("a1", "c2");
   expect(onChanged).toHaveBeenCalledTimes(1);
+  expect(element.querySelector('[aria-label="Choose the account to connect"]')).toBeNull();
 });
 
 it("shows the platform's own error from the status check", async () => {
@@ -341,6 +343,24 @@ it("uses the channel review for Telegram and offers no one-click Connect on its 
   expect(element.querySelector('[data-testid="telegram-connect"]')).not.toBeNull();
   expect(button("Connect")).toBeUndefined();
   expect(button("Connect in browser")).toBeUndefined();
+});
+
+it("connects a Telegram bot without requiring it to administer a channel", async () => {
+  const client = fakeClient();
+  render(client, {
+    account: account({ platform: "telegram", accountType: "bot", connection: "token" }),
+  });
+  expect(element.querySelector('[data-testid="telegram-connect"]')).toBeNull();
+  await act(async () => button("Connect")?.click());
+  expect(client.tokenConnect).toHaveBeenCalledExactlyOnceWith("a1");
+});
+
+it("shows only browser sign-in for a personal Telegram account", () => {
+  render(fakeClient(), {
+    account: account({ platform: "telegram", accountType: "member", connection: "browser" }),
+  });
+  expect(button("Sign in in the browser")).toBeDefined();
+  expect(element.querySelector('[data-testid="telegram-connect"]')).toBeNull();
 });
 
 it("shows the X profile editor only for a connected X account", () => {

@@ -9,6 +9,7 @@ import { VoiceCompanionRecovery } from "../../../src/features/voice/ui/companion
 import { VoiceCompanionView } from "../../../src/features/voice/ui/companion/VoiceCompanionView";
 import voiceStyles from "../../../src/features/voice/ui/VoiceCompanion.module.css";
 import { VoiceSettings } from "../../../src/features/voice/ui/VoiceSettings";
+import { DictationSettings } from "../../../src/features/voice/ui/DictationSettings";
 import { DictationButton } from "../../../src/features/voice/ui/DictationButton";
 import { ComposerDictationPreview } from "../../../src/features/sessions/ui/ComposerDictationPreview";
 import { insertDictatedText } from "../../../src/features/sessions/ui/composerTextareaEdit";
@@ -489,7 +490,10 @@ function Fixture() {
           onStop={() => {}}
         />
       ) : (
-        <VoiceSettings />
+        <>
+          <DictationSettings />
+          {params.has("both") ? <VoiceSettings /> : null}
+        </>
       )}
       {!params.has("surface") ? (
         <section aria-label="Message box fixture" style={{ marginBlockStart: 24 }}>

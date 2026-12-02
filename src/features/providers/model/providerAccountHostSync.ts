@@ -1,4 +1,8 @@
-import { refreshProviderAccountIdentity } from "./providerAccountIdentity";
+import {
+  duplicateAccountSignIns,
+  identityKey,
+  refreshProviderAccountIdentity,
+} from "./providerAccountIdentity";
 import { invoke } from "@tauri-apps/api/core";
 import { remoteRequest } from "../../connections/public/connections";
 import { retryOnLocalHostAvailable } from "../../connections/public/localHostRetry";
@@ -7,6 +11,7 @@ import {
   PROVIDER_ACCOUNT_PROVIDERS,
   providerAccounts,
   editProviderAccount,
+  publishProviderAccountAliases,
   type ProviderAccountColor,
   subscribeProviderAccounts,
 } from "./providerAccounts";
@@ -18,6 +23,7 @@ type Styles = Record<
     {
       label: string;
       isDefault?: boolean;
+      duplicateOf?: string;
       color?: string;
       kind?: "personal" | "work";
     }
@@ -44,6 +50,7 @@ function currentStyles(): Styles {
           {
             label: account.label,
             isDefault: account.isDefault === true,
+            ...(account.duplicateOf ? { duplicateOf: account.duplicateOf } : {}),
             ...(account.kind ? { kind: account.kind } : {}),
             ...(account.color ? { color: account.color } : {}),
           },
@@ -79,20 +86,44 @@ export function startProviderAccountHostSync(): () => void {
   const push = () => {
     if (stopped || applying || running) return;
     const at = changes;
-    const styles = currentStyles();
-    const body = JSON.stringify(styles);
-    if (body === sent) {
-      synced = at;
-      return;
-    }
     running = (async () => {
-      for (const provider of ["claude", "codex"] as const) {
-        for (const account of providerAccounts(provider)) {
-          if (stopped || changes !== at) return;
-          if (!account.kind) await refreshProviderAccountIdentity(provider, account.id);
-        }
+      const aliases: Parameters<typeof publishProviderAccountAliases>[0] = {};
+      for (const provider of PROVIDER_ACCOUNT_PROVIDERS) {
+        const accounts = providerAccounts(provider).sort(
+          (a, b) => Number(!!b.isDefault) - Number(!!a.isDefault),
+        );
+        const identities = Object.fromEntries(
+          await Promise.all(
+            accounts
+              .filter((account) => accounts.length > 1 || (!account.kind && provider !== "grok"))
+              .map(
+                async (account) =>
+                  [
+                    identityKey(account),
+                    await refreshProviderAccountIdentity(provider, account.id),
+                  ] as const,
+              ),
+          ),
+        );
+        if (stopped || changes !== at) return;
+        const duplicates = duplicateAccountSignIns(accounts, identities);
+        if (Object.keys(duplicates).length)
+          aliases[provider] = Object.fromEntries(
+            accounts.flatMap((account) => {
+              const original = duplicates[identityKey(account)];
+              return original ? [[account.id, original.id]] : [];
+            }),
+          );
       }
       if (stopped || changes !== at) return;
+      publishProviderAccountAliases(aliases);
+      if (stopped || changes !== at) return;
+      const styles = currentStyles();
+      const body = JSON.stringify(styles);
+      if (body === sent) {
+        synced = at;
+        return;
+      }
       const machine = await invoke<RemoteMachine | null>("local_host_connect");
       if (!machine) {
         retry.later();
@@ -131,7 +162,13 @@ export function startProviderAccountHostSync(): () => void {
       const machine = await invoke<RemoteMachine | null>("local_host_connect");
       if (!machine) return "failed";
       if (stopped || running) return "skipped";
-      const result = (await remoteRequest(machine.id, "host.settings.get", {}, false, true)) as {
+      const result = (await remoteRequest(
+        machine.id,
+        "host.settings.get",
+        { includeUsage: false },
+        false,
+        true,
+      )) as {
         providerAccountStyles?: Styles;
       };
       if (stopped || running || changes !== at) return "skipped";
@@ -189,7 +226,17 @@ export function startProviderAccountHostSync(): () => void {
   const catchUp = () => {
     if (stopped || document.hidden) return;
     quietReads = 0;
-    void poll();
+    void poll()
+      .then(() => {
+        if (
+          !stopped &&
+          PROVIDER_ACCOUNT_PROVIDERS.some((provider) => providerAccounts(provider).length > 1)
+        ) {
+          changes++;
+          push();
+        }
+      })
+      .catch((error) => console.warn("Refreshing provider account choices failed", error));
   };
   push();
   const unsubscribe = subscribeProviderAccounts(() => {

@@ -1,17 +1,18 @@
 import { Text } from "../../../../shared/ui/Text";
 import { useMemo, useRef, useState } from "react";
 import { t } from "../../../../shared/i18n";
-import { Badge } from "../../../../shared/ui/Badge";
 import { Button } from "../../../../shared/ui/Button";
 import { DropdownMenu } from "../../../../shared/ui/DropdownMenu";
-import { ListBullet, MoreHorizontal, Play } from "../../../../shared/ui/icons";
+import { Heading } from "../../../../shared/ui/Heading";
+import { ChevronRight, ListBullet, MoreHorizontal, Play } from "../../../../shared/ui/icons";
 import { openWorkBoardAt } from "../../../tasks/public/workBoard";
+import { StatusText } from "../../../../shared/ui/StatusText";
 import { Surface } from "../../../../shared/ui/Surface";
-import { WorkingIndicator } from "../../../../shared/ui/WorkingIndicator";
 import type { CrewDefinition } from "../../model/crew";
 import type { CrewRunView } from "../../model/crewClient";
 import { crewAttentionLabel, crewWorkStatusLabel } from "../../model/crewPresentation";
-import { CREW_ATTENTION_TONE, crewSignal } from "../../model/crewSignal";
+import { crewRunTitle } from "../../model/crewRoster";
+import { crewSignal } from "../../model/crewSignal";
 import { activeMemberIds, crewTableState } from "../../model/crewTableLayout";
 import { CrewFaces } from "../CrewFaces";
 import { CrewTablePortrait } from "../CrewTablePortrait";
@@ -27,6 +28,7 @@ export function CrewTeamItem({
   deleteSupported,
   canOpenCoordinator,
   onStart,
+  onOpenRun,
   startDisabledReason,
   onPick,
 }: {
@@ -37,6 +39,7 @@ export function CrewTeamItem({
   deleteSupported?: boolean;
   canOpenCoordinator: boolean;
   onStart: () => void;
+  onOpenRun: (run: CrewRunView) => void;
   /** Set when the host cannot start work; New work is then disabled with this reason. */
   startDisabledReason?: string;
   /** A "…" menu pick, with the crew's single ongoing run for the coordinator item. */
@@ -50,38 +53,48 @@ export function CrewTeamItem({
   const tableState = crewTableState(attention, execution);
   const stateLabel = attention
     ? crewAttentionLabel(attention)
-    : execution === "working"
-      ? crewWorkStatusLabel("working")
-      : undefined;
+    : execution
+      ? crewWorkStatusLabel(execution)
+      : t("Idle");
+  const stateTone =
+    attention === "blocked"
+      ? "failed"
+      : attention
+        ? "needs-you"
+        : execution === "working"
+          ? "running"
+          : "idle";
   const scope = crew.projectId ? t("This project") : t("All projects on this host");
-  // Idle crews say nothing. One status: attention already names the state, so the execution
-  // label is dropped.
-  const work = [
-    execution && !attention ? crewWorkStatusLabel(execution) : "",
-    runs.length > 1 ? t("{p0} ongoing", { p0: runs.length }) : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  const activity = single ? (
+    <Button
+      align="start"
+      variant="item"
+      size="sm"
+      truncate
+      trailing={<ChevronRight className="icon-sm" />}
+      onClick={() => onOpenRun(single)}
+    >
+      {crewRunTitle(single)}
+    </Button>
+  ) : runs.length > 1 ? (
+    <Text size="caption" tone="secondary">
+      {t("{p0} ongoing", { p0: runs.length })}
+    </Text>
+  ) : null;
   return (
     <Surface
       as="li"
-      variant="canvas"
+      variant={layout === "cards" ? "canvas" : "page"}
+      frame={layout === "cards" ? "card" : undefined}
+      radius={layout === "cards" ? "card" : "none"}
+      padding="md"
       className={
         layout === "list"
-          ? "flex min-w-0 flex-wrap items-center gap-3"
-          : "flex min-w-0 flex-col gap-3"
+          ? "flex min-w-0 flex-wrap items-center justify-between gap-3"
+          : "flex min-w-0 flex-col gap-2"
       }
     >
-      {layout === "cards" ? (
-        <CrewTablePortrait
-          name={crew.name}
-          members={crew.agents}
-          state={tableState}
-          stateLabel={stateLabel}
-          activeIds={activeIds}
-        />
-      ) : null}
-      <div className="flex min-w-0 flex-1 items-center gap-3">
+      <div className={layout === "list" ? "flex min-w-0 basis-60 flex-1 items-center gap-3" : ""}>
         {layout === "list" ? (
           <CrewFaces
             members={crew.agents}
@@ -90,12 +103,16 @@ export function CrewTeamItem({
             activeIds={activeIds}
           />
         ) : null}
-        <div className="min-w-0 flex-1">
-          <Text as="p" size="body" tone="primary" weight="medium" truncate>
-            {crew.name}
-          </Text>
-          {/* Scope and size are data, not help text: they stay visible. */}
-          <Text as="p" tone="muted" truncate>
+        <div className="grid min-w-0 flex-1 gap-1">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <Heading size="section" truncate className="min-w-0">
+              {crew.name}
+            </Heading>
+            <StatusText tone={stateTone} wrap>
+              {stateLabel}
+            </StatusText>
+          </div>
+          <Text as="p" size="caption" tone="secondary" wrap="anywhere">
             {[
               scope,
               crew.agents.length === 1
@@ -103,22 +120,27 @@ export function CrewTeamItem({
                 : t("{p0} members", { p0: crew.agents.length }),
             ].join(" · ")}
           </Text>
-          {execution === "working" || attention || work ? (
-            <Text as="p" tone="muted" className="mt-0.5 flex items-center gap-1.5">
-              {execution === "working" ? <WorkingIndicator size="xs" /> : null}
-              {attention ? (
-                <Badge size="xs" tone={CREW_ATTENTION_TONE[attention]}>
-                  {crewAttentionLabel(attention)}
-                </Badge>
-              ) : null}
-              <Text size="inherit" tone="inherit" truncate>
-                {work}
-              </Text>
-            </Text>
-          ) : null}
+          {layout === "list" ? activity : null}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      {layout === "cards" ? (
+        <>
+          <CrewTablePortrait
+            name={crew.name}
+            members={crew.agents}
+            state={tableState}
+            activeIds={activeIds}
+          />
+          {activity}
+        </>
+      ) : null}
+      <div
+        className={
+          layout === "cards"
+            ? "mt-auto flex flex-wrap items-center gap-1"
+            : "flex min-w-0 flex-wrap items-center gap-1"
+        }
+      >
         <Button
           variant="secondary"
           startIcon={<Play className="icon-sm" />}
@@ -127,6 +149,16 @@ export function CrewTeamItem({
           onClick={onStart}
         >
           {t("New work")}
+        </Button>
+        <Button
+          variant="ghost"
+          startIcon={<ListBullet className="icon-sm" />}
+          onClick={() => openWorkBoardAt({ crewId: crew.id })}
+        >
+          {t("Crew work")}
+        </Button>
+        <Button variant="ghost" onClick={() => onPick("edit")}>
+          {t("Edit crew")}
         </Button>
         <Button
           ref={trigger}
@@ -145,18 +177,13 @@ export function CrewTeamItem({
           anchor={trigger}
           label={t("{p0} options", { p0: crew.name })}
           size="sm"
-          items={[
-            {
-              kind: "item",
-              id: "work",
-              label: t("View team work"),
-              icon: <ListBullet className="icon-sm" />,
-            },
-            ...crewMenuItems(crew, { single, canOpenCoordinator, deleteSupported }),
-          ]}
-          onPick={(id) =>
-            id === "work" ? openWorkBoardAt({ crewId: crew.id }) : onPick(id, single)
-          }
+          items={crewMenuItems(crew, {
+            single,
+            canOpenCoordinator,
+            deleteSupported,
+            includeEdit: false,
+          })}
+          onPick={(id) => onPick(id, single)}
           onClose={() => setMenuOpen(false)}
         />
       ) : null}

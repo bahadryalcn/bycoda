@@ -42,6 +42,7 @@ Under **Stream to**, tick every account you want. YouTube, Facebook, LinkedIn an
 X are **Horizontal** and go out from the main OBS canvas. TikTok and Instagram are
 **Vertical** and go out from the Aitum Vertical canvas. Up to six accounts can
 share one broadcast, and the approval dialog lists every one of them.
+When six accounts are selected, clear one to choose another.
 
 - For TikTok or Instagram, install the Aitum Vertical plugin in OBS and add one
   stream output in its settings. bycoda fills that output with the account's server

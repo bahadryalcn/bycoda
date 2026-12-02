@@ -219,6 +219,7 @@ export function TranslationResultDialog({
             harness={translator.harness}
             model={translator.model ?? ""}
             values={translator.modelSettings ?? {}}
+            settingsScope="reasoning-and-speed"
             allowedHarnesses={allowedHarnesses}
             accountId={translator.providerAccountId}
             accountChoices

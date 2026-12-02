@@ -1,6 +1,5 @@
-import type { Session } from "../../../features/sessions/model/session";
+import { sessionWorkCwd, type Session } from "../../../features/sessions/model/session";
 import { getGroupLockView, subscribeGroupLock } from "../../../features/group-lock/model/groupLock";
-import { isProjectLockedIn } from "../../../features/group-lock/model/lockState";
 import {
   requestOwnerApproval,
   abandonOwnerApproval,
@@ -9,6 +8,7 @@ import {
   abandonOwnerSecretInput,
   requestOwnerSecretInput,
 } from "../../../features/notifications/model/ownerSecretInputs";
+import { anyFolderLocked } from "./appAccess";
 
 export type AppControlRequest = {
   id: string;
@@ -33,7 +33,7 @@ export function handleOwnerApprovalControl(
     action?: string;
     input: Record<string, unknown>;
   },
-  sessions: () => readonly Pick<Session, "id" | "cwd">[],
+  sessions: () => readonly Pick<Session, "id" | "cwd" | "worktreeCwd" | "scratchWorkspace">[],
   disposed: () => boolean,
 ) {
   if (payload.namespace === "owner-approval-ended") return abandonOwnerApproval(payload.id);
@@ -44,7 +44,7 @@ export function handleOwnerApprovalControl(
   const allowed = () => {
     if (!payload.sessionId) return !disposed() && getGroupLockView().lock === originalLock;
     const source = sessions().find((session) => session.id === payload.sessionId);
-    return !disposed() && !!source && !isProjectLockedIn(getGroupLockView().lock, source.cwd);
+    return !disposed() && !!source && !anyFolderLocked(source.cwd, sessionWorkCwd(source));
   };
   if (payload.namespace === "owner-secret")
     return requestOwnerSecretInput(payload, allowed, subscribeGroupLock);

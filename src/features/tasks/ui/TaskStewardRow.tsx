@@ -21,6 +21,7 @@ export function StewardRow({
   menuOpen,
   onToggle,
   onRunNow,
+  onBrowseSuggestions,
   onOpenMenu,
 }: {
   steward: BoardSteward;
@@ -29,10 +30,12 @@ export function StewardRow({
   menuOpen: boolean;
   onToggle: (steward: BoardSteward) => void;
   onRunNow: (steward: BoardSteward) => void;
+  onBrowseSuggestions: (steward: BoardSteward) => void;
   onOpenMenu: (steward: BoardSteward, anchor: HTMLButtonElement) => void;
 }) {
   useLocale();
   const busy = acting != null;
+  const unavailable = busy || steward.stale;
   const pending = acting === `steward:${steward.machineId}:${steward.id}`;
   const project = stewardProjectName(steward);
   const name = projectDisplayName(steward.cwd);
@@ -92,14 +95,17 @@ export function StewardRow({
       </div>
       <div className="task-ops-actions">
         {pending ? <Spinner size="xs" tone="secondary" delay /> : null}
+        <InlineTextAction onClick={() => onBrowseSuggestions(steward)}>
+          {t("Suggestions")}
+        </InlineTextAction>
         <Switch
           aria-label={t("Enabled")}
           checked={steward.enabled}
-          disabled={busy}
+          disabled={unavailable}
           onCheckedChange={() => onToggle(steward)}
         />
         <InlineTextAction
-          disabled={busy || status === "running"}
+          disabled={unavailable || status === "running"}
           disabledReason={status === "running" ? t("A run is already in progress.") : undefined}
           onClick={() => onRunNow(steward)}
         >
@@ -108,7 +114,7 @@ export function StewardRow({
         <InlineMoreAction
           reveal="always"
           label={t("More actions")}
-          disabled={busy}
+          disabled={unavailable}
           expanded={menuOpen}
           onOpen={(anchor) => onOpenMenu(steward, anchor)}
         />

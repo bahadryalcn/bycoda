@@ -77,7 +77,7 @@ export function TasksViewEmpty({
         action={{ label: t("Sprints"), onClick: onSprints }}
       />
     );
-  // The one New task action lives here; the toolbar leaves it out while there is nothing else.
+  // The empty board owns the New work action.
   if (onboarding)
     return (
       <TasksEmptyState

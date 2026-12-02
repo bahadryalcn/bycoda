@@ -11,9 +11,9 @@ export function pickPreferredMachine(
   authorityId: string | undefined,
   saved: string | null,
 ): RemoteMachine | undefined {
-  const wanted = authorityId ?? saved;
   return (
-    (wanted ? machines.find((machine) => machine.id === wanted) : undefined) ??
+    machines.find((machine) => machine.id === authorityId) ??
+    machines.find((machine) => machine.id === saved) ??
     machines.find(isLocalSyncMachine) ??
     machines[0]
   );

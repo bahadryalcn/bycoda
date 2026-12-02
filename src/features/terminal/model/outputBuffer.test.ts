@@ -31,6 +31,53 @@ it("bounds hidden retention without discarding bytes", () => {
   expect(write).toHaveBeenLastCalledWith("ef");
 });
 
+it("lets xterm yield during a hidden replay while holding the last native credit", () => {
+  const writes: Uint8Array[] = [];
+  const callbacks: (() => void)[] = [];
+  const credit = vi.fn();
+  const output = terminalOutputBuffer(
+    (data, done) => {
+      writes.push(data as Uint8Array);
+      callbacks.push(done!);
+    },
+    80_000,
+    true,
+  );
+  const first = new Uint8Array(30_000).fill(17);
+  const second = new Uint8Array(50_000).fill(42);
+  try {
+    output.append(first);
+    output.append(second, credit);
+    expect(writes).toHaveLength(1);
+    for (let chunk = 0; chunk < 3; chunk++) {
+      expect(writes[chunk].length).toBeLessThanOrEqual(32_768);
+      expect(credit).not.toHaveBeenCalled();
+      callbacks.shift()!();
+    }
+    expect(writes).toHaveLength(3);
+    const replay = new Uint8Array(first.length + second.length);
+    let offset = 0;
+    for (const bytes of writes) {
+      replay.set(bytes, offset);
+      offset += bytes.length;
+    }
+    expect(replay.subarray(0, first.length)).toEqual(first);
+    expect(replay.subarray(first.length)).toEqual(second);
+    expect(credit).toHaveBeenCalledOnce();
+  } finally {
+    output.dispose();
+  }
+});
+
+it("keeps UTF-16 pairs intact when a large text write is split", () => {
+  const chunks: string[] = [];
+  const output = terminalOutputBuffer((text) => chunks.push(text as string));
+  const text = `${"x".repeat(32_767)}🙂ok`;
+  output.setVisible(true);
+  output.append(text);
+  expect(chunks).toEqual(["x".repeat(32_767), "🙂ok"]);
+});
+
 it("admits only one xterm parse and acknowledges complete ordered bytes", () => {
   const writes: (string | Uint8Array)[] = [];
   const completions: (() => void)[] = [];

@@ -94,7 +94,7 @@ Recorded decision: the Crews page has Teams and Members. Crew work is listed on 
 
 Owner decision, 2026-11-30, Stop behavior, source: owner chat (translated):
 
-> Manage it the way T3 Code does.
+> A stopped lead must stay stopped.
 
 Recorded decision: a lead the owner stopped (an idle session whose last turn is stopped), or whose turn a restart cut short, pauses its run like an interrupted one, using the shared `isStoppedConversation` rule. Member results and requests then wait without starting a turn; Resume, with its pending delivery, continues. `list` has only status metadata, so the next tick, which reads the lead anyway, applies the full rule.
 

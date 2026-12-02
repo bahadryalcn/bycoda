@@ -115,9 +115,8 @@ const PRESET_LABELS: Record<keyof typeof PRESETS | "custom", () => string> = {
 };
 
 /**
- * The transcript reading settings: a preset row up front and the nine fine-tuning rows (surface,
- * its material, the ink roles, cards, actions row) behind one advanced reveal. Render inside a
- * `Group`. Sliders preview through `onDraft` while dragging and save on release.
+ * Reading presets, fine-tuning and file reference controls for the conversation view group.
+ * Sliders preview through `onDraft` while dragging and save on release.
  */
 export function TranscriptViewGroup({
   appearance,
@@ -166,13 +165,15 @@ export function TranscriptViewGroup({
   return (
     <>
       <Row id="transcript-preset" label={t("Reading look")}>
-        <Segmented
+        <Select
           label={t("Reading look")}
+          hideLabel
           value={activePreset}
           options={presetOptions}
           disabled={preferencesUnavailable}
           onChange={(name) => {
-            if (name !== "custom") set(PRESETS[name]);
+            const preset = PRESETS[name as keyof typeof PRESETS];
+            if (preset) set(preset);
           }}
         />
       </Row>

@@ -273,6 +273,29 @@ describe("editable bycoda defaults", () => {
     expect((await f.service.list(f.project.id)).definitions).toHaveLength(1);
   });
 
+  it("reads active and paused managed runs without bootstrapping defaults or fetching history", async () => {
+    const f = await fixture();
+    const legacy = legacySeed();
+    const runs = ["active", "paused", "finished"].map((status) => ({
+      id: status,
+      projectId: f.project.id,
+      definition: legacy.definition,
+      status,
+      assignments: [],
+      messages: [],
+      notifications: {},
+      createdAt: 10,
+      updatedAt: 10,
+    }));
+    await persistLegacy(f.store, { ...legacy, runs });
+    const managed = (await f.service.call("crews.list", { managedOnly: true }, f.project.id)) as
+      Awaited<ReturnType<HostCrews["list"]>>;
+    expect(managed.agents).toEqual([]);
+    expect(managed.definitions).toEqual([]);
+    expect(managed.runs.map((run) => run.id)).toEqual(["active", "paused"]);
+    expect(f.models).not.toHaveBeenCalled();
+  });
+
   it("upgrades untouched v1 instructions, adds data specialties and preserves active snapshots", async () => {
     const f = await fixture();
     const legacy = legacySeed();

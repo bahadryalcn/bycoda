@@ -37,7 +37,7 @@ it("keeps background creations from carrying unrelated theme or file preferences
   const look = designLook("scene", normalized.look);
   expect(look).not.toHaveProperty("hue");
   expect(JSON.stringify(look)).not.toContain("hidden");
-  expect(look.live?.scene).toBe("none");
+  expect(look.live).toBeUndefined();
   expect(normalized.name).toBe("Lake");
 });
 

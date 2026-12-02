@@ -2,8 +2,16 @@
 
 ## Automations
 
-The **Repeats** tab of the Work tool lists your automations and, on machines with stewards,
-the stewards above them; the filter appears once there are eight or more automations.
+Open **Work › Automations** to see schedules, project scans, recipes and their run history.
+Automation rows group the project and owning machine, trigger, next scheduled run and
+current run state. Select a saved repeat to see these details above its recent runs.
+Use **Filter** to narrow across projects when several are listed.
+On narrow screens, select a row to open its editor and use the back control to return to the list.
+
+On hosts with stewards, a steward row shows when its scan is in progress. **Suggestions**
+opens Work items filtered to that project's steward work. Work items filters stay out of
+the Steward list. Collapse **Stewards** to give the automation list more room.
+
 **New automation** (or the first-use button) opens one editor page: an optional
 name, **Instructions**, chips for project (and machine when several are connected),
 model, **Access** and the working copy, then
@@ -176,26 +184,25 @@ the day; quiet hours hold notifications. The model's effort can be changed direc
 without selecting the same model again. Additional explanations are available from
 the information controls beside each group.
 
-**Set up with AI** on the first setup step, and **Create with AI** in Room
-**Settings** → Personal, let a text model you choose interview you about how the
+**Set up with AI** appears in Quick setup and under **Identity** in Room
+**Settings** → **Personal**. Choose a text model to interview you about how the
 assistant should look, sound and behave. The editor opens with a question and a
 multiline answer field. Questions follow the assistant's configured language;
 Auto falls back to the application language. The answer area's language control
 changes this interview only, keeping the profile draft unchanged. Model selection
 also lives in the answer toolbar. Answer questions or pick a quick
-answer. After giving an answer, **Finish and show preview** requests a proposal.
-While waiting, **Stop waiting** retains the conversation and ignores a late reply;
-it does not cancel the provider request. The preview lists every proposed
+answer. After giving an answer, **Preview assistant** requests a proposal.
+**Stop** keeps the conversation and ignores any late reply. The preview lists every proposed
 setting next to its current value; untick what you do not want, edit the persona,
 and optionally draw an avatar with Codex or Gemini. **Apply to settings** only fills
-the form; nothing changes until you save. Jobs and autonomy, execution access,
-project supervision and computer use are never proposed and stay manual. The
+the form. Save settings or finish setup to apply the draft. Choose autonomy,
+execution models, access permissions, project supervision and computer use manually. The
 avatar picker also has **Generate with AI** for a portrait from your own
 description; generated avatars are stored on the Host.
 
-Quick setup has three steps. Choose your name and how the assistant addresses you,
-choose a work mode, then review. Voice setup starts with identity for new profiles
-and continues through provider, speaker, microphone, and review. Applying an AI
+Quick setup keeps your assistant's name and work mode on one screen. Voice setup
+starts with identity for new profiles and continues through provider, speaker,
+microphone, and review. Applying an AI
 profile advances to provider selection. New assistants use report-only defaults
 unless you choose **Work mode** in the review. Voice setup preserves an existing
 assistant's profile and rules. The work mode determines how freely the assistant
@@ -240,13 +247,14 @@ project; that content does not become a saved personal rule or trusted memory.
 
 ## Give and follow work
 
-Room **Settings** has four sections. **Personal** holds identity and language;
-personality and conversation are under **Personality and conversation**. **Work**
-holds the daily token budget and **Manage models** under **Work limits**, plus presence, hours,
-and notifications. **Access** holds everything the assistant may touch: job
-execution permissions, folders and commands, computer use, manual session
-supervision and the 24/7 readiness list. **Advanced** holds cost and context
-limits and conversation retention.
+Room **Settings** has four tabs. **Personal** shows identity, language and tone.
+Open **Avatar** or **Conversation style** for the remaining profile options.
+**Work** shows the daily budget, **Manage models**, hours and notifications.
+Idle and away timers are under **More options**. Task notifications and reminders
+are under **Notification options**. **Access** shows presets, computer use and
+manual session supervision. Open **Customize access** for individual grants,
+job permissions, folders and commands. **Advanced** shows retention and usage,
+with separate sections for supervisor limits, worker context and 24/7 readiness.
 
 Worker context is automatic by default. Arif compacts at 50% of the model's
 context window or 150,000 tokens and starts a fresh session at 80% or 300,000
@@ -265,25 +273,26 @@ not grant permissions or make a check ready.
 Manual supervision shows the selected project names. Saving this project scope
 does not enroll conversations; choose each conversation in **Sessions**.
 
-**Access > Permission** applies one choice to jobs, commands, computer use and the
+**Access > Access presets** applies one choice to jobs, commands, computer use and the
 standing permission this computer keeps for the selected Host. **Full access** also
 permits changes without another confirmation in the configured Assistant folders and
 grants **Everything** with no critical exclusions; exclusions you tick afterwards are
 kept and the choice then shows **Custom**. **Work and ask** removes any broad
-standing permission and asks before every operation. **Computer access** states what
-this computer enforces: the saved level, no saved permission, a permission that
-belongs to other Host credentials (every operation asks until you renew it on
-**Save**), or that it could not be read. Presets stay unavailable until it is read.
-**Custom** opens individual controls without changing grants;
-mixed existing grants, or a Host profile that claims more than this computer grants,
-show **Custom**, not Full access. Selecting a preset changes
+standing permission and asks before every operation. **On this computer** in
+**Customize access** shows the saved permission level when it differs from the
+profile. Missing or unreadable
+permissions appear next to the presets. If the permission belongs to other Host
+credentials, every operation asks until you renew it on **Save**. Presets stay
+unavailable until the device check finishes successfully.
+**Customize access** opens individual controls without changing grants.
+Mixed grants show **Custom**. Selecting a preset changes
 drafts; **Save** applies them through their existing versioned owners. Opening
 settings or saving unrelated changes never grants or renews a permission. Existing
 command-only grants do not gain permission to write files automatically. Folder
 scope, operating-system permissions, account authorization and project privacy
 remain effective. Stop and revocation remain available.
 
-**Custom** keeps autonomy, plan approval, job confirmation and routine
+**Job permissions** keeps autonomy, plan approval, job confirmation and routine
 worker questions available individually. Picking a permission preset replaces
 the relevant individual grants. Switching sections keeps
 unsaved preferences. **Save** applies changed profile preferences and conversation
@@ -292,8 +301,11 @@ closing the dialog. The button shows progress and confirms **Saved** only after
 every changed section succeeds. Errors keep the remaining drafts for retry; editing
 again restores **Save**. Each section retains its own version and permission checks.
 Changing sections does not save drafts. Search
-projects by name or folder path; paths distinguish projects with the same name.
-Helper executable and checksum fields are under **Advanced helper settings**.
+projects by name or folder path. **Computer use** shows the driver and on/off
+switch. Save applies the switch. **Stop computer use** takes effect immediately.
+**Advanced helper settings** holds approved apps, physical input, the helper file
+and its checksum. The driver list shows Bycoda Host adapters. The Computer Use
+plugin in the Codex app runs in a Codex session.
 Closing settings or running setup again asks before discarding unsaved profile,
 project or computer drafts. **Keep editing** retains those drafts without saving them.
 Pending saves and helper preparation keep settings open.
@@ -359,14 +371,14 @@ Choose **Scheduled automation** for recurring work. Review the project, schedule
 model choice and run limits before saving. The schedule uses the same trigger control as a
 repeat on the board; a one-time run (for example "tomorrow at 9") shows its date there, and
 removing it leaves the default weekday schedule to edit. This quick form has no **Run with** or **Helpers**:
-the automation runs one agent. Open it in Work › Repeats to set **Run with** (Agent, Crew or Auto)
+the automation runs one agent. Open it in Work › Automations to set **Run with** (Agent, Crew or Auto)
 and **Helpers** on a background automation; each occurrence resolves them again when it starts,
 while a fixed model is never replaced by another. **Use settings** follows the automation
 role, **Any model** uses the shared order or a group, and **Fixed** uses the chosen model.
 **Manage in Models** opens shared priority and limits. The model resolves when
 each run starts; running sessions keep their model. Creation saves the schedule without
 starting a run, through the same creation call as **New work**, so it starts enabled with the
-same defaults as a repeat made on the board. Open its confirmed result in Work › Repeats to
+same defaults as a repeat made on the board. Open its confirmed result in Work › Automations to
 inspect or change it.
 An unconfirmed result keeps its original identity for reconciliation.
 
@@ -388,7 +400,7 @@ restart, and a step whose outcome cannot be read is not repeated either: the run
 the step. A step whose task cannot be created stops the run as failed with the reason; nothing
 was started, so running it again is safe. A step run by a crew cannot use an isolated
 checkout: the step shows why, and the recipe is not saved until it is fixed. A recipe runs by
-hand or on a schedule; open a run in Work › Repeats to see its steps and open their tasks.
+hand or on a schedule. Open a run in Work › Automations to see its steps and open their tasks.
 
 Plan approval can be required always, only for big jobs, or never. Big jobs have
 four or more planned tasks or span multiple projects. The selected policy is
@@ -494,7 +506,7 @@ An automation created from a quick job can run **once** at an exact date and tim
 (up to a year ahead) instead of repeating. The Host stores it as a one-time
 automation; it turns itself off once its run starts. If the previous run is still
 going, the Host is stopping or no model is available, it waits and runs on a later
-check instead. Repeats shows it as **Once** with its time; removing that trigger
+check instead. Automations shows it as **Once** with its time. Removing that trigger
 and adding a time trigger makes it repeat. Turning it on again after its time has
 passed is refused. A run missed while the computer was off for more than twelve
 hours, or past the daily run limit, is recorded as skipped and the automation turns

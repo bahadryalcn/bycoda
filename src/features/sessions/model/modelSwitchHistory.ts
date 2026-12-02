@@ -112,16 +112,19 @@ export function withoutDeferredSwitch(session: Session): Session {
  * A finished handoff divider repeats what the switch row above it already
  * says; failed, cancelled and preparing handoffs still show.
  */
-export function isHandoffCoveredBySwitch(blocks: Block[], index: number): boolean {
-  const handoff = blocks[index]?.handoff;
-  if (!handoff || handoff.status !== "ready") return false;
-  for (let at = index - 1; at >= 0; at -= 1) {
-    const block = blocks[at];
-    if (block.role === "handoff") return false;
-    const step = lastStep(block);
-    if (step) return step.harness === handoff.to;
+export function coveredHandoffBlocks(blocks: readonly Block[]): Set<Block> {
+  const covered = new Set<Block>();
+  let switchedTo: HarnessId | undefined;
+  for (const block of blocks) {
+    if (block.role === "handoff") {
+      const handoff = block.handoff;
+      if (handoff?.status === "ready" && switchedTo === handoff.to) covered.add(block);
+      switchedTo = undefined;
+    } else {
+      switchedTo = lastStep(block)?.harness ?? switchedTo;
+    }
   }
-  return false;
+  return covered;
 }
 
 export function sanitizeModelSwitch(value: unknown): ModelSwitchMeta | undefined {

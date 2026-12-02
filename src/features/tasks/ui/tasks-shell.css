@@ -2,27 +2,50 @@
    Canvas first: rows sit on the pane with hairline dividers, no filled cards. */
 
 .task-board-toolbar {
-  display: flex;
+  display: grid;
   flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--ui-space-2);
+  gap: var(--ui-space-1);
+  min-inline-size: 0;
   padding-block: var(--ui-space-2);
   padding-inline: var(--ui-list-gutter);
 }
+.task-board-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ui-space-1) var(--ui-space-2);
+  min-inline-size: 0;
+}
+.task-board-toolbar[data-compact-toolbar] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.task-board-toolbar[data-compact-toolbar] .task-board-navigation {
+  flex: 1 1 auto;
+}
+.task-board-toolbar[data-compact-toolbar] .task-board-actions {
+  margin-inline-start: auto;
+}
 .task-search-field {
-  flex: 1 1 8rem;
+  flex: 1 1 12rem;
   min-inline-size: min(100%, 8rem);
-  max-inline-size: 22rem;
+  max-inline-size: min(100%, 30rem);
+  margin-inline-end: auto;
+}
+.task-board-commands {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  margin-inline-start: auto;
 }
 .task-board-actions {
   display: flex;
-  flex: 1 1 auto;
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--ui-space-1);
-  margin-inline-start: auto;
   min-inline-size: 0;
 }
 
@@ -100,10 +123,18 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--ui-space-1);
+  justify-content: space-between;
+  gap: var(--ui-space-1) var(--ui-space-3);
   flex: none;
-  padding-block-start: var(--ui-space-2);
+  padding-block: var(--ui-space-2);
   padding-inline: var(--ui-list-gutter);
+}
+.task-count-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ui-space-1);
+  min-inline-size: 0;
 }
 .task-usage-list {
   display: grid;

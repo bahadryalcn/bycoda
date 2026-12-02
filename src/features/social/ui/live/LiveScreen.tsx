@@ -1,7 +1,14 @@
 import { LiveStreamPanel } from "../../../live-stream";
-import type { SocialScreenProps } from "../shell/screens";
+import { useT } from "../../../../shared/i18n";
+import { PaneHeader } from "../../../../shared/ui/PaneHeader";
 
-/** Live streaming belongs to this computer, so the section ignores the selected Host and project. */
-export function LiveScreen(_props: SocialScreenProps) {
-  return <LiveStreamPanel />;
+/** Live streaming uses this computer's OBS and accounts in every Social workspace. */
+export function LiveScreen() {
+  const t = useT();
+  return (
+    <div className="social-shell-panel">
+      <PaneHeader title={t("This computer")} />
+      <LiveStreamPanel />
+    </div>
+  );
 }

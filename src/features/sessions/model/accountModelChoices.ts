@@ -3,6 +3,7 @@ import { t } from "../../../shared/i18n/core";
 import type { AgentModel } from "./models";
 import { providerAccountSignedOut } from "../../providers/public/accountUsage";
 import type { ProviderRateLimits } from "../../providers/public/accountUsage";
+import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
 import {
   DEFAULT_PROVIDER_ACCOUNT_ID,
   defaultProviderAccountId,
@@ -22,7 +23,10 @@ export type AccountModelChoice = AgentModel & {
   /** The account's display label, kept apart from `name` so a row can truncate the model first. */
   accountLabel?: string;
 };
-type ModelAccountProfile = Pick<ProviderAccount, "id" | "label" | "isDefault" | "kind"> & {
+type ModelAccountProfile = Pick<
+  ProviderAccount,
+  "id" | "label" | "isDefault" | "kind" | "duplicateOf"
+> & {
   color?: string;
 };
 
@@ -80,21 +84,27 @@ export function accountModelChoices(
   models: AgentModel[],
   enabled: boolean,
   catalog?: ModelAccountCatalog,
+  accountFor?: (model: AgentModel) => string | undefined,
 ): AccountModelChoice[] {
   if (!enabled) return models.slice();
-  const identities = new Map<AgentModel["harness"], ReturnType<typeof modelAccountIdentities>>();
+  const identities = new Map<string, ReturnType<typeof modelAccountIdentities>>();
   return models.flatMap((model) => {
     if (!supportsProviderAccounts(model.harness)) return [model];
     // A Host that has not reported this provider's accounts leaves the account unknown: the
     // model stays one row and the owning Host picks its account, never this device's profiles.
     if (catalog !== undefined && catalog[model.harness] === undefined) return [model];
-    let accounts = identities.get(model.harness);
+    const preferred = accountFor?.(model);
+    const key = `${model.harness}:${preferred ?? ""}`;
+    let accounts = identities.get(key);
     if (!accounts) {
       accounts = modelAccountIdentities(
         model.harness,
-        catalog === undefined ? providerAccounts(model.harness) : (catalog[model.harness] ?? []),
+        distinctProviderAccounts(
+          catalog === undefined ? providerAccounts(model.harness) : (catalog[model.harness] ?? []),
+          preferred,
+        ),
       );
-      identities.set(model.harness, accounts);
+      identities.set(key, accounts);
     }
     return accounts.map(({ id, isDefault: _default, ...account }) => ({
       ...model,

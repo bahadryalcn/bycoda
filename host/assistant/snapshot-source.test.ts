@@ -73,8 +73,8 @@ it("returns the snapshot when action history needs a Room source that is not ope
 
   // The Room registers its source only after this snapshot loads, so failing here deadlocks it.
   expect(disclosures).toBe(2);
-  // Before the bounded reads, even one journal outcome took 34 writer admissions.
-  expect(writerScopes).toBeLessThan(34);
+  // Read-only trash, presence and owner-question rows stay off the writer queue.
+  expect(writerScopes).toBeLessThanOrEqual(5);
   expect(writerScopes).toBe(first.writerScopes);
   expect(snapshot.profile).toBeDefined();
   expect(snapshot.activity.some((item) => item.kind.startsWith("action."))).toBe(false);

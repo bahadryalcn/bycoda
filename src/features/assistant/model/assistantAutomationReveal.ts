@@ -6,6 +6,7 @@ export type AssistantAutomationReveal = {
   environmentId: string;
   machineId: string;
   token: number;
+  resetFilters?: true;
 };
 
 /** Navigation uses the current canonical record and live project visibility. */

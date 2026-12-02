@@ -26,6 +26,7 @@ let state!: {
   fetchNextPage: () => Promise<unknown>;
 };
 let readFresh: () => Promise<Rows>;
+const onRefreshError = vi.fn();
 
 function pageAt(offset: number): Rows {
   return {
@@ -57,6 +58,7 @@ function Probe({ id }: { id: string }) {
     intervalMs: INTERVAL,
     read: () => readFresh(),
     merge,
+    onRefreshError,
   });
   return null;
 }
@@ -83,6 +85,7 @@ beforeEach(() => {
   server = ["a", "b", "c", "d", "e"];
   reads = [];
   readFresh = async () => pageAt(0);
+  onRefreshError.mockClear();
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -143,6 +146,21 @@ it("drops a poll read that finishes after an explicit refetch, which wins", asyn
   });
   await advance(10);
   expect(state.data?.pages[0]?.rows).toEqual(["n", "a"]);
+});
+
+it("drops a poll failure that arrives after an explicit refetch succeeded", async () => {
+  await render("x");
+  await advance(10);
+  let fail!: (error: Error) => void;
+  readFresh = () => new Promise<Rows>((_resolve, reject) => (fail = reject));
+  await advance(INTERVAL);
+  server = ["n", ...server];
+  await act(async () => {
+    await cache.invalidateQueries({ queryKey: ["list", "x"] });
+    fail(new Error("Previous request timed out"));
+  });
+  expect(onRefreshError).not.toHaveBeenCalled();
+  expect(cache.getQueryData<Data>(["list", "x"])?.pages[0]?.rows).toEqual(["n", "a"]);
 });
 
 it("drops a poll read that finishes after the list key changed", async () => {

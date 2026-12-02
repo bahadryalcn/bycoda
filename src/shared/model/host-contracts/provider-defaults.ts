@@ -3,7 +3,7 @@ import { z } from "zod";
 /**
  * Provider defaults a machine's new conversations start with, owned by that machine's Host.
  *
- * Like T3 Code's server settings, these belong to the machine, not to the device looking at it:
+ * These belong to the machine, not to the device looking at it:
  * a conversation started on a machine (from its own desktop, another desktop or a phone) takes
  * that machine's defaults. Device preferences (the last model chosen, picker visibility) stay on
  * each device. The machine's own desktop keeps a working copy and mirrors it here; another

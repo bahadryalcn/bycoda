@@ -1,5 +1,6 @@
 // The React-free core keeps this model usable from the headless Host bundle.
 import { t } from "../../../shared/i18n/core";
+import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
 import { isModelEnabled, modelEffortSetting, type AgentModel, type ModelSetting } from "./models";
 import { modelDisplayName } from "./modelDisplayName";
 import { HARNESS_TITLE, type HarnessId } from "./session";
@@ -134,7 +135,7 @@ function accountFix(ref: DelegateModelRef, input: DelegationInput): DelegationOp
   const implicit = savedAccountId({ harness: ref.harness, model: ref.model }, input);
   // A computer can run its original profile without listing it as an account.
   if (id && (id === implicit || accounts.some((account) => account.id === id))) return undefined;
-  return modelAccountIdentities(ref.harness, accounts).map((account) => ({
+  return modelAccountIdentities(ref.harness, distinctProviderAccounts(accounts)).map((account) => ({
     id: account.id,
     label: account.accountLabel,
     number: account.accountNumber,
@@ -217,7 +218,10 @@ export type DelegationOption = ModelSetting["options"][number] & {
 const CLAUDE_ADVISOR_NOTE =
   "A Claude model on the chat's own account is Claude Code's built-in advisor and sees the conversation. Any other model runs separately and sees only the question and context it is sent.";
 
-type DelegationChoice = Omit<DelegationOption, "value"> & { ref: DelegateModelRef };
+type DelegationChoice = Omit<DelegationOption, "value"> & {
+  ref: DelegateModelRef;
+  modelLabel: string;
+};
 
 function subagentModelLabel(harness: HarnessId, name: string): string {
   return harness === "claude" ? name.replace(/^Claude(?: Code)?\s+/i, "") : name;
@@ -250,7 +254,7 @@ function settledAccount(choice: DelegationChoice, input: DelegationInput): boole
  * The advisor rows. A Claude row that names an account records that the owner chose it. In a
  * Claude conversation each Claude model first has a row for the chat's account (the built-in
  * advisor, `nativeAdvisor`), then come the other Claude accounts and the other providers. The
- * chat's account has rows of its own only while it is unknown or such a row is saved.
+ * The current account gets one row per model. An explicitly saved pin keeps that model's row.
  */
 function advisorRows(
   choices: readonly DelegationChoice[],
@@ -267,37 +271,56 @@ function advisorRows(
   // Without account choices every Claude row already means the chat's account.
   const named = claude.filter((choice) => choice.ref.providerAccountId).map(onNamedAccount);
   if (!named.length) return [...claude, ...others];
+  const profiles = knownAccounts("claude", input);
+  const canonical = (id: string | undefined) =>
+    profiles?.find((account) => account.id === id)?.duplicateOf ?? id;
+  const accounts = [...new Set(named.map((choice) => canonical(choice.ref.providerAccountId)))];
   const own = input.chatAccountKnown === false ? undefined : input.currentAccountId;
-  const chat = [...new Set(claude.map((choice) => choice.ref.model))].map((model) => {
-    const copies = claude.filter((choice) => choice.ref.model === model);
-    const listed = copies.find((choice) => own && choice.ref.providerAccountId === own);
-    const { modelLabel } = listed ?? copies[0]!;
-    const accountLabel = t("Chat's account");
-    return {
-      // Never an account: chats with another provider also read an "All providers" default, and
-      // there a saved account would be used.
-      ref: { harness: "claude" as const, model },
-      label: [HARNESS_TITLE.claude, modelLabel, accountLabel, listed?.detail]
-        .filter(Boolean)
-        .join(" · "),
-      modelLabel,
-      accountLabel,
-      followsChat: true,
-      chatAccountId: own,
-      detail: listed?.detail,
-    };
-  });
-  const savedKey = saved && advisorKey(saved, input);
-  const accounts = [...new Set(named.map((choice) => choice.ref.providerAccountId))];
+  const matchingAccount = canonical(own) ?? (accounts.length === 1 ? accounts[0] : undefined);
+  const onlyChatAccount = accounts.length === 1 && accounts[0] === matchingAccount;
+  const labelWith = (model: string, account?: string, detail?: string) =>
+    [HARNESS_TITLE.claude, model, account, detail].filter(Boolean).join(" · ");
+  const pin =
+    saved?.harness === "claude" &&
+    saved.accountChosen &&
+    canonical(saved.providerAccountId) === matchingAccount
+      ? named.find((choice) => advisorKey(choice.ref, input) === advisorKey(saved, input))
+      : undefined;
+  const chat = [...new Set(claude.map((choice) => choice.ref.model))].map(
+    (model): DelegationChoice => {
+      if (pin?.ref.model === model)
+        return onlyChatAccount
+          ? {
+              ...pin,
+              accountLabel: undefined,
+              label: labelWith(pin.modelLabel, undefined, pin.detail),
+            }
+          : pin;
+      const copies = claude.filter((choice) => choice.ref.model === model);
+      const listed = copies.find((choice) => own && choice.ref.providerAccountId === own);
+      const { modelLabel } = listed ?? copies[0]!;
+      const accountLabel = onlyChatAccount ? undefined : t("Chat's account");
+      return {
+        // Never an account: chats with another provider also read an "All providers" default, and
+        // there a saved account would be used.
+        ref: { harness: "claude" as const, model },
+        label: labelWith(modelLabel, accountLabel, listed?.detail),
+        modelLabel,
+        accountLabel,
+        followsChat: true,
+        chatAccountId: own,
+        detail: listed?.detail,
+      };
+    },
+  );
   const order = ({ ref }: DelegationChoice) =>
-    ref.providerAccountId === input.currentAccountId ? -1 : accounts.indexOf(ref.providerAccountId);
+    ref.providerAccountId === input.currentAccountId
+      ? -1
+      : accounts.indexOf(canonical(ref.providerAccountId));
   return [
     ...chat,
     ...named
-      .filter(
-        (choice) =>
-          choice.ref.providerAccountId !== own || advisorKey(choice.ref, input) === savedKey,
-      )
+      .filter((choice) => canonical(choice.ref.providerAccountId) !== matchingAccount)
       .sort((a, b) => order(a) - order(b)),
     ...others,
   ];
@@ -308,11 +331,20 @@ function advisorRows(
  * reserved keys, so the picker writes them like any other setting.
  */
 export function crossDelegationSettings(input: DelegationInput): ModelSetting[] {
+  const savedSubagents = decodeSubagents(input.values[CROSS_SUBAGENTS_KEY]);
+  const savedAdvisor = decodeAdvisor(input.values[CROSS_ADVISOR_KEY]);
+  const savedAccounts = [...(savedAdvisor?.accountChosen ? [savedAdvisor] : []), ...savedSubagents];
   const choices = input.harnesses.flatMap((harness) =>
     accountModelChoices(
       input.source.modelsFor(harness).filter((model) => isModelEnabled(model.id)),
       !!input.accountChoices,
       input.source.accounts,
+      (model) =>
+        savedAccounts.find((ref) => ref.harness === harness && ref.model === model.id)
+          ?.providerAccountId ??
+        (harness === input.current.harness && input.chatAccountKnown !== false
+          ? input.currentAccountId
+          : undefined),
     ).map((model) => ({
       ref: {
         harness,
@@ -342,8 +374,6 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
       `${HARNESS_TITLE[ref.harness]} · ${modelDisplayName(ref.model, ref.harness)}`,
     ),
   });
-  const savedSubagents = decodeSubagents(input.values[CROSS_SUBAGENTS_KEY]);
-  const savedAdvisor = decodeAdvisor(input.values[CROSS_ADVISOR_KEY]);
   const legacyRef = (key: string, accountId?: string): DelegateModelRef | undefined => {
     if (input.current.harness !== "claude") return undefined;
     const value = input.values[key];
@@ -427,6 +457,7 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
           ],
           true,
           input.source.accounts,
+          () => accountId,
         ).find((item) => item.accountId === accountId)
       : undefined;
     const accountIdentity = {
@@ -467,7 +498,10 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
       label: choice.label,
       accountColor: choice.accountColor,
       accountNumber: choice.accountNumber,
-      accountLabel: choice.accountNumber || choice.followsChat ? choice.accountLabel : undefined,
+      accountLabel:
+        choice.accountNumber || choice.followsChat || choice.ref.accountChosen
+          ? choice.accountLabel
+          : undefined,
       modelLabel: choice.modelLabel,
       detail: choice.detail,
       ...(choice.followsChat ? { followsChat: true, chatAccountId: choice.chatAccountId } : {}),

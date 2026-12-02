@@ -1,6 +1,7 @@
 import type { AssistantProfilePatch } from "../../../../shared/model/host-contracts/assistant";
 import { t } from "../../../../shared/i18n";
 import { Badge } from "../../../../shared/ui/Badge";
+import { Disclosure } from "../../../../shared/ui/Disclosure";
 import { InfoPopover } from "../../../../shared/ui/InfoPopover";
 import { InlineError } from "../../../../shared/ui/InlineError";
 import { Switch } from "../../../../shared/ui/Switch";
@@ -102,17 +103,19 @@ export function AssistantScheduleFields({
             })
           }
         />
-        <ProfileSwitch
-          label={t("Task done")}
-          checked={policy.observationTaskDone}
-          onCheckedChange={(observationTaskDone) => onChange({ observationTaskDone })}
-        />
-        <ProfileSwitch
-          label={t("Needs input")}
-          checked={policy.observationTaskNeedsInput}
-          onCheckedChange={(observationTaskNeedsInput) => onChange({ observationTaskNeedsInput })}
-        />
-        <AssistantReminderFields value={value} onChange={onChange} />
+        <Disclosure summary={t("Notification options")} variant="row" chevron="end">
+          <ProfileSwitch
+            label={t("Task done")}
+            checked={policy.observationTaskDone}
+            onCheckedChange={(observationTaskDone) => onChange({ observationTaskDone })}
+          />
+          <ProfileSwitch
+            label={t("Needs input")}
+            checked={policy.observationTaskNeedsInput}
+            onCheckedChange={(observationTaskNeedsInput) => onChange({ observationTaskNeedsInput })}
+          />
+          <AssistantReminderFields value={value} onChange={onChange} />
+        </Disclosure>
       </>
     );
   if (rows)
@@ -141,33 +144,35 @@ export function AssistantScheduleFields({
           checked={value.keepAwakeWhileAway ?? true}
           onCheckedChange={(keepAwakeWhileAway) => onChange({ keepAwakeWhileAway })}
         />
-        <AssistantPresetNumber
-          label={t("Idle after")}
-          value={value.idleMinutes ?? policy.idleMinutes}
-          min={1}
-          max={1440}
-          unit={t("minutes")}
-          presets={minutes([5, 10, 15, 30, 60])}
-          onChange={(idleMinutes) => onChange({ idleMinutes })}
-        />
-        <AssistantPresetNumber
-          label={t("Away after")}
-          value={value.awayMinutes ?? policy.awayMinutes}
-          min={2}
-          max={10080}
-          unit={t("minutes")}
-          presets={minutes([15, 30, 60, 120, 240])}
-          onChange={(awayMinutes) => onChange({ awayMinutes })}
-        />
-        <AssistantPresetNumber
-          label={t("Stall timeout")}
-          value={value.stallMinutes ?? 15}
-          min={5}
-          max={1440}
-          unit={t("minutes")}
-          presets={minutes([5, 15, 30, 60, 120])}
-          onChange={(stallMinutes) => onChange({ stallMinutes })}
-        />
+        <Disclosure summary={t("More options")} variant="row" chevron="end">
+          <AssistantPresetNumber
+            label={t("Idle after")}
+            value={value.idleMinutes ?? policy.idleMinutes}
+            min={1}
+            max={1440}
+            unit={t("minutes")}
+            presets={minutes([5, 10, 15, 30, 60])}
+            onChange={(idleMinutes) => onChange({ idleMinutes })}
+          />
+          <AssistantPresetNumber
+            label={t("Away after")}
+            value={value.awayMinutes ?? policy.awayMinutes}
+            min={2}
+            max={10080}
+            unit={t("minutes")}
+            presets={minutes([15, 30, 60, 120, 240])}
+            onChange={(awayMinutes) => onChange({ awayMinutes })}
+          />
+          <AssistantPresetNumber
+            label={t("Stall timeout")}
+            value={value.stallMinutes ?? 15}
+            min={5}
+            max={1440}
+            unit={t("minutes")}
+            presets={minutes([5, 15, 30, 60, 120])}
+            onChange={(stallMinutes) => onChange({ stallMinutes })}
+          />
+        </Disclosure>
         {!validPolicy && <InlineError>{t("Away must start later than idle.")}</InlineError>}
       </>
     );

@@ -66,6 +66,7 @@ export const SOCIAL_LEGACY_ACTIONS: readonly string[] = [
   "campaigns.pause",
   "campaigns.preview",
   "campaigns.schedule",
+  "campaigns.scheduleReviewed",
   "campaigns.status",
   "capabilities.get",
   "comments.draft",

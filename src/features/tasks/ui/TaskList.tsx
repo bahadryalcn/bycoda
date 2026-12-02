@@ -6,6 +6,7 @@ import { ContinuousList } from "../../../shared/ui/ContinuousList";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { StatusDot } from "../../../shared/ui/StatusDot";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text, type TextTone } from "../../../shared/ui/Text";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { projectDisplayNameFrom, useProjectLabels } from "../../projects/public/projectNames";
@@ -274,7 +275,7 @@ export function TaskList({
               {section ? (
                 <SectionLabel
                   as="h3"
-                  className="task-list-heading"
+                  {...surfaceAttributes({ frame: "pane", edge: "block-end" }, "task-list-heading")}
                   count={section.count}
                   data-task-group={section.group}
                 >

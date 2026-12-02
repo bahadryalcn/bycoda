@@ -193,12 +193,10 @@ import { ModelSourceContext, type ModelSource } from "../../sessions/public/mode
 import {
   cachedDescriptors,
   cachedSessionSnapshots,
-  captureDescriptorValidation,
+  describeSessionHost,
   invalidateValidatedDescriptors,
   rememberSessionSnapshot,
-  rememberValidatedDescriptor,
   snapshotKey,
-  validatedDescriptor,
 } from "../model/remoteSessionSnapshotCache";
 import { buildRemoteModelSource } from "../model/remoteModelSource";
 import type { Configuration, OptimisticTurn } from "../model/remoteSessionTypes";
@@ -344,8 +342,6 @@ import { usePreparingSend, useSendInProgress } from "../hooks/useSendInProgress"
 import { saveRecentModelChoice } from "../../sessions/public/models";
 import {
   isRemoteProvider,
-  REMOTE_PROVIDERS,
-  requireHostDescriptor,
   type CommandReceipt,
   type HostCommand,
   type HostDescriptor,
@@ -1138,23 +1134,8 @@ function ConnectedRemoteSession({
       let readGeneration = ownerResetGeneration;
       try {
         if (!described) {
-          let host = validatedDescriptor(machine.id, machine.environmentId);
-          if (!host) {
-            const validation = captureDescriptorValidation(machine.environmentId);
-            host = requireHostDescriptor(
-              await ownerRequest<HostDescriptor>("environment.describe", {
-                supportedProviders: REMOTE_PROVIDERS,
-              }),
-            );
-            if (host.environmentId !== machine.environmentId)
-              // The code, not the translated text, tells the classifier this is an identity refusal.
-              throw Object.assign(
-                new Error(t("Host identity changed. Reconnect this machine before continuing.")),
-                { code: "RPC_WS_IDENTITY" },
-              );
-            if (stale() || application?.isCurrent() === false) return;
-            rememberValidatedDescriptor(machine.id, validation, host);
-          }
+          const host = await describeSessionHost(machine.id, machine.environmentId);
+          if (stale() || application?.isCurrent() === false) return;
           setDescriptor(host);
           described = true;
         }

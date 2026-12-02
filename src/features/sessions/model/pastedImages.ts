@@ -1,8 +1,9 @@
 import { t } from "../../../shared/i18n/core";
 import { errorText } from "../../../shared/lib/errors";
+import { copiedAttachmentId, readCopiedAttachment } from "../../../shared/lib/clipboardAttachmentStore";
 import type { AttachmentReadCapacity } from "./attachmentReadCapacity";
 import { PASTED_TEXT_FILENAME } from "./attachmentPresentation";
-import { attachmentDraftTokens } from "./attachmentTokens";
+import { attachmentDraftTokens, splitNamedAttachmentReferences } from "./attachmentTokens";
 import {
   attachmentsFromFiles,
   filesFromClipboard,
@@ -38,11 +39,10 @@ import type { Attachment } from "./session";
 /**
  * Pasting text that has images in it.
  *
- * The clipboard is untrusted. An image is added only when its bytes are in the clipboard (a
- * file, a bitmap or a base64 data URL). An address is never opened, whatever its scheme. The
- * text goes into the draft at once with a marker at each image's place. An image that is
- * attached replaces its marker with its token, so a read that fails, stops or outlives the view
- * leaves text that already says which image is missing.
+ * The clipboard is untrusted. Attachment bytes come from the clipboard or from a copy saved
+ * in this Bycoda profile. An address is never opened. Markers reserve the positions in the
+ * draft until the bytes are saved for this conversation. If the read fails, the original
+ * copied reference or a missing-image label stays in the draft.
  *
  * A paste must not block the window, whatever it holds. A normal paste is read at once, in time
  * that grows with its size. A larger one is read in short slices: see `LongText`.
@@ -74,7 +74,12 @@ const MAX_SEARCHED_CHARS = 4_000_000;
 type ImagePlace = { start: number; end: number; image: ImageSource };
 type Draft = { value: string; start: number; end: number; field?: { isConnected: boolean } };
 
-export type PastedImage = { name: string; marker: string; file?: File };
+export type PastedImage = {
+  name: string;
+  marker: string;
+  file?: File;
+  copied?: { id: string; text: string };
+};
 /** The text has a marker for every image. */
 type ReadText = { text: string; images: PastedImage[] };
 /**
@@ -127,7 +132,9 @@ export function pastedImageText(
   const hold = holdMarkers();
   let paste: PastedImageText | null = null;
   try {
-    paste = readClipboard(clipboard, draft, longTextAsFile, hold);
+    paste =
+      storedAttachmentPaste(clipboard.getData("text/plain"), draft, hold) ??
+      readClipboard(clipboard, draft, longTextAsFile, hold);
     if (!paste) return null;
     const { longText } = paste;
     followEdit(draft, paste.text);
@@ -137,6 +144,45 @@ export function pastedImageText(
   } finally {
     if (!paste || !pasteNeedsRead(paste)) releaseMarkers(hold);
   }
+}
+
+function storedAttachmentPaste(plain: string, draft: Draft, hold: MarkerHold): PastedImageText | null {
+  if (!plain.includes("; ref=bycoda-")) return null;
+  const prefix = draft.value.slice(0, draft.start);
+  if (/^!(?!\[)/.test(prefix + plain.slice(0, 2))) return null;
+  const full = prefix + plain + draft.value.slice(draft.end);
+  const code = /[~\x60\t\r]| {4}/.test(full)
+    ? runNow(scanMarkdown(full)).code.map(([start, end]): [number, number] => [
+        start - prefix.length,
+        end - prefix.length,
+      ])
+    : [];
+  const parts = splitNamedAttachmentReferences(plain, code);
+  const unique = runNow(uniqueMarkers(hold, () => draft.value));
+  const images = new Map<string, PastedImage>();
+  const pieces = parts.map((part) => {
+    if ("text" in part) return part.text;
+    const id = copiedAttachmentId(part.token);
+    if (!id) return part.token;
+    const existing = images.get(id);
+    if (existing) return existing.marker;
+    if (images.size >= MAX_ATTACHMENTS) return part.token;
+    const entry = {
+      ...runNow(unique("Image", part.name, true)),
+      copied: { id, text: part.token },
+    };
+    images.set(id, entry);
+    return entry.marker;
+  });
+  if (!images.size) return null;
+  const markers = new Set([...images.values()].map(({ marker }) => marker));
+  const before = draft.value[draft.start - 1];
+  const after = draft.value[draft.end];
+  const leading = markers.has(pieces[0]) && before && !/\s/.test(before) ? " " : "";
+  const trailing =
+    markers.has(pieces[pieces.length - 1]) && (!after || !/[\s,.;:!?)]/.test(after)) ? " " : "";
+  const text = leading + pieces.join("") + trailing;
+  return { text, images: [...images.values()], hold };
 }
 
 /**
@@ -326,7 +372,7 @@ export function missingImagesNotice(names: readonly string[]): string | null {
 
 /** False when the text in the draft is complete and nothing has to be attached. */
 export function pasteNeedsRead({ images, longText }: PastedImageText): boolean {
-  return !!longText || images.some(({ file }) => file);
+  return !!longText || images.some(({ file, copied }) => file || copied);
 }
 
 /**
@@ -429,7 +475,17 @@ export async function attachPastedImages(
       longText.marker,
       new File([content], PASTED_TEXT_FILENAME, { type: "text/plain" }),
     );
-  for (const { marker, file } of paste.images) if (file) await attach(marker, file);
+  for (const { marker, file, copied } of paste.images) {
+    if (file) await attach(marker, file);
+    else if (copied && capacity && isWanted(marker, currentText())) {
+      try {
+        const stored = await readCopiedAttachment(copied.id);
+        if (stored) await attach(marker, stored);
+      } catch (error) {
+        reasons.add(errorText(error));
+      }
+    }
+  }
 
   const text = currentText();
   const kept = attached.filter(({ marker, file }) => {
@@ -454,9 +510,10 @@ export async function attachPastedImages(
         if (index >= 0) tokenByMarker.set(marker, tokens[index]);
       }
       let next = placeLongText(paste, { text: value, caret }, tokenByMarker);
+      const endsWithReference = [...tokenByMarker.keys()].some((marker) => next.text.endsWith(marker));
       for (const [marker, token] of tokenByMarker)
         if (marker !== longText?.marker) next = replaceMarker(next, marker, token);
-      return next;
+      return endsWithReference ? replaceAt(next, next.text.length, 0, " ") : next;
     },
   };
 }
@@ -483,16 +540,20 @@ export function settlePastedImages(
     return marked ? marked.has(label) : next.text.includes(label);
   });
   const unsaved = !!longText?.asFile && longText.placed === "draft";
+  let restored = next;
+  for (const { marker, copied } of missing)
+    if (copied) restored = replaceMarker(restored, marker, copied.text);
   const notice = [
     unsaved ? t("The pasted text could not be saved as a file, so it stays in the message.") : null,
-    missingImagesNotice(missing.map(({ name }) => name)),
+    missingImagesNotice(missing.filter(({ copied }) => !copied).map(({ name }) => name)),
+    missing.some(({ copied }) => copied) ? t("Could not read attachments.") : null,
     ...(paste.reasons ?? []),
   ]
     .filter(Boolean)
     .join(" ");
   return {
-    ...next,
-    failed: unsaved || missing.some(({ file }) => file),
+    ...restored,
+    failed: unsaved || missing.some(({ file, copied }) => file || copied),
     notice: notice || null,
   };
 }

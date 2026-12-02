@@ -5,7 +5,6 @@ import { AudienceScreen } from "../audience/AudienceScreen";
 import { CommandScreen } from "../command/CommandScreen";
 import { ContentScreen } from "../content/ContentScreen";
 import { InboxScreen } from "../inbox/InboxScreen";
-import { LiveScreen } from "../live/LiveScreen";
 import {
   SOCIAL_SCREEN_IDS,
   type SocialScreenId,
@@ -13,10 +12,9 @@ import {
   type SocialShellState,
 } from "./screens";
 
-const SCREENS: Record<SocialScreenId, ComponentType<SocialScreenProps>> = {
+const SCREENS: Record<Exclude<SocialScreenId, "live">, ComponentType<SocialScreenProps>> = {
   command: CommandScreen,
   content: ContentScreen,
-  live: LiveScreen,
   audience: AudienceScreen,
   inbox: InboxScreen,
   accounts: AccountsScreen,
@@ -54,7 +52,9 @@ export function HostPanels({
   const client = useMemo(() => socialClient(machineId), [machineId]);
   return (
     <div className="social-shell-host" hidden={!active}>
-      {SOCIAL_SCREEN_IDS.filter((id) => visited.includes(id)).map((id) => {
+      {SOCIAL_SCREEN_IDS.filter(
+        (id): id is Exclude<SocialScreenId, "live"> => id !== "live" && visited.includes(id),
+      ).map((id) => {
         const Screen = SCREENS[id];
         const current = active && id === screen;
         return (

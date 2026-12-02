@@ -192,7 +192,7 @@ export function FindPeopleDialog({
         />
         {result && !result.unsupported ? (
           <InlineMessage tone="success">
-            {t("{p0} people added, {p1} skipped", {
+            {t("{p0} added, {p1} skipped", {
               p0: formatNumber(result.collected),
               p1: formatNumber(result.skipped),
             })}

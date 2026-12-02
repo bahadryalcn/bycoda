@@ -24,6 +24,7 @@
   --transcript-inset-border: color-mix(in srgb, var(--color-content) 10%, transparent);
 
   /* Ink roles: emphasis >= body >= chrome. Chrome is a share of body, so the order cannot invert. */
+  --transcript-chrome-ink-floor: 0%;
   --transcript-ink-emphasis: var(--color-content);
   --transcript-ink-body: color-mix(
     in srgb,
@@ -58,6 +59,7 @@
   --transcript-reply-filter: var(--transcript-surface-filter);
   --transcript-reply-pad-block: var(--space-2);
   --transcript-column-fill: transparent;
+  --transcript-column-filter: none;
   --transcript-card-fill: var(--transcript-inset-fill);
   /* The user's bubble is a foreground tint over the pane (7.5% at the default 42% setting), so it
      reads on any pane colour; the Appearance user-message opacity scales it. */
@@ -79,15 +81,16 @@ html.theme-light[data-chat-message-color="neutral"] {
 }
 
 /* Art behind the pane can sit under any chrome line, so chrome keeps a legible share of body. */
-:is(html:is(.has-chat-background, .has-native-glass), [data-transcript-preview]) {
+:is(html:is(.has-chat-background, .has-native-glass), [data-transcript-preview][data-transcript-art]) {
   --transcript-chrome-ink-floor: 90%;
 }
 
 /* Backdrop blur only exists while art or native glass sits behind the pane. */
-:is(html:is(.has-chat-background, .has-native-glass), [data-transcript-preview]) {
+:is(html:is(.has-chat-background, .has-native-glass), [data-transcript-preview][data-transcript-art]) {
   --transcript-surface-filter: blur(var(--appearance-transcript-surface-blur, 0px));
 }
-html[data-performance-no-blur] {
+html[data-performance-no-blur],
+html[data-performance-no-blur] [data-transcript-preview] {
   --transcript-surface-filter: none;
 }
 
@@ -97,6 +100,7 @@ html[data-performance-no-blur] {
   --transcript-reply-filter: none;
   --transcript-reply-pad-block: 0px;
   --transcript-column-fill: var(--transcript-surface-fill);
+  --transcript-column-filter: var(--transcript-surface-filter);
 }
 :is(html, [data-transcript-preview])[data-transcript-surface="off"] {
   --transcript-reply-fill: transparent;
@@ -146,6 +150,13 @@ html[data-performance-no-blur] {
 
 .transcript-content {
   background: var(--transcript-column-fill);
+  -webkit-backdrop-filter: var(--transcript-column-filter);
+  backdrop-filter: var(--transcript-column-filter);
+}
+
+[data-session-streaming="true"] .transcript-content[data-transcript-content] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* Cards inside the surface take the card fill and the hairline frame. */
@@ -193,6 +204,26 @@ html[data-performance-no-blur] {
   --transcript-surface-filter: none;
 }
 
+[data-transcript-image-gallery] {
+  --transcript-image-gap: var(--ui-space-2);
+  display: grid;
+  gap: var(--transcript-image-gap);
+  padding: var(--ui-space-2);
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(9rem, calc((100% - 2 * var(--transcript-image-gap)) / 3))), 1fr)
+  );
+}
+
+.user-message-attachments {
+  --attachment-thumbnail-width: 88px;
+  max-inline-size: min(100%, calc(3 * var(--attachment-thumbnail-width) + 3 * var(--spacing)));
+}
+
+.user-message-attachments [data-attachment-chip="image"] img {
+  object-fit: contain;
+}
+
 /* Reserve one frame through generation, preview loading and display. */
 [data-generated-image-fixed-frame] {
   inline-size: min(100%, 32.5rem, calc(min(50dvh, 480px) * var(--generated-image-aspect, 16 / 9)));
@@ -209,6 +240,7 @@ html[data-performance-no-blur] {
 [data-transcript-glass="flat"] {
   --transcript-surface-filter: none;
   --transcript-reply-filter: none;
+  --transcript-column-filter: none;
 }
 
 /* Message actions: "always" keeps the row quiet until its reply is hovered or focused; "hover"

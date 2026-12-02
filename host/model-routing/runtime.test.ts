@@ -145,6 +145,46 @@ it("probes each account once for run-start resolutions and again for the setting
   expect(providerAuthStatus).toHaveBeenCalledTimes(2);
 });
 
+it("shares slow status probes across callers and bounds their wait", async () => {
+  vi.useFakeTimers();
+  try {
+    const catalog = vi.fn(() => new Promise<never>(() => {}));
+    vi.mocked(providerAuthStatus).mockClear();
+    vi.mocked(providerAuthStatus).mockImplementation(() => new Promise<never>(() => {}));
+    createHostModelRoutingService({
+      store: {} as never,
+      catalog,
+      command: async () => "cli",
+      readLimits: vi.fn(),
+    });
+    const ports = vi.mocked(createModelRoutingService).mock.calls.at(-1)![0] as ModelRoutingPorts;
+    const entry = {
+      id: "a",
+      harness: "codex" as const,
+      providerAccountId: "work",
+      model: "codex:x",
+      modelSettings: {},
+      unknownLimit: "use" as const,
+    };
+    const state = { ...EMPTY_MODEL_ROUTING, entries: [entry] };
+    const reads = Promise.all([
+      ports.signals(state, { awaitQuota: true }),
+      ports.signals(state, { awaitQuota: true }),
+    ]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(catalog).toHaveBeenCalledTimes(1);
+    expect(providerAuthStatus).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    for (const signal of await reads) {
+      expect(signal.signedIn(entry)).toBe(true);
+      expect(signal.available(entry)).toBe(false);
+    }
+  } finally {
+    vi.mocked(providerAuthStatus).mockResolvedValue("signedOut");
+    vi.useRealTimers();
+  }
+});
+
 it("awaits one bounded quota warm-up for the settings status read only", async () => {
   createHostModelRoutingService({
     store: {} as never,

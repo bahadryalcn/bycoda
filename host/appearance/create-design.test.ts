@@ -21,6 +21,22 @@ const reply = JSON.stringify({
   html: "<style>body{margin:0}</style><canvas></canvas>",
 });
 
+it("asks for a motion-only result and retains working project animations", async () => {
+  const run = vi.fn(async () => JSON.stringify([
+    { name: "Empty", hue: 200, saturation: 20, accent: "#336699" },
+    { name: "Sweep", interface: { workingStyle: "sweep" } },
+  ]));
+  const result = await createAppearanceDesign({ ...params(), kind: "motion" }, run);
+  expect(result).toMatchObject({
+    kind: "motion",
+    name: "Sweep",
+    motion: { interface: { workingStyle: "sweep" } },
+  });
+  expect(run).toHaveBeenCalledWith(expect.objectContaining({
+    prompt: expect.stringContaining("Return one motion preset"),
+  }));
+});
+
 it("uses one isolated bounded model call, returns a preview draft and quotes untrusted source", async () => {
   const run = vi.fn(async () => reply);
   const result = await createAppearanceDesign(

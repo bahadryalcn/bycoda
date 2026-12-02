@@ -98,7 +98,10 @@ export function pasteComposerImages(
     : t("This conversation does not accept attachments.");
   const settle = () => settlePastedImages(paste, currentText(target), caretOf(target));
   if (!pasteNeedsRead(paste) || (unsupported && !paste.longText)) {
-    notifyAfterEdit(target, [unsupported, settle().notice]);
+    const before = draftVersion(target, target.attachments());
+    const settled = settle();
+    changeDraft(target, before, { ...settled, attachments: before.attachments });
+    notifyAfterEdit(target, [unsupported, settled.notice]);
     releasePastedImages(paste);
     return;
   }

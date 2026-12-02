@@ -7,6 +7,7 @@ export type ProviderChoice = SocialPlatform | "email";
 
 export type ProviderSelectProps = {
   value: ProviderChoice;
+  disabled?: boolean;
   onChange(value: ProviderChoice): void;
 };
 
@@ -14,11 +15,12 @@ export type ProviderSelectProps = {
  * The first field of every add-account dialog: a social platform, or "Email" for a sending email
  * account. One select instead of a kind switch above the form.
  */
-export function ProviderSelect({ value, onChange }: ProviderSelectProps) {
+export function ProviderSelect({ value, disabled, onChange }: ProviderSelectProps) {
   return (
     <Select
       label={t("Platform")}
       value={value}
+      disabled={disabled}
       options={[
         ...SOCIAL_PLATFORMS.map((item) => ({
           value: item,

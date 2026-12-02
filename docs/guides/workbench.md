@@ -1,5 +1,20 @@
 # Workbench navigation
 
+## Chat appearance
+
+Open **Settings > Appearance > Chat** to choose a **Reading look** and fine-tune
+reply surfaces, text, cards and file references. The sample transcript updates while
+you adjust these settings. Switch its backdrop between **Background** and **Plain**
+to compare readability. This switch only changes the preview. Transcript width,
+layout, word wrap and streaming text controls are in **Layout**.
+
+## Typography
+
+Use **Settings > Appearance > Typography** to try a font pairing or choose fonts
+separately for the interface, code and terminal. Each section previews its own
+settings. The terminal can follow the code font or use a separate family. Bundled
+families work offline and appear alongside the available system fonts.
+
 ## Custom chat backgrounds
 
 Settings > Appearance > Backgrounds > Chat background accepts local PNG, JPEG,
@@ -57,12 +72,18 @@ works as before. CSS animations, timers and a scene's own replacement for
 
 ### Create, save and reuse a design
 
-Every entry point opens **Generate with AI**, where you choose Theme, Image, Live
-scene or Motion preset. Each kind keeps its own draft; **Discard draft** clears it.
-Describe the result and choose the provider and model. Images use the selected image
-provider; scenes use the ordinary conversation model to write HTML/CSS/JavaScript.
-Motion presets change existing motion settings. This does not synthesize video. A
-switch, off by default, changes the open scene instead of making a new one. The work
+Every entry point opens **Generate with AI**. Choose Theme, Image, Live scene or
+Motion preset under **Create**. Each kind keeps its own draft. **Discard draft**
+clears it. **Recent activity** shows background jobs, and **Saved designs** holds
+the designs you keep.
+Describe the result and choose the provider and model. Theme, live scene and
+motion preset generation offer the speed tiers supported by the selected model.
+Images use the selected image provider. Live scenes use a text model to write
+HTML, CSS and JavaScript.
+Motion presets can include a live backdrop, Crew, tab motion and working project
+effects. The preview runs the effects included in the preset when motion is
+enabled. For live scene generation, the revision switch changes the open scene
+instead of making a new one. The work
 continues on the Host after you close the screen; the Appearance button and a notice
 show its status. Finished results are saved on bycoda Host and survive a restart. Saving
 an image or live scene removes its result from the list; theme and motion results stay
@@ -72,12 +93,28 @@ again if its saved result passes validation. Work that a restart cut short shows
 as **Interrupted**. Starting it again or replacing a damaged result can cost
 money again. Cancel or retry keeps the prompt, previous preview and active design.
 
-A real preview appears before **Apply**. Give the design a name and **Save** to keep it
-in **Saved designs**, which is on every tab; saving does not apply it. Open a saved
-design to revise its prompt or source, save changes or save a copy, and explicitly
-apply it. **Apply to** appears only when you open the screen from a project; motion
+A theme candidate shows a sample of the interface and conversation. Select
+**Review and refine preview** to send that sample and its appearance settings to
+Codex or Claude. Other text providers can **Review and refine settings**. Add notes
+for specific adjustments. The refined theme appears alongside the original for
+comparison. Choose **Apply** when you want to switch to it.
+
+Give a design a name and select **Save** to keep it in **Saved designs**. Open a
+saved design to revise its prompt or source, save changes or save a copy, and
+explicitly apply it. **Apply to** appears only when you open the screen from a project. Motion
 presets always apply to the app. Current and saved draft badges describe separate
 states. Unsaved source edits must update the preview before saving or applying.
+
+The **Saved designs** type filter finds themes, images, live scenes and motion
+presets separately. **Save theme only** captures the current palette, typography
+and interface settings. Applying that entry keeps the current background and
+motion. Apply a saved motion preset over any theme to reuse its animation.
+**Save current look** in the Appearance theme tab still captures a complete look.
+
+Under **Live scene**, **Try Lantern Relay** previews an offline platform stage.
+The courier runs, jumps, collects lanterns and starts another lap on its own.
+Save and apply it as an app or project background. It pauses under reduced motion
+and uses the same visibility policy as other HTML backgrounds.
 
 You can also remove a design you are using; bycoda asks first. A project then uses the
 app background, and the app shows no background or scene. If another design is in use
@@ -347,8 +384,8 @@ the list across both machines, and a locked copy adds nothing to the list, its c
 keyboard steps.
 Once the remote workspace is available, its header opens the workspace on its owning machine.
 Activity sits below the project list and starts collapsed. Its header shows activity counts.
-Expanding it leaves the project list scrollable. Last sessions rows in the rail open
-conversations. The combined list has its own row actions.
+Expanding it leaves the project list scrollable. Recent rows under **All sessions**
+open conversations. The combined list has its own row actions.
 Crew Start stays at the right edge, with options to its left.
 Project Git totals occupy the right edge until hover or focus reveals options; opening
 those options keeps the Git summary in the menu. Narrow group and workspace rows keep secondary
@@ -451,7 +488,7 @@ that have been settled. A conversation whose own subagents
 or background commands still run counts as running and shows **Working**; its tooltip
 names what runs ("Subagents running: 4"). Conversations waiting only on delegated
 tasks or a pull request watch show **Waiting**, keep their own group and do not count
-as running. Last Sessions keeps the complete list.
+as running. Browse these conversations in **All sessions**.
 
 Above the composer, **Background work** shows a labeled count for each status.
 Open it to see subagents and commands. Scroll the notice area to reach every row
@@ -642,18 +679,18 @@ owner storage before displaying their tools. They do not restore the main window
 tabs or consume its recovery state. If storage cannot load, the startup retry
 screen remains available.
 
-Click **Last sessions** in the project rail to open **All sessions**, a combined workspace
-list. It shows, by default, the project groups' conversations active during the last seven days,
-newest first, with each project's saved icon, color and background. The time filter
-widens this to 30 days or all time. Each project header shows only state marks (working,
-failed, interrupted, needs input, done, and an unsent draft while folded) instead of a count; an open group loads its conversations page by page as you scroll to its end, so many projects and
-long histories stay fast. The list follows changes made in other windows within seconds. Pinned conversations
-come first whatever their age, then one folding group per project, then **No project**,
-then the **Settled** shelf at the end with every settled conversation. Settling a conversation moves it to the shelf instead of
-hiding it; a pinned conversation stays in **Pinned**. Pins and settle state are the same
-ones each project's own list shows, and the shelf opens or closes for both. The filter
-button narrows the list; the **View** menu groups conversations by project (the default) or state, or lists them flat, and
-sorts by newest or oldest activity; the choice and folded groups are remembered.
+Click **All sessions** in the project rail to browse conversations across projects.
+The list opens with the last seven days of activity, newest first. **Filter sessions**
+changes the time range for all rows, including **Pinned** and **Settled**.
+**View** controls grouping and sort order. Group by project or status, or choose
+**No grouping**. Bycoda remembers the sort order, grouping and collapsed sections.
+
+Project groups show their icon once in the header and load conversations as you
+scroll. Each row shows its title and status. Hover or use the keyboard to reveal
+row actions and provider or machine icons. Within the selected time range, pinned
+conversations come first, followed by project groups and **No project**.
+The **Settled** shelf comes last. Pinning and settling update the same state used
+by each project's conversation list.
 Right-click a conversation to pin or rename it, including a conversation without a project,
 regenerate its title, copy identifiers, link a GitHub issue or PR, or schedule a
 reminder for a locally saved conversation. **Select** starts multi-selection across
@@ -668,8 +705,10 @@ checkout. Choosing the current project keeps All sessions open. Choosing another
 project opens its **Sessions** list. Choose **No project** to start a conversation
 without a project. Bycoda gives it its own working directory under
 `~/.bycoda-host/scratch` when it first runs. The files stay on disk when the
-conversation is deleted. Choose **No project** next to **Last sessions** in the rail to browse these
-conversations or start another one. Older projectless conversations keep the folder
+conversation is deleted. Choose **No project** in the rail to browse these
+conversations or start another one. Drag **No project** to move it independently,
+or use **Alt+Up** and **Alt+Down**. Switching projects keeps your collapsed rail
+sections and groups closed. Older projectless conversations keep the folder
 configured under **Settings → General**. Choosing a project from the rail returns
 to its own conversation list. The
 combined list does not make unrelated repositories share Git operations. The time
