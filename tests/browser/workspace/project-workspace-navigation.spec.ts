@@ -228,21 +228,29 @@ test("working sessions and usage meters stay contained in narrow and short works
       const chips = usage.getByRole("button", { name: /usage details/ });
       await expect(chips).toHaveCount(2);
       for (const chip of await chips.all()) {
-        // Each window shows its label, a fixed 44px meter and its reset time.
+        const chipName = await chip.getAttribute("aria-label");
+        const context = `${chipName}, ${width}px, ${theme} theme`;
+        await expect(chip, context).toBeVisible();
         const meters = chip.locator("[data-compact]");
-        expect(await meters.count()).toBeGreaterThan(0);
-        for (const meter of await meters.all())
-          expect((await meter.boundingBox())!.width).toBeCloseTo(44, 0);
+        await expect(meters, context).toHaveCount(2);
+        for (const meter of await meters.all()) {
+          if (width === 390) {
+            await expect(meter, context).toBeHidden();
+          } else {
+            await expect(meter, context).toBeVisible();
+            expect((await meter.boundingBox())?.width, context).toBeCloseTo(48, 0);
+          }
+        }
         const contained = await chip.evaluate((node) => {
           const outer = node.getBoundingClientRect();
-          return [...node.querySelectorAll("span")].every((child) => {
-            // `display: contents` wrappers have no box of their own.
-            if (getComputedStyle(child).display === "contents") return true;
+          return [...node.querySelectorAll("span, [data-compact]")].every((child) => {
+            // Hidden descendants and `display: contents` wrappers have no box.
+            if (child.getClientRects().length === 0) return true;
             const rect = child.getBoundingClientRect();
             return rect.left >= outer.left - 1 && rect.right <= outer.right + 1;
           });
         });
-        expect(contained).toBe(true);
+        expect(contained, context).toBe(true);
       }
       const boxes = await chips.evaluateAll((nodes) =>
         nodes.map((node) => {
