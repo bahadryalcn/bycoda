@@ -110,6 +110,11 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## Sessions
 
+### Local Host recovery hidden by a cached discovery failure
+
+- **What happened:** After an update the Host answered on loopback, but the desktop could keep returning an earlier discovery failure for up to five minutes. Tab restore retried the layout file without rechecking the saved conversations on the Host.
+- **Rule:** Discover the local Host through the authenticated lifecycle probe on each lookup. Before reloading a window whose session verification failed, verify the saved session references again.
+
 ### Work lost to a provider limit
 
 - **What happened:** A weekly provider limit stopped the agents in the middle of

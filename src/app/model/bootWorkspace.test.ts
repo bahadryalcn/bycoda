@@ -21,6 +21,7 @@ vi.mock("../../features/sessions/data/sessionStore", async (original) => ({
 }));
 vi.mock("../../integrations/harness/core/registry", () => ({}));
 vi.mock("../../integrations/harness/core/child", () => ({}));
+vi.mock("./bootRestoreNotice", () => ({ showBootRestoreNotice: vi.fn() }));
 
 beforeEach(() => {
   vi.resetModules();
@@ -75,12 +76,24 @@ it("drops deleted active and inactive chats before rebuilding saved layout or re
 });
 
 it("keeps saved layout protected when deletion status cannot be verified", async () => {
-  savedWorkspace();
+  const sessions = savedWorkspace();
   store.listDeletedSessionIds.mockRejectedValue(new Error("database unavailable"));
   const { loadResumedWorkspace, workspaceSnapshotWriteBlocked } = await import("./appLifecycle");
+  const { showBootRestoreNotice } = await import("./bootRestoreNotice");
   expect(await loadResumedWorkspace()).toBeNull();
   expect(workspaceSnapshotWriteBlocked()).toBe(true);
   expect(store.getSession).not.toHaveBeenCalled();
+
+  const retry = vi.mocked(showBootRestoreNotice).mock.calls[0][0].canRead;
+  expect(await retry()).toBe(false);
+  expect(workspaceSnapshotWriteBlocked()).toBe(true);
+  expect(store.listDeletedSessionIds).toHaveBeenLastCalledWith(
+    sessions.map((session) => session.id),
+  );
+
+  store.listDeletedSessionIds.mockResolvedValue([]);
+  expect(await retry()).toBe(true);
+  expect(workspaceSnapshotWriteBlocked()).toBe(true);
 });
 
 it("does not rebuild a deleted shell when deletion is confirmed during active hydration", async () => {
