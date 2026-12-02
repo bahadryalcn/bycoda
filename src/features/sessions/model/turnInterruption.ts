@@ -23,15 +23,15 @@ export function isOwnerStopNotice(block: TurnNotice | null | undefined): boolean
 }
 
 /** Place a metadata-only stop after the last response in its execution, including steers. */
-export function stoppedRepliesWithoutNotice(turns: Block[][]): ReadonlySet<Block[]> {
-  const replies = new Map<string, Block[]>();
+export function stoppedReplyIdsWithoutNotice(turns: Block[][]): ReadonlySet<string> {
+  const replies = new Map<string, string>();
   for (const turn of turns) {
     const prompt = turn[0];
     if (prompt.role !== "user" || prompt.draft) continue;
     const owner = prompt.continuationOf ?? prompt.id;
     if (prompt.turnOutcome !== "stopped" && !replies.has(owner)) continue;
     if (turn.some(isOwnerStopNotice)) replies.delete(owner);
-    else replies.set(owner, turn);
+    else replies.set(owner, prompt.id);
   }
   return new Set(replies.values());
 }

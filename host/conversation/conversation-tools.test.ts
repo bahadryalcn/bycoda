@@ -14,6 +14,7 @@ import {
   runConversationMcp,
   validateConversationTool,
 } from "./conversation-tools";
+import { HUB_CALL } from "./tool-management";
 
 const principal = { kind: "session" as const, projectId: "p", sessionId: "s", provider: "codex" };
 
@@ -568,45 +569,39 @@ describe("Conversation Tools boundary", () => {
       await new Promise<void>((done) => server.close(() => done()));
     }
   });
-  it("runs the built CLI and MCP subprocesses through the same scoped RPC contract", async () => {
+  it("runs the built CLI and MCP subprocesses through the same scoped Hub contract", async () => {
+    const handled: unknown[] = [];
     const server = createServer(async (request, response) => {
       let raw = "";
       for await (const chunk of request) raw += String(chunk);
       const value = JSON.parse(raw);
-      if (request.url === "/mcp/conversation") {
-        expect(request.headers.authorization).toBe("Bearer test-session-secret");
-        expect(value).toMatchObject({
-          method: "tools/call",
-          params: { name: "conversation_devices_list" },
-        });
-        response.end(
-          JSON.stringify({
-            jsonrpc: "2.0",
-            id: value.id,
-            result: {
-              content: [
-                {
-                  type: "text",
-                  text: JSON.stringify({ action: "devices.list", input: value.params.arguments }),
-                },
-              ],
-            },
-          }),
-        );
-        return;
-      }
-
       if (
-        request.headers.authorization !== "Bearer test-session-secret" ||
-        value.method !== "conversation.tools.call" ||
-        value.environmentId !== "host"
+        request.url !== "/mcp/conversation" ||
+        request.headers.authorization !== "Bearer test-session-secret"
       ) {
         response.writeHead(403).end(JSON.stringify({ error: "Denied" }));
         return;
       }
-      response.end(
-        JSON.stringify({ result: { action: value.params.action, input: value.params.input } }),
-      );
+      let result;
+      try {
+        expect(value).toMatchObject({
+          method: "tools/call",
+          params: { name: HUB_CALL },
+        });
+        const { id, input } = value.params.arguments;
+        expect(["conversation:tasks.get", "conversation:tasks.list"]).toContain(id);
+        const action = id.slice("conversation:".length);
+        validateConversationTool(action, input);
+        const data = { action, input };
+        handled.push(data);
+        result = { content: [{ type: "text", text: JSON.stringify(data) }] };
+      } catch (error) {
+        result = {
+          isError: true,
+          content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }],
+        };
+      }
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: value.id, result }));
     });
     await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
     const env = {
@@ -642,7 +637,8 @@ describe("Conversation Tools boundary", () => {
         child.stdin.end(input);
       });
     try {
-      const cli = await run(["conversation", "tasks.get", "--input", "-"], '{"taskId":"task"}');
+      const call = { id: "conversation:tasks.get", input: { taskId: "task" } };
+      const cli = await run(["conversation", "call", "--input", "-"], JSON.stringify(call));
       expect(cli.code).toBe(0);
       expect(JSON.parse(cli.stdout)).toEqual({
         ok: true,
@@ -653,20 +649,20 @@ describe("Conversation Tools boundary", () => {
         JSON.stringify({
           id: 1,
           method: "tools/call",
-          params: { name: "conversation_devices_list", arguments: { machineId: "mac" } },
+          params: { name: HUB_CALL, arguments: call },
         }) + "\n",
       );
       expect(mcp.code).toBe(0);
-      expect(JSON.parse(JSON.parse(mcp.stdout).result.content[0].text)).toEqual({
-        action: "devices.list",
-        input: { machineId: "mac" },
-      });
+      expect(JSON.parse(JSON.parse(mcp.stdout).result.content[0].text)).toEqual(
+        JSON.parse(cli.stdout).result,
+      );
       const denied = await run(
-        ["conversation", "tasks.list", "--input", "-"],
-        '{"projectId":"foreign"}',
+        ["conversation", "call", "--input", "-"],
+        JSON.stringify({ id: "conversation:tasks.list", input: { projectId: "foreign" } }),
       );
       expect(denied.code).toBe(1);
       expect(JSON.parse(denied.stdout).error).toContain("protected");
+      expect(handled).toEqual(Array(2).fill({ action: "tasks.get", input: { taskId: "task" } }));
     } finally {
       server.closeAllConnections();
       await new Promise<void>((done) => server.close(() => done()));

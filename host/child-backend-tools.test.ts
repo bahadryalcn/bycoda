@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { HostChildBackend } from "./child-backend";
 import type { RuntimeLogAccess } from "./execution/runtime-log-tools";
 import type { SocialService } from "./social/social";
-import { HOST_PROTOCOL_VERSION } from "../src/features/connections/model/protocol";
 import type { HarnessProcessReceipt } from "../src/shared/model/harnessProcess";
 
 it("passes isolated OpenCode compaction to the actual child without trusting renderer environment", async () => {
@@ -53,7 +52,7 @@ it("passes isolated OpenCode compaction to the actual child without trusting ren
   }
 });
 
-it("gives actual surviving children stable scoped MCP/RPC routes, renews all groups, and retires replaced credentials", async () => {
+it("gives actual surviving children stable MCP-only routes, renews all groups, and retires replaced credentials", async () => {
   const directory = await mkdtemp(join(tmpdir(), "bycoda-child-relay-"));
   const script = join(directory, "provider.cjs");
   await writeFile(
@@ -62,7 +61,7 @@ it("gives actual surviving children stable scoped MCP/RPC routes, renews all gro
 const readline = require('node:readline');
 readline.createInterface({input:process.stdin}).on('line', async line => {
  const {group,id,mcp}=JSON.parse(line), prefix=group==='runtime-logs'?'BYCODA_RUNTIME_LOGS':'BYCODA_'+group.toUpperCase();
- const body=mcp?{jsonrpc:'2.0',id:1,method:'tools/list',params:{}}:{version:${HOST_PROTOCOL_VERSION},environmentId:process.env[prefix+'_ENVIRONMENT'],method:group==='runtime-logs'?'runtimeLogs.tools.call':group+'.tools.call',params:{action:'tools.list',input:{}}};
+ const body={jsonrpc:'2.0',id:1,method:'tools/list',params:{}};
  const response=await fetch(process.env[prefix+'_ENDPOINT']+(mcp?'/mcp/'+group:'/rpc'),{method:'POST',headers:{Authorization:'Bearer '+process.env[prefix+'_TOKEN'],'Content-Type':'application/json'},body:JSON.stringify(body)});
  console.log(JSON.stringify({id,status:response.status,value:await response.text()}));
 });
@@ -132,7 +131,7 @@ readline.createInterface({input:process.stdin}).on('line', async line => {
     receipt: HarnessProcessReceipt,
     group: string,
     marker: string,
-    mcp = false,
+    mcp = true,
   ) => {
     await backend.invoke("harness_write", {
       sessionId: id,
@@ -185,8 +184,11 @@ readline.createInterface({input:process.stdin}).on('line', async line => {
       expect(env[`${prefix}_TOKEN`]).not.toBe(valid.get(group));
       expect(issuers.get(group)).toHaveBeenCalledOnce();
       expect((await send(original, group, `${group}-initial`)).status).toBe(200);
+      const callCount = calls.length;
+      expect((await send(original, group, `${group}-rpc-refused`, false)).status).toBe(404);
+      expect(calls).toHaveLength(callCount);
       valid.delete(group); // Same rejection the real twelve-hour grant TTL returns.
-      expect((await send(original, group, `${group}-renewed`, true)).status).toBe(200);
+      expect((await send(original, group, `${group}-renewed`)).status).toBe(200);
       expect(issuers.get(group)).toHaveBeenCalledTimes(2);
       expect(issuers.get(group)!.mock.lastCall!.slice(0, 3)).toEqual(["session", undefined, scope]);
     }
@@ -202,7 +204,7 @@ readline.createInterface({input:process.stdin}).on('line', async line => {
     );
     expect(
       (
-        await fetch(`${old.BYCODA_CONVERSATION_ENDPOINT}/rpc`, {
+        await fetch(`${old.BYCODA_CONVERSATION_ENDPOINT}/mcp/conversation`, {
           method: "POST",
           headers: {
             Authorization: `Bearer ${old.BYCODA_CONVERSATION_TOKEN}`,

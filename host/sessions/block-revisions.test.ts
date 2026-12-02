@@ -61,7 +61,9 @@ describe("sparse block revisions", () => {
         ["b", 1],
       ]),
     );
-    expect(cachedSessionListMetrics(changed).providerHistory).toEqual(sessionProviderHistory(changed));
+    expect(cachedSessionListMetrics(changed).providerHistory).toEqual(
+      sessionProviderHistory(changed),
+    );
   });
   it("does not inspect historical blocks for a trusted text update and keeps prior revisions immutable", () => {
     let historyReads = 0;

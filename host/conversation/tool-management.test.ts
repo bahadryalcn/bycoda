@@ -38,6 +38,7 @@ describe("managed tool discovery", () => {
         "docs",
         { name: "extract", description: "Read page text", inputSchema: {} },
         "read",
+        true,
       ),
     ];
     expect(
@@ -60,6 +61,7 @@ describe("managed tool discovery", () => {
         inputSchema: { description: "large ".repeat(10_000) },
       },
       "read",
+      true,
     );
     expect(searchHubTools([external]).tools[0]).toMatchObject({ describe: external.id });
     let page = describeManagedTools([external], { ids: [external.id] });
@@ -69,6 +71,7 @@ describe("managed tool discovery", () => {
       document += page.content;
     }
     expect(JSON.parse(document).tools[0]).toMatchObject({
+      authorization: { legacyScope: "read", requirement: "native-owner-approval" },
       inputSchema: external.inputSchema,
       description: external.description,
     });

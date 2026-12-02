@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { Readable, Writable } from "node:stream";
@@ -8,6 +8,7 @@ import type { AddressInfo } from "node:net";
 import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { createHostServer } from "../server";
+import { HUB_CALL, HUB_DESCRIBE, hubCoreTools } from "../conversation/tool-management";
 import {
   authorizeSocialAcpFrame,
   callSocialTool,
@@ -32,31 +33,31 @@ import {
 } from "../../src/features/social/model/youtubeManagement";
 import { SOCIAL_ACTION_MODULES } from "./core/social-action-modules";
 import { SOCIAL_LEGACY_ACTIONS, socialActionRegistry } from "./core/social-actions";
+async function protocol(requests: unknown[], call: typeof callSocialTool) {
+  let text = "";
+  const output = new Writable({
+    write(chunk, _encoding, done) {
+      text += String(chunk);
+      done();
+    },
+  });
+  await runSocialMcp(
+    Readable.from(requests.map((request) => `${JSON.stringify(request)}\n`)),
+    output,
+    call,
+  );
+  return text
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+}
+
 describe("Social tool receipt transport", () => {
   const env = {
     BYCODA_SOCIAL_TOKEN: "synthetic-scoped-token",
     BYCODA_SOCIAL_ENDPOINT: "http://127.0.0.1:12345",
     BYCODA_SOCIAL_ENVIRONMENT: "synthetic-host",
   };
-
-  async function protocol(requests: unknown[], call: typeof callSocialTool) {
-    let text = "";
-    const output = new Writable({
-      write(chunk, _encoding, done) {
-        text += String(chunk);
-        done();
-      },
-    });
-    await runSocialMcp(
-      Readable.from(requests.map((request) => `${JSON.stringify(request)}\n`)),
-      output,
-      call,
-    );
-    return text
-      .trim()
-      .split("\n")
-      .map((line) => JSON.parse(line));
-  }
 
   it("advertises one consistent catalog while keeping read authorization and receipt identity separate", async () => {
     const catalog = socialToolCatalog();
@@ -283,7 +284,7 @@ async function fixture(platform: "x" | "youtube" = "x") {
       },
     };
   };
-  return { social, store, endpoint, session, campaign };
+  return { social, store, endpoint, session, campaign, project };
 }
 function run(
   mode: string,
@@ -367,12 +368,8 @@ describe("Real local CLI and MCP transport", () => {
       const s = await fixture(platform);
       const claude = await s.session("claude"),
         pi = await s.session("pi");
-      const cli = await run(
-        "social",
-        ["campaigns.status", "--input", "-"],
-        JSON.stringify({ id: s.campaign.id }),
-        pi.env,
-      );
+      const call = { id: "social:campaigns.status", input: { id: s.campaign.id } };
+      const cli = await run("social", ["call", "--input", "-"], JSON.stringify(call), pi.env);
       expect(cli.code).toBe(0);
       expect(JSON.parse(cli.stdout).result.campaign.id).toBe(s.campaign.id);
       if (platform === "youtube")
@@ -395,9 +392,15 @@ describe("Real local CLI and MCP transport", () => {
             id: 3,
             method: "tools/call",
             params: {
-              name: "social_campaigns_status",
-              arguments: { id: s.campaign.id },
+              name: HUB_CALL,
+              arguments: call,
             },
+          },
+          {
+            jsonrpc: "2.0",
+            id: 4,
+            method: "tools/call",
+            params: { name: HUB_DESCRIBE, arguments: { ids: [call.id] } },
           },
         ]
           .map((value) => JSON.stringify(value))
@@ -409,200 +412,221 @@ describe("Real local CLI and MCP transport", () => {
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line));
-      const tools = responses.find((value) => value.id === 2).result.tools;
-      // Explicit lists: the read set must match SOCIAL_READ_TOOLS (owner-reviewed classification).
-      const reads = [
-        ...YOUTUBE_READ_TOOLS,
-        "policy.get",
-        "accounts.list",
-        "capabilities.get",
-        "campaigns.preview",
-        "campaigns.status",
-        "inbox.list",
-        "thread.read",
-        "drafts.read",
-        "contacts.search",
-        "jobs.status",
-        "programs.list",
-        "programs.status",
-        "programs.preview-schedule",
-        "people.list",
-        "people.get",
-        "people.matchSuggestions",
-        "lists.list",
-        "captureRules.list",
-        "sequences.list",
-        "sequences.stats",
-        "enrollments.list",
-        "inbox.unified",
-        "inbox.timeline",
-        "inbox.replyOptions",
-        "autonomy.get",
-        "ai.actions.list",
-        "ai.summary",
-        "ai.report",
-        "browser.needsHuman.list",
-        "browser.recipeSuggestions.list",
-        // Instagram
-        "instagram.insights",
-        "instagram.earnings.read",
-        "instagram.mentions",
-        // X.
-        "x.handoff",
-        "x.insights",
-        "x.lists",
-        "x.spaces",
-        // TikTok account operations.
-        "tiktok.profile.read",
-        "tiktok.analytics.read",
-        "tiktok.earnings.read",
-        "tiktok.audience.list",
-        "tiktok.mentions.list",
-        // Snapchat
-        "snapchat.profile.read",
-        "snapchat.friends.list",
-        "snapchat.content.list",
-        "snapchat.analytics.get",
-        "snapchat.earnings.get",
-        "snapchat.monetization.get",
-        // LinkedIn.
-        "linkedin.analytics",
-        "linkedin.accounts.setupStatus",
-        "linkedin.live.status",
-        "linkedin.creator.handoff",
-        // Facebook Page reads
-        "facebook.page.read",
-        "facebook.mentions.list",
-        "facebook.insights.read",
-        "facebook.earnings.read",
-        "facebook.posts.list",
-        "facebook.live.list",
-        "facebook.live.comments",
-      ];
-      const writes = [
-        ...YOUTUBE_WRITE_TOOLS,
-        ...YOUTUBE_REQUEST_TOOLS,
-        "instagram.comments.request",
-        "instagram.management.request",
-        "accounts.request",
-        "campaigns.create",
-        "campaigns.schedule",
-        "drafts.update",
-        "replies.draft",
-        "replies.send",
-        "contacts.upsert",
-        "segments.create",
-        "messages.draft",
-        "messages.send",
-        "comments.draft",
-        "comments.send",
-        "automations.create",
-        "automations.pause",
-        "jobs.cancel",
-        "programs.configure",
-        "programs.generate",
-        "people.update",
-        "people.merge",
-        "people.score",
-        "lists.save",
-        "lists.delete",
-        "lists.addMembers",
-        "lists.removeMembers",
-        "audience.collect",
-        "captureRules.save",
-        "captureRules.setEnabled",
-        "captureRules.delete",
-        "sequences.save",
-        "sequences.start",
-        "sequences.pause",
-        "email.send",
-        "suppressions.add",
-        "inbox.setStatus",
-        "ai.actions.undo",
-        "ai.stop",
-        // TikTok account operations.
-        "tiktok.changes.request",
-        // Snapchat
-        "snapchat.signup.request",
-        "snapchat.chat.draft",
-        "snapchat.profile.create.request",
-        "snapchat.profile.update.request",
-        "snapchat.content.delete.request",
-        // LinkedIn.
-        "linkedin.management.prepare",
-        // Facebook preparations
-        "facebook.privateReplyDraft",
-        "facebook.live.replyDraft",
-        "facebook.management.request",
-        "facebook.management.execute",
-      ];
-      const method = (action: string) => `social_${action.replaceAll(/[.-]/g, "_")}`;
-      // Draft inspection/editing is a concurrent additive capability. Keep the
-      // reads and writes above mandatory and reject every other unadvertised ID.
-      const concurrent = ["social_drafts_read", "social_drafts_update"];
-      expect(
-        tools
-          .map((tool: { name: string }) => tool.name)
-          .filter((name: string) => !concurrent.includes(name))
-          .sort(),
-      ).toEqual(
-        [...reads, ...writes]
-          .filter((action) => action !== "drafts.read" && action !== "drafts.update")
-          .map(method)
-          .sort(),
+      expect(responses.find((value) => value.id === 2).result.tools).toEqual(hubCoreTools());
+      const description = responses.find((value) => value.id === 4).result.structuredContent.data;
+      expect(JSON.parse(description.content).tools).toMatchObject([
+        { id: call.id, authorization: { legacyScope: "read" }, inputSchema: { required: ["id"] } },
+      ]);
+      expect(JSON.parse(responses.find((value) => value.id === 3).result.content[0].text)).toEqual(
+        JSON.parse(cli.stdout).result,
       );
-      for (const tool of tools) {
-        const readOnly = reads.map(method).includes(tool.name);
-        expect(tool).not.toHaveProperty("action");
-        expect(tool.annotations).toMatchObject({
-          readOnlyHint: readOnly,
-          destructiveHint: !readOnly,
-          idempotentHint: readOnly,
-        });
-      }
-      expect(tools).toEqual(socialToolCatalog().map(({ action: _action, ...tool }) => tool));
-      const campaignTool = responses
-        .find((value) => value.id === 2)
-        .result.tools.find((tool: { name: string }) => tool.name === "social_campaigns_create");
-      expect(
-        campaignTool.inputSchema.properties.variants.items.properties.youtube.properties.privacy
-          .enum,
-      ).toEqual(["private", "unlisted", "public"]);
-      expect(
-        JSON.parse(responses.find((value) => value.id === 3).result.content[0].text).campaign.id,
-      ).toBe(s.campaign.id);
       expect(cli.stdout + cli.stderr + mcp.stdout + mcp.stderr).not.toContain(claude.token);
       expect(cli.stdout + cli.stderr + mcp.stdout + mcp.stderr).not.toContain(pi.token);
     },
     20000,
   );
+
+  it("keeps the Social adapter catalog and its authorization classifications complete", async () => {
+    const [listing] = await protocol([{ jsonrpc: "2.0", id: 1, method: "tools/list" }], vi.fn());
+    const tools = listing.result.tools;
+    // Explicit lists: the read set must match SOCIAL_READ_TOOLS (owner-reviewed classification).
+    const reads = [
+      ...YOUTUBE_READ_TOOLS,
+      "policy.get",
+      "accounts.list",
+      "capabilities.get",
+      "campaigns.preview",
+      "campaigns.status",
+      "inbox.list",
+      "thread.read",
+      "drafts.read",
+      "contacts.search",
+      "jobs.status",
+      "programs.list",
+      "programs.status",
+      "programs.preview-schedule",
+      "people.list",
+      "people.get",
+      "people.matchSuggestions",
+      "lists.list",
+      "captureRules.list",
+      "sequences.list",
+      "sequences.stats",
+      "enrollments.list",
+      "inbox.unified",
+      "inbox.timeline",
+      "inbox.replyOptions",
+      "autonomy.get",
+      "ai.actions.list",
+      "ai.summary",
+      "ai.report",
+      "browser.needsHuman.list",
+      "browser.recipeSuggestions.list",
+      // Instagram
+      "instagram.insights",
+      "instagram.earnings.read",
+      "instagram.mentions",
+      // X.
+      "x.handoff",
+      "x.insights",
+      "x.lists",
+      "x.spaces",
+      // TikTok account operations.
+      "tiktok.profile.read",
+      "tiktok.analytics.read",
+      "tiktok.earnings.read",
+      "tiktok.audience.list",
+      "tiktok.mentions.list",
+      // Snapchat
+      "snapchat.profile.read",
+      "snapchat.friends.list",
+      "snapchat.content.list",
+      "snapchat.analytics.get",
+      "snapchat.earnings.get",
+      "snapchat.monetization.get",
+      // LinkedIn.
+      "linkedin.analytics",
+      "linkedin.accounts.setupStatus",
+      "linkedin.live.status",
+      "linkedin.creator.handoff",
+      // Facebook Page reads
+      "facebook.page.read",
+      "facebook.mentions.list",
+      "facebook.insights.read",
+      "facebook.earnings.read",
+      "facebook.posts.list",
+      "facebook.live.list",
+      "facebook.live.comments",
+    ];
+    const writes = [
+      ...YOUTUBE_WRITE_TOOLS,
+      ...YOUTUBE_REQUEST_TOOLS,
+      "instagram.comments.request",
+      "instagram.management.request",
+      "accounts.request",
+      "campaigns.create",
+      "campaigns.schedule",
+      "drafts.update",
+      "replies.draft",
+      "replies.send",
+      "contacts.upsert",
+      "segments.create",
+      "messages.draft",
+      "messages.send",
+      "comments.draft",
+      "comments.send",
+      "automations.create",
+      "automations.pause",
+      "jobs.cancel",
+      "programs.configure",
+      "programs.generate",
+      "people.update",
+      "people.merge",
+      "people.score",
+      "lists.save",
+      "lists.delete",
+      "lists.addMembers",
+      "lists.removeMembers",
+      "audience.collect",
+      "captureRules.save",
+      "captureRules.setEnabled",
+      "captureRules.delete",
+      "sequences.save",
+      "sequences.start",
+      "sequences.pause",
+      "email.send",
+      "suppressions.add",
+      "inbox.setStatus",
+      "ai.actions.undo",
+      "ai.stop",
+      // TikTok account operations.
+      "tiktok.changes.request",
+      // Snapchat
+      "snapchat.signup.request",
+      "snapchat.chat.draft",
+      "snapchat.profile.create.request",
+      "snapchat.profile.update.request",
+      "snapchat.content.delete.request",
+      // LinkedIn.
+      "linkedin.management.prepare",
+      // Facebook preparations
+      "facebook.privateReplyDraft",
+      "facebook.live.replyDraft",
+      "facebook.management.request",
+      "facebook.management.execute",
+    ];
+    const method = (action: string) => `social_${action.replaceAll(/[.-]/g, "_")}`;
+    // Draft inspection/editing is a concurrent additive capability. Keep the
+    // reads and writes above mandatory and reject every other unadvertised ID.
+    const concurrent = ["social_drafts_read", "social_drafts_update"];
+    expect(
+      tools
+        .map((tool: { name: string }) => tool.name)
+        .filter((name: string) => !concurrent.includes(name))
+        .sort(),
+    ).toEqual(
+      [...reads, ...writes]
+        .filter((action) => action !== "drafts.read" && action !== "drafts.update")
+        .map(method)
+        .sort(),
+    );
+    for (const tool of tools) {
+      const readOnly = reads.map(method).includes(tool.name);
+      expect(tool.annotations).toMatchObject({
+        readOnlyHint: readOnly,
+        destructiveHint: !readOnly,
+        idempotentHint: readOnly,
+      });
+    }
+    expect(tools).toEqual(socialToolCatalog());
+    const campaignTool = tools.find(
+      (tool: { name: string }) => tool.name === "social_campaigns_create",
+    );
+    expect(
+      campaignTool.inputSchema.properties.variants.items.properties.youtube.properties.privacy.enum,
+    ).toEqual(["private", "unlisted", "public"]);
+  });
   it("a session grant cannot reach the general host management RPC; the owner identity cannot be derived from tool JSON", async () => {
     const s = await fixture();
     const session = await s.session("codex");
-    const response = await fetch(`${s.endpoint}/rpc`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${session.token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        version: HOST_PROTOCOL_VERSION,
-        environmentId: s.store.environmentId,
-        method: "projects.list",
-        params: {},
-      }),
-    });
-    expect(await response.json()).toMatchObject({
-      error: expect.stringContaining("cannot access"),
-    });
+    const managementCall = (method: string, params: Record<string, unknown>) =>
+      fetch(`${s.endpoint}/rpc`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          version: HOST_PROTOCOL_VERSION,
+          environmentId: s.store.environmentId,
+          method,
+          params,
+        }),
+      });
+    const name = "forged-project-directory";
+    for (const response of [
+      await managementCall("projects.list", {}),
+      await managementCall("projects.createDirectory", { path: s.project.cwd, name }),
+    ]) {
+      const body = await response.json();
+      expect(body).toMatchObject({ error: expect.stringContaining("cannot access") });
+      expect(body).not.toHaveProperty("result");
+    }
+    expect(existsSync(join(s.project.cwd, name))).toBe(false);
     const result = await run(
       "social",
-      ["accounts.list", "--input", "-"],
-      JSON.stringify({ provider: "owner", sessionId: "fake" }),
+      ["call", "--input", "-"],
+      JSON.stringify({
+        id: "social:accounts.list",
+        input: { provider: "owner", sessionId: "fake" },
+      }),
       session.env,
     );
     expect(result.code).toBe(1);
-    expect(JSON.parse(result.stdout).error).toContain("assigned by the host");
+    expect(JSON.parse(result.stdout)).toEqual({
+      ok: false,
+      error: expect.stringContaining("assigned by the host"),
+    });
   }, 20000);
 });
 

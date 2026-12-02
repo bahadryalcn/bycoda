@@ -169,7 +169,9 @@ it("returns an uncertain follow-up to the message box only once the turn ended",
   expect(onEditDraft).not.toHaveBeenCalled();
   await act(async () => render(false));
   expect(putBack.getAttribute("aria-disabled")).not.toBe("true");
-  expect(host.querySelector('[role="status"]')?.textContent).toContain("May have been delivered");
+  expect(
+    putBack.parentElement?.parentElement?.querySelector('[role="status"]')?.textContent,
+  ).toContain("May have been delivered");
   await act(async () => putBack.click());
   expect(onEditDraft).toHaveBeenCalledExactlyOnceWith(block);
 });

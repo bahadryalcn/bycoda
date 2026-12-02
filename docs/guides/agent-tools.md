@@ -884,8 +884,9 @@ its untrusted tool definitions. A connection pinned in Settings loads with the
 next session, where its native tools are available. Provider-only connections
 use the provider's own sign-in. Crew and delegation permissions scope the results.
 
-Tools the server marks read-only run directly. Any other tool needs approval in the
-conversation, showing the server, the tool and its arguments with secrets removed.
+External MCP tool calls in a supervised conversation need owner approval, including
+tools the server marks read-only. The approval shows the server, the tool and its
+arguments with secrets removed.
 An approval holds for that tool for the rest of the conversation, and is dropped on
 restart. A session with Host-verified full access skips the prompt; a headless session
 with no desktop to ask is denied. A revoked session cannot use an approval given
@@ -940,4 +941,4 @@ request can open in the destination window.
 
 Required approvals appear inside the source conversation when it is visible, or in an application confirmation when it is not. SSH, MCP tool calls, desktop actions, management, Inbox, Room delegation, file access, privacy recovery and quit confirmations use this flow. The exact target and operation remain visible. Expired requests, closed source windows and changed privacy scope cannot authorize work. Application-owned approvals never fall back to an operating-system or browser confirmation dialog; system permission prompts and file pickers remain platform-owned.
 
-Full access reuses execution permission for saved SSH commands, non-read-only MCP tool calls and application operations such as commit, stage, file writes, push, merge, social sends, Inbox comments, reviews and pull request actions, Jira board moves and transitions, and task delete, transfer or note resolve in the original coding session. A push or merge to main, a pull request merge, a social send or an Inbox comment or review still asks while the matching exception (**Push to main**, **Send messages**) is ticked under Settings, Assistant, Access. An operation that skipped the prompt is marked in its receipt as approved by Full access. It does not grant credentials, clipboard or physical input, persistent file access, privacy changes or delegation. Those decisions keep their existing approval boundaries.
+Full access reuses execution permission for saved SSH commands, external MCP tool calls and application operations such as commit, stage, file writes, push, merge, social sends, Inbox comments, reviews and pull request actions, Jira board moves and transitions, and task delete, transfer or note resolve in the original coding session. A push or merge to main, a pull request merge, a social send or an Inbox comment or review still asks while the matching exception (**Push to main**, **Send messages**) is ticked under Settings, Assistant, Access. An operation that skipped the prompt is marked in its receipt as approved by Full access. It does not grant credentials, clipboard or physical input, persistent file access, privacy changes or delegation. Those decisions keep their existing approval boundaries.

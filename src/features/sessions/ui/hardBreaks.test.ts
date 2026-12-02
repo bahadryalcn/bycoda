@@ -34,8 +34,7 @@ describe("AgentMarkdown hard breaks", () => {
   it("breaks between lines that are each a single inline element", () => {
     expect(render("*a*\n*b*")).toContain("<em>a</em><br/><em>b</em>");
     expect(render("`a`\n`b`")).toMatch(
-      // Each inline code value carries its adjacent copy control inside the wrapper.
-      /<code\b[^>]*>a<\/code>(?:(?!<br\/>).)*<\/span><br\/><span\b[^>]*><code\b[^>]*>b<\/code>/,
+      /<button\b[^>]*data-inline-code-value="a"[^>]*><code\b[^>]*>a<\/code><\/button><br\/><button\b[^>]*data-inline-code-value="b"[^>]*><code\b[^>]*>b<\/code><\/button>/,
     );
     expect(render("[a](https://x.com)\n[b](https://y.com)")).toMatch(/<\/a><br\/><a/);
   });
@@ -44,7 +43,7 @@ describe("AgentMarkdown hard breaks", () => {
   // belongs to the line the next element begins.
   it.each([
     ["emphasis", "*second*", "<em>"],
-    ["inline code", "`second`", '<span class="inline-flex'],
+    ["inline code", "`second`", "<button "],
     ["a link", "[second](https://x.com)", "<a "],
   ])("keeps the line %s opens after the break that precedes it", (_what, text, opener) => {
     const markup = render(`first\n${text}`);

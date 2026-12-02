@@ -171,12 +171,12 @@ it("routes both density choices to their owners", () => {
   expect(state.update).toHaveBeenCalledWith({ density: "compact" });
 });
 
-it("keeps the model/branch switches under Row density without a second preview", () => {
+it("keeps the provider and branch switches under Row density without a second preview", () => {
   render();
   const densityRow = host.querySelector('[data-row="Row density"]')!;
   expect(densityRow.querySelector(".sidebar-row-preview")).toBeNull();
   const model = densityRow.querySelector('[role="switch"][aria-checked]') as HTMLButtonElement;
-  expect(model.textContent).toContain("Show model");
+  expect(model.textContent).toBe("Providers");
   act(() => model.click());
   expect(state.update).toHaveBeenCalledWith({ showModel: false });
   const branch = [...densityRow.querySelectorAll<HTMLButtonElement>('[role="switch"]')].find((el) =>

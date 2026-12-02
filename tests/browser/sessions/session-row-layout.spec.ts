@@ -45,7 +45,8 @@ test("folder appearance changes and resets the card background and icon", async 
       await page.keyboard.press("Escape");
       await page.screenshot({ path: path.join(directory, `folder-card-${theme}-${width}.png`) });
       await folder.locator("[data-folder-row]").click({ button: "right" });
-      await iconDisclosure.click();
+      await iconDisclosure.press("Space");
+      await expect(iconDisclosure).toHaveAttribute("aria-expanded", "true");
       await menu.getByRole("button", { name: "Use default", exact: true }).click();
       await expect(folder.locator("[data-project-icon-label]")).toHaveCount(0);
       await menu.getByRole("checkbox", { name: "Group header", exact: true }).click();
@@ -132,6 +133,7 @@ for (const [theme, width] of ["dark", "light"].flatMap((theme) =>
     await title.focus();
     const detail = page.getByRole("tooltip");
     await expect(detail.getByText("Office", { exact: true })).toBeVisible();
+    await expect(detail.getByRole("listitem")).toHaveText("Codex");
     await expect(title).toHaveAttribute("aria-describedby", (await detail.getAttribute("id"))!);
     await page.screenshot({ path: path.join(directory, `${theme}-${width}-detail.png`) });
     await title.press("Enter");

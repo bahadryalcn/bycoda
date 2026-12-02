@@ -125,11 +125,15 @@ describe("ConversationExternalMcp", () => {
     expect(tools.list).toHaveBeenCalledWith(expect.anything(), { query: "f" });
   });
 
-  it("runs read-only tools without a prompt", async () => {
+  it("runs a read-annotated tool only after the owner approves", async () => {
     const { mcp, tools, desktop, context } = fixture({ kind: "read" });
+    desktop.call.mockImplementationOnce(async () => {
+      expect(tools.call).not.toHaveBeenCalled();
+      return { approved: true };
+    });
     const result = (await mcp.call("mcp.tools.call", callArgs, context())) as { untrusted: true };
     expect(result.untrusted).toBe(true);
-    expect(desktop.call).not.toHaveBeenCalled();
+    expect(desktop.call).toHaveBeenCalledOnce();
     expect(tools.call).toHaveBeenCalledWith(expect.anything(), {
       server: "fs",
       tool: "write",

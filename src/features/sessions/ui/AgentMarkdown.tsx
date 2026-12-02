@@ -1331,15 +1331,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
       onOpenFile: onOpenFile ? openFile : undefined,
       onFileContextMenu,
     }),
-    [
-      cwd,
-      documentPath,
-      resolveInMessage,
-      streaming,
-      onOpenFile,
-      openFile,
-      onFileContextMenu,
-    ],
+    [cwd, documentPath, resolveInMessage, streaming, onOpenFile, openFile, onFileContextMenu],
   );
   const remarkPlugins = useMemo<PluggableList>(
     () => [

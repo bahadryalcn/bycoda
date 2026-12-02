@@ -100,6 +100,7 @@ describe("historyWithLiveSessions", () => {
     );
     expect(rows[0].providerHistory).toEqual({
       providers: ["claude", "codex"],
+      stages: ["claude", "codex"],
       activeHarness: "codex",
       activeModel: "GPT",
       handedOffFrom: "claude",

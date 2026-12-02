@@ -323,7 +323,9 @@ it("advertises and reads the saved project defaults and model routing on mobile 
     expect(hostRpcSupported(method, mobile.hello.capabilities), method).toBe(true);
   }
   await expect(mobile.call("providerDefaults.get")).resolves.toEqual(saved);
-  await expect(mobile.call("modelRouting.get")).resolves.toEqual(await f.callHttp("modelRouting.get"));
+  await expect(mobile.call("modelRouting.get")).resolves.toEqual(
+    await f.callHttp("modelRouting.get"),
+  );
 });
 
 it("binds native emergency Stop to the authenticated owner over WS and strict HTTP fallback", async () => {
