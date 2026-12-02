@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.45]
+
+### Fixed
+
+- The usage bar and Accounts no longer report Claude as signed out on a Mac that keeps an older signed-out Keychain item under another account.
+- Packaging the Host retries a stalled Node runtime download instead of failing the release.
+
 ## [0.7.44]
 
 ### Fixed
