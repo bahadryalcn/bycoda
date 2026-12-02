@@ -5095,6 +5095,9 @@ it("reopens a cached conversation with its messages, without a loading view or a
   await render();
   await conversationLoaded();
   await act(async () => root.unmount());
+  // A follow-up read of the first view can still be in flight on a slow runner; count from
+  // after it settles so only the reopened view's reads are measured.
+  await vi.waitFor(() => expect(readResults()).not.toContain("incomplete"));
   root = createRoot(container);
   let release!: () => void;
   syncDelay = new Promise<void>((resolve) => {

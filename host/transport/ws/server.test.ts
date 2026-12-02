@@ -1322,16 +1322,18 @@ describe("WS framing and orderly disposal", () => {
 
     it("treats any inbound frame, not only a pong, as liveness", async () => {
       const host = await fixture({
-        limits: { heartbeatIntervalMs: 5, heartbeatResponseTimeoutMs: 40 },
+        limits: { heartbeatIntervalMs: 5, heartbeatResponseTimeoutMs: 150 },
       });
       const client = host.connect({ autoPong: false });
       const ping = new Promise((resolve) => client.socket.once("ping", resolve));
       await client.opened;
       expect(await client.hello("hello-acks")).toHaveProperty("result");
       await ping;
-      for (let index = 0; index < 8; index += 1) {
+      // The frames span more than twice the response timeout, so only inbound-frame liveness
+      // keeps the socket open, while each gap stays well inside it on a slow runner.
+      for (let index = 0; index < 12; index += 1) {
         expect(await client.request(`ack-${index}`, "connection.probe")).toHaveProperty("result");
-        await new Promise((resolve) => setTimeout(resolve, 20));
+        await new Promise((resolve) => setTimeout(resolve, 30));
       }
       expect(client.socket.readyState).toBe(WebSocket.OPEN);
     });
