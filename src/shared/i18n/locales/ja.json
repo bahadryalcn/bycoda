@@ -2219,7 +2219,6 @@
   "Steer": "ステアリング",
   "Edit queued message": "キューに入れられたメッセージを編集する",
   "Remove queued message": "キューに入れられたメッセージを削除する",
-  "Sent one at a time when the host finishes this turn, while {p0} is open.": "{p0} が開いている間に、ホストがこのターンを終了するときに一度に 1 つずつ送信されます。",
   "Drop files to attach": "ファイルをドロップして添付する",
   "Select a branch or worktree to continue…": "続行するにはブランチまたはワークツリーを選択してください…",
   "Add a note, or send to start…": "メモを追加するか、送信して開始してください…",

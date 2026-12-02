@@ -1,6 +1,11 @@
 import { z } from "zod";
 import * as dto from "../../../src/shared/model/host-contracts/git";
-import { assertDomainAuthority, type HostDomainContext } from "../context";
+import {
+  assertDomainAuthority,
+  HostDomainAuthorizationError,
+  HostDomainOutcomeError,
+  type HostDomainContext,
+} from "../context";
 
 type Scope = "local" | "exclusive";
 /** Index and commit writes: they never rewrite working files, so agents can keep running. */
@@ -138,9 +143,16 @@ export function createHostGitService(ports: HostGitServicePorts) {
     index: (p: unknown, c: HostDomainContext, o: Options = {}) =>
       read(dto.GitReadParamsSchema, p, c, o, (cwd) => ports.index(cwd)),
     generateText: (p: unknown, c: HostDomainContext, o: Options = {}) =>
-      read(dto.GitGenerateTextParamsSchema, p, c, o, (cwd, params) => {
+      read(dto.GitGenerateTextParamsSchema, p, c, o, async (cwd, params) => {
         if (!ports.generateText) throw new Error("Git text generation is unavailable on this Host");
-        return ports.generateText(cwd, params, () => assertDomainAuthority(c));
+        try {
+          return await ports.generateText(cwd, params, () => assertDomainAuthority(c));
+        } catch (error) {
+          if (error instanceof HostDomainAuthorizationError || !(error instanceof Error)) throw error;
+          // Generation never touches the checkout, so a provider failure (quota, missing
+          // provider) is definitive and the owner sees its own message.
+          throw new HostDomainOutcomeError(error.message, "not-sent", { cause: error });
+        }
       }),
     fileDiff: (p: unknown, c: HostDomainContext, o: Options = {}) =>
       read(dto.GitFileDiffParamsSchema, p, c, o, (cwd, params) =>

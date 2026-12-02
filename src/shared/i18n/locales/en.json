@@ -2606,7 +2606,6 @@
   "Steer": "Steer",
   "Edit queued message": "Edit queued message",
   "Remove queued message": "Remove queued message",
-  "Sent one at a time when the host finishes this turn, while {p0} is open.": "Sent one at a time when the host finishes this turn, while {p0} is open.",
   "Drop files to attach": "Drop files to attach",
   "Select a branch or worktree to continue…": "Select a branch or worktree to continue…",
   "Add a note, or send to start…": "Add a note, or send to start…",

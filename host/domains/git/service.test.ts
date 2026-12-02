@@ -86,6 +86,19 @@ it("checks the generation checkout and rejects revoked readers before returning 
     f.service.generateText({ projectId: "project", kind: "commit" }, f.context),
   ).rejects.toThrow();
 });
+it("reports a provider failure as a definitive outcome with its own message", async () => {
+  const f = await fixture();
+  f.ports.generateText = vi.fn(async () => {
+    throw new Error("You've hit your usage limit.");
+  });
+  await expect(
+    f.service.generateText({ projectId: "project", kind: "commit" }, f.context),
+  ).rejects.toMatchObject({
+    name: "HostDomainOutcomeError",
+    message: "You've hit your usage limit.",
+    delivery: "not-sent",
+  });
+});
 it("rejects foreign checkout and traversal before any owner mutation", async () => {
   const f = await fixture(),
     other = await fixture();

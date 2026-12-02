@@ -39,7 +39,6 @@ import { useT } from "../../../shared/i18n";
 import type { QueueAction } from "../model/queueAction";
 import type { Attachment } from "../model/session";
 import "./chat-controls.css";
-import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
 import { GripVertical, Pause, Pencil, Play, Trash2 } from "../../../shared/ui/icons";
 import {
   useEffect,
@@ -976,13 +975,6 @@ export function MessageQueue({
         ))}
         {!delivery && activeFeedback?.error ? (
           <InlineError inset="row">{activeFeedback.text}</InlineError>
-        ) : null}
-        {remote ? (
-          <InfoTooltip>
-            {t("Sent one at a time when the host finishes this turn, while {p0} is open.", {
-              p0: PRODUCT_IDENTITY.displayName,
-            })}
-          </InfoTooltip>
         ) : null}
       </div>
       {editingMessage ? (
