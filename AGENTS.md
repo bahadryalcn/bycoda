@@ -51,6 +51,8 @@ Read in proportion to the tier; links are for when the change touches that area.
   component catalog `docs/reference/ui-components.md`; read the JSDoc of each shared
   component you use. For T2 or new UI patterns also `docs/reference/DESIGN.md`.
 - Verification commands: `docs/reference/testing.md`, "Order of verification".
+- Release, CI, test or migration work: `docs/reference/failure-log.md`. When a run,
+  release or test fails for a new reason, add its rule there with the fix.
 
 # How to change code
 

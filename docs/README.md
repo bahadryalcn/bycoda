@@ -54,6 +54,7 @@
 - [Quality tooling](reference/quality.md): offline evals, advisory context/usage reports and dependency patch governance.
 - [Platform foundation](reference/platform-foundation.md): module ownership, build inputs and release gates.
 - [Release operations](reference/releases.md): exact-source candidates, package proof, opt-in preview and cache.
+- [Failure log](reference/failure-log.md): mistakes that already cost time, each with the rule that prevents it.
 - [Repository operations](reference/platform-operations.md): staged checks, hooks, advisory reports and bounded Linux retry.
 - [Windows diagnostics](reference/windows-diagnostics.md): exact-file manual source checks and retained receipts.
 - [Windows CI runners](reference/windows-runners.md): isolated local execution, warm caches, admission and activation.
