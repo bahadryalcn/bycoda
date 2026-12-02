@@ -52,7 +52,10 @@ export async function readClaudeKeychain(
   if ((options.platform ?? process.platform) !== "darwin") return null;
   const run = options.run ?? runSecurity;
   const service = claudeKeychainService(configDir);
-  const attempts = [[], ["-a", keychainUser()], ["-a", FALLBACK_USER]];
+  // Claude Code writes under the login user, so that item goes first: an unqualified lookup can
+  // return an older signed-out item left under another account and hide a valid sign-in.
+  const user = keychainUser();
+  const attempts = [["-a", user], ...(user === FALLBACK_USER ? [] : [["-a", FALLBACK_USER]]), []];
   for (const account of attempts) {
     const secret = await run(
       ["find-generic-password", "-s", service, ...account, "-w"],
