@@ -412,6 +412,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   /** Discovery reads metadata only. The model must explicitly describe a connection to index it. */
   async managedCatalog(ctx: ExternalMcpContext, readOnly: boolean, indexId?: string) {
     const { defs, cwd } = await this.visible(ctx);
+    const requiresOwnerApproval = !readOnly && ctx.runtimeMode !== "full-access";
     const policy =
       ctx.wiresHostedServers && !ctx.wiredServerNames
         ? await this.options.hub.loadingPolicy()
@@ -438,7 +439,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
             (await this.options.hub.redactDiscovery?.(cwd, discovered)) ?? discovered;
           const seen = new Set<string>();
           const tools = sanitized.flatMap((tool, index) => {
-            // The server's own annotation decides, read from the unredacted definition.
+            // Read grant visibility uses the annotation from the unredacted definition.
             const access = toolAccess(discovered[index]);
             if (
               (readOnly && access !== "read") ||
@@ -449,7 +450,7 @@ export class HubExternalMcpTools implements ExternalMcpTools {
             )
               return [];
             seen.add(tool.name);
-            return [managedExternalTool(def.name, tool, access)];
+            return [managedExternalTool(def.name, tool, access, requiresOwnerApproval)];
           });
           return { ...connection, indexed: !!peek, tools };
         } catch {

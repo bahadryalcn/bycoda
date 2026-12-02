@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Agents start with a smaller set of bycoda tools and find the others by search.
 - A project's MCP connection replaces the global one for the same server.
+- A call to an external MCP tool in a supervised conversation asks for your approval, including tools the server marks read-only. Full access still skips the prompt.
 - Setup and Settings offer the same data sharing choices: Do not send, Ask every time and Send every time.
 - Session rows are more compact.
 - After you stop a turn, Resume replaces Send. Groups of tool steps stay folded while they run, and a bold italic value copies with one click.

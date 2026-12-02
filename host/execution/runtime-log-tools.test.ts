@@ -10,6 +10,7 @@ import type { AddressInfo } from "node:net";
 import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { HostChildBackend } from "../child-backend";
+import { HUB_CALL } from "../conversation/tool-management";
 import type { HarnessProcessReceipt } from "../../src/shared/model/harnessProcess";
 import { sessionCaller } from "../sessions/session-caller";
 import { RuntimeLogsService } from "./runtime-logs";
@@ -424,36 +425,25 @@ describe("Bundled runtime log CLI and MCP transport", () => {
           const principal = await s.access.principalForToken(token);
           if (!principal) throw new Error("Invalid grant.");
           const rpc = JSON.parse(raw);
-          if (request.url === "/mcp/runtime-logs") {
-            expect(rpc).toMatchObject({
-              method: "tools/call",
-              params: { name: "runtime_logs_read" },
-            });
-            const query = runtimeLogToolQuery("read", rpc.params.arguments, principal);
-            response.end(
-              JSON.stringify({
-                jsonrpc: "2.0",
-                id: rpc.id,
-                result: {
-                  content: [{ type: "text", text: JSON.stringify(logs.read(query)) }],
-                },
-              }),
-            );
-            return;
+          expect(request.url).toBe("/mcp/runtime-logs");
+          expect(rpc).toMatchObject({ method: "tools/call", params: { name: HUB_CALL } });
+          const { id, input } = rpc.params.arguments;
+          expect(["runtime-logs:read", "runtime-logs:sources"]).toContain(id);
+          const action = id.slice("runtime-logs:".length);
+          let result;
+          try {
+            const query = runtimeLogToolQuery(action, input, principal);
+            const data = action === "sources" ? logs.sources(query) : logs.read(query);
+            result = { content: [{ type: "text", text: JSON.stringify(data) }] };
+          } catch (error) {
+            result = {
+              isError: true,
+              content: [
+                { type: "text", text: error instanceof Error ? error.message : String(error) },
+              ],
+            };
           }
-
-          if (
-            rpc.method !== "runtimeLogs.tools.call" ||
-            rpc.environmentId !== s.store.environmentId ||
-            rpc.version !== HOST_PROTOCOL_VERSION
-          )
-            throw new Error("Unsupported request.");
-          const query = runtimeLogToolQuery(rpc.params.action, rpc.params.input, principal);
-          response.end(
-            JSON.stringify({
-              result: rpc.params.action === "sources" ? logs.sources(query) : logs.read(query),
-            }),
-          );
+          response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result }));
         } catch (error) {
           response
             .writeHead(400)
@@ -504,11 +494,8 @@ describe("Bundled runtime log CLI and MCP transport", () => {
         });
         child.stdin.end(input);
       });
-    const cli = await run(
-      "runtime-logs",
-      ["read", "--input", "-"],
-      JSON.stringify({ levels: ["error"] }),
-    );
+    const call = { id: "runtime-logs:read", input: { levels: ["error"] } };
+    const cli = await run("runtime-logs", ["call", "--input", "-"], JSON.stringify(call));
     expect(cli.code).toBe(0);
     expect(
       JSON.parse(cli.stdout).result.entries.map((entry: { message: string }) => entry.message),
@@ -516,7 +503,7 @@ describe("Bundled runtime log CLI and MCP transport", () => {
     const mcp = await run(
       "runtime-logs-mcp",
       [],
-      `${JSON.stringify({ id: 1, method: "tools/call", params: { name: "runtime_logs_read", arguments: { levels: ["error"] } } })}\n`,
+      `${JSON.stringify({ id: 1, method: "tools/call", params: { name: HUB_CALL, arguments: call } })}\n`,
     );
     expect(mcp.code).toBe(0);
     expect(JSON.parse(JSON.parse(mcp.stdout).result.content[0].text)).toEqual(
@@ -528,8 +515,8 @@ describe("Bundled runtime log CLI and MCP transport", () => {
     expect(cli.stdout + cli.stderr + mcp.stdout + mcp.stderr).not.toContain(grant.token);
     const forged = await run(
       "runtime-logs",
-      ["sources", "--input", "-"],
-      JSON.stringify({ projectId: s.other.id }),
+      ["call", "--input", "-"],
+      JSON.stringify({ id: "runtime-logs:sources", input: { projectId: s.other.id } }),
     );
     expect(forged.code).toBe(1);
     expect(JSON.parse(forged.stdout).error).toContain("assigned by the host");

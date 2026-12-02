@@ -38,28 +38,30 @@ export function MarkdownInlineCopy(props: ComponentProps<"div">) {
         copy(link);
     },
   });
-  const handleCopy = useStableCallback((event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
-    if (event.defaultPrevented) return;
-    const element = event.currentTarget;
-    if (event.type === "click") {
-      const value = element.dataset.inlineCodeValue;
+  const handleCopy = useStableCallback(
+    (event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>) => {
+      if (event.defaultPrevented) return;
+      const element = event.currentTarget;
+      if (event.type === "click") {
+        const value = element.dataset.inlineCodeValue;
+        if (!value) return;
+        const selection = event.detail > 0 ? element.ownerDocument.getSelection() : null;
+        if (selection && !selection.isCollapsed && selection.containsNode(element, true)) return;
+        copy({ element, value });
+        return;
+      }
+      const value = element.dataset.inlineCodeLink;
       if (!value) return;
-      const selection = event.detail > 0 ? element.ownerDocument.getSelection() : null;
-      if (selection && !selection.isCollapsed && selection.containsNode(element, true)) return;
-      copy({ element, value });
-      return;
-    }
-    const value = element.dataset.inlineCodeLink;
-    if (!value) return;
-    if ("key" in event) {
-      if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
-      setLink({ element, value });
-      menu.trigger?.onKeyDown(event);
-    } else if (event.type === "contextmenu") {
-      setLink({ element, value });
-      menu.trigger?.onContextMenu(event);
-    }
-  });
+      if ("key" in event) {
+        if (event.key !== "ContextMenu" && !(event.shiftKey && event.key === "F10")) return;
+        setLink({ element, value });
+        menu.trigger?.onKeyDown(event);
+      } else if (event.type === "contextmenu") {
+        setLink({ element, value });
+        menu.trigger?.onContextMenu(event);
+      }
+    },
+  );
   const validTarget =
     target?.element.isConnected &&
     (target.element.dataset.inlineCodeValue ?? target.element.dataset.inlineCodeLink) ===

@@ -49,7 +49,7 @@ import { resolveTranscriptSelection, type TranscriptSelection } from "../model/t
 import { useCopyFeedback } from "../../../shared/hooks/useCopyFeedback";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import { INTERRUPT_MESSAGE, isTurnInterruptMessage } from "../model/inFlight";
-import { isOwnerStopNotice, stoppedRepliesWithoutNotice } from "../model/turnInterruption";
+import { isOwnerStopNotice } from "../model/turnInterruption";
 import { isSessionErrorBlock } from "../model/sessionIssue";
 import { filterDisplayedBlocks, type DisplayFilterFrame } from "../model/transcriptDisplayFilter";
 import {
@@ -438,7 +438,6 @@ function AgentTranscriptComponent({
   }, [seenOutput, blocks]);
   const [turnCache] = useState(() => new TranscriptTurnCache());
   const turns = turnCache.group(blocks, managed);
-  const stoppedReplies = stoppedRepliesWithoutNotice(turns);
   // Turns whose folded work the reader has opened, by turn id.
   const [openWork, setOpenWork] = useState<Record<string, boolean>>(() => retained?.openWork ?? {});
   const toggleWork = useCallback((turnId: string, currentlyOpen: boolean) => {
@@ -875,7 +874,7 @@ function AgentTranscriptComponent({
                 }
                 managed={managed}
                 settled={settled}
-                showStoppedStatus={stoppedReplies.has(turn)}
+                showStoppedStatus={turnCache.showsStoppedStatus(turn[0].id)}
                 live={live}
                 activeTurnVisible={visible && !settled}
                 workMovedOn={!settled && turns.slice(index + 1).some(hasTurnOutput)}

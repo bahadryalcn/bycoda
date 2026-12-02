@@ -189,7 +189,7 @@ describe("headless session names", () => {
   it("never accepts a caller-supplied session name", () => {
     expect(() =>
       validateSessionConversationTool("headless.page", { session: "bcother-main" }),
-    ).toThrow("Unknown or protected field");
+    ).toThrow("headless.page: unknown or protected field");
     for (const label of ["Main", "../x", "abcdefghijklm", ""])
       expect(() => validateSessionConversationTool("headless.page", { label }), label).toThrow();
     expect(() => validateSessionConversationTool("headless.close", { label: "a-1" })).not.toThrow();

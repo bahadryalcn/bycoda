@@ -377,6 +377,27 @@ it("scopes the gateway and treats upstream read annotations as unverified", asyn
     requestId: "g2",
   });
   expect(denied.body.result.content[0].text).toContain("Unknown or unavailable tool ID.");
+  const supervised = await s.engine.command({
+    type: "create",
+    commandId: "external-supervised",
+    workspaceMode: "current",
+    projectId: s.project.id,
+    harness: "codex",
+    model: "fixture",
+    runtimeMode: "supervised",
+  });
+  const supervisedGrant = await s.server.conversationAccess.issueSessionGrant(supervised.sessionId);
+  const description = await s.hub(supervisedGrant.token, HUB_DESCRIBE, { ids: [readId] });
+  expect(JSON.parse(description.body.result.structuredContent.data.content).tools).toMatchObject([
+    { id: readId, authorization: { legacyScope: "read", requirement: "native-owner-approval" } },
+  ]);
+  const unapprovedRead = await s.hub(supervisedGrant.token, HUB_CALL, { id: readId, input: {} });
+  expect(unapprovedRead.body.result).toMatchObject({
+    isError: true,
+    content: [
+      { type: "text", text: expect.stringContaining("owner approval needs the bycoda desktop") },
+    ],
+  });
   const owner = await s.engine.command({
     type: "create",
     commandId: "external-owner",
@@ -520,7 +541,7 @@ it("asks the owner before invoking a write through a wired HTTP connection", asy
   const denied = await call();
   expect(denied.status).toBe(200);
   expect(denied.body.result).toMatchObject({ isError: true });
-  expect(denied.body.result.content[0].text).toContain("Owner denied this MCP write.");
+  expect(denied.body.result.content[0].text).toContain("Owner denied this MCP call.");
   expect(approve).toHaveBeenCalledWith(
     "mcp.call.authorize",
     expect.objectContaining({ server: name, tool: "update" }),

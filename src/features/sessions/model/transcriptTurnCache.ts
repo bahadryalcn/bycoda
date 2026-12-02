@@ -6,6 +6,7 @@ import {
 import type { Block } from "./session";
 import { coveredHandoffBlocks } from "./modelSwitchHistory";
 import { groupTurnItems, groupTurnsStable, type TurnItem } from "./transcriptActivity";
+import { stoppedReplyIdsWithoutNotice } from "./turnInterruption";
 
 /** Reuse unchanged history while immutable updates replace the live blocks. */
 export class TranscriptTurnCache {
@@ -13,6 +14,7 @@ export class TranscriptTurnCache {
   private managed = false;
   private grouped: Block[][] = [];
   private turns: Block[][] = [];
+  private stoppedReplyIds: ReadonlySet<string> = new Set();
   private coveredHandoffs = new Set<Block>();
   private items = new WeakMap<Block[], Map<boolean, TurnItem[]>>();
 
@@ -37,10 +39,19 @@ export class TranscriptTurnCache {
         : grouped;
       if (groupingChanged || !shallowArrayEqual(shown, this.turns)) this.turns = shown;
     }
+    // Only a system block's text can add or remove an explicit Stop notice.
+    // A streaming reply can replace its turn array, so keep the result by prompt ID.
+    if (!update || (update.kind === "text" && blocks[update.index].role === "system")) {
+      this.stoppedReplyIds = stoppedReplyIdsWithoutNotice(this.turns);
+    }
     this.grouped = grouped;
     this.blocks = blocks;
     this.managed = managed;
     return this.turns;
+  }
+
+  showsStoppedStatus(promptId: string): boolean {
+    return this.stoppedReplyIds.has(promptId);
   }
 
   private live?: { key: string; turn: Block[]; items: TurnItem[] };

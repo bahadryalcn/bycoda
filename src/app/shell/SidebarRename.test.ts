@@ -983,15 +983,22 @@ describe("sidebar session IDs", () => {
 
 describe("sidebar session rename", () => {
   it("edits the title inside its existing project and status row", () => {
+    props.sessions = [{ ...props.sessions[0], branch: "fix/title" }];
     act(render);
     const row = card();
-    const project = row.querySelector("[data-session-row-project]")?.textContent;
-    // The project's own list still names the project on each card.
-    expect(project).toContain("project");
+    const list = container.querySelector("[data-session-list]");
+    const header = row.querySelector("[data-session-row-header]")!;
+    const status = header.querySelector("[data-session-working-badge]")!;
+    const branch = row.querySelector("[data-session-row-branch]")!;
+    expect(list?.contains(row)).toBe(true);
+    expect(status.textContent).toContain("Working");
+    expect(branch.textContent).toContain("fix/title");
     const input = startRename();
     expect(card()).toBe(row);
-    expect(row.querySelector("[data-session-row-project]")?.textContent).toBe(project);
-    expect(row.querySelector("[data-session-rename]")?.contains(input)).toBe(true);
+    expect(row.closest("[data-session-list]")).toBe(list);
+    expect(header.querySelector("[data-session-working-badge]")).toBe(status);
+    expect(row.querySelector("[data-session-row-branch]")).toBe(branch);
+    expect(header.querySelector("[data-session-rename]")?.contains(input)).toBe(true);
     act(() => input.click());
     expect(props.onSelectSession).not.toHaveBeenCalled();
     expect(renameInput()).toBe(input);
@@ -1506,8 +1513,10 @@ describe("sidebar orchestration card", () => {
     expect(card().dataset.orchestrationCard).toBe("true");
     // The lead card carries the sidebar's ordinary active treatment (the shared ActionHost selected fill).
     expect(card().hasAttribute("data-selected")).toBe(true);
-    // The lead names its own model, like every agent row beneath it.
-    expect(card().textContent).toContain("GPT-5.6-Sol");
+    expect(
+      card().querySelector('[data-session-provider="codex"][data-provider-active="true"]'),
+    ).not.toBeNull();
+    expect(card().textContent).not.toContain("GPT-5.6-Sol");
     expect(card().textContent).not.toContain("Orchestrator");
     const orchestrationIcon = card().querySelector<HTMLButtonElement>("[data-orchestration-icon]");
     expect(orchestrationIcon).not.toBeNull();
@@ -1530,8 +1539,14 @@ describe("sidebar orchestration card", () => {
     expect(rowActions?.contains(orchestrationIcon)).toBe(false);
     expect(rowActions?.contains(pullRequest)).toBe(false);
     // Commands stay in the header; linked work and orchestration retain footer ownership.
-    expect(card().querySelector("[data-session-row-project]")?.contains(archive)).toBe(true);
+    expect(card().querySelector("[data-session-row-header]")?.contains(archive)).toBe(true);
     expect(orchestrationIcon?.parentElement?.lastElementChild).toBe(orchestrationIcon);
+    act(() => orchestrationIcon!.focus());
+    const detail = document.querySelector('[data-hover-card][aria-label="Subagents"]');
+    expect(detail?.querySelector('[data-provider-active="true"]')?.closest("li")?.textContent).toBe(
+      "Codex · GPT-5.6-Sol",
+    );
+    act(() => orchestrationIcon!.blur());
     act(() => archive.click());
     expect(props.onArchiveSession).toHaveBeenCalledExactlyOnceWith(lead.id, true);
     expect(props.onSelectSession).not.toHaveBeenCalled();
@@ -1750,8 +1765,9 @@ describe("sidebar linked work item updates", () => {
     const archive = card().querySelector('[aria-label^="Archive "]');
     const pullRequest = card().querySelector('[aria-label="Open PR #42"]');
     expect(card().querySelectorAll('img[alt=""]')).toHaveLength(1);
+    expect(card().querySelectorAll('[aria-label="Open PR #42"]')).toHaveLength(1);
     expect(rows.item(rows.length - 1)?.contains(pullRequest)).toBe(true);
-    expect(card().querySelector("[data-session-row-project]")?.contains(archive)).toBe(true);
+    expect(card().querySelector("[data-session-row-header]")?.contains(archive)).toBe(true);
     expect(archive?.parentElement).not.toBe(pullRequest?.parentElement);
   });
 
@@ -2758,15 +2774,13 @@ it.each(["standard", "compact", "detailed"] as const)(
     props.sessions = [{ ...props.sessions[0], cwd }];
     act(render);
     const provider = card().querySelector('[data-session-provider="codex"]')!;
-    const marker = provider.parentElement?.previousElementSibling;
-    expect(marker?.getAttribute("aria-label")).toBe("On another machine");
-    expect(marker?.querySelector("svg.lucide-server")).not.toBeNull();
-    if (density !== "compact") {
-      expect(card().querySelector("[data-session-row-project]")?.textContent).toContain("project");
-      expect(card().querySelector("[data-session-row-project]")?.textContent).not.toContain(
-        "tailm",
-      );
-    }
+    const marker = card().querySelector('[role="img"][aria-label="On another machine"]')!;
+    expect(marker.querySelector("svg.lucide-server")).not.toBeNull();
+    expect(marker.textContent).toBe("");
+    expect(marker.compareDocumentPosition(provider) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(card().textContent).not.toContain("tailm");
   },
 );
 
@@ -3012,7 +3026,7 @@ it("drops a repository prefix that repeats the project in detailed rows", () => 
     act(render);
     expect(branchRow()).toContain("fix/audit");
     expect(branchRow()).not.toContain("project/fix/audit");
-    expect(card().querySelector("[data-session-row-project] svg")).not.toBeNull();
+    expect(card().querySelector("[data-session-row-branch] svg.lucide-git-branch")).not.toBeNull();
     props.sessions = [{ ...props.sessions[0], repo: "acme/widgets", branch: "fix/audit" }];
     act(render);
     expect(branchRow()).toContain("acme/widgets/fix/audit");

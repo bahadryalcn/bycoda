@@ -184,6 +184,7 @@ export function managedExternalTool(
     annotations?: Record<string, unknown>;
   },
   scope: "read" | "write",
+  requiresOwnerApproval: boolean,
 ): ManagedTool {
   const description = tool.description ?? "";
   const entry: Omit<ManagedTool, "fingerprint"> = {
@@ -199,7 +200,7 @@ export function managedExternalTool(
     authorizationScope: scope,
     authorization: {
       legacyScope: scope,
-      requirement: scope === "read" ? "existing-host-gates" : "native-owner-approval",
+      requirement: requiresOwnerApproval ? "native-owner-approval" : "existing-host-gates",
     },
     effects: [scope === "read" ? "read" : "external-write"],
     retry: {

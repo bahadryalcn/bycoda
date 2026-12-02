@@ -165,9 +165,9 @@ export class ConversationExternalMcp {
   ): Promise<unknown> {
     const server = String(args.server);
     const tool = String(args.tool);
-    // An unclassifiable tool is treated as a write by the hub; a classify failure never runs the call.
-    const kind = await this.tools().classify(ctx, server, tool);
-    if (kind === "write" && context.runtimeMode !== "full-access")
+    // Resolve the tool in scope before approval. Upstream annotations cannot waive session approval.
+    await this.tools().classify(ctx, server, tool);
+    if (context.runtimeMode !== "full-access")
       await this.requireApproval(ctx, server, tool, args, context);
     if (!(await context.authorized())) throw new Error(REVOKED);
     const result = await this.tools().call(
@@ -218,7 +218,7 @@ export class ConversationExternalMcp {
       );
       this.asking.set(flight, pending);
     }
-    if (!(await pending)) throw new Error("Owner denied this MCP write. Do not retry it.");
+    if (!(await pending)) throw new Error("Owner denied this MCP call. Do not retry it.");
     if (!(await context.authorized())) throw new Error(REVOKED);
   }
 
@@ -243,10 +243,10 @@ export class ConversationExternalMcp {
         context.authorized,
       );
     } catch (error) {
-      // Headless or offline desktop: nothing can ask the owner, so the write is denied.
+      // A headless or offline desktop cannot ask the owner.
       if (error instanceof Error && error.message === REVOKED) throw error;
       if (!(await context.authorized())) throw new Error(REVOKED);
-      throw new Error("MCP write approval unavailable: owner approval needs the bycoda desktop.");
+      throw new Error("MCP call approval unavailable: owner approval needs the bycoda desktop.");
     }
     // Revocation wins over an approval the owner gave while the dialog was open.
     if (!(await context.authorized())) throw new Error(REVOKED);

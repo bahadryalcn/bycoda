@@ -86,8 +86,8 @@ describe("headless native command guidance", () => {
     // The real checkpoint preparation can exceed one second on Windows.
     await vi.waitFor(() => expect(turns).toHaveLength(1), { timeout: 10_000 });
     expect(turns[0].input.text).toBe(text);
-    expect(turns[0].input.runtimeInstructions).toContain("MCP bycoda-social");
-    expect(turns[0].input.runtimeInstructions).toContain("Honor the owner's in-app approvals");
+    expect(turns[0].input.runtimeInstructions).toContain("conversation_tools_search");
+    expect(turns[0].input.runtimeInstructions).toContain("conversation_tools_call");
     expect(prepareSkill).not.toHaveBeenCalled();
     expect(
       (await store.session(sessionId)).session.blocks.find((block) => block.role === "user")?.text,
@@ -133,12 +133,10 @@ describe("headless native command guidance", () => {
       await vi.waitFor(() => expect(turns).toHaveLength(1), { timeout: 10_000 });
       const sent = turns[0].input;
       const guidance = sent.launchInstructions;
-      expect(guidance).toContain("MCP bycoda-runtime-logs");
       expect(guidance).toContain("conversation_tools_search");
+      expect(guidance).toContain("conversation_tools_call");
       expect(prepareSkill).toHaveBeenCalledOnce();
-      expect(sent.text).toContain(`Host skill instructions.\n\n${text}`);
-      expect(sent.text).not.toContain("MCP bycoda-social");
-      expect(sent.launchInstructions).toContain("MCP bycoda-social");
+      expect(sent.text).toBe(`Host skill instructions.\n\n${text}`);
       expect(sent.runtimeInstructions).toBeUndefined();
       expect(
         (await store.session(sessionId)).session.blocks.find((block) => block.role === "user")

@@ -115,7 +115,11 @@ it("awaits note saving in the response toolbar and prevents duplicate actions", 
   await act(async () => finish());
   expect(save.getAttribute("aria-label")).toBe("Saved to Notes");
   expect(save.getAttribute("aria-busy")).toBeNull();
-  expect(container.querySelector('[role="status"]')?.textContent).toBe("Saved to Notes");
+  expect(
+    Array.from(container.querySelectorAll('[role="status"]')).filter(
+      (status) => status.textContent === "Saved to Notes",
+    ),
+  ).toHaveLength(1);
 });
 
 it("groups all five response actions and keeps their menus anchored and keyboard accessible", async () => {

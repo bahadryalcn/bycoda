@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import codeStyles from "../../../shared/ui/Code.module.css";
 import { AgentMarkdown } from "./AgentMarkdown";
 
 describe("AgentMarkdown text direction", () => {
@@ -33,8 +35,11 @@ describe("AgentMarkdown text direction", () => {
       }),
     );
 
-    expect(markup).toContain('<code dir="ltr"');
-    expect(markup).toContain('dir="auto"');
+    expect(markup).toMatch(/<div dir="rtl"[^>]*><p>/);
+    expect(markup).toMatch(
+      /<button\b(?=[^>]*dir="ltr")(?=[^>]*data-inline-code-value="templates\/admin\/settings\.html")[^>]*><code\b[^>]*>templates\/admin\/settings\.html<\/code><\/button>/,
+    );
+    expect(markup).toMatch(/<a\b[^>]*dir="auto"[^>]*>پیوند<\/a>/);
   });
 
   it("keeps fenced code blocks LTR when their content is Arabic", () => {
@@ -59,13 +64,17 @@ describe("AgentMarkdown inline code", () => {
       }),
     );
 
-    const match = markup.match(/<code[^>]*? class="([^"]*)"/);
-    expect(match).not.toBeNull();
-    const classes = match![1].split(/\s+/);
-    expect(classes).toContain("inline-flex");
-    expect(classes).toContain("max-w-full");
-    expect(classes).toContain("[overflow-wrap:anywhere]");
-    expect(classes).not.toContain("h-6");
+    const button = markup.match(/<button\b[^>]*data-inline-code-value=[^>]*>/)?.[0];
+    expect(button).toContain(`class="${codeStyles.action}"`);
+    const codeCss = readFileSync(
+      new URL("../../../shared/ui/Code.module.css", import.meta.url),
+      "utf8",
+    );
+    const actionCss = codeCss.match(/\.action\s*\{([^}]+)\}/)?.[1];
+    expect(actionCss).toMatch(/display:\s*inline\s*;/);
+    expect(actionCss).toMatch(/max-inline-size:\s*100%\s*;/);
+    expect(actionCss).toMatch(/overflow-wrap:\s*anywhere\s*;/);
+    expect(actionCss).not.toMatch(/(?:^|[;\s])(?:max-)?(?:height|block-size)\s*:/);
   });
 });
 

@@ -10,6 +10,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { rememberWorkItemMention, type InboxItem } from "../../inbox/public/workItemMentions";
 import { takeInboxItemRequest } from "../../inbox/model/inboxItemRequest";
+import { AgentTranscript } from "./AgentTranscript";
 import { ScopedMentionText } from "./ChatCitationText";
 import { ComposerWorkItemToken, WorkItemMentionCwd } from "./WorkItemMentionChip";
 
@@ -67,11 +68,22 @@ function button(label: string): HTMLButtonElement {
   return match;
 }
 
-it("shows a sent tracker token as a chip that keeps the full token as text", () => {
-  render("Look at @jira:PFDEV-834 please");
+it("shows the tracker name and copies the full original token with the message", async () => {
+  const text = "Look at @jira:PFDEV-834 please";
+  await act(async () =>
+    root.render(
+      createElement(AgentTranscript, {
+        cwd: "/repo",
+        blocks: [{ id: "prompt", role: "user", text }],
+      }),
+    ),
+  );
   const chip = host.querySelector("[data-work-item-mention]")!;
-  expect(chip.textContent).toBe("@jira:PFDEV-834");
-  expect(chip.closest("button")).not.toBeNull();
+  expect(chip.textContent).toBe("@jira:Jira · PFDEV-834");
+  expect(chip.closest("button")?.getAttribute("aria-label")).toBe("Jira · PFDEV-834");
+  const copy = host.querySelector<HTMLButtonElement>('button[aria-label="Copy message"]')!;
+  await act(async () => copy.click());
+  expect(await navigator.clipboard.readText()).toBe(text);
 });
 
 it("keeps tracker identity visible without a project or lookup authority", () => {

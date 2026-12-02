@@ -518,6 +518,9 @@ explanation. Open the details button when the information needs its own panel.
 
 Project and conversation rows use the same detail card layout. Project cards show
 the folder path, the machine for remote projects, and relevant status badges.
+Conversation details show the remote machine name and provider history, including
+the current model when available. For a lead conversation, open the Subagents
+preview to see its provider details.
 
 Conversation deletion keeps its confirmation and shows progress while work is
 pending. Sidebar bulk deletion uses one compact row: a red spinner, clipped conversation

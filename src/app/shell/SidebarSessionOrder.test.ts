@@ -52,6 +52,14 @@ const order = () =>
     (card) => card.dataset.sessionCard,
   );
 
+function activeProviderDetail() {
+  const select = container.querySelector<HTMLButtonElement>('[data-session-select="alpha"]')!;
+  act(() => select.focus());
+  const detail = document.getElementById(select.getAttribute("aria-describedby") ?? "");
+  expect(detail?.getAttribute("role")).toBe("tooltip");
+  return detail?.querySelector('[data-provider-active="true"]')?.closest("li")?.textContent;
+}
+
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const stored = new Map<string, string>();
@@ -125,20 +133,18 @@ it("resolves only the current provider's model and keeps a handoff without a mod
   const base = { ...session("alpha", 100), model: "saved-model" };
   props.sessions = [base];
   await act(async () => root.render(createElement(Sidebar, props)));
-  const modelLabel = () =>
-    container.querySelector("[data-session-row-model]")?.getAttribute("aria-label");
-  expect(modelLabel()).toBe("codex/saved-model");
+  expect(activeProviderDetail()).toBe("Codex · codex/saved-model");
   const history = {
     providers: ["codex", "claude"] as ("codex" | "claude")[],
     activeHarness: "claude" as const,
   };
   props.sessions = [{ ...base, providerHistory: history }];
   await act(async () => root.render(createElement(Sidebar, props)));
-  expect(modelLabel()).toBe(HARNESS_TITLE.claude);
+  expect(activeProviderDetail()).toBe(HARNESS_TITLE.claude);
   resolve.mockClear();
   props.sessions = [{ ...base, providerHistory: { ...history, activeModel: "submitted-model" } }];
   await act(async () => root.render(createElement(Sidebar, props)));
-  expect(modelLabel()).toBe("submitted-model");
+  expect(activeProviderDetail()).toBe("Claude Code · submitted-model");
   // The session's own model belongs to the provider it was handed off from.
   expect(resolve).toHaveBeenCalled();
   expect(resolve.mock.calls.every(([harness]) => harness === undefined)).toBe(true);
@@ -161,9 +167,7 @@ it.each([
     },
   ];
   await act(async () => root.render(createElement(Sidebar, props)));
-  expect(container.querySelector("[data-session-row-model]")?.getAttribute("aria-label")).toBe(
-    label,
-  );
+  expect(activeProviderDetail()).toBe(`${HARNESS_TITLE[harness]} · ${label}`);
 });
 
 it("only watches scrolling during a pending or open row detail", () => {

@@ -1,7 +1,8 @@
 import { Text } from "../../../shared/ui/Text";
 import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
 import { useT } from "../../../shared/i18n";
-import { HARNESS_TITLE } from "../model/session";
+import { useRecordedModelName, useResolvedModelName } from "../model/reactiveReads";
+import { HARNESS_TITLE, type HarnessId } from "../model/session";
 import type { SessionProviderHistory } from "../model/sessionProviderHistory";
 
 function stagesOf(history: SessionProviderHistory) {
@@ -41,8 +42,26 @@ export function SessionProviderMarks({
   );
 }
 
-export function SessionProviderTimeline({ history }: { history: SessionProviderHistory }) {
+export function SessionProviderTimeline({
+  history,
+  sessionHarness,
+  sessionModel,
+}: {
+  history: SessionProviderHistory;
+  sessionHarness: HarnessId;
+  sessionModel?: string;
+}) {
   const t = useT();
+  const recordedModel = useRecordedModelName(history.activeModel, history.activeHarness);
+  const savedModel = useResolvedModelName(
+    sessionModel && history.activeHarness === sessionHarness ? sessionHarness : undefined,
+    sessionModel,
+  );
+  const activeModel = recordedModel ?? savedModel;
+  const modelDetail =
+    activeModel && activeModel !== HARNESS_TITLE[history.activeHarness]
+      ? ` · ${activeModel}`
+      : null;
   return (
     <div className="mt-2">
       <Text as="p" size="caption" weight="medium">
@@ -56,6 +75,7 @@ export function SessionProviderTimeline({ history }: { history: SessionProviderH
             </span>
             <Text size="caption" weight={index === 0 ? "medium" : undefined}>
               {HARNESS_TITLE[harness]}
+              {index === 0 ? modelDetail : null}
             </Text>
           </li>
         ))}

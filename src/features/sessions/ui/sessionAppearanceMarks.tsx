@@ -44,8 +44,7 @@ export function SessionAppearanceMark({
   color?: string;
   active?: boolean;
 }) {
-  if (logo)
-    return <ProjectLogoIcon path={logo} className="icon-xs" imageClassName="icon-xs" />;
+  if (logo) return <ProjectLogoIcon path={logo} className="icon-xs" imageClassName="icon-xs" />;
   if (!icon) return null;
   return (
     <ProjectMascot project={id} name={icon} color={color} active={active} className="icon-xs" />

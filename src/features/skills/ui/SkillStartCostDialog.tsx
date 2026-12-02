@@ -9,10 +9,7 @@ import { Modal } from "../../../shared/ui/Modal";
 import { Select } from "../../../shared/ui/Select";
 import { DataTable, DataTableRow } from "../../../shared/ui/SortableDataTable";
 import { Text } from "../../../shared/ui/Text";
-import {
-  loadSkillStartCosts,
-  presentSkillStartCost,
-} from "../model/skillStartCosts";
+import { loadSkillStartCosts, presentSkillStartCost } from "../model/skillStartCosts";
 
 type CostMachine = { environmentId: string; name: string; cwd: string };
 

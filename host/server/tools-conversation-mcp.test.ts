@@ -102,7 +102,8 @@ it("requires approval for a read-annotated tool and validates full-access inputs
   expect(hub.request).toHaveBeenCalledOnce();
   await expect(
     dispatch("mcp.tools.call", { ...write, tool: "read", requestId: "r2", sessionId: "forged" }),
-  ).rejects.toThrow();
+  ).rejects.toThrow(/protected/);
+  expect(hub.request).toHaveBeenCalledOnce();
 });
 
 it("denies a write without a desktop and runs it for Host-verified full-access", async () => {
@@ -145,7 +146,7 @@ it("reports owner denial and does not call upstream", async () => {
   const { relay, hub, dispatch } = setup();
   await relay.take("native");
   const pending = expect(dispatch("mcp.tools.call", write)).rejects.toThrow(
-    "Owner denied this MCP write.",
+    "Owner denied this MCP call.",
   );
   let delivered: Record<string, unknown>[] = [];
   await vi.waitFor(async () => {

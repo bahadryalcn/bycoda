@@ -14,7 +14,7 @@ function runtime(options: { address?: unknown; delegated?: boolean } = {}) {
     server: { address: () => address },
     featureDirectory: "unused",
     tunnelsOverride: {},
-    mcpHub: { externalMcp },
+    mcpHub: { externalMcp, setDiscoveryRedactor: vi.fn() },
     social: { isDelegated: async () => options.delegated ?? false },
   } as never);
   return { externalMcp, describe: mobile.mcpBridgeMetadata };

@@ -6667,14 +6667,9 @@ const SessionCard = memo(function SessionCard({
         aria-label={remoteLabel}
         size="caption"
         tone="secondary"
-        className="flex shrink-0 items-center gap-1"
+        className="flex shrink-0"
       >
         <MachineIcon className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden="true" />
-        {compact ? null : (
-          <Text truncate size="inherit" tone="inherit">
-            {remoteLabel}
-          </Text>
-        )}
       </Text>
     ) : null;
   const providerMarks = showModel ? (
@@ -7106,7 +7101,13 @@ const SessionCard = memo(function SessionCard({
               runningSince={statusKind === "working" ? startedAt : undefined}
             />
           ) : null}
-          {showModel ? <SessionProviderTimeline history={providerHistory} /> : null}
+          {showModel ? (
+            <SessionProviderTimeline
+              history={providerHistory}
+              sessionHarness={session.harness}
+              sessionModel={session.model}
+            />
+          ) : null}
         </Popover>
       ) : null}
       {orchestration
@@ -7158,6 +7159,13 @@ const SessionCard = memo(function SessionCard({
                   );
                 })}
               </div>
+              {showModel ? (
+                <SessionProviderTimeline
+                  history={providerHistory}
+                  sessionHarness={session.harness}
+                  sessionModel={session.model}
+                />
+              ) : null}
             </>,
           )
         : null}

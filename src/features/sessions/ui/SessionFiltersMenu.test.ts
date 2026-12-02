@@ -83,7 +83,7 @@ it("keeps view preferences in their own menu and preserves their saved selection
     expect(button("Working")).toBeUndefined();
     expect(button("Standard")?.getAttribute("aria-checked")).toBe("true");
     await act(async () => button("Compact")!.click());
-    await act(async () => button("Show model")!.click());
+    await act(async () => button("Providers")!.click());
     expect(loadSessionListDisplay()).toMatchObject({ density: "compact", showModel: true });
     expect(button("Compact")?.getAttribute("aria-checked")).toBe("true");
     await act(async () => button("Import history")!.click());

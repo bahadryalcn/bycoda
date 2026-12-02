@@ -91,6 +91,30 @@ describe("markdown navigation and copy", () => {
     expect(openExternal).not.toHaveBeenCalled();
   });
 
+  it.each([
+    () => new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+    () =>
+      new KeyboardEvent("keydown", { key: "F10", shiftKey: true, bubbles: true, cancelable: true }),
+  ])(
+    "copies an inline link from its context menu and dismisses feedback on Escape",
+    async (openMenu) => {
+      const url = "https://example.com/inline-code";
+      await render([`Address: \`${url}\`.`]);
+      const link = container.querySelector<HTMLAnchorElement>("a[data-inline-code-link]")!;
+      await act(async () => link.dispatchEvent(openMenu()));
+      const item = document.querySelector<HTMLElement>('[role="menuitem"]')!;
+      expect(item.textContent).toContain("Copy link");
+      await act(async () => item.click());
+      expect(copyText).toHaveBeenCalledExactlyOnceWith(url);
+      expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Copied");
+      await act(async () => {
+        link.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
+      expect(document.querySelector('[role="tooltip"]')).toBeNull();
+      expect(openExternal).not.toHaveBeenCalled();
+    },
+  );
+
   it("keeps commands, unsupported schemes and malformed session links literal", async () => {
     await render([
       "`curl https://example.com` `javascript:alert(1)` `https:///example.com` " +

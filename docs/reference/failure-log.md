@@ -133,6 +133,13 @@ comparing bounding boxes.
 - **What happened:** A browser test found the accessible name of the stop icon while the status text was only visible on hover.
 - **Rule:** When status copy must stay visible, assert the text in its intended region without opening a tooltip.
 
+### Compact conversation rows lost their model details
+
+- **What happened:** Stacked provider icons replaced a row's model label, and
+  the new provider history preview omitted the model from the submitted turn.
+- **Rule:** When moving row metadata into details, test the displayed model
+  against the submitted turn and check the details from keyboard focus.
+
 ### Chat link parsing pulled in provider initialization
 
 - **Symptom:** Link preview tests failed with `Cannot access 'recoveredListeners' before initialization`.
@@ -162,6 +169,15 @@ comparing bounding boxes.
   lists them). Updating only the unit tests left 11 browser suites red in CI.
   A gate result printed through a pipe (`cmd | tail && git commit`) does not stop
   the commit; check the gate's own exit code.
+
+### Shared tool guidance changed without checking per-action contracts
+
+- **What happened:** Host tests still expected startup to list MCP servers after
+  it moved to Hub discovery. Removing the shared output warning also left
+  `headless.close` without an untrusted-output warning.
+- **Rule:** Assert the current discovery commands on the runtime channel that
+  carries them. When removing shared guidance, check affected action descriptions
+  for warnings that still apply.
 
 ### Asserting before background work finishes
 
@@ -287,3 +303,12 @@ comparing bounding boxes.
   stopping, then failed with `EPERM`.
 - **Rule:** Stop the Hub and await retryable asynchronous removal of the
   isolated fixture directory so process cleanup can finish.
+
+### Bundled tool tests used retired entry points
+
+- **What happened:** Release CI sent `/rpc` to an MCP-only child relay and
+  passed action names directly to the bundled CLI. The relay returned 404 and
+  the CLI refused the commands before dispatching their inputs.
+- **Rule:** Exercise session child grants on their MCP routes. Test bundled CLI
+  actions with `call` and a Hub action ID, including forged identity inputs, so
+  the test reaches the intended authority check.

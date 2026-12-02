@@ -46,6 +46,15 @@ export function SessionFolderAppearanceMenu({
         open={expanded === "icon"}
         chevron="end"
         onOpenChange={(open) => setExpanded(open ? "icon" : null)}
+        onKeyDown={(event) => {
+          // Let the summary activate without the surrounding menu picking its active item.
+          if (
+            (event.key === "Enter" || event.key === " ") &&
+            event.target instanceof HTMLElement &&
+            event.target.tagName === "SUMMARY"
+          )
+            event.stopPropagation();
+        }}
       >
         {expanded === "icon" ? (
           <ProjectIconPicker
