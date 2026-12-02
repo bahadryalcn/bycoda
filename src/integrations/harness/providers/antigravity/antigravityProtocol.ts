@@ -26,7 +26,7 @@ import {
 } from "../../core/preview";
 import { acpAgentInfo } from "../../core/acpSubagents";
 
-export type AntigravityModeId = "default" | "auto_edit" | "yolo";
+export type AntigravityModeId = "default" | "auto_edit" | "yolo" | "accept-edits" | "auto";
 
 export type AntigravityPermissionRequest = {
   title: string;
@@ -57,11 +57,32 @@ export function antigravitySpawnCwd(binary: string, fallback: string): string {
   return separator >= 0 ? binary.slice(0, separator + 1) : fallback;
 }
 
-export function antigravityModeId(runtimeMode: RuntimeMode, planning = false): AntigravityModeId {
-  // No native plan mode. Use default and deny non-read permissions on the client.
+/** The mode ids a session/new, load or resume result offers; empty when it lists none. */
+export function offeredModeIds(setup: unknown): string[] {
+  const modes = asRecord(asRecord(setup)?.modes)?.availableModes;
+  return Array.isArray(modes)
+    ? modes.flatMap((mode) => {
+        const id = stringField(asRecord(mode) ?? {}, "id");
+        return id ? [id] : [];
+      })
+    : [];
+}
+
+/**
+ * The standalone ACP server offers `auto_edit` and `yolo`; `agy acp` offers `accept-edits` and
+ * `auto` (it still asks before irreversible actions, which full access approves on the client).
+ */
+export function antigravityModeId(
+  runtimeMode: RuntimeMode,
+  planning = false,
+  offered: readonly string[] = [],
+): AntigravityModeId {
+  // Use default and deny non-read permissions on the client; agy's plan mode still edits.
   if (planning) return "default";
-  if (runtimeMode === "full-access") return "yolo";
-  if (runtimeMode === "auto-accept-edits") return "auto_edit";
+  const pick = (...ids: AntigravityModeId[]) =>
+    (offered.length ? ids.find((id) => offered.includes(id)) : ids[0]) ?? "default";
+  if (runtimeMode === "full-access") return pick("yolo", "auto");
+  if (runtimeMode === "auto-accept-edits") return pick("auto_edit", "accept-edits");
   return "default";
 }
 

@@ -31,13 +31,15 @@ export async function designDraftFromResult(
       name: result.name,
       prompt: params.prompt,
       look: {
-        ...(suggestion.motion ? {
-          motion: {
-            ...motion,
-            // Only a switch the preset asks for. Otherwise the owner's setting decides.
-            ...(decorative === undefined ? {} : { motionChoice: decorative }),
-          },
-        } : {}),
+        ...(suggestion.motion
+          ? {
+              motion: {
+                ...motion,
+                // Only a switch the preset asks for. Otherwise the owner's setting decides.
+                ...(decorative === undefined ? {} : { motionChoice: decorative }),
+              },
+            }
+          : {}),
         ...(Object.keys(working).length > 0 && current.working
           ? { working: { ...current.working, ...working } }
           : {}),

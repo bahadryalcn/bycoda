@@ -6,7 +6,8 @@ import { mergeModelSettings, modelEffortLabel, resolveModel } from "./models";
 import { hasMissingAttachment } from "./queuePersistence";
 import { isBackgroundOnly } from "./activityDock";
 import { inboxCardOf } from "./sentInboxCard";
-import type { ModelTarget, QueuedMessage, Session, TurnIntent } from "./session";
+import { executionUserIndex } from "./executionTurn";
+import type { Block, ModelTarget, QueuedMessage, Session, TurnIntent } from "./session";
 
 export function queuedModelTarget(
   session: Pick<Session, "harness" | "model" | "modelSettings"> &
@@ -288,6 +289,57 @@ export function canSteerQueuedHeadIntoBackground(session: Session): boolean {
     !inboxCardOf(head) &&
     !head.text.trimStart().startsWith("/")
   );
+}
+
+/**
+ * Queued rows the Host will steer into the running turn. They show in the transcript as sent
+ * messages, not in the queue card; a row whose delivery is in doubt stays in the card for review.
+ */
+export function waitingSteerRows(session: {
+  queuedMessages?: readonly QueuedMessage[];
+  queuedSteerIds?: readonly string[];
+}): QueuedMessage[] {
+  const ids = session.queuedSteerIds;
+  if (!ids?.length) return [];
+  return (session.queuedMessages ?? []).filter(
+    (row) => ids.includes(row.id) && !row.deliveryUnknown,
+  );
+}
+
+/**
+ * The transcript with the rows waiting to steer after its last block, each a mid-turn message of
+ * the running prompt. A row the Host has already written into the transcript shows only once.
+ */
+export function withWaitingSteers(blocks: Block[], waiting: readonly QueuedMessage[]): Block[] {
+  if (!waiting.length) return blocks;
+  const owner = blocks[executionUserIndex(blocks)];
+  const shown = new Set(blocks.map((block) => block.id));
+  const added: Block[] = waiting
+    .filter((row) => !shown.has(row.id))
+    .map((row) => ({
+      id: row.id,
+      role: "user",
+      text: row.text,
+      ...(row.attachments.length ? { attachments: row.attachments } : {}),
+      ...(row.author ? { author: row.author } : {}),
+      ...(owner ? { continuationOf: owner.id } : {}),
+      steerWaiting: true,
+    }));
+  return added.length ? [...blocks, ...added] : blocks;
+}
+
+/**
+ * The whole queue's order after the listed rows moved to `listedIds`: rows the card does not list
+ * keep their places instead of falling to the end.
+ */
+export function keepUnlistedRowPlaces(
+  queue: readonly QueuedMessage[],
+  listedIds: readonly string[],
+): string[] {
+  const listed = new Set(listedIds);
+  const moved = listedIds.values();
+  const order = queue.map((row) => (listed.has(row.id) ? moved.next().value : row.id));
+  return [...order.filter((id): id is string => id !== undefined), ...moved];
 }
 
 /** Everything but the turn being open that lets the queued head be sent now. */

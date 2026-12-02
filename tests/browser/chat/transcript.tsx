@@ -5,6 +5,7 @@ import { TranscriptSkillGroups } from "../../../src/features/sessions/ui/SkillTo
 import { ActivityDock } from "../../../src/features/sessions/ui/ActivityDock";
 import { ComposerNoticeStack } from "../../../src/features/sessions/ui/ComposerNoticeStack";
 import { newSession, type Block } from "../../../src/features/sessions/model/session";
+import { withWaitingSteers } from "../../../src/features/sessions/model/messageQueue";
 import {
   appendSteerUser,
   applyHarnessEvent,
@@ -410,7 +411,13 @@ function WorkingFollowupFixture() {
     <div className="flex h-dvh min-w-0 flex-col bg-background-base text-content">
       <div className="min-h-0 min-w-0 flex-1">
         <AgentTranscript
-          blocks={session.blocks}
+          blocks={
+            new URLSearchParams(location.search).has("steer-waiting")
+              ? withWaitingSteers(session.blocks, [
+                  { id: "waiting-steer", text: "Also check the API behavior.", attachments: [] },
+                ])
+              : session.blocks
+          }
           busy={session.busy}
           liveStatusInDock
           harness="codex"

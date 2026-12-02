@@ -177,10 +177,10 @@ export function GeneratedImage({
               gallery
                 ? "relative aspect-video w-full overflow-hidden"
                 : generation
-                ? "relative overflow-hidden"
-                : ready
-                  ? "w-fit max-w-full overflow-hidden"
-                  : "aspect-video w-[min(100%,32.5rem)] overflow-hidden",
+                  ? "relative overflow-hidden"
+                  : ready
+                    ? "w-fit max-w-full overflow-hidden"
+                    : "aspect-video w-[min(100%,32.5rem)] overflow-hidden",
             )}
             data-generated-image-fixed-frame={generation && !gallery ? "" : undefined}
             data-generated-image-placeholder={ready ? undefined : ""}

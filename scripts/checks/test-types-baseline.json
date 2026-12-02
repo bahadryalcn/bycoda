@@ -282,7 +282,6 @@
     "src/features/sync/model/syncClient.test.ts": 1,
     "src/features/tasks/model/backgroundSession.test.ts": 3,
     "src/features/tasks/model/taskClient.mutations.test.ts": 1,
-    "src/features/tasks/model/useTaskBoardQueries.mutation.test.ts": 3,
     "src/features/terminal/model/sshShellIntegration.test.ts": 1,
     "src/features/terminal/runtime/terminalWebgl.test.ts": 2,
     "src/features/terminal/ui/ProjectTerminalDock.test.ts": 1,

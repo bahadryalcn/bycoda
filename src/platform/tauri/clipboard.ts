@@ -119,7 +119,11 @@ export async function copyMessage(text: string, attachments: Attachment[] = []):
     if (typeof indexedDB !== "undefined") {
       const ids = await saveCopiedAttachments(files);
       const tokens = files.map(({ name, mimeType }, index) => {
-        const label = name.replace(/[[\]\r\n]/g, " ").trim().slice(0, 256) || "Attachment";
+        const label =
+          name
+            .replace(/[[\]\r\n]/g, " ")
+            .trim()
+            .slice(0, 256) || "Attachment";
         return `[${mimeType.startsWith("image/") ? "Image" : "File"}: ${label}; ref=${ids[index]}]`;
       });
       plain = textWithFolderPaths(

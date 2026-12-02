@@ -9,19 +9,21 @@ type CatalogAccount = {
   status?: "ready" | "signed-out" | "unknown" | "disabled";
 };
 
-/** Keep one choice per verified sign-in, retaining the exact profile used by a saved selection. */
+/** Keep one choice per verified sign-in, retaining the exact profile used by a saved selection.
+ * Returns `accounts` itself when nothing is dropped, so store snapshots keep their identity. */
 export function distinctProviderAccounts<T extends Pick<CatalogAccount, "id" | "duplicateOf">>(
   accounts: readonly T[],
   selectedId?: string,
-): T[] {
+): readonly T[] {
   const ids = new Set(accounts.filter(({ duplicateOf }) => !duplicateOf).map(({ id }) => id));
   const selected = accounts.find(({ id }) => id === selectedId);
   const replace =
     selected?.duplicateOf && ids.has(selected.duplicateOf) ? selected.duplicateOf : undefined;
-  return accounts.filter(
+  const distinct = accounts.filter(
     ({ id, duplicateOf }) =>
       id === selectedId || (id !== replace && (!duplicateOf || !ids.has(duplicateOf))),
   );
+  return distinct.length === accounts.length ? accounts : distinct;
 }
 
 /** Account offers shared by clients of both current and older Hosts. */

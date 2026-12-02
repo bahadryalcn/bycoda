@@ -8,7 +8,7 @@ import { PickerList } from "../../../shared/ui/picker";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { type ProviderAccountProvider } from "../../providers/model/providerAccounts";
 import { useProviderAccounts } from "../../providers/public/useProviderAccounts";
-import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
+import { distinctProviderAccounts } from "../../providers/public/providerAccountId";
 import { AccountColorDot } from "../../providers/ui/AccountColorDot";
 
 /** Recover an existing conversation without silently choosing a different identity. */

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { t } from "../../../shared/i18n";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
 import { AccountColorDot } from "../../providers/public/accountIdentity";
-import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
+import { distinctProviderAccounts } from "../../providers/public/providerAccountId";
 import {
   providerAccounts,
   subscribeProviderAccounts,

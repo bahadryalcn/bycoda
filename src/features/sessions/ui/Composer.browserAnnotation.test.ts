@@ -107,7 +107,7 @@ it("attaches only to the exact mounted composer, keeps the draft, offers review/
       ),
     );
     expect(container.querySelector("textarea")!.value).toBe(
-      "Please adjust this [Image 1 · browser-element.jpg · 3 B]",
+      "Please adjust this [Image 1 · browser-element.jpg · 3 B] ",
     );
     expect(container.textContent).toContain("Inspect browser element");
     expect(container.textContent).toContain("Fix spacing");

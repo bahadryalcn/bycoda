@@ -176,10 +176,11 @@ function motionPresetPrompt(request: string, currentLook?: string): string {
     "A crew theme requires showCrew true. Choose a visible liveScene or a workingStyle when the request asks for animation.",
     "For an explicitly still preset use liveScene none, workingStyle steady or off, and decorative or tabAnimations false as requested.",
     "Leave unrelated controls and the user's reduced-motion preference alone. Set decorative only if the request specifically changes it.",
-    ...describeThemeFieldGroups((group, field) =>
-      group === "motion" ||
-      (group === "background" && (field === "liveScene" || field === "liveIntensity")) ||
-      (group === "interface" && field.startsWith("working")),
+    ...describeThemeFieldGroups(
+      (group, field) =>
+        group === "motion" ||
+        (group === "background" && (field === "liveScene" || field === "liveIntensity")) ||
+        (group === "interface" && field.startsWith("working")),
     ),
     `Requested motion: ${JSON.stringify(request)}`,
     ...(currentLook ? [`Current Appearance settings: ${JSON.stringify(currentLook)}`] : []),
@@ -219,13 +220,15 @@ export async function generateThemeSuggestions(
     modelSettings: mergeModelSettings(model, params.modelSettings),
     providerAccountId: params.providerAccountId,
     cwd,
-    prompt: params.motionOnly ? motionPresetPrompt(params.prompt, params.currentLook) : themeSuggestionPrompt(
-      params.prompt,
-      params.currentLook,
-      candidate
-        ? { candidate, hasImage: !!previewImage, feedback: params.review?.feedback }
-        : undefined,
-    ),
+    prompt: params.motionOnly
+      ? motionPresetPrompt(params.prompt, params.currentLook)
+      : themeSuggestionPrompt(
+          params.prompt,
+          params.currentLook,
+          candidate
+            ? { candidate, hasImage: !!previewImage, feedback: params.review?.feedback }
+            : undefined,
+        ),
     ...(previewImage ? { previewImage } : {}),
     intent: "plan" as const,
     ephemeral: true,
@@ -242,7 +245,9 @@ export async function generateThemeSuggestions(
     if (suggestions.length > 0)
       return { suggestions: candidate ? [revisedTheme(candidate, suggestions[0]!)] : suggestions };
   }
-  throw new Error(params.motionOnly ? "The model returned no motion preset" : describeUnusableReply(last));
+  throw new Error(
+    params.motionOnly ? "The model returned no motion preset" : describeUnusableReply(last),
+  );
 }
 
 const THEME_ATTEMPTS = 2;

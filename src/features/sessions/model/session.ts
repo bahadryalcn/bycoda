@@ -489,6 +489,8 @@ export type Block = {
   workspacePreparationPending?: boolean;
   /** Host follow-up retained until delivery is confirmed; uncertain work is never replayed automatically. */
   followUpDelivery?: "pending" | "uncertain";
+  /** View only: a queued row the Host will steer into the running turn (`withWaitingSteers`). Never stored. */
+  steerWaiting?: true;
   /** This user turn activated Bycoda app access for its thread. */
   bycoda?: boolean;
   /** The Plan or Orchestrator mode this user turn was sent in. */

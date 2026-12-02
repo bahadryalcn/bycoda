@@ -117,7 +117,9 @@ describe("applyAppearanceSnapshot", () => {
       ...entry,
       creation: { kind: "motion", prompt: "Sweep" },
       look: normalizeAppearanceSnapshot({
-        working, live: { scene: "silk", intensity: 0.45 }, motion: { tabAnimations: true },
+        working,
+        live: { scene: "silk", intensity: 0.45 },
+        motion: { tabAnimations: true },
       }),
     });
     await applySavedTheme(activeAppearance, {

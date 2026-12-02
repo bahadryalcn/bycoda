@@ -164,7 +164,11 @@ export const VOICE_RPC_SCHEMAS = {
   },
   /** A message typed during the call: the next turn, queued behind a reply in flight. */
   "voice.realtime.text": {
-    params: z.strictObject({ lease: id, text: z.string().min(1).max(VOICE_RELAY_TEXT_MAX), clientTurnId: id.optional() }),
+    params: z.strictObject({
+      lease: id,
+      text: z.string().min(1).max(VOICE_RELAY_TEXT_MAX),
+      clientTurnId: id.optional(),
+    }),
     result: z.strictObject({ queued: z.boolean() }),
   },
   "voice.realtime.next": {

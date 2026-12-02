@@ -22,7 +22,7 @@ import {
 import {
   findDuplicateProviderAccount,
   withProviderAccountRegistration,
-} from "../../providers/model/providerAccountRegistration";
+} from "../../providers/public/providerAccountRegistration";
 
 export type TerminalProfile = {
   id: string;

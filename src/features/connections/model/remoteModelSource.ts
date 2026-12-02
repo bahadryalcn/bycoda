@@ -1,7 +1,7 @@
 import type { ModelSource } from "../../sessions/public/modelSource";
 import type { AgentModel } from "../../sessions/public/models";
 import type { HarnessId, Session } from "../../sessions";
-import { usableHostAccounts } from "../../providers/model/providerAccountId";
+import { usableHostAccounts } from "../../providers/public/providerAccountId";
 import type { HostDescriptor, RemoteProvider } from "./protocol";
 import { hostImplicitAccount } from "../../../shared/model/helperSettings";
 import { remoteModelControls } from "./remoteModels";

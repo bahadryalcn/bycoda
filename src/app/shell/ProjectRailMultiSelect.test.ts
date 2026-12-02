@@ -139,7 +139,12 @@ it("keeps nested project groups collapsed when their projects become active", as
   localStorage.clear();
   saveProjectGroups([
     { id: "team", name: "Team", collapsed: true },
-    { id: "tools", name: "Tools", parentId: "team", collapsed: true },
+    {
+      id: "tools",
+      name: "Tools",
+      collapsed: true,
+      syncedWorkspace: { rootProjectId: "tools-root", includesRoot: false, parentId: "team" },
+    },
   ]);
   saveProjectGroupAssignments({ "/a": "tools", "/b": "tools" });
   const container = document.createElement("div");

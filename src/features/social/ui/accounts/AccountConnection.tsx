@@ -112,7 +112,8 @@ export function AccountConnection({
   const usesBrowser = account.connection === "browser";
   const xBillingDisabled = account.platform === "x" && !account.xApiProduct;
   const isToken = TOKEN_PLATFORMS.includes(account.platform) && !usesBrowser;
-  const isTelegramChannel = isToken && account.platform === "telegram" && account.accountType === "channel";
+  const isTelegramChannel =
+    isToken && account.platform === "telegram" && account.accountType === "channel";
   const isOrganization = account.accountType === "organization";
   const needsPageTarget = account.platform === "linkedin" && isOrganization && !account.platformId;
   const choosingCandidate = oauth?.candidates.some(({ id }) => is(`candidate:${id}`)) === true;

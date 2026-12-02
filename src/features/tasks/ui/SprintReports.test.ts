@@ -102,7 +102,14 @@ it("shows live progress independently and reuses one read for each frozen sprint
     projectCapacities: {},
   };
   const completed: HostSprint = { ...active, id: "old", name: "Old sprint", state: "completed" };
-  const totals = { tasks: 2, points: 4, completedPoints: 2, remainingPoints: 2, unestimated: 0, deleted: 0 };
+  const totals = {
+    tasks: 2,
+    points: 4,
+    completedPoints: 2,
+    remainingPoints: 2,
+    unestimated: 0,
+    deleted: 0,
+  };
   const result = (sprint: HostSprint): SprintReport => ({
     sprint,
     tasks: [],
@@ -122,7 +129,7 @@ it("shows live progress independently and reuses one read for each frozen sprint
     frozen: sprint.state === "completed",
   });
   const history = Promise.withResolvers<SprintReport>();
-  const report = vi.fn(async (id: string) => id === active.id ? result(active) : history.promise);
+  const report = vi.fn(async (id: string) => (id === active.id ? result(active) : history.promise));
   const render = (sprintId: string, cursor: number) =>
     act(async () =>
       root.render(

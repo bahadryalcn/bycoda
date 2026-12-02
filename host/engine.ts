@@ -1777,7 +1777,8 @@ export class HostEngine {
   }
 
   supportsSteer(id: RemoteProvider): boolean {
-    return !!this.providers[id]?.steer;
+    const provider = this.providers[id];
+    return !!provider?.steer && provider.steerSupported?.() !== false;
   }
 
   private provider(id: string): HostProvider {

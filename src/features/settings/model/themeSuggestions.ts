@@ -255,7 +255,7 @@ export function parseThemeSuggestions(input: unknown, motionOnly = false): Theme
     .map((entry) =>
       normalizeThemeSuggestion(
         motionOnly && entry && typeof entry === "object"
-          ? { ...entry, hue: 0, saturation: 0, accent: "#808080" }
+          ? { ...entry, hue: 0, saturation: 0, accent: themePalette.accent }
           : entry,
       ),
     )

@@ -99,7 +99,7 @@ describe("crossDelegationSettings", () => {
     const saved = {
       ...ref("claude", CLAUDE_OPUS.id),
       providerAccountId: "alias",
-      accountChosen: true,
+      accountChosen: true as const,
     };
     const value = encodeAdvisor(saved)!;
     const values = { [CROSS_ADVISOR_KEY]: value };
@@ -132,10 +132,10 @@ describe("crossDelegationSettings", () => {
     const saved = {
       ...ref("claude", CLAUDE_OPUS.id),
       providerAccountId: profile.id,
-      accountChosen: true,
+      accountChosen: true as const,
     };
     for (const value of [undefined, encodeAdvisor(saved)]) {
-      const values = value ? { [CROSS_ADVISOR_KEY]: value } : {};
+      const values: Record<string, string> = value ? { [CROSS_ADVISOR_KEY]: value } : {};
       const { advisor } = settingsFor({
         ...context,
         accountChoices: true,

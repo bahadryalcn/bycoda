@@ -164,7 +164,7 @@ it("pins the linked run when its saved crew hint has changed", async () => {
   const linked = {
     ...run("linked", "finished", 2),
     definition: { ...definition, id: "crew-2" },
-  };
+  } as unknown as CrewRunView;
   await act(async () =>
     root.render(
       createElement(CrewWorkManager, {

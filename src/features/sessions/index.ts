@@ -136,3 +136,4 @@ export type * as discussionVisibilityApi from "./public/discussionVisibility";
 export type * as uiSubagentModeControlApi from "./public/SubagentModeControl";
 export type * as orchestratorCommandApi from "./public/orchestratorCommand";
 export type * as quotedDataApi from "./public/quotedData";
+export type * as accountSessionDefaultsApi from "./public/accountSessionDefaults";

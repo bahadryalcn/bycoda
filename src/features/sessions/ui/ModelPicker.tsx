@@ -2,7 +2,7 @@ import { Text } from "../../../shared/ui/Text";
 import { LiveText } from "../../../shared/ui/LiveText";
 import { runSetting, runSettingValue } from "../model/runSettingChoices";
 import { TogglePill } from "./ModelExtras";
-import { distinctProviderAccounts } from "../../providers/model/providerAccountId";
+import { distinctProviderAccounts } from "../../providers/public/providerAccountId";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { Button } from "../../../shared/ui/Button";
 import { SelectTrigger } from "../../../shared/ui/Select";

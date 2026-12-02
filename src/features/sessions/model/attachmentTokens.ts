@@ -374,7 +374,8 @@ export function attachmentsDroppedByEdit(
 
 /**
  * Backspace (`"back"`) right after a token or Delete (`"forward"`) right before
- * one takes the whole token, and one space when that would leave two in a row.
+ * one takes the whole token, and one space when that would leave two in a row
+ * or when the space is all that follows the token.
  * Null when the caret is not touching a token that way.
  */
 export function deleteTokenAtCaret(
@@ -388,7 +389,10 @@ export function deleteTokenAtCaret(
   ranges: readonly { start: number; end: number }[] = [],
 ): { text: string; caret: number } | null {
   const afterSpace =
-    direction === "back" && caret === text.length && text[caret - 1] === " " && text[caret - 2] === "]";
+    direction === "back" &&
+    caret === text.length &&
+    text[caret - 1] === " " &&
+    text[caret - 2] === "]";
   const touchesBracket =
     direction === "back" ? text[caret - 1] === "]" || afterSpace : text[caret] === "[";
   const candidates = touchesBracket
@@ -401,7 +405,9 @@ export function deleteTokenAtCaret(
   );
   if (!hit) return null;
   const doubled = text[hit.start - 1] === " " && text[hit.end] === " ";
-  const end = hit.end + (doubled || (afterSpace && hit.end === caret - 1) ? 1 : 0);
+  // The space an insertion adds after a token at the end goes with it, whichever key took it.
+  const endSpace = text[hit.end] === " " && hit.end + 1 === text.length;
+  const end = hit.end + (doubled || endSpace ? 1 : 0);
   return { text: text.slice(0, hit.start) + text.slice(end), caret: hit.start };
 }
 
@@ -439,6 +445,8 @@ export function rewriteTokenMatches(
     const blank = (char: string | undefined) => char === " " || char === "\t";
     if (blank(next) && (blank(prev) || out === "" || prev === "\n")) {
       at += 1;
+      // The space an insertion adds after a token at the end goes with it.
+      if (at === text.length && blank(prev)) out = out.slice(0, -1);
     } else if (blank(prev) && (next === undefined || /[\n,.;:!?)]/.test(next))) {
       out = out.slice(0, -1);
     }

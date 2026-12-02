@@ -2,6 +2,7 @@ export type * as providerUsage from "./public/providerUsage";
 export type * as providerAccountId from "./public/providerAccountId";
 export type * as providerAccountError from "./public/providerAccountError";
 export type * as providerAccounts from "./public/providerAccounts";
+export type * as providerAccountRegistration from "./public/providerAccountRegistration";
 export type * as uiUseProviderAccounts from "./public/useProviderAccounts";
 export type * as accountUsage from "./public/accountUsage";
 export type * as rateLimitsCache from "./public/rateLimitsCache";

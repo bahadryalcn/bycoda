@@ -192,7 +192,11 @@ export const subscribeLiveBackground = createWindowStore({
 }).subscribe;
 
 export function useLiveBackground(): LiveBackground {
-  return useSyncExternalStore(subscribeLiveBackground, loadLiveBackground, () => LIVE_BACKGROUND_DEFAULT);
+  return useSyncExternalStore(
+    subscribeLiveBackground,
+    loadLiveBackground,
+    () => LIVE_BACKGROUND_DEFAULT,
+  );
 }
 
 export function useLiveBackgroundIntensity(): number {

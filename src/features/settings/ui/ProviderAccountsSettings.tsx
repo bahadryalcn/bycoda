@@ -38,7 +38,7 @@ import {
   assertUniqueProviderAccount,
   registerProviderAccount,
 } from "../../providers/model/providerAccountRegistration";
-import { refreshProviderAccountChoices } from "../../providers/model/providerAccounts";
+import { refreshProviderAccountChoices } from "../../providers/public/providerAccounts";
 import {
   ProviderAccountError,
   providerAccountErrorText,

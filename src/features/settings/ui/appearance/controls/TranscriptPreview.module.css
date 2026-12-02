@@ -45,7 +45,8 @@
     .dock {
       position: sticky;
       inset-block-start: calc(
-        var(--settings-page-bar-height, 0px) + var(--appearance-generator-height, 0px) + var(--space-3)
+        var(--settings-page-bar-height, 0px) + var(--appearance-generator-height, 0px) +
+          var(--space-3)
       );
     }
   }

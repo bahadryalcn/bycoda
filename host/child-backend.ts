@@ -74,6 +74,7 @@ import {
 } from "./provider-guardian";
 import { prepareProviderGuardian } from "./provider-guardian-deployment";
 import { ProviderConstructions } from "./providers/provider-constructions";
+import { antigravityLaunch } from "./providers/antigravity-transport";
 import {
   HostRunWriters,
   type HostRunProcessReservation,
@@ -345,15 +346,9 @@ export class HostChildBackend implements ChildBackend {
       const path = configured
         ? await configuredBinary(provider, String(args.binaryPath ?? ""), true)
         : await this.resolve(provider);
-      const transport = /^(agy|agy\.exe|agy\.cmd)$/i.test(basename(path)) ? "stream-json" : "acp";
       return {
         path,
-        ...(provider === "antigravity"
-          ? {
-              transport,
-              args: transport === "acp" && process.platform === "linux" ? ["--uid="] : [],
-            }
-          : {}),
+        ...(provider === "antigravity" ? await antigravityLaunch(path) : {}),
       } as T;
     }
     switch (command) {

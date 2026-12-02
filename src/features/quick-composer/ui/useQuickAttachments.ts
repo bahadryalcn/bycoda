@@ -34,14 +34,15 @@ import {
   revokeAttachment,
   releasePastedImages,
   settlePastedImages,
+  insertAtSelection,
+  isStandaloneDraftReference,
+  editDraftText,
 } from "../../sessions/public/attachments";
 import {
   attachmentDropVerdict,
   type AttachmentDropBlock,
 } from "../../sessions/model/attachmentDrop";
 import { collectSkippedAttachments } from "../../sessions/model/attachmentSkips";
-import { insertAtSelection, isStandaloneDraftReference } from "../../sessions/model/attachmentTokens";
-import { editDraftText } from "../../sessions/model/attachmentDraftEdit";
 import { selectedComposerAttachments } from "../../sessions/public/composerMentions";
 import { t } from "../../../shared/i18n";
 import { harnessSupportsAttachments, type Attachment } from "../../sessions/model/session";
@@ -610,7 +611,7 @@ export function useQuickAttachments(
       {
         wanted: (file) => pastedImages?.wanted(file, currentText()) ?? true,
         finish,
-        before: (current) => current.value === pending ? landing : current,
+        before: (current) => (current.value === pending ? landing : current),
       },
     );
   };
@@ -677,7 +678,8 @@ export function useQuickAttachments(
               end: edit.caret,
               attachments,
             });
-          } else insertRestoredText({ ...captured, value: captured.field.value, ...range }, restored);
+          } else
+            insertRestoredText({ ...captured, value: captured.field.value, ...range }, restored);
           return true;
         },
       );

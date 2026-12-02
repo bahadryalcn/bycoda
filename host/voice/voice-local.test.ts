@@ -496,35 +496,49 @@ it("unloads at once when the voice companion releases the last connection", asyn
 
 it.each([
   { natural: false, patch: { device: "cpu" }, reload: true },
-  { natural: false, patch: { engine: "elevenlabs", voiceId: "changed", ttsPath: "/unused" }, reload: false },
-  { natural: true, patch: { engine: "elevenlabs", voiceId: "changed", ttsPath: "/unused" }, reload: false },
-])("matches warm dictation by recognizer settings (natural=$natural, reload=$reload)", async ({ natural, patch, reload }) => {
-  const service = new LocalVoiceService();
-  const inspect = vi
-    .spyOn(runtime, "inspectVoiceRuntime")
-    .mockResolvedValue({ ready: true, missing: [], python: "python" });
-  const internals = service as unknown as { ensureWorker: () => Promise<unknown>; child?: unknown };
-  vi.spyOn(internals, "ensureWorker").mockImplementation(async () => {
-    internals.child = { kill: () => {} };
-    (service as unknown as { loading: Promise<unknown> }).loading = Promise.resolve();
-    return { model: "small", device: "cuda" };
-  });
-  const close = vi.spyOn(service, "close");
-  try {
-    const first = await service.start({ natural, device: "gpu" }, true);
-    service.release(first.lease);
-    expect(close).not.toHaveBeenCalled();
-    const second = await service.start({ natural, device: "gpu", ...patch }, true);
-    expect(second.lease).not.toBe(first.lease);
-    expect(close).toHaveBeenCalledTimes(reload ? 1 : 0);
-    expect(inspect).toHaveBeenCalledTimes(reload ? 2 : 1);
-  } finally {
-    inspect.mockRestore();
-    close.mockRestore();
-    internals.child = undefined;
-    service.close();
-  }
-});
+  {
+    natural: false,
+    patch: { engine: "elevenlabs", voiceId: "changed", ttsPath: "/unused" },
+    reload: false,
+  },
+  {
+    natural: true,
+    patch: { engine: "elevenlabs", voiceId: "changed", ttsPath: "/unused" },
+    reload: false,
+  },
+])(
+  "matches warm dictation by recognizer settings (natural=$natural, reload=$reload)",
+  async ({ natural, patch, reload }) => {
+    const service = new LocalVoiceService();
+    const inspect = vi
+      .spyOn(runtime, "inspectVoiceRuntime")
+      .mockResolvedValue({ ready: true, missing: [], python: "python" });
+    const internals = service as unknown as {
+      ensureWorker: () => Promise<unknown>;
+      child?: unknown;
+    };
+    vi.spyOn(internals, "ensureWorker").mockImplementation(async () => {
+      internals.child = { kill: () => {} };
+      (service as unknown as { loading: Promise<unknown> }).loading = Promise.resolve();
+      return { model: "small", device: "cuda" };
+    });
+    const close = vi.spyOn(service, "close");
+    try {
+      const first = await service.start({ natural, device: "gpu" }, true);
+      service.release(first.lease);
+      expect(close).not.toHaveBeenCalled();
+      const second = await service.start({ natural, device: "gpu", ...patch }, true);
+      expect(second.lease).not.toBe(first.lease);
+      expect(close).toHaveBeenCalledTimes(reload ? 1 : 0);
+      expect(inspect).toHaveBeenCalledTimes(reload ? 2 : 1);
+    } finally {
+      inspect.mockRestore();
+      close.mockRestore();
+      internals.child = undefined;
+      service.close();
+    }
+  },
+);
 
 it("names why a start was refused in the startup log", async () => {
   const service = new LocalVoiceService();

@@ -35,7 +35,9 @@ it("keeps a generated preset's live scene and lets it move on a fast display", a
 
 it("stores only a motion switch the preset asks for, never the owner's current one", async () => {
   for (const decorative of [false, true])
-    expect((await preset({ motion: { decorative } })).look.motion).toEqual({ motionChoice: decorative });
+    expect((await preset({ motion: { decorative } })).look.motion).toEqual({
+      motionChoice: decorative,
+    });
   saveDecorativeMotionEnabled(false);
   expect((await preset({ motion: { showCrew: true } })).look.motion).not.toHaveProperty(
     "motionChoice",

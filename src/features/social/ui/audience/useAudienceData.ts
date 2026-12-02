@@ -107,6 +107,7 @@ export function useAudienceData(
     );
     return () => {
       window.clearTimeout(timer);
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- a request counter, not a DOM node: bumping it invalidates this window's reads and its load-more
       ++requestRef.current;
     };
   }, [client, listId, search, revision]);

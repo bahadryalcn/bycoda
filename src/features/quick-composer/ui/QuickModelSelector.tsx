@@ -34,7 +34,7 @@ import { HarnessIcon } from "../../sessions/ui/HarnessIcon";
 import { modelRowKey, resolveActiveModelKey } from "../../sessions/model/modelListReconcile";
 import { filterQuickModels, requestQuickCatalog } from "../model/quickComposer";
 import { quickSessionModelSettings } from "../model/quickSessionDefaults";
-import { newSessionAccountId } from "../../sessions/model/accountSessionDefaults";
+import { newSessionAccountId } from "../../sessions/public/accountSessionDefaults";
 import { subscribeProviderAccounts } from "../../providers/public/providerAccounts";
 
 type Props = {

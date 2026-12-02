@@ -16,7 +16,11 @@ import {
 } from "../../../model/decorativeMotion";
 import type { DesignDraft } from "../../../model/designs";
 import { workingIndicatorColor } from "../../../model/workingIndicator";
-import { loadCrewGrowthEnabled, loadCrewSceneEnabled, loadCrewTheme } from "../../../model/settings";
+import {
+  loadCrewGrowthEnabled,
+  loadCrewSceneEnabled,
+  loadCrewTheme,
+} from "../../../model/settings";
 import { LiveBackgroundCanvas } from "../../LiveBackgroundCanvas";
 
 /** The real renderer previews a draft while active preferences remain untouched. */
@@ -28,7 +32,8 @@ export function DesignPreview({ draft }: { draft: DesignDraft | null }) {
   const plays = (draft?.look.motion?.motionChoice ?? loadMotionChoice()) && !reduced && visible;
   const working = draft?.kind === "motion" ? draft.look.working : undefined;
   const crew = draft?.look.motion;
-  const showCrew = crew?.showCrew ??
+  const showCrew =
+    crew?.showCrew ??
     ((crew?.crewTheme !== undefined || crew?.crewGrowth !== undefined) && loadCrewSceneEnabled());
   return (
     <div
@@ -75,10 +80,12 @@ export function DesignPreview({ draft }: { draft: DesignDraft | null }) {
               data-project-working
               data-working-preview={working.style}
               data-working-preview-motion={plays ? "on" : "off"}
-              style={{
-                "--ui-working-row-color": workingIndicatorColor(working) ?? undefined,
-                "--ui-working-row-strength": working.strength / 100,
-              } as CSSProperties}
+              style={
+                {
+                  "--ui-working-row-color": workingIndicatorColor(working) ?? undefined,
+                  "--ui-working-row-strength": working.strength / 100,
+                } as CSSProperties
+              }
             >
               <WorkingIndicator />
               <Text size="caption">{t("Working projects")}</Text>

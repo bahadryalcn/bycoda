@@ -1,6 +1,9 @@
 import { t } from "../../../shared/i18n/core";
 import { errorText } from "../../../shared/lib/errors";
-import { copiedAttachmentId, readCopiedAttachment } from "../../../shared/lib/clipboardAttachmentStore";
+import {
+  copiedAttachmentId,
+  readCopiedAttachment,
+} from "../../../shared/lib/clipboardAttachmentStore";
 import type { AttachmentReadCapacity } from "./attachmentReadCapacity";
 import { PASTED_TEXT_FILENAME } from "./attachmentPresentation";
 import { attachmentDraftTokens, splitNamedAttachmentReferences } from "./attachmentTokens";
@@ -146,7 +149,11 @@ export function pastedImageText(
   }
 }
 
-function storedAttachmentPaste(plain: string, draft: Draft, hold: MarkerHold): PastedImageText | null {
+function storedAttachmentPaste(
+  plain: string,
+  draft: Draft,
+  hold: MarkerHold,
+): PastedImageText | null {
   if (!plain.includes("; ref=bycoda-")) return null;
   const prefix = draft.value.slice(0, draft.start);
   if (/^!(?!\[)/.test(prefix + plain.slice(0, 2))) return null;
@@ -510,7 +517,9 @@ export async function attachPastedImages(
         if (index >= 0) tokenByMarker.set(marker, tokens[index]);
       }
       let next = placeLongText(paste, { text: value, caret }, tokenByMarker);
-      const endsWithReference = [...tokenByMarker.keys()].some((marker) => next.text.endsWith(marker));
+      const endsWithReference = [...tokenByMarker.keys()].some((marker) =>
+        next.text.endsWith(marker),
+      );
       for (const [marker, token] of tokenByMarker)
         if (marker !== longText?.marker) next = replaceMarker(next, marker, token);
       return endsWithReference ? replaceAt(next, next.text.length, 0, " ") : next;

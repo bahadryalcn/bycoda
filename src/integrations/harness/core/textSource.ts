@@ -1,6 +1,5 @@
-import type { Attachment } from "../../../features/sessions/model/session";
 import { associateChildHostRun, type ChildProcessHandle } from "./child";
-import type { HarnessOperationContext } from "./types";
+import type { HarnessOperationContext, SendTurnInput } from "./types";
 import type { HostRunHandle } from "./hostRun";
 import {
   assertProviderOperation,
@@ -72,7 +71,7 @@ export async function runTextOperation<T>(
   }
 }
 /** Converts the host render to the same image input used by ordinary turns. */
-export function textPreviewAttachment(data: string | undefined): Attachment[] | undefined {
+export function textPreviewAttachment(data: string | undefined): SendTurnInput["attachments"] {
   if (!data) return undefined;
   return [
     {

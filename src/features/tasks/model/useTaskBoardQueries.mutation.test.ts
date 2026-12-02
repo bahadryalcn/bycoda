@@ -106,7 +106,7 @@ const task = (id: string, machineId: string, title = id): BoardTask =>
 const epic = (id: string, machineId: string, title = id): BoardEpic =>
   ({ id, title, machineId, machineName: `Host ${machineId}` }) as BoardEpic;
 const steward = (id: string, machineId: string, title = id): BoardSteward =>
-  ({ id, title, machineId, machineName: `Host ${machineId}` }) as BoardSteward;
+  ({ id, title, machineId, machineName: `Host ${machineId}` }) as unknown as BoardSteward;
 const limits = (machineId: string, dailyMinutes: number): MachineLimits =>
   ({
     machineId,
@@ -286,7 +286,8 @@ async function refreshWithHeldRead(kind: keyof typeof holds) {
   };
 }
 
-const titles = (items: { title?: string }[]) => items.map((item) => item.title).sort();
+const titles = (items: readonly unknown[]) =>
+  items.map((item) => (item as { title?: string }).title).sort();
 
 describe("useTaskBoardQueries confirmed writers", () => {
   it("putTask cancels a machine read in flight so the stale read cannot overwrite it", async () => {

@@ -45,7 +45,11 @@ it.each([false, true])("uses the list supported by the Host (narrow read: %s)", 
   try {
     await act(async () => {
       root.render(
-        createElement(QueryClientProvider, { client }, createElement(CrewManagedSessionsFeed, { cwds })),
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(CrewManagedSessionsFeed, { cwds }),
+        ),
       );
     });
     await act(async () => {

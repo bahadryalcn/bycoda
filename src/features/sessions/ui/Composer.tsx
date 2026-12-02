@@ -1442,6 +1442,7 @@ export const Composer = memo(function Composer({
     setPasteError,
   });
 
+  // oxlint-disable-next-line bycoda/compiler-owns-memo -- insertIntoDraft's useCallback depends on it; as a plain function the compiler can no longer preserve Composer's manual memoization and skips the component
   const recordAttachmentEdit = useCallback(
     (
       field: HTMLTextAreaElement,
@@ -1459,7 +1460,12 @@ export const Composer = memo(function Composer({
       ].slice(0, 12);
       userEditBeforeRef.current = null;
       if (before.text !== after.text)
-        entry.native = applyUndoableTextareaEdit(field, after.text, after.start, applyingAttachmentCut);
+        entry.native = applyUndoableTextareaEdit(
+          field,
+          after.text,
+          after.start,
+          applyingAttachmentCut,
+        );
     },
     [inlineActive],
   );
@@ -1486,7 +1492,12 @@ export const Composer = memo(function Composer({
         recordAttachmentEdit(
           el,
           { text: el.value, attachments: previous, start, end },
-          { text: edit.text, attachments: attachmentsRef.current, start: edit.caret, end: edit.caret },
+          {
+            text: edit.text,
+            attachments: attachmentsRef.current,
+            start: edit.caret,
+            end: edit.caret,
+          },
         );
       } else applyUndoableTextareaEdit(el, edit.text, edit.caret, applyingAttachmentCut);
     },

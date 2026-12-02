@@ -299,10 +299,14 @@ it("reports a missing target only after a fresh read from the owning Host", asyn
   const missing = "This account is not available on the owning Host.";
   act(() => root.render(createElement(AccountsScreen, input)));
   await flush();
-  await act(async () => root.render(createElement(AccountsScreen, {
-    ...input,
-    target: { accountId: "missing" },
-  })));
+  await act(async () =>
+    root.render(
+      createElement(AccountsScreen, {
+        ...input,
+        target: { accountId: "missing" },
+      }),
+    ),
+  );
   expect(element.textContent).not.toContain(missing);
   expect(read).toHaveBeenCalledTimes(2);
   await act(async () => finish(snapshotValue));

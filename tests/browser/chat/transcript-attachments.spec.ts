@@ -22,11 +22,15 @@ for (const theme of ["light", "dark"] as const) {
         expect(positions[0]!.x).toBeLessThan(positions[2]!.x);
       }
       if (info.project.name === "chromium")
-        await page.screenshot({ path: `temp/verification/chat-image-gallery/${theme}-${width}.png` });
+        await page.screenshot({
+          path: `temp/verification/chat-image-gallery/${theme}-${width}.png`,
+        });
       await page.getByRole("button", { name: "Open variation-4.png full screen" }).click();
       await expect(page.getByRole("dialog").getByRole("img")).toBeVisible();
       await page.keyboard.press("Escape");
-      await expect(page.getByRole("button", { name: "Open variation-4.png full screen" })).toBeFocused();
+      await expect(
+        page.getByRole("button", { name: "Open variation-4.png full screen" }),
+      ).toBeFocused();
     });
   }
 }
@@ -75,6 +79,21 @@ for (const width of [800, 1000]) {
 }
 
 for (const theme of ["light", "dark"] as const) {
+  test(`a waiting steer reads as a quiet sent message in ${theme}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
+    await page.goto("/tests/browser/chat/transcript.html?working-followup&steer-waiting");
+    await page.evaluate((value) => {
+      document.documentElement.classList.toggle("theme-light", value === "light");
+    }, theme);
+    const waiting = page.locator('[data-steer-waiting="true"]');
+    await expect(waiting).toContainText("Also check the API behavior.");
+    await expect(waiting.locator("em")).toHaveText("Steers when ready");
+    // It is no queue row and offers no message actions until the Host writes it.
+    await expect(waiting.locator(".user-message-actions")).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(`steer-waiting-${theme}-1280.png`) });
+  });
+
   test(`working rows survive repeated follow-up messages in ${theme}`, async ({ page }, info) => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });

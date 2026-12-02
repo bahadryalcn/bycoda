@@ -1,7 +1,9 @@
 import { test, expect } from "@playwright/test";
 import { dropAnnouncer, dropBadge, dropMarks, fileDrag, files } from "../support/external-drop";
 
-test("Quick Composer keeps pasted attachments and references in undo and redo", async ({ page }) => {
+test("Quick Composer keeps pasted attachments and references in undo and redo", async ({
+  page,
+}) => {
   await page.goto("/tests/browser/quick-composer/quick-composer.html?pasted-text");
   const prompt = page.getByRole("textbox", { name: "Prompt", exact: true });
   await prompt.fill("");
@@ -10,7 +12,9 @@ test("Quick Composer keeps pasted attachments and references in undo and redo", 
     const image = await new Promise<Blob>((resolve) => canvas.toBlob((value) => resolve(value!)));
     const clipboardData = new DataTransfer();
     clipboardData.items.add(new File([image], "quick.png", { type: "image/png" }));
-    field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    field.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+    );
   });
   await expect(prompt).toHaveValue(/quick\.png[^\]]*\] $/);
   const withImage = await prompt.inputValue();
@@ -21,7 +25,9 @@ test("Quick Composer keeps pasted attachments and references in undo and redo", 
   await prompt.evaluate((field) => {
     const clipboardData = new DataTransfer();
     clipboardData.setData("text/plain", "https://example.com/guide");
-    field.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    field.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+    );
   });
   await expect(prompt).toHaveValue(withImage + "https://example.com/guide ");
 });

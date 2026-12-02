@@ -148,7 +148,8 @@ export function createHostGitService(ports: HostGitServicePorts) {
         try {
           return await ports.generateText(cwd, params, () => assertDomainAuthority(c));
         } catch (error) {
-          if (error instanceof HostDomainAuthorizationError || !(error instanceof Error)) throw error;
+          if (error instanceof HostDomainAuthorizationError || !(error instanceof Error))
+            throw error;
           // Generation never touches the checkout, so a provider failure (quota, missing
           // provider) is definitive and the owner sees its own message.
           throw new HostDomainOutcomeError(error.message, "not-sent", { cause: error });

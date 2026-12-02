@@ -120,10 +120,7 @@ export function createEnvironmentRuntime(
       ...(dependencies.buildIdentity ? { buildIdentity: dependencies.buildIdentity } : {}),
       // Older clients validate this list against Codex and Claude only.
       providers: [
-        ...new Set([
-          ...dependencies.providers,
-          ...(acpProfiles.length ? ["acp" as const] : []),
-        ]),
+        ...new Set([...dependencies.providers, ...(acpProfiles.length ? ["acp" as const] : [])]),
       ],
       capabilities: [
         "liveStream.v1",

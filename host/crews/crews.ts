@@ -384,9 +384,10 @@ export class HostCrews {
       runs: await mapAsync(
         state.runs.filter((r) => r.projectId === projectId),
         async (stored) => {
-          const status = !managedOnly && stored.coordinatorSessionId
-            ? await this.coordinatorStatus(stored.coordinatorSessionId, projectId)
-            : undefined;
+          const status =
+            !managedOnly && stored.coordinatorSessionId
+              ? await this.coordinatorStatus(stored.coordinatorSessionId, projectId)
+              : undefined;
           const run = managedOnly ? stored : await this.reconcileCoordinator(stored, status);
           return {
             ...run,
@@ -402,7 +403,9 @@ export class HostCrews {
               ? []
               : run.messages.map((m) => ({ ...m, text: m.text.slice(0, 1000) })),
             // Indexed per-run read: scanning the whole project once per run stalled the DB queue.
-            tasks: (await this.tasks.listCrewRun(run.id, projectId, !managedOnly)).map(redactCrewTask),
+            tasks: (await this.tasks.listCrewRun(run.id, projectId, !managedOnly)).map(
+              redactCrewTask,
+            ),
           };
         },
       ),

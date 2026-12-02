@@ -74,11 +74,7 @@ export async function createAppearanceDesign(
     return { kind: "image" as const, name: "Background", path: result.path };
   }
   if (params.kind === "motion") {
-    const result = await generateThemeSuggestions(
-      { ...params, motionOnly: true },
-      run,
-      signal,
-    );
+    const result = await generateThemeSuggestions({ ...params, motionOnly: true }, run, signal);
     signal.throwIfAborted();
     const suggestion = result.suggestions[0];
     return { kind: "motion" as const, name: suggestion.name, motion: suggestion };
