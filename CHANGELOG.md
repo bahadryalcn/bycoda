@@ -7,6 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.46]
+
+### Added
+
+- Settings > MCP imports servers from other providers' config files, with Update from source and Remove, and adds Test connection, a view of the built-in bycoda tools and a Server process setting for local servers.
+- Tools can show interactive cards in the chat, and an action that changes something asks you to confirm first.
+- Settings > Skills > Start cost shows how much each skill adds to the start of a conversation.
+- Settings > Privacy > Data sharing keeps a history of what was shared.
+- Voice has a Speaking appearance setting, including an ASCII silhouette.
+- Session folders take an icon, a color and a header background. Agents can rename, group and style projects and sessions, and register project folders.
+- GitHub, Jira, Linear, GitLab and Azure DevOps links open in an editor tab.
+
+### Changed
+
+- Agents start with a smaller set of bycoda tools and find the others by search.
+- A project's MCP connection replaces the global one for the same server.
+- Setup and Settings offer the same data sharing choices: Do not send, Ask every time and Send every time.
+- Session rows are more compact.
+- After you stop a turn, Resume replaces Send. Groups of tool steps stay folded while they run, and a bold italic value copies with one click.
+
+### Fixed
+
+- A long-running Codex command no longer writes its whole output to the session log on every update.
+- Dragging a splitter or the window edge no longer redraws the live background on every frame, and the voice rings, the visualizer and streaming text no longer update on every frame of a high-refresh display.
+- A voice call keeps listening and asks you to repeat when it loses your speech.
+- A failed Advisor call shows its reason, and a model that needs credit shows a warning.
+
 ## [0.7.45]
 
 ### Fixed
