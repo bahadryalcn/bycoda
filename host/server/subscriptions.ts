@@ -22,6 +22,7 @@ import {
 import { HostSubscriptionHub } from "../transport/ws/subscriptions";
 import type { ServerBindings } from "./bindings";
 import { onProviderAccountStatusChange } from "./native";
+import { readProviderDefaultsVersion } from "../provider-defaults/storage";
 /** Quiet period that merges a burst of catalog or sign-in changes into one models reload. */
 const MODELS_INVALIDATE_DEBOUNCE_MS = 250;
 /** Well inside DESKTOP_BEAT_STALE_MS so a lapsed desktop snapshot reaches phones promptly. */
@@ -168,6 +169,7 @@ export function createSubscriptionsRuntime(
             // privacy proof and desktop-only entries (capability projects.directory.stream.v1).
             value = {
               projects: await dependencies.projectsService.list(),
+              providerDefaultsVersion: await readProviderDefaultsVersion(dependencies.engine.store),
               directory: dependencies.desktop.live.projectDirectory(
                 await dependencies.engine.store.projects(),
                 dependencies.engine.store.environmentId,

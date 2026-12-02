@@ -34,6 +34,11 @@ export async function readProviderDefaults(
   return store.db.readScope(() => read(store));
 }
 
+/** Only the committed revision is needed to tell stream consumers their cache is stale. */
+export async function readProviderDefaultsVersion(store: ProviderDefaultsStore): Promise<number> {
+  return (await readProviderDefaults(store)).version;
+}
+
 export async function saveProviderDefaults(
   store: ProviderDefaultsStore,
   document: MachineProviderDefaults,
