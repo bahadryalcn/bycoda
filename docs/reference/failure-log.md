@@ -66,6 +66,18 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## Tests
 
+### A large commit on main without the integration gate
+
+- **What happened:** A 540-file commit went to main without `check:preflight`
+  or the affected tests. It added deep imports, a literal color, test type
+  errors and unformatted files, and it left 32 web tests asserting the old
+  behavior. The next release stopped until all of them were fixed.
+- **Rule:** Run `pnpm check:preflight` and the tests of every changed feature
+  before committing to main, as AGENTS.md "Integration" requires. When a change
+  removes or renames behavior on purpose, update its tests in the same commit.
+  A gate result printed through a pipe (`cmd | tail && git commit`) does not stop
+  the commit; check the gate's own exit code.
+
 ### Asserting before background work finishes
 
 - **What happened:** On slower macOS runners, tests checked state right after an
