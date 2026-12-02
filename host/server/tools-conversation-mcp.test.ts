@@ -52,7 +52,7 @@ function setup(options: { runtimeMode?: string; modelSettings?: Record<string, s
     },
     conversationDesktop: relay,
     inHost: async () => !!options.modelSettings,
-    conversationDelegation: { isChild: async () => false },
+    conversationDelegation: { isChild: async () => false, agentRole: async () => "owner" },
     featureMeta: async () => ({
       session: {
         runtimeMode: options.runtimeMode ?? "supervised",
@@ -90,8 +90,13 @@ it("lists servers with the session's project folder and honors the crew allowlis
   );
 });
 
-it("calls a read-only tool without asking and rejects unknown input fields", async () => {
-  const { hub, dispatch } = setup();
+it("requires approval for a read-annotated tool and validates full-access inputs", async () => {
+  const supervised = setup();
+  await expect(supervised.dispatch("mcp.tools.call", { ...write, tool: "read" })).rejects.toThrow(
+    /owner approval needs the bycoda desktop/,
+  );
+  expect(supervised.hub.request).not.toHaveBeenCalled();
+  const { hub, dispatch } = setup({ runtimeMode: "full-access" });
   const result = await dispatch("mcp.tools.call", { ...write, tool: "read" });
   expect(result.data).toMatchObject({ server: "fs", tool: "read", text: "ok" });
   expect(hub.request).toHaveBeenCalledOnce();
@@ -133,6 +138,25 @@ it("sends the native approval dialog request and runs after the owner approves",
   await relay.finish(String(delivered[0].id), { approved: true }, undefined, "native");
   expect((await pending).data).toMatchObject({ text: "ok" });
   expect(hub.request).toHaveBeenCalledOnce();
+  relay.close();
+});
+
+it("reports owner denial and does not call upstream", async () => {
+  const { relay, hub, dispatch } = setup();
+  await relay.take("native");
+  const pending = expect(dispatch("mcp.tools.call", write)).rejects.toThrow(
+    "Owner denied this MCP write.",
+  );
+  let delivered: Record<string, unknown>[] = [];
+  await vi.waitFor(async () => {
+    delivered = await relay.take("native");
+    expect(delivered).toHaveLength(1);
+  });
+  const id = String(delivered[0].id);
+  await relay.authorize(id, "mcp.call.authorize", "native");
+  await relay.finish(id, { approved: false }, undefined, "native");
+  await pending;
+  expect(hub.request).not.toHaveBeenCalled();
   relay.close();
 });
 

@@ -1,53 +1,73 @@
-import { useId, useSyncExternalStore } from "react";
+import { useId, useState, useSyncExternalStore } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { OnboardingHeading } from "./OnboardingHeading";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { InlineError } from "../../../shared/ui/InlineError";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import {
-  getStatsChoice,
+  getStatisticsMode,
   setStatisticsMode,
   statsDisclosure,
-  subscribeAnonymousStats,
+  subscribeStatisticsMode,
 } from "../../account";
+import { SharingModeSelect, type SharingMode } from "../../data-sharing";
+import {
+  getDiagnosticsMode,
+  setDiagnosticsMode,
+  subscribeDiagnosticsConsent,
+} from "../../diagnostics";
 
-/** Optional statistics question. Both answers are equal; skipping leaves it off and asks later. */
+/** The same device-level sharing preferences shown in Settings → Privacy. */
 export function OnboardingStatistics() {
   useLocale();
-  const choice = useSyncExternalStore(subscribeAnonymousStats, getStatsChoice);
+  const statistics = useSyncExternalStore(subscribeStatisticsMode, getStatisticsMode);
+  const diagnostics = useSyncExternalStore(subscribeDiagnosticsConsent, getDiagnosticsMode);
+  const [saveFailed, setSaveFailed] = useState(false);
   const disclosureTitle = useId();
+  const save = (setter: (mode: SharingMode) => boolean) => (mode: SharingMode) => {
+    setSaveFailed(!setter(mode));
+  };
   return (
     <>
-      <OnboardingHeading title={t("Statistics")} />
+      <OnboardingHeading title={t("Privacy & data")} />
       <div className="onboarding-scroll">
-        {/* The consent disclosure is its own section, read in full before the choice below it. */}
-        <Surface
-          as="section"
-          variant="card"
-          padding="md"
-          aria-labelledby={disclosureTitle}
-          data-stats-disclosure
-        >
-          <SectionLabel as="h3" labelId={disclosureTitle} className="onboarding-section-title">
-            {t("What is sent")}
-          </SectionLabel>
-          <Text as="p" size="secondary" tone="secondary" leading="normal">
-            {statsDisclosure()}
-          </Text>
-        </Surface>
-        <div className="onboarding-actions">
-          <SegmentedControl
-            label={t("Statistics")}
-            value={choice ?? ""}
-            selectionRole="pressed"
-            // Yes is the daily consent itself, so the signal is sent without a further review.
-            onValueChange={(value) => setStatisticsMode(value === "on" ? "auto" : "off")}
-            options={[
-              { value: "on", label: t("Share anonymous statistics") },
-              { value: "off", label: t("Don't share") },
-            ]}
-          />
+        <div className="grid gap-3">
+          <Surface
+            as="section"
+            variant="card"
+            padding="md"
+            className="grid gap-3"
+            aria-labelledby={disclosureTitle}
+            data-stats-disclosure
+          >
+            <SectionLabel as="h3" labelId={disclosureTitle}>
+              {t("What is sent")}
+            </SectionLabel>
+            <Text as="p" size="secondary" tone="secondary" leading="normal">
+              {statsDisclosure()}
+            </Text>
+            <SharingModeSelect
+              label={t("Share anonymous usage statistics")}
+              value={statistics}
+              showLabel
+              change={save(setStatisticsMode)}
+            />
+          </Surface>
+          <Surface as="section" variant="card" padding="md" className="grid gap-3">
+            <Text as="p" size="secondary" tone="secondary" leading="normal">
+              {t(
+                "We use error logs only to understand problems and improve Bycoda. You can inspect the report before sending it.",
+              )}
+            </Text>
+            <SharingModeSelect
+              label={t("Share diagnostic logs")}
+              value={diagnostics}
+              showLabel
+              change={save(setDiagnosticsMode)}
+            />
+          </Surface>
+          {saveFailed && <InlineError>{t("Could not save changes")}</InlineError>}
         </div>
       </div>
     </>

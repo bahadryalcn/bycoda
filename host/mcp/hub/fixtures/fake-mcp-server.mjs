@@ -1,6 +1,7 @@
 // Test-only stdio MCP server. Each start appends its pid to FAKE_MCP_START_LOG.
 // A tools/call named "crash" exits the process to simulate a crashed server.
 import { appendFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
 
 if (process.env.FAKE_MCP_START_LOG)
@@ -26,9 +27,21 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       return reply({ prompts: [] });
     case "tools/call":
       if (message.params.name === "crash") process.exit(3);
+      if (message.params.name === "measure-start")
+        return reply({ structuredContent: { pid: process.pid, cpu: process.cpuUsage() } });
       if (message.params.name === "project-env")
         return reply({
           content: [{ type: "text", text: process.env.FAKE_MCP_PROJECT_TOKEN ?? "" }],
+        });
+      if (message.params.name === "profile-check")
+        return reply({
+          structuredContent: {
+            pid: process.pid,
+            cwd: process.cwd(),
+            account: createHash("sha256")
+              .update(process.env.FAKE_MCP_PROJECT_TOKEN ?? "")
+              .digest("hex"),
+          },
         });
       // "hold" never answers; "slow" answers after arguments.ms.
       if (message.params.name === "hold") return;

@@ -7,6 +7,18 @@ export type SessionCaller = Readonly<{ sessionId: string; runId: string }>;
  */
 const callers = new WeakMap<object, SessionCaller>();
 
+export type SessionHubLaunch = Readonly<{
+  wiredServers: readonly string[];
+  tokenForGroup: (group: "social" | "runtime-logs") => Promise<string | undefined>;
+}>;
+const hubLaunches = new WeakMap<object, SessionHubLaunch>();
+
+export const recordSessionHubLaunch = (principal: object, launch: SessionHubLaunch) =>
+  hubLaunches.set(principal, launch);
+
+export const sessionHubLaunch = (principal: object): SessionHubLaunch | undefined =>
+  hubLaunches.get(principal);
+
 /** Only the token lookup calls this. */
 export function recordSessionCaller(principal: object, caller: SessionCaller | undefined): void {
   if (caller) callers.set(principal, caller);

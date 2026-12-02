@@ -35,7 +35,12 @@ describe("parseUserMessageLink", () => {
         url: "https://github.com/bahadryalcn/bycoda/pull/226",
         host: "github.com",
         displayUrl: "github.com/bahadryalcn/bycoda/pull/226",
-        githubWorkItem: {
+        workItem: {
+          source: "url",
+          provider: "github",
+          url: "https://github.com/bahadryalcn/bycoda/pull/226",
+          scope: "https://github.com",
+          ref: "#226",
           kind: "pr",
           repo: "bahadryalcn/bycoda",
           number: 226,
@@ -49,20 +54,19 @@ describe("parseUserMessageLink", () => {
   it("recognizes GitHub issues and links to a PR subpage", () => {
     expect(
       parseUserMessageLink("https://github.com/acme/widgets/issues/42#issuecomment-1")?.link
-        .githubWorkItem,
-    ).toEqual({ kind: "issue", repo: "acme/widgets", number: 42 });
+        .workItem,
+    ).toMatchObject({ kind: "issue", repo: "acme/widgets", number: 42 });
     expect(
-      parseUserMessageLink("https://www.github.com/acme/widgets/pull/73/files")?.link
-        .githubWorkItem,
-    ).toEqual({ kind: "pr", repo: "acme/widgets", number: 73 });
+      parseUserMessageLink("https://www.github.com/acme/widgets/pull/73/files")?.link.workItem,
+    ).toMatchObject({ kind: "pr", repo: "acme/widgets", number: 73 });
   });
 
   it("leaves other GitHub URLs as normal web links", () => {
     expect(
-      parseUserMessageLink("https://github.com/acme/widgets/actions")?.link.githubWorkItem,
+      parseUserMessageLink("https://github.com/acme/widgets/actions")?.link.workItem,
     ).toBeUndefined();
     expect(
-      parseUserMessageLink("https://github.com/acme/widgets/issues/0")?.link.githubWorkItem,
+      parseUserMessageLink("https://github.com/acme/widgets/issues/0")?.link.workItem,
     ).toBeUndefined();
   });
 
@@ -86,7 +90,7 @@ describe("userLinkRanges", () => {
       "https://github.com/acme/app/pull/1267",
       "https://example.com",
     ]);
-    expect(ranges[0].link.githubWorkItem).toEqual({
+    expect(ranges[0].link.workItem).toMatchObject({
       kind: "pr",
       repo: "acme/app",
       number: 1267,

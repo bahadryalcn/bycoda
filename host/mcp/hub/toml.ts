@@ -5,7 +5,7 @@
 type Json = string | number | boolean | Json[] | { [key: string]: Json };
 
 export function parseTomlSubset(text: string): Record<string, Json> {
-  const root: Record<string, Json> = {};
+  const root: Record<string, Json> = Object.create(null);
   let table = root;
   let i = 0;
   const fail = (what: string): never => {
@@ -96,7 +96,7 @@ export function parseTomlSubset(text: string): Record<string, Json> {
     }
     if (c === "{") {
       i++;
-      const object: Record<string, Json> = {};
+      const object: Record<string, Json> = Object.create(null);
       skipSpace();
       if (text[i] === "}") {
         i++;
@@ -129,7 +129,7 @@ export function parseTomlSubset(text: string): Record<string, Json> {
   const assign = (target: Record<string, Json>, path: string[], value: Json) => {
     let current = target;
     for (const part of path.slice(0, -1)) {
-      const next = current[part] ?? (current[part] = {});
+      const next = current[part] ?? (current[part] = Object.create(null));
       if (typeof next !== "object" || Array.isArray(next)) fail(`key ${part} is not a table`);
       current = next as Record<string, Json>;
     }
@@ -156,12 +156,12 @@ export function parseTomlSubset(text: string): Record<string, Json> {
         if (arrayTable && index === path.length - 1) {
           const items = table[part] ?? (table[part] = []);
           if (!Array.isArray(items)) fail(`table ${part} conflicts`);
-          const entry = {};
+          const entry: Record<string, Json> = Object.create(null);
           (items as Json[]).push(entry);
           table = entry;
           continue;
         }
-        const next = table[part] ?? (table[part] = {});
+        const next = table[part] ?? (table[part] = Object.create(null));
         const current = Array.isArray(next) ? next.at(-1) : next;
         if (!current || typeof current !== "object" || Array.isArray(current))
           fail(`table ${part} conflicts`);

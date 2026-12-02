@@ -48,6 +48,10 @@ beforeEach(() => {
       paints++;
       picture = "";
     },
+    save() {},
+    restore() {},
+    scale() {},
+    stroke() {},
     beginPath() {},
     moveTo() {},
     fill() {},
@@ -131,4 +135,15 @@ it("stops while a drawer or a narrow window hides the orb", () => {
   host.style.visibility = "visible";
   show({ state: "user" });
   expect(animating()).toBe(true);
+});
+
+it("draws the desktop silhouette from paths and stops when muted", () => {
+  const path = vi.fn(function Path2D(_data: string) {});
+  vi.stubGlobal("Path2D", path);
+  show({ face: "silhouette", state: "assistant" });
+  expect(path).toHaveBeenCalled();
+  expect(play(1)).toBeLessThanOrEqual(31);
+  show({ face: "silhouette", state: "muted" });
+  play(1);
+  expect(animating()).toBe(false);
 });

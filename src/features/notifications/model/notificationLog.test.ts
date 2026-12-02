@@ -219,6 +219,24 @@ it("records two different errors of one turn as two entries", async () => {
   expect(entries.map((entry) => entry.label).sort()).toEqual(["Disk full", "Rate limited"]);
 });
 
+it("records an exhausted model credit balance as a warning", async () => {
+  const session = {
+    ...finishedSession(),
+    blocks: [
+      { id: "u", role: "user" as const, text: "go" },
+      {
+        id: "e",
+        role: "system" as const,
+        notice: "error" as const,
+        text: "Fable 5.2 requires usage credits.",
+      },
+    ],
+  };
+  await announceSessionIssue(session, "usage-limited", false);
+  const [entry] = await logged(1);
+  expect(entry).toMatchObject({ kind: "notice", tone: "warning" });
+});
+
 it("treats a Host summary failure and the opened session's error block as one event", async () => {
   const blocks = (error: Session["blocks"][number]) => [
     { id: "turn-1", role: "user" as const, text: "go" },

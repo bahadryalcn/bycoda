@@ -1,6 +1,11 @@
 import { expect, it } from "vitest";
 import { newSession } from "./session";
-import { sessionIssue, sessionRetryNotice } from "./sessionIssue";
+import {
+  listedSessionTurnStatus,
+  sessionIssue,
+  sessionRetryNotice,
+  sessionTurnStatus,
+} from "./sessionIssue";
 import { liveAgentsFromSessions } from "./liveAgents";
 import { liveSessionInfos } from "./recentSessions";
 import { historyWithLiveSessions, summaryFromSession } from "../data/sessionHistory";
@@ -67,4 +72,48 @@ it("keeps failures distinct from Done and overlays existing history until a new 
     "failed",
   );
   expect(sessionIssue(appendUser(failed, "try again"))).toBeUndefined();
+});
+
+it.each([
+  ["Stopped by you.", "stopped"],
+  ["Fable 5.2 requires usage credits. Switch to another model to continue.", "usage-limited"],
+  ["You've hit your weekly limit · resets 8am", "usage-limited"],
+] as const)("classifies saved provider text %s without a generic failure", (message, status) => {
+  const working = appendUser(newSession("claude", "/repo"), "go");
+  const settled = stopStreaming(applyHarnessEvent(working, { type: "session.error", message }));
+  expect(sessionTurnStatus(settled)).toBe(status);
+  expect(sessionIssue(settled)).toBeUndefined();
+  expect(sessionTurnStatus(appendUser(settled, "new turn"))).toBeUndefined();
+});
+
+it("reads semantic states from current and older Host summaries", () => {
+  expect(
+    listedSessionTurnStatus({ status: "idle", issue: "failed", issueMessage: "Stopped by you." }),
+  ).toBe("stopped");
+  expect(
+    listedSessionTurnStatus({
+      status: "idle",
+      issue: "failed",
+      issueMessage: "Fable 5.2 requires usage credits.",
+    }),
+  ).toBe("usage-limited");
+  expect(
+    listedSessionTurnStatus({ status: "idle", widgetContext: { failureCategory: "rate_limited" } }),
+  ).toBe("usage-limited");
+  expect(
+    listedSessionTurnStatus({ status: "idle", widgetContext: { failureCategory: "stopped" } }),
+  ).toBe("stopped");
+  expect(
+    listedSessionTurnStatus({
+      status: "interrupted",
+      widgetContext: { failureCategory: "stopped" },
+    }),
+  ).toBeUndefined();
+  expect(
+    listedSessionTurnStatus({
+      status: "idle",
+      issue: "failed",
+      issueMessage: "HTTP 429 Too many requests",
+    }),
+  ).toBe("failed");
 });

@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { CONTINUE_PROMPT } from "../../../src/features/sessions/model/userPromptText";
 import { PANE_MATRIX, expectLayoutContracts, openPane } from "../support/uiLayoutAssertions";
 
 // Fixture evidence for the composer reading mode (V2-001). Captures are written
@@ -17,7 +18,7 @@ async function capture(page: Page, name: string) {
   }
 }
 
-type Fixture = { events: { sends: number; stops: number } };
+type Fixture = { events: { sends: number; stops: number; lastMessage: string } };
 const fixtureEvents = (page: Page) =>
   page.evaluate(() => (window as unknown as { compactFixture: Fixture }).compactFixture.events);
 const stream = (page: Page, chunks: number) =>
@@ -42,6 +43,60 @@ const scroller = (page: Page) => page.locator(".agent-transcript");
 const reading = (page: Page) => page.locator("[data-composer][data-composer-reading]");
 const field = (page: Page) => page.locator("[data-composer] textarea");
 
+test("the composer primary action resumes an owner-stopped turn", async ({ page }) => {
+  const composer = page.locator("[data-composer]");
+  const resume = composer.getByRole("button", { name: "Resume", exact: true });
+  const send = composer.getByRole("button", { name: "Send", exact: true });
+  const openStoppedTurn = (light = false) =>
+    page.goto(url({ "owner-stopped": "", turns: "1" }, light));
+  for (const width of [1280, 800]) {
+    for (const light of [false, true]) {
+      await page.setViewportSize({ width, height: 800 });
+      await openStoppedTurn(light);
+      await capture(page, `stopped-resume-${width}-${light ? "light" : "dark"}`);
+      await expect(
+        page.locator("[data-transcript-reply]").getByText("Stopped by you", { exact: true }),
+      ).toBeVisible();
+      await expect(page.locator("[data-interrupted-turn]")).toHaveCount(0);
+      await expect(resume).toBeEnabled();
+      await expect(send).toHaveCount(0);
+      await field(page).fill("Send a new message");
+      await expect(send).toBeEnabled();
+      await expect(resume).toHaveCount(0);
+      await field(page).clear();
+      await expect(resume).toBeEnabled();
+    }
+  }
+
+  await resume.click();
+  await expect(composer.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  expect(await fixtureEvents(page)).toMatchObject({ sends: 1, lastMessage: CONTINUE_PROMPT });
+
+  await openStoppedTurn();
+  await field(page).press("Enter");
+  await expect(composer.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+  expect(await fixtureEvents(page)).toMatchObject({ sends: 1, lastMessage: CONTINUE_PROMPT });
+
+  await openStoppedTurn();
+  await field(page).fill("Send a new message");
+  await send.click();
+  expect(await fixtureEvents(page)).toMatchObject({ sends: 1, lastMessage: "Send a new message" });
+
+  await page.goto(url({ "owner-stopped": "", attach: "context.txt", turns: "1" }));
+  await expect(send).toBeEnabled();
+  await expect(resume).toHaveCount(0);
+
+  await page.goto(url({ "owner-stopped": "", "no-provider": "", turns: "1" }));
+  await expect(resume).toHaveCount(0);
+  await expect(send).toBeDisabled();
+  await expect(page.locator("[data-interrupted-turn]")).toHaveCount(0);
+
+  await page.goto(url({ "owner-stopped": "", "send-blocked": "", turns: "1" }));
+  await expect(resume).toBeDisabled();
+  await field(page).press("Enter");
+  expect(await fixtureEvents(page)).toMatchObject({ sends: 0 });
+});
+
 test("the composer shows the current computer", async ({ page }) => {
   for (const width of [1280, 800]) {
     for (const light of [false, true]) {
@@ -54,6 +109,33 @@ test("the composer shows the current computer", async ({ page }) => {
       await expect(location.locator(".lucide-monitor-smartphone")).toHaveCount(0);
       await expect(page.getByText("Remote connection", { exact: true })).toHaveCount(0);
       await capture(page, `session-location-${width}-${light ? "light" : "dark"}`);
+    }
+  }
+});
+
+test("Fable credit refusals warn and suggest a model from the chat catalog", async ({ page }) => {
+  for (const width of [1280, 800]) {
+    for (const light of [false, true]) {
+      await page.setViewportSize({ width, height: 800 });
+      const state = width === 1280 ? "live" : "saved";
+      await page.goto(url({ credits: state, draft: "short" }, light));
+      const notice = page.locator("[data-transcript-reply] [data-usage-limit]");
+      await expect(notice).toHaveAttribute("data-notice-kind", "warning");
+      await expect(notice.getByText("Usage credits required", { exact: true })).toBeVisible();
+      await expect(
+        notice.getByText("Try Claude Opus 5.5 or choose another model.", { exact: true }),
+      ).toBeVisible();
+      await expect(notice.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
+      await expect(notice.getByText("Reset time unknown", { exact: true })).toHaveCount(0);
+      await capture(page, `credit-warning-${width}-${light ? "light" : "dark"}`);
+      await notice.getByRole("button", { name: "Switch model", exact: true }).click();
+      const picker = page.getByRole("dialog", { name: "Model and settings" });
+      await expect(picker).toBeVisible();
+      if (state === "saved") {
+        await picker.getByRole("option", { name: /Opus 5\.5/ }).click();
+        await expect(notice.getByRole("button", { name: "Continue", exact: true })).toBeVisible();
+        await expect(field(page)).toHaveValue("Summarise the failing tests");
+      }
     }
   }
 });
@@ -802,6 +884,34 @@ for (const light of [true, false])
       await page.keyboard.press("Escape");
       await expect(menu).toHaveCount(0);
       await expect(options).toBeFocused();
+    });
+
+for (const light of [true, false])
+  for (const width of [800, 1280])
+    test(`workspace status stays below the composer ${light ? "light" : "dark"} ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(url({ "workspace-status": "", workspaceChips: "", goal: "" }, light));
+      const box = page.locator("[data-composer-box]");
+      const dock = page.locator('[data-activity-dock="working"]');
+      const workspace = page.getByRole("region", { name: "Session workspace" });
+      await expect(page.locator("html")).toHaveAttribute("data-fixture-workspace-read", "");
+      await expect(dock).toBeVisible();
+      await expect(box).toBeVisible();
+      await expect(workspace).toHaveCount(0);
+      await capture(page, `workspace-status-pending-${light ? "light" : "dark"}-${width}`);
+
+      await page.evaluate(() => window.dispatchEvent(new Event("fixture-workspace-read-failed")));
+      const retry = workspace.getByRole("button", { name: "Retry workspace" });
+      await expect(retry).toBeVisible();
+      const boxBounds = (await box.boundingBox())!;
+      const workspaceBounds = (await workspace.boundingBox())!;
+      expect(workspaceBounds.y).toBeGreaterThanOrEqual(boxBounds.y + boxBounds.height);
+      await capture(page, `workspace-status-error-${light ? "light" : "dark"}-${width}`);
+      await retry.click();
+      await expect(workspace).toHaveCount(0);
+      await expect(dock).toBeVisible();
     });
 
 for (const light of [true, false])

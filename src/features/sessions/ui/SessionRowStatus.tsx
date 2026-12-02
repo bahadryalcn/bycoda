@@ -4,13 +4,13 @@ import type { ReactNode } from "react";
 import { useT } from "../../../shared/i18n";
 import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
 import { Spinner } from "../../../shared/ui/Spinner";
-import { Check, CircleAlert, PenLine } from "../../../shared/ui/icons";
+import { Check, CircleAlert, Pause, PenLine } from "../../../shared/ui/icons";
+import type { SessionTurnStatus } from "../model/sessionIssue";
 import { waitStillWorking, type SessionWait } from "../model/sessionWait";
 import { SessionWorkingStatus } from "./SessionWorkingStatus";
 
 export type SessionRowStatusKind =
-  | "failed"
-  | "retrying"
+  | SessionTurnStatus
   | "interrupted"
   | "input"
   | "working"
@@ -21,7 +21,7 @@ export type SessionRowStatusKind =
   | "idle";
 
 export type SessionRowStatusInput = {
-  issue?: "retrying" | "failed";
+  issue?: SessionTurnStatus;
   interrupted?: boolean;
   needsApproval: boolean;
   busy: boolean;
@@ -52,6 +52,8 @@ export function sessionRowStatusKind(input: SessionRowStatusInput): SessionRowSt
 const TONES: Record<SessionRowStatusKind, BadgeTone> = {
   failed: "danger",
   retrying: "warning",
+  stopped: "neutral",
+  "usage-limited": "warning",
   interrupted: "warning",
   input: "warning",
   working: "accent",
@@ -101,6 +103,12 @@ export function SessionRowStatus({
     );
   }
   const alert = <CircleAlert className="icon-xs" strokeWidth={1.75} />;
+  const issueLabels = {
+    failed: t("Failed"),
+    retrying: t("Retrying"),
+    stopped: t("Stopped"),
+    "usage-limited": t("Limit reached"),
+  };
   return (
     <Badge
       size="sm"
@@ -108,16 +116,19 @@ export function SessionRowStatus({
       appearance="subtle"
       className="shrink-0 whitespace-nowrap tabular-nums"
     >
-      {kind === "failed" || kind === "retrying" ? (
+      {kind === "failed" ||
+      kind === "retrying" ||
+      kind === "stopped" ||
+      kind === "usage-limited" ? (
         <>
-          {alert}
+          {kind === "stopped" ? <Pause className="icon-xs" aria-hidden /> : alert}
           <span
             {...actionContentAttributes(
               { phase: "rest", hide: "screen-reader" },
               "session-row-status-label",
             )}
           >
-            {kind === "retrying" ? t("Retrying") : t("Failed")}
+            {issueLabels[kind]}
           </span>
         </>
       ) : kind === "interrupted" ? (

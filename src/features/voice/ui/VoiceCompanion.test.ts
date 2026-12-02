@@ -162,6 +162,7 @@ const mock = vi.hoisted(() => ({
   realtime: null as any,
   realtimeArgs: [] as unknown[],
   realtimeConnect: vi.fn(async (_provider: unknown, _voice: unknown, _options: unknown) => {}),
+  addRecoveryContext: vi.fn((_text: string) => true),
   realtimeSecret: vi.fn(async () => ({ value: "v", expires_at: 1, model: "m", url: "wss://x" })),
   localConstructed: vi.fn(),
   finishTurn: vi.fn(),
@@ -196,6 +197,7 @@ vi.mock("../model/realtimeVoice", () => ({
       mock.realtime = args[1];
     }
     connect = mock.realtimeConnect;
+    addRecoveryContext = (readText: () => string) => mock.addRecoveryContext(readText());
     resumeAfterOwnerAnswer = mock.resumeAfterOwnerAnswer;
     close = mock.close;
     retire = async () => {};
@@ -3050,6 +3052,50 @@ it("reconnects with the microphone chosen while it waited to retry", async () =>
   expect(mock.realtimeConnect.mock.lastCall?.[2]).toMatchObject({ deviceId: "new-microphone" });
 });
 
+it("keeps listening after lost speech and clears only that notice on the next accepted turn", async () => {
+  localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
+  await setup();
+  const lost = "Some of your speech was lost. Please say it again.";
+  const dock = () => container.querySelector("[data-call-dock]")!.textContent;
+  const visualState = () => container.querySelector("section")?.getAttribute("data-voice-state");
+  const loseSpeech = () =>
+    act(async () =>
+      mock.realtime.error(lost, false, {
+        recoverable: true,
+        code: "audio-commit-unacknowledged",
+        speechLost: true,
+      }),
+    );
+
+  await loseSpeech();
+  expect(dock()).toContain(lost);
+  expect(visualState()).toBe("listening");
+
+  await act(async () => mock.realtime.replyPlayed("previous-reply"));
+  expect(dock()).toContain(lost);
+
+  await act(async () => {
+    expect(mock.realtime.interceptTranscript("bir saniye düşünüyorum")).toBe(true);
+  });
+  expect(dock()).not.toContain(lost);
+
+  await loseSpeech();
+  await act(async () => mock.realtime.error("Provider error", false));
+  await act(async () => mock.realtime.transcript("I am trying again"));
+  expect(container.textContent).not.toContain(lost);
+  expect(container.textContent).toContain("Provider error");
+  expect(mock.realtimeConnect).toHaveBeenCalledTimes(1);
+});
+
+it("keeps the cloud call stage free of the privacy button", async () => {
+  localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
+  await setup();
+  const stage = container.querySelector('[data-layout="stage"]')!;
+  expect(stage.textContent).toContain("Listening");
+  expect(stage.querySelector('[aria-label="Privacy"]')).toBeNull();
+  expect(mock.realtimeConnect).toHaveBeenCalledOnce();
+});
+
 it("shows a speaker notice once until the speaker plays, and never as a failure", async () => {
   localStorage.setItem(
     "bycoda.voice",
@@ -3251,6 +3297,32 @@ const lostSpeech = () =>
     code: "audio-commit-unacknowledged",
     speechLost: true,
   });
+it("recovers repeated Grok commit timeouts without speaking when no accepted request is pending", async () => {
+  const spoken = vi.spyOn(localLine, "speakLocalLine").mockResolvedValue(true);
+  try {
+    await setupGlobal("a", "grok", "project");
+    mock.speak.mockClear();
+    vi.useFakeTimers();
+    const notice = "Some of your speech was lost. Please say it again.";
+
+    await act(() => lostSpeech());
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(mock.speak).not.toHaveBeenCalled();
+    expect(container.querySelector("[data-call-dock]")?.textContent).toContain(notice);
+
+    await act(() => lostSpeech());
+    await act(async () => vi.advanceTimersByTimeAsync(2000 + 16_000));
+    expect(mock.realtimeConnect).toHaveBeenCalledTimes(3);
+    expect(mock.speak).not.toHaveBeenCalled();
+    expect(spoken).not.toHaveBeenCalled();
+    expect(container.querySelector("[data-call-dock]")?.textContent).toContain(notice);
+
+    await act(() => mock.realtime.transcript("I am trying again"));
+    expect(container.textContent).not.toContain(notice);
+  } finally {
+    spoken.mockRestore();
+  }
+});
 it("delivers the lost-speech notice with read tools, retries it, then speaks a local line", async () => {
   const spoken = vi.spyOn(localLine, "speakLocalLine").mockResolvedValue(true);
   await setupGlobal("a", "openai", "project");
@@ -3434,18 +3506,64 @@ it("seeds dropped tool outcomes into the next session as text and never re-runs 
   await setupGlobal("a", "openai", "project");
   await act(() => mock.realtime.transcript("Start the build"));
   vi.useFakeTimers();
+  const previous = mock.realtime;
   await act(() => {
-    mock.realtime.toolDropped({ tool: "app_tool_call", requestId: "req-9", status: "accepted" });
-    return mock.realtime.error("Voice connection closed.", true, {
+    previous.error("Voice connection closed.", true, {
       recoverable: true,
       code: "1006",
     });
+    previous.toolDropped({ tool: "app_tool_call", requestId: "req-9", status: "accepted" });
   });
   await act(async () => vi.advanceTimersByTimeAsync(1000));
-  const options = mock.realtimeConnect.mock.lastCall?.[2] as { droppedTools?: string };
-  expect(options.droppedTools).toContain('"requestId":"req-9"');
-  expect(options.droppedTools).toContain('"status":"accepted"');
+  expect(mock.addRecoveryContext).toHaveBeenCalledOnce();
+  const context = mock.addRecoveryContext.mock.lastCall?.[0];
+  expect(context).toContain('"requestId":"req-9"');
+  expect(context).toContain('"status":"accepted"');
   expect(mock.toolCall).not.toHaveBeenCalled();
+});
+it("delivers old tool results that arrive during and after reconnect without starting a response", async () => {
+  await setupGlobal("a", "grok", "project");
+  const previous = mock.realtime;
+  const ready = Promise.withResolvers<void>();
+  mock.realtimeConnect.mockImplementationOnce(() => ready.promise);
+  mock.speak.mockClear();
+  mock.addRecoveryContext.mockClear();
+  vi.useFakeTimers();
+
+  await act(() => lostSpeech());
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(mock.realtimeConnect).toHaveBeenCalledTimes(2);
+  await act(() =>
+    previous.toolDropped({ tool: "app_tool_call", requestId: "during", status: "done" }),
+  );
+  expect(mock.addRecoveryContext).not.toHaveBeenCalled();
+
+  await act(async () => ready.resolve());
+  expect(mock.addRecoveryContext).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining('"during"'),
+  );
+  await act(() =>
+    previous.toolDropped({ tool: "assistant_status", requestId: "late", status: "done" }),
+  );
+  expect(mock.addRecoveryContext).toHaveBeenCalledTimes(2);
+  expect(mock.addRecoveryContext).toHaveBeenLastCalledWith(expect.stringContaining('"late"'));
+  expect(mock.addRecoveryContext.mock.lastCall?.[0]).not.toContain('"during"');
+
+  await act(() => lostSpeech());
+  await act(async () => vi.advanceTimersByTimeAsync(2000));
+  expect(mock.addRecoveryContext).toHaveBeenCalledTimes(3);
+  expect(mock.addRecoveryContext.mock.lastCall?.[0]).toContain('"during"');
+  expect(mock.addRecoveryContext.mock.lastCall?.[0]).toContain('"late"');
+  expect(mock.speak).not.toHaveBeenCalled();
+  expect(mock.toolCall).not.toHaveBeenCalled();
+
+  await click("Disconnect voice");
+  await act(async () => container.querySelector<HTMLButtonElement>(START_CONTROL)!.click());
+  await act(() =>
+    previous.toolDropped({ tool: "app_tool_call", requestId: "ended", status: "done" }),
+  );
+  expect(mock.addRecoveryContext).toHaveBeenCalledTimes(3);
+  expect(mock.realtimeConnect).toHaveBeenCalledTimes(4);
 });
 it("repeats an unheard recovery notice after a second drop, then stops once it played", async () => {
   await setupGlobal("a", "openai", "project");

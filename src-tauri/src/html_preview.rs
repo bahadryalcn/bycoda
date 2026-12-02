@@ -12,7 +12,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 struct Preview {
     content: String,
     root: Option<PathBuf>,
-    background: bool,
+    offline: bool,
 }
 
 enum PreviewState {
@@ -219,14 +219,15 @@ fn make_preview_with(path: String, content: String, still: bool) -> Result<Previ
     if content.len() > 16 * 1024 * 1024 {
         return Err("HTML preview is limited to 16 MiB.".into());
     }
-    if path.starts_with("background://") {
+    let mcp_app = path.starts_with("mcp-app://");
+    if path.starts_with("background://") || mcp_app {
         if content.trim().is_empty() || content.len() > 2 * 1024 * 1024 {
-            return Err("HTML background must contain 1 to 2097152 UTF-8 bytes".into());
+            return Err("Offline HTML must contain 1 to 2097152 UTF-8 bytes".into());
         }
         return Ok(Preview {
-            content: background_document(&content, still)?,
+            content: offline_document(&content, still, mcp_app)?,
             root: None,
-            background: true,
+            offline: true,
         });
     }
     let root = if path.starts_with("remote://") {
@@ -245,14 +246,14 @@ fn make_preview_with(path: String, content: String, still: bool) -> Result<Previ
     Ok(Preview {
         content,
         root,
-        background: false,
+        offline: false,
     })
 }
 
 /// The trusted outer document owns frame-src. Authored code only runs in its opaque
 /// srcdoc child: attempts to navigate that child are governed by this parent policy.
 /// Neither document has local assets, network, forms, popups or a native bridge.
-fn background_document(content: &str, still: bool) -> Result<String, String> {
+fn offline_document(content: &str, still: bool, mcp_app: bool) -> Result<String, String> {
     // CSP covers resource fetches. WebRTC has no reliable connect-src enforcement;
     // retire its constructors before authored code. CSP frame-src does not cover
     // about:blank, so the guard itself refuses frame/object/embed creation to stop a
@@ -277,10 +278,21 @@ fn background_document(content: &str, still: bool) -> Result<String, String> {
         .replace('>', "&gt;");
     // Escaping can expand the 2 MiB source about fivefold; bound the final document.
     if escaped.len() > 12 * 1024 * 1024 {
-        return Err("HTML background is too large once escaped".into());
+        return Err("Offline HTML is too large once escaped".into());
     }
+    let (title, relay) = if mcp_app {
+        (
+            "MCP app",
+            format!(
+                "<script>{}</script>",
+                include_str!("html_preview/mcp_app_relay.js")
+            ),
+        )
+    } else {
+        ("Background", String::new())
+    };
     Ok(format!(
-        r#"<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src 'none'; connect-src 'none'; frame-src about:; child-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><style>html,body,iframe{{margin:0;width:100%;height:100%;border:0;overflow:hidden}}</style><iframe title="Background" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="{escaped}"></iframe>"#
+        r#"<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src 'none'; connect-src 'none'; frame-src about:; child-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><style>html,body,iframe{{margin:0;width:100%;height:100%;border:0;overflow:hidden}}</style>{relay}<iframe title="{title}" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="{escaped}"></iframe>"#
     ))
 }
 
@@ -315,14 +327,33 @@ mod background_tests {
     #[test]
     fn escaped_background_document_is_bounded() {
         let heavy = "\"".repeat(2 * 1024 * 1024);
-        assert!(background_document(&heavy, false).is_err());
-        assert!(background_document("<b>ok</b>", false).is_ok());
+        assert!(offline_document(&heavy, false, false).is_err());
+        assert!(offline_document("<b>ok</b>", false, false).is_ok());
+    }
+
+    #[test]
+    fn mcp_app_stays_in_the_offline_sandbox_with_a_scoped_relay() {
+        let app = r#"<script>parent.postMessage('app', '*')</script>"#;
+        let preview = make_preview("mcp-app://view.html".into(), app.into()).unwrap();
+        assert!(preview.offline);
+        assert!(preview.root.is_none());
+        assert!(preview.content.contains("connect-src 'none'"));
+        assert!(preview.content.contains("frame-src about:"));
+        assert!(preview.content.contains("event.source === child"));
+        assert!(preview.content.contains("event.source === parent"));
+        assert!(preview
+            .content
+            .contains(r#"title="MCP app" sandbox="allow-scripts""#));
+        assert!(preview
+            .content
+            .contains("&lt;script&gt;parent.postMessage('app'"));
+        assert!(!preview.content.contains(app));
     }
 
     #[test]
     fn still_mode_reports_reduced_motion_and_live_mode_does_not() {
-        let still = background_document("<b>ok</b>", true).unwrap();
-        let live = background_document("<b>ok</b>", false).unwrap();
+        let still = offline_document("<b>ok</b>", true, false).unwrap();
+        let live = offline_document("<b>ok</b>", false, false).unwrap();
         assert!(still.contains("prefers-reduced-motion"));
         assert!(!live.contains("prefers-reduced-motion"));
         // The override runs after the guard and before authored content.
@@ -687,9 +718,9 @@ pub fn respond(request: tauri::http::Request<Vec<u8>>) -> tauri::http::Response<
         .split('/')
         .next()
         .unwrap_or("");
-    let background = previews().lock().ok().is_some_and(|registry| {
+    let offline = previews().lock().ok().is_some_and(|registry| {
         registry.entries.get(token).is_some_and(
-            |record| matches!(&record.state, PreviewState::Ready(preview) if preview.background),
+            |record| matches!(&record.state, PreviewState::Ready(preview) if preview.offline),
         )
     });
     let result = if request.method() == tauri::http::Method::GET {
@@ -706,7 +737,7 @@ pub fn respond(request: tauri::http::Request<Vec<u8>>) -> tauri::http::Response<
         ),
         Err(error) => preview_response(404, error.into_bytes(), "text/plain; charset=utf-8", None),
     };
-    if background {
+    if offline {
         response.headers_mut().insert(
             "X-DNS-Prefetch-Control",
             tauri::http::HeaderValue::from_static("off"),

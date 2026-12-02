@@ -32,6 +32,11 @@ another account and keep the model. **Switch model** opens the model picker.
 After either change, click **Continue** to resume the stopped turn. Your draft
 stays in the composer.
 
+If the selected model requires usage credits, the conversation shows a warning
+with **Switch model**. When the current computer offers an alternative in the
+provider's catalog, the warning names a model to try. Selecting it leaves the
+decision to continue with you.
+
 Connected Codex model pickers can use the Host's last successful catalog while
 it refreshes in the background. A temporary refresh failure leaves those models
 selectable. A confirmed sign-out or an empty successful refresh clears the list.
@@ -51,7 +56,8 @@ current row again.
 Separate sign-ins have their own rows. If two profiles match the same sign-in,
 the picker offers one profile and keeps any profile already saved on the conversation.
 
-Subagent rows show the provider icon, model name and any known account name.
+Subagent rows show the provider icon, model name and any saved account name. An
+unnamed Host profile appears under its provider name in the account filter.
 Saved models stay listed and can be removed when they are no longer offered.
 
 Every explicit-save editor in Settings uses one save bar. Its count opens the list of

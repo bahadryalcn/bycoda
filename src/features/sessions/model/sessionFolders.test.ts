@@ -24,8 +24,10 @@ import {
   saveSessionFolders,
   sessionListNavigationIds,
   setFolderCollapsed,
+  setFolderBackground,
   setFolderColor,
   setFolderCustomColor,
+  setFolderIcon,
   reorderSessionFolders,
   ungroupedSessions,
   uniqueFolderName,
@@ -407,6 +409,28 @@ describe("session folder persistence", () => {
 
   afterEach(() => {
     mockLocalStorage();
+  });
+
+  it("persists the folder icon and independent background while preserving its accent", () => {
+    const cwd = "/tmp/appearance";
+    const initial = [folder("group", ["one"], { name: "Work", collapsed: true, colorIndex: 2 })];
+    const picked = setFolderIcon(initial, "group", "weave");
+    const styled = setFolderBackground(picked, "group", { color: "#AABBCC", opacity: 24 });
+    expect(setFolderIcon(styled, "group", "unknown-icon")).toBe(styled);
+    expect(setFolderBackground(styled, "group", { color: "#abcdef", opacity: 101 })).toBe(styled);
+    saveSessionFolders(cwd, styled);
+    expect(loadSessionFolders(cwd)[0]).toMatchObject({
+      id: "group",
+      collapsed: true,
+      colorIndex: 2,
+      icon: "weave",
+      background: { color: "#aabbcc", opacity: 24 },
+    });
+    saveSessionFolders(
+      cwd,
+      setFolderBackground(setFolderIcon(styled, "group", null), "group", undefined),
+    );
+    expect(loadSessionFolders(cwd)).toEqual(initial);
   });
 
   it("round-trips folders for a project and ignores another cwd", () => {

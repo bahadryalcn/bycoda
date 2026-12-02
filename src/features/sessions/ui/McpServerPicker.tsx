@@ -2,7 +2,7 @@ import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { useT } from "../../../shared/i18n";
 import { useState } from "react";
-import { Settings } from "../../../shared/ui/icons";
+import { Server, Settings } from "../../../shared/ui/icons";
 import {
   PickerCloseButton,
   PickerList,
@@ -11,12 +11,12 @@ import {
   type PickerOption,
 } from "../../../shared/ui/picker";
 import { HarnessIcon } from "./HarnessIcon";
-import { MCP_PROVIDER_LABELS, scopeLabelWith, type McpConnection } from "../../settings/public/mcp";
+import { MCP_PROVIDER_LABELS, scopeLabelWith } from "../../settings/public/mcp";
 
-import { mcpPickerServers } from "../model/mcpPicker";
+import { mcpPickerServers, type McpChoice } from "../model/mcpPicker";
 import type { HarnessId } from "../model/session";
 
-const serverKey = (server: McpConnection) =>
+const serverKey = (server: McpChoice) =>
   `${server.provider}:${server.scope}:${server.configPath}:${server.name}`;
 
 export function McpServerPicker({
@@ -29,12 +29,12 @@ export function McpServerPicker({
   onManage,
   onDismiss,
 }: {
-  connections: McpConnection[];
+  connections: McpChoice[];
   harness: HarnessId;
   claudeStatus: ReadonlyMap<string, string>;
   loading: boolean;
   error: string;
-  onPick: (server: McpConnection) => void;
+  onPick: (server: McpChoice) => void;
   onManage: () => void;
   onDismiss: (reason: "escape" | "outside") => void;
 }) {
@@ -46,14 +46,17 @@ export function McpServerPicker({
       ? []
       : servers.map((server) => ({
           value: serverKey(server),
-          title: server.name,
-          description: `${MCP_PROVIDER_LABELS[server.provider]} · ${scopeLabelWith(server.scope, t)}`,
-          icon: (
-            <HarnessIcon
-              harness={server.provider === "claude_desktop" ? "claude" : server.provider}
-              className="icon-md"
-            />
-          ),
+          title: server.provider === "hub" ? server.label : server.name,
+          description: `${server.provider === "hub" ? "bycoda Hub" : MCP_PROVIDER_LABELS[server.provider]} · ${scopeLabelWith(server.scope, t)}`,
+          icon:
+            server.provider === "hub" ? (
+              <Server className="icon-md" />
+            ) : (
+              <HarnessIcon
+                harness={server.provider === "claude_desktop" ? "claude" : server.provider}
+                className="icon-md"
+              />
+            ),
           trailing:
             server.availability === "available" ? undefined : (
               <Text

@@ -176,7 +176,13 @@ import {
 } from "./providers/provider-activity-retirement";
 import { HostStore } from "./store";
 import { isSessionRunActivity } from "./sessions/session-run-activity";
-import { BATCHED, drainPendingEvents, FLUSH_MS, PendingEvents } from "./engine-support/event-batch";
+import {
+  BATCHED,
+  drainPendingEvents,
+  FLUSH_MS,
+  PendingEvents,
+  recordLiveEvent,
+} from "./engine-support/event-batch";
 import { parseRemoteAttachments, resolveAttachments } from "./attachments/attachments";
 import { runHostShell } from "./execution/shell";
 import { assertShellOwnershipAvailable, reserveShellOwnership } from "./execution/shell-ownership";
@@ -203,10 +209,11 @@ import { bykitHint } from "./bykit/bykit-hint";
 import {
   forgetRuntimeHint,
   harnessRuntimeHints,
+  type RuntimeToolCapabilities,
   markRuntimeHintDelivered,
   pendingRuntimeHint,
-  turnCarriesRuntimeHint,
-  withRuntimeHint,
+  prepareRuntimeHint,
+  resetCompactedRuntimeHint,
 } from "../src/integrations/harness/core/runtimeGuidance";
 import {
   canRewindConversation,
@@ -1110,12 +1117,22 @@ export class HostEngine {
   }
   /** Stops every child of a parent turn that was cancelled or whose session is deleted. */
   onParentStopped?: (sessionId: string) => Promise<void>;
+  runtimeToolCapabilities?: (
+    session: Session,
+    role: "owner" | "child",
+  ) => Promise<RuntimeToolCapabilities>;
   private async turnHint(session: Session): Promise<string> {
     // A delegated child never gets the owner's persona and style: it does not talk to the owner.
     const child = !!session.modelSettings?.[DELEGATION_PARENT_KEY];
     const hints = [
-      await harnessRuntimeHints(session.id, session.modelSettings, session),
-      await bykitHint(this.store),
+      await harnessRuntimeHints(
+        session.id,
+        session.modelSettings,
+        session,
+        true,
+        (role) => this.runtimeToolCapabilities?.(session, role) ?? Promise.resolve({}),
+      ),
+      child ? "" : await bykitHint(this.store),
       child ? "" : await this.ownerInstructions?.(),
     ];
     return hints.filter(Boolean).join("\n");
@@ -5593,9 +5610,11 @@ export class HostEngine {
                 session.cwd,
                 session.providerAccountId,
               );
-            const contextEvents = hostCompactionEvents(prompt === null, (event, accepted) =>
-              this.event(session.id, runId!, event, accepted ? acceptReplay : undefined),
-            );
+            const contextEvents = hostCompactionEvents(prompt === null, (event, accepted) => {
+              if (this.running.get(session.id) === active)
+                resetCompactedRuntimeHint(session.id, event);
+              this.event(session.id, runId!, event, accepted ? acceptReplay : undefined);
+            });
             const input: HarnessSessionInput = {
               sessionId: session.id,
               cwd: session.cwd,
@@ -5679,10 +5698,8 @@ export class HostEngine {
                 harness: session.harness,
                 providerAccountId: session.providerAccountId,
               };
-              const hint =
-                chatOnlyHistory === undefined
-                  ? pendingRuntimeHint(session.id, thread, await this.turnHint(session))
-                  : "";
+              const latestHint = chatOnlyHistory === undefined ? await this.turnHint(session) : "";
+              const hint = pendingRuntimeHint(session.id, thread, latestHint);
               const codex = session.harness === "codex";
               // A goal gets replayed context as runtime instructions, so it stays first. Other
               // text gets a discussion's rules before all earlier context. A command goes out
@@ -5694,10 +5711,13 @@ export class HostEngine {
                     [rewindReplay, message].filter(Boolean).join("\n\n"),
                     nativeCommand === "yes" && !rewindReplay && /^\s*\//.test(message),
                   );
-              const text = codex ? body : withRuntimeHint(session.harness, body, hint);
-              const deliversHint = turnCarriesRuntimeHint(session.harness, body, text, hint);
+              const {
+                text,
+                launchInstructions,
+                delivers: deliversHint,
+              } = prepareRuntimeHint(session.harness, body, hint, latestHint);
               const runtimeInstructions = [
-                hint,
+                launchInstructions ? "" : hint,
                 codexGoal ? goalContext : "",
                 codexGoal ? rewindReplay : "",
               ]
@@ -5719,6 +5739,9 @@ export class HostEngine {
                 },
                 text,
                 skillText,
+                ...(launchInstructions !== undefined
+                  ? { launchInstructions, launchInstructionsPending: deliversHint }
+                  : {}),
                 ...(codex && runtimeInstructions ? { runtimeInstructions } : {}),
                 // Async so a 20 MB image does not stall every other RPC.
                 attachments:
@@ -6183,7 +6206,7 @@ export class HostEngine {
           }
         : {}),
     };
-    live.events.push(event);
+    recordLiveEvent(live.events, event);
     if (automaticApproval) live.events.push(automaticApproval);
     if (!BATCHED.has(event.type)) await this.flush(id);
     else this.scheduleFlush(id, runId);

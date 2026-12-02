@@ -4,7 +4,7 @@ import {
   isOwnerStoppedTurn,
   isTurnInterruptionNotice,
 } from "../../sessions/model/turnInterruption";
-import { sessionIssue } from "../../sessions/model/sessionIssue";
+import { listedSessionTurnStatus, sessionTurnStatus } from "../../sessions/model/sessionIssue";
 import { closeLeaf, leafIds, type WorkspaceTab } from "./layout";
 import { parseWorkspaceSnapshot, type WorkspaceSnapshot } from "./workspaceSnapshot";
 import { isRemoteProjectPath, sameProjectPath } from "../../projects/model/recents";
@@ -307,6 +307,7 @@ export type RecoveryStatus =
   | "unknown"
   | "unavailable"
   | "failed"
+  | "usage-limited"
   | "retrying";
 export function recoveryStatus(
   session: Session | undefined,
@@ -315,8 +316,8 @@ export function recoveryStatus(
 ): RecoveryStatus {
   if (!session) return "unknown";
   if (remote && !verified) return "unknown";
-  const issue = sessionIssue(session);
-  if (issue) return issue;
+  const issue = sessionTurnStatus(session);
+  if (issue) return issue === "stopped" ? "idle" : issue;
   if (session.busy || session.continuingElsewhere) return "working";
   if (sessionNeedsInput(session)) return "input";
   if (isOwnerStoppedTurn(session.blocks)) return "idle";
@@ -346,14 +347,21 @@ export function recoveryNeedsAttention(status: RecoveryStatus): boolean {
  */
 export function recoveryEntryStatus(input: {
   remote: boolean;
-  host?: { fresh?: boolean; session: Pick<HostSessionSummary, "issue" | "needsInput" | "status"> };
+  host?: {
+    fresh?: boolean;
+    session: Pick<
+      HostSessionSummary,
+      "issue" | "issueMessage" | "widgetContext" | "needsInput" | "status"
+    >;
+  };
   local: Session | undefined;
   storedMissing: boolean;
 }): RecoveryStatus {
   const { remote, host, local, storedMissing } = input;
-  if (remote && host?.fresh)
+  if (remote && host?.fresh) {
+    const issue = listedSessionTurnStatus(host.session);
     return (
-      host.session.issue ??
+      (issue === "stopped" ? "idle" : issue) ??
       (host.session.needsInput
         ? "input"
         : host.session.status === "running"
@@ -362,6 +370,7 @@ export function recoveryEntryStatus(input: {
             ? "interrupted"
             : "idle")
     );
+  }
   if (!remote && storedMissing && !local) return "unavailable";
   return recoveryStatus(local, remote, false);
 }
@@ -369,6 +378,7 @@ export function recoveryEntryStatus(input: {
 const recoveryOrder: RecoveryStatus[] = [
   "interrupted",
   "failed",
+  "usage-limited",
   "input",
   "retrying",
   "working",

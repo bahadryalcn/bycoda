@@ -86,6 +86,11 @@ describe("subagent scrolling", () => {
     );
     expect(button).not.toBeNull();
     act(() => button!.click());
+    // A live group stays folded until the reader opens it.
+    expect(container.querySelector(".zen-phase-live")).toBeNull();
+    const phase = container.querySelector<HTMLElement>('summary[aria-label^="Show the steps for"]');
+    expect(phase).not.toBeNull();
+    act(() => phase!.click());
     const scroller = container.querySelector<HTMLDivElement>(".zen-phase-live")!;
     expect(scroller).not.toBeNull();
     expect(scroller.parentElement?.closest(".zen-phase-live")).toBeNull();

@@ -14,6 +14,7 @@ const { limits, filters, profiles } = vi.hoisted(() => ({
   limits: {
     status: "ready",
     error: null as string | null,
+    reason: undefined as string | undefined,
     session: { usedPercent: 42, windowMinutes: 300, resetsAt: null as number | null },
     weekly: null,
     monthly: null,
@@ -74,6 +75,24 @@ it("keeps known quota visible when refresh fails", () => {
   expect(markup).toMatch(/role="alert"[^>]*class="[^"]*usage-account-error/);
   expect(markup).toContain("Retry: Default account");
   limits.error = null;
+});
+
+it("offers sign-in on the selected provider account when its quota reader reports signed out", () => {
+  limits.status = "unavailable";
+  limits.reason = "signedOut";
+  limits.error = "Claude not signed in on this computer";
+  filters.provider = ["claude"];
+  try {
+    const markup = renderToStaticMarkup(createElement(UsagePage));
+    expect(markup).toContain("Signed out");
+    expect(markup).toContain("Sign in to Claude Code");
+    expect(markup).not.toContain("Retry: Default account");
+  } finally {
+    filters.provider = [];
+    limits.status = "ready";
+    limits.reason = undefined;
+    limits.error = null;
+  }
 });
 
 it("keeps every provider account in the comparison with its own quota", () => {

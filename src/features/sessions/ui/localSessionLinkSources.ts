@@ -1,5 +1,6 @@
 import type { Element, Root } from "hast";
 import { parseLocalSessionLink } from "../model/localSessionReference";
+import { parseMessageLink } from "../../../shared/model/integrationLinks";
 
 const heldLinks = new WeakMap<Element, string>();
 
@@ -21,7 +22,7 @@ export function rehypeHoldLocalSessionLinks() {
     eachLink(tree, (link) => {
       const href = link.properties.href;
       if (typeof href !== "string" || !isLocalSessionLinkAddress(href)) return;
-      if (!parseLocalSessionLink(href)) {
+      if (!parseLocalSessionLink(href) && !parseMessageLink(href)) {
         delete link.properties.href;
         return;
       }

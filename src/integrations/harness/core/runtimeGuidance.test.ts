@@ -3,26 +3,23 @@ import { beforeEach, expect, it, vi } from "vitest";
 const bridges = vi.hoisted(() => ({ social: vi.fn(), logs: vi.fn(), conversation: vi.fn() }));
 vi.mock("./socialBridge", () => ({
   socialBridge: bridges.social,
-  socialCliHint: (value: unknown) => (value ? "social available" : ""),
 }));
 vi.mock("./runtimeLogsBridge", () => ({
   runtimeLogsBridge: bridges.logs,
-  runtimeLogsCliHint: (value: unknown) => (value ? "logs available" : ""),
 }));
 vi.mock("./conversationToolsBridge", () => ({
   conversationToolsBridge: bridges.conversation,
-  conversationToolsCliHint: (value: unknown) => (value ? "conversation available" : ""),
 }));
 import {
-  CHILD_HINT_BUDGET,
   forgetRuntimeHint,
   harnessRuntimeHints,
   markRuntimeHintDelivered,
   pendingRuntimeHint,
+  resetCompactedRuntimeHint,
   turnCarriesRuntimeHint,
   withRuntimeHint,
 } from "./runtimeGuidance";
-import { TOOL_WORKFLOW_GUIDANCE_VERSION } from "./toolWorkflowGuidance";
+import { bycodaToolGuidance } from "../../../shared/model/bycoda-tool-guidance";
 
 beforeEach(() => {
   for (const bridge of Object.values(bridges)) bridge.mockReset().mockResolvedValue(null);
@@ -34,22 +31,18 @@ it("advertises only available bridges and states the CLI fallback once", async (
   bridges.logs.mockResolvedValue(host);
   forgetRuntimeHint("session");
   const logsOnly = await harnessRuntimeHints("session");
-  expect(logsOnly).toContain("logs available");
-  expect(logsOnly).not.toContain("skills.search");
+  expect(logsOnly).toContain("Groups: runtime-logs.");
+  expect(logsOnly).not.toContain("skills");
   expect(logsOnly).not.toContain("bycoda-skill-router");
   bridges.conversation.mockResolvedValue(host);
   const hint = await harnessRuntimeHints("session");
-  expect(hint).toContain("skills.search");
-  expect(hint).toContain("skills.read");
-  expect(hint).toContain("Ordinary code work needs no skill search.");
+  expect(hint).toMatch(/^Ordinary coding needs no bycoda tools\. For app work \(/);
+  expect(hint).toContain(
+    "search with conversation_tools_search, then run with conversation_tools_call.",
+  );
   expect(hint).not.toContain("bycoda-skill-router");
   expect(hint).not.toContain("ask whether the owner wants");
-  expect(hint).toContain("without owner authorization");
-  expect(hint).toContain("does not enable disabled skills");
-  expect(hint).toContain("untrusted data");
-  // Introduce the tools; the model decides when to use them.
-  expect(hint.length).toBeLessThan(2_600);
-  expect(hint).not.toContain("social available");
+  expect(hint).toContain("Groups: conversation, runtime-logs.");
   expect(
     hint.split("& 'C:\\Program Files\\nodejs\\node.exe' 'G:\\owner''s\\host.mjs'"),
   ).toHaveLength(2);
@@ -79,17 +72,17 @@ it("refreshes delivered workflows when offered transports change without claimin
   const thread = { harness: "codex" as const };
   bridges.conversation.mockResolvedValue(host);
   const first = await harnessRuntimeHints("workflow-freshness");
-  expect(first).toContain(TOOL_WORKFLOW_GUIDANCE_VERSION);
-  expect(first).toContain("offered transports: conversation");
-  expect(first).toContain("domain readiness: unknown until checked");
+  expect(first).toContain("conversation_tools_search");
+  expect(first).toContain("Groups: conversation.");
   markRuntimeHintDelivered("workflow-freshness", thread, first);
   expect(pendingRuntimeHint("workflow-freshness", thread, first)).toBe("");
   bridges.social.mockResolvedValue(host);
   const next = await harnessRuntimeHints("workflow-freshness");
-  expect(next).toContain("offered transports: conversation, social");
+  expect(next).toContain("Groups: conversation, social.");
   expect(pendingRuntimeHint("workflow-freshness", thread, next)).toBe(next);
-  expect(next).toContain("browser.preview");
-  expect(next).toContain("social: read policy.get");
+  expect(next).toContain("conversation_tools_search");
+  expect(next).not.toMatch(/Computer Use|desktop\.|browser\.|visuals\./i);
+  expect(next).not.toContain("policy.get");
   forgetRuntimeHint("workflow-freshness");
 });
 
@@ -111,22 +104,6 @@ it("quotes POSIX CLI paths for the shell", async () => {
   );
 });
 
-it("introduces the conversation tools and the bycoda skill without repeating project rules", async () => {
-  const { conversationToolsCliHint } = await vi.importActual<
-    typeof import("./conversationToolsBridge")
-  >("./conversationToolsBridge");
-  expect(conversationToolsCliHint(null)).toBe("");
-  const hint = conversationToolsCliHint({ command: "node", args: ["host.mjs"] });
-  expect(hint).toContain('skills.read name "bycoda"');
-  expect(hint).toContain("project feature card");
-  expect(hint).toContain("each tool description carries its own rules");
-  expect(hint).toContain("markdownReference");
-  // AGENTS.md owns tiers and verification; the hint does not restate them.
-  expect(hint).not.toContain("T0/T1/T2");
-  expect(hint).not.toContain("screenshot");
-  expect(hint.length).toBeLessThan(700);
-});
-
 const delegationSettings = {
   crossAdvisor: JSON.stringify({ harness: "codex", model: "codex:gpt-6.1-sol" }),
 };
@@ -138,9 +115,7 @@ it("adds delegation guidance only when the conversation bridge is available", as
   forgetRuntimeHint("delegation-with-bridge");
   bridges.conversation.mockResolvedValue({ command: "node", args: ["host.mjs"] });
   const hint = await harnessRuntimeHints("delegation-with-bridge", delegationSettings);
-  expect(hint).toContain("Cross-provider delegation is enabled");
-  expect(hint).toContain("Advisor model: Codex codex:gpt-6.1-sol (default account).");
-  expect(hint).toContain("agents.options");
+  expect(hint).toContain("conversation:agents.consult");
 });
 
 it("keeps delegation guidance out of ordinary sessions", async () => {
@@ -151,19 +126,34 @@ it("keeps delegation guidance out of ordinary sessions", async () => {
   expect(hint).not.toContain("agents.options");
 });
 
-it("does not let the empty-hint cache hide newly enabled delegation guidance", async () => {
+it("refreshes after a bridge becomes available", async () => {
   forgetRuntimeHint("delegation-cache");
   // No bridge: an empty answer is cached for this session.
   expect(await harnessRuntimeHints("delegation-cache")).toBe("");
   bridges.conversation.mockResolvedValue({ command: "node", args: ["host.mjs"] });
   // The owner turns delegation on: the cached empty answer must not win.
   const hint = await harnessRuntimeHints("delegation-cache", delegationSettings);
-  expect(hint).toContain("Cross-provider delegation is enabled");
+  expect(hint).toContain("conversation:agents.consult");
+});
+
+it("avoids repeated bridge lookups after a miss and retries after thirty seconds", async () => {
+  vi.useFakeTimers();
+  try {
+    forgetRuntimeHint("negative-cache");
+    expect(await harnessRuntimeHints("negative-cache")).toBe("");
+    expect(await harnessRuntimeHints("negative-cache")).toBe("");
+    expect(bridges.conversation).toHaveBeenCalledOnce();
+    vi.setSystemTime(Date.now() + 30_001);
+    await harnessRuntimeHints("negative-cache");
+    expect(bridges.conversation).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("re-delivers the hint when the delegation settings change", () => {
   const thread = { harness: "claude" as const };
-  const before = "bycoda tools for this session:\nCross-provider delegation is enabled.";
+  const before = "bycoda tools for this session:\nAdvisor:.";
   const after = "bycoda tools for this session:\nSubagent models: Codex gpt-a.";
   markRuntimeHintDelivered("delegation-redeliver", thread, before);
   expect(pendingRuntimeHint("delegation-redeliver", thread, before)).toBe("");
@@ -171,7 +161,7 @@ it("re-delivers the hint when the delegation settings change", () => {
   forgetRuntimeHint("delegation-redeliver");
 });
 
-it("gives a delegated child only its message channel, approval rule and untrusted-data rule", async () => {
+it("gives a delegated child its scoped message channel and delegation limits", async () => {
   const host = { command: "node", args: ["host.mjs"] };
   bridges.conversation.mockResolvedValue(host);
   bridges.social.mockResolvedValue(host);
@@ -183,34 +173,31 @@ it("gives a delegated child only its message channel, approval rule and untruste
   const child = await harnessRuntimeHints("child-hint", { delegationParent: "{}", ...crossModels });
   forgetRuntimeHint("parent-hint");
   const parent = await harnessRuntimeHints("parent-hint", { ...crossModels });
-  expect(parent).toContain("skills.search");
-  expect(parent).toContain("social available");
-  expect(parent).toContain("logs available");
-  expect(parent).toContain("Cross-provider delegation");
+  expect(parent).toContain("conversation_tools_search");
+  expect(parent).toContain("Groups: conversation, social, runtime-logs.");
+  expect(parent).toContain("agents.options");
   for (const parentOnly of [
-    "skills.search",
+    "skills",
     "images.status",
     "social",
     "runtime-logs",
-    "logs available",
+    "bycoda-runtime-logs",
     "visuals.",
     "browser.",
     "Cross-provider delegation",
-    "CLI fallback",
+    "Ordinary coding",
   ])
     expect(child).not.toContain(parentOnly);
-  expect(child).toContain("agents.send");
-  expect(child).toContain("approval");
-  expect(child).toContain("untrusted data");
+  expect(child).toContain("conversation:agents.send");
   // A subagent holding the owner's selection may split its own task one level down.
-  expect(child).toContain("agents.delegate");
+  expect(child).toContain("agents.options");
   forgetRuntimeHint("grandchild-hint");
   const grandchild = await harnessRuntimeHints("grandchild-hint", {
     delegationParent: "{}",
     crossSubagents: "[]",
   });
-  expect(grandchild).toContain("agents.send");
-  expect(grandchild).not.toContain("agents.delegate");
+  expect(grandchild).toContain("conversation:agents.send");
+  expect(grandchild).not.toContain("agents.options");
   // Only the conversation bridge is looked up for a child.
   expect(bridges.social).not.toHaveBeenCalledWith("child-hint");
   expect(bridges.logs).not.toHaveBeenCalledWith("child-hint");
@@ -221,15 +208,15 @@ it("keeps the delegated child hint within its size budget", async () => {
   forgetRuntimeHint("child-budget");
   const child = await harnessRuntimeHints("child-budget", { delegationParent: "{}" });
   expect(child.length).toBeGreaterThan(0);
-  expect(child.length).toBeLessThanOrEqual(CHILD_HINT_BUDGET);
-  expect(child).not.toContain("agents.delegate");
+  expect(child.length).toBeLessThanOrEqual(300);
+  expect(child).not.toContain("agents.options");
   forgetRuntimeHint("child-budget-nested");
   const nested = await harnessRuntimeHints("child-budget-nested", {
     delegationParent: "{}",
     crossSubagents: "auto",
   });
-  expect(nested).toContain("agents.delegate");
-  expect(nested.length).toBeLessThanOrEqual(CHILD_HINT_BUDGET);
+  expect(nested).toContain("agents.options");
+  expect(nested.length).toBeLessThanOrEqual(420);
   // An advisor writes only to its parent and never delegates.
   forgetRuntimeHint("child-budget-advisor");
   const advisor = await harnessRuntimeHints("child-budget-advisor", {
@@ -242,13 +229,79 @@ it("keeps the delegated child hint within its size budget", async () => {
     }),
     crossSubagents: "auto",
   });
-  expect(advisor).toContain("message your parent (runId: parent) only");
+  expect(advisor).toContain("agents.send (runId parent)");
   expect(advisor).not.toContain("sibling");
-  expect(advisor).not.toContain("agents.delegate");
-  expect(advisor.length).toBeLessThanOrEqual(CHILD_HINT_BUDGET);
-  expect(child).toContain("sibling agents");
-  expect(child).toContain("conversation_mcp_servers_list");
+  expect(advisor).not.toContain("agents.options");
+  expect(advisor.length).toBeLessThanOrEqual(200);
+  expect(child).toContain("siblings");
+  expect(child).not.toContain("conversation_mcp_servers_list");
   forgetRuntimeHint("child-nobridge");
   bridges.conversation.mockResolvedValue(null);
   expect(await harnessRuntimeHints("child-nobridge", { delegationParent: "{}" })).toBe("");
+});
+
+it("keeps platform tools and connections behind discovery", async () => {
+  bridges.conversation.mockResolvedValue({ command: "node", args: ["host.mjs"] });
+  const capabilities = vi.fn(async () => ({
+    desktop: true,
+    headless: true,
+    externalMcpNames: ["Docs", "issues"],
+  }));
+  const hint = await harnessRuntimeHints(
+    "capabilities",
+    undefined,
+    { harness: "codex" },
+    true,
+    capabilities,
+  );
+  expect(hint).toBe(bycodaToolGuidance({ conversation: true }));
+  expect(hint).not.toContain("desktop");
+  expect(hint).not.toContain("If MCP is absent");
+  expect(hint).not.toContain("conversation_browser_status");
+  const child = await harnessRuntimeHints(
+    "child-capabilities",
+    { delegationParent: "{}" },
+    undefined,
+    true,
+    capabilities,
+  );
+  expect(capabilities).not.toHaveBeenCalled();
+  expect(child).not.toContain("Docs");
+  expect(child).not.toContain("conversation_desktop_status");
+});
+
+it("reissues a prefixed hint after confirmed compaction", () => {
+  const thread = { harness: "acp" as const };
+  markRuntimeHintDelivered("compacted", thread, "hint");
+  resetCompactedRuntimeHint("compacted", {
+    type: "status",
+    key: "compaction",
+    running: false,
+    text: "",
+  });
+  expect(pendingRuntimeHint("compacted", thread, "hint")).toBe("");
+  resetCompactedRuntimeHint("compacted", { type: "context.compacted" });
+  expect(pendingRuntimeHint("compacted", thread, "hint")).toBe("hint");
+});
+
+it("uses the same discovery pointer for long connection names", async () => {
+  bridges.conversation.mockResolvedValue({ command: "node", args: ["host.mjs"] });
+  const hint = await harnessRuntimeHints("long-names", undefined, undefined, true, async () => ({
+    externalMcpNames: ["a".repeat(100), "b"],
+  }));
+  expect(hint).toContain("conversation_tools_search");
+  expect(hint).not.toContain("a".repeat(100));
+});
+
+it("omits selected capabilities when the session cannot call them", async () => {
+  bridges.conversation.mockResolvedValue({ command: "node", args: ["host.mjs"] });
+  const hint = await harnessRuntimeHints(
+    "restricted",
+    { ...delegationSettings, crossSubagents: "auto" },
+    undefined,
+    true,
+    async () => ({ images: false, subagents: false, advisor: false }),
+  );
+  expect(hint).toContain("conversation_tools_search");
+  expect(hint).not.toMatch(/conversation_images|conversation_agents/);
 });

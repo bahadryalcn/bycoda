@@ -63,6 +63,7 @@ it("recovers from a failed image through Retry and moves focus to it", async () 
   await act(async () => button("Retry").click());
   expect(document.querySelector('[role="alert"]')).toBeNull();
   expect(document.querySelector("img")).not.toBeNull();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Image preview: Preview");
 });
 
 it("shows a loading status until the image decodes and hands failures to onImageError", async () => {
@@ -139,6 +140,33 @@ it("shows header actions, a loading stage and an honest error with Retry while k
   expect(document.querySelector('[aria-label="Zoom in"]')).toBeNull();
   await act(async () => button("Retry").click());
   expect(onRetry).toHaveBeenCalledOnce();
+});
+
+it("keeps keyboard focus inside while Retry loads and lets Escape dismiss", async () => {
+  const onClose = vi.fn();
+  const render = (loading: boolean) =>
+    root.render(
+      createElement(ImageLightbox, {
+        src: "",
+        alt: "Photo",
+        loading,
+        error: loading ? undefined : "Could not read Photo: missing",
+        onClose,
+        onRetry: () => render(true),
+      }),
+    );
+  await act(() => render(false));
+  const retry = button("Retry");
+  expect(document.activeElement).toBe(retry);
+  await act(() => retry.click());
+  const close = button("Close image preview");
+  expect(document.activeElement).toBe(close);
+  await act(() => {
+    close.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+  });
+  expect(onClose).toHaveBeenCalledOnce();
 });
 
 it("fits small SVGs to the stage and leaves raster images at their own size", () => {

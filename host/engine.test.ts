@@ -4251,7 +4251,7 @@ describe("handoff context capacity", () => {
     await waitForTurnStart();
     expect(turns).toHaveLength(1);
     expect(turns[0].input.text).toBe("Continue.");
-    expect(turns[0].input.runtimeInstructions).toBe(hint);
+    expect(turns[0].input.launchInstructions).toBe(hint);
     const session = (await store.session(id)).session;
     expect(session.blocks.find((block) => block.id === "runtime-accounting")?.text).toBe(
       "Continue.",
@@ -4268,14 +4268,14 @@ describe("handoff context capacity", () => {
     const { engine, turns, id, waitForTurnStart } = await seedHandoff(1024);
     await engine.command({ type: "send", commandId: "bykit-turn", sessionId: id, text: "Go." });
     await waitForTurnStart();
-    expect(turns[0].input.runtimeInstructions).toBe(`${hint}\n${bykit.BYKIT_HINT}`);
+    expect(turns[0].input.launchInstructions).toBe(`${hint}\n${bykit.BYKIT_HINT}`);
     turns[0].finish();
   });
 
-  it("keeps the owner's persona and style out of a delegated child's runtime instructions", async () => {
+  it("keeps owner-only guidance out of a delegated child's runtime instructions", async () => {
     const hint = "Child bycoda tools.";
     const hints = vi.spyOn(runtimeGuidance, "harnessRuntimeHints").mockResolvedValue(hint);
-    const kit = vi.spyOn(bykit, "bykitHint").mockResolvedValue("");
+    const kit = vi.spyOn(bykit, "bykitHint").mockResolvedValue(bykit.BYKIT_HINT);
     cleanups.push(() => (hints.mockRestore(), kit.mockRestore()));
     const { engine, store, turns, id, waitForTurnStart } = await seedHandoff(1024);
     engine.ownerInstructions = async () => "Call the owner Arif and answer in his style.";
@@ -4290,8 +4290,9 @@ describe("handoff context capacity", () => {
     );
     await engine.command({ type: "send", commandId: "child-turn", sessionId: id, text: "Go." });
     await waitForTurnStart();
-    expect(turns[0].input.runtimeInstructions).toBe(hint);
-    expect(turns[0].input.runtimeInstructions).not.toContain("Arif");
+    expect(turns[0].input.launchInstructions).toBe(hint);
+    expect(turns[0].input.launchInstructions).not.toContain("Arif");
+    expect(kit).not.toHaveBeenCalled();
     turns[0].finish();
   });
 });

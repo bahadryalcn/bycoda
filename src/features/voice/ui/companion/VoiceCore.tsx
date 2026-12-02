@@ -1,3 +1,4 @@
+import { requestPacedFrame } from "../../../../shared/lib/pacedFrame";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { useEffect, useRef } from "react";
 import {
@@ -80,7 +81,7 @@ export function VoiceCore({
     const rings = [...element.querySelectorAll<SVGGElement>("[data-turn]")];
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     let visible = true;
-    let frame: number | undefined;
+    let cancelFrame: (() => void) | undefined;
     let meter: ReturnType<typeof setInterval> | undefined;
     let lastPaint = -Infinity;
 
@@ -106,17 +107,16 @@ export function VoiceCore({
       });
     }
     function tick(time: number) {
-      frame = undefined;
       if (time - lastPaint >= PAINT_INTERVAL_MS) {
         lastPaint = time;
         paint(time);
       }
-      frame = requestAnimationFrame(tick);
+      cancelFrame = requestPacedFrame(tick, lastPaint + PAINT_INTERVAL_MS);
     }
     function refresh() {
-      if (frame !== undefined) cancelAnimationFrame(frame);
+      cancelFrame?.();
       clearInterval(meter);
-      frame = undefined;
+      cancelFrame = undefined;
       const calm = prefersReducedMotion() || !motion;
       const hearing = state === "listening" || state === "user" || state === "assistant";
       const turning =
@@ -126,7 +126,7 @@ export function VoiceCore({
       // Reduced motion keeps the input meter, without time-based decoration.
       if (calm) {
         if (hearing) meter = setInterval(() => paint(1300), 120);
-      } else if (turning) frame = requestAnimationFrame(tick);
+      } else if (turning) cancelFrame = requestPacedFrame(tick, lastPaint + PAINT_INTERVAL_MS);
     }
     const observer = new IntersectionObserver(([entry]) => {
       visible = entry.isIntersecting;
@@ -137,7 +137,7 @@ export function VoiceCore({
     reduced.addEventListener("change", refresh);
     refresh();
     return () => {
-      if (frame !== undefined) cancelAnimationFrame(frame);
+      cancelFrame?.();
       clearInterval(meter);
       observer.disconnect();
       document.removeEventListener("visibilitychange", refresh);

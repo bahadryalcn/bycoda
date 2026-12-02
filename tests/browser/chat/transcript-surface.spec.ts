@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";
 import { scrollToAsReader } from "../support/readerScroll";
 
@@ -45,6 +46,103 @@ const interleavedReply = (page: Page) =>
 
 for (const theme of ["light", "dark"] as const) {
   for (const width of [1280, 800]) {
+    test(`work-item links open in editor tabs beside chat (${theme}, ${width}px)`, async ({
+      page,
+    }, info) => {
+      page.setDefaultTimeout(8000);
+      await page.setViewportSize({ width, height: 800 });
+      await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
+      await open(page, { scene: "work-items", theme });
+      const github = page.getByRole("link", { name: /GitHub · Open issue #1463/ });
+      const jira = page.getByRole("link", { name: "Jira · DESK-211 workspace task" });
+      const editor = page.locator("[data-fixture-editor]");
+      const document = (provider: string) =>
+        editor.locator(`[data-chat-work-item-document="${provider}"]:visible`);
+      const githubTab = editor.getByRole("tab", { name: "GitHub · #1463" });
+      const jiraTab = editor.getByRole("tab", { name: "Jira · DESK-211" });
+      const capture = async (provider: string) => {
+        if (info.project.name === "chromium") {
+          await page.screenshot({
+            path: resolve(`temp/verification/chat-work-items/${provider}-${theme}-${width}.png`),
+            animations: "disabled",
+          });
+        }
+      };
+
+      await expect(github).toContainText("GitHub · Issue #1463");
+      await expect(jira).toBeVisible();
+      await github.hover();
+      const hoverCard = page.locator("[data-hover-card]");
+      await expect(
+        hoverCard.getByText("Keep project history visible while reviewing a task"),
+      ).toBeVisible();
+      if (theme === "dark" && width === 1280) await capture("github-hover");
+      await hoverCard.getByRole("button", { name: "Show details", exact: true }).click();
+      await expect(githubTab).toHaveAttribute("aria-selected", "true");
+      await expect(document("github").getByText("project history", { exact: true })).toBeVisible();
+      await expect(page.locator("[data-linked-work-item-panel]")).toHaveCount(0);
+      const conversationBox = await page.locator("[data-fixture-conversation]").boundingBox();
+      const editorBox = await editor.boundingBox();
+      expect(conversationBox!.x + conversationBox!.width).toBeLessThanOrEqual(editorBox!.x);
+      await expect(page.getByText("Can you check", { exact: false })).toBeVisible();
+      await expect(page.locator("html")).not.toHaveAttribute("data-fixture-opened-url", /./);
+      await capture("github");
+      await document("github").getByRole("button", { name: "Open on GitHub" }).click();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-fixture-opened-url",
+        "https://github.com/acme/studio/issues/1463#issuecomment-74",
+      );
+
+      await jira.press("Enter");
+      await expect(jiraTab).toHaveAttribute("aria-selected", "true");
+      await expect(githubTab).toHaveAttribute("aria-selected", "false");
+      await expect(document("jira").getByText("workspace details", { exact: true })).toBeVisible();
+      await capture("jira");
+      await jiraTab.press("Delete");
+      await expect(jiraTab).toHaveCount(0);
+      await expect(githubTab).toHaveAttribute("aria-selected", "true");
+
+      await page.getByRole("button", { name: /Jira · DESK-211/ }).click();
+      await expect(document("jira").getByText("workspace details", { exact: true })).toBeVisible();
+      await jiraTab.press("Delete");
+      await page.getByRole("link", { name: /Another Jira site/ }).click();
+      await expect(
+        document("jira").getByText("Could not load this item.", { exact: true }),
+      ).toBeVisible();
+      await document("jira").getByRole("button", { name: "Open in browser" }).click();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-fixture-opened-url",
+        "https://other.atlassian.net/browse/DESK-211",
+      );
+      await expect(page.locator("html")).not.toHaveAttribute("data-fixture-mail-read", /./);
+      await page.getByRole("link", { name: "Email", exact: true }).click();
+      await expect(editor.getByRole("tab", { name: "Email", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await expect(editor.getByText("The review checklist is ready for tomorrow.")).toBeVisible();
+      await expect(editor.getByRole("button", { name: "Copy link", exact: true })).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute("data-fixture-mail-read", "42");
+      await capture("email");
+
+      await page.getByRole("link", { name: "Slack", exact: true }).click();
+      await expect(editor.getByRole("tab", { name: "Slack", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await expect(editor.getByRole("heading", { name: "Slack", exact: true })).toBeVisible();
+      await capture("slack");
+      await editor.getByRole("button", { name: "Open in browser", exact: true }).click();
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-fixture-opened-url",
+        "https://studio.slack.com/archives/C12345678/p1732930200010000",
+      );
+    });
+  }
+}
+
+for (const theme of ["light", "dark"] as const) {
+  for (const width of [1280, 800]) {
     test(`opens and copies values in a full transcript (${theme}, ${width}px)`, async ({
       page,
     }, info) => {
@@ -53,6 +151,7 @@ for (const theme of ["light", "dark"] as const) {
       const bareUrl = "https://example.com/docs/webhooks";
       const root = page.locator("html");
       page.setDefaultTimeout(8000);
+      page.setDefaultNavigationTimeout(30000);
       await page.setViewportSize({ width, height: 1380 });
       await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
       await page.addInitScript(() => {
@@ -75,9 +174,18 @@ for (const theme of ["light", "dark"] as const) {
       await expect(bareLink).toBeInViewport();
       await expect(transcript.getByText("Could not load the changes.")).toHaveCount(0);
       await expect(page.getByText("Could not load background work.")).toHaveCount(0);
+      const table = transcript.getByRole("table");
       if (info.project.name === "chromium") {
         await page.screenshot({
-          path: resolve(`temp/verification/transcript-actions/transcript-${theme}-${width}.png`),
+          path: resolve(
+            `temp/verification/transcript-inline-copy/transcript-${theme}-${width}.png`,
+          ),
+          animations: "disabled",
+        });
+        await table.screenshot({
+          path: resolve(
+            `temp/verification/transcript-table-inline-copy/table-${theme}-${width}.png`,
+          ),
           animations: "disabled",
         });
       }
@@ -93,19 +201,51 @@ for (const theme of ["light", "dark"] as const) {
         await expect(root).toHaveAttribute("data-fixture-opened-url", href);
       }
 
-      await transcript.getByRole("button", { name: "Copy link", exact: true }).click();
+      await inlineUrl.click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Copy link", exact: true }).click();
       await expect(root).toHaveAttribute("data-fixture-clipboard", url);
+      await expect(page.getByRole("tooltip")).toHaveText("Copied");
+      const prose = transcript.locator(".agent-markdown :is(p, li):not(td *)");
+      await expect(prose.getByRole("button", { name: /^Copy (value|link)$/ })).toHaveCount(0);
       for (const value of [
         "email.bounced",
         "email.complained",
+        "demo.example.com",
+        "192.0.2.10",
         "RESEND_API_KEY",
         "RESEND_WEBHOOK_SECRET",
       ]) {
-        const token = transcript.locator("code").filter({ hasText: value }).first();
-        await token.locator("..").getByRole("button", { name: "Copy value", exact: true }).click();
+        const token = transcript.getByRole("button", { name: value, exact: true }).first();
+        await expect(token.locator("code")).toHaveCSS("font-style", "italic");
+        await expect(token.locator("code")).toHaveCSS("font-weight", "700");
+        if (value === "192.0.2.10") await token.press("Space");
+        else await token.click();
         await expect(root).toHaveAttribute("data-fixture-clipboard", value);
+        await expect(page.getByRole("tooltip")).toHaveText("Copied");
+        if (value === "demo.example.com" && info.project.name === "chromium") {
+          await page.screenshot({
+            path: resolve(`temp/verification/transcript-inline-copy/copied-${theme}-${width}.png`),
+            animations: "disabled",
+          });
+        }
+      }
+      await expect(table.getByRole("button", { name: "Copy value", exact: true })).toHaveCount(2);
+      for (const value of ["RESEND_API_KEY", "RESEND_WEBHOOK_SECRET"]) {
+        const cell = table.getByRole("cell", { name: value, exact: false });
+        const token = cell.getByRole("button", { name: value, exact: true });
+        const icon = cell.getByRole("button", { name: "Copy value", exact: true });
+        await expect(icon).toHaveAccessibleDescription(value);
+        const [textBox, iconBox] = await Promise.all([token.boundingBox(), icon.boundingBox()]);
+        expect(iconBox!.x).toBeGreaterThanOrEqual(textBox!.x + textBox!.width);
+        await root.evaluate((element) => element.removeAttribute("data-fixture-clipboard"));
+        await icon.click();
+        await expect(root).toHaveAttribute("data-fixture-clipboard", value);
+        await expect(page.getByRole("tooltip")).toHaveText("Copied");
       }
       const file = transcript.getByRole("link", { name: "webhook-runbook.md" });
+      await file.click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Copy value", exact: true }).click();
+      await expect(root).toHaveAttribute("data-fixture-clipboard", "docs/webhook-runbook.md");
       await file.click();
       await expect(root).toHaveAttribute(
         "data-fixture-opened-file",
@@ -121,6 +261,170 @@ for (const theme of ["light", "dark"] as const) {
 }
 
 for (const theme of ["light", "dark"] as const) {
+  test(`closes chat image previews with Escape (${theme})`, async ({ page, browserName }) => {
+    page.setDefaultTimeout(8000);
+    page.setDefaultNavigationTimeout(30000);
+    await page.setViewportSize({ width: 1280, height: 920 });
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
+    await open(page, { scene: "files", theme, queue: "0", jump: "0" });
+    const transcript = page.locator(".agent-transcript");
+    const prompt = transcript.getByText("Kurulum görselini, videoyu ve tamamlanma sesini", {
+      exact: false,
+    });
+    await scrollToAsReader(page, prompt);
+    const opener = transcript.getByRole("button", { name: "arayuz.png", exact: true });
+    await scrollToAsReader(page, opener);
+    await opener.click();
+    const preview = page.getByRole("dialog", { name: "Image preview: arayuz.png" });
+    const fullImage = preview.getByRole("img", { name: "arayuz.png", exact: true });
+    await expect
+      .poll(() => fullImage.evaluate((image) => (image as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
+    if (browserName === "chromium") {
+      await page.screenshot({
+        path: `temp/verification/transcript-image-escape/full-image-${theme}.png`,
+      });
+    }
+    await page.keyboard.press("Escape");
+    await expect(preview).toHaveCount(0);
+    await expect(opener).toBeFocused();
+
+    const missing = transcript.getByRole("link", { name: "eski-arayuz.png", exact: true });
+    await scrollToAsReader(page, missing);
+    await missing.click();
+    const errorPreview = page.getByRole("dialog", { name: "Image preview: eski-arayuz.png" });
+    await expect(errorPreview.getByRole("button", { name: "Retry", exact: true })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(errorPreview).toHaveCount(0);
+    await expect(missing).toBeFocused();
+  });
+
+  test(`shows compact subagent states with active motion in a full transcript (${theme})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 920 });
+    await page.emulateMedia({ reducedMotion: "no-preference", colorScheme: theme });
+    await open(page, { scene: "files", agents: "1", theme, queue: "0", jump: "0" });
+    const transcript = page.locator(".agent-transcript");
+    const group = transcript.locator('[data-subagent-list="7"]');
+    await scrollToAsReader(page, group);
+    await expect(group.locator("[data-subagent-state]")).toHaveCount(7);
+    await expect(group.getByText("Running", { exact: true })).toHaveCount(0);
+    await expect(group.getByText("Done", { exact: true })).toHaveCount(0);
+    for (const label of ["Needs input", "Failed", "Stopped"]) {
+      await expect(group.getByText(label, { exact: true })).toBeVisible();
+    }
+    await expect(transcript.getByText("Interrupted", { exact: true })).toBeVisible();
+    await expect(
+      group.locator("details[aria-description]").filter({ hasText: "Demo seed yolunu doğrula" }),
+    ).toHaveAttribute("aria-description", /Running.*2 steps/);
+    const progress = group.locator('[role="progressbar"][aria-label="Running"]');
+    await expect
+      .poll(() =>
+        progress.evaluate((node) => ({
+          preference: document.documentElement.dataset.decorativeMotion,
+          reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+          moving: node
+            .getAnimations({ subtree: true })
+            .some((animation) => animation.playState === "running"),
+        })),
+      )
+      .toMatchObject({ moving: true });
+    const directory = "temp/verification/subagent-compact-states";
+    await mkdir(directory, { recursive: true });
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 920 });
+      await scrollToAsReader(page, group);
+      await expect(group).toBeInViewport();
+      await page.screenshot({ path: `${directory}/agent-states-${theme}-${width}.png` });
+    }
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect
+      .poll(() => progress.evaluate((node) => node.getAnimations({ subtree: true }).length))
+      .toBe(0);
+  });
+
+  test(`shows file and media previews in a full transcript (${theme})`, async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName !== "chromium", "The capture uses the desktop Chromium media path");
+    await page.setViewportSize({ width: 800, height: 1960 });
+    await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
+    await open(page, { scene: "files", theme, queue: "0", jump: "0" });
+    const transcript = page.locator(".agent-transcript");
+    const firstPrompt = transcript.getByText("Resend webhook kurulumu için adresi", {
+      exact: false,
+    });
+    await scrollToAsReader(page, firstPrompt);
+    const image = transcript.getByRole("img", { name: "arayuz.png", exact: true });
+    const video = transcript.locator('video[aria-label="Kurulum videosu"]');
+    const audio = transcript.locator('audio[aria-label="tamamlandi.wav"]');
+    await expect
+      .poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth))
+      .toBeGreaterThan(0);
+    await expect(transcript.getByRole("link", { name: "arayuz.png", exact: true })).toHaveCount(0);
+    await expect(video).toHaveJSProperty("videoWidth", 384);
+    await expect
+      .poll(() => audio.evaluate((element) => (element as HTMLAudioElement).duration))
+      .toBeGreaterThan(0);
+    for (const name of [
+      "eski-arayuz.png",
+      "eski-kurulum.mp4",
+      "eski-ses.wav",
+      "eski-rapor.pdf",
+      "taslak.docx",
+      "eski-kurulum.html",
+      "onceki.ts",
+      "eski-ayarlar.json",
+      "eski-paket.zip",
+    ]) {
+      await expect(
+        transcript.getByRole("link", { name, exact: true }).locator(".file-ref-label"),
+      ).toHaveCSS("text-decoration-line", "line-through");
+    }
+    for (const name of [
+      "rapor.pdf",
+      "ozet.docx",
+      "kurulum.html",
+      "ornek.ts",
+      "ayarlar.json",
+      "paket.zip",
+    ]) {
+      await expect(
+        transcript.getByRole("link", { name, exact: true }).locator(".file-ref-label"),
+      ).toHaveCSS("text-decoration-line", "none");
+    }
+    const directory = "temp/verification/transcript-files";
+    await mkdir(directory, { recursive: true });
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 1960 });
+      const overflow = await transcript.evaluate(
+        (element) => element.scrollHeight - element.clientHeight,
+      );
+      if (overflow > 0) await page.setViewportSize({ width, height: 1960 + overflow + 32 });
+      await scrollToAsReader(page, firstPrompt);
+      await expect(firstPrompt).toBeInViewport();
+      await expect(
+        transcript.getByRole("link", { name: "eski-paket.zip", exact: true }),
+      ).toBeInViewport();
+      await page.screenshot({
+        path: `${directory}/transcript-${theme}-${width}.png`,
+        animations: "disabled",
+      });
+    }
+
+    await video.locator("..").getByRole("button", { name: "Play", exact: true }).first().click();
+    await expect
+      .poll(() => video.evaluate((element) => (element as HTMLVideoElement).currentTime))
+      .toBeGreaterThan(0);
+    await audio.locator("..").getByRole("button", { name: "Play", exact: true }).click();
+    await expect
+      .poll(() => audio.evaluate((element) => (element as HTMLAudioElement).currentTime))
+      .toBeGreaterThan(0);
+    await expect(video).toHaveJSProperty("paused", true);
+  });
+
   test(`clicking the transcript and pressing Escape leaves no visible outline (${theme})`, async ({
     page,
   }) => {

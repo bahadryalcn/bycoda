@@ -295,6 +295,7 @@ export function ModelPicker({
     () => (supportsProviderAccounts(harness) ? defaultProviderAccountId(harness) : undefined),
     () => (supportsProviderAccounts(harness) ? defaultProviderAccountId(harness) : undefined),
   );
+  const implicitHostAccount = source.accounts !== undefined && accountId === undefined;
   const currentAccountId = supportsProviderAccounts(harness)
     ? (accountId ?? (source.accounts === undefined ? localDefaultAccountId : "default"))
     : undefined;
@@ -327,7 +328,10 @@ export function ModelPicker({
       if (!accountsKnown) return undefined;
       const accounts = distinctProviderAccounts(source.accounts[harness] ?? [], currentAccountId);
       const saved = accounts.find((account) => account.id === currentAccountId);
-      if (!saved) return currentAccountId === "default" ? undefined : t("Unavailable Host account");
+      if (!saved)
+        return currentAccountId !== "default" || (!implicitHostAccount && accounts.length > 0)
+          ? t("Unavailable Host account")
+          : undefined;
       return accounts.length > 1 || saved.id !== "default"
         ? accountDisplayLabel(accounts, saved)
         : undefined;
@@ -336,24 +340,19 @@ export function ModelPicker({
       providerAccountsAtSnapshot(harness, accountsSnapshot),
       currentAccountId,
     );
-    const known = accounts.some((account) => account.id === currentAccountId);
-    if (
-      !known &&
-      currentAccountId !== defaultProviderAccountId(harness) &&
-      currentAccountId !== "default"
-    )
-      return t("Removed account");
-    if (accounts.length <= 1) return undefined;
     const saved = accounts.find((account) => account.id === currentAccountId);
-    return saved
-      ? accountDisplayLabel(accounts, saved)
-      : providerAccountLabel(harness, currentAccountId);
+    if (!saved)
+      return currentAccountId !== "default" || accounts.length > 0
+        ? t("Removed account")
+        : undefined;
+    return accounts.length > 1 ? accountDisplayLabel(accounts, saved) : undefined;
   }, [
     accountChoices,
     accountsKnown,
     accountsSnapshot,
     currentAccountId,
     harness,
+    implicitHostAccount,
     source.accounts,
     t,
   ]);
@@ -368,9 +367,9 @@ export function ModelPicker({
       const accounts = distinctProviderAccounts(source.accounts[harness] ?? [], selectedAccountId);
       const saved = accounts.find((account) => account.id === selectedAccountId);
       if (!saved)
-        return selectedAccountId === "default"
-          ? undefined
-          : { label: t("Unavailable Host account") };
+        return selectedAccountId !== "default" || (!implicitHostAccount && accounts.length > 0)
+          ? { label: t("Unavailable Host account") }
+          : undefined;
       return accounts.length > 1
         ? {
             label: accountDisplayLabel(accounts, saved),
@@ -403,6 +402,7 @@ export function ModelPicker({
     currentAccountId,
     field,
     harness,
+    implicitHostAccount,
     inheritSelected,
     source,
     t,
@@ -550,6 +550,13 @@ export function ModelPicker({
     ? modelAccountIdentityIn(harness, currentAccountId, accountCatalog)
     : undefined;
   const browsedAccountId = visibleTab === "favorites" ? "" : accountFor(visibleTab);
+  const panelAccountId =
+    implicitHostAccount &&
+    visibleTab === current.harness &&
+    browsedAccountId === "default" &&
+    !modelAccountIdentityIn(visibleTab, browsedAccountId, accountCatalog)
+      ? ""
+      : browsedAccountId;
   // Recent models that stopped being offered drop out of the open menu.
   const recentModels = useMemo(() => {
     return (recentMenu?.models ?? []).filter(
@@ -1129,7 +1136,7 @@ export function ModelPicker({
             ) : undefined
           }
           accountHarness={accountChoices && visibleTab !== "favorites" ? visibleTab : undefined}
-          accountId={browsedAccountId}
+          accountId={panelAccountId}
           accountUsage={accountUsage}
           accountListOpen={accountListOpen}
           onAccountListOpen={setAccountListOpen}

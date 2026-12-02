@@ -45,7 +45,14 @@ export function redactSecretValues<T>(value: T, secrets: readonly RedactableSecr
     if (proto !== Object.prototype && proto !== null) return node;
     const copy: Record<string, unknown> = {};
     memo.set(node, copy);
-    for (const [key, item] of Object.entries(node)) copy[key] = walk(item);
+    for (const [key, item] of Object.entries(node)) {
+      Object.defineProperty(copy, redactText(key), {
+        value: walk(item),
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      });
+    }
     return copy;
   };
   return walk(value) as T;

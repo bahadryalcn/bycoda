@@ -436,6 +436,13 @@ describe("usage limits", () => {
     ).toBe(true);
     expect(isUsageLimitResult({ type: "result", is_error: false, result: message })).toBe(false);
   });
+
+  it.each(["result", "errors"])("recognizes a model usage-credit refusal in %s", (field) => {
+    const message = "Fable 5.2 requires usage credits. Switch to another model to continue.";
+    const record = { [field]: field === "errors" ? [message] : message };
+    expect(isUsageLimitResult({ ...record, is_error: true })).toBe(true);
+    expect(isUsageLimitResult({ ...record, is_error: false })).toBe(false);
+  });
 });
 
 describe("turnStatusFromResult", () => {
@@ -525,13 +532,13 @@ describe("modelsForClaudeVersion", () => {
     expect(missing).not.toContain("claude-opus-5-5");
   });
 
-  it("offers Fable 5.1 from 2.1.255 and Fable 5.2 from 2.1.319", () => {
+  it("offers Fable 5.1 from 2.1.255 and Fable 5.2 from 2.1.321 in the fallback catalog", () => {
     const before = modelsForClaudeVersion("2.1.254").map((model) => model.nativeId);
     expect(before).not.toContain("claude-fable-5-1");
-    const fable51 = modelsForClaudeVersion("2.1.318").map((model) => model.nativeId);
+    const fable51 = modelsForClaudeVersion("2.1.320").map((model) => model.nativeId);
     expect(fable51).toContain("claude-fable-5-1");
     expect(fable51).not.toContain("claude-fable-5-2");
-    const fable52 = modelsForClaudeVersion("2.1.319").map((model) => model.nativeId);
+    const fable52 = modelsForClaudeVersion("2.1.321").map((model) => model.nativeId);
     expect(fable52).toContain("claude-fable-5-2");
     expect(modelsForClaudeVersion(null).map((model) => model.nativeId)).not.toContain(
       "claude-fable-5-2",
@@ -1307,6 +1314,20 @@ describe("server tool results", () => {
         },
       }),
     ).toEqual([]);
+  });
+  it("preserves the failure code returned by an advisor", () => {
+    expect(
+      serverToolResultFromEvent({
+        event: {
+          type: "content_block_start",
+          content_block: {
+            type: "advisor_tool_result",
+            tool_use_id: "advisor-call",
+            content: { type: "advisor_tool_result_error", error_code: "model_not_found" },
+          },
+        },
+      }),
+    ).toEqual([{ toolUseId: "advisor-call", isError: true, text: "model_not_found" }]);
   });
 });
 

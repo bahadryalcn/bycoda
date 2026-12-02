@@ -1,4 +1,5 @@
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
+import { listedSessionTurnStatus } from "../../features/sessions/model/sessionIssue";
 import type { LiveAgent } from "../../features/sessions/model/liveAgents";
 import type { RemoteRailSession } from "../../features/connections/model/remoteRailSessions";
 import { pathKey } from "../../shared/lib/paths";
@@ -43,7 +44,7 @@ export function remoteSessionSummary(session: HostSessionSummary, cwd: string): 
     lastActivityAt: session.lastActivityAt,
     interrupted: session.status === "interrupted",
     archived: session.archived,
-    issue: session.issue,
+    issue: listedSessionTurnStatus(session),
     pinned: session.pinned,
     linkedWorkItem: session.linkedWorkItem,
     draft: session.draft,

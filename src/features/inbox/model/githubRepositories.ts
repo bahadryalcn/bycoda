@@ -34,6 +34,15 @@ export async function githubRepositories(cwd: string): Promise<string[]> {
   return repositories;
 }
 
+export function forgetMissingGithubCheckout(cwd: string, message: string): boolean {
+  // The native process runner reports the cwd lookup separately from a missing executable.
+  if (!/^Cannot open working directory: [^\r\n]+\(os error [23]\)\s*$/.test(message)) return false;
+  const key = pathKey(cwd);
+  repoByPath.delete(key);
+  repositoriesByPath.delete(key);
+  return true;
+}
+
 /** Automatic local discovery is optional; explicit repository operations remain strict. */
 export async function discoverGithubRepositories(cwd: string): Promise<string[]> {
   // GitHub's native commands are local-only. Never pass another machine's key to gh.
@@ -42,6 +51,7 @@ export async function discoverGithubRepositories(cwd: string): Promise<string[]>
     return await githubRepositories(normalizeProjectPath(cwd));
   } catch (error) {
     const message = errorText(error);
+    if (forgetMissingGithubCheckout(cwd, message)) return [];
     // Expected stale recents/non-repository folders. Auth, permissions, executable,
     // network failures and malformed provider responses must stay visible and retryable.
     if (

@@ -16,29 +16,20 @@ screen does not display them.
 
 ## Browser and desktop tools
 
-Ask for a bycoda browser preview to use the Browser panel and its profile settings.
-Ask for your real browser or a desktop app to use Computer Use. The agent checks
-the desktop helper and its effective permissions before acting. Both tools can
-be used in the same conversation.
+The tool catalog describes the available browser and desktop tools. The
+`browser.*` tools address the Bycoda Browser panel and its profile settings.
+The `desktop.*` tools address native apps and windows under their effective app
+permissions. Provider plugins have their own targets and permissions.
 
-When you name a provider's browser or desktop plugin, the agent checks that
-connection and reports any failure. The agent can use bycoda's tools when they
-match the target you asked for. For example, opening an existing Chrome window
-uses Computer Use and its app permissions.
-
-For checks you do not need to watch, agents can also use `headless.page`: a private
-headless browser per conversation that keeps its page between calls. It has none of
-your cookies or logins, is not shown in the Browser panel, and closes after 15 idle
-minutes or when the Host stops. It needs the bundled bykit 0.2.4 or newer.
+`headless.page` keeps an isolated page per conversation between calls. It uses a
+private headless browser with its own cookies and logins. The session closes
+after 15 idle minutes or when the Host stops. It needs bundled bykit 0.2.4 or newer.
 
 ## bykit
 
-Agents use `bykit` for searches with many results, big files, JSON and locale
-keys, SQLite, long command output and screenshots. They edit with their own edit
-tool or `bykit edit`/`bykit replace`, and do not write Python, Node or shell
-scripts that write files, because those can silently change line endings. A
-read-only script is allowed only when no bykit command fits, and the agent names
-the gap in its report.
+The bykit startup hint tells agents to use an editor or `bykit edit`/`bykit replace`
+to preserve line endings. For large reads and output, agents can find command options
+with `bykit --help` and request only the page they need.
 The Host ships a pinned bykit, so no install is needed; agent sessions run the
 bundled copy ahead of any bykit you installed yourself. Your own terminals and
 shell are not changed.
@@ -141,6 +132,10 @@ available. Input requires a valid Host lease.
 Closing the panel or switching targets releases its lease after pending input finishes.
 App and text drafts remain with their device.
 
+After the control connection drops, Live view checks it with a fresh screen
+capture even while video is playing. A successful capture restores available
+controls. Review the device before repeating an action whose result is unknown.
+
 Text, app and accessibility search panels focus their input when opened. Close or
 Escape returns focus to the action that opened the panel. Hidden tool panels keep
 their drafts without leaving a dialog over another tool.
@@ -181,15 +176,14 @@ resumes its thread so a warm process cannot retain the previous tool policy.
 Resumed Codex histories can contain old tool declarations followed by namespace
 removal updates; an old declaration alone does not prove current tool access.
 
-The assistant can search bycoda's tools by purpose and inspect the full contract
-only for the tools it needs. Existing tool names remain available. Finding a tool
-does not mean its machine, device or provider is connected or ready.
-
-For schema reads with `tools.describe`, omit `maxChars` to use the default
-10000-character chunk, or supply an integer of at least 256; larger values are capped
-at 12000 instead of failing. Follow `nextCursor`
-until it is null. Invalid numeric arguments identify the field and allowed bounds;
-correct that argument before retrying the read.
+The assistant starts with three Hub tools. `conversation_tools_search` finds
+actions by purpose. Short contracts come with the result. Use
+`conversation_tools_describe` for a longer contract and follow its cursor until
+the contract is complete. `conversation_tools_call` takes the returned ID and its
+input. The Host checks scope, readiness and owner approvals as the action runs.
+Search uses English keywords. To index an on-demand connection, describe its
+connection ID. For retries, follow the selected action's input contract. The
+outer `requestId` applies to external MCP calls.
 
 When you ask for a web application to be checked in the browser, the assistant
 uses the integrated preview first when available. The preview opens in the
@@ -269,6 +263,9 @@ The visible desktop Browser panel acquires available control automatically. Clic
 the preview to type, paste, use shortcuts or drag. Scroll directly over the fitted
 preview. The panel resumes input when another controller releases the page. If
 Chromium needs installation, the Browser panel shows the setup action.
+
+If the page changes before an input reaches the Host, the panel refreshes the
+preview automatically. Repeat the intended action on the updated page.
 
 Pausing live view in the visible Browser panel keeps the page active through
 periodic status reads. If the Host loses the page, the panel clears the old
@@ -360,6 +357,26 @@ organization, Git changes, preferences and provider state. Read the target first
 mutation tools retain a request ID and show the exact operation in native owner
 review. Changing the input requires a new review. A lost reply is reconciled with
 the same request ID; it never authorizes another effect.
+
+`projects.organization.register` adds an existing local folder or creates a new
+project using the same native file access as the desktop. Use the absolute folder
+path for existing folders. For new projects supply the name and optionally a
+parent folder. Global Voice and Assistant Room can register a folder without an
+existing project target.
+
+On a visible local project, `projects.organization.read` returns project and group
+appearance, session folders, individual session appearance, and the available
+icons and colors. `projects.organization.patch` can rename projects and sessions,
+create project groups, assign projects and sessions, and update tags, icons,
+logos, palette or custom colors, and row and chat backgrounds. Project and group
+tags keep their account-routing meaning. Session tags are shown on the session
+row. Use a working-directory-relative path for a logo or background file. Clear a
+color, tag, icon or asset with `null`. Use the current revision for each change.
+
+For a session folder, `folderColor` sets the accent and default card tint.
+`folderIcon` uses an icon ID from the appearance options. `folderBackground`
+sets the card's custom HEX color and opacity. Clear it with `value: null` to
+restore the accent tint.
 
 `sessions.list` supports state filtering and cursor pagination. Other collection
 tools expose bounded pages. Use the returned cursor or offset and retain coverage
@@ -546,12 +563,15 @@ picker; Enter toggles its active choice, Done returns to the setting, and chip
 remove buttons and Add are reachable with Tab. It lists providers on the left, the
 provider's models in the middle and the selected model's options on the right, with
 a short explanation of the focused or pointed-at option at the bottom. This help area
-keeps its height as the pointer moves, so the options stay in place. The account
-control beside the provider name depends on how many accounts it has: one is shown
-by name, two switch with one click, three or more open a list with each account's
-usage and reset time, and six or more can be searched. Picking an account on the
-current provider switches the conversation to it; on another provider it applies to
-the model picked there.
+keeps its height as the pointer moves, so the options stay in place. When several
+accounts are available, the account control names the current one and opens a list
+with a check next to it. The list includes usage and reset time when available and
+can be searched from six accounts. An existing Host conversation still shows its
+original terminal account when the Host reports it as ready. When the current
+account is unavailable, the control says so and lists the available accounts.
+A new draft with no selected account shows the Host's available choices.
+Picking an account on the current provider switches the conversation to it. On
+another provider it applies to the model picked there.
 
 The panel's **Agents** tab includes **Subagents**, **Subagent max effort** and **Advisor**. Both list
 enabled models and accounts from available providers, so a Claude conversation can
@@ -603,11 +623,14 @@ a new tab.
 The built-in advisor's
 consultation shows in the transcript as one step lined up with the activity rows around it:
 the provider icon, "Consulting Fable 5.2…" with the shared working shimmer while it works,
-then "Consulted Fable 5.2" with an Advisor badge and a check. When the advice text arrived,
-the row shows a chevron and opens the advice in the side panel; when the provider kept the
-advice back (an encrypted result), the row says so and has nothing to open. A failed
-call says Failed, and one cut off by a stop or restart says Interrupted. When Claude calls the
-advisor together with other tools, it can continue without the advisor's answer; that call
+then "Consulted Fable 5.2" with an Advisor badge and a check. The row opens the
+side panel when advice text is available. A failed
+call says Failed and shows Claude's reason when available. An unavailable model, rate limit,
+or provider capacity error applies to the consultation. Fable access depends on the advisor
+account. When Claude requires usage-credit consent, review it in an interactive Claude Code
+session on that account with `/model fable`. A call cut off by a stop or restart says
+Interrupted. When Claude calls the advisor together with other tools, it can continue
+without the advisor's answer; that call
 says No answer. The activity dock lists the advisor beside the
 subagents, without counting it as a run and without a Stop. An advisor consulted on another
 provider or account shows as the same one-line step under the subagent cards and opens its own run in
@@ -855,20 +878,19 @@ or the session is deleted.
 
 ## MCP servers on demand
 
-The owner's other MCP servers are not wired into each session. An agent lists them with
-`mcp.servers.list`, reads one with `mcp.servers.describe` (its tools and instructions,
-both treated as untrusted data) and runs a tool with `mcp.tools.call`. Nothing starts
-until a tool is called. Delegated children can use the same three tools; a crew member
-sees only the servers and tools its crew profile allows.
+Hub search matches cached external tools alongside built-in actions and names
+unindexed connections without starting them. Describing a connection ID indexes
+its untrusted tool definitions. A connection pinned in Settings loads with the
+next session, where its native tools are available. Provider-only connections
+use the provider's own sign-in. Crew and delegation permissions scope the results.
 
 Tools the server marks read-only run directly. Any other tool needs approval in the
 conversation, showing the server, the tool and its arguments with secrets removed.
 An approval holds for that tool for the rest of the conversation, and is dropped on
 restart. A session with Host-verified full access skips the prompt; a headless session
 with no desktop to ask is denied. A revoked session cannot use an approval given
-earlier. Results are cut at 32,000 characters and a call times out after 60 seconds
-unless `timeoutSeconds` (at most 110) says otherwise. A repeated `requestId` with the
-same input returns the earlier result.
+earlier. Text results are bounded to 32,000 graphemes. A repeated `requestId` with
+the same input returns the earlier result.
 
 ## Secret requests
 

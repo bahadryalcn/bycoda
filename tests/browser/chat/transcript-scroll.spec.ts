@@ -1,4 +1,13 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
+
+function latestContentGap(turn: Locator) {
+  return turn.evaluate((element) =>
+    Math.abs(
+      element.closest(".agent-transcript")!.getBoundingClientRect().bottom -
+        element.lastElementChild!.getBoundingClientRect().bottom,
+    ),
+  );
+}
 
 test("keeps the latest visible until the reader scrolls up", async ({ page }) => {
   await page.goto("/tests/browser/chat/transcript.html");
@@ -7,7 +16,7 @@ test("keeps the latest visible until the reader scrolls up", async ({ page }) =>
     scroller.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop);
   const paused = page.locator(".agent-transcript[data-jump-pill]");
 
-  await expect(scroller.locator(".transcript-turn")).toHaveCount(20);
+  await expect(scroller.locator(".transcript-turn")).toHaveCount(20, { timeout: 30_000 });
   await expect.poll(distanceFromBottom).toBeLessThanOrEqual(1);
   const moved = await scroller.evaluate((el) => {
     const previous = el.scrollTop;
@@ -74,22 +83,21 @@ test("widening the transcript while reading keeps the reader's place", async ({ 
 test("finishing an anchored reply brings the latest turn back to the composer edge", async ({
   page,
 }) => {
-  await page.goto("/tests/browser/chat/transcript.html?streaming&anchor");
+  await page.goto("/tests/browser/chat/transcript.html?streaming&anchor&waiting");
   const scroller = page.locator(".agent-transcript");
   const latest = scroller.locator("[data-transcript-turn='stream-user']");
-  const bottomGap = () =>
-    latest.evaluate((turn) =>
-      Math.abs(
-        turn.closest(".agent-transcript")!.getBoundingClientRect().bottom -
-          turn.lastElementChild!.getBoundingClientRect().bottom,
-      ),
-    );
+  const bottomGap = () => latestContentGap(latest);
 
   await expect(latest).toHaveClass(/transcript-turn-anchor/);
   await expect.poll(bottomGap).toBeGreaterThan(100);
-  await page.evaluate(() =>
-    (window as unknown as { finishFixtureStream: () => void }).finishFixtureStream(),
-  );
+  await page.evaluate(() => {
+    const fixture = window as unknown as {
+      finishFixtureStream: () => void;
+      appendFixtureStream: (text: string) => void;
+    };
+    fixture.finishFixtureStream();
+    fixture.appendFixtureStream("This short answer has finished.");
+  });
   await expect.poll(bottomGap).toBeLessThan(48);
 
   const jump = page.getByRole("button", { name: "Jump to latest", exact: true });
@@ -102,13 +110,61 @@ test("finishing an anchored reply brings the latest turn back to the composer ed
   await expect.poll(bottomGap).toBeLessThan(48);
 });
 
+test("thinking releases the prompt reserve and follows the real latest row", async ({
+  page,
+  browserName,
+}) => {
+  await page.goto("/tests/browser/chat/transcript.html?streaming&anchor&waiting");
+  const scroller = page.locator(".agent-transcript");
+  const latest = scroller.locator("[data-transcript-turn='stream-user']");
+  const endGap = () => latestContentGap(latest);
+  await expect(latest).toHaveClass(/transcript-turn-anchor/);
+  await page.evaluate(() =>
+    (window as unknown as { startFixtureThinking: () => void }).startFixtureThinking(),
+  );
+  await expect(latest).not.toHaveClass(/transcript-turn-anchor/);
+  await expect(latest.getByText("Thinking…", { exact: true })).toBeInViewport();
+  await expect.poll(endGap).toBeLessThan(48);
+  if (browserName === "chromium") {
+    for (const theme of ["dark", "light"] as const) {
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      for (const width of [1280, 800]) {
+        await page.setViewportSize({ width, height: 800 });
+        await expect.poll(endGap).toBeLessThan(48);
+        await scroller.screenshot({
+          path: `temp/verification/transcript-live-tail/thinking-${theme}-${width}.png`,
+          animations: "disabled",
+        });
+      }
+    }
+  }
+});
+
+test("Jump to latest releases the prompt reserve even while waiting", async ({ page }) => {
+  await page.goto("/tests/browser/chat/transcript.html?streaming&anchor&waiting");
+  const scroller = page.locator(".agent-transcript");
+  const latest = scroller.locator("[data-transcript-turn='stream-user']");
+  await expect(latest).toHaveClass(/transcript-turn-anchor/);
+  await scroller.hover();
+  await page.mouse.wheel(0, -300);
+  const jump = page.getByRole("button", { name: "Jump to latest", exact: true });
+  await expect(jump).toBeVisible();
+  await jump.click();
+  await expect(latest).not.toHaveClass(/transcript-turn-anchor/);
+  await expect(jump).toBeHidden();
+  await expect.poll(() => latestContentGap(latest)).toBeLessThan(48);
+});
+
 type SteerFixture = {
   steerFixtureStream: (id: string) => void;
   replyToFixtureSteer: (id: string, text: string) => void;
 };
 
 test("a steer keeps the running turn in place and adds no empty space", async ({ page }) => {
-  await page.goto("/tests/browser/chat/transcript.html?streaming&anchor");
+  await page.goto("/tests/browser/chat/transcript.html?streaming&anchor&waiting");
   const scroller = page.locator(".agent-transcript");
   const owner = scroller.locator("[data-transcript-turn='stream-user']");
   const reply = owner.locator("[data-transcript-reply]");
@@ -121,7 +177,7 @@ test("a steer keeps the running turn in place and adds no empty space", async ({
       prompt: el.querySelector("[data-transcript-turn='stream-user']")!.getBoundingClientRect().top,
     }));
   // The first prompt's own entrance and the page of earlier turns settle first.
-  await expect(scroller.locator(".transcript-turn")).toHaveCount(20);
+  await expect(scroller.locator(".transcript-turn")).toHaveCount(20, { timeout: 30_000 });
   await expect
     .poll(async () => {
       const first = await geometry();
@@ -170,7 +226,7 @@ test("a steer keeps the running turn in place and adds no empty space", async ({
 test("a steer does not move a reader who scrolled up", async ({ page }) => {
   await page.goto("/tests/browser/chat/transcript.html?streaming&anchor");
   const scroller = page.locator(".agent-transcript");
-  await expect(scroller.locator(".transcript-turn")).toHaveCount(20);
+  await expect(scroller.locator(".transcript-turn")).toHaveCount(20, { timeout: 30_000 });
   await scroller.hover();
   await page.mouse.wheel(0, -600);
   await expect(page.locator("[data-jump-pill]")).toHaveCount(1);

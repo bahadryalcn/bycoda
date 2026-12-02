@@ -9,6 +9,8 @@
 // scene=branch makes a new chat from a reply and opens it: result=ok|wait|fail|uncertain, and
 // approval=open leaves an approval of the first turn open.
 // scene=link-actions shows a full setup conversation with links and copyable values.
+// scene=files extends the setup conversation with playable media and file availability examples.
+// Add agents=1 to show a live turn with active, completed and exceptional subagent states.
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -16,6 +18,19 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { SessionPane, type SessionPaneProps } from "../../../src/features/sessions/ui/SessionPane";
 import { ModelSourceContext } from "../../../src/features/sessions/ui/modelSource";
 import { AgentTranscript } from "../../../src/features/sessions/ui/AgentTranscript";
+import { ChatIntegrationOpenContext } from "../../../src/features/sessions/ui/ChatIntegrationOpenContext";
+import { FilePane } from "../../../src/features/files/ui/FilePane";
+import {
+  closeLeaf,
+  newTab,
+  newIntegrationTab,
+  openEditorTab,
+} from "../../../src/features/workspace/model/layout";
+import { surfaceAttributes } from "../../../src/shared/ui/Surface";
+import {
+  buildMessageLink,
+  type ChatIntegrationTarget,
+} from "../../../src/shared/model/integrationLinks";
 import { branchBlockedReason } from "../../../src/features/sessions/model/conversationBranch";
 import type { OriginPlace } from "../../../src/features/sessions/model/originPlace";
 import { newSession, type Block, type Session } from "../../../src/features/sessions/model/session";
@@ -36,6 +51,7 @@ import {
 import { languageReady } from "../../../src/shared/i18n";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
 import { saveCrewSceneEnabled } from "../../../src/features/settings/model/settings";
+import { saveDecorativeMotionEnabled } from "../../../src/features/settings/model/decorativeMotion";
 import {
   applyAppearancePreferences,
   normalizeAppearancePreferences,
@@ -44,11 +60,48 @@ import "../../../src/styles/index.css";
 
 const q = new URLSearchParams(location.search);
 const scene = q.get("scene");
-if (scene === "link-actions") {
+const filesScene = scene === "files";
+const showAgentStates = filesScene && q.get("agents") === "1";
+const setupConversation = scene === "link-actions" || filesScene;
+const exportsFolder = "/fixture/exports";
+const fixtureMedia = new Map([
+  [`${exportsFolder}/arayuz.png`, "/brand/bycoda/x-header-v1.png"],
+  [`${exportsFolder}/kurulum.mp4`, new URL("./fixtures/file-preview.mp4", import.meta.url).href],
+  [`${exportsFolder}/tamamlandi.wav`, "/sounds/bycoda-v2/complete.wav"],
+]);
+const fixtureFiles = new Set([
+  ...fixtureMedia.keys(),
+  "/fixture/docs/webhook-runbook.md",
+  ...["rapor.pdf", "ozet.docx", "kurulum.html", "ornek.ts", "ayarlar.json", "paket.zip"].map(
+    (name) => `${exportsFolder}/${name}`,
+  ),
+]);
+const githubIssueUrl = "https://github.com/acme/studio/issues/1463";
+const jiraIssueUrl = "https://acme.atlassian.net/browse/DESK-211";
+const slackUrl = "https://studio.slack.com/archives/C12345678/p1732930200010000";
+const mailAccount = {
+  provider: "email" as const,
+  label: "Studio mail",
+  connected: true,
+  id: "98271171-e86e-4bb6-b92a-de2807bf97b3",
+  identity: "studio@example.test",
+  config: {},
+  createdAt: 1,
+  updatedAt: 42,
+};
+const mailReference = buildMessageLink({
+  source: "message",
+  provider: "email",
+  accountId: mailAccount.id,
+  revision: 42,
+  threadId: "e:77279f1eb1ff0976b766d133fea27381",
+});
+if (setupConversation || scene === "work-items") {
   mockWindows("fixture");
   Object.assign(window, { isTauri: true });
   saveCrewSceneEnabled(false);
 }
+if (showAgentStates) saveDecorativeMotionEnabled(true);
 const num = (key: string, fallback: number) => {
   const value = Number(q.get(key));
   return q.has(key) && Number.isFinite(value) ? value : fallback;
@@ -56,11 +109,114 @@ const num = (key: string, fallback: number) => {
 
 mockIPC(
   (command, args) => {
-    if (scene === "link-actions" && command === "plugin:opener|open_url") {
+    if (showAgentStates) {
+      if (command === "plugin:window|is_visible" || command === "plugin:window|is_focused")
+        return true;
+      if (
+        command === "plugin:window|is_minimized" ||
+        command === "plugin:window|is_maximized" ||
+        command === "plugin:window|is_fullscreen"
+      )
+        return false;
+    }
+    if (filesScene) {
+      if (command === "stat_files") {
+        return (args.paths as string[]).map((path) => ({
+          path,
+          mtimeMs: fixtureFiles.has(path) ? 1 : null,
+          isDir: path.replace(/\/$/, "") === exportsFolder,
+        }));
+      }
+      if (command === "prepare_local_file") {
+        const path = String(args.path);
+        if (fixtureMedia.has(path)) return path;
+        throw new Error("Not a file");
+      }
+      if (command === "read_binary_file") {
+        const source = fixtureMedia.get(String(args.path));
+        if (source) return fetch(source).then((response) => response.arrayBuffer());
+      }
+    }
+    if ((setupConversation || scene === "work-items") && command === "plugin:opener|open_url") {
       document.documentElement.dataset.fixtureOpenedUrl = String(args.url);
       return null;
     }
-    if (scene === "link-actions" && command === "local_host_connect")
+    if (scene === "work-items") {
+      if (command === "messaging_list_accounts") return [mailAccount];
+      if (command === "messaging_thread_messages") {
+        const root = document.documentElement;
+        root.dataset.fixtureMailRead = String(args.accountRevision);
+        if (args.accountId !== mailAccount.id || args.accountRevision !== 42) {
+          throw new Error("Wrong account revision");
+        }
+        return {
+          messages: [
+            {
+              id: "m:123",
+              threadId: args.threadId,
+              author: "Ada",
+              body: "The review checklist is ready for tomorrow.",
+              at: Date.parse("2026-12-01T10:30:00Z"),
+              outbound: false,
+              attachments: [],
+            },
+          ],
+        };
+      }
+      const metadata = {
+        labels: [],
+        assignees: [],
+        updatedAt: "2026-12-01T10:30:00Z",
+        draft: false,
+      };
+      if (command === "git_github_work_item")
+        return {
+          ...metadata,
+          kind: "issue",
+          number: 1463,
+          repo: "acme/studio",
+          state: "open",
+          title: "Keep project history visible while reviewing a task",
+          url: githubIssueUrl,
+          labels: [{ name: "enhancement", color: "A2EEEF" }],
+        };
+      if (command === "git_github_work_item_details")
+        return {
+          body: "Keep the **project history** visible while reading the selected work item.\n\n- Display the provider and reference in the header.\n- Keep a link to the original discussion.",
+          author: "ada",
+        };
+      if (command === "jira_list_issues")
+        return [
+          {
+            ...metadata,
+            id: "10211",
+            identifier: "DESK-211",
+            number: 211,
+            repo: "DESK",
+            teamId: "100",
+            teamName: "Desktop",
+            state: "In Progress",
+            stateType: "indeterminate",
+            title: "Review workspace details beside the conversation",
+            url: jiraIssueUrl,
+          },
+        ];
+      if (command === "jira_issue_details")
+        return {
+          body: "Review the **workspace details** directly from the chat.\n\n- Keep the conversation in view.\n- Preserve the link back to Jira.",
+          author: "Ada",
+        };
+      if (command === "git_github_work_item_thread" || command === "jira_issue_thread")
+        return {
+          comments: [],
+          commits: [],
+          truncated: false,
+          reviewDecision: "",
+          baseRefName: "",
+          headRefName: "",
+        };
+    }
+    if (setupConversation && command === "local_host_connect")
       return {
         id: "fixture",
         environmentId: "fixture-env",
@@ -68,7 +224,7 @@ mockIPC(
         endpoint: "http://127.0.0.1:1",
         localHost: true,
       };
-    if (scene === "link-actions" && command === "remote_request") {
+    if (setupConversation && command === "remote_request") {
       if (args.method === "environment.describe") return { capabilities: ["sessions.desktopLive"] };
       if (args.method === "projects.list")
         return [{ id: "fixture", cwd: "/fixture", name: "Fixture" }];
@@ -99,6 +255,13 @@ mockIPC(
   },
   { shouldMockEvents: true },
 );
+
+if (filesScene) {
+  const tauri = window as unknown as {
+    __TAURI_INTERNALS__: { convertFileSrc: (path: string) => string };
+  };
+  tauri.__TAURI_INTERNALS__.convertFileSrc = (path) => fixtureMedia.get(path) ?? "";
+}
 
 // Appearance applied the way the app does at boot, from the query.
 applyThemePreference(q.get("theme") === "light" ? "light" : "dark");
@@ -573,6 +736,7 @@ const linkActionBlocks: Block[] = [
       "1. Örnek [Webhook ayarları](https://example.com/dashboard/webhooks) sayfasını aç.",
       "2. Adresi gir: `https://example.com/resend/webhook?mode=test&source=chat`",
       "3. Olayları seç: `email.bounced` ve `email.complained`.",
+      "4. Demo adresini `demo.example.com` ve IP değerini `192.0.2.10` olarak doğrula.",
       "",
       "| Bycoda ayarı | Değerin kaynağı |",
       "| --- | --- |",
@@ -604,6 +768,80 @@ const linkActionBlocks: Block[] = [
   },
 ];
 
+const fileBlocks: Block[] = [
+  {
+    id: "media-user",
+    role: "user",
+    text: "Kurulum görselini, videoyu ve tamamlanma sesini burada açar mısın?",
+    turnModel,
+  },
+  {
+    id: "media-reply",
+    role: "assistant",
+    text: [
+      `Dosyalar \`${exportsFolder}/\` klasöründe.`,
+      "`arayuz.png`",
+      "[Kurulum videosu](kurulum.mp4)",
+      "`tamamlandi.wav`",
+      "`eski-arayuz.png` · `eski-kurulum.mp4` · `eski-ses.wav`",
+    ].join("\n\n"),
+  },
+  {
+    id: "files-user",
+    role: "user",
+    text: "Belgeler, kod ve arşiv hangi dosyalarda?",
+    turnModel,
+  },
+  {
+    id: "files-reply",
+    role: "assistant",
+    text: [
+      `Paket \`${exportsFolder}/\` klasöründe.`,
+      "",
+      "| Biçim | Mevcut | Eksik |",
+      "| --- | --- | --- |",
+      "| PDF | `rapor.pdf` | `eski-rapor.pdf` |",
+      "| Word | [ozet.docx](ozet.docx) | [taslak.docx](taslak.docx) |",
+      "| HTML | `kurulum.html` | `eski-kurulum.html` |",
+      "| Kod | `ornek.ts` | `onceki.ts` |",
+      "| Veri | `ayarlar.json` | `eski-ayarlar.json` |",
+      "| Arşiv | `paket.zip` | `eski-paket.zip` |",
+    ].join("\n"),
+  },
+];
+
+function previewRun(id: string, name: string, status: string, detail?: string): Block {
+  return {
+    id,
+    role: "tool",
+    text: name,
+    tool: { callId: id, kind: "agent", status, detail },
+    agentRun: {
+      name,
+      model: "claude:sonnet-5-5",
+      startedAt: now - 74_000,
+      endedAt: status === "in_progress" ? undefined : now - 4_000,
+      steps: [readStep(1), readStep(2)],
+    },
+  };
+}
+
+const agentStateBlocks: Block[] = [
+  { id: "agent-states-user", role: "user", text: "Kurulum kontrolleri ne durumda?", turnModel },
+  {
+    id: "agent-states-reply",
+    role: "assistant",
+    text: "Kurulum işlerini ayrı ayrı kontrol ediyorum.",
+  },
+  previewRun("preview-running", "Demo seed yolunu doğrula", "in_progress"),
+  previewRun("preview-done", "Örnek veriyi hazırla", "completed"),
+  delegate(3),
+  previewRun("preview-failed", "Yayın hedefini denetle", "failed", "Test sunucusu yanıt vermedi."),
+  previewRun("preview-stopped", "Önceki derlemeyi izle", "stopped"),
+  previewRun("preview-interrupted", "Önceki bağlantıyı denetle", "interrupted"),
+  previewRun("preview-report", "Kurulum notunu kaydet", "completed"),
+];
+
 const sceneBlocks = (
   scene === "interleaved"
     ? interleavedBlocks
@@ -611,8 +849,10 @@ const sceneBlocks = (
       ? switchBlocks
       : scene === "live-work"
         ? liveWorkBlocks
-        : scene === "link-actions"
-          ? linkActionBlocks
+        : setupConversation
+          ? filesScene
+            ? [...linkActionBlocks, ...fileBlocks, ...(showAgentStates ? agentStateBlocks : [])]
+            : linkActionBlocks
           : blocks
 ).map((block, index, all) =>
   streaming && index === all.length - 1 ? { ...block, streaming: true } : block,
@@ -635,7 +875,7 @@ const initial: Session = {
   id: sessionId,
   title: "Transcript scenario",
   blocks: sceneBlocks,
-  busy: streaming,
+  busy: streaming || showAgentStates,
   context: { used: 64000, window: 200000 },
   ...(q.get("question") === "0"
     ? {}
@@ -664,8 +904,17 @@ const initial: Session = {
 };
 setSessions([
   initial,
-  ...(scene === "link-actions"
-    ? []
+  ...(setupConversation
+    ? showAgentStates
+      ? [
+          child(3, "Şema değişikliğini uygula", { busy: true }, [
+            {
+              ...shell("preview-waiting", "Apply the demo schema", "in_progress"),
+              approval: { requestId: 28 },
+            },
+          ]),
+        ]
+      : []
     : [
         child(1, "W19: Benchmark review", {}, toolBlocks("t1", 23, 2)),
         child(2, "W20: Migration check", { busy: true }, toolBlocks("t2", 7, 0)),
@@ -710,7 +959,7 @@ function Fixture() {
     onApproval: noop,
     onQuestionReply: () => setTick((value) => value + 1),
     onOpenFile: (path) => {
-      if (scene === "link-actions") document.documentElement.dataset.fixtureOpenedFile = path;
+      if (setupConversation) document.documentElement.dataset.fixtureOpenedFile = path;
     },
     onOpenDiff: noop,
     onSecondOpinion: noop,
@@ -836,12 +1085,99 @@ function registerBranchHost() {
 }
 if (q.get("scene") === "branch") registerBranchHost();
 
+const workItemBlocks: Block[] = [
+  {
+    id: "work-item-user",
+    role: "user",
+    text: `Can you check ${githubIssueUrl}#issuecomment-74 and @jira:DESK-211?`,
+  },
+  {
+    id: "work-item-reply",
+    role: "assistant",
+    text: `I found the matching [workspace task](${jiraIssueUrl}).\n\n[Another Jira site](https://other.atlassian.net/browse/DESK-211)`,
+  },
+  {
+    id: "integration-user",
+    role: "user",
+    text: `Related email and team discussion\n\n${mailReference}\n\n${slackUrl}`,
+  },
+];
+
+function WorkItemFixture() {
+  const [tab, setTab] = useState(() => newTab("tracker-chat"));
+  const pane = tab.editorPanes[0];
+  const openIntegration = (target: ChatIntegrationTarget, cwd?: string) => {
+    const file = newIntegrationTab(target, cwd || "/fixture");
+    setTab((previous) => openEditorTab(previous, file, { split: "right" }));
+  };
+  const select = (_paneId: string, fileId: string) => {
+    setTab((previous) => ({
+      ...previous,
+      editorPanes: previous.editorPanes.map((entry) => ({ ...entry, activeFileId: fileId })),
+    }));
+  };
+  const close = (paneId: string, fileId: string) => {
+    setTab((previous) => {
+      const editor = previous.editorPanes[0]!;
+      const files = editor.files.filter((file) => file.id !== fileId);
+      if (!files.length) return closeLeaf(previous, paneId)!;
+      const activeFileId = fileId === editor.activeFileId ? files.at(-1)!.id : editor.activeFileId;
+      return { ...previous, editorPanes: [{ ...editor, files, activeFileId }] };
+    });
+  };
+  const noop = () => {};
+  return (
+    <main className="relative flex h-dvh min-h-0 min-w-0 bg-(--ui-surface)">
+      <div data-fixture-conversation className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <ChatIntegrationOpenContext.Provider value={openIntegration}>
+          <AgentTranscript
+            blocks={workItemBlocks}
+            sessionId="tracker-chat"
+            cwd="/fixture"
+            harness="claude"
+          />
+        </ChatIntegrationOpenContext.Provider>
+      </div>
+      {pane ? (
+        <div
+          data-fixture-editor
+          {...surfaceAttributes({ frame: "pane", edge: "left" }, "flex min-h-0 min-w-0 flex-1")}
+        >
+          <FilePane
+            pane={pane}
+            focused
+            dirtyFileIds={new Set()}
+            fileErrorCounts={new Map()}
+            sessions={[]}
+            onFocus={noop}
+            onSelectFile={select}
+            onCloseFile={close}
+            onCloseOtherFiles={noop}
+            onDirtyChange={noop}
+            onErrorCountChange={noop}
+            onReorderFiles={noop}
+            onOpenFile={noop}
+            onUpdatePlan={noop}
+            onBuildPlan={noop}
+          />
+        </div>
+      ) : null}
+    </main>
+  );
+}
+
 void languageReady.then(() =>
   createRoot(document.getElementById("root")!).render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      {q.get("scene") === "branch" ? <BranchFixture /> : <Fixture />}
+      {scene === "branch" ? (
+        <BranchFixture />
+      ) : scene === "work-items" ? (
+        <WorkItemFixture />
+      ) : (
+        <Fixture />
+      )}
     </QueryClientProvider>,
   ),
 );

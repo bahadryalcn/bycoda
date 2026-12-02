@@ -1,4 +1,5 @@
 import { createStoredSetting } from "../../../shared/lib/storedSetting";
+import { createSharingHistory } from "./sharingHistory";
 
 export type SharingMode = "off" | "ask" | "auto";
 export type SharingKind = "diagnostics" | "activity" | "statistics" | "tokens";
@@ -13,19 +14,17 @@ export type SharingDetails = {
 export type SharingPermission = {
   load(): SharingMode;
   save(mode: SharingMode): boolean;
+  subscribe?(listener: () => void): () => void;
+  /** Records an explicit decision to skip this review. */
+  onDeclined?(): void;
 };
 type Transfer = SharingDetails & {
   id: number;
   allowToday?: () => boolean;
   /** Persists the category mode from the review, e.g. Always send or Never send. */
   save(mode: SharingMode): boolean;
-  inspect(open: boolean): void;
   decide(send: boolean, source?: "user"): void;
 };
-/** `expired` hides the notice but keeps its details open-able until dismissed or replaced. */
-type Receipt = SharingDetails & { id: number; sentAt: number; expired?: boolean };
-/** A receipt notice leaves this long after the send, even while the window is unfocused. */
-export const RECEIPT_NOTICE_MS = 15_000;
 
 export function sharingMode(kind: SharingKind, fallback: SharingMode) {
   return createStoredSetting<SharingMode>({
@@ -59,53 +58,27 @@ export const activitySharing = {
   subscribe: activityPreference.subscribe,
 };
 
-const activityReceiptDay = createStoredSetting<string>({
-  key: "bycoda.data-sharing.activity.receipt-day",
-  fallback: "",
-  parse: (value) => value,
-  serialize: (value) => value,
-});
-export const sharingNotices = createStoredSetting({
-  key: "bycoda.data-sharing.notices",
-  event: "bycoda:data-sharing:notices",
-  storageEvents: true,
-  fallback: true,
-  parse: (value) => value !== "off",
-  serialize: (value) => (value ? "on" : "off"),
-});
-
-// Only the head of the queue is visible. Send every time skips the queue and leaves a receipt.
-export function createTransferQueue(receiptsEnabled: () => boolean) {
+// Only the head of the review queue is visible. Automatic sends go directly to history.
+export function createTransferQueue(history = createSharingHistory()) {
   let pending: Transfer[] = [];
-  let receipts: Receipt[] = [];
   let accountGeneration = 0;
   let sequence = 0;
-  let lastActivityReceiptDay = "";
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((listener) => listener());
   return {
     pending: () => pending[0] ?? null,
-    receipts: () => receipts,
+    history: history.read,
+    subscribeHistory: history.subscribe,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
       };
     },
-    dismiss(id: number) {
-      receipts = receipts.filter((receipt) => receipt.id !== id);
-      notify();
-    },
-    clearReceipts() {
-      if (!receipts.length) return;
-      receipts = [];
-      notify();
-    },
-    accountChanged() {
+    accountChanged(accountId: string | null) {
       accountGeneration++;
       for (const item of pending.filter((item) => item.linkedToAccount)) item.decide(false);
-      receipts = receipts.filter((receipt) => !receipt.linkedToAccount);
-      notify();
+      history.setAccount(accountId);
     },
     async run(
       details: SharingDetails,
@@ -131,12 +104,9 @@ export function createTransferQueue(receiptsEnabled: () => boolean) {
           (current === "ask" &&
             !!activityAccountId &&
             activityPreference.load() === activityGrant(activityAccountId)));
-      // A choice made in the open details already answered the notice; no receipt repeats it.
-      let answeredInDetails = false;
       const review = () =>
         new Promise<boolean>((resolve) => {
           let unsubscribe: (() => void) | undefined;
-          let inspecting = false;
           const cancel = () => transfer.decide(false);
           const transfer: Transfer = {
             ...details,
@@ -146,13 +116,10 @@ export function createTransferQueue(receiptsEnabled: () => boolean) {
                 ? () => activityPreference.save(activityGrant(activityAccountId))
                 : undefined,
             save: (next) => permission.save(next),
-            inspect(open) {
-              inspecting = open;
-            },
             decide(yes, source) {
               if (!pending.includes(transfer)) return;
-              answeredInDetails = inspecting;
               unsubscribe?.();
+              if (!yes && source === "user") permission.onDeclined?.();
               if (
                 source === "user" &&
                 isActivity &&
@@ -168,11 +135,12 @@ export function createTransferQueue(receiptsEnabled: () => boolean) {
             },
           };
           pending = [...pending, transfer];
-          if (isActivity) {
-            unsubscribe = activitySharing.subscribe(() => {
+          const subscribe = isActivity ? activitySharing.subscribe : permission.subscribe;
+          if (subscribe) {
+            unsubscribe = subscribe(() => {
               const current = permission.load();
               if (current === "off" || reviewDeferred(current)) transfer.decide(false);
-              else if (maySyncActivity(current)) transfer.decide(true);
+              else if (current === "auto" || maySyncActivity(current)) transfer.decide(true);
             });
           }
           signal?.addEventListener("abort", cancel, { once: true });
@@ -184,35 +152,13 @@ export function createTransferQueue(receiptsEnabled: () => boolean) {
       if (!approved || signal?.aborted || permission.load() === "off" || !sameAccount())
         return false;
       await send();
-      if (receiptsEnabled() && sameAccount() && !signal?.aborted) {
-        const sentAt = new Date();
-        if (isActivity) {
-          const day = sentAt.toDateString();
-          if (lastActivityReceiptDay === day || activityReceiptDay.load() === day) return true;
-          lastActivityReceiptDay = day;
-          activityReceiptDay.save(day);
-          receipts = receipts.filter((receipt) => receipt.kind !== "activity");
-        }
-        if (!answeredInDetails) {
-          receipts = [...receipts.slice(-4), { ...details, id, sentAt: sentAt.getTime() }];
-          // A background send should not wait for the owner to return: the notice expires on the
-          // wall clock instead of the toast's focused-time budget.
-          setTimeout(() => {
-            if (!receipts.some((receipt) => receipt.id === id && !receipt.expired)) return;
-            receipts = receipts.map((receipt) =>
-              receipt.id === id ? { ...receipt, expired: true } : receipt,
-            );
-            notify();
-          }, RECEIPT_NOTICE_MS);
-        }
-        notify();
-      }
+      if (sameAccount()) await history.record(details).catch(() => undefined);
       return true;
     },
   };
 }
 
-export const dataTransfers = createTransferQueue(sharingNotices.load);
+export const dataTransfers = createTransferQueue(createSharingHistory(true));
 
 export const jsonSharingFile = (name: string, body: unknown): SharingFile => ({
   name,

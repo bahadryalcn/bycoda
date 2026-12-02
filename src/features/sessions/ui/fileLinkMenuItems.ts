@@ -14,6 +14,7 @@ export function fileLinkMenuItems(
   canOpenInBycoda: boolean,
   canCopyRelativePath: boolean,
   remote = false,
+  canCopyValue = false,
 ): ExplorerMenuItem[] {
   return [
     {
@@ -37,6 +38,7 @@ export function fileLinkMenuItems(
     },
     ...(remote ? [{ kind: "item" as const, id: "reveal-local", label: t(REVEAL_LABEL) }] : []),
     { kind: "sep" },
+    ...(canCopyValue ? [{ kind: "item" as const, id: "copy-value", label: t("Copy value") }] : []),
     {
       kind: "item",
       id: "copy-path",

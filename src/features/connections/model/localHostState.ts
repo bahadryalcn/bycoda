@@ -143,7 +143,11 @@ export function setLocalHostProjectSessions(
       dirty = true;
     }
   for (const summary of list) {
-    rows.set(summary.id, { summary, projectId: project.id, cwd: project.cwd });
+    // A folder's list can include chats stored under another registered spelling.
+    const owner = sameLocalHostFolder(project.id, summary.projectId)
+      ? (projectsById.get(summary.projectId) ?? project)
+      : project;
+    rows.set(summary.id, { summary, projectId: owner.id, cwd: owner.cwd });
     dirty = true;
   }
   return dirty;

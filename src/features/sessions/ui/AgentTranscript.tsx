@@ -25,13 +25,13 @@ import {
   useTranscriptActiveBlocksVersion,
 } from "./transcriptVirtualization";
 import { OverflowTooltip, Tooltip } from "../../../shared/ui/Tooltip";
-import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { DelegationNoticeRow, SessionMessageAuthor } from "./SessionMessageAuthor";
 import { SubagentMessageRow } from "./SubagentMessageRow";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { ApprovalDecisionProvider, type ApprovalDispatch } from "./ApprovalDecisionContext";
 import { InlineVisual } from "./InlineVisual";
 import { InlineVisualHost, type InlineVisualHostRoute } from "../hooks/useInlineVisualSource";
+import { McpAppSubmitContext } from "./McpAppCard";
 import { Timestamp } from "../../../shared/ui/Timestamp";
 import {
   canOfferTranslation,
@@ -49,6 +49,7 @@ import { resolveTranscriptSelection, type TranscriptSelection } from "../model/t
 import { useCopyFeedback } from "../../../shared/hooks/useCopyFeedback";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import { INTERRUPT_MESSAGE, isTurnInterruptMessage } from "../model/inFlight";
+import { isOwnerStopNotice, stoppedRepliesWithoutNotice } from "../model/turnInterruption";
 import { isSessionErrorBlock } from "../model/sessionIssue";
 import { filterDisplayedBlocks, type DisplayFilterFrame } from "../model/transcriptDisplayFilter";
 import {
@@ -71,7 +72,6 @@ import {
   ChartBreakoutSquare,
   X,
   MessageSquare,
-  Pause,
   Brain,
 } from "../../../shared/ui/icons";
 import { PerformanceTraceContext } from "./performanceTraceContext";
@@ -181,6 +181,7 @@ import { AgentMarkdown } from "./AgentMarkdown";
 import { TranscriptSelectionMenu } from "./TranscriptSelectionMenu";
 import { parseUserMessageLink } from "../model/linkPreview";
 import { UserLinkPreview } from "./UserLinkPreview";
+import { ChatIntegrationOpenContext } from "./ChatIntegrationOpenContext";
 import {
   activityStillRunning,
   firstFoldableIndex,
@@ -213,11 +214,14 @@ import {
   InterjectionDivider,
 } from "./AgentTranscriptActivity";
 import { DelegatedRunOwner, SubagentStack } from "./SubagentCards";
-import { AdvisorRow } from "./AdvisorRow";
+import { AdvisorPanelHost, AdvisorRow } from "./AdvisorRow";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 export { ActivityRow, agentStepBlock } from "./AgentTranscriptActivity";
 type Props = {
+  /** A session pane handles advisor row requests in its subagent sheet. */
+  advisorPanelHost?: boolean;
   inlineVisualHost?: InlineVisualHostRoute;
+  onMcpAppSubmit?: (text: string) => boolean | void;
   codeExecution?: CodeExecutionScope;
   /** Travels with the element when TranscriptPool renders it in its outlet. */
   approvalContext?: {
@@ -434,14 +438,15 @@ function AgentTranscriptComponent({
   }, [seenOutput, blocks]);
   const [turnCache] = useState(() => new TranscriptTurnCache());
   const turns = turnCache.group(blocks, managed);
+  const stoppedReplies = stoppedRepliesWithoutNotice(turns);
   // Turns whose folded work the reader has opened, by turn id.
   const [openWork, setOpenWork] = useState<Record<string, boolean>>(() => retained?.openWork ?? {});
   const toggleWork = useCallback((turnId: string, currentlyOpen: boolean) => {
     setOpenWork((open) => ({ ...open, [turnId]: !currentlyOpen }));
   }, []);
   const transcriptLayout = useTranscriptLayout();
-  // The active turn fills the viewport until its reply settles.
-  const anchorTurn = useTranscriptAnchor() && !!busy;
+  const anchorPrompts = useTranscriptAnchor();
+  const [releasedPromptId, setReleasedPromptId] = useState(retained?.releasedPromptId);
   const lastUserBlock = turnUserBlock(blocks, managed);
   // A steer joins the run its prompt started; it is never a new prompt to scroll to.
   const lastUserId = lastUserBlock?.continuationOf ?? lastUserBlock?.id;
@@ -453,6 +458,24 @@ function AgentTranscriptComponent({
   const preparingHandoff = scan.preparingHandoff;
   // The prompt whose run is in flight; a mid-turn message continues its clock.
   const runOwner = busy ? blocks[scan.executionUser] : undefined;
+  const runStart = runStartIndex(turns);
+  const pendingAnchor = anchorPrompts && !!busy && !!lastUserId && releasedPromptId !== lastUserId;
+  // Reserve space for a newly sent prompt until the provider acknowledges it or adds a row.
+  // Remember the release for this run so retries and steers cannot reserve the viewport again.
+  const releaseAnchor =
+    pendingAnchor &&
+    (runOwner?.startedAt != null ||
+      runOwner?.durationMs != null ||
+      runOwner?.turnOutcome === "stopped" ||
+      waitingForApproval ||
+      !!pendingQuestion ||
+      turns.slice(runStart).some(hasTurnOutput));
+  if (releaseAnchor) setReleasedPromptId(lastUserId);
+  const anchorTurn = pendingAnchor && !releaseAnchor;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the external transcript retention cache in sync so a pooled remount restores the released prompt
+  useLayoutEffect(() => {
+    retention?.update({ releasedPromptId });
+  }, [releasedPromptId, retention]);
   // In the chat layout a sent prompt rises from the upper screen into its
   // anchored spot at the top. On mount this only plays for a session's first
   // send.
@@ -462,7 +485,10 @@ function AgentTranscriptComponent({
     return riseIntoAnchor(el, lastUserId);
   });
   const [jumps] = useState(() => new JumpRelay());
-  const jumpToLatest = jumps.jump;
+  const jumpToLatest = useStableCallback(() => {
+    if (anchorTurn) setReleasedPromptId(lastUserId);
+    jumps.jump();
+  });
   const registerBottomJump = useCallback(
     (jump: (() => void) | null) => {
       jumps.setFollow(jump);
@@ -473,6 +499,7 @@ function AgentTranscriptComponent({
   const follow = useTranscriptFollow({
     visible,
     lastUserId,
+    anchorTurn,
     steerId: lastUserBlock?.continuationOf ? lastUserBlock.id : undefined,
     onPromptChange: introducePrompt,
     onJumpToBottomChange,
@@ -564,7 +591,6 @@ function AgentTranscriptComponent({
     });
   const latestIndex = turns.length - 1;
   // The running turn and the steers sent into it are one run: none of it settles before it ends.
-  const runStart = runStartIndex(turns);
   const runId = turns[runStart]?.[0].id;
   if (
     latestIndex >= lastVisibleTurn &&
@@ -849,6 +875,7 @@ function AgentTranscriptComponent({
                 }
                 managed={managed}
                 settled={settled}
+                showStoppedStatus={stoppedReplies.has(turn)}
                 live={live}
                 activeTurnVisible={visible && !settled}
                 workMovedOn={!settled && turns.slice(index + 1).some(hasTurnOutput)}
@@ -998,17 +1025,22 @@ function VirtualizedTranscriptComponent(props: Props) {
   return (
     <TranscriptVirtualizationContext.Provider value={virtualization}>
       <InlineVisualHost.Provider value={props.inlineVisualHost}>
-        <UsageLimitRecoveryContext.Provider value={props.usageLimitRecovery}>
-          <TranscriptBranchContext.Provider value={props.branch ?? null}>
-            <AgentTranscriptComponent {...props} />
-          </TranscriptBranchContext.Provider>
-        </UsageLimitRecoveryContext.Provider>
+        <McpAppSubmitContext.Provider
+          value={props.visible !== false && !props.parked ? props.onMcpAppSubmit : undefined}
+        >
+          <UsageLimitRecoveryContext.Provider value={props.usageLimitRecovery}>
+            <TranscriptBranchContext.Provider value={props.branch ?? null}>
+              <AgentTranscriptComponent {...props} />
+            </TranscriptBranchContext.Provider>
+          </UsageLimitRecoveryContext.Provider>
+        </McpAppSubmitContext.Provider>
       </InlineVisualHost.Provider>
     </TranscriptVirtualizationContext.Provider>
   );
 }
 // Activity preserves local state while suspending hidden work and effects.
 export const AgentTranscript = memo(function AgentTranscript(props: Props) {
+  const advisorPanelHost = useContext(AdvisorPanelHost);
   // Collected on click only; the transcript can hold thousands of blocks.
   const toolPaths = useStableCallback(() => sessionToolFilePaths(props.blocks, props.cwd));
   const transcript =
@@ -1034,13 +1066,15 @@ export const AgentTranscript = memo(function AgentTranscript(props: Props) {
             <TranscriptSessionId.Provider value={props.sessionId}>
               <TranscriptToolPaths.Provider value={toolPaths}>
                 <DelegatedRunOwner.Provider value={props.delegatedRunOwner}>
-                  {props.approvalContext ? (
-                    <ApprovalDecisionProvider {...props.approvalContext}>
-                      {transcript}
-                    </ApprovalDecisionProvider>
-                  ) : (
-                    transcript
-                  )}
+                  <AdvisorPanelHost.Provider value={props.advisorPanelHost ?? advisorPanelHost}>
+                    {props.approvalContext ? (
+                      <ApprovalDecisionProvider {...props.approvalContext}>
+                        {transcript}
+                      </ApprovalDecisionProvider>
+                    ) : (
+                      transcript
+                    )}
+                  </AdvisorPanelHost.Provider>
                 </DelegatedRunOwner.Provider>
               </TranscriptToolPaths.Provider>
             </TranscriptSessionId.Provider>
@@ -1052,6 +1086,7 @@ export const AgentTranscript = memo(function AgentTranscript(props: Props) {
 });
 type TurnProps = {
   turn: Block[];
+  showStoppedStatus: boolean;
   seenOutput: SeenOutput;
   allowMountReveal: boolean;
   managed: boolean;
@@ -1134,6 +1169,7 @@ function OriginTurnActivityLine({
  */
 const Turn = memo(function Turn({
   turn,
+  showStoppedStatus,
   seenOutput,
   allowMountReveal,
   managed,
@@ -1484,6 +1520,7 @@ const Turn = memo(function Turn({
   const turnChangedFiles = useTurnChangedFiles(turn, cwd, settled);
   const changedFiles = hideChangedFiles ? [] : turnChangedFiles;
   const hasReply =
+    showStoppedStatus ||
     changedFiles.length > 0 ||
     replyRows.some((row) => row.id !== lineRow.id || showFoldLine) ||
     !!(activityPhase && activityLabel) ||
@@ -1524,6 +1561,7 @@ const Turn = memo(function Turn({
       {settled && !workOpen && foldedSearchSources.length ? (
         <TurnSearchSources sources={foldedSearchSources} />
       ) : null}
+      {showStoppedStatus ? <StoppedTurnStatus embedded /> : null}
       {/* The accessory keeps the pane's props, which go stale once parked. */}
       {latestTurnAccessory ? latestTurnAccessory : null}
       {durationMs != null && settled ? (
@@ -1568,6 +1606,21 @@ const Turn = memo(function Turn({
     </div>
   );
 }, sameTurn);
+function StoppedTurnStatus({ embedded }: { embedded?: boolean }) {
+  const t = useT();
+  return (
+    <Text
+      as="p"
+      size="secondary"
+      tone="secondary"
+      weight="medium"
+      className={embedded ? "py-2 font-sans" : "px-4 py-2 font-sans"}
+    >
+      {t("Stopped by you")}
+    </Text>
+  );
+}
+
 function sameTurn(a: TurnProps, b: TurnProps): boolean {
   if (a === b) return true;
   const keys = Object.keys(a) as (keyof TurnProps)[];
@@ -2390,6 +2443,7 @@ const TranscriptBlock = memo(function TranscriptBlock({
   }
 
   if (block.role === "system") {
+    if (isOwnerStopNotice(block)) return <StoppedTurnStatus embedded={embedded} />;
     const text = isTurnInterruptMessage(block.text) ? INTERRUPT_MESSAGE : block.text;
     if (block.interjection) {
       return <InterjectionDivider block={block} />;
@@ -2573,11 +2627,14 @@ function UserMessageBlock({
     attachmentFiles.every(isPastedTextAttachment) &&
     !stripAttachmentTokens(messageText, attachmentFiles).trim();
   const text = pastedTextOnly ? "" : messageText;
+  const openWorkItem = useContext(ChatIntegrationOpenContext);
   const firstLink = text ? parseUserMessageLink(text) : null;
   // Keep the compact URL card for plain prose. Splitting a formatted message
   // at a URL would break its links, code spans, or enclosing Markdown blocks.
   const messageLink =
-    firstLink && !/[\n\r[`*_<~#]/.test(firstLink.beforeText + firstLink.afterText)
+    firstLink &&
+    !(openWorkItem && (firstLink.link.workItem || firstLink.link.integrationPage)) &&
+    !/[\n\r[`*_<~#]/.test(firstLink.beforeText + firstLink.afterText)
       ? firstLink
       : null;
   const chat = layout === "chat";
@@ -2857,17 +2914,6 @@ function UserMessageBlock({
         {hasActions ? (
           <div className="user-message-actions flex max-w-full flex-wrap items-center justify-end gap-0.5 opacity-0 transition-opacity duration-150 group-focus-within/usermsg:opacity-100 group-hover/usermsg:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100">
             {renderMessageActions()}
-          </div>
-        ) : null}
-        {block.turnOutcome === "stopped" ? (
-          <div className="flex justify-end">
-            <InfoTooltip
-              label={t("Stopped by you")}
-              className="text-(--transcript-ink-chrome)"
-              icon={<Pause className="icon-sm" aria-hidden />}
-            >
-              {t("Stopped by you")}
-            </InfoTooltip>
           </div>
         ) : null}
       </div>

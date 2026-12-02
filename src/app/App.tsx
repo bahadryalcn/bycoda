@@ -1912,7 +1912,7 @@ function Workspace({
     setRecents,
   });
 
-  const { onOpenFile, onOpenPlan } = useEditorFileOpen({
+  const { onOpenFile, onOpenPlan, onOpenIntegration } = useEditorFileOpen({
     activeTabId,
     activateTab,
     insertBesideActive,
@@ -3452,6 +3452,7 @@ function Workspace({
                           composerFocused={composerFocused}
                           composerFocusToken={composerFocusToken}
                           onSelectFileSurface={onSelectFileSurface}
+                          onOpenIntegration={onOpenIntegration}
                           onCloseFile={onCloseFile}
                           onCloseOtherFiles={onCloseOtherFiles}
                           onOpenFileInNewWindow={onOpenFileInNewWindow}

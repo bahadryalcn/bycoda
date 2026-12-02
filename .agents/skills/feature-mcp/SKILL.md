@@ -17,6 +17,8 @@ Use for Settings MCP list/discovery/add/login/remove/config and External MCP acc
 
 - Keep outgoing provider configuration, project credentials, bycoda OAuth and incoming local-Host grants under their respective owners.
 - Hub-managed servers persist on their owning Host. Keep management scoped, revision-checked and separate from provider configuration, and omit launch details and credentials from inventory responses.
+- Adopt supported provider settings into the owning Host vault. A project has one effective connection per server identity. Project connections override global connections under the same model-visible name. Process, HTTP session and cache keys must isolate effective credentials.
+- Hub hosting, process sharing and adoption follow the rules in [surfaces](references/surfaces.md).
 - Global discovery uses `globalOnly` on the selected computer. Project uses the project's owning computer and Host. Keep discovery caches scoped by computer and project. Claude enablement remains project-only. Global Codex/OpenCode writes retain exact config identity.
 - Remote provider configuration runs on the owning computer's desktop runtime. With a reachable Host, keep hub inventory, project credentials and bycoda OAuth available when the remote provider configuration runtime is unavailable.
 - Keep project HTTP headers and stdio environment values in the owning Host's vault. Return metadata only and apply values when new bycoda sessions load the server.
@@ -28,6 +30,9 @@ Use for Settings MCP list/discovery/add/login/remove/config and External MCP acc
 - Add/login/remove/config actions retain explicit intent, native confirmation/scope selection, validation, locked write/merge protection, duplicate guards and draft recovery.
 - JSON/JSONC configuration edits preserve unrelated comments, property order and line endings through `src-tauri/src/mcp_jsonc.rs`. Resolve the existing symlink target, retain permissions, revalidate identity/content before publication, and keep recovery candidates after an uncertain native replacement. Invalid or duplicate-key configuration is never silently rewritten.
 - Incoming grants retain owning local Host, project/tool/read-write scope, expiry validation and owner credential gates. Write scope is not send/publish approval.
+- The explicit Hub scope on external grants permits read-only calls through the same MCP gateway. It never inherits conversation permissions. The owner-only connection test uses a fresh handshake in the selected Host/project scope and does not call a tool.
+- Built-in group attachment evidence comes from an authenticated session's MCP tool-list request. Keep the observed time separate from the current grant status. Settings reads do not start a server or send a verification request.
+- Gateway results preserve bounded structured content and image parts with the untrusted result envelope. Direct stdio routes retain session, project, crew and loading policy scope.
 - Secrets appear once in guarded memory, are absent from list results and stored hashed by the Host. Preserve loopback/header/env-var examples and private error handling.
 - Unknown create outcome blocks blind resubmission until reconciled; revoke changes local state only on confirmed success. Retain expired/revoked history and last-good data after failed reads.
 

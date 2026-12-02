@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useEffectEvent, useRef } from "react";
-import { sessionIssue } from "../../sessions/model/sessionIssue";
+import { sessionTurnStatus } from "../../sessions/model/sessionIssue";
 import type { Session } from "../../sessions";
 import {
   subscribeUnseenFinished,
@@ -41,8 +41,9 @@ export function useAttentionNotifications(
     const previous = phases.current;
     const next = new Map<string, SessionPhase>();
     for (const session of sessions) {
-      const issue = sessionIssue(session);
-      if (issue) void announceSessionIssue(session, issue, session.id === activeSessionId);
+      const issue = sessionTurnStatus(session);
+      if (issue && issue !== "stopped")
+        void announceSessionIssue(session, issue, session.id === activeSessionId);
       const phase = sessionPhase(session);
       next.set(session.id, phase);
       if (

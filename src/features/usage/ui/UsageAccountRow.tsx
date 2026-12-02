@@ -3,7 +3,7 @@ import { formatDate, t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { Heading } from "../../../shared/ui/Heading";
-import { InlineError } from "../../../shared/ui/InlineError";
+import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
 import { MoreHorizontal } from "../../../shared/ui/icons";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
@@ -118,6 +118,7 @@ export function UsageAccountRow({
   color,
   retryLabel,
   onRetry,
+  onSignIn,
   menu = false,
 }: {
   provider: string;
@@ -130,6 +131,8 @@ export function UsageAccountRow({
   color: string;
   retryLabel?: string;
   onRetry: () => void;
+  /** The selected local account can recover through its provider sign-in. */
+  onSignIn?: () => void;
   /** Offer the colour menu; Grok has a fixed colour. */
   menu?: boolean;
 }) {
@@ -176,7 +179,15 @@ export function UsageAccountRow({
         showRemaining={showRemaining}
         color={color}
       />
-      {usageRenewalPending(limits) ? (
+      {onSignIn ? (
+        <InlineMessage
+          tone="warning"
+          className="usage-account-error"
+          action={{ label: t("Sign in to {p0}", { p0: providerName }), onClick: onSignIn }}
+        >
+          {t("Signed out")}
+        </InlineMessage>
+      ) : usageRenewalPending(limits) ? (
         <Text as="p" size="caption" tone="secondary">
           {t("Usage updates the next time this account is used.")}
         </Text>
@@ -194,7 +205,7 @@ export function UsageAccountRow({
         </InlineError>
       ) : null}
       {/* Stale windows stay visible while refreshing (aria-busy on the section says so). */}
-      {!windows.length && !limits.error ? (
+      {!windows.length && !limits.error && !onSignIn ? (
         loading ? (
           <LoadingText size="caption" tone="secondary">
             {t("Loading account limits…")}

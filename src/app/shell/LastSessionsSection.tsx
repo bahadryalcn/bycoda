@@ -23,6 +23,11 @@ import type { SessionSummary } from "../../features/sessions/data/sessionStore";
 import { useRecentSessions } from "../../features/sessions/hooks/useRecentSessions";
 import { useUnsentComposerDraft } from "../../features/sessions/hooks/useUnsentComposerDraft";
 import {
+  SessionAppearanceMark,
+  SessionAppearanceTag,
+  useSessionAppearance,
+} from "../../features/sessions/ui/sessionAppearanceMarks";
+import {
   buildRecentSessions,
   formatRelative,
   loadRecentSessionsPrefs,
@@ -36,8 +41,6 @@ import {
   type RecentSessionStatus,
 } from "../../features/sessions/model/recentSessions";
 import { HARNESS_TITLE } from "../../features/sessions/model/session";
-import { resolveModelFromCatalog } from "../../features/sessions/model/models";
-import { useModelCatalog } from "../../features/sessions/model/modelHooks";
 import { HarnessIcon } from "../../features/sessions/ui/HarnessIcon";
 import {
   resolveTabGroupColor,
@@ -95,6 +98,8 @@ export function useLastSessionsRows({
 const statusLabels = (t: ReturnType<typeof useT>): Record<RecentSessionStatus, string> => ({
   retrying: t("Retrying"),
   failed: t("Failed"),
+  stopped: t("Stopped"),
+  "usage-limited": t("Usage limit reached"),
   interrupted: t("Interrupted"),
   working: t("Working"),
   input: t("Needs input"),
@@ -104,6 +109,8 @@ const statusLabels = (t: ReturnType<typeof useT>): Record<RecentSessionStatus, s
 const STATUS_DOT: Record<RecentSessionStatus, StatusDotProps["tone"]> = {
   retrying: "warning",
   failed: "danger",
+  stopped: "neutral",
+  "usage-limited": "warning",
   interrupted: "warning",
   working: "accent",
   input: "warning",
@@ -315,16 +322,13 @@ function SessionRow({
   const key = projectKey(row.cwd);
   const seed = projectName(row.cwd);
   const projectless = isProjectlessCwd(row.cwd);
+  const appearance = useSessionAppearance(row.remote ? undefined : row.id);
   const project = projectless
     ? t("No project")
     : resolveTabGroupLabel(key, groupLabels, basename(row.cwd));
   const logoPath = useResolvedTabGroupLogo(key, groupLogos);
   const color = resolveTabGroupColor(key, groupColors, groupCustomColors, seed);
   const agent = HARNESS_TITLE[row.harness];
-  const catalog = useModelCatalog(row.harness);
-  const model = row.model
-    ? resolveModelFromCatalog(catalog.resolution!, row.harness, row.model).name
-    : "";
   const time = formatRelative(row.updatedAt, now);
   const status = row.status;
   const statusLabel = status ? statusLabels(t)[status] : "";
@@ -336,7 +340,7 @@ function SessionRow({
   const tooltip = [
     row.title,
     projectless ? project : `${project} · ${location}`,
-    model ? `${agent} · ${model}` : agent,
+    agent,
     draft ? t("Draft") : "",
     status
       ? statusLabel
@@ -349,6 +353,7 @@ function SessionRow({
     <ActionHost
       role="listitem"
       selected={selected}
+      ground={appearance.ground}
       {...surfaceAttributes({ radius: "row" }, "group relative flex min-w-0 items-center")}
     >
       {/* One 28px row on the rail grid, like the tool and project rows: a 14px project mark,
@@ -374,7 +379,15 @@ function SessionRow({
         className="flex min-w-0 flex-1 items-center gap-1.5"
       >
         <span className="grid icon-sm shrink-0 place-items-center" aria-hidden="true">
-          {projectless ? (
+          {appearance.value?.logo || appearance.value?.icon ? (
+            <SessionAppearanceMark
+              id={row.id}
+              logo={appearance.value.logo}
+              icon={appearance.value.icon}
+              color={appearance.color}
+              active={status === "working"}
+            />
+          ) : projectless ? (
             <FolderOpen className="icon-sm" tone="secondary" strokeWidth={1.75} />
           ) : logoPath && status !== "working" ? (
             <ProjectLogoIcon
@@ -395,6 +408,7 @@ function SessionRow({
         <Text truncate size="secondary" tone="inherit" leading="tight" className="min-w-0 flex-1">
           {row.title}
         </Text>
+        {appearance.value?.tag ? <SessionAppearanceTag tag={appearance.value.tag} /> : null}
         <AssistantManagedBadge management={row.managedBy} compact local={!row.remote} />
         {draft ? (
           <PenLine

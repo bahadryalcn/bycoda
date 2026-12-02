@@ -3,7 +3,6 @@ import { isUserConversation } from "../../../shared/model/host-contracts/delegat
 import { isHiddenDiscussion } from "./discussionVisibility";
 import { sessionActivityAt } from "./sessionActivity";
 import { sessionNeedsInput, type Session } from "./session";
-import { sessionIssue } from "./sessionIssue";
 import { summaryFromSession } from "../data/sessionHistory";
 import type { SessionSummary } from "../data/sessionStore";
 
@@ -60,12 +59,16 @@ export function mergeGlobalRecentSessions(
       worktreeCwd: session.worktreeCwd ?? storedRow?.worktreeCwd,
       worktreeRemoved: session.worktreeRemoved ?? storedRow?.worktreeRemoved,
       branch: session.worktreeRemoved ? undefined : (session.branch ?? storedRow?.branch),
-      issue: sessionIssue(session),
+      issue:
+        live.issue ??
+        (session.historyPartial || session.historyLoading ? storedRow?.issue : undefined),
       interrupted:
         session.historyPartial || session.historyLoading
           ? storedRow?.interrupted
           : live.interrupted,
       draft: live.draft,
+      workedMs:
+        session.historyPartial || session.historyLoading ? storedRow?.workedMs : live.workedMs,
       // `live.providerHistory` already is `sessionProviderHistory(session)`; do not scan twice.
       providerHistory:
         session.historyPartial || session.historyLoading

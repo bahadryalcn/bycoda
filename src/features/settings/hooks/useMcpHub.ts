@@ -9,6 +9,7 @@ import {
   withDirectServer,
   type ManagedMcpConfig,
   type ManagedMcpRequest,
+  type McpConnectionCheck,
   type McpLoadingPolicy,
   type McpLoadingState,
   type McpOAuthServer,
@@ -41,6 +42,8 @@ export type McpHub = {
   cancelSignIn?: () => void;
   signOut: (name: string) => Promise<void>;
   accountProfile?: (name: string) => Promise<string | undefined>;
+  checkConnection?: (name: string) => Promise<McpConnectionCheck>;
+  checks?: ReadonlyMap<string, McpConnectionCheck>;
   manageServer?: (
     scope: "user" | "project",
     input: ManagedMcpRequest,
@@ -69,6 +72,10 @@ export function useMcpHub(
     getCachedMcpLoading(cacheKey),
   );
   const [oauth, setOauth] = useState<McpOAuthServer[]>();
+  const [checkState, setCheckState] = useState<{
+    key: string;
+    results: Map<string, McpConnectionCheck>;
+  }>();
   const [pending, setPending] = useState(!loading);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -104,10 +111,16 @@ export function useMcpHub(
 
   async function load(interactive = false) {
     const version = ++epoch.current;
+    setCheckState(undefined);
     try {
       const target = await machineId();
       const [nextLoading, nextOauth] = await Promise.all([
-        request<McpLoadingState>(target, "mcp.hub.loading.get", params, interactive),
+        request<McpLoadingState>(
+          target,
+          "mcp.hub.loading.get",
+          interactive ? { ...params, rescan: true } : params,
+          interactive,
+        ),
         request<{ servers: McpOAuthServer[] }>(target, "mcp.oauth.status", params, interactive),
       ]);
       if (version !== epoch.current) return undefined;
@@ -174,7 +187,7 @@ export function useMcpHub(
       const result = await request<{ policy: McpLoadingPolicy }>(
         await machineId(),
         "mcp.hub.loading.set",
-        { mode: policy.mode, direct: policy.direct },
+        { mode: policy.mode, direct: policy.direct, expectedRevision: policy.revision },
         true,
       );
       setLoading((current) => {
@@ -351,13 +364,48 @@ export function useMcpHub(
     signIn,
     cancelSignIn,
     signOut,
+    checks: checkState?.key === cacheKey ? checkState.results : undefined,
+    checkConnection: loading?.connectionChecks
+      ? async (name) => {
+          const version = epoch.current;
+          setCheckState((current) => {
+            if (current?.key !== cacheKey || !current.results.has(name)) return current;
+            const results = new Map(current.results);
+            results.delete(name);
+            return { key: cacheKey, results };
+          });
+          const result = await request<McpConnectionCheck>(
+            await machineId(),
+            "mcp.hub.probe",
+            { ...params, name },
+            true,
+          );
+          if (version === epoch.current) {
+            setCheckState((current) => {
+              const results = new Map(current?.key === cacheKey ? current.results : undefined);
+              results.set(name, result);
+              return { key: cacheKey, results };
+            });
+          }
+          return result;
+        }
+      : undefined,
     accountProfile: async (name) => {
+      const version = epoch.current;
       const result = await request<{ servers: McpOAuthServer[] }>(
         await machineId(),
         "mcp.oauth.status",
         { ...params, profileFor: name },
       );
-      return result.servers.find((server) => server.name === name)?.profile;
+      const profile = result.servers.find((server) => server.name === name)?.profile;
+      if (profile && version === epoch.current) {
+        setOauth((current) =>
+          current?.map((server) =>
+            server.name === name && server.state === "signed-in" ? { ...server, profile } : server,
+          ),
+        );
+      }
+      return profile;
     },
     projectCredentials:
       scope || loading?.managedServers

@@ -94,7 +94,7 @@ export default function OnboardingDialog({ onFinish, onImported, onOpenProject }
   const steps = useOnboardingSteps().filter((id) => id !== "Machines" || remotes.length > 0);
   const stepLabels = {
     Account: t("Account"),
-    Statistics: t("Statistics"),
+    Statistics: t("Privacy & data"),
     Workspace: t("Workspace"),
     Appearance: t("Appearance"),
     Agents: t("Agents"),

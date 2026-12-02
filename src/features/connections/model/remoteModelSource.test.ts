@@ -1,11 +1,14 @@
 import { expect, it, vi } from "vitest";
+import { newSession } from "../../sessions/public/session";
 import { buildRemoteModelSource } from "./remoteModelSource";
 
-const build = (catalog: Parameters<typeof buildRemoteModelSource>[0]["catalog"]) =>
+type SourceInput = Parameters<typeof buildRemoteModelSource>[0];
+
+const build = (catalog: SourceInput["catalog"], hostSession?: SourceInput["hostSession"]) =>
   buildRemoteModelSource({
     catalog,
     environmentId: "env",
-    hostSession: undefined,
+    hostSession,
     descriptor: undefined,
     providers: ["claude", "codex"],
     refreshCatalog: vi.fn(),
@@ -61,3 +64,33 @@ it("keeps distinct owner-managed profiles alongside a named default", () => {
   const source = build({ models: {}, errors: {}, accounts: { claude: [...profiles] } });
   expect(source.accounts?.claude).toEqual(profiles);
 });
+
+it.each(["ready", "unknown", "signed-out"] as const)(
+  "keeps a %s legacy CLI profile only when it is ready and owns the provider thread",
+  (status) => {
+    const cli = { id: "default", label: "Host default", status };
+    const named = [
+      { id: "work", label: "Work", isDefault: true },
+      { id: "personal", label: "Personal", isDefault: false },
+    ];
+    const catalog = {
+      models: {},
+      errors: {},
+      accounts: { claude: [cli, ...named], codex: [cli, ...named] },
+    };
+    const session = {
+      ...newSession("claude"),
+      providerAccountId: undefined,
+      providerSessionId: "legacy-thread",
+    };
+    const current = build(catalog, session);
+    expect(current.accounts?.claude).toEqual(status === "ready" ? [cli, ...named] : named);
+    expect(current.accounts?.codex).toEqual(named);
+    expect(build(catalog, { ...session, providerAccountId: "work" }).accounts?.claude).toEqual(
+      named,
+    );
+    expect(build(catalog, { ...session, providerSessionId: undefined }).accounts?.claude).toEqual(
+      named,
+    );
+  },
+);

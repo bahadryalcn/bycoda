@@ -10,9 +10,12 @@ export type ExternalMcpServer = {
   codexName: string;
   url: string;
   kind: "stdio" | "http";
-  /** A user HTTP server forwarded unchanged; it spawns no local process. */
-  passthrough?: { url: string; headers?: Record<string, string> };
-  mode: "shared" | "perSession";
+  /** Provider-owned aliases. Only a safe declaration can be copied into a strict launch. */
+  passthrough?: {
+    url?: string;
+    headers?: Record<string, string>;
+    aliases: { claude: string[]; codex: string[]; opencode: string[] };
+  };
   sources: string[];
 };
 export type ExternalMcp = {
@@ -20,33 +23,42 @@ export type ExternalMcp = {
   disable: { claude: string[]; codex: string[]; opencode?: string[] };
 };
 
+export const wiresHostedMcp = (provider: string, delegated: boolean) =>
+  !delegated && ["claude", "codex", "opencode"].includes(provider);
+
 /** Scoped session token; passed by env reference only, never as an argv value. */
 const HUB_TOKEN_ENV = "BYCODA_CONVERSATION_TOKEN";
 
 /** OpenCode loads this inline document after global config; {env:VAR} resolves at runtime.
  * Verified with OpenCode v2.2.5 serve (mcp list may attach to another server). */
-export function opencodeConfigContent(external: ExternalMcp): string | undefined {
+export function opencodeConfigContent(
+  external: ExternalMcp,
+  version: 1 | 2 = 1,
+): string | undefined {
   const mcp: Record<string, unknown> = {};
   for (const name of [
     ...(external.disable.opencode ?? []),
     ...external.servers.filter((s) => s.kind === "stdio").map((s) => s.name),
   ])
-    mcp[name] = { type: "local", command: ["bycoda-hub-hosted"], enabled: false };
-  for (const server of external.servers)
-    mcp[server.name] = server.passthrough
-      ? {
-          type: "remote",
-          url: server.passthrough.url,
-          headers: server.passthrough.headers ?? {},
-          enabled: true,
-        }
-      : {
-          type: "remote",
-          url: server.url,
-          headers: { Authorization: `Bearer {env:${HUB_TOKEN_ENV}}` },
-          enabled: true,
-        };
-  return Object.keys(mcp).length ? JSON.stringify({ mcp }) : undefined;
+    mcp[name] = {
+      type: "local",
+      command: ["bycoda-hub-hosted"],
+      ...(version === 2 ? { disabled: true } : { enabled: false }),
+    };
+  for (const server of external.servers) {
+    if (server.passthrough) continue;
+    mcp[server.name] = {
+      type: "remote",
+      url: server.url,
+      headers: { Authorization: `Bearer {env:${HUB_TOKEN_ENV}}` },
+      ...(version === 2
+        ? { protocol: "legacy", oauth: false, codemode: false }
+        : { enabled: true }),
+    };
+  }
+  return Object.keys(mcp).length
+    ? JSON.stringify({ mcp: version === 2 ? { servers: mcp } : mcp })
+    : undefined;
 }
 /** Env for an `opencode acp` child; empty when the bridge carries no hub metadata.
  * OpenCode reads its MCP table from its own config, so the hub reaches it through this
@@ -54,8 +66,9 @@ export function opencodeConfigContent(external: ExternalMcp): string | undefined
 export function opencodeLaunchEnv(
   external: ExternalMcp | undefined,
   autoCompact?: "on" | "off",
+  version: 1 | 2 = 1,
 ): Record<string, string> | undefined {
-  const content = external ? opencodeConfigContent(external) : undefined;
+  const content = external ? opencodeConfigContent(external, version) : undefined;
   if (autoCompact === "on" || autoCompact === "off") {
     const merged = JSON.stringify({
       ...(content ? JSON.parse(content) : {}),
@@ -107,24 +120,34 @@ const hubUrl = (value: unknown): string | undefined => {
 
 function parseServer(value: unknown): ExternalMcpServer | undefined {
   if (!isRecord(value)) return undefined;
-  const { name, kind, mode, sources, passthrough } = value;
+  const { name, kind, sources, passthrough } = value;
   if (typeof name !== "string" || !NAME.test(name) || RESERVED.has(name)) return undefined;
   const codexName = value.codexName === undefined ? name : value.codexName;
   if (typeof codexName !== "string" || !NAME.test(codexName) || RESERVED.has(codexName))
     return undefined;
   if (kind !== "stdio" && kind !== "http") return undefined;
-  if (mode !== "shared" && mode !== "perSession") return undefined;
   const list = strings(sources);
   if (!list) return undefined;
   if (passthrough !== undefined) {
-    if (!isRecord(passthrough)) return undefined;
-    const url = httpUrl(passthrough.url, ["http:", "https:"]);
+    if (kind !== "http" || !isRecord(passthrough) || !isRecord(passthrough.aliases))
+      return undefined;
+    const claude = strings(passthrough.aliases.claude);
+    const codex = strings(passthrough.aliases.codex);
+    const opencode = strings(passthrough.aliases.opencode);
+    const url = passthrough.url === undefined ? "" : httpUrl(passthrough.url, ["http:", "https:"]);
     const headers = stringRecord(passthrough.headers);
-    if (!url || !headers) return undefined;
-    return { name, codexName, url, kind, mode, sources: list, passthrough: { url, headers } };
+    if (url === undefined || !headers || !claude || !codex || !opencode) return undefined;
+    return {
+      name,
+      codexName,
+      url,
+      kind,
+      sources: list,
+      passthrough: { ...(url ? { url, headers } : {}), aliases: { claude, codex, opencode } },
+    };
   }
   const url = hubUrl(value.url);
-  return url ? { name, codexName, url, kind, mode, sources: list } : undefined;
+  return url ? { name, codexName, url, kind, sources: list } : undefined;
 }
 
 /** Returns null when the metadata is missing or malformed in any way. */
@@ -143,9 +166,14 @@ export function parseExternalMcp(value: unknown): ExternalMcp | undefined {
     // A malformed passthrough entry (a user's unconfigured http connector) only loses itself;
     // a malformed hub entry still rejects the whole payload, since hub wiring changes launches.
     if (!server && isRecord(raw) && raw.passthrough !== undefined) continue;
-    if (!server || names.has(server.name) || codexNames.has(server.codexName)) return undefined;
+    if (
+      !server ||
+      names.has(server.name) ||
+      (!server.passthrough && codexNames.has(server.codexName))
+    )
+      return undefined;
     names.add(server.name);
-    codexNames.add(server.codexName);
+    if (!server.passthrough) codexNames.add(server.codexName);
     servers.push(server);
   }
   return { servers, disable: { claude, codex, opencode } };
@@ -173,22 +201,23 @@ export function rebaseExternalMcp(external: ExternalMcp, mcpUrl: string | undefi
 /** Claude: every hub server is HTTP with the session token referenced from env. */
 export function claudeExternalMcpServers(external: ExternalMcp): Record<string, unknown> {
   return Object.fromEntries(
-    external.servers.map((server) => [
-      server.name,
-      server.passthrough
-        ? {
-            type: "http",
-            url: server.passthrough.url,
-            ...(Object.keys(server.passthrough.headers ?? {}).length
-              ? { headers: server.passthrough.headers }
-              : {}),
-          }
-        : {
-            type: "http",
-            url: server.url,
-            headers: { Authorization: `Bearer \${${HUB_TOKEN_ENV}}` },
-          },
-    ]),
+    external.servers.flatMap(({ name, url, passthrough }) => {
+      if (!passthrough)
+        return [
+          [name, { type: "http", url, headers: { Authorization: `Bearer \${${HUB_TOKEN_ENV}}` } }],
+        ];
+      if (!passthrough.url) return [];
+      return passthrough.aliases.claude.map((alias) => [
+        alias,
+        {
+          type: "http",
+          url: passthrough.url,
+          ...(Object.keys(passthrough.headers ?? {}).length
+            ? { headers: passthrough.headers }
+            : {}),
+        },
+      ]);
+    }),
   );
 }
 
@@ -203,20 +232,10 @@ export function codexExternalMcpArgs(external: ExternalMcp): string[] {
   // Disable only after config/read: discovery cannot know which project layers
   // this account trusts. An absent server plus enabled=false has no transport.
   for (const server of external.servers) {
+    if (server.passthrough) continue;
     const base = `mcp_servers.${server.codexName}`;
-    if (server.passthrough) {
-      set(`${base}.url=${JSON.stringify(server.passthrough.url)}`);
-      const headers = Object.entries(server.passthrough.headers ?? {});
-      if (headers.length)
-        set(
-          `${base}.http_headers={${headers
-            .map(([key, value]) => `${JSON.stringify(key)}=${JSON.stringify(value)}`)
-            .join(",")}}`,
-        );
-    } else {
-      set(`${base}.url=${JSON.stringify(server.url)}`);
-      set(`${base}.bearer_token_env_var=${JSON.stringify(HUB_TOKEN_ENV)}`);
-    }
+    set(`${base}.url=${JSON.stringify(server.url)}`);
+    set(`${base}.bearer_token_env_var=${JSON.stringify(HUB_TOKEN_ENV)}`);
   }
   return args;
 }
@@ -274,8 +293,14 @@ export function narrowExternalMcp(external: ExternalMcp, allow: readonly string[
     servers: external.servers.filter((server) => allow.includes(server.name)),
     disable: {
       claude: [...external.disable.claude, ...dropped.map((server) => server.name)],
-      codex: [...external.disable.codex, ...dropped.map((server) => server.codexName)],
-      opencode: [...(external.disable.opencode ?? []), ...dropped.map((server) => server.name)],
+      codex: [
+        ...external.disable.codex,
+        ...dropped.flatMap((server) => server.passthrough?.aliases.codex ?? [server.codexName]),
+      ],
+      opencode: [
+        ...(external.disable.opencode ?? []),
+        ...dropped.flatMap((server) => server.passthrough?.aliases.opencode ?? [server.name]),
+      ],
     },
   };
 }

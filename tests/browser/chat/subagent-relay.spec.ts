@@ -14,8 +14,11 @@ for (const theme of ["light", "dark"])
           .getByText("10 background agents running", { exact: true }),
       ).toBeVisible();
       await expect(
-        page.getByTestId("retained-cards").getByText("Running", { exact: true }),
+        page.getByTestId("retained-cards").locator('[data-subagent-lifecycle="running"]'),
       ).toHaveCount(10);
+      await expect(
+        page.getByTestId("retained-cards").getByText("Running", { exact: true }),
+      ).toHaveCount(0);
       await expect(
         page.getByTestId("retained-cards").getByText("Interrupted", { exact: true }),
       ).toHaveCount(0);
@@ -236,9 +239,11 @@ for (const theme of ["dark", "light"]) {
           };
         });
         expect(geometry).toEqual({ size: 24, beforeTitle: true, centered: true });
-        // The state word appears once, from the status mark or from a detail that names it.
+        // Routine states use the glyph. Other outcomes state what happened.
         const metrics = (await row.locator("[data-subagent-state]").innerText()).toLowerCase();
-        expect(metrics.split(state).length - 1).toBe(1);
+        expect(metrics.split(state).length - 1).toBe(
+          state === "running" || state === "done" ? 0 : 1,
+        );
       }
       const running = dock.locator('[data-dock-agent="status-running"]');
       const geometry = await running.evaluate((node) => {
@@ -721,10 +726,21 @@ for (const theme of ["light", "dark"])
         `/tests/browser/chat/subagent-relay.html?audit&advisor-hidden&theme=${theme}`,
       );
       const advisor = page.locator("[data-advisor-row]").filter({ hasText: "Fable 5.2" });
-      await expect(advisor).toContainText("Advice not shared by the provider");
+      await expect(advisor).toHaveAttribute("data-advisor-state", "done");
+      await expect(advisor).toContainText("Consulted Fable 5.2");
+      await expect(advisor).not.toContainText("Advice not shared by the provider");
       await expect(advisor.locator("button")).toHaveCount(0);
       await advisor.screenshot({
-        path: `temp/verification/advisor/hidden-row-${theme}-${width}.png`,
+        path: `temp/verification/advisor-completion/after-${theme}-${width}.png`,
+      });
+      const dock = page.getByRole("region", { name: "Turn activity" });
+      await dock.locator("button[data-dock-toggle]").click();
+      const dockAdvisor = dock.locator('[data-dock-agent="advisor-call"]');
+      await expect(dockAdvisor).toHaveAttribute("data-dock-agent-state", "done");
+      await expect(dockAdvisor).toBeDisabled();
+      await expect(dockAdvisor).not.toContainText("Advice not shared by the provider");
+      await dockAdvisor.screenshot({
+        path: `temp/verification/advisor-completion/dock-${theme}-${width}.png`,
       });
     });
 

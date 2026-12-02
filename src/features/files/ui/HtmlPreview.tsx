@@ -18,6 +18,14 @@ import { OutputBlock } from "../../../shared/ui/OutputBlock";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
+import { useStableCallback } from "../../../shared/hooks/useStableCallback";
+import { MCP_APP_CHANNEL } from "../../sessions/public/mcpApp";
+
+export type McpAppFramePort = {
+  source: Window;
+  current: () => boolean;
+  send: (payload: unknown) => void;
+};
 
 /** A separate protocol and opaque sandbox keep generated scripts out of the app. */
 export function HtmlPreview({
@@ -30,6 +38,7 @@ export function HtmlPreview({
   sourceVisible = false,
   originalSource = source,
   openActions = true,
+  onMcpAppMessage,
 }: {
   path: string;
   source: string;
@@ -43,12 +52,15 @@ export function HtmlPreview({
   originalSource?: string;
   /** Sandbox note and open-in-default-app; the file editor offers its own Open in Chrome. */
   openActions?: boolean;
+  onMcpAppMessage?: (payload: unknown, port: McpAppFramePort) => void;
 }) {
   useLocale();
   const [state, setState] = useState<{ url?: string; error?: string }>({});
   const [reload, setReload] = useState(0);
   const opening = useRef(false);
   const frameRef = useRef<HTMLIFrameElement>(null);
+  const mcpApp = path.startsWith("mcp-app://");
+  const receiveMcpAppMessage = useStableCallback(onMcpAppMessage);
   const [selection, setSelection] = useState<TranscriptSelection | null>(null);
   useEffect(() => {
     setSelection(null);
@@ -67,6 +79,20 @@ export function HtmlPreview({
     const onMessage = (event: MessageEvent) => {
       const frame = frameRef.current;
       if (!frame || event.source !== frame.contentWindow) return;
+      if (mcpApp) {
+        const source = frame.contentWindow;
+        if (!source || event.origin !== "null" || event.data?.channel !== MCP_APP_CHANNEL) return;
+        const current = () =>
+          !cancelled && frameRef.current === frame && frame.contentWindow === source;
+        receiveMcpAppMessage?.(event.data.payload, {
+          source,
+          current,
+          send: (payload) => {
+            if (current()) source.postMessage({ channel: MCP_APP_CHANNEL, payload }, "*");
+          },
+        });
+        return;
+      }
       if (!event.data || event.data.channel !== channel) return;
       setSelection(readHtmlPreviewSelection(event.data, channel, frame.getBoundingClientRect()));
     };
@@ -74,10 +100,15 @@ export function HtmlPreview({
     void invoke<string>("create_html_preview", {
       token: requestToken,
       path,
-      content: withHtmlSelectionBridge(
-        withHtmlPreviewScrollbar(source, readHtmlPreviewScrollbarTheme(document.documentElement)),
-        channel,
-      ),
+      content: mcpApp
+        ? source
+        : withHtmlSelectionBridge(
+            withHtmlPreviewScrollbar(
+              source,
+              readHtmlPreviewScrollbarTheme(document.documentElement),
+            ),
+            channel,
+          ),
     })
       .then((id) => {
         token = id;
@@ -102,7 +133,7 @@ export function HtmlPreview({
       window.removeEventListener("message", onMessage);
       close(token);
     };
-  }, [path, source, active, reload]);
+  }, [path, source, active, reload, mcpApp, receiveMcpAppMessage]);
 
   if (!active) return null;
   const reloadPreview = () => {
@@ -159,7 +190,7 @@ export function HtmlPreview({
           ref={frameRef}
           title={t("HTML live preview")}
           src={state.url}
-          sandbox="allow-scripts allow-forms"
+          sandbox={mcpApp ? "allow-scripts" : "allow-scripts allow-forms"}
           allow="microphone 'none'; camera 'none'; display-capture 'none'"
           referrerPolicy="no-referrer"
           className="min-h-0 w-full flex-1 border-0"

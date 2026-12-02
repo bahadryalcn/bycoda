@@ -305,6 +305,8 @@ describe("durable session recovery", () => {
     const failed = chat("a");
     failed.blocks.push({ id: "error", role: "system", text: "Provider failed", notice: "error" });
     expect(recoveryStatus(failed, false, true)).toBe("failed");
+    expect(recoveryStatus({ ...failed, usageLimit: {} }, false, true)).toBe("usage-limited");
+    expect(recoveryNeedsAttention("usage-limited")).toBe(true);
     expect(recoveryNeedsAttention("failed")).toBe(true);
     expect(recoveryNeedsAttention("interrupted")).toBe(true);
     expect(recoveryNeedsAttention("working")).toBe(true);
@@ -323,13 +325,19 @@ describe("durable session recovery", () => {
     );
     expect(recoveryStatus(stopped, false, true)).toBe("idle");
     expect(recoveryStatus(stopped, true, false)).toBe("unknown");
-    stopped.blocks.push({ id: "next", role: "user", text: "New work" });
-    stopped.blocks.push({
-      id: "new-quit",
-      role: "system",
-      notice: "interrupt",
-      text: "Turn interrupted when bycoda quit.",
-    });
-    expect(recoveryStatus(stopped, false, true)).toBe("interrupted");
+    const next = {
+      ...stopped,
+      blocks: [
+        ...stopped.blocks,
+        { id: "next", role: "user", text: "New work" },
+        {
+          id: "new-quit",
+          role: "system",
+          notice: "interrupt",
+          text: "Turn interrupted when bycoda quit.",
+        },
+      ] satisfies Block[],
+    };
+    expect(recoveryStatus(next, false, true)).toBe("interrupted");
   });
 });

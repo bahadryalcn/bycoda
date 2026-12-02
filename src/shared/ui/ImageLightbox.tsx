@@ -1,6 +1,6 @@
 import { OverflowTooltip, Tooltip } from "./Tooltip";
 import { useT } from "../i18n";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { LAYER } from "../lib/layers";
 import { ImagePlus, Maximize2, Minus, Plus, X } from "./icons";
@@ -101,21 +101,19 @@ function ImageLightboxContent({
   const viewing = !failed && !comparison && !loading && !unavailable;
   const imageZoom = useImageZoom(viewportRef, src, viewing);
   const zoomed = Math.abs(imageZoom.value.scale - 1) > 0.005;
-  // The viewport that held focus unmounts on failure; hand focus to the recovery action.
-  useEffect(() => {
-    if (failed) retryRef.current?.focus();
-  }, [failed]);
-  // A deferred load finished: hand focus from the header to the stage, unless the user moved it away.
+  // Stage changes can remove the focused View or Retry control. Keep keyboard focus in the viewer
+  // while it loads, then hand it to the stage so Escape stays in the dialog's overlay scope.
   const wasLoading = useRef(loading);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const finished = wasLoading.current && !loading;
     wasLoading.current = loading;
     const focused = document.activeElement;
-    const inDialog =
-      !!focused && (focused === document.body || !!dialogRef.current?.contains(focused));
-    if (!finished || !inDialog) return;
-    (viewportRef.current ?? retryRef.current)?.focus();
-  }, [loading]);
+    // The image viewport can be reused as an unfocusable error container after a decode error.
+    if (!failed && focused && focused !== document.body) {
+      if (!finished || !dialogRef.current?.contains(focused)) return;
+    }
+    (viewportRef.current ?? retryRef.current ?? closeRef.current)?.focus({ preventScroll: true });
+  }, [failed, loading, unavailable]);
   useEffect(
     () => () => {
       if (comparison) URL.revokeObjectURL(comparison.url);
@@ -170,6 +168,7 @@ function ImageLightboxContent({
                 ref={closeRef}
                 type="button"
                 label={t("Close image preview")}
+                aria-keyshortcuts="Escape"
                 onClick={onClose}
               >
                 <X className="icon-sm" strokeWidth={1.75} />

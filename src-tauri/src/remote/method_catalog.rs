@@ -205,6 +205,7 @@ pub(super) fn supported_remote_method(method: &str) -> bool {
             | "workItems.get"
             | "mcp.hub.loading.get"
             | "mcp.hub.servers"
+            | "mcp.hub.probe"
             | "mcp.config.call"
             | "mcp.projectCredentials.status"
             | "mcp.projectCredentials.set"

@@ -90,13 +90,14 @@ export function InboxDetail({
   onOpenSession,
   onItemChange,
   onJiraStatusChange,
+  externalUrl,
 }: {
   item: InboxItem;
   cwd: string;
   projects: InboxProjectOption[];
   revision: number;
   relatedSessions: readonly SessionSummary[];
-  mode?: "inbox" | "panel";
+  mode?: "inbox" | "panel" | "document";
   visible?: boolean;
   onDiscuss?: () => void;
   onStart?: (item: InboxItem, body?: string) => void | Promise<void>;
@@ -105,11 +106,12 @@ export function InboxDetail({
   onOpenSession?: (sessionId: string) => void | Promise<void>;
   onItemChange?: (item: InboxItem) => void;
   onJiraStatusChange?: (status: JiraIssueStatus) => void;
+  externalUrl?: string;
 }) {
   const t = useT();
   const { formatNumber } = useFormat();
   const detailLock = useLockOverscroll<HTMLDivElement>();
-  const panel = mode === "panel";
+  const panel = mode !== "inbox";
   const tabsId = useId();
   const [diffFocusPath, setDiffFocusPath] = useState<string | undefined>();
   const [tab, setTab] = useState<"summary" | "code" | "checks">("summary");
@@ -307,7 +309,7 @@ export function InboxDetail({
           frame: panel ? "pane" : undefined,
           edge: panel ? "bottom" : undefined,
         },
-        `flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 ${panel ? "h-9 shrink-0 px-4 pe-10" : ""}`,
+        `flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 ${panel ? "min-h-9 shrink-0 px-4 py-1" : ""} ${mode === "panel" ? "pe-10" : ""}`,
       )}
     >
       <InboxProviderMark provider={item.provider} className="icon-sm shrink-0" />
@@ -334,9 +336,9 @@ export function InboxDetail({
           tooltip={externalActionLabel}
           tooltipWhen="overflow"
           aria-label={externalActionLabel}
-          disabled={!item.url}
-          disabledReason={item.url ? undefined : t("No link available")}
-          onClick={() => openUrlSafely(item.url)}
+          disabled={!externalUrl && !item.url}
+          disabledReason={externalUrl || item.url ? undefined : t("No link available")}
+          onClick={() => openUrlSafely(externalUrl || item.url)}
         >
           <ExternalLink className="icon-sm" strokeWidth={1.75} />
           <span className="@max-[420px]/linked:hidden">{externalActionLabel}</span>

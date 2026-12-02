@@ -98,19 +98,26 @@ it("paces a burst of tool calls so each enters after the one before it", () => {
     { id: "intro", role: "assistant", text: "Checking the repo first." },
     tool("first"),
   ];
+  const burst = [tool("second"), tool("third"), tool("fourth")];
   render(head);
-  render([...head, tool("second"), tool("third"), tool("fourth")]);
+  // A second call makes the group; it stays folded while it runs until the reader opens it.
+  render([...head, tool("opened")]);
+  expect(stages()).toEqual([]);
+  act(() =>
+    container.querySelector<HTMLElement>('summary[aria-label^="Show the steps for"]')!.click(),
+  );
+  render([...head, tool("opened"), ...burst]);
 
-  // What was on screen when the group mounted is history; the burst queues.
-  expect(stages()).toEqual(["settled", "entering", "waiting", "waiting"]);
+  // What was there when the reader opened the group is history; the burst queues.
+  expect(stages()).toEqual(["settled", "settled", "entering", "waiting", "waiting"]);
 
   // Later renders must not cut the queue short.
-  render([...head, tool("second"), tool("third"), tool("fourth")]);
-  expect(stages()).toEqual(["settled", "entering", "waiting", "waiting"]);
+  render([...head, tool("opened"), ...burst]);
+  expect(stages()).toEqual(["settled", "settled", "entering", "waiting", "waiting"]);
 
   act(() => vi.advanceTimersByTime(480));
-  expect(stages()).toEqual(["settled", "entering", "entering", "waiting"]);
+  expect(stages()).toEqual(["settled", "settled", "entering", "entering", "waiting"]);
 
   act(() => vi.advanceTimersByTime(480));
-  expect(stages()).toEqual(["settled", "entering", "entering", "entering"]);
+  expect(stages()).toEqual(["settled", "settled", "entering", "entering", "entering"]);
 });

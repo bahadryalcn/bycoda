@@ -912,6 +912,58 @@ it("blocks further input after a failed frame until a successful explicit refres
   ).toHaveLength(2);
 });
 
+it.each(["document", "view"])(
+  "refreshes after a stale %s rejection without replaying queued input",
+  async (changed) => {
+    let inputs = 0;
+    let updated = false;
+    vi.mocked(hostFeatureRequest).mockImplementation(async (_cwd, _capability, method) => {
+      if (method === "browser.input" && ++inputs === 1) {
+        updated = true;
+        throw new Error(
+          `Host rejected request: Browser ${changed} changed. Refresh before interacting.`,
+        );
+      }
+      return {
+        open: true,
+        controlling: true,
+        leaseId: "lease",
+        documentId: updated ? "new-document" : "old-document",
+        navigationId: updated ? "new-view" : "old-view",
+        ...(method === "browser.frame"
+          ? { data: updated ? "ZGVm" : "YWJj", mimeType: "image/jpeg", width: 800, height: 600 }
+          : {}),
+      };
+    });
+    await act(async () =>
+      root.render(createElement(BrowserPanel, { cwd: "/project", sessionId: `stale-${changed}` })),
+    );
+    const image = container.querySelector("img")!;
+    vi.spyOn(image, "getBoundingClientRect").mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 800,
+      height: 600,
+    } as DOMRect);
+
+    await act(async () => {
+      image.click();
+      image.click();
+    });
+    expect(image.getAttribute("src")).toBe("data:image/jpeg;base64,ZGVm");
+    expect(container.textContent).not.toContain("Host rejected request");
+    expect(inputs).toBe(1);
+    await act(async () => image.click());
+    expect(inputs).toBe(2);
+    expect(hostFeatureRequest).toHaveBeenLastCalledWith(
+      "/project",
+      "browser.sessionScopes.v1",
+      "browser.input",
+      expect.objectContaining({ documentId: "new-document", leaseId: "lease" }),
+    );
+  },
+);
+
 it("never resends uncertain input and requires explicit frame recovery", async () => {
   let inputs = 0;
   const state = {

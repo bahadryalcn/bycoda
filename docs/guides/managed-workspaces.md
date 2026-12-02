@@ -211,7 +211,9 @@ review; stale approval cannot apply to a new result.
 Only the authenticated owner UI authorizes integration merge, push or PR
 publication. Persistent automatic-merge preferences need renewed approval. The
 task UI separates completion, finalization, approval, delivery and artifact state.
-Use Review changes on the managed directory or task result to inspect delivery.
+Use **Review changes** on the managed directory or task result to inspect delivery.
+In chat, workspace checks run in the background. Workspace actions and any
+status error with **Retry workspace** appear below the message box.
 Agent requests cannot provide owner approval. A successful push followed by PR failure retains its push
 receipt; inspect/reconcile the same operation before retrying.
 

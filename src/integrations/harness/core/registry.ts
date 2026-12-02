@@ -10,8 +10,8 @@ import {
   harnessRuntimeHints,
   markRuntimeHintDelivered,
   pendingRuntimeHint,
-  turnCarriesRuntimeHint,
-  withRuntimeHint,
+  prepareRuntimeHint,
+  resetCompactedRuntimeHint,
 } from "./runtimeGuidance";
 import { withoutOutsideCommand } from "./ownerText";
 import { providerInput, providerInputCopy, providerTurnInput } from "./providerInput";
@@ -694,14 +694,13 @@ export function sendHarnessTurn(
           input,
           delegationReady,
         );
-        const hint = pendingRuntimeHint(
-          input.sessionId,
-          thread,
-          [runtime, fallback].filter(Boolean).join("\n"),
-        );
-        const text =
-          input.harness === "codex" ? input.text : withRuntimeHint(input.harness, input.text, hint);
-        const deliversHint = turnCarriesRuntimeHint(input.harness, input.text, text, hint);
+        const latestHint = [runtime, fallback].filter(Boolean).join("\n");
+        const hint = pendingRuntimeHint(input.sessionId, thread, latestHint);
+        const {
+          text,
+          launchInstructions,
+          delivers: deliversHint,
+        } = prepareRuntimeHint(input.harness, input.text, hint, latestHint);
         let delegationNoticePending = Boolean(fallback);
         const accepted = () => {
           if (delegationNoticePending) {
@@ -729,18 +728,24 @@ export function sendHarnessTurn(
             ...(input.harness === "codex"
               ? {
                   runtimeInstructions:
-                    [restricted.runtimeInstructions, hint].filter(Boolean).join("\n\n") ||
-                    undefined,
+                    [restricted.runtimeInstructions, launchInstructions ? "" : hint]
+                      .filter(Boolean)
+                      .join("\n\n") || undefined,
                 }
               : {
                   text: withSkillPolicy(input.harness, { ...input, text }, restricted.skillPolicy!)
                     .text,
                 }),
+            ...(launchInstructions !== undefined
+              ? { launchInstructions, launchInstructionsPending: deliversHint }
+              : {}),
           };
           if (prepareText)
             preparedInput.text = await prepareText(
               preparedInput.text,
-              preparedInput.runtimeInstructions,
+              [preparedInput.launchInstructions, preparedInput.runtimeInstructions]
+                .filter(Boolean)
+                .join("\n\n") || undefined,
             );
           if ((cancellationEpoch.get(input.sessionId) ?? 0) !== epoch)
             throw new Error("Turn cancelled before it started");
@@ -753,6 +758,8 @@ export function sendHarnessTurn(
               started = true;
               accepted();
             }
+            if (adapterOperations.get(input.sessionId) === owner)
+              resetCompactedRuntimeHint(input.sessionId, event);
             watchdog.observe(event);
             input.onEvent(event);
           };

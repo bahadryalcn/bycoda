@@ -1015,6 +1015,7 @@ fn host_tools_methods_are_allowed_but_unknown_methods_are_not() {
         "mcp.projectCredentials.clear",
         "mcp.hub.loading.get",
         "mcp.hub.servers",
+        "mcp.hub.probe",
         "mcp.hub.loading.set",
         "mcp.oauth.start",
         "mcp.oauth.complete",

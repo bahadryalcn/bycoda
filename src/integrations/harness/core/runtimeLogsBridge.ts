@@ -99,9 +99,3 @@ export function runtimeLogsSpawnArgs(
   }
   return args;
 }
-
-/** Short capability line; the CLI prefix is stated once by harnessRuntimeHints. */
-export function runtimeLogsCliHint(bridge: RuntimeLogsBridge | null): string {
-  if (!bridge) return "";
-  return "Runtime logs (MCP bycoda-runtime-logs, CLI group runtime-logs): read-only browser/server logs for this project via runtime_logs_sources and runtime_logs_read (CLI <read|sources>).";
-}

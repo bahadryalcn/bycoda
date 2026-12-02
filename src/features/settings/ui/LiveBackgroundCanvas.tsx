@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { observeResize } from "../../../shared/lib/observeResize";
+import { deferDuringResize } from "../../../shared/lib/resizeGesture";
 import "./LiveBackgroundCanvas.css";
 import {
   backgroundPlaybackEnabled,
@@ -334,10 +335,17 @@ export function LiveBackgroundCanvas({
     resize();
     start();
 
-    const unobserve = observeResize(canvas, () => {
+    const fit = () => {
       resize();
       updateLoop();
-    });
+    };
+    // A splitter or window drag changes the pane every frame, and each new size reallocates
+    // the drawing buffer and repaints the scene. The painted frame stretches until it ends.
+    const fitSettled = deferDuringResize(fit);
+    // An unsized canvas has nothing to stretch, so its first size is fitted at once.
+    const unobserve = observeResize(canvas, () =>
+      width === 0 || height === 0 ? fit() : fitSettled(),
+    );
     // Theme, accent and tint changes land as root class/style updates.
     const themeObserver = new MutationObserver(refreshPalette);
     themeObserver.observe(document.documentElement, {
@@ -369,6 +377,7 @@ export function LiveBackgroundCanvas({
       canvas.removeEventListener("webglcontextlost", loseContext);
       canvas.removeEventListener("webglcontextrestored", restoreContext);
       unobserve();
+      fitSettled.cancel();
       themeObserver.disconnect();
       intersection?.disconnect();
       unsubscribe();

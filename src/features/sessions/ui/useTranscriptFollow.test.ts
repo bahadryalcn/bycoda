@@ -56,6 +56,7 @@ describe("rememberScroll", () => {
       follow = useTranscriptFollow({
         visible: false,
         lastUserId: undefined,
+        anchorTurn: false,
         virtualization,
       });
       return null;
@@ -111,8 +112,14 @@ describe("reader motion", () => {
     vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
     let follow: TranscriptFollow | undefined;
     let onJumpToBottomChange = () => {};
+    let anchorTurn = false;
     function Probe() {
-      follow = useTranscriptFollow({ visible: true, lastUserId: undefined, onJumpToBottomChange });
+      follow = useTranscriptFollow({
+        visible: true,
+        lastUserId: undefined,
+        anchorTurn,
+        onJumpToBottomChange,
+      });
       return null;
     }
     const container = document.createElement("div");
@@ -157,6 +164,10 @@ describe("reader motion", () => {
         onJumpToBottomChange = () => {};
         act(() => root.render(createElement(Probe)));
       },
+      setPromptAnchor: (anchored: boolean) => {
+        anchorTurn = anchored;
+        act(() => root.render(createElement(Probe)));
+      },
       dispose: () => {
         act(() => root.unmount());
         container.remove();
@@ -166,6 +177,19 @@ describe("reader motion", () => {
       },
     };
   }
+
+  it.each([true, false])("repins on anchor release only when following (%s)", (following) => {
+    const trace = harness();
+    try {
+      trace.setPromptAnchor(true);
+      trace.follow().stickToBottom.current = following;
+      trace.move(300);
+      trace.setPromptAnchor(false);
+      expect(trace.scroller.scrollTop).toBe(following ? 762 : 300);
+    } finally {
+      trace.dispose();
+    }
+  });
 
   it("credits the CI wheel: one frame, nothing painted for seconds, then the top", () => {
     const h = harness();

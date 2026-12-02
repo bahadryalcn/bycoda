@@ -183,7 +183,7 @@ for (const width of [390, 1000]) {
     await page.goto("/tests/browser/chat/transcript.html?rewind", {
       waitUntil: "domcontentloaded",
     });
-    await expect(page.getByRole("img", { name: "Stopped by you", exact: true })).toBeVisible();
+    await expect(page.getByText("Stopped by you", { exact: true })).toBeVisible();
     const wrong = page.locator('[data-prompt-anchor="wrong-request"]');
     const prior = page.locator('[data-prompt-anchor="prior-request"]');
     const actions = wrong.getByRole("button", { name: "Edit from here", exact: true });

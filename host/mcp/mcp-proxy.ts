@@ -1,4 +1,10 @@
 import type { Readable, Writable } from "node:stream";
+import {
+  BYCODA_HUB_CALL,
+  BYCODA_HUB_DESCRIBE,
+  BYCODA_HUB_SEARCH,
+  hubIndexesConnection,
+} from "../../src/shared/model/bycoda-tool-guidance";
 
 class McpRateLimited extends Error {
   constructor(readonly retryAfterSeconds?: number) {
@@ -10,47 +16,52 @@ export type McpScope = "conversation" | "runtime-logs" | "social";
 
 // Code-owned read operations only. Unknown tools remain ordering barriers; never
 // trust client-supplied readOnly annotations to classify a mutation.
-const READ_TOOLS = new Set([
-  "runtime_logs_read",
-  "runtime_logs_sources",
-  "social_accounts_list",
-  "social_policy_get",
+const READ_IDS = new Set([
+  "runtime-logs:read",
+  "runtime-logs:sources",
+  "social:accounts.list",
+  "social:policy.get",
   ...[
-    "tools_list",
-    "resources_read",
-    "logs_read",
-    "logs_sources",
-    "sessions_list",
-    "sessions_read",
-    "goals_list",
-    "goals_get",
-    "tasks_list",
-    "tasks_get",
-    "files_list",
-    "files_index",
-    "files_read",
-    "files_search",
-    "files_searchContent",
-    "git_index",
-    "git_fileDiff",
-    "notes_list",
-    "notes_read",
-    "automations_list",
-    "automations_get",
-    "stewards_list",
-    "stewards_get",
-    "machines_list",
-    "devices_list",
-    "devices_status",
-    "devServers_list",
-    "devServers_details",
-    "devServers_logs",
-    "skills_search",
-    "skills_read",
-  ].map((name) => `conversation_${name}`),
+    "resources.read",
+    "logs.read",
+    "logs.sources",
+    "sessions.list",
+    "sessions.read",
+    "goals.list",
+    "goals.get",
+    "tasks.list",
+    "tasks.get",
+    "files.list",
+    "files.index",
+    "files.read",
+    "files.search",
+    "files.searchContent",
+    "git.index",
+    "git.fileDiff",
+    "notes.list",
+    "notes.read",
+    "automations.list",
+    "automations.get",
+    "stewards.list",
+    "stewards.get",
+    "machines.list",
+    "devices.list",
+    "devices.status",
+    "devServers.list",
+    "devServers.details",
+    "devServers.logs",
+    "skills.search",
+    "skills.read",
+  ].map((action) => `conversation:${action}`),
 ]);
-type Message = { id?: unknown; method?: string; params?: { name?: string } };
+type Message = {
+  id?: unknown;
+  method?: string;
+  params?: { name?: string; arguments?: { id?: unknown } };
+};
 function independent(message: Message | null) {
+  const name = message?.params?.name;
+  const id = message?.params?.arguments?.id;
   return (
     !!message &&
     ([
@@ -62,7 +73,10 @@ function independent(message: Message | null) {
       "prompts/list",
       "prompts/get",
     ].includes(message.method ?? "") ||
-      (message.method === "tools/call" && READ_TOOLS.has(message.params?.name ?? "")))
+      (message.method === "tools/call" &&
+        (name === BYCODA_HUB_SEARCH ||
+          (name === BYCODA_HUB_DESCRIBE && !hubIndexesConnection(message.params?.arguments)) ||
+          (name === BYCODA_HUB_CALL && typeof id === "string" && READ_IDS.has(id)))))
   );
 }
 
@@ -95,7 +109,8 @@ export async function runMcpProxy(
   } catch {
     throw new Error("MCP requires HTTPS or a local IPv4 loopback host endpoint.");
   }
-  const maxBytes = 1024 * 1024;
+  const maxBytes = scope === "conversation" ? 8 * 1024 * 1024 : 1024 * 1024;
+  const maxResponseBytes = 16 * 1024 * 1024;
   const lifetime = new AbortController();
   const outputError = () => lifetime.abort();
   output.on("error", outputError);
@@ -160,8 +175,8 @@ export async function runMcpProxy(
       let size = 0;
       for await (const chunk of response.body) {
         if (
-          size + chunk.byteLength > 16 * maxBytes ||
-          bufferedResponseBytes + chunk.byteLength > 16 * maxBytes
+          size + chunk.byteLength > maxResponseBytes ||
+          bufferedResponseBytes + chunk.byteLength > maxResponseBytes
         )
           throw new Error();
         size += chunk.byteLength;

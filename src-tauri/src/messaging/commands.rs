@@ -67,39 +67,96 @@ async fn blocking<T: Send + 'static>(
         .map_err(|error| error.to_string())?
 }
 
-/// Loads one account and its secret, runs provider work, and persists a changed secret
-/// (for example a refreshed OAuth token) only when the account still exists.
+/// Loads one account and its secret together, runs provider work, and persists a
+/// refreshed secret only for the same account revision.
 fn with_account<T>(
     app: &AppHandle,
     account_id: &str,
+    expected_revision: Option<u64>,
     work: impl FnOnce(&Account, &mut Secret) -> Result<T, String>,
 ) -> Result<T, String> {
     valid_id(account_id)?;
-    let store = store(app)?;
-    let account = {
+    with_stored_account(&store(app)?, account_id, expected_revision, work)
+}
+
+fn with_stored_account<T>(
+    store: &Store,
+    account_id: &str,
+    expected_revision: Option<u64>,
+    work: impl FnOnce(&Account, &mut Secret) -> Result<T, String>,
+) -> Result<T, String> {
+    let (account, original) = {
         let _guard = STORE_LOCK.lock().map_err(|_| "Messaging store is busy.")?;
-        store
+        let account = store
             .accounts()?
             .into_iter()
             .find(|account| account.id == account_id)
-            .ok_or("This account is no longer connected.")?
+            .ok_or("This account is no longer connected.")?;
+        if expected_revision.is_some_and(|revision| account.updated_at != revision) {
+            return Err("This account is no longer connected.".into());
+        }
+        let secret = store
+            .secret(account_id)?
+            .ok_or("Credentials are missing. Reconnect this account.")?;
+        (account, secret)
     };
-    let original = store
-        .secret(account_id)?
-        .ok_or("Credentials are missing. Reconnect this account.")?;
     let mut secret = original.clone();
     let result = work(&account, &mut secret);
-    if secret != original {
+    if secret != original || expected_revision.is_some() {
         let _guard = STORE_LOCK.lock().map_err(|_| "Messaging store is busy.")?;
-        if store
+        let same_revision = store
             .accounts()?
             .iter()
-            .any(|stored| stored.id == account_id)
-        {
+            .any(|stored| stored.id == account_id && stored.updated_at == account.updated_at);
+        if expected_revision.is_some() && !same_revision {
+            return Err("This account is no longer connected.".into());
+        }
+        if same_revision && secret != original {
             store.write_secret(account_id, &secret)?;
         }
     }
     result
+}
+
+#[cfg(test)]
+mod linked_message_tests {
+    use super::*;
+
+    #[test]
+    fn linked_reads_reject_a_changed_account_before_and_after_provider_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::new(dir.path());
+        let account = Account {
+            id: "mail".into(),
+            provider: Provider::Email,
+            label: "Mail".into(),
+            identity: "first@example.test".into(),
+            config: serde_json::json!({}),
+            created_at: 1,
+            updated_at: 42,
+        };
+        store.write_accounts(&[account]).unwrap();
+        store.write_secret("mail", &Secret::default()).unwrap();
+
+        let stale = with_stored_account(&store, "mail", Some(41), |_, _| {
+            panic!("must not read a different account revision")
+        });
+        assert_eq!(
+            stale,
+            Err::<(), _>("This account is no longer connected.".into())
+        );
+
+        let in_flight = with_stored_account(&store, "mail", Some(42), |account, _| {
+            let mut updated = account.clone();
+            updated.updated_at = 43;
+            store.write_accounts(&[updated])?;
+            Ok("private message")
+        });
+        assert_eq!(
+            in_flight,
+            Err("This account is no longer connected.".into())
+        );
+    }
 }
 
 #[tauri::command]
@@ -252,7 +309,7 @@ pub async fn messaging_list_threads(
     // Before any waiting: a clear from now on must keep this load from saving its previews.
     let previews_version = email::previews_version();
     blocking(move || {
-        with_account(&app, &account_id, |account, secret| {
+        with_account(&app, &account_id, None, |account, secret| {
             match account.provider {
                 Provider::Email => email::list_threads(account, secret, limit, previews_version),
                 Provider::Slack => slack::list_threads(account, secret, limit),
@@ -270,6 +327,7 @@ pub async fn messaging_thread_messages(
     account_id: String,
     thread_id: String,
     before: Option<String>,
+    account_revision: Option<u64>,
 ) -> Result<MessagePage, String> {
     // The cursor is provider-opaque; each provider validates it before it reaches a URL or command.
     if before
@@ -279,7 +337,7 @@ pub async fn messaging_thread_messages(
         return Err("This conversation page is invalid. Reload the conversation.".into());
     }
     blocking(move || {
-        with_account(&app, &account_id, |account, secret| {
+        with_account(&app, &account_id, account_revision, |account, secret| {
             let before = before.as_deref();
             match account.provider {
                 Provider::Email => email::thread_messages(account, secret, &thread_id, before),
@@ -312,7 +370,7 @@ pub async fn messaging_reply(
         if let Some(sent) = recent_reply(&key) {
             return Ok(sent);
         }
-        let sent = with_account(&app, &account_id, |account, secret| {
+        let sent = with_account(&app, &account_id, None, |account, secret| {
             match account.provider {
                 Provider::Email => email::reply(account, secret, &thread_id, &body),
                 Provider::Slack => slack::reply(account, secret, &thread_id, &body),

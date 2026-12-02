@@ -1,6 +1,6 @@
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { ArrowUp, ListEnd, Square } from "../../../shared/ui/icons";
+import { ArrowUp, ListEnd, Play, Square } from "../../../shared/ui/icons";
 
 export function ComposerAction({
   busy,
@@ -14,6 +14,7 @@ export function ComposerAction({
   followUpAction,
   blockedReason,
   onSend,
+  onResume,
   onQueue,
   queueShortcut,
   stopShortcut = "Esc",
@@ -36,6 +37,8 @@ export function ComposerAction({
   /** Shown instead of the label while Send cannot reach its destination. */
   blockedReason?: string;
   onSend: () => void;
+  /** Replaces the idle Send action while an empty composer can resume a stopped turn. */
+  onResume?: () => void;
   /** Queue the message behind the running turn; only offered while one runs. */
   onQueue?: () => void;
   queueShortcut?: string | null;
@@ -50,6 +53,12 @@ export function ComposerAction({
   const busyLabel =
     followUpAction && (followUpAction === "steer" ? t("Steer") : t("Queue message"));
   const sending = !!sendingLabel && !submitting;
+  const idleLabel = onResume ? t("Resume") : label;
+  const idleIcon = onResume ? (
+    <Play className="icon-sm fill-current" aria-hidden />
+  ) : (
+    <ArrowUp className="icon-sm" strokeWidth={2} />
+  );
   if (disabled && !busy && !submitting && !sending) {
     return (
       <Button
@@ -57,12 +66,12 @@ export function ComposerAction({
         tone="accent"
         motion="none"
         iconOnly
-        label={label}
+        label={idleLabel}
         shortcut={blockedReason ? null : "Enter"}
         disabled
         disabledReason={blockedReason}
       >
-        <ArrowUp className="icon-sm" strokeWidth={2} />
+        {idleIcon}
       </Button>
     );
   }
@@ -158,7 +167,9 @@ export function ComposerAction({
     );
   }
 
-  const sendDisabled = (!hasValue && !submitting) || submitting === "queue";
+  const idleDisabled = onResume
+    ? !!blockedReason
+    : (!hasValue && !submitting) || submitting === "queue";
   return (
     <>
       {/* After the turn, delegated subagents may still run: Queue waits for them. */}
@@ -184,17 +195,17 @@ export function ComposerAction({
         tone="accent"
         motion="none"
         iconOnly
-        label={label}
-        tooltip={sendDisabled ? undefined : blockedReason}
+        label={idleLabel}
+        tooltip={idleDisabled ? undefined : blockedReason}
         shortcut={blockedReason ? null : "Enter"}
-        disabled={sendDisabled}
-        disabledReason={sendDisabled ? blockedReason : undefined}
+        disabled={idleDisabled}
+        disabledReason={idleDisabled ? blockedReason : undefined}
         loading={submitting === "send" || sending}
         loadingLabel={sending ? sendingLabel : submittingLabel}
-        onClick={onSend}
-        aria-description={sendDisabled ? undefined : blockedReason}
+        onClick={onResume ?? onSend}
+        aria-description={idleDisabled ? undefined : blockedReason}
       >
-        <ArrowUp className="icon-sm" strokeWidth={2} />
+        {idleIcon}
       </Button>
     </>
   );

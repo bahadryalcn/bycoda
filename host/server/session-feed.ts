@@ -9,7 +9,7 @@ import type { HostStore } from "../store";
 /** Branches and crew ownership move without a session change, so rows are rebuilt this often. */
 const FEED_SAFETY_MS = 15_000;
 
-export type SessionFeedRow = Omit<HostSessionSummary, "providerHistory"> & {
+export type SessionFeedRow = HostSessionSummary & {
   /** The project folder; `worktreeCwd` is the session's own checkout when it differs. */
   cwd: string;
   projectId: string;
@@ -64,10 +64,11 @@ export class SessionFeed {
       const branches = new Map(
         await Promise.all(paths.map(async (cwd) => [cwd, await branchCache.get(cwd)] as const)),
       );
-      for (const { providerHistory: _providerHistory, ...session } of summaries) {
+      for (const { providerHistory, ...session } of summaries) {
         const crewRunId = crews.get(session.id);
         rows.push({
           ...session,
+          ...(providerHistory?.stages ? { providerHistory } : {}),
           projectId: project.id,
           repo: project.name,
           cwd: project.cwd,

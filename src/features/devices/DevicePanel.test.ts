@@ -272,6 +272,7 @@ it.each([undefined, null, 16])(
 );
 
 it("offers Refresh frame, not a repeated action, when input succeeded but the screenshot failed", async () => {
+  vi.useFakeTimers();
   const api = makeApi();
   vi.mocked(api.capture)
     .mockResolvedValueOnce({ mime: "image/png", base64: "frame", capturedAt: "now" })
@@ -623,6 +624,7 @@ it("clears the last running runtime observation when a status refresh fails", as
 });
 
 it("shows capture progress in its button and identifies capture failure without discovery advice", async () => {
+  vi.useFakeTimers();
   const api = makeApi();
   await act(async () => root.render(createElement(DevicePanel, { api })));
   let reject!: (error: Error) => void;
@@ -1279,6 +1281,7 @@ it("restores a scoped annotation after remount without sharing its image, note o
 });
 
 it("blocks screen gestures on a stale frame after another local action", async () => {
+  vi.useFakeTimers();
   const api = makeApi();
   const onAddDevice = vi.fn().mockResolvedValue(undefined);
   await act(async () => root.render(createElement(DevicePanel, { api, onAddDevice })));
@@ -1299,6 +1302,7 @@ it("blocks screen gestures on a stale frame after another local action", async (
 });
 
 it("holds the unavailable-host control gate through a local draft action until a fresh capture succeeds", async () => {
+  vi.useFakeTimers();
   const api = makeApi();
   const onAddDevice = vi.fn().mockResolvedValue(undefined);
   await act(async () => root.render(createElement(DevicePanel, { api, onAddDevice })));

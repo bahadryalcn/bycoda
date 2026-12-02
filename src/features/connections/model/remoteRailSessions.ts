@@ -1,6 +1,11 @@
 import type { LiveAgent, LiveSessionInfo, Session } from "../../sessions";
 import { isHiddenDiscussionRow } from "../../sessions/public/discussionVisibility";
 import { sessionDisplayTitle } from "../../sessions/public/session";
+import {
+  listedSessionTurnStatus,
+  sessionTurnStatusLabels,
+  type SessionTurnStatus,
+} from "../../sessions/public/sessionIssue";
 import { wakeSourceWait, type SessionWait } from "../../sessions/public/sessionWait";
 import { sameProjectPath } from "../../projects/public/recents";
 import type { HostSessionSummary } from "./protocol";
@@ -83,7 +88,7 @@ export function remoteLiveSessionInfos(listed: readonly RemoteRailSession[]): Li
     harness: session.harness,
     model: session.model ?? "",
     status:
-      session.issue ??
+      listedSessionTurnStatus(session) ??
       (session.needsInput
         ? "input"
         : session.status === "running"
@@ -101,10 +106,14 @@ export function remoteLiveSessionInfos(listed: readonly RemoteRailSession[]): Li
  * Issues, interruptions and needs-input outrank it; a plain running turn is working.
  */
 export function remoteSessionWait(
-  session: Pick<HostSessionSummary, "status" | "issue" | "needsInput" | "waiting" | "wakeSources">,
+  session: Pick<
+    HostSessionSummary,
+    "status" | "issue" | "issueMessage" | "widgetContext" | "needsInput" | "waiting" | "wakeSources"
+  >,
   now = Date.now(),
 ): SessionWait | null {
-  if (session.issue || session.needsInput || session.status === "interrupted") return null;
+  if (listedSessionTurnStatus(session) || session.needsInput || session.status === "interrupted")
+    return null;
   if (session.status === "running") return session.waiting ?? null;
   return session.waiting ?? wakeSourceWait(session.wakeSources, now);
 }
@@ -113,7 +122,7 @@ export function remoteSessionWait(
 export type ShownTabState = {
   busy: boolean;
   needsInput: boolean;
-  issue?: "retrying" | "failed";
+  issue?: SessionTurnStatus;
 };
 
 /**
@@ -134,7 +143,7 @@ export function listedTabState(
   const read =
     busy !== shown.busy ||
     !!session.needsInput !== shown.needsInput ||
-    session.issue !== shown.issue;
+    listedSessionTurnStatus(session) !== shown.issue;
   return { busy, read, input: session.needsInput ? (session.inputKind ?? "approval") : "none" };
 }
 
@@ -218,32 +227,35 @@ export function remoteLiveAgents(
   now = Date.now(),
 ): LiveAgent[] {
   return listed
-    .map((row) => ({ ...row, wait: remoteSessionWait(row.session, now) }))
+    .map((row) => ({
+      ...row,
+      wait: remoteSessionWait(row.session, now),
+      issue: listedSessionTurnStatus(row.session),
+    }))
     .filter(
-      ({ session, wait }) =>
-        session.issue === "failed" ||
+      ({ session, wait, issue }) =>
+        issue === "failed" ||
+        issue === "usage-limited" ||
         session.needsInput ||
         session.status === "running" ||
         wait !== null ||
         unseenFinishedIds.has(session.id),
     )
-    .map(({ project, session, wait }) => {
+    .map(({ project, session, wait, issue }) => {
       const done =
         !session.needsInput &&
         session.status !== "running" &&
         !wait &&
-        (session.issue === "failed" || unseenFinishedIds.has(session.id));
+        (!!issue || unseenFinishedIds.has(session.id));
       return {
         id: session.id,
         cwd: project,
         listedRemote: true,
         title: sessionDisplayTitle(session.title, session.harness),
         harness: session.harness,
-        issue: session.issue,
-        activity: session.issue
-          ? session.issue === "retrying"
-            ? "Retrying"
-            : "Failed"
+        issue,
+        activity: issue
+          ? sessionTurnStatusLabels[issue]
           : session.needsInput
             ? "Needs input"
             : done

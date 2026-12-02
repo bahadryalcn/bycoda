@@ -1,9 +1,11 @@
 import fallbackTheme from "./inlineVisualFallbackTheme.json";
+import { readMcpAppData, type McpAppData } from "./mcpApp";
 /** Validated visual content: title, self-contained HTML and frame height. */
 export type InlineVisualSource = {
   title: string;
   html: string;
   height: number;
+  app?: McpAppData;
 };
 /** Legacy snapshot that carried its HTML inside the tool result. Never a path, live URL or native capability. */
 export type InlineVisualSnapshot = InlineVisualSource & { version: 1 };
@@ -52,7 +54,9 @@ export function inlineVisualSource(
     !validHeight(item.height)
   )
     return;
-  return { title: item.title, html: item.html, height: item.height };
+  const app = item.app === undefined ? undefined : readMcpAppData(item.app);
+  if (item.app !== undefined && !app) return;
+  return { title: item.title, html: item.html, height: item.height, ...(app ? { app } : {}) };
 }
 
 /** Validates a persisted or provider-supplied visual of either version. */
@@ -73,7 +77,7 @@ export function inlineVisualValue(value: unknown): InlineVisual | undefined {
   const source = inlineVisualSource(item);
   if (!source) return;
   const snapshot: InlineVisualSnapshot = { version: 1, ...source };
-  if (JSON.stringify(snapshot).length > MAX_INLINE_VISUAL_CHARS) return;
+  if (snapshot.app || JSON.stringify(snapshot).length > MAX_INLINE_VISUAL_CHARS) return;
   return snapshot;
 }
 
@@ -107,6 +111,18 @@ export function inlineVisualFromResult(detail: string | undefined): InlineVisual
     }
   }
   return read(detail, 0);
+}
+
+/** The Hub emits the small card reference first, separately from the tool's regular output. */
+export function mcpAppRefFromResult(detail: string | undefined): InlineVisualRef | undefined {
+  const first = detail?.slice(0, 512).split("\n", 1)[0];
+  if (!first?.startsWith('{"bycodaMcpApp":')) return;
+  try {
+    const reference = inlineVisualValue(JSON.parse(first).bycodaMcpApp);
+    return reference?.version === 2 ? reference : undefined;
+  } catch {
+    return;
+  }
 }
 
 /** Visual-facing theme variables and the app token each one reads. */

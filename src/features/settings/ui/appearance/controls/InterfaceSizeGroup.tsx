@@ -121,7 +121,7 @@ export function InterfaceSizeGroup({ appearance: a }: { appearance: AppearanceSe
           <div className="interface-row-details">
             <Switch
               compact
-              label={t("Show model")}
+              label={t("Providers")}
               checked={display.showModel}
               onCheckedChange={(showModel) => updateSessionListDisplay({ showModel })}
             />

@@ -21,6 +21,7 @@ import { projectName } from "../../../shared/lib/paths";
 import { invokeMcpConfig, type RemoteMcpConfigTarget } from "../model/mcpConfigTarget";
 type Scope = McpConnection["scope"];
 export type Provider = McpConnection["provider"];
+export type AddedMcpServer = { name: string; provider: Provider | "hub"; scope: Scope };
 type Destination = Provider | "hub";
 export const PROVIDERS: Provider[] = ["claude", "claude_desktop", "codex", "cursor", "opencode"];
 const SCOPES: Record<Provider, Scope[]> = {
@@ -114,7 +115,7 @@ export function AddServerModal({
   editing?: ManagedMcpIdentity & { config: ManagedMcpConfig };
   providerAvailable?: boolean;
   onClose: () => void;
-  onAdded: () => Promise<void>;
+  onAdded: (server: AddedMcpServer) => Promise<void>;
 }) {
   useLocale();
   const scopesFor = (option: Destination) =>
@@ -138,6 +139,7 @@ export function AddServerModal({
   const adding = useRef(false);
   const formId = useId();
   const nameInJson = format === "json" ? serverNameInJson(config) : null;
+  const serverName = editing?.name ?? nameInJson ?? name.trim();
 
   async function add(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -164,11 +166,19 @@ export function AddServerModal({
         }
         if (provider === "hub") {
           if (!manageServer) throw new Error(t("Unavailable"));
+          const definition = nameInJson
+            ? (parsed as { mcpServers: Record<string, unknown> }).mcpServers[nameInJson]
+            : parsed;
           await manageServer(
             scope === "project" ? "project" : "user",
             editing
-              ? { action: "update", name: editing.name, revision: editing.revision, config: parsed }
-              : { action: "add", name: name.trim(), config: parsed },
+              ? {
+                  action: "update",
+                  name: editing.name,
+                  revision: editing.revision,
+                  config: definition,
+                }
+              : { action: "add", name: serverName, config: definition },
           );
         } else
           await invokeMcpConfig(
@@ -185,7 +195,7 @@ export function AddServerModal({
         written = true;
         setAdded(true);
       }
-      await onAdded();
+      await onAdded({ name: serverName, provider, scope });
       onClose();
     } catch (cause) {
       setError(

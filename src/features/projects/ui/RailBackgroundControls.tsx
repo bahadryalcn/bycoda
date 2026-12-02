@@ -72,11 +72,13 @@ export function RailBackgroundControls({
   value,
   color,
   group,
+  headerLabel,
   onChange,
 }: {
   value: RailBackgrounds;
   color: string;
   group: boolean;
+  headerLabel?: string;
   onChange: (value: RailBackgrounds) => void;
 }) {
   const t = useT();
@@ -90,7 +92,9 @@ export function RailBackgroundControls({
         {parts.map((part) => {
           const current = value[part];
           const label =
-            part === "body" ? t("Expanded contents") : group ? t("Group header") : t("Project row");
+            part === "body"
+              ? t("Expanded contents")
+              : (headerLabel ?? (group ? t("Group header") : t("Project row")));
           const opacity = current?.opacity ?? 15;
           const update = (patch: Partial<NonNullable<typeof current>>) =>
             onChange({

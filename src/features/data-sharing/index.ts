@@ -1,10 +1,4 @@
-export {
-  activitySharing,
-  dataTransfers,
-  jsonSharingFile,
-  sharingMode,
-  sharingNotices,
-} from "./model/transfers";
+export { activitySharing, dataTransfers, jsonSharingFile, sharingMode } from "./model/transfers";
 export type {
   SharingDetails,
   SharingKind,
@@ -12,8 +6,5 @@ export type {
   SharingPermission,
 } from "./model/transfers";
 export { DataSharingNotices } from "./ui/DataSharingNotices";
-export {
-  ActivitySharingSetting,
-  SharingModeSelect,
-  SharingNoticeSetting,
-} from "./ui/SharingSettings";
+export { ActivitySharingSetting, SharingModeSelect } from "./ui/SharingSettings";
+export { SharingHistorySetting } from "./ui/SharingHistorySetting";

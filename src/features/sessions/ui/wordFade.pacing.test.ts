@@ -28,7 +28,15 @@ afterEach(() => {
 });
 describe("reveal cadence", () => {
   it("re-renders a streaming reply at about 24 Hz on a 60 Hz display", () => {
-    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+        "performance",
+      ],
+    });
     try {
       let renders = 0;
       const text = "word ".repeat(300);

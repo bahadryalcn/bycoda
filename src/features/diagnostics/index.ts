@@ -10,6 +10,7 @@ export type { EnvironmentFacts } from "./model/diagnosticsEnvironment";
 export { sendDiagnosticLogs } from "./model/diagnosticsService";
 export {
   getDiagnosticsMode,
+  getDecidedDiagnosticsMode,
   setDiagnosticsMode,
   subscribeDiagnosticsConsent,
   type DiagnosticsMode,

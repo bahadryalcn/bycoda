@@ -9,3 +9,4 @@ export type * as serviceStatusApi from "./public/serviceStatus";
 export type * as providerConnectionsApi from "./public/providerConnections";
 export type * as inboxMiniCardApi from "./public/InboxMiniCard";
 export type * as linkedWorkItemActivityApi from "./public/linkedWorkItemActivity";
+export type * as workItemDocumentApi from "./public/WorkItemDocument";

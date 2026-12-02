@@ -143,7 +143,7 @@ describe("AgentTranscript collapsed work", () => {
     const markup = render([
       { id: "stopped", role: "user", text: "Do this", turnOutcome: "stopped" },
     ]);
-    expect(markup).toContain("Stopped by you");
+    expect(markup).toContain(">Stopped by you</p>");
   });
 
   it("keeps the completed time beside actions when a turn has no BTW control", () => {
@@ -219,15 +219,35 @@ describe("AgentTranscript collapsed work", () => {
       ],
       true,
     );
+    // A running group stays folded behind its header until the reader opens it.
     expect(markup).toContain("Using bycoda");
-    expect(markup).toContain('data-bycoda-tool-call="--help"');
-    expect(markup).toContain('data-bycoda-tool-call="notes.list"');
-    expect(markup).toContain("bycoda app --help");
-    expect(markup).toContain("bycoda app notes.list");
-    expect(markup).toContain("Ran");
-    expect(markup).toContain("Running");
+    expect(markup).toContain('class="zen-phase-body" data-open="false"');
+    expect(markup).not.toContain("data-bycoda-tool-call");
     expect(markup).not.toContain("Contents/MacOS/bycoda");
-    expect(markup).not.toContain("Show error details for bycoda");
+
+    // A lone call is its own row, so its short form is visible without a click.
+    for (const [action, status, verb] of [
+      ["--help", "completed", "Ran"],
+      ["notes.list", "in_progress", "Running"],
+    ] as const) {
+      const row = render(
+        [
+          { id: "user", role: "user", text: "/bycoda list my notes" },
+          {
+            id: "call",
+            role: "tool",
+            text: `${command} app ${action}${action === "notes.list" ? " --json '{}'" : ""}`,
+            tool: { kind: "shell", status },
+          },
+        ],
+        true,
+      );
+      expect(row).toContain(`data-bycoda-tool-call="${action}"`);
+      expect(row).toContain(`bycoda app ${action}`);
+      expect(row).toContain(verb);
+      expect(row).not.toContain("Contents/MacOS/bycoda");
+      expect(row).not.toContain("Show error details for bycoda");
+    }
   });
 
   it("shows the full command before approving a Bycoda CLI call", () => {

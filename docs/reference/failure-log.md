@@ -75,6 +75,80 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## Tests
 
+### A chat fixture skipped workspace status discovery
+
+`paneHostFixture` renders the remote pane. To exercise workspace status for an
+existing chat, set `remoteSessionStarted` and seed the session store with its
+workspace identity or retained worktree path. The draft path reads creation
+policy before a workspace has been selected.
+
+### A transcript fixture had the wrong subagent approval and window state
+
+A pending approval on a parent tool call renders an approval card. Model a
+waiting subagent with a delegated child that holds the pending approval.
+Return boolean native window state in animated fixtures. A generic mock array
+is truthy for `is_minimized` and causes the real motion policy to pause.
+
+### A source-only Host test started a build
+
+- **What happened:** The Host test script ran its pretest hook and wrote a new local bundle before running the selected tests.
+- **Rule:** When builds are outside the task, use `pnpm exec vp test run --config host/vitest.config.ts` with the source files. Run packaged smoke only with separate build authority.
+
+### Standalone transcript export failed on a regular expression in its bundle
+
+Preserve the JavaScript bytes when exporting a browser fixture as HTML. Raw script
+text can contain a NUL in a regular expression, which the HTML parser replaces.
+The standalone export decodes the compressed bundle before mounting its module.
+
+### A standalone browser fixture could not start after the Vite+ migration
+
+Use `pnpm exec vp build` and `pnpm exec vp preview` in standalone fixture servers.
+The workspace exposes the `vp` executable, so `pnpm exec vite` fails before the browser starts.
+Set Playwright's `webServer.cwd` to the checkout root when the server command uses
+repository-relative fixture paths.
+
+### Two browser fixture runs shared a port and an output directory
+
+Wait for the previous run to exit before starting the same fixed-port fixture.
+Give separate runs their own `--output` directory when keeping both sets of results.
+
+### A transcript scroll check measured the initial history window
+
+The transcript mounts a small window before expanding earlier history. Give the
+expected turn count time to settle before asserting the reader's scroll position.
+
+### A popover alignment check measured during its entrance
+
+The heading and refresh button were measured on different animation frames.
+Wait for the control to become stable with Playwright's trial click before
+comparing bounding boxes.
+
+### A model-credit refusal fell through to generic failure
+
+- Older summaries and the provider result both represented a model credit refusal as Failed.
+- Exercise provider events and saved summaries with the same refusal. Show a usage warning and offer an available model through the existing picker.
+
+### A tooltip name passed as visible status text
+
+- **What happened:** A browser test found the accessible name of the stop icon while the status text was only visible on hover.
+- **Rule:** When status copy must stay visible, assert the text in its intended region without opening a tooltip.
+
+### Chat link parsing pulled in provider initialization
+
+- **Symptom:** Link preview tests failed with `Cannot access 'recoveredListeners' before initialization`.
+- **Cause:** The transcript URL parser imported an Inbox entry point that also loads authenticated
+  providers and remote recovery.
+- **Rule:** Keep link identity parsing in a dependency-free shared module. Resolve authenticated
+  work-item details after activation through the Inbox model.
+
+### Windows MCP fixture cleanup races a child exit
+
+- **What happened:** An MCP integration test started a child in its temporary project.
+  The Host closed its HTTP listener without releasing Hub children, so Windows
+  held the working directory when cleanup ran.
+- **Rule:** Drain Hub children in Host resource shutdown and release isolated
+  probes in `finally`. Use bounded cleanup retries while Windows closes the child.
+
 ### A large commit on main without the integration gate
 
 - **What happened:** A 540-file commit went to main without `check:preflight`
@@ -107,7 +181,31 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
   focused test that reproduces the defect, push, and let CI supply the
   cross-platform result. Rerun only the jobs that failed.
 
+### Project scope fixture registered a missing directory
+
+- **What happened:** The MCP Settings scope test registered a second project without
+  creating its directory. The owner RPC rejected the scope before checking attachment data.
+- **Rule:** Create each registered fixture directory used for project-scoped MCP
+  Settings requests. Keep the missing-directory rejection in its own test case.
+
+### Wired HTTP calls skipped scoped approval
+
+- **What happened:** The wired route sent a write directly upstream. The owner
+  never saw the approval prompt.
+- **Rule:** Send wired HTTP tool calls through the scoped conversation gateway.
+  A denial test must assert zero upstream writes.
+
 ## Local data and Git
+
+### Long branch list covered the creation actions
+
+- **What happened:** A virtualized picker applied the total row height to its scroll viewport, so branch rows painted over the footer.
+- **Rule:** Reserve virtual row height inside the scrolling content. Check the picker and its footer with a list above the virtualization threshold.
+
+### Default-branch distance shown as outgoing commits
+
+- **What happened:** An untracked branch showed hundreds of outgoing commits. The Git index was comparing it with the remote default branch for pull request eligibility.
+- **Rule:** Render incoming, outgoing, and upstream divergence only for an index with an upstream. Keep the default-branch comparison available to pull request checks.
 
 ### A repository Git refuses to trust
 
@@ -118,6 +216,51 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
   that is their decision.
 
 ## Sessions
+
+### Browser input rejected after the page changed
+
+- **What happened:** The Host rejected input tied to an old document. The desktop
+  preview stayed locked even after it received a frame from the new document.
+- **Rule:** Refresh the frame after an explicit stale-input rejection and discard
+  queued input from the old frame. A timeout still requires explicit recovery.
+
+### Device video outlived its control connection
+
+- **What happened:** The Devices panel kept displaying video after an input
+  request failed with a Host connection error. Control stayed disabled because
+  video playback prevented the capture that could verify recovery.
+- **Rule:** While Live view is on, check the Host control connection with a
+  fresh still capture after a connection failure. Keep the lease gate and leave
+  decisions about repeating failed actions to the user. Use fake timers in tests
+  that assert the manual-capture state before the next live refresh.
+
+### A Host update left an open conversation on a project alias
+
+- **What happened:** The local index listed the same conversation from two
+  registered spellings of one Windows folder. A late alias list supplied the
+  wrong project ID, and the conversation refresh compared the saved folder's
+  spelling literally before asking the Host to verify it.
+- **Rule:** Keep the Host summary's project ID across equivalent list scopes.
+  Compare path spelling with the shared project path helper and require the
+  owning Host to confirm that both registered folders resolve to one project.
+
+### Startup read pressure after a local Host upgrade
+
+- **What happened:** A local session list was refused as busy after the
+  restarted Host answered. Local recovery also woke views for other machines.
+- **Rule:** Retry temporary index read failures within their own scope, keep
+  existing rows after a partial refresh and wake only the recovered Host's
+  views. A lifecycle probe cannot verify the authenticated transport or data.
+
+### Existing conversation lost its account marker
+
+- **What happened:** A conversation on the Host's original CLI profile had no
+  checked account after the owner set a named default.
+- **Rule:** When filtering account offers, keep the existing provider thread's
+  ready CLI profile visible. If its profile is missing from the available list,
+  show that state and let the owner choose an available account. New drafts
+  without a selected profile show the Host's offers with no selected row when
+  the implicit account is absent.
 
 ### Local Host recovery hidden by a cached discovery failure
 
@@ -131,3 +274,16 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 - **Rule:** During long release or integration work, keep a short state file
   under `temp/local/<id>/` with the next step and the exact IDs it needs, so
   another session can continue without repeating work.
+
+### Advisor failure reason lost in the transcript
+
+- **What happened:** The Claude Advisor row showed a failure without its cause. Claude can return the reason in `content.error_code` without any result text.
+- **Rule:** Carry a structured Advisor failure through to the saved tool result and show its reason on the row. Keep a failed consultation distinct from a call that returned no answer.
+
+### MCP profile fixture cleanup on Windows
+
+- **What happened:** A stdio fixture used the selected project as its working
+  directory. Synchronous removal blocked the event loop while the child was
+  stopping, then failed with `EPERM`.
+- **Rule:** Stop the Hub and await retryable asynchronous removal of the
+  isolated fixture directory so process cleanup can finish.

@@ -1,5 +1,5 @@
 import { isHiddenDiscussion } from "../model/discussionVisibility";
-import { sessionIssue } from "../model/sessionIssue";
+import { sessionTurnStatus } from "../model/sessionIssue";
 import {
   sessionBackgroundOwner,
   sessionDelegationParent,
@@ -9,7 +9,7 @@ import {
   sameSessionProviderHistory,
   sessionProviderHistory,
 } from "../model/sessionProviderHistory";
-import { sessionActivityAt } from "../model/sessionActivity";
+import { sessionActivityAt, sessionWorkedMs } from "../model/sessionActivity";
 import type { OrchestrationRun } from "../../orchestration/model/orchestration";
 import { summarizeOrchestration } from "../../orchestration/model/orchestrationSummary";
 import {
@@ -113,7 +113,8 @@ export function summaryFromSession(session: Session, git?: SessionGitHint): Sess
     delegationParent: sessionDelegationParent(session) ?? null,
     backgroundOwner: sessionBackgroundOwner(session),
     providerHistory: sessionProviderHistory(session),
-    issue: sessionIssue(session),
+    workedMs: sessionWorkedMs(session),
+    issue: sessionTurnStatus(session),
     interrupted: wasTurnInterrupted(session),
     id: session.id,
     orchestrationLeadId: session.orchestrationLeadId,
@@ -212,9 +213,12 @@ export function historyWithLiveSessions(
         session.historyPartial || session.historyLoading
           ? stored.interrupted
           : wasTurnInterrupted(session);
+      const issue =
+        sessionTurnStatus(session) ??
+        (session.historyPartial || session.historyLoading ? stored.issue : undefined);
       if (
         (stored.lastActivityAt ?? stored.updatedAt) !== lastActivityAt ||
-        stored.issue !== sessionIssue(session) ||
+        stored.issue !== issue ||
         !!stored.interrupted !== !!interrupted ||
         !!stored.draft !== draft ||
         stored.automationId !== automationId ||
@@ -226,7 +230,7 @@ export function historyWithLiveSessions(
           ...stored,
           providerHistory,
           lastActivityAt,
-          issue: sessionIssue(session),
+          issue,
           interrupted,
           title: session.title,
           draft: draft || undefined,

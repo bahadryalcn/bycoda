@@ -3,8 +3,9 @@ import { compareSessionSummaries } from "./compareSessionSummaries";
 import type { SessionSummary } from "../data/sessionStore";
 import { normalizeProjectPath } from "../../projects/public/recents";
 import { savedRowPath } from "../../projects/public/projectRepositories";
+import { normalizeProjectMascotName } from "../../projects/public/projectMascots";
 import { orderByIds } from "../../../shared/lib/reorder";
-import { TAB_GROUP_COLORS } from "../../workspace/model/tabGroups";
+import { TAB_GROUP_COLORS, type RailBackground } from "../../workspace/model/tabGroups";
 
 const KEY = "bycoda.sessionFolders";
 const CHANGE_EVENT = "bycoda:session-folders-change";
@@ -20,6 +21,8 @@ export type SessionFolder = {
   colorIndex?: number;
   /** Custom hex from the folder color picker. Wins over `colorIndex`. */
   customColor?: string;
+  icon?: string;
+  background?: RailBackground;
   /** Rows were arranged by hand: `sessionIds` is their order, not recency. */
   ordered?: boolean;
   /** Nested inside this folder. */
@@ -83,6 +86,8 @@ type StoredFolder = {
   collapsed?: unknown;
   colorIndex?: unknown;
   customColor?: unknown;
+  icon?: unknown;
+  background?: unknown;
   ordered?: unknown;
   parentId?: unknown;
   pinned?: unknown;
@@ -482,6 +487,35 @@ export function setFolderCustomColor(
   );
 }
 
+export function setFolderIcon(
+  folders: SessionFolder[],
+  folderId: string,
+  icon: string | null,
+): SessionFolder[] {
+  const name = normalizeProjectMascotName(icon) ?? undefined;
+  if (icon !== null && !name) return folders;
+  const target = folders.find((folder) => folder.id === folderId);
+  if (!target || target.icon === name) return folders;
+  return folders.map((folder) => (folder === target ? { ...folder, icon: name } : folder));
+}
+
+export function setFolderBackground(
+  folders: SessionFolder[],
+  folderId: string,
+  value: RailBackground | undefined,
+): SessionFolder[] {
+  const background = parseFolderBackground(value);
+  if (value && !background) return folders;
+  const target = folders.find((folder) => folder.id === folderId);
+  if (
+    !target ||
+    (target.background?.color === background?.color &&
+      target.background?.opacity === background?.opacity)
+  )
+    return folders;
+  return folders.map((folder) => (folder === target ? { ...folder, background } : folder));
+}
+
 /** Reorder only the named folders; anything else keeps its slot. */
 export function reorderSessionFolders(folders: SessionFolder[], ids: string[]): SessionFolder[] {
   const idSet = new Set(ids);
@@ -778,12 +812,16 @@ function parseFolder(value: unknown): SessionFolder | null {
   );
   const customColor = parseCustomHex(typeof rec.customColor === "string" ? rec.customColor : null);
   const colorIndex = sanitizeColorIndex(typeof rec.colorIndex === "number" ? rec.colorIndex : null);
+  const icon = typeof rec.icon === "string" ? normalizeProjectMascotName(rec.icon) : null;
+  const background = parseFolderBackground(rec.background);
   return {
     id: rec.id,
     name,
     sessionIds,
     collapsed: rec.collapsed === true,
     ...(customColor != null ? { customColor } : colorIndex != null ? { colorIndex } : {}),
+    ...(icon ? { icon } : {}),
+    ...(background ? { background } : {}),
     ...(rec.ordered === true ? { ordered: true } : {}),
     ...(typeof rec.parentId === "string" && rec.parentId && rec.parentId !== rec.id
       ? { parentId: rec.parentId }
@@ -791,6 +829,21 @@ function parseFolder(value: unknown): SessionFolder | null {
         ? { pinned: true }
         : {}),
   };
+}
+
+function parseFolderBackground(value: unknown): RailBackground | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const { color, opacity } = value as Partial<RailBackground>;
+  const hex = parseCustomHex(color);
+  if (
+    !hex ||
+    typeof opacity !== "number" ||
+    !Number.isFinite(opacity) ||
+    opacity < 0 ||
+    opacity > 100
+  )
+    return undefined;
+  return { color: hex, opacity };
 }
 
 function parseCustomHex(color: string | null | undefined): string | undefined {

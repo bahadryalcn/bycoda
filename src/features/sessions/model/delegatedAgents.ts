@@ -14,7 +14,7 @@ import { delegatedBlockId } from "./delegatedBlockId";
 import { executionUserIndex } from "./executionTurn";
 import { bycodaConversationLabel } from "../../../shared/model/bycodaConversationLabels";
 import { isSessionErrorBlock } from "./sessionIssue";
-import { sessionIssue } from "./sessionIssue";
+import { sessionTurnStatus } from "./sessionIssue";
 import { sessionNeedsInput } from "./session";
 import { selectSessionById } from "./sessionsStore";
 import { hostSessionBinding } from "../../connections/public/sessionExecutionBinding";
@@ -225,8 +225,10 @@ export function delegatedChildrenRunning(sessions: readonly Session[], parentId:
 
 export function delegatedStatus(child: Session): DockAgentStatus {
   if (child.busy || child.continuingElsewhere) return "running";
-  if (sessionIssue(child) === "failed") return "failed";
-  return isStopped(child) ? "stopped" : "done";
+  const status = sessionTurnStatus(child);
+  if (status === "usage-limited") return "interrupted";
+  if (status === "failed") return "failed";
+  return status === "stopped" || isStopped(child) ? "stopped" : "done";
 }
 
 function delegatedDockAgent(child: Session): DockAgent {
@@ -376,7 +378,7 @@ export function delegatedAgentBlock(
     !child.busy && latest?.startedAt !== undefined && latest.durationMs !== undefined
       ? latest.startedAt + latest.durationMs
       : undefined;
-  const status = child.busy || child.continuingElsewhere ? "running" : "completed";
+  const outcome = delegatedStatus(child);
   // Runs started before the task title was kept are named "Subagent · <model>";
   // recover their task line from the brief instead of repeating the model.
   const named = child.title && !/^(?:Subagent|Advisor) · /.test(child.title) ? child.title : "";
@@ -392,7 +394,7 @@ export function delegatedAgentBlock(
     tool: {
       kind: "subagent",
       title,
-      status: delegatedStatus(child) === "failed" ? "failed" : status,
+      status: outcome === "done" ? "completed" : outcome,
     },
     agentRun: {
       name: title,

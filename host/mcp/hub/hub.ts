@@ -7,16 +7,34 @@ import { McpOAuth, type OAuthServerRef } from "./oauth/manager";
 import { measure } from "../../diagnostics/perf-metrics";
 import { HubCacheStore, type HubCache } from "./cache";
 import { McpChild, REQUEST_TIMEOUT_MS, STOP_GRACE_MS } from "./child";
-import { McpInventory, type InventoryDefinition } from "./inventory";
-import { readLoadingPolicy, type McpLoadingPolicy } from "./load-policy";
-import { hubIdleMs, hubMode, type HubMode } from "./policy";
+import {
+  McpInventory,
+  mcpConnectionSettings,
+  mcpServerIdentity,
+  resolveMcpConnections,
+  type InventoryDefinition,
+} from "./inventory";
+import { AdoptedMcpServers } from "./adopted-servers";
+import { loadsWithSession, readLoadingPolicy, type McpLoadingPolicy } from "./load-policy";
+import {
+  effectiveSharing,
+  hubIdleMs,
+  isLegacyControlClient,
+  MCP_SHARING,
+  type McpSharing,
+} from "./policy";
 import {
   osProjectMcpCredentialValues,
   projectMcpAccount,
   ProjectMcpCredentials,
 } from "./project-credentials";
 import { readRssBytes } from "./rss";
-import { inventoryFiles, type AccountDirs, type InventoryFiles } from "./inventory-sources";
+import {
+  inventoryFiles,
+  placeholdersResolve,
+  type AccountDirs,
+  type InventoryFiles,
+} from "./inventory-sources";
 
 type Rpc = Record<string, any>;
 
@@ -46,7 +64,7 @@ export type HubOptions = {
   capacityWaitMs?: number;
   /** Handshake time after which a starting child may be evicted. Defaults to {@link STARTUP_GRACE_MS}. */
   startupGraceMs?: number;
-  idleMs?: Partial<Record<HubMode, number>>;
+  idleMs?: Partial<Record<McpSharing, number>>;
   requestTimeoutMs?: number;
   stopGraceMs?: number;
   /** User config files; defaults to the host user's own Claude and Codex files. */
@@ -60,6 +78,7 @@ export type HubOptions = {
   /** Test seam. Defaults to Host-held OAuth backed by the encrypted secrets vault. */
   oauth?: McpOAuth;
   projectCredentialValues?: SecretValueStore;
+  adoptedValues?: SecretValueStore;
 };
 
 /** Longest an on-demand client request waits before giving up; callers may pass less. */
@@ -74,18 +93,43 @@ export type HubPeek = {
 
 type SlotTicket = { wake: () => void; closed: boolean };
 
+const memoryValues = (): SecretValueStore => {
+  const values = new Map<string, string>();
+  return {
+    get: async (ref) => values.get(ref),
+    set: async (ref, value) => {
+      values.set(ref, value);
+    },
+    delete: async (ref) => {
+      values.delete(ref);
+    },
+  };
+};
+
+/** `null` clears the owner's choice and returns the connection to automatic sharing. */
+const isSharingChoice = (value: unknown): value is McpSharing | null | undefined =>
+  value === null || value === undefined || MCP_SHARING.includes(value as McpSharing);
+
+/** How this connection's process is shared: the owner's choice, otherwise automatic. */
+export const sharingOf = (def: InventoryDefinition): McpSharing =>
+  effectiveSharing(def.name, { ...def, sharing: def.profile?.sharing });
+
 /** Hosts inherited stdio MCP servers behind `/mcp/ext/<name>`, one child per (name, scope). */
 export class McpHub {
   private readonly children = new Map<string, McpChild>();
+  private closing = false;
   private readonly cacheStore: HubCacheStore;
   private readonly cacheMemo = new Map<string, Promise<HubCache | undefined>>();
-  private readonly discovery: (cwd?: string) => Promise<InventoryDefinition[]>;
   private readonly now: () => number;
   private readonly maxChildren: number;
   private readonly codexSets: (cwd?: string) => Promise<Set<string>[]>;
   private readonly refreshInventory: () => void;
+  readonly recheckInventory: () => void;
   private readonly projectCredentials: ProjectMcpCredentials;
   private readonly managed: ManagedMcpServers;
+  private readonly adopted: AdoptedMcpServers;
+  private readonly scan: McpInventory["scan"];
+  private readonly connectionResets = new Set<() => void>();
   /** Children that hold a slot before their process exists (between reserve and spawn). */
   private readonly claimed = new Set<McpChild>();
   /** Starts waiting for a slot, oldest first; only the head may take a freed slot. */
@@ -105,12 +149,17 @@ export class McpHub {
       undefined,
       options.accountDirs,
     );
-    this.discovery = options.inventory ?? ((cwd) => discovered.definitions(cwd));
+    this.scan = (cwd) => discovered.scan(cwd);
+    const credentialValues =
+      options.projectCredentialValues ?? osProjectMcpCredentialValues(options.dataDir);
+    // Fixture config files never reach the OS vault unless a test names its own store.
+    this.adopted = new AdoptedMcpServers(
+      options.adoptedValues ?? (options.files ? memoryValues() : credentialValues),
+    );
     this.codexSets = (cwd) => discovered.codexNameSets(cwd);
     this.refreshInventory = () => discovered.invalidate();
-    this.projectCredentials = new ProjectMcpCredentials(
-      options.projectCredentialValues ?? osProjectMcpCredentialValues(options.dataDir),
-    );
+    this.recheckInventory = () => discovered.recheck();
+    this.projectCredentials = new ProjectMcpCredentials(credentialValues);
   }
 
   private oauthManager?: McpOAuth;
@@ -135,23 +184,37 @@ export class McpHub {
     return await this.oauth.httpAuth(await this.oauthRuntimeRef(server));
   }
 
+  async rejectHttpAuth(server: OAuthServerRef, authorization: string): Promise<void> {
+    await this.oauth.rejectHttpAuth(await this.oauthRuntimeRef(server), authorization);
+  }
+
+  async oauthStatus(server: OAuthServerRef) {
+    return (await this.oauth.status([server]))[0]?.state;
+  }
+
   /** A signed-in http server is hub-hosted for loading purposes. */
   async oauthSignedIn(server: OAuthServerRef): Promise<boolean> {
     return await this.oauth.signedIn(await this.oauthRuntimeRef(server));
   }
 
-  oauthServerRef(def: Pick<InventoryDefinition, "name" | "url">, cwd?: string): OAuthServerRef {
+  oauthServerRef(
+    def: Pick<InventoryDefinition, "name" | "url" | "profile">,
+    cwd?: string,
+  ): OAuthServerRef {
     return {
       name: def.name,
       url: def.url!,
-      ...(cwd ? { account: projectMcpAccount(cwd), inheritOwner: true } : {}),
+      ...(def.profile ? { connectionId: def.profile.id } : {}),
+      ...(cwd
+        ? { account: projectMcpAccount(cwd), inheritOwner: def.profile?.scope !== "project" }
+        : {}),
     };
   }
 
   private async oauthRuntimeRef(server: OAuthServerRef): Promise<OAuthServerRef> {
     if (!server.account || !server.inheritOwner || (await this.oauth.hasAccountState(server)))
       return server;
-    return { name: server.name, url: server.url };
+    return { ...server, account: undefined, inheritOwner: undefined };
   }
 
   async oauthProjectScoped(def: InventoryDefinition, cwd?: string): Promise<boolean> {
@@ -163,40 +226,85 @@ export class McpHub {
   }
 
   async inventory(cwd?: string, includeDisabled = false): Promise<InventoryDefinition[]> {
-    const [inherited, global, project] = await Promise.all([
-      this.discovery(cwd),
+    const [imports, global, project] = await Promise.all([
+      this.discovered(cwd),
       this.managed.list(),
       cwd ? this.managed.list(cwd) : [],
     ]);
-    if (!global.length && !project.length) return inherited;
-    const names = new Set(inherited.map((server) => server.name));
-    const entries: InventoryDefinition[] = [];
-    const projectNames = new Set(project.map((server) => server.name));
-    for (const item of [...project, ...global.filter((server) => !projectNames.has(server.name))]) {
-      if (!item.enabled && !includeDisabled) continue;
-      const isProject = projectNames.has(item.name);
-      const source = isProject ? "bycoda-project" : "bycoda";
-      const base = `bycoda-${item.name}-${item.id.replaceAll("-", "").slice(0, 12)}`;
-      let name = base;
-      for (let n = 2; names.has(name); n++) name = `${base}-${n}`;
-      names.add(name);
-      entries.push({
-        name,
-        source,
-        sources: [source],
-        aliases: [],
-        managed: {
-          name: item.name,
-          scope: isProject ? "project" : "user",
-          revision: item.revision,
-          enabled: item.enabled,
-        },
-        ...("url" in item.config
-          ? { kind: "http" as const, url: item.config.url }
-          : { kind: "stdio" as const, command: item.config.command, args: item.config.args }),
+    // A server added in bycoda replaces the provider-file connection for the same server.
+    const scoped = (
+      scope: "user" | "project",
+      discovered: InventoryDefinition[],
+      entries: typeof global,
+    ) => {
+      const managed = entries.map((item): InventoryDefinition => {
+        const from = scope === "project" ? "bycoda-project" : "bycoda";
+        return {
+          name: `bycoda-${item.name}-${item.id.replaceAll("-", "").slice(0, 12)}`,
+          kind: "url" in item.config ? "http" : "stdio",
+          source: from,
+          sources: [from],
+          aliases: [],
+          managed: { name: item.name, scope, revision: item.revision, enabled: item.enabled },
+          profile: {
+            id: item.id,
+            revision: item.revision,
+            scope,
+            enabled: item.enabled,
+            ...(item.sharing ? { sharing: item.sharing } : {}),
+          },
+          ...("url" in item.config
+            ? { url: item.config.url }
+            : {
+                command: item.config.command,
+                args: item.config.args,
+                ...(scope === "project" ? { cwd } : {}),
+              }),
+        };
       });
-    }
-    return [...inherited, ...entries];
+      const connections = [...discovered];
+      for (const def of managed) {
+        const identity = mcpServerIdentity(def);
+        const at = connections.findIndex((item) => mcpServerIdentity(item) === identity);
+        const inherited = connections[at];
+        if (!inherited) connections.push(def);
+        else
+          connections[at] = {
+            ...def,
+            name: inherited.name,
+            aliases: inherited.aliases,
+            sources: [...def.sources, ...inherited.sources],
+          };
+      }
+      return connections;
+    };
+    return resolveMcpConnections(
+      scoped("user", imports.global, global),
+      scoped("project", imports.project, project),
+    ).filter((def) => includeDisabled || def.profile?.enabled !== false);
+  }
+
+  /** Provider-file connections per scope, adopted into the Hub registry. */
+  private async discovered(cwd?: string) {
+    if (this.options.inventory)
+      return { global: await this.options.inventory(cwd), project: [] as InventoryDefinition[] };
+    const scanned = await this.scan(cwd);
+    const [global, project] = await Promise.all([
+      this.adopted.adopt(undefined, scanned.global),
+      cwd ? this.adopted.adopt(cwd, scanned.project) : [],
+    ]);
+    return { global, project };
+  }
+
+  async discoveryStatus(cwd?: string) {
+    if (this.options.inventory) return;
+    const [{ warnings, conflicts }, definitions] = await Promise.all([
+      this.scan(cwd),
+      this.inventory(cwd, true),
+    ]);
+    const drifted = (state: "changed" | "removed") =>
+      definitions.filter((def) => def.profile?.source === state).map((def) => def.name);
+    return { warnings, conflicts, changed: drifted("changed"), removed: drifted("removed") };
   }
 
   async manageServer(
@@ -204,13 +312,45 @@ export class McpHub {
     cwd: string | undefined,
     authorize: () => Promise<void>,
   ) {
+    const adopted = await this.manageAdopted(input, cwd, authorize);
+    if (adopted) {
+      this.refreshConfiguration();
+      return adopted;
+    }
     const result = await this.managed.call(input, cwd, authorize);
     if (input.action !== "get") this.refreshConfiguration();
     return result;
   }
 
+  /** Edits one adopted connection by id; undefined when the request addresses an added server. */
+  private async manageAdopted(
+    input: Record<string, unknown>,
+    cwd: string | undefined,
+    authorize: () => Promise<void>,
+  ) {
+    const { action, name, revision } = input;
+    if (this.options.inventory || typeof name !== "string" || typeof revision !== "string")
+      return undefined;
+    if (action === "setEnabled" && typeof input.enabled === "boolean")
+      return await this.adopted.setEnabled(cwd, name, revision, input.enabled, authorize);
+    if (action === "setSharing" && isSharingChoice(input.sharing))
+      return await this.adopted.setSharing(
+        cwd,
+        name,
+        revision,
+        input.sharing ?? undefined,
+        authorize,
+      );
+    if (action !== "reimport" && action !== "remove") return undefined;
+    const scanned = await this.scan(cwd);
+    const declared = cwd ? scanned.project : scanned.global;
+    return action === "reimport"
+      ? await this.adopted.reimport(cwd, name, revision, declared, authorize)
+      : await this.adopted.remove(cwd, name, revision, declared, authorize);
+  }
+
   ownCredentialsFor(cwd: string | undefined, definition: InventoryDefinition) {
-    return cwd || definition.managed?.scope === "user"
+    return cwd || definition.profile?.scope === "user" || definition.managed?.scope === "user"
       ? this.projectCredentials.get(cwd, definition)
       : Promise.resolve(undefined);
   }
@@ -220,7 +360,7 @@ export class McpHub {
     return (
       own ??
       (cwd &&
-      definition.managed?.scope === "user" &&
+      (definition.profile?.scope === "user" || definition.managed?.scope === "user") &&
       !(await this.oauthProjectScoped(definition, cwd))
         ? await this.ownCredentialsFor(undefined, definition)
         : undefined)
@@ -229,7 +369,10 @@ export class McpHub {
 
   private async credentialTarget(cwd: string | undefined, name: string) {
     const definition = (await this.inventory(cwd)).find((item) => item.name === name);
-    if (!definition || (!cwd && definition.managed?.scope !== "user"))
+    if (
+      !definition ||
+      (!cwd && (definition.profile?.scope ?? definition.managed?.scope) !== "user")
+    )
       throw new Error("Unknown MCP server in this scope.");
     return definition;
   }
@@ -256,9 +399,12 @@ export class McpHub {
     return { kind: definition.kind, configured: false };
   }
 
-  /** Only stdio entries are hubbed; http entries are passed through by the harness. */
-  async hosts(name: string, cwd?: string): Promise<boolean> {
-    return (await this.inventory(cwd)).some((def) => def.name === name && def.kind === "stdio");
+  /** The connection the Hub serves under `/mcp/ext/<name>`, when it can reach it itself. */
+  async hosted(name: string, cwd?: string): Promise<InventoryDefinition | undefined> {
+    const def = (await this.inventory(cwd)).find((item) => item.name === name);
+    return def && !isLegacyControlClient(def) && (await this.hubConnects(def, cwd))
+      ? def
+      : undefined;
   }
 
   /** Returns the response for a request, or undefined for a notification. */
@@ -268,40 +414,52 @@ export class McpHub {
     message: Rpc,
     cwd?: string,
     signal?: AbortSignal,
+    live = false,
   ): Promise<Rpc | undefined> {
     return await measure("mcp.ext.request", async () => {
+      if (this.closing) throw new Error("MCP hub is shutting down.");
       const definition = (await this.inventory(cwd)).find(
-        (def) => def.name === name && def.kind === "stdio",
+        (def) => def.name === name && def.kind === "stdio" && !isLegacyControlClient(def),
       );
       if (!definition) throw new Error("Unknown MCP server.");
       this.prune();
       const credential = await this.projectCredentialsFor(cwd, definition);
-      const mode =
-        definition.managed?.scope === "project" ? "perSession" : hubMode(name, definition);
-      const scope = mode === "shared" ? "shared" : scopeKey;
+      if (this.closing || signal?.aborted) throw new Error("MCP hub request cancelled.");
+      const mode = sharingOf(definition);
+      const launchCwd = effectiveLaunchCwd(definition, cwd);
+      // A connection test (`live`) never joins a running process.
+      const scope = live
+        ? scopeKey
+        : mode === "shared"
+          ? "shared"
+          : mode === "project" && cwd
+            ? `project:${projectMcpAccount(cwd)}`
+            : scopeKey;
       // Launch identity keeps same-named project servers from different folders apart.
-      const launch = launchKey(definition, credential?.revision);
+      const launch = launchKey(definition, credential?.revision, launchCwd);
       const key = `${name}\0${launch}\0${scope}`;
-      const cacheKey = cacheKeyFor(definition, credential?.revision);
+      const cacheKey = cacheKeyFor(definition, credential?.revision, cwd);
       let child = this.children.get(key);
       if (!child) {
         child = new McpChild({
           definition,
           projectEnv: credential?.values,
           scopeKey: scope,
-          cwd: mode === "perSession" && cwd ? cwd : homedir(),
+          // Only a process shared across projects runs outside the session's project folder.
+          cwd: launchCwd,
           idleMs: this.options.idleMs?.[mode] ?? hubIdleMs(mode),
           requestTimeoutMs: this.options.requestTimeoutMs ?? REQUEST_TIMEOUT_MS,
           stopGraceMs: this.options.stopGraceMs ?? STOP_GRACE_MS,
           now: this.now,
           loadCache: () => this.loadCache(cacheKey),
-          saveCache: async (cache) => this.saveCache(cacheKey, cache),
+          saveCache: async (cache) =>
+            this.saveCache(cacheKey, await this.redactDiscovery(cwd, cache)),
           beforeStart: (starting, waitSignal) => this.reserve(starting, waitSignal),
           onCapacityChange: () => this.wakeWaiters(),
         });
         this.children.set(key, child);
       }
-      return await child.handle(message, signal);
+      return await child.handle(message, signal, live);
     });
   }
 
@@ -312,7 +470,7 @@ export class McpHub {
     );
     if (!definition) return undefined;
     const credential = await this.projectCredentialsFor(cwd, definition);
-    const cache = await this.loadCache(cacheKeyFor(definition, credential?.revision));
+    const cache = await this.loadCache(cacheKeyFor(definition, credential?.revision, cwd));
     if (!cache) return undefined;
     const init = cache.initialize as {
       serverInfo?: HubPeek["serverInfo"];
@@ -332,6 +490,7 @@ export class McpHub {
     message: Rpc,
     cwd?: string,
     deadlineMs: number = CLIENT_DEADLINE_MS,
+    live = false,
   ): Promise<Rpc | undefined> {
     let timer: NodeJS.Timeout | undefined;
     // Cancels a wait for a process slot once the caller has been answered or has timed out.
@@ -350,7 +509,10 @@ export class McpHub {
       );
     });
     try {
-      return await Promise.race([this.serve(name, scopeKey, message, cwd, cancel.signal), late]);
+      return await Promise.race([
+        this.serve(name, scopeKey, message, cwd, cancel.signal, live),
+        late,
+      ]);
     } finally {
       clearTimeout(timer);
       cancel.abort();
@@ -362,12 +524,26 @@ export class McpHub {
     return this.options.dataDir;
   }
 
+  onConnectionReset(reset: () => void): void {
+    this.connectionResets.add(reset);
+  }
+
+  /** Release the isolated child created for an owner connection check. Shared children stay warm. */
+  releaseProbe(scopeKey: string): void {
+    for (const [key, child] of this.children) {
+      if (child.scopeKey !== scopeKey) continue;
+      child.stop();
+      this.children.delete(key);
+    }
+  }
+
   async loadingPolicy(): Promise<McpLoadingPolicy> {
     return await (this.options.policy?.() ?? readLoadingPolicy(this.options.dataDir));
   }
 
   /** Drops cached publications so the next launch sees a changed loading policy. */
   resetPublications(): void {
+    for (const reset of this.connectionResets) reset();
     this.generation++;
     this.publications.clear();
     this.publishing.clear();
@@ -394,6 +570,16 @@ export class McpHub {
   private async saveCache(name: string, cache: HubCache): Promise<void> {
     this.cacheMemo.set(name, Promise.resolve(cache));
     await this.cacheStore.write(name, cache).catch(() => undefined);
+  }
+
+  private discoveryRedactor?: <T>(cwd: string, value: T) => Promise<T>;
+
+  setDiscoveryRedactor(redact: <T>(cwd: string, value: T) => Promise<T>) {
+    this.discoveryRedactor = redact;
+  }
+
+  async redactDiscovery<T>(cwd: string | undefined, value: T): Promise<T> {
+    return cwd && this.discoveryRedactor ? await this.discoveryRedactor(cwd, value) : value;
   }
 
   /** Keeps at most `maxChildren` processes (a claimed, not yet spawned one counts). At the cap
@@ -499,7 +685,12 @@ export class McpHub {
         const pid = child.proc?.pid;
         return {
           name: child.name,
-          scope: child.scopeKey === "shared" ? "shared" : "perSession",
+          scope:
+            child.scopeKey === "shared"
+              ? "shared"
+              : child.scopeKey.startsWith("project:")
+                ? "project"
+                : "session",
           pid,
           rssBytes: pid !== undefined ? (this.rss.get(pid) ?? null) : null,
           pending: child.pendingCount,
@@ -511,9 +702,8 @@ export class McpHub {
         servers: definitions.length,
         stdio: definitions.filter((def) => def.kind === "stdio").length,
         http: definitions.filter((def) => def.kind === "http").length,
-        perSession: definitions.filter(
-          (def) => def.kind === "stdio" && hubMode(def.name, def) === "perSession",
-        ).length,
+        unshared: definitions.filter((def) => def.kind === "stdio" && sharingOf(def) !== "shared")
+          .length,
       },
     };
   }
@@ -532,86 +722,84 @@ export class McpHub {
       });
   }
 
-  /** What the app publishes to the harness. Stdio launch details never leave the host. */
+  /**
+   * Whether the Hub itself can reach this connection. An http server with no credentials here
+   * may still rely on a provider's own sign-in, which the Hub cannot use, so it stays with that
+   * provider until the owner signs in or saves credentials in the Hub.
+   */
+  async hubConnects(def: InventoryDefinition, cwd?: string): Promise<boolean> {
+    if (def.kind === "stdio" || def.managed) return true;
+    // Headers the Host environment cannot fill would reach the server empty.
+    const headers = Object.values(def.headers ?? {});
+    if (headers.length && headers.every((value) => placeholdersResolve(value, process.env)))
+      return true;
+    if (await this.projectCredentialsFor(cwd, def)) return true;
+    // A project's own sign-in or sign-out keeps the connection here: it must never fall back to
+    // a provider's copy of the owner's account.
+    if (await this.oauthProjectScoped(def, cwd)) return true;
+    return await this.oauthSignedIn(this.oauthServerRef(def, cwd));
+  }
+
+  /** What the app publishes to the harness. Launch details and credentials never leave the host. */
   async publication(endpoint: string, cwd?: string) {
-    const definitions = await this.inventory(cwd);
     // Every `[mcp_servers.*]` table, including disabled ones, is a name Codex already owns.
     // A session's account is not known here, so each candidate config is considered.
     const codexSets = await this.codexSets(cwd);
     const codexNames = new Set(codexSets.flatMap((set) => [...set]));
     const policy = await this.loadingPolicy();
-    // On demand, hub-hosted stdio servers are reached through the conversation tools, not
-    // wired into the session; their aliases stay in `disable` so native copies stay off.
-    const withCredentials = await Promise.all(
-      definitions.map(async (def) =>
-        (await this.projectCredentialsFor(cwd, def)) || (await this.oauthProjectScoped(def, cwd))
-          ? def
-          : undefined,
-      ),
-    );
-    const privateNames = new Set(withCredentials.flatMap((def) => (def ? [def.name] : [])));
-    const privateAliases = new Set(
-      withCredentials.flatMap(
-        (def) => def?.aliases.map((alias) => `${alias.provider}\0${alias.name}`) ?? [],
-      ),
-    );
-    const sharesPrivateAlias = (def: InventoryDefinition) =>
-      def.aliases.some((alias) => privateAliases.has(`${alias.provider}\0${alias.name}`));
-    const hosted = new Set<string>();
-    for (const def of definitions)
-      if (
-        def.kind === "http" &&
-        (privateNames.has(def.name) ||
-          sharesPrivateAlias(def) ||
-          (await this.oauthSignedIn(this.oauthServerRef(def, cwd))))
-      )
-        hosted.add(def.name);
-    const published = definitions.filter(
-      (def) =>
-        !(
-          def.kind === "http" &&
-          (def.managed || privateNames.has(def.name) || sharesPrivateAlias(def))
-        ) &&
-        (privateNames.has(def.name) || !sharesPrivateAlias(def)) &&
-        ((def.kind === "http" && !def.managed && !hosted.has(def.name)) ||
-          policy.mode === "always" ||
-          policy.direct.includes(def.name)),
-    );
-    const servers = published.map((def) => {
-      const mode = def.managed?.scope === "project" ? "perSession" : hubMode(def.name, def);
-      const codexName = codexNameFor(def.name, codexNames);
-      if (def.kind === "http")
+    const connections = await Promise.all(
+      (await this.inventory(cwd, true)).map(async (def) => {
+        const credential = await this.projectCredentialsFor(cwd, def);
         return {
-          name: def.name,
-          url: def.url!,
-          kind: "http" as const,
-          passthrough: { url: def.url!, ...(def.headers ? { headers: def.headers } : {}) },
-          mode,
-          sources: def.sources,
-          codexName,
+          def,
+          enabled: def.profile?.enabled !== false,
+          hosted: await this.hubConnects(def, cwd),
+          // A project's own account must never fall back to a provider's global copy.
+          projectAccount:
+            !!cwd && (credential?.scope === "project" || (await this.oauthProjectScoped(def, cwd))),
         };
-      return {
-        name: def.name,
-        url: `${endpoint}/mcp/ext/${def.name}`,
-        kind: "stdio" as const,
-        mode,
-        sources: def.sources,
-        codexName,
-      };
-    });
+      }),
+    );
+    // A hosted connection is served by the Hub under its own address, so launch details and
+    // credentials stay here: on demand through the conversation tools, or wired into the
+    // session when the loading policy says so. An http connection the Hub cannot reach itself
+    // stays in its provider configuration. Strict launches can copy only safe references.
+    const servers = connections.flatMap(({ def, enabled, hosted }) =>
+      enabled && !isLegacyControlClient(def) && (!hosted || loadsWithSession(policy, def.name))
+        ? [
+            {
+              name: def.name,
+              ...(hosted
+                ? { url: `${endpoint}/mcp/ext/${def.name}` }
+                : { passthrough: providerOnlyConnection(def) }),
+              kind: def.kind,
+              sources: def.sources,
+              codexName: codexNameFor(def.name, codexNames),
+            },
+          ]
+        : [],
+    );
     const disable = {
       claude: new Set<string>(),
       codex: new Set<string>(),
       opencode: new Set<string>(),
     };
-    for (const def of definitions) {
-      if (def.kind !== "stdio" && !hosted.has(def.name)) continue;
+    // The provider's own copy stays off for every connection the Hub hosts and for every
+    // connection the owner turned off.
+    for (const { def, enabled, hosted, projectAccount } of connections) {
+      if (enabled && !hosted) continue;
       for (const alias of def.aliases) {
+        if (
+          alias.provider !== "claude" &&
+          alias.provider !== "codex" &&
+          alias.provider !== "opencode"
+        )
+          continue;
         // Codex refuses overrides for names a candidate config lacks, so only names every
         // candidate has are safe to disable.
         if (
           alias.provider === "codex" &&
-          !privateAliases.has(`${alias.provider}\0${alias.name}`) &&
+          !projectAccount &&
           !codexSets.every((set) => set.has(alias.name))
         )
           continue;
@@ -689,12 +877,37 @@ export class McpHub {
   }
 
   shutdown(): void {
+    this.closing = true;
+    for (const reset of this.connectionResets) reset();
     // Waiters must not spawn after shutdown.
     for (const ticket of this.slotQueue) ticket.closed = true;
     for (const child of this.children.values()) child.stop();
     this.children.clear();
     this.wakeWaiters();
   }
+}
+
+function providerOnlyConnection(def: InventoryDefinition) {
+  const aliases = {
+    claude: def.aliases.filter((alias) => alias.provider === "claude").map((alias) => alias.name),
+    codex: def.aliases.filter((alias) => alias.provider === "codex").map((alias) => alias.name),
+    opencode: def.aliases
+      .filter((alias) => alias.provider === "opencode")
+      .map((alias) => alias.name),
+  };
+  const url = URL.parse(def.url!);
+  const safeReference =
+    aliases.claude.length &&
+    url &&
+    ["https:", "http:"].includes(url.protocol) &&
+    !url.username &&
+    !url.password &&
+    !url.search &&
+    !url.hash &&
+    Object.values(def.headers ?? {}).every((value) =>
+      /^(?:(?:Bearer|Basic) )?\$\{[A-Za-z_][A-Za-z0-9_]*\}$/.test(value),
+    );
+  return { aliases, ...(safeReference ? { url: url.href, headers: def.headers } : {}) };
 }
 
 /** Codex overlays are addressed by `-c mcp_servers.<name>`, so dots are not allowed and a
@@ -704,16 +917,19 @@ export function codexNameFor(name: string, codexNames: ReadonlySet<string>): str
   return codexNames.has(name) || codexNames.has(base) ? `${base}-hub` : base;
 }
 
-/** Short digest of what would be launched or fetched. Environment values are excluded. */
-
-function launchKey(def: InventoryDefinition, credentialRevision?: string): string {
+/** Short digest of the saved connection; a changed setting or credential starts a new process. */
+function launchKey(
+  def: InventoryDefinition,
+  credentialRevision?: string,
+  launchCwd?: string,
+): string {
   return createHash("sha256")
     .update(
       JSON.stringify([
-        def.kind,
-        def.command,
-        def.args,
-        def.url,
+        mcpConnectionSettings(def),
+        def.profile?.id,
+        def.profile?.revision,
+        launchCwd,
         ...(credentialRevision ? [credentialRevision] : []),
       ]),
     )
@@ -721,5 +937,8 @@ function launchKey(def: InventoryDefinition, credentialRevision?: string): strin
     .slice(0, 10);
 }
 
-const cacheKeyFor = (def: InventoryDefinition, credentialRevision?: string) =>
-  `${def.name.slice(0, 40)}-${launchKey(def, credentialRevision)}`;
+const effectiveLaunchCwd = (def: InventoryDefinition, cwd?: string) =>
+  def.cwd ?? (sharingOf(def) !== "shared" && cwd ? cwd : homedir());
+
+const cacheKeyFor = (def: InventoryDefinition, credentialRevision?: string, cwd?: string) =>
+  `${def.name.slice(0, 40)}-${launchKey(def, credentialRevision, effectiveLaunchCwd(def, cwd))}`;

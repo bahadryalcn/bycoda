@@ -60,6 +60,7 @@ it("keeps requesting frames across blur and resumes after hiding without focus",
   vi.stubGlobal("cancelAnimationFrame", cancel);
   const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
   const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   try {
     act(() =>
       root.render(
@@ -77,7 +78,11 @@ it("keeps requesting frames across blur and resumes after hiding without focus",
       window.dispatchEvent(new Event("blur"));
     });
     expect(cancel).not.toHaveBeenCalled();
-    frame(700);
+    frame(performance.now());
+    // The wait for the next paint sleeps on a timer instead of taking every display frame.
+    vi.advanceTimersByTime(20);
+    expect(request).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(13);
     expect(request).toHaveBeenCalledTimes(2);
     hidden.mockReturnValue(true);
     act(() => {
@@ -92,6 +97,7 @@ it("keeps requesting frames across blur and resumes after hiding without focus",
     });
     expect(request).toHaveBeenCalledTimes(3);
   } finally {
+    vi.useRealTimers();
     hidden.mockRestore();
     hasFocus.mockRestore();
     vi.unstubAllGlobals();
@@ -113,26 +119,19 @@ it("draws a broken ring without turning arcs on error and shows the avatar initi
   expect(host.querySelector("[data-initial]")?.getAttribute("data-initial")).toBe("A");
 });
 
-it("states where audio goes only when it leaves this computer", () => {
+it("shows the latest spoken line below the call status", () => {
   const props = {
     artwork: "listening" as const,
     working: false,
     audioLevel: { current: 0.5 },
     statusText: "Listening",
     sessionStatusText: "",
-    privacy: "Audio is sent to the provider while voice is on.",
-    name: "Arif",
-    avatar: undefined,
     caption: "Latest spoken line",
     onStopWork: () => {},
   };
   act(() => root.render(createElement(VoiceCompanionStatus, props)));
-  expect(host.querySelector('[aria-label="Privacy"]')).not.toBeNull();
   expect(host.querySelector('[data-layout="stage"] [data-size="stage"]')).not.toBeNull();
   expect(host.textContent).toContain("Latest spoken line");
-
-  act(() => root.render(createElement(VoiceCompanionStatus, { ...props, privacy: "" })));
-  expect(host.querySelector('[aria-label="Privacy"]')).toBeNull();
 });
 
 it("shrinks the stage orb to the small size while it yields room to an error", () => {
@@ -142,7 +141,6 @@ it("shrinks the stage orb to the small size while it yields room to an error", (
     audioLevel: { current: 0 },
     statusText: "Ready to connect",
     sessionStatusText: "",
-    privacy: "",
     name: "Arif",
     avatar: undefined,
     caption: "",

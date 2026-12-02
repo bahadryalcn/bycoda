@@ -595,13 +595,11 @@ function DockAgentRow({
         }
         disabled={!openable}
         disabledReason={
-          openable
+          openable || agent.status === "done"
             ? undefined
-            : agent.status === "done"
-              ? t("Advice not shared by the provider")
-              : agent.status === "unanswered"
-                ? t("Claude continued without the advisor's answer")
-                : t("No advice to show yet")
+            : agent.status === "unanswered"
+              ? t("Claude continued without the advisor's answer")
+              : t("No advice to show yet")
         }
         data-dock-agent={agent.blockId}
         data-dock-agent-kind={agent.kind}

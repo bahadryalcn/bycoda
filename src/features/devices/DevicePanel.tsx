@@ -655,8 +655,11 @@ function DevicePanelSurface({
   });
   const streaming = !!liveStream.picture;
   const screenSize = liveStream.picture ?? imageSize;
+  // A video frame proves the stream is alive. Recovery of control needs a
+  // successful capture through the same Host request path as input.
+  const skipStillCapture = streaming && !connectionUnavailable;
   useEffect(() => {
-    if (!visible || !live || !selected || !status?.running || streaming) return;
+    if (!visible || !live || !selected || !status?.running || skipStillCapture) return;
     setLiveCaptureFailure(undefined);
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -705,7 +708,7 @@ function DevicePanelSurface({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [live, selected, capture, status?.running, visible, streaming]);
+  }, [live, selected, capture, status?.running, visible, skipStillCapture]);
   const action = (command: DeviceAction) => {
     const deviceId = selected;
     void execute(

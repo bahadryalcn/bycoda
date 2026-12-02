@@ -217,8 +217,10 @@ export function managementCommand(input: unknown, commandId: string) {
   return CommandDispatchParamsSchema.parse({ ...command, commandId });
 }
 export function describeManagementTool(action: string) {
+  if (action === "projects.organization.register")
+    return "Add an existing local folder to the project rail, or create and register a new local project. Use the exact owner-requested path or name. The app reviews the operation and applies its native file-access policy. In Assistant Room and Global voice, omit projectId. Read back the project directory after success.";
   if (action.startsWith("projects.organization."))
-    return "Read or change focused desktop project names, groups, folders and ordering. Read projects.organization.read first and pass its expectedRevision with an exact change; patch requires in-app owner approval. Reuse requestId and inspect projects.organization.status. Private/locked projects and cross-window source gates remain enforced.";
+    return "Read or change desktop project names, groups, tags, logos, icons, colors, backgrounds, session titles and folders. Read projects.organization.read first and pass its expectedRevision with an exact change; patch requires in-app owner approval. Reuse requestId and inspect projects.organization.status. Private/locked projects and cross-window source gates remain enforced.";
   if (action.startsWith("preferences."))
     return "Read or change application theme, density, language, voice preferences, chat message opacity and color, provider defaults and prompt templates through the connected desktop. Chat appearance is in application.chatMessages; the reading surface, text ink and file reference colors are in application.transcript. An Assistant Room uses its real thread identity. Use preferences.read revision as expectedRevision; patch requires exact in-app owner approval and retained requestId. Never enables microphone capture, changes credentials or installs runtimes.";
   if (action.startsWith("providers."))

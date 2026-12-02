@@ -109,6 +109,7 @@ async function startTurn(
     providerSessionId?: string;
     privateDelegateHistory?: boolean;
     privateDelegateReplay?: string;
+    launchInstructions?: string;
   } = {},
 ) {
   const events: HarnessEvent[] = [];
@@ -124,6 +125,7 @@ async function startTurn(
     providerAccountId: options.providerAccountId,
     privateDelegateHistory: options.privateDelegateHistory,
     privateDelegateReplay: options.privateDelegateReplay,
+    launchInstructions: options.launchInstructions,
     text: "explore the codebase",
     attachments: [],
     onEvent: (event) => {
@@ -322,6 +324,124 @@ beforeEach(() => {
 afterEach(async () => {
   await stopClaudeSession("s1");
   __claudeTestReset();
+});
+
+it("delivers bycoda guidance through Claude's system prompt on startup", async () => {
+  const hint = "Trusted bycoda test instructions.";
+  const { turn } = await startTurn("s1", { launchInstructions: hint });
+  const args = spawned[0];
+  expect(args[args.indexOf("--append-system-prompt") + 1]).toBe(hint);
+  expect(parse().find((entry) => entry.type === "user")?.message).toMatchObject({
+    content: [{ type: "text", text: "explore the codebase" }],
+  });
+  emit({ type: "result", subtype: "success", session_id: "sess_1" });
+  await turn;
+});
+
+it("rebinds a retained conversation when owner guidance changes", async () => {
+  const first = await startTurn("s1", { launchInstructions: "First owner instruction." });
+  emit({ type: "result", subtype: "success", session_id: "sess_1" });
+  await first.turn;
+  const next = await startTurn("s1", { launchInstructions: "Updated owner instruction." });
+  expect(spawned).toHaveLength(2);
+  expect(spawned[1]).toContain("--resume");
+  expect(spawned[1][spawned[1].indexOf("--append-system-prompt") + 1]).toBe(
+    "Updated owner instruction.",
+  );
+  expect(
+    parse()
+      .filter((entry) => entry.type === "user")
+      .at(-1)?.message,
+  ).toMatchObject({
+    content: [{ type: "text", text: "explore the codebase" }],
+  });
+  emit({ type: "result", subtype: "success", session_id: "sess_1" });
+  await next.turn;
+});
+
+it("automatically allows a verified Hub read and keeps approval for an unresolved write", async () => {
+  const { turn, events } = await startTurn("s1");
+  const request = (requestId: string, id: string) =>
+    emit({
+      type: "control_request",
+      request_id: requestId,
+      request: {
+        subtype: "can_use_tool",
+        tool_name: "mcp__bycoda-conversation__conversation_tools_call",
+        input: { id, input: {} },
+      },
+    });
+  invokeProviderCommand.mockResolvedValueOnce("read" as never);
+  request("hub-read", "conversation:notes.list");
+  await waitFor(
+    () =>
+      parse().some(
+        (entry) =>
+          (entry.response as { request_id?: string } | undefined)?.request_id === "hub-read",
+      ),
+    "read permission response",
+  );
+  expect(parse()).toContainEqual(
+    expect.objectContaining({
+      response: expect.objectContaining({
+        request_id: "hub-read",
+        response: expect.objectContaining({ behavior: "allow" }),
+      }),
+    }),
+  );
+  expect(events.some((event) => event.type === "approval.requested")).toBe(false);
+  request("hub-write", "conversation:notes.create");
+  await waitFor(
+    () => events.some((event) => event.type === "approval.requested"),
+    "write approval",
+  );
+  const approval = events.find((event) => event.type === "approval.requested")!;
+  respondClaudeApproval("s1", approval.requestId, "deny", approval.occurrenceId);
+  emit({ type: "result", subtype: "success", session_id: "sess_1" });
+  await turn;
+});
+
+it("lets a planning advisor message its parent through the exact Hub action", async () => {
+  const { turn } = await startTurn("s1", { intent: "plan" });
+  const decisions = [
+    ["parent-message", "conversation:agents.send", "parent", "allow"],
+    ["other-recipient", "conversation:agents.send", "other", "deny"],
+    ["other-write", "conversation:notes.create", "parent", "deny"],
+  ];
+  for (const [requestId, id, runId] of decisions) {
+    emit({
+      type: "control_request",
+      request_id: requestId,
+      request: {
+        subtype: "can_use_tool",
+        tool_name: "mcp__bycoda-conversation__conversation_tools_call",
+        input: { id, input: { runId, requestId: "fixture", message: "Question" } },
+      },
+    });
+  }
+  try {
+    for (const [requestId, , , behavior] of decisions) {
+      await waitFor(
+        () =>
+          parse().some(
+            (entry) =>
+              (entry.response as { request_id?: string } | undefined)?.request_id === requestId,
+          ),
+        "planning permission response",
+      );
+      expect(parse()).toContainEqual(
+        expect.objectContaining({
+          response: expect.objectContaining({
+            request_id: requestId,
+            response: expect.objectContaining({ behavior }),
+          }),
+        }),
+      );
+    }
+  } finally {
+    emit({ type: "result", subtype: "success", session_id: "sess_1" });
+    await turn;
+  }
 });
 
 describe("Claude private delegated history", () => {
@@ -2636,6 +2756,21 @@ describe("claude subagents", () => {
     await turn;
     expect(events).toContainEqual({ type: "session.error", message });
     expect(events).toContainEqual({ type: "usage.limited" });
+  });
+
+  it("emits a model credit hold for the Fable refusal", async () => {
+    const { events, turn } = await startTurn("s1");
+    const message = "Fable 5.2 requires usage credits. Switch to another model to continue.";
+    emit({
+      type: "result",
+      subtype: "success",
+      is_error: true,
+      api_error_status: 429,
+      result: message,
+    });
+    await turn;
+    expect(events).toContainEqual({ type: "session.error", message: `${message} (HTTP 429)` });
+    expect(events).toContainEqual({ type: "usage.limited", reason: "model-credits" });
   });
 
   it("does not end the turn on a subagent result", async () => {

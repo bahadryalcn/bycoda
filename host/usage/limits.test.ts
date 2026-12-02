@@ -6,6 +6,7 @@ import {
   readAccountQuota,
   readDesktopQuota,
   readUsageLimits,
+  type LimitsDeps,
 } from "./limits-report";
 import { setHostQuotaHistory, type QuotaHistoryStore } from "./quota-history";
 
@@ -144,6 +145,37 @@ it("records each new good reading once into the Host quota history, never pi acc
   } finally {
     setHostQuotaHistory(undefined);
   }
+});
+
+it("retries a Codex probe failure on explicit refresh while ordinary reads back off", async () => {
+  const fetchAccount = vi
+    .fn<LimitsDeps["fetchAccount"]>()
+    .mockResolvedValueOnce({ status: "error", error: "Codex usage probe timed out" })
+    .mockResolvedValueOnce({ status: "error", error: "429", retryAfterMs: 60_000 })
+    .mockResolvedValue({
+      status: "ok",
+      limits: parseCodexLimits({ primary: { usedPercent: 8, windowDurationMins: week } }),
+    });
+  let now = NOW;
+  const deps = {
+    environmentId: "codex-retry",
+    accounts: async () => ({}),
+    fetchAccount,
+    now: () => now,
+  };
+  const target = { provider: "codex" as const, accountId: "default" };
+  expect((await readDesktopQuota(deps, target, "read")).status).toBe("error");
+  expect((await readDesktopQuota(deps, target, "read")).status).toBe("error");
+  expect(fetchAccount).toHaveBeenCalledTimes(1);
+  expect((await readDesktopQuota(deps, target, "refresh")).error).toBe("429");
+  expect((await readDesktopQuota(deps, target, "refresh")).error).toBe("429");
+  expect(fetchAccount).toHaveBeenCalledTimes(2);
+  now += 60_000;
+  expect(await readDesktopQuota(deps, target, "refresh")).toMatchObject({
+    status: "ok",
+    weekly: { usedPercent: 8 },
+  });
+  expect(fetchAccount).toHaveBeenCalledTimes(3);
 });
 
 it("joins scoped reads, retains the timestamp on 429 and skips unrelated accounts", async () => {

@@ -92,7 +92,8 @@ describe("harness registry: reserved delegation keys", () => {
           sendTurn: async (input) => {
             expect(input.text).toBe("First message");
             expect(
-              input.runtimeInstructions?.includes("Host delegation is unavailable this turn"),
+              input.launchInstructions?.includes("Host delegation is unavailable this turn") ??
+                false,
             ).toBe(!ready);
             input.onAccepted?.();
           },

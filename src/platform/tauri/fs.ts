@@ -154,10 +154,12 @@ export type ProjectLocation = {
 export function resolveProjectLocation(
   path: string,
   identity?: string,
+  canonicalOnly?: boolean,
 ): Promise<ProjectLocation | null> {
   return invoke<ProjectLocation | null>("resolve_project_location", {
     path,
     identity: identity ?? null,
+    ...(canonicalOnly ? { canonicalOnly } : {}),
   });
 }
 
@@ -1105,8 +1107,18 @@ export function subscribeGitChanged(
   };
 }
 
-export function createPath(parent: string, name: string, isDir: boolean): Promise<string> {
-  return invoke<string>("create_path", { parent, name, isDir }).then(slash);
+export function createPath(
+  parent: string,
+  name: string,
+  isDir: boolean,
+  canonicalOnly?: boolean,
+): Promise<string> {
+  return invoke<string>("create_path", {
+    parent,
+    name,
+    isDir,
+    ...(canonicalOnly ? { canonicalOnly } : {}),
+  }).then(slash);
 }
 
 export const { renamePath, deletePath, copyPath, movePath } =

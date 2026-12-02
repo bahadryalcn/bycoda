@@ -80,7 +80,7 @@ SDKs and device tools must already be installed by the owner.
 
 ## Logs
 
-- Use `runtime_logs_read` (`bycoda-runtime-logs`) or `logs.read` (source `browser` or
+- Use `runtime-logs:read` or `conversation:logs.read` (source `browser` or
   `server`, with search and levels) to check errors after a change.
 - `logs.monitors.start` captures a URL's browser logs.
 - `resources.read` reads this machine's resource diagnostics (the Resources tool tab).

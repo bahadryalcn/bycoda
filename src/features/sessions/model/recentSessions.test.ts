@@ -54,6 +54,14 @@ function build(rows: StoredSessionRow[], liveInfos: LiveSessionInfo[] = [], limi
 }
 
 describe("buildRecentSessions", () => {
+  it.each(["stopped", "usage-limited"] as const)(
+    "shows a saved %s status before opening the transcript",
+    (issue) => {
+      const rows = [stored("saved", 100, { issue })];
+      expect(build(rows)[0].status).toBe(issue);
+      expect(build(rows, [live("saved", { status: "working" })])[0].status).toBe("working");
+    },
+  );
   it("shows saved interruption until a complete live transcript or active turn supersedes it", () => {
     const rows = [stored("cut", 100, { interrupted: true })];
     expect(build(rows)[0].status).toBe("interrupted");

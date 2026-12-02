@@ -5,6 +5,7 @@ import { HARNESS_TITLE } from "../../features/sessions/model/session";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
 import type { LiveSessionInfo } from "../../features/sessions/model/recentSessions";
 import type { LiveAgent } from "../../features/sessions/model/liveAgents";
+import { t } from "../../shared/i18n";
 
 export type TraySession = {
   id: string;
@@ -37,25 +38,35 @@ export function traySessions({
   const rows = new Map<string, TraySession>();
   const add = (
     row: Pick<LiveSessionInfo, "id" | "cwd" | "title" | "harness">,
-    status: TraySession["status"],
+    status: TraySession["status"] | "stopped" | "usage-limited",
     updatedAt: number,
   ) => {
     if (!projectKeys.has(pathKey(row.cwd))) return;
     const provider = HARNESS_TITLE[row.harness];
     const title = menuText(row.title ?? "", 48) || provider;
     const project = menuText(projectDisplayName(row.cwd), 24);
+    const settledLabel = {
+      stopped: t("Stopped"),
+      "usage-limited": t("Usage limit reached"),
+    };
+    const settled = status === "stopped" || status === "usage-limited";
+    const label = `${title} — ${project}${title === provider ? "" : ` · ${provider}`}`;
     rows.set(row.id, {
       id: row.id,
       key: ownedKeys[row.id] ?? row.id,
-      status,
+      status: settled ? "active" : status,
       updatedAt: Math.max(updatedAt, rows.get(row.id)?.updatedAt ?? 0),
       owned: Boolean(ownedKeys[row.id]),
-      label: `${title} — ${project}${title === provider ? "" : ` · ${provider}`}`,
+      label: settled ? `${settledLabel[status]} · ${label}` : label,
     });
   };
   for (const row of stored) {
     if (row.archived || row.draft || row.orchestrationLeadId) continue;
-    add(row, "active", row.lastActivityAt ?? row.updatedAt);
+    add(
+      row,
+      row.issue === "stopped" || row.issue === "usage-limited" ? row.issue : "active",
+      row.lastActivityAt ?? row.updatedAt,
+    );
   }
   // The native tray has no interrupted group; retain it as an active conversation.
   for (const row of live)

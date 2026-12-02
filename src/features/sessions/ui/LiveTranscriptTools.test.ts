@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { newSession, type Block } from "../model/session";
 import { SessionPane, type SessionPaneProps } from "./SessionPane";
+import { TranscriptPool, TranscriptPoolOutlet } from "./TranscriptPool";
 
 type Tool = { renders: number; blocks: Block[]; setLive: (live: boolean) => void };
 const tools = vi.hoisted((): { find: Tool; outline: Tool } => ({
@@ -55,27 +56,33 @@ let container: HTMLDivElement;
 
 const base = newSession("codex", "/fixture", "");
 const prompt: Block = { id: "u1", role: "user", text: "Go" };
-const stream = (text: string) =>
+const stream = (text: string, transcriptPool?: TranscriptPool, visible = true) =>
   act(async () =>
     root.render(
-      createElement(SessionPane, {
-        onFocus: noop,
-        onClose: noop,
-        onSubmit: noop,
-        onStop: noop,
-        onOpenFile: noop,
-        session: {
-          ...base,
-          id,
-          busy: true,
-          blocks: [prompt, { id: "a1", role: "assistant", text, streaming: true }],
-        },
-        visible: true,
-        focused: false,
-        inSplit: false,
-        composerFocused: false,
-        recents: [],
-      } as unknown as SessionPaneProps),
+      createElement(
+        Fragment,
+        null,
+        createElement(SessionPane, {
+          onFocus: noop,
+          onClose: noop,
+          onSubmit: noop,
+          onStop: noop,
+          onOpenFile: noop,
+          session: {
+            ...base,
+            id,
+            busy: true,
+            blocks: [prompt, { id: "a1", role: "assistant", text, streaming: true }],
+          },
+          visible,
+          focused: false,
+          inSplit: false,
+          composerFocused: false,
+          recents: [],
+          transcriptPool,
+        } as unknown as SessionPaneProps),
+        transcriptPool && createElement(TranscriptPoolOutlet, { pool: transcriptPool }),
+      ),
     ),
   );
 
@@ -109,3 +116,16 @@ it.each(["find", "outline"] as const)(
     expect(tool.blocks.at(-1)?.text).toBe("One two three four five");
   },
 );
+
+it("keeps pooled Host-backed transcripts current and respects pane visibility", async () => {
+  const pool = new TranscriptPool();
+  await stream("One", pool);
+  await stream("One two", pool);
+  const entry = () => pool.getSnapshot().find((item) => item.id === id);
+  expect(entry()?.rendered.props.blocks?.at(-1)?.text).toBe("One two");
+  await stream("One two", pool, false);
+  expect(entry()?.rendered.props.visible).toBe(false);
+  await stream("One two three", pool);
+  expect(entry()?.rendered.props.blocks?.at(-1)?.text).toBe("One two three");
+  await vi.waitFor(() => expect(container.textContent).toContain("One two three"));
+});

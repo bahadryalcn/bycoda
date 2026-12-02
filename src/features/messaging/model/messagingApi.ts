@@ -67,11 +67,13 @@ export function listThreadMessages(
   accountId: string,
   threadId: string,
   before?: string,
+  accountRevision?: number,
 ): Promise<ThreadMessagePage> {
   return invoke<ThreadMessagePage>("messaging_thread_messages", {
     accountId,
     threadId,
     before: before ?? null,
+    ...(accountRevision === undefined ? {} : { accountRevision }),
   });
 }
 

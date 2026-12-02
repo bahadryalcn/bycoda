@@ -113,6 +113,7 @@ export const HOST_COMMANDS = new Set([
   "replace_project",
   "cancel_project_search",
   "list_skills",
+  "list_skill_start_costs",
   "skill_policy_get",
   "skill_policy_set",
   "list_claude_commands",
@@ -157,6 +158,7 @@ export function runRemoteCommand(command: string, args: Record<string, unknown>)
  * addressed by the machine alone (an empty `cwd` means "no project"). */
 const MACHINE_COMMANDS = new Set([
   "list_skills",
+  "list_skill_start_costs",
   "skill_export",
   "skill_import",
   "skill_catalog_install",

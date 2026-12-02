@@ -19,21 +19,31 @@ const hub = {
   codexName: "arc-hub",
   url: "http://127.0.0.1:4555/mcp/ext/arc",
   kind: "stdio",
-  mode: "shared",
   sources: ["user"],
 } as const;
 const passthrough = {
   name: "uiarc",
   url: "https://uiarc.dev/api/mcp",
   kind: "http",
-  mode: "shared",
   sources: ["user"],
-  passthrough: { url: "https://uiarc.dev/api/mcp", headers: { "X-Team": "bycoda" } },
-} as const;
+  passthrough: {
+    url: "https://uiarc.dev/api/mcp",
+    headers: { "X-Team": "${TEAM_NAME}" },
+    aliases: { claude: ["uiarc"], codex: ["uiarc"], opencode: ["uiarc"] },
+  },
+};
 const external = parseExternalMcp({
   servers: [hub, passthrough],
   disable: { claude: ["rea"], codex: ["rea", "a.b"] },
 }) as ExternalMcp;
+
+it("leaves an HTTP passthrough in the provider's existing configuration", () => {
+  const publication = {
+    ...external,
+    servers: [{ ...external.servers[1], codexName: "remote-hub" }],
+  };
+  expect(codexExternalMcpArgs(publication)).toEqual([]);
+});
 
 it("builds OpenCode hub overrides with remote entries winning overlaps", () => {
   const config = opencodeConfigContent({
@@ -49,12 +59,6 @@ it("builds OpenCode hub overrides with remote entries winning overlaps", () => {
         enabled: true,
       },
       old: { type: "local", command: ["bycoda-hub-hosted"], enabled: false },
-      uiarc: {
-        type: "remote",
-        url: passthrough.url,
-        headers: passthrough.passthrough.headers,
-        enabled: true,
-      },
     },
   });
   expect(
@@ -111,7 +115,7 @@ describe("parseExternalMcp", () => {
     ).toBeUndefined();
     expect(
       parseExternalMcp({
-        servers: [hub, { ...passthrough, codexName: "arc-hub" }],
+        servers: [hub, { ...hub, name: "second" }],
         disable: { claude: [], codex: [] },
       }),
     ).toBeUndefined();
@@ -179,14 +183,19 @@ describe("Claude external MCP launch", () => {
     expect(config.mcpServers.uiarc).toEqual({
       type: "http",
       url: "https://uiarc.dev/api/mcp",
-      headers: { "X-Team": "bycoda" },
+      headers: { "X-Team": "${TEAM_NAME}" },
     });
     expect(JSON.stringify(args)).not.toMatch(/sk-|secret|token-value/i);
   });
 
   it("omits headers for passthrough servers that declare none and adds a config when none exists", () => {
     const plain = parseExternalMcp({
-      servers: [{ ...passthrough, passthrough: { url: "https://a.example/mcp" } }],
+      servers: [
+        {
+          ...passthrough,
+          passthrough: { url: "https://a.example/mcp", aliases: passthrough.passthrough.aliases },
+        },
+      ],
       disable: { claude: [], codex: [] },
     }) as ExternalMcp;
     expect(withExternalMcpArgs("claude", ["--print"], plain)).toEqual([
@@ -222,10 +231,6 @@ describe("Codex external MCP launch", () => {
       `mcp_servers.arc-hub.url=${JSON.stringify(hub.url)}`,
       "-c",
       'mcp_servers.arc-hub.bearer_token_env_var="BYCODA_CONVERSATION_TOKEN"',
-      "-c",
-      'mcp_servers.uiarc.url="https://uiarc.dev/api/mcp"',
-      "-c",
-      'mcp_servers.uiarc.http_headers={"X-Team"="bycoda"}',
     ]);
     expect(args.join(" ")).not.toContain("Bearer");
   });

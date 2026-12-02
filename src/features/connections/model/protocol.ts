@@ -272,6 +272,8 @@ export type HostSession = {
 };
 export type HostSessionSummary = Omit<HostSession, "session" | "blockRevisions"> & {
   providerHistory?: import("../../sessions").SessionProviderHistory;
+  /** Completed submitted turns' working time. Older Hosts omit it. */
+  workedMs?: number;
   /** Validated parent link; null marks an ordinary conversation. */
   delegationParent?:
     | import("../../../shared/model/host-contracts/delegation").DelegationParent

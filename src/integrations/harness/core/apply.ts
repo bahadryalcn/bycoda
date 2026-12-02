@@ -8,6 +8,7 @@ import {
 import {
   inlineVisualFromResult,
   isInlineVisualRenderTool,
+  mcpAppRefFromResult,
 } from "../../../features/sessions/model/inlineVisual";
 import { hasReadableText } from "../../../features/sessions/model/transcriptActivity";
 import { executionUserIndex } from "../../../features/sessions/model/executionTurn";
@@ -126,7 +127,7 @@ type ToolUpdatedEvent = Extract<HarnessEvent, { type: "tool.updated" }>;
  * True when `following` repeats `event` for the same call and only replaces its
  * output, so applying `event` first changes nothing the second update would not.
  */
-function isSupersededToolUpdate(event: ToolUpdatedEvent, following: HarnessEvent): boolean {
+export function isSupersededToolUpdate(event: ToolUpdatedEvent, following: HarnessEvent): boolean {
   return (
     following.type === "tool.updated" &&
     !!event.callId &&
@@ -515,12 +516,15 @@ export function applyHarnessEvent(
         ...session,
         usageLimit: {
           ...(event.resetsAt != null ? { resetsAt: event.resetsAt } : {}),
+          ...(event.reason ? { reason: event.reason } : {}),
           // Armed even before the reset time is known; a later lookup fills it in.
           // A repeated limit event keeps the choice already made for this one.
           resumeAtReset:
-            session.usageLimit?.resumeAtReset ??
-            options.resumeAtReset ??
-            loadAgentDefault("resumeAtReset"),
+            event.reason === "model-credits"
+              ? false
+              : (session.usageLimit?.resumeAtReset ??
+                options.resumeAtReset ??
+                loadAgentDefault("resumeAtReset")),
         },
       };
     case "interjection":
@@ -1339,8 +1343,13 @@ function upsertTool(
   },
 ): Session {
   const index = findToolIndex(session, patch);
+  const mcpApp =
+    !patch.streaming && (patch.status === "completed" || patch.status === "success")
+      ? mcpAppRefFromResult(patch.detail)
+      : undefined;
   const inlineVisual =
-    !patch.streaming &&
+    mcpApp ??
+    (!patch.streaming &&
     !patch.detailTruncated &&
     // The title may be a friendly label ("visuals render"); the kind keeps the raw tool name.
     (isInlineVisualRenderTool(
@@ -1351,7 +1360,7 @@ function upsertTool(
       )) &&
     !/error|fail|reject|cancel/i.test(patch.status ?? "")
       ? inlineVisualFromResult(patch.detail)
-      : undefined;
+      : undefined);
   const prompt = capAgentPrompt(patch.agentPrompt);
   if (index < 0) {
     const capped = capToolDetailMeta(patch.detail);
@@ -1788,6 +1797,7 @@ function finalToolLabel(
   title: string | undefined,
   preview?: ToolPreview,
 ): string {
+  if (preview?.actionTitle) return preview.actionTitle;
   const path = preview?.path ? displayPath(preview.path, session.cwd) : preview?.fileName;
   return (
     composeToolTitle({

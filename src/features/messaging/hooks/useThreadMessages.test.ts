@@ -46,7 +46,7 @@ it("pages earlier messages in and keeps them across a refresh and a sent reply",
     expect(result.hasEarlier).toBe(true);
 
     await act(async () => result.loadEarlier());
-    expect(list).toHaveBeenLastCalledWith("acct", "t", "before-c");
+    expect(list).toHaveBeenLastCalledWith("acct", "t", "before-c", undefined);
     expect(ids()).toEqual(["a", "b", "c", "d"]);
     // The oldest page has no cursor: the history is complete.
     expect(result.hasEarlier).toBe(false);

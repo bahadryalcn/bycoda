@@ -11,6 +11,14 @@ import {
   saveDecorativeMotionEnabled,
 } from "../../settings/model/decorativeMotion";
 
+// These tests hand the loop its frames themselves; the wait between paints has its own test.
+vi.mock("../../../shared/lib/pacedFrame", () => ({
+  requestPacedFrame: (callback: FrameRequestCallback) => {
+    const frame = requestAnimationFrame(callback);
+    return () => cancelAnimationFrame(frame);
+  },
+}));
+
 let root: Root;
 let container: HTMLDivElement;
 let observerCallback: (entries: { isIntersecting: boolean }[]) => void;

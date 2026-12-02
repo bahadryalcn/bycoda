@@ -202,7 +202,7 @@ export type SentSecondOpinion = SecondOpinionMeta & {
 /** A mid-turn interjection the harness asked to surface, e.g. OMP advisor notes. */
 export type { InterjectionMeta, InterjectionSeverity } from "../../../shared/model/interjection";
 
-export type ToolPreviewKind = "read" | "write" | "shell" | "search";
+export type ToolPreviewKind = "read" | "write" | "shell" | "search" | "other";
 
 export type ToolPreviewLineKind = "add" | "del" | "context";
 
@@ -222,6 +222,8 @@ export type ToolFileChange = {
 export type ToolPreview = {
   kind: ToolPreviewKind;
   title?: string;
+  /** Resolved action title for an MCP Hub dispatcher call. */
+  actionTitle?: string;
   path?: string;
   fileName?: string;
   startLine?: number;
@@ -375,6 +377,8 @@ export type MessageQueueStatus = "active" | "paused" | "resuming" | "restored";
 
 /** The provider stopped the last turn at a usage limit. */
 export type UsageLimit = {
+  /** The selected model needs usage credits. The account can still run other models. */
+  reason?: "model-credits";
   /** Epoch ms when the provider's window resets, once known. */
   resetsAt?: number;
   /** Send a continue turn once the window resets. */

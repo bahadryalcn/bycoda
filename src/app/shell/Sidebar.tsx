@@ -2,7 +2,6 @@ import { globalSessionKey } from "../../features/sessions/model/globalRecentSess
 import { isProjectlessCwd } from "../../features/sessions/model/recentSessions";
 import { errorText } from "../../shared/lib/errors";
 import { CheckboxMark } from "../../shared/ui/Checkbox";
-import { actionContentAttributes } from "../../shared/ui/ActionHost";
 import { surfaceAttributes } from "../../shared/ui/Surface";
 import { Text } from "../../shared/ui/Text";
 import { LiveText } from "../../shared/ui/LiveText";
@@ -88,6 +87,10 @@ import {
 } from "./sidebarSurfaces";
 import { RelativeSessionTime } from "./RelativeSessionTime";
 import { SessionDetailTimes } from "./SessionDetailTimes";
+import {
+  SessionProviderMarks,
+  SessionProviderTimeline,
+} from "../../features/sessions/ui/SessionProviderMarks";
 import { useMinuteNow } from "../../shared/hooks/useMinuteNow";
 import { SIDE_BY_SIDE_LIMIT } from "../../features/workspace/model/workspaceTabGroups";
 import { SearchInput, SearchInputGroup } from "../../shared/ui/SearchInput";
@@ -136,7 +139,6 @@ import {
   DashboardSquare,
   Bot,
   CircleDot,
-  Clock,
   FileScript,
   FolderTree,
   GitBranch,
@@ -210,10 +212,6 @@ import {
   isConnectionFailure,
 } from "../../features/connections/model/remoteFailure";
 import {
-  useRecordedModelName,
-  useResolvedModelName,
-} from "../../features/sessions/model/reactiveReads";
-import {
   type SessionListDensity,
   useSessionListDisplay,
 } from "../../features/sessions/model/sessionListDisplay";
@@ -232,7 +230,6 @@ import { LOADING_DELAY_MS } from "../../shared/hooks/useDelayedVisible";
 import "./sessionList.css";
 import type { OpenFileFn } from "../../features/search/model/search";
 import { sessionDisplayTitle } from "../../features/sessions/model/session";
-import { MiddleTruncate } from "../../shared/ui/MiddleTruncate";
 import { nextUnseenFinishedSessions } from "../../features/sessions/model/sessionDone";
 import { orchestrationTaskLabelCode } from "../../features/orchestration/model/orchestrationSummary";
 import { orchestrationTaskLabelTextWith } from "../../features/orchestration/ui/orchestrationTaskLabelText";
@@ -285,8 +282,10 @@ import {
   saveReminderSessionsCollapsed,
   saveSessionFolders,
   setFolderCollapsed,
+  setFolderBackground,
   setFolderColor,
   setFolderCustomColor,
+  setFolderIcon,
   subscribeSessionFolders,
   ungroupedSessions,
   type SessionFolder,
@@ -306,6 +305,11 @@ import {
 } from "./sessionListWindow";
 import { SessionFolderListHeader, SessionGroupListRow } from "./SessionFolderListRows";
 import { SessionListItem } from "./SessionListItem";
+import {
+  SessionAppearanceMark,
+  SessionAppearanceTag,
+  useSessionAppearance,
+} from "../../features/sessions/ui/sessionAppearanceMarks";
 import {
   GlobalSessionListWindow,
   globalSectionNavigationKeys,
@@ -333,13 +337,11 @@ import {
   type GlobalSessionListView,
   type SessionSidebarFilters,
 } from "../../features/sessions/model/sessionFilters";
-import { HARNESS_TITLE } from "../../features/sessions/model/session";
 import type { HarnessId, LinkedWorkItem } from "../../features/sessions/model/session";
 import type { LiveAgent } from "../../features/sessions/model/liveAgents";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
 import type { SettingsSectionId } from "../../features/settings/model/settings";
 import type { InstalledUpdate } from "../model/updateNotice";
-import { TAB_GROUP_COLORS } from "../../features/workspace/model/tabGroups";
 import { useDragResize } from "../../shared/hooks/useDragResize";
 import { sidePaneMaxWidth } from "./sidePaneWidth";
 import { useGitFileStatuses } from "../../features/source-control/hooks/useGitFileStatuses";
@@ -352,7 +354,6 @@ import { useSessionListMotion } from "./useSessionListMotion";
 import { useSingleFlight } from "./useSingleFlight";
 import { useSessionSelection } from "./useSessionSelection";
 import { useAnimatedReorder } from "../../shared/hooks/useAnimatedReorder";
-import { normalizeHex } from "../../shared/lib/colorUtils";
 import {
   useVisibleProjects,
   useGroupLock,
@@ -371,7 +372,7 @@ import {
   sameProjectPath,
   type RecentProject,
 } from "../../features/projects/model/recents";
-import { ColorPickerPopover, ColorSwatchRow } from "../../shared/ui/ColorPickerPopover";
+import { SessionFolderAppearanceMenu } from "../../features/sessions/ui/SessionFolderAppearanceMenu";
 import { ExplorerMenu, type ExplorerMenuItem } from "../../features/files/ui/ExplorerMenu";
 import { FileTree } from "../../features/files/ui/FileTree";
 import {
@@ -2944,16 +2945,6 @@ function SidebarComponent({
     }
   };
 
-  const onFolderColorChange = (colorIndex: number | null) => {
-    if (!folderMenu) return;
-    commitSessionFolders(setFolderColor(sessionFolders, folderMenu.folderId, colorIndex));
-  };
-
-  const onFolderCustomColorChange = (color: string) => {
-    if (!folderMenu) return;
-    commitSessionFolders(setFolderCustomColor(sessionFolders, folderMenu.folderId, color));
-  };
-
   const summaryById = useMemo(
     () => new Map(listedSessions.map((session) => [session.id, session])),
     [listedSessions],
@@ -4746,14 +4737,34 @@ function SidebarComponent({
           y={folderMenu.y}
           items={folderMenuItems}
           ariaLabel={t("Folder actions")}
-          width={260}
+          width={300}
           header={
-            <FolderColorSwatches
-              colorIndex={menuFolder?.colorIndex}
-              customColor={menuFolder?.customColor}
-              onChange={onFolderColorChange}
-              onCustomChange={onFolderCustomColorChange}
-            />
+            menuFolder ? (
+              <SessionFolderAppearanceMenu
+                key={menuFolder.id}
+                folder={menuFolder}
+                onColor={(value) =>
+                  commitSessionFolders(
+                    setFolderColor(sessionFoldersRef.current, menuFolder.id, value),
+                  )
+                }
+                onCustomColor={(value) =>
+                  commitSessionFolders(
+                    setFolderCustomColor(sessionFoldersRef.current, menuFolder.id, value),
+                  )
+                }
+                onIcon={(value) =>
+                  commitSessionFolders(
+                    setFolderIcon(sessionFoldersRef.current, menuFolder.id, value),
+                  )
+                }
+                onBackground={(value) =>
+                  commitSessionFolders(
+                    setFolderBackground(sessionFoldersRef.current, menuFolder.id, value),
+                  )
+                }
+              />
+            ) : undefined
           }
           onPick={onFolderMenuPick}
           onClose={() => setFolderMenu(null)}
@@ -5908,35 +5919,6 @@ function markSessionListTarget(target: SessionListDropTarget | null) {
   setDropIndicator(scope?.querySelector<HTMLElement>("[data-folder-row]") ?? null, "inside");
 }
 
-function FolderColorSwatches({
-  colorIndex,
-  customColor,
-  onChange,
-  onCustomChange,
-}: {
-  colorIndex: number | undefined;
-  customColor: string | undefined;
-  onChange: (index: number | null) => void;
-  onCustomChange: (color: string) => void;
-}) {
-  useLocale();
-  const paletteColor = colorIndex != null ? TAB_GROUP_COLORS[colorIndex] : TAB_GROUP_COLORS[0];
-  const pickerValue = customColor ?? normalizeHex(paletteColor ?? TAB_GROUP_COLORS[0]);
-  return (
-    <div className="px-1 py-1">
-      <ColorSwatchRow
-        colors={TAB_GROUP_COLORS}
-        colorIndex={colorIndex}
-        customColor={customColor}
-        customPickerOpen
-        customHighlighted={customColor != null}
-        onPickIndex={(index) => onChange(index === 0 ? null : index)}
-      />
-      <ColorPickerPopover value={pickerValue} onChange={onCustomChange} />
-    </div>
-  );
-}
-
 const SESSION_PREFETCH_DELAY_MS = 120;
 /** Rows created this recently slide in; older ones are just being listed. */
 
@@ -6088,7 +6070,11 @@ const SessionCard = memo(function SessionCard({
   const t = useT();
   const projectless = !!projectlessMachineSession(session.cwd);
   const project = useSessionProjectAppearance(projectless ? "~" : session.cwd);
+  const appearance = useSessionAppearance(
+    isRemoteProjectPath(session.cwd) ? undefined : session.id,
+  );
   const providerHistory = sessionProviderHistory(session);
+  const format = useFormat();
   const skipClickUntil = useRef(0);
   const skipNextClick = useRef(false);
   const cancelSessionDrag = useRef<(() => void) | null>(null);
@@ -6134,16 +6120,12 @@ const SessionCard = memo(function SessionCard({
     ? t("Worktree unavailable")
     : formatGitLabel(session.repo, session.branch);
   const compact = density === "compact";
-  // Reactive lookups: the live model catalog changes outside React.
-  const recordedModel = useRecordedModelName(
-    providerHistory.activeModel,
-    providerHistory.activeHarness,
-  );
-  const sessionModel = useResolvedModelName(
-    providerHistory.activeHarness === session.harness ? session.harness : undefined,
-    session.model,
-  );
-  const model = recordedModel ?? sessionModel ?? HARNESS_TITLE[providerHistory.activeHarness];
+  const detailed = density === "detailed";
+  const lastActivity = format.formatDate(session.lastActivityAt ?? session.updatedAt, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  const worked = session.workedMs;
   const worktree = !!session.worktreeCwd && !session.worktreeRemoved;
   // Standard rows name the branch only; detailed rows add the repository only when it
   // differs from the project already named above the title (owner 2026-11-04: the
@@ -6166,11 +6148,8 @@ const SessionCard = memo(function SessionCard({
   });
   const working = statusKind === "working" || statusKind === "waiting";
   const idle = statusKind === "idle";
-  const detailPath = projectless
-    ? (remoteMachineName ?? t("Remote computer"))
-    : session.worktreeCwd && worktree
-      ? session.worktreeCwd
-      : session.cwd;
+  const rowPath = (worktree && session.worktreeCwd) || session.cwd;
+  const detailPath = parseRemotePath(rowPath)?.hostPath ?? rowPath;
   const status = (
     <SessionRowStatus
       kind={statusKind}
@@ -6681,54 +6660,28 @@ const SessionCard = memo(function SessionCard({
   const remoteSession = isRemoteProjectPath(session.cwd);
   const remoteLabel = copyMachine?.label || remoteMachineName || t("On another machine");
   const MachineIcon = copyMachine?.local ? Laptop : Server;
-  const modelLabel =
-    showModel || remoteSession || copyMachine ? (
-      <span
-        data-session-row-model={showModel ? "" : undefined}
-        {...actionContentAttributes(
-          { phase: projectGrouped ? "interaction" : "always", display: "flex" },
-          "flex shrink-0 items-center gap-1.5",
-        )}
-        aria-label={showModel ? model : undefined}
+  const machineMark =
+    remoteSession || copyMachine ? (
+      <Text
+        role="img"
+        aria-label={remoteLabel}
+        size="caption"
+        tone="secondary"
+        className="flex shrink-0 items-center gap-1"
       >
-        {showModel ? (
-          <span className="sr-only">
-            <SessionSearchText text={model} />
-          </span>
-        ) : null}
-        {remoteSession || copyMachine ? (
-          <Tooltip details={[remoteLabel]} asChild>
-            <Text role="img" aria-label={remoteLabel} size="inherit" tone="secondary">
-              <MachineIcon className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden="true" />
-            </Text>
-          </Tooltip>
-        ) : null}
-        {showModel &&
-          providerHistory.providers.map((harness) => (
-            <Tooltip key={harness} label={HARNESS_TITLE[harness]}>
-              <Text
-                as="span"
-                size="inherit"
-
-                data-session-provider={harness}
-                data-provider-active={harness === providerHistory.activeHarness ? "true" : "false"}
-
-                tone={harness === providerHistory.activeHarness ? "primary" : "muted"}
-                className={
-                  harness === providerHistory.activeHarness
-                    ? undefined
-                    : "session-provider-inactive"
-                }
-              >
-                <HarnessIcon
-                  harness={harness}
-                  className={`${compact ? "icon-xs" : "icon-md"} shrink-0`}
-                />
-              </Text>
-            </Tooltip>
-          ))}
-      </span>
+        <MachineIcon className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden="true" />
+        {compact ? null : (
+          <Text truncate size="inherit" tone="inherit">
+            {remoteLabel}
+          </Text>
+        )}
+      </Text>
     ) : null;
+  const providerMarks = showModel ? (
+    <span data-session-row-model className="flex shrink-0">
+      <SessionProviderMarks history={providerHistory} maximum={compact ? 3 : detailed ? 6 : 4} />
+    </span>
+  ) : null;
   const BranchIcon = worktree ? FolderTree : GitBranch;
   const branchLabel =
     showBranch && !compact && branchText ? (
@@ -6739,18 +6692,16 @@ const SessionCard = memo(function SessionCard({
         className="session-row-branch flex min-w-0 items-center gap-1"
       >
         <span className="sr-only">{worktree ? t("Worktree") : t("Branch")}</span>
+        <BranchIcon className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden="true" />
         <Text as="span" truncate size="inherit" tone="inherit">
           <SessionSearchText text={branchText} />
         </Text>
       </Text>
     ) : null;
-  // The Pinned section names the state, so its cards keep their project mark at rest.
-  const markPinned = session.pinned && !compact && !inPinnedSection && !showProjectAppearance;
-  const pinAction = (className?: string) =>
+  const pinAction = () =>
     onPin ? (
       <InlineAction
-        className={className}
-        reveal={markPinned ? "always" : "interaction"}
+        reveal="interaction"
         label={session.pinned ? t("Unpin") : t("Pin")}
         aria-pressed={!!session.pinned}
         motion="none"
@@ -6769,16 +6720,12 @@ const SessionCard = memo(function SessionCard({
       </InlineAction>
     ) : null;
   // Only the idle timestamp can yield. In compact rows, trailing badges share its line.
-  const trailingActionCount = [
-    compact && onPin,
-    settleable || settleCommand,
-    onArchive,
-    onDelete,
-  ].filter(Boolean).length;
+  const trailingActionCount = [onPin, settleable || settleCommand, onArchive, onDelete].filter(
+    Boolean,
+  ).length;
   const timeYields =
     trailingActionCount > 0 &&
     idle &&
-    (compact || !projectGrouped) &&
     (!compact || (!linkedWorkItem && !session.automationId && !orchestration));
   const statusSlot = (
     <span className="flex shrink-0 items-center gap-1.5">
@@ -6798,10 +6745,10 @@ const SessionCard = memo(function SessionCard({
   const rowCommands = (
     <span
       data-session-row-actions
-      data-action-slot="collapse"
+      data-action-slot={timeYields || compact ? "collapse" : undefined}
       className={`relative flex shrink-0 items-center ${compact ? "" : "gap-0"}`}
     >
-      {compact ? pinAction() : null}
+      {pinAction()}
       {settleCommand ? (
         <SessionSettleButton command={settleCommand} title={title} />
       ) : settleable ? (
@@ -6919,7 +6866,7 @@ const SessionCard = memo(function SessionCard({
         selected={isSelected || isActive}
         padding={cardPadding}
         hoverReveal
-        ground={showProjectAppearance ? project.backgroundColor : undefined}
+        ground={appearance.ground ?? (showProjectAppearance ? project.backgroundColor : undefined)}
         data-session-card={session.id}
         data-session-density={density}
         data-orchestration-card={orchestration ? "true" : undefined}
@@ -6956,41 +6903,10 @@ const SessionCard = memo(function SessionCard({
       >
         {/* The landing mark (line, group frame) is drawn on this card by setDropIndicator. */}
         {/* Actions sit beside the row's button, never inside it. */}
-        {!compact && !projectGrouped ? (
-          <Text
-            data-session-row-project
-            size="caption"
-            tone="secondary"
-            className="relative flex min-h-5 min-w-0 items-center gap-1.5"
-          >
-            <span
-              data-session-project-slot
-              data-pinned={markPinned ? "true" : undefined}
-              className="session-project-slot relative grid size-5 shrink-0 place-items-center"
-            >
-              <span
-                data-session-project-mark
-                {...actionContentAttributes(
-                  {
-                    phase: onPin ? "rest" : "always",
-                    hide: "visibility",
-                    hidden: markPinned && !!onPin,
-                  },
-                  "col-start-1 row-start-1",
-                )}
-              >
-                {project.icon}
-              </span>
-              {pinAction("col-start-1 row-start-1")}
-            </span>
-            <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
-              <SessionSearchText text={project.name} />
-            </Text>
-            {rowCommands}
-            {statusSlot}
-          </Text>
-        ) : null}
-        <span className="relative flex min-h-5 min-w-0 items-center gap-1.5">
+        <span
+          data-session-row-header
+          className="relative flex min-h-5 min-w-0 items-center gap-1.5"
+        >
           {renameEditor ?? (
             <Button
               variant="item"
@@ -7035,9 +6951,16 @@ const SessionCard = memo(function SessionCard({
                   className="shrink-0"
                 />
               ) : null}
-              {compact && session.pinned && !inPinnedSection && !showProjectAppearance ? (
+              {session.pinned && !inPinnedSection ? (
                 <Pin className="icon-xs shrink-0" tone="secondary" strokeWidth={1.75} />
               ) : null}
+              <SessionAppearanceMark
+                id={session.id}
+                logo={appearance.value?.logo}
+                icon={appearance.value?.icon}
+                color={appearance.color}
+                active={working}
+              />
               <ClampText
                 as="span"
                 lines={1}
@@ -7050,31 +6973,53 @@ const SessionCard = memo(function SessionCard({
               >
                 <SessionSearchText text={title} />
               </ClampText>
+              {compact && appearance.value?.tag ? (
+                <SessionAppearanceTag tag={appearance.value.tag} />
+              ) : null}
               <AssistantManagedBadge
                 management={session.managedBy}
                 compact
                 local={!remoteSession}
               />
               <BackgroundSessionMark owner={session.backgroundOwner} />
-              {compact ? modelLabel : null}
-              {compact ? statusSlot : null}
+              {compact ? machineMark : null}
+              {compact ? providerMarks : null}
             </Button>
           )}
           {compact ? actions : null}
-          {compact ? rowCommands : null}
-          {!compact && projectGrouped ? statusSlot : null}
+          {rowCommands}
+          {statusSlot}
         </span>
         {!compact
           ? metaLine(
               <>
+                {showProjectAppearance && !projectGrouped && !projectless ? (
+                  <Text truncate size="caption" tone="secondary">
+                    <SessionSearchText text={project.name} />
+                  </Text>
+                ) : null}
                 {branchLabel}
+                {machineMark}
+                {appearance.value?.tag ? <SessionAppearanceTag tag={appearance.value.tag} /> : null}
                 <span className="min-w-0 flex-1" />
                 {actions}
-                {modelLabel}
-                {projectGrouped ? rowCommands : null}
+                {detailed ? null : providerMarks}
               </>,
             )
           : null}
+        {detailed ? (
+          <span
+            data-session-row-worked
+            className="flex min-h-5 min-w-0 items-center justify-between gap-1.5"
+          >
+            <Text truncate size="caption" tone="secondary">
+              {worked === undefined
+                ? lastActivity
+                : t("{p0} worked", { p0: format.formatDuration(worked) })}
+            </Text>
+            {providerMarks}
+          </span>
+        ) : null}
         {titleFeedback ? (
           <div data-no-drag className="min-w-0">
             {titleFeedback}
@@ -7123,115 +7068,45 @@ const SessionCard = memo(function SessionCard({
           side="right"
           align="start"
           {...detailTooltipFrame}
-          maxHeight={280}
+          maxHeight={400}
           role="tooltip"
           id={detailId}
           restoreFocus={false}
         >
-          <ClampText
-            as="p"
-            lines={2}
-            expandable={false}
-            size="secondary"
-            tone="primary"
-            weight="medium"
-            leading="snug"
-            className="break-words"
-          >
+          <Text as="p" size="secondary" weight="medium" className="min-w-0 break-words">
             {title}
-          </ClampText>
-          {/* Every row shares one icon column, so labels line up like the list rows. */}
-          <DescriptionList hideTerms size="sm" className="mt-2 items-center gap-y-1.5">
-            <DescriptionItem
-              term={t("Project")}
-              icon={
-                showProjectAppearance ? (
-                  project.icon
-                ) : (
-                  <FolderTree className="icon-xs shrink-0" aria-hidden="true" />
-                )
-              }
-            >
-              <Text as="span" truncate size="inherit" tone="primary" className="min-w-0">
-                {projectless ? t("No project") : project.name}
-              </Text>
-              {/* The full location sits under the name; a long path keeps its last folder. */}
-              <Text
-                size="micro"
-                tone="muted"
-                className="col-start-2 -mt-1 min-w-0 overflow-hidden"
-                dir="auto"
-              >
-                <MiddleTruncate mode="path" title={false}>
-                  {detailPath}
-                </MiddleTruncate>
-              </Text>
-            </DescriptionItem>
-            {branchText ? (
-              <DescriptionItem
-                term={worktree ? t("Worktree") : t("Branch")}
-                icon={<BranchIcon className="icon-xs shrink-0" strokeWidth={1.75} />}
-              >
-                <Text as="span" truncate size="inherit" tone="inherit" className="min-w-0">
-                  {gitLabel}
-                </Text>
+          </Text>
+          <DescriptionList size="sm" className="mt-2">
+            {machineMark ? (
+              <DescriptionItem term={t("Computer")}>{remoteLabel}</DescriptionItem>
+            ) : null}
+            {compact && branchText ? (
+              <DescriptionItem term={worktree ? t("Worktree") : t("Branch")}>
+                {gitLabel}
               </DescriptionItem>
             ) : null}
-            <DescriptionItem
-              term={t("Model")}
-              icon={
-                <HarnessIcon harness={providerHistory.activeHarness} className="icon-xs shrink-0" />
-              }
-            >
-              <Text as="span" truncate size="inherit" tone="inherit" className="min-w-0">
-                {model}
-              </Text>
-            </DescriptionItem>
-            {providerHistory.handedOffFrom ? (
-              <DescriptionItem term={t("Provider")} icon={<Share className="icon-xs shrink-0" />}>
-                <Text size="inherit" tone="inherit" truncate className="min-w-0">
-                  {t("Handed off from {p0}", {
-                    p0: HARNESS_TITLE[providerHistory.handedOffFrom],
-                  })}
+            <DescriptionItem term={t("Last activity")}>{lastActivity}</DescriptionItem>
+            {!projectless && detailPath ? (
+              <DescriptionItem term={t("Working directory")}>
+                <Text
+                  as="span"
+                  size="inherit"
+                  tone="inherit"
+                  className="min-w-0 break-words"
+                  dir="auto"
+                >
+                  {detailPath}
                 </Text>
               </DescriptionItem>
             ) : null}
           </DescriptionList>
-          <SessionDetailTimes
-            session={session}
-            runningSince={statusKind === "working" ? startedAt : undefined}
-          />
-          <Text
-            as="div"
-            size="caption"
-            tone="secondary"
-            {...surfaceAttributes(
-              { frame: "pane", edge: "top" },
-              "mt-2.5 flex min-w-0 items-center gap-2 pt-2",
-            )}
-          >
-            <span className="sr-only">{t("Status")}</span>
-            {idle ? (
-              <span className="flex min-w-0 items-center gap-1.5 tabular-nums">
-                <Clock className="icon-xs shrink-0" strokeWidth={1.75} />
-                <RelativeSessionTime at={session.lastActivityAt ?? session.updatedAt} />
-              </span>
-            ) : (
-              <>
-                {status}
-                {working ? null : (
-                  <Text
-                    size="inherit"
-                    tone="muted"
-                    className="ml-auto flex shrink-0 items-center gap-1 tabular-nums"
-                  >
-                    <Clock className="icon-xs shrink-0" strokeWidth={1.75} />
-                    <RelativeSessionTime at={session.lastActivityAt ?? session.updatedAt} />
-                  </Text>
-                )}
-              </>
-            )}
-          </Text>
+          {!detailed || worked === undefined ? (
+            <SessionDetailTimes
+              session={session}
+              runningSince={statusKind === "working" ? startedAt : undefined}
+            />
+          ) : null}
+          {showModel ? <SessionProviderTimeline history={providerHistory} /> : null}
         </Popover>
       ) : null}
       {orchestration

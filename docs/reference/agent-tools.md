@@ -6,25 +6,21 @@ permissions and target identity. Metadata never grants authority.
 
 ## Discovery
 
-`tools.search` returns bounded summaries filtered by query, group or family.
-`group` selects a transport (`conversation`, `social`, `runtime-logs`); `family`
-selects an exact domain such as `sessions`, `providers` or `browser`. For free-text
-discovery, use `query` and omit filters when unsure. Invalid groups are rejected
-with allowed values and correction guidance; they never broaden a request.
-`tools.describe` returns complete schemas and management metadata for up to four
-namespaced IDs or exact tool names. Its JSON document may span chunks: concatenate
-`content` in cursor order until `nextCursor` is null before parsing. Cursors are
-bound to the request and catalog revision. `tools.status` reports declared support
-and explicit capability evidence. A missing domain probe remains `unknown`.
+HTTP and stdio publish `conversation_tools_search`, `conversation_tools_describe`
+and `conversation_tools_call`. Search ranks exact IDs, action names and text
+matches across the caller's built-in groups and indexed external MCP tools.
+It returns complete schemas within the page budget and describe IDs for larger
+contracts. Unindexed connections have their own cursor and can be indexed by
+describing the connection ID. Search reads cache metadata and starts no servers.
+Describe accepts up to four tool IDs. Append its ordered JSON `content` chunks
+until `nextCursor` is null before parsing. Cursors bind to the catalog revision.
+Call takes `{ id, input }` and an optional `requestId` for retryable actions.
+The Host dispatches through the existing action validators and execution gates.
+The session CLI accepts `<group> search`, `<group> describe` and `<group> call`
+with the corresponding JSON arguments on stdin.
 `tools.selfCheck` (Assistant Room and voice only) is a read-only self-check: 25 tools
 per page with `allowed`, `requiresProject`, `approvalRequired`, `portPresent` and the
 last failure code since Host start (`lastError`, per project scope). It runs nothing.
-
-Legacy `tools.list` and direct tool names remain supported. Search/description
-does not dynamically register native tools with a provider. Current session
-discovery can describe all three built-in groups; this is not proof that all
-groups are offered or connected. External MCP discovery includes only the
-credential's existing allowlisted operations and read/write scopes.
 
 `host/conversation/tool-management.ts` owns the pure metadata/projection logic. Catalog inputs
 remain in the owning schema modules. The management contract distinguishes
@@ -32,23 +28,33 @@ legacy authorization scope, effects, identity-bound retry, preconditions,
 readback, cancellation, presentation and capability evidence. Unknown extensions
 are explicitly unsupported until reviewed. Full domain validators remain in force.
 
-## Workflows and providers
+## Session guidance and providers
 
-`toolWorkflowGuidance.ts` states only the shared contract (status before action,
-identity-bound retry, native approvals) plus one line each for discovery, browser
-preview, visuals, Social and Runtime Logs. Per-tool rules belong in the tool
-description returned by `tools.describe`, never in the runtime hint: every provider
-reads the hint once per thread, so it introduces the tools and lets the model decide
-when to use them. `runtimeGuidance.ts` delivers the versioned content through the
-existing desktop/headless pipeline and provider/account fingerprints. Native slash
-commands and Codex Plan instructions retain their existing behavior. Bridge presence
-means offered transport metadata, not a ready browser/device or authorized external
-action. Workflow guidance is context, never new permission.
+`src/shared/model/bycoda-tool-guidance.ts` owns the common startup rules. Session
+credentials receive them through the runtime. External MCP grants receive guidance
+for their exposed groups during initialization. The startup sentence points at
+Hub search. Tool descriptions and schemas carry the action requirements.
 
-`host/bykit/bykit-hint.ts` appends the short `bykit` guidance block (at most six lines: the strict
-no-write-scripts rule and the task-to-command mapping, mirrored in AGENTS.md "Working
-rhythm") to the Host's per-turn runtime instructions (sent once per provider thread, again when it changes), for every provider and delegated
-children, only when the owner's switch is on and bykit is usable: the binary bundled at
+`runtimeGuidance.ts` fingerprints guidance with provider and account. Adapters
+use their startup system prompt, thread developer instruction or per-prompt system
+field where supported. The startup-system-prompt adapter rebinds a retained
+process when its instructions change and resumes the provider session. Other
+adapters can deliver guidance on the next eligible turn. Confirmed
+compaction invalidates delivery so prefixed guidance can be sent again. Native
+slash commands keep their leading position. The fixture test
+`host/mcp/start-guidance-budget.test.ts` pins size ceilings for each role.
+
+The MCP gateway lists configured servers without starting them, and bounds
+text, structured results and images. MCP presents image parts directly and keeps
+the `untrusted` result envelope as structured data. The CLI includes image data in
+the JSON envelope. An uncertain call keeps its request receipt to avoid repeating
+a mutation. The receipt is bound to the effective server connection and the
+session's project. If that connection changes, reuse of the call ID is rejected.
+Project overrides and inherited global connections use separate upstream state.
+
+`host/bykit/bykit-hint.ts` adds editing and paged-output guidance to owner sessions
+when the switch is on and bykit is usable. The command reference lives in the CLI
+help. The Host can use the binary bundled at
 `<host folder>/bin/bykit[.exe]` or one that resolves on PATH.
 The switch is the Settings > Tools `bykitInstructions` preference, published to the local
 Host with `host.settings.save` and kept in its `host_settings` table (on until published).

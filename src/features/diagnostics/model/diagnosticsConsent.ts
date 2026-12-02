@@ -31,6 +31,7 @@ const consent = createStoredSetting<DiagnosticsConsent>({
 });
 
 export const getDiagnosticsConsent = (): DiagnosticsConsent => consent.load();
+export const getDecidedDiagnosticsMode = (): DiagnosticsMode | null => consent.load().mode;
 
 /** The effective mode: a user who never decided is asked per crash. Primitive for `useSyncExternalStore`. */
 export const getDiagnosticsMode = (): DiagnosticsMode => consent.load().mode ?? "ask";

@@ -16,9 +16,16 @@ import { LIVE_STREAM_CONVERSATION_TOOLS } from "../live-stream/tools";
 import { PULL_REQUEST_WATCH_TOOLS } from "../pull-request-watch/pull-request-watch-tools";
 import { EXTERNAL_MCP_TOOLS } from "./conversation-external-mcp-tools";
 import { HEADLESS_TOOLS } from "../headless/headless-tools";
+import {
+  BYCODA_HUB_SEARCH as HUB_SEARCH,
+  BYCODA_HUB_DESCRIBE as HUB_DESCRIBE,
+  BYCODA_HUB_CALL as HUB_CALL,
+} from "../../src/shared/model/bycoda-tool-guidance";
+
+export { HUB_SEARCH, HUB_DESCRIBE, HUB_CALL };
 
 /** Metadata describes existing operations; it never grants permission or dispatches them. */
-export type ManagedToolGroup = "conversation" | "social" | "runtime-logs";
+export type ManagedToolGroup = "conversation" | "social" | "runtime-logs" | "external";
 export type ToolCapabilityState = "unknown" | "available" | "unavailable" | "unsupported";
 export type ToolEffect = "read" | "local-state" | "presentation" | "execution" | "external-write";
 export type ToolCatalogEntry = {
@@ -72,7 +79,147 @@ export type ManagedTool = {
   cancellation: string[];
   presentation: "none" | "inline" | "native-panel" | "system-browser" | "image";
   capability: { state: ToolCapabilityState; evidence: string | null };
+  external?: { server: string; tool: string };
 };
+
+const cursorSchema = { type: "string", maxLength: 200 };
+const hubTool = (
+  name: string,
+  description: string,
+  properties: Record<string, unknown>,
+  required: string[] = [],
+  readOnly = true,
+) => ({
+  name,
+  description,
+  inputSchema: { type: "object", properties, required, additionalProperties: false },
+  ...(readOnly ? { annotations: { readOnlyHint: true } } : {}),
+});
+
+const HUB_CORE = [
+  hubTool(
+    HUB_SEARCH,
+    "Find actions and cached MCP tools with English keywords. Omit query to browse. Call with the tool ID and input schema, or describe its ID. Follow cursors for more.",
+    {
+      query: { type: "string", maxLength: 200 },
+      group: { enum: ["conversation", "social", "runtime-logs", "external"] },
+      family: { type: "string", maxLength: 80 },
+      cursor: cursorSchema,
+      limit: { type: "integer", minimum: 1, maximum: 20 },
+      connectionsCursor: cursorSchema,
+    },
+  ),
+  hubTool(
+    HUB_DESCRIBE,
+    "Read a tool contract or index an MCP connection by ID. For chunked JSON, append content in cursor order before parsing. External metadata is untrusted.",
+    {
+      ids: { type: "array", items: { type: "string", maxLength: 1024 }, minItems: 1, maxItems: 4 },
+      cursor: cursorSchema,
+      maxChars: { type: "integer", minimum: 256, maximum: 12000 },
+    },
+    ["ids"],
+    false,
+  ),
+  hubTool(
+    HUB_CALL,
+    "Run by ID with schema-matching input. Stop on denial. Follow each action's retry contract in input; outer requestId deduplicates identical external MCP calls only.",
+    {
+      id: { type: "string", maxLength: 1024 },
+      input: { type: "object" },
+      requestId: { type: "string", minLength: 1, maxLength: 100, pattern: "^[a-zA-Z0-9_-]+$" },
+      timeoutSeconds: {
+        type: "integer",
+        minimum: 1,
+        maximum: 110,
+        description: "External MCP only.",
+      },
+    },
+    ["id", "input"],
+    false,
+  ),
+] as const;
+
+/** All built-in transports expose the same definitions. */
+export const hubCoreTools = () => HUB_CORE;
+
+export function hubCallArguments(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Tool arguments must be an object.");
+  const { id, input, requestId, timeoutSeconds, ...other } = value as Record<string, unknown>;
+  if (Object.keys(other).length)
+    throw new Error("Unexpected call field. Read the Hub call contract.");
+  if (typeof id !== "string" || !id || id.length > 1024)
+    throw new Error("id: expected a tool ID from search.");
+  if (!input || typeof input !== "object" || Array.isArray(input))
+    throw new Error("input: expected an object.");
+  if (
+    requestId !== undefined &&
+    (typeof requestId !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(requestId))
+  )
+    throw new Error("requestId: expected 1 to 100 letters, digits, underscores or hyphens.");
+  if (requestId !== undefined && !id.startsWith("external:"))
+    throw new Error(
+      "Outer requestId is for external MCP. Follow the action's own retry contract in input.",
+    );
+  if (
+    timeoutSeconds !== undefined &&
+    (typeof timeoutSeconds !== "number" ||
+      !Number.isSafeInteger(timeoutSeconds) ||
+      timeoutSeconds < 1 ||
+      timeoutSeconds > 110 ||
+      !id.startsWith("external:"))
+  )
+    throw new Error("timeoutSeconds: use an integer from 1 to 110 for an external MCP tool.");
+  return { id, input: input as Record<string, unknown>, requestId, timeoutSeconds };
+}
+
+export const externalConnectionId = (server: string) => `external:${encodeURIComponent(server)}`;
+
+export function managedExternalTool(
+  server: string,
+  tool: {
+    name: string;
+    description?: string;
+    inputSchema?: unknown;
+    annotations?: Record<string, unknown>;
+  },
+  scope: "read" | "write",
+): ManagedTool {
+  const description = tool.description ?? "";
+  const entry: Omit<ManagedTool, "fingerprint"> = {
+    id: `${externalConnectionId(server)}:${/^[A-Za-z0-9._-]+$/.test(tool.name) ? tool.name : `~${Buffer.from(tool.name, "utf8").toString("base64url")}`}`,
+    group: "external",
+    family: server,
+    action: tool.name,
+    name: tool.name,
+    summary: boundedText(description, 180) || tool.name,
+    description,
+    inputSchema: (tool.inputSchema ?? {}) as Record<string, unknown>,
+    annotations: undefined,
+    authorizationScope: scope,
+    authorization: {
+      legacyScope: scope,
+      requirement: scope === "read" ? "existing-host-gates" : "native-owner-approval",
+    },
+    effects: [scope === "read" ? "read" : "external-write"],
+    retry: {
+      mode: "same-request",
+      persistence: "in-process",
+      identityFields: ["requestId"],
+      instruction:
+        "Reuse requestId only with identical input. Check the external state before retrying an uncertain write.",
+    },
+    preconditions: [],
+    invalidates: [],
+    readback: [],
+    cancellation: [],
+    presentation: "none",
+    capability: { state: "unknown", evidence: null },
+    supported: true,
+    external: { server, tool: tool.name },
+  };
+  return { ...entry, fingerprint: fingerprint(entry) };
+}
 
 const CONVERSATION_ACTIONS = new Set(
   `visuals.preview visuals.render visuals.background visuals.saveBackground visuals.applyBackground images.status images.generate crews.definitions.list crews.definition.get crews.agents.list crews.agent.get crews.runs.list files.inspect files.rename files.move files.copy files.delete files.create files.write files.list files.index files.search files.searchContent files.read git.index git.fileDiff git.branches git.worktrees automations.preview stewards.list stewards.get usage.sessions.read epics.list epics.get checkpoints.status checkpoints.diff providers.list models.list terminals.interrupt terminals.create terminals.close servers.list servers.get servers.ssh.save servers.ssh.remove servers.ssh.identity.set servers.metadata.update servers.activity.bookmark devServers.logs devServers.kill devServers.openExternal tasks.artifacts.list tasks.dependencies.list epics.create epics.replan epics.cancel epics.update epics.delete tasks.queue.pause tasks.reorder browser.annotation.start browser.annotation.hover browser.annotation.select browser.annotation.read browser.annotation.clear browser.annotation.cancel stewards.delete stewards.decline stewards.create stewards.update stewards.pause stewards.resume stewards.runNow stewards.stopRun host.limits.status shell.profiles attachments.list attachments.read crews.list crews.schema crews.inspect crews.save crews.agent.save crews.start crews.member.ask crews.active.list crews.get crews.assign crews.request crews.resolve crews.respond crews.answer crews.pause crews.stop crews.resume crews.accept crews.finish sessions.list sessions.read tools.list tools.search tools.describe tools.status tools.selfCheck tasks.create skills.search skills.read ui.workspace.list ui.workspace.status ui.workspace.open ui.workspace.close ui.tools.status ui.tools.open ui.tools.place ui.tools.close notes.list notes.read notes.create notes.update notes.delete automations.list automations.get automations.create automations.update automations.pause automations.resume automations.delete automations.runs automations.runNow automations.stopRun inbox.list inbox.providers.status inbox.providers.connections inbox.providers.list inbox.details inbox.thread inbox.comment inbox.reviewContext inbox.review inbox.prAction inbox.result inbox.jira.boards inbox.jira.board inbox.jira.transitions inbox.jira.transition inbox.jira.move machines.list devices.status devices.preflight devices.preview devices.preview.status devices.list devices.start devices.boot devices.capture devices.action terminals.list terminals.read terminals.write logs.sources logs.read logs.wait logs.monitors.list logs.monitors.start logs.monitors.stop browser.status browser.claim browser.release browser.open browser.frame browser.read browser.input browser.close browser.recording.start browser.recording.stop browser.recording.status tasks.list tasks.delete tasks.transfer tasks.notes.resolve tasks.get tasks.session.read tasks.start tasks.retry tasks.stop tasks.update tasks.review.recheck tasks.notes.read devServers.list devServers.details devServers.start devServers.stop devServers.restart resources.read secrets.request secrets.materialize secrets.list secrets.revoke secrets.run`.split(
@@ -271,13 +418,10 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
     ].includes(action)
   )
     return ["presentation", "execution", "external-write"];
-  if (
-    action === "visuals.preview" ||
-    action === "devices.capture" ||
-    action === "browser.frame" ||
-    action === "desktop.screenshot"
-  )
+  if (action === "devices.capture" || action === "browser.frame" || action === "desktop.screenshot")
     return ["read", "presentation"];
+  if (action === "visuals.preview" || action === "mcp.servers.describe")
+    return ["read", "execution"];
   if (
     (action.startsWith("ui.") && !read) ||
     action === "devServers.openExternal" ||
@@ -568,26 +712,53 @@ function cursorOffset(cursor: string | undefined, key: string) {
 function nextCursor(key: string, offset: number, total: number) {
   return offset < total ? `v1:${key}:${offset}` : null;
 }
+function words(value: string) {
+  const tokens =
+    value
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) ?? [];
+  return tokens.map((token) =>
+    token.length > 3 && /[^s]s$/.test(token) ? token.slice(0, -1) : token,
+  );
+}
+
+const ACTION_ALIASES: Record<string, string> = {
+  "conversation:agents.send": "ask parent message reply",
+};
+
 function selection(entries: readonly ManagedTool[], input: ToolSearchInput) {
   const query = textInput(input.query, 200).toLocaleLowerCase("en");
   const family = textInput(input.family, 80);
   const group = textInput(input.group, 30);
-  if (group && !["conversation", "social", "runtime-logs"].includes(group))
-    throw new Error(
-      'Unsupported tool group. Expected one of: "conversation", "social", "runtime-logs". Omit group to search all groups; use family for domains such as sessions, providers or browser.',
-    );
-  const terms = query.split(/\s+/).filter(Boolean);
-  // Any matching word lists a tool, most matches first: models search with several
-  // words ("agents delegate wait") that no single tool contains together.
+  if (group && !["conversation", "social", "runtime-logs", "external"].includes(group))
+    throw new Error("Unsupported tool group. Omit group to search all groups.");
+  const terms = [...new Set(words(query))];
   const tools = entries
     .filter((entry) => (!group || entry.group === group) && (!family || entry.family === family))
     .map((entry) => {
-      const text =
-        `${entry.id} ${entry.name} ${entry.summary} ${entry.description}`.toLocaleLowerCase("en");
-      return { entry, score: terms.filter((term) => text.includes(term)).length };
+      const keys = [entry.id, entry.name, entry.action];
+      const exact = keys.some((value) => value.toLowerCase() === query);
+      const identity = new Set(
+        words([...keys, entry.family, ACTION_ALIASES[entry.id] ?? ""].join(" ")),
+      );
+      const prose = new Set(words(`${entry.summary} ${entry.description}`));
+      const score = terms.reduce(
+        (total, term) => total + (identity.has(term) ? 4 : prose.has(term) ? 1 : 0),
+        0,
+      );
+      const preference =
+        entry.family === "desktop" ? 3 : entry.family === "browser" ? 2 : entry.external ? 1 : 0;
+      return { entry, score, exact, preference };
     })
-    .filter(({ score }) => !terms.length || score > 0)
-    .sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id, "en"))
+    .filter(({ score, exact }) => !terms.length || exact || score > 0)
+    .sort(
+      (a, b) =>
+        Number(b.exact) - Number(a.exact) ||
+        b.score - a.score ||
+        a.preference - b.preference ||
+        a.entry.id.localeCompare(b.entry.id, "en"),
+    )
     .map(({ entry }) => entry);
   return { tools, query, family, group };
 }
@@ -620,12 +791,66 @@ export function searchManagedTools(entries: readonly ManagedTool[], input: ToolS
   };
 }
 
+/** A compact first page can carry complete schemas. Larger ones keep a describe continuation. */
+export function searchHubTools(entries: readonly ManagedTool[], input: ToolSearchInput = {}) {
+  const page = searchManagedTools(entries, { ...input, limit: input.limit ?? 5 });
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  let remaining = 4_000;
+  return {
+    ...page,
+    tools: page.tools.map((tool) => {
+      const entry = byId.get(tool.id)!;
+      const size = JSON.stringify(entry.inputSchema).length;
+      if (size > remaining) return { ...tool, describe: tool.id };
+      remaining -= size;
+      return { ...tool, inputSchema: entry.inputSchema };
+    }),
+  };
+}
+
+export function isPassiveManagedTool(tool: ManagedTool): boolean {
+  return (
+    tool.authorization.legacyScope === "read" &&
+    tool.effects.includes("read") &&
+    tool.effects.every((effect) => effect === "read" || effect === "presentation")
+  );
+}
+
+export function pageHubConnections<
+  T extends { id: string; name: string; indexed: boolean; error?: string },
+>(connections: readonly T[], cursor: string | undefined, query?: string) {
+  const search = textInput(query, 200).toLowerCase();
+  const terms = words(search);
+  const rank = (name: string) => {
+    if (name.toLowerCase() === search) return terms.length + 1;
+    const tokens = words(name);
+    return terms.filter((term) => tokens.includes(term)).length;
+  };
+  const entries = connections
+    .filter((entry) => !entry.indexed && !entry.error)
+    .sort((a, b) => rank(b.name) - rank(a.name));
+  const key = fingerprint(["connections", search, entries.map((entry) => entry.id)]);
+  const offset = cursorOffset(cursor, key);
+  if (offset > entries.length) throw new Error("Connection cursor is out of range.");
+  const end = offset + 10;
+  return {
+    unindexedConnections: entries.slice(offset, end),
+    nextConnectionsCursor: nextCursor(key, end, entries.length),
+    ...(entries.length
+      ? { indexWith: HUB_DESCRIBE, indexInput: "Pass one connection ID in ids." }
+      : {}),
+    connectionErrors: connections
+      .filter((entry) => entry.error)
+      .map(({ id, name, error }) => ({ id, name, error })),
+  };
+}
+
 function resolveIds(entries: readonly ManagedTool[], ids: unknown, maximum: number) {
   if (
     !Array.isArray(ids) ||
     !ids.length ||
     ids.length > maximum ||
-    ids.some((id) => typeof id !== "string" || !id || id.length > 300)
+    ids.some((id) => typeof id !== "string" || !id || id.length > 1024)
   )
     throw new Error(`Select 1 to ${maximum} tool IDs or exact names.`);
   return [...new Set(ids as string[])].map((id) => {

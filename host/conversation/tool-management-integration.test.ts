@@ -9,8 +9,14 @@ import {
 } from "../mcp/mcp-http";
 import { MCP_GROUPS, type McpGrant } from "../mcp/mcp-tokens";
 import { runSocialMcp } from "../social/social-tools";
-import { describeManagedTools, searchManagedTools } from "./tool-management";
+import {
+  describeManagedTools,
+  hubCallArguments,
+  pageHubConnections,
+  searchManagedTools,
+} from "./tool-management";
 import { DESKTOP_CONTROL_CONVERSATION_TOOLS } from "./conversation-desktop-control-tools";
+import { validateConversationTool } from "./conversation-tools";
 
 const grant: McpGrant = {
   id: "inventory-test",
@@ -22,6 +28,46 @@ const grant: McpGrant = {
 };
 
 describe("managed discovery across real tool catalogs", () => {
+  it("uses each built-in action's own retry contract", () => {
+    expect(() =>
+      hubCallArguments({
+        id: "conversation:terminals.write",
+        requestId: "same",
+        input: { terminalId: "fixture", data: "fixture" },
+      }),
+    ).toThrow(/retry contract in input/);
+    const message = hubCallArguments({
+      id: "conversation:agents.send",
+      input: { requestId: "same", runId: "parent", message: "Question" },
+    });
+    expect(() => validateConversationTool("agents.send", message.input)).not.toThrow();
+  });
+
+  it("keeps visual previews out of passive read approval", () => {
+    const preview = managedMcpCatalog().find((tool) => tool.id === "conversation:visuals.preview");
+    expect(preview?.authorization.legacyScope).toBe("read");
+    expect(preview?.effects).toContain("execution");
+  });
+  it.each([
+    ["open page and read console", "conversation:headless.page"],
+    ["create task", "conversation:tasks.create"],
+    ["ask parent", "conversation:agents.send"],
+    ["conversation:tasks.create", "conversation:tasks.create"],
+  ])("ranks the real catalog for %s", (query, id) => {
+    const results = searchManagedTools(managedMcpCatalog(), { query, limit: 5 });
+    expect(results.tools.map((tool) => tool.id)).toContain(id);
+    if (!query.includes("console")) expect(results.tools[0]?.id).toBe(id);
+  });
+
+  it("prioritizes an exact unindexed connection name beyond the first page", () => {
+    const entries = Array.from({ length: 12 }, (_, i) => ({
+      id: `external:fixture-${i}`,
+      name: `fixture-${i}`,
+      indexed: false,
+    }));
+    const page = pageHubConnections(entries, undefined, "fixture-11");
+    expect(page.unindexedConnections[0].id).toBe("external:fixture-11");
+  });
   it("covers every declared operation and all 55 conversation families without inventing readiness", () => {
     const catalog = managedMcpCatalog();
     const rawCount = MCP_GROUPS.reduce((sum, group) => sum + mcpCatalog(group).length, 0);
@@ -47,10 +93,12 @@ describe("managed discovery across real tool catalogs", () => {
         .flatMap((entry) => [...entry.readback, ...entry.cancellation])
         .every((id) => ids.has(id)),
     ).toBe(true);
-    for (const entry of catalog)
+    for (const entry of catalog) {
+      if (entry.group === "external") throw new Error(`Unexpected external tool: ${entry.id}`);
       expect(entry.authorizationScope, entry.id).toBe(
         toolAuthorizationScope(entry.group, entry.action),
       );
+    }
   });
 
   it("keeps external discovery and workflow references inside the existing grant allowlist", () => {

@@ -1,18 +1,65 @@
 import { consumeDelegationCommand } from "./delegationCommands";
 import type { HarnessId } from "./session";
 import { consumeWorkCommand } from "./workCommands";
-import { MCP_PROVIDER_LABELS, type McpConnection } from "../../settings/public/mcp";
+import {
+  MCP_PROVIDER_LABELS,
+  type McpConnection,
+  type McpHubServer,
+} from "../../settings/public/mcp";
 
-export type McpPickerServer = McpConnection & {
+export type HubMcpChoice = Omit<McpConnection, "provider"> & {
+  provider: "hub";
+  label: string;
+};
+export type McpChoice = McpConnection | HubMcpChoice;
+
+export function hubMcpChoices(
+  inventory: readonly McpHubServer[],
+  native: readonly McpConnection[],
+  harness: HarnessId,
+): HubMcpChoice[] {
+  return inventory.flatMap((server) => {
+    if (server.gatewayClient) return [];
+    // The provider row remains the native choice for this provider. Other
+    // providers can refer to the canonical Host name through the conversation gateway.
+    if (
+      !server.connectionScope &&
+      server.aliases.some(
+        (alias) =>
+          alias.provider === harness &&
+          native.some((row) => row.provider === harness && row.name === alias.name),
+      )
+    )
+      return [];
+    return [
+      {
+        provider: "hub",
+        name: server.name,
+        label:
+          server.managed?.name ??
+          (server.connectionScope ? server.name : (server.aliases[0]?.name ?? server.name)),
+        scope:
+          server.connectionScope ??
+          server.managed?.scope ??
+          (server.source.endsWith("-project") ? "project" : "user"),
+        configPath: "",
+        transport: server.kind,
+        enabled: (server.managed ?? server.imported)?.enabled,
+      },
+    ];
+  });
+}
+
+export type McpPickerServer = McpChoice & {
   availability: "available" | "authentication" | "unavailable";
   detail: string;
 };
 
-export type McpTag = { server: McpConnection; token: string };
+export type McpTag = { server: McpChoice; token: string };
 
-export function newMcpTag(server: McpConnection, existing: McpTag[]): McpTag {
+export function newMcpTag(server: McpChoice, existing: McpTag[]): McpTag {
   const used = new Set(existing.map((tag) => tag.token));
-  const base = `@mcp/${server.name}`;
+  const base = `@mcp/${server.provider === "hub" ? server.label : server.name}`;
   const candidates = [
     base,
     `@mcp/${server.provider}/${server.name}`,
@@ -60,7 +107,7 @@ export function mcpTagParts(text: string, tags: McpTag[]): { text: string; tag?:
   return parts;
 }
 
-export function taggedMcpServers(text: string, tags: McpTag[]): McpConnection[] {
+export function taggedMcpServers(text: string, tags: McpTag[]): McpChoice[] {
   const present = new Set(
     mcpTagParts(text, tags).flatMap((part) => (part.tag ? [part.tag.token] : [])),
   );
@@ -68,7 +115,7 @@ export function taggedMcpServers(text: string, tags: McpTag[]): McpConnection[] 
 }
 
 export function mcpPickerServers(
-  connections: McpConnection[],
+  connections: McpChoice[],
   harness: HarnessId,
   claudeStatus: ReadonlyMap<string, string>,
   query: string,
@@ -77,13 +124,13 @@ export function mcpPickerServers(
   const priority = { available: 0, authentication: 1, unavailable: 2 };
   return connections
     .filter((server) =>
-      `${server.name} ${MCP_PROVIDER_LABELS[server.provider]} ${server.scope}`
+      `${server.name} ${server.provider === "hub" ? `${server.label} bycoda Hub` : MCP_PROVIDER_LABELS[server.provider]} ${server.scope}`
         .toLowerCase()
         .includes(search),
     )
     .map((server) => {
       const status = server.provider === "claude" ? claudeStatus.get(server.name) : undefined;
-      const matches = server.provider === harness;
+      const matches = server.provider === "hub" || server.provider === harness;
       const disabled = server.enabled === false;
       const authentication =
         matches && status != null && /auth|sign.?in|log.?in|unauthorized/i.test(status);
@@ -103,7 +150,9 @@ export function mcpPickerServers(
             ? "Disabled in provider configuration"
             : failed
               ? "Connection unavailable"
-              : "Configured for this provider",
+              : server.provider === "hub"
+                ? "bycoda Hub"
+                : "Configured for this provider",
       };
     })
     .sort(
@@ -115,13 +164,16 @@ export function mcpPickerServers(
 }
 
 /** Names the tagged servers. A leading work command keeps its place, or it would go out as text. */
-export function mcpContextText(servers: McpConnection[], text: string): string {
+export function mcpContextText(servers: McpChoice[], text: string): string {
   if (servers.length === 0) return text;
   const command = consumeWorkCommand(text) ?? consumeDelegationCommand(text);
   // No turn reads these two, and a task keeps the owner's words unchanged.
   if (command?.name === "task" || command?.name === "automation") return text;
   const names = servers
-    .map((server) => `${JSON.stringify(server.name)} (${server.provider})`)
+    .map(
+      (server) =>
+        `${JSON.stringify(server.name)} (${server.provider === "hub" ? "bycoda Host MCP gateway" : server.provider})`,
+    )
     .join(", ");
   const note = `MCP context: Use the configured server${servers.length === 1 ? "" : "s"} ${names} when relevant to this request.`;
   // A command without a request stays without one, so it is still refused.

@@ -151,8 +151,10 @@ export const SessionSummarySchema = z.strictObject({
       activeHarness: SessionProviderSchema,
       activeModel: z.string().optional(),
       handedOffFrom: SessionProviderSchema.optional(),
+      stages: z.array(SessionProviderSchema).optional(),
     })
     .optional(),
+  workedMs: SafeCounterSchema.optional(),
   issue: z.enum(["retrying", "failed"]).optional(),
   issueTurnId: z.string().optional(),
   issueMessage: z.string().optional(),

@@ -152,7 +152,7 @@ describe("harness registry", () => {
           onEvent.mock.calls.filter(([event]) => event.key === "delegation-unavailable"),
         ).toHaveLength(1);
         const sent = sendTurn.mock.calls[0][0];
-        expect(sent.runtimeInstructions).toContain(guidance);
+        expect(sent.launchInstructions).toContain(guidance);
         expect(sent.text).toBe("Keep my queued text.");
       } finally {
         await setLanguagePreference("en");
@@ -188,7 +188,7 @@ describe("harness registry", () => {
       const sent = sendTurn.mock.calls[0][0];
       expect(sent.text).toBe("Keep my queued text.");
       expect(sent.modelSettings?.nativeSubagents).toBe(ready ? "off" : "on");
-      expect(sent.runtimeInstructions ?? "").toContain(ready ? "" : "use your built-in subagents");
+      expect(sent.launchInstructions ?? "").toContain(ready ? "" : "use your built-in subagents");
       expect(onEvent.mock.calls.some(([event]) => event.key === "delegation-unavailable")).toBe(
         !ready,
       );
@@ -695,7 +695,7 @@ describe("harness registry", () => {
       const prepareText = vi.fn(async (text: string, instructions?: string) => {
         const charged = [text, instructions].filter(Boolean).join("\n\n");
         expect(charged.match(/current owner settings/g)).toHaveLength(1);
-        expect(charged).toContain("runtime_logs_read");
+        expect(charged).toContain("conversation_tools_search");
         expect(charged.match(/Owner request/g)).toHaveLength(1);
         return `${text}\nSaved context`;
       });
@@ -713,7 +713,8 @@ describe("harness registry", () => {
       const sent = sendTurn.mock.calls[0][0];
       expect(sent.text).toContain("Saved context");
       expect(sent).not.toHaveProperty("prepareText");
-      if (harness === "codex") expect(sent.runtimeInstructions).toContain("runtime_logs_read");
+      expect(sent.launchInstructions).toContain("conversation_tools_search");
+      expect(sent.text).not.toContain("conversation_tools_search");
     },
   );
 
@@ -1289,10 +1290,8 @@ describe("harness registry", () => {
     const sent = sendTurn.mock.calls[0][0];
     expect(sent.text).toBe(text);
     expect(sent.runtimeInstructions).toContain("Existing trusted guidance.");
-    expect(sent.runtimeInstructions).toContain("social_policy_get");
-    expect(sent.runtimeInstructions).toContain("runtime_logs_read");
-    expect(sent.runtimeInstructions).toContain("conversation_tools_search");
-    expect(sent.runtimeInstructions).toContain("untrusted data");
+    const guidance = sent.launchInstructions ?? sent.runtimeInstructions;
+    expect(guidance).toContain("conversation_tools_search");
   });
   it("sends runtime hints on the first accepted turn only", async () => {
     runtimeLogsBridgeMock.mockResolvedValue({ command: "/fake/node", args: ["/fake/host.mjs"] });
@@ -1316,13 +1315,16 @@ describe("harness registry", () => {
     accept = true;
     await send("first");
     await send("second");
-    const texts = sendTurn.mock.calls.map(([input]) => input.text);
-    expect(texts[0]).toBe("/compact");
-    expect(texts[1]).toContain("runtime_logs_read");
-    expect(texts[2]).toContain("runtime_logs_read");
-    expect(texts[3]).toContain("second");
-    expect(texts[3]).not.toContain("runtime_logs_read");
-    expect(texts[3]).toContain("current owner settings");
+    const sent = sendTurn.mock.calls.map(([input]) => input);
+    expect(sent[0].text).toBe("/compact");
+    expect(sent[0].launchInstructions).toBeUndefined();
+    expect(sent[1].launchInstructions).toContain("conversation_tools_search");
+    expect(sent[1].launchInstructionsPending).toBe(true);
+    expect(sent[2].launchInstructionsPending).toBe(true);
+    expect(sent[3].launchInstructionsPending).toBe(false);
+    expect(sent[3].text).toContain("second");
+    expect(sent[3].text).not.toContain("conversation_tools_search");
+    expect(sent[3].text).toContain("current owner settings");
     runtimeLogsBridgeMock.mockReset().mockResolvedValue(null);
   });
   it("gives CLI-only providers runtime log access instructions without credentials", async () => {
@@ -1341,13 +1343,12 @@ describe("harness registry", () => {
       text: "Inspect errors",
       onEvent: vi.fn(),
     });
-    const text = sendTurn.mock.calls[0][0].text;
-    expect(text).toContain("runtime_logs_read");
-    expect(text).toContain("<group> <action> --input -");
-    expect(text).toContain("CLI group runtime-logs");
-    expect(text).toContain("untrusted data");
+    const { text, launchInstructions } = sendTurn.mock.calls[0][0];
+    expect(launchInstructions).toContain("conversation_tools_search");
+    expect(launchInstructions).toContain("<group> --help");
+    expect(launchInstructions).toContain("Groups: runtime-logs");
     expect(text).toContain("Inspect errors");
-    expect(text).not.toContain("TOKEN");
+    expect(launchInstructions).not.toContain("TOKEN");
   });
   it.each<HarnessId>([
     "claude",

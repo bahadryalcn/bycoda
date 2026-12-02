@@ -47,11 +47,11 @@ export const PRIVACY_SETTINGS_INDEX: SettingsEntry[] = [
     keywords: "privacy data sharing activity sync active minutes permission süre izin",
   },
   {
-    id: "data-sharing-receipts",
+    id: "data-sharing-history",
     section: "groupLock",
     get label() {
-      return t("Data sharing receipts");
+      return t("Data sharing history");
     },
-    keywords: "privacy data sharing notification sent destination gönderim bildirim",
+    keywords: "privacy data sharing history sent destination gönderim geçmişi",
   },
 ];

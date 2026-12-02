@@ -124,14 +124,14 @@ afterEach(() => {
 });
 
 it("persists direct[] and refetches after a failed save", async () => {
-  let stored = policy([]);
+  let stored = { ...policy([]), revision: 0 };
   let fail = false;
   mock.remote.mockImplementation(async (_id: string, method: string, params: any) => {
     if (method === "mcp.hub.loading.get")
       return { policy: stored, corrupt: false, servers: ["alpha", "beta"] };
     if (method === "mcp.oauth.status") return { servers: [] };
     if (fail) throw new Error("offline");
-    stored = { ...stored, mode: params.mode, direct: params.direct };
+    stored = { ...stored, mode: params.mode, direct: params.direct, revision: stored.revision + 1 };
     return { policy: stored, corrupt: false };
   });
   const { unmount } = await mount();
@@ -140,12 +140,14 @@ it("persists direct[] and refetches after a failed save", async () => {
   expect(mock.remote).toHaveBeenCalledWith("local", "mcp.hub.loading.set", {
     mode: "onDemand",
     direct: ["beta"],
+    expectedRevision: 0,
   });
   expect(hub.loading?.policy.direct).toEqual(["beta"]);
   await act(async () => hub.setMode("always"));
   expect(mock.remote).toHaveBeenCalledWith("local", "mcp.hub.loading.set", {
     mode: "always",
     direct: ["beta"],
+    expectedRevision: 1,
   });
   expect(hub.loading?.policy.mode).toBe("always");
 

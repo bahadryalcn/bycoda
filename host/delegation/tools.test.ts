@@ -13,10 +13,14 @@ describe("files: false schema", () => {
   });
 
   it("directs the parent to use normal project access by default", () => {
-    const description = describeAgentTool("agents.delegate");
-    expect(description).toContain("Omit files or set files:true for normal project access");
-    expect(description).toContain("When tools are unnecessary or unavailable");
-    expect(description).toContain("files:false only when the owner explicitly asks");
+    // The rule travels with the parameter it governs, not with the tool description.
+    const files = AGENT_TOOL_SCHEMAS["agents.delegate"].properties.files;
+    expect.assert(files && typeof files === "object" && "description" in files);
+    const { description } = files;
+    expect(description).toContain("Omit or set true for normal project access");
+    expect(description).toContain("Tools are optional");
+    expect(description).toContain("false only when the owner explicitly asks");
+    expect(describeAgentTool("agents.delegate")).not.toContain("files");
   });
 });
 

@@ -88,6 +88,7 @@ import {
 import { resolveOpenCodeV2Service } from "./opencodeService";
 import { socialBridge } from "../../core/socialBridge";
 import { runtimeLogsBridge } from "../../core/runtimeLogsBridge";
+import { conversationToolsBridge } from "../../core/conversationToolsBridge";
 import {
   bindGenericAcpSession,
   cancelGenericAcpTurn,
@@ -96,28 +97,41 @@ import {
   sendGenericAcpTurn,
   stopGenericAcpSession,
 } from "../generic-acp/genericAcpAdapter";
-const socialAcpSessions = new Map<string, string>();
+const socialAcpSessions = new Map<string, { path: string; requiredResume?: Resume }>();
 async function socialAcpProgram(input: { sessionId: string; cwd: string; model: string }) {
-  let path = socialAcpSessions.get(input.sessionId);
+  let route = socialAcpSessions.get(input.sessionId);
+  const existing = liveByThread.get(input.sessionId);
   const needsTools =
-    !path && !liveByThread.has(input.sessionId)
+    !route && (!existing || existing.client.generation === "v2")
       ? (
-          await Promise.all([socialBridge(input.sessionId), runtimeLogsBridge(input.sessionId)])
+          await Promise.all([
+            socialBridge(input.sessionId),
+            runtimeLogsBridge(input.sessionId),
+            conversationToolsBridge(input.sessionId),
+          ])
         ).some(Boolean)
       : false;
   if (needsTools) {
     const binary = await resolveOpenCodeBinaryImpl();
     if ((await assertOpenCodeVersion(binary.path, input.cwd)) === "v2") {
-      path = binary.path;
-      socialAcpSessions.set(input.sessionId, path);
+      route = { path: binary.path };
+      if (existing?.cwd === input.cwd)
+        route.requiredResume = { sessionId: existing.openCodeSessionId, cwd: input.cwd };
+      socialAcpSessions.set(input.sessionId, route);
     }
   }
-  return path
-    ? { id: "bycoda-opencode-social", path, args: ["acp"], model: nativeModelId(input.model) }
+  return route
+    ? {
+        id: "bycoda-opencode-social",
+        path: route.path,
+        args: ["acp"],
+        model: nativeModelId(input.model),
+      }
     : undefined;
 }
 import { OpenCodeV2InboxTracker, type OpenCodeV2InboxOutcome } from "./opencodeV2Events";
 import { composeToolTitle, extractShellCommand, extractSkillName } from "../../core/preview";
+import { hubPermissionScope } from "../../core/conversationToolsBridge";
 import { streamTextDelta } from "../../core/streamText";
 import type {
   ApprovalDecision,
@@ -294,11 +308,28 @@ export async function sendOpenCodeTurn(input: SendTurnInput): Promise<void> {
       input.operationContext,
       async () => {
         // The shared v2 service has no per-session child environment. Its documented
-        // private ACP process preserves the session-scoped social grant instead.
+        // private ACP process preserves the session-scoped tool grants instead.
         const program = leanContext(input.modelSettings)
           ? undefined
           : await socialAcpProgram(input);
-        if (program) return sendGenericAcpTurn(input, program);
+        if (program) {
+          if (input.launchInstructionsPending !== false && input.launchInstructions)
+            input = { ...input, text: `${input.launchInstructions}\n\n${input.text}` };
+          const previous = liveByThread.get(input.sessionId);
+          if (previous) await stopOpenCodeSession(input.sessionId, previous);
+          const required = socialAcpSessions.get(input.sessionId)?.requiredResume;
+          if (required?.cwd === input.cwd) {
+            bindGenericAcpSession(input.sessionId, required.sessionId, input.cwd);
+            return sendGenericAcpTurn(
+              {
+                ...input,
+                requiredProviderSessionId: required.sessionId,
+              },
+              program,
+            );
+          }
+          return sendGenericAcpTurn(input, program);
+        }
         let live: Live;
         try {
           live = await withSlowStartupNotice(input.onEvent, "OpenCode", () =>
@@ -1151,7 +1182,12 @@ async function runTurn(live: Live, input: SendTurnInput, client = live.client): 
       "OpenCode models use provider/model ids. Wait for the catalog to load, then pick a model.",
     );
   }
-  const parts = toOpenCodePromptParts(input.text, input.attachments);
+  const v2 = client.generation === "v2";
+  const text =
+    v2 && input.launchInstructionsPending !== false && input.launchInstructions
+      ? `${input.launchInstructions}\n\n${input.text}`
+      : input.text;
+  const parts = toOpenCodePromptParts(text, input.attachments);
   if (parts.length === 0) return;
 
   const turnPromise = new Promise<void>((resolve, reject) => {
@@ -1160,7 +1196,6 @@ async function runTurn(live: Live, input: SendTurnInput, client = live.client): 
   });
   live.activeTurn = true;
   live.turnMetricsByMessageId.clear();
-  const v2 = client.generation === "v2";
   live.awaitedInbox = v2 ? { kind: "turn" } : null;
   settlePendingTurn(live);
 
@@ -1170,6 +1205,7 @@ async function runTurn(live: Live, input: SendTurnInput, client = live.client): 
       model: parsed,
       agent: openCodeAgentForTurn(input),
       variant: input.modelSettings?.variant,
+      ...(v2 ? {} : { system: input.launchInstructions }),
       parts,
     });
     input.onAccepted?.();
@@ -1679,6 +1715,13 @@ async function handleEvent(live: Live, event: Record<string, unknown>): Promise<
             query: preview?.query,
             previewKind: preview?.kind,
           }) || permissionTitle(permission, patterns);
+        const scope =
+          live.handle && hubPermissionScope(live.handle.sessionId, permission, metadata.input);
+        const hubScope = scope instanceof Promise ? await scope : scope;
+        if (hubScope === "read") {
+          await nativeOutputSink(outputWork, () => live.client.replyPermission(id, "once"))();
+          break;
+        }
         if (live.planning) {
           const decision = kind === "read" || kind === "search" ? "allow" : "deny";
           await nativeOutputSink(outputWork, () =>
@@ -2335,6 +2378,7 @@ export function __openCodeTestReset(): void {
   liveByThread.clear();
   resumeByThread.clear();
   cancelledThreads.clear();
+  socialAcpSessions.clear();
 }
 
 /** Test seam for retained stream state, without exposing message contents. */

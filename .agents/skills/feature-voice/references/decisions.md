@@ -121,3 +121,20 @@ Source references identify the original card's provenance; they are not acceptan
   local recognizer may make live words; the provider's text stays final, with no second
   bill and no download. The Windows hook thread alone owns the key, under a short lease
   that its window renews.
+
+- 2026-12-02, owner report about recurring disconnects (translated):
+
+  > It keeps disconnecting and saying the same things on its own.
+
+  Consequence: when an unexpected drop loses only unaccepted speech, reconnecting
+  shows a warning to repeat it and resumes listening. After an unexpected drop,
+  spoken recovery requires an accepted request that still needs an answer.
+
+- 2026-12-02, owner request after reviewing the voice failures (translated):
+
+  > Okay, fix them all.
+
+  Consequence: for Grok, a drained commit timeout waits for confirmed input cleanup
+  before releasing the next utterance. This replaces the recent-frame heuristic for
+  Grok in D4. Late tool outcomes follow the same call across reconnects as context
+  and never cause speech or another tool call by themselves.

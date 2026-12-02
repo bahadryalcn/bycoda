@@ -34,6 +34,22 @@ import {
 import { OMP_FLAVOR, PI_FLAVOR } from "./piFlavor";
 
 describe("buildPiSpawnArgs", () => {
+  it("passes launch guidance to both Pi runtimes and switches off native MCP for Pi", () => {
+    const launchInstructions = "bycoda runtime guidance";
+    expect(buildPiSpawnArgs(PI_FLAVOR, { launchInstructions, hubMcpOnly: true })).toEqual([
+      "--mode",
+      "rpc",
+      "--append-system-prompt",
+      launchInstructions,
+      "--no-mcp",
+    ]);
+    expect(buildPiSpawnArgs(OMP_FLAVOR, { launchInstructions })).toEqual([
+      "--mode",
+      "rpc",
+      "--append-system-prompt",
+      launchInstructions,
+    ]);
+  });
   it("keeps chat-only sessions tool-free and inside scratch across resume", () => {
     const flags = buildPiSpawnArgs(PI_FLAVOR, {
       chatOnlyCwd: "/scratch/run",

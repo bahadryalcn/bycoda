@@ -37,6 +37,11 @@ describe("redactSecretValues", () => {
     expect(redactSecretValues("abc abc", [{ name: "S", value: "abc" }])).toBe("abc abc");
   });
 
+  it("redacts schema property keys as well as their values", () => {
+    const redacted = redactSecretValues({ properties: { [TOKEN]: { type: "string" } } }, secrets);
+    expect(Object.keys(redacted.properties)).toEqual(["[secret:TOKEN]"]);
+  });
+
   it("replaces longer values first so a prefix secret does not split it", () => {
     const out = redactSecretValues("long-secret-value", [
       { name: "SHORT", value: "long" },

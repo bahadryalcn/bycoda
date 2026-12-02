@@ -33,6 +33,84 @@ test("presented session form creates the edited draft in the selected project", 
 });
 type FixtureVoice = typeof import("./voice-visual-styles-mocks").fixtureVoice;
 
+for (const [theme, width] of workViewports)
+  test(`voice caption stays centered after exiting fullscreen ${theme} ${width}`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 800 });
+    await page.addInitScript(
+      (panelWidth) => {
+        localStorage.setItem(
+          "bycoda:voice-size",
+          JSON.stringify({ width: panelWidth, height: 570 }),
+        );
+      },
+      Math.min(width - 40, 980),
+    );
+    await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
+    await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+    const panel = page.locator("section[data-voice-state]");
+    await panel.getByRole("button", { name: "Full screen", exact: true }).click();
+    await panel.getByRole("button", { name: "Start voice", exact: true }).click();
+    await page.evaluate(() => {
+      const voice = (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!;
+      voice.speech("Summarize this morning.");
+    });
+
+    const stage = panel.locator('[data-layout="stage"]');
+    const caption = stage.getByText(/^This morning you finished two sessions\./);
+    const assertCentered = async (mode: string) => {
+      await expect(caption).toBeInViewport({ ratio: 1 });
+      await mkdir(captures, { recursive: true });
+      await panel.screenshot({ path: join(captures, `${theme}-${width}-${mode}-caption.png`) });
+
+      const stageBox = (await stage.boundingBox())!;
+      const captionBox = (await caption.boundingBox())!;
+      const stageCenter = stageBox.x + stageBox.width / 2;
+      const captionCenter = captionBox.x + captionBox.width / 2;
+      expect(Math.abs(stageCenter - captionCenter)).toBeLessThan(2);
+    };
+
+    await assertCentered("full-call");
+    await panel.getByRole("button", { name: "Exit full screen", exact: true }).click();
+    await expect(panel).not.toHaveAttribute("data-full-screen");
+    await expect(panel).toHaveAttribute("data-sized", "");
+    await expect(
+      panel.getByRole("button", { name: "Disconnect voice", exact: true }),
+    ).toBeVisible();
+    await assertCentered("restored");
+  });
+
+for (const [theme, width] of workViewports)
+  test(`voice target aligns with the companion title ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&navigation`);
+    await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+    const panel = page.locator("section[data-voice-state]");
+    const title = panel.getByText("Assistant Arif", { exact: true });
+    const target = panel.getByText("Project will be asked", { exact: true });
+    const checkAlignment = async (mode: string) => {
+      await expect(target).toBeVisible();
+      await mkdir(captures, { recursive: true });
+      await panel
+        .locator("header")
+        .first()
+        .screenshot({
+          path: join(captures, `${theme}-${width}-${mode}-target-alignment.png`),
+          animations: "disabled",
+        });
+      const titleBox = (await title.boundingBox())!;
+      const targetBox = (await target.boundingBox())!;
+      // The shared button retains its one-pixel border for its interaction states.
+      expect(Math.abs(targetBox.x - titleBox.x)).toBeLessThanOrEqual(1);
+    };
+
+    await checkAlignment("expanded");
+    await panel.getByRole("button", { name: "Full screen", exact: true }).click();
+    await checkAlignment("fullscreen");
+  });
+
 test("voice opens the explicitly requested project in the real session drawer", async ({
   page,
 }) => {

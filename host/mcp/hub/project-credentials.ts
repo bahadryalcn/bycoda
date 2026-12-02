@@ -38,12 +38,7 @@ export function projectMcpAccount(cwd: string): string {
 function credentialRef(cwd: string | undefined, def: InventoryDefinition): string {
   const identity = [
     cwd ? projectMcpAccount(cwd) : "machine",
-    def.name,
-    def.source,
-    def.kind,
-    def.command,
-    def.args,
-    def.url,
+    def.profile?.id ?? [def.name, def.source, def.kind, def.command, def.args, def.url],
   ];
   return `mcp-project:${createHash("sha256").update(JSON.stringify(identity)).digest("hex")}`;
 }
@@ -78,7 +73,7 @@ function validate(kind: Kind, values: unknown): Record<string, string> {
   );
 }
 
-function permitsPrivateHeaders(url: string): boolean {
+export function permitsPrivateHeaders(url: string): boolean {
   const endpoint = URL.parse(url);
   if (!endpoint) return false;
   if (endpoint.username || endpoint.password) return false;

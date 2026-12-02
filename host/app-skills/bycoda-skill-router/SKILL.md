@@ -1,6 +1,6 @@
 ---
 name: bycoda-skill-router
-description: Use when the owner asks to choose or find a skill, or when no known skill or project rule covers a task that needs specialist knowledge. Not for ordinary coding with available tools.
+description: Choose or find a skill when asked or specialist guidance is missing.
 ---
 
 # bycoda skill router
@@ -13,8 +13,6 @@ verify the requested result. A recommendation list alone does not finish the tas
 
 - Route only when the owner asks to choose or find skills, or the task clearly needs
   specialist knowledge absent from context and project rules.
-- Ordinary coding with available tools skips routing.
-- Before calling bycoda's own tools, read the `bycoda` skill. Other work does not need it.
 - Reuse skills already read in this conversation while their scope and current
   restrictions still apply. After compaction, recover the selection from context
   and reread only what is missing. Recheck availability after a machine/provider
@@ -32,16 +30,11 @@ verify the requested result. A recommendation list alone does not finish the tas
 
 1. Identify the actual outcome, affected stack, project rules, and tools already
    available.
-2. Use the session's Conversation Tools: `conversation_tools_list` discovers exact
-   actions; `skills.search` searches installed skills and `skills.read` reads one.
-   If MCP is absent, use the exact CLI command from the session's bycoda tools hint,
-   first `<group> --help`, then `<group> <action> --input -` with JSON on stdin.
-   Do not invent `skills.install`, `skills.activate`, or `skills.use` actions.
-3. Search with at least two short, task-specific queries, usually the outcome and
-   the affected technology/problem. Use the owner's language and relevant English
-   terms where useful. Start with `limit: 8`; inspect `nextOffset` or refine the
-   query when promising results may be outside that page. If `truncated` is true,
-   report incomplete discovery instead of declaring a skill absent.
+2. Find the contracts for `conversation:skills.search` and `conversation:skills.read`
+   with `conversation_tools_search`. Use `conversation_tools_call` with the returned ID.
+3. A clear exact match needs one search. Refine an ambiguous or incomplete result
+   with the outcome or technology in the owner's language or English. Continue with
+   `nextOffset` when needed. A truncated page cannot establish absence.
 4. Compare candidate descriptions, task coverage, scope, source, and the tools
    needed to follow them. Prefer the narrowest applicable project skill over
    broad advice. A specialist that matches the task beats a generic keyword hit;
@@ -64,7 +57,7 @@ retain its exact `name`, `source`, and `scope` when reading it.
 1. Choose one primary skill. Add complementary skills only for distinct needs
    such as implementation plus browser verification; retain any explicitly
    requested or project-required skills. Do not load every plausible match.
-2. Call `skills.read` with the chosen exact name and, when selecting a specific
+2. Call `conversation:skills.read` with the chosen exact name and, when selecting a specific
    copy, its returned source/scope. Reads are bounded: use `maxChars: 6000` and
    follow `nextOffset` until the instructions needed for the task are complete.
    Resolve linked resources relative to the returned SKILL.md path and read only

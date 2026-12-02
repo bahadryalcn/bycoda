@@ -4,7 +4,8 @@ import { projectName } from "../../../shared/lib/paths";
 import { t } from "../../../shared/i18n";
 import { sessionDelegationParent } from "../../../shared/model/host-contracts/delegation";
 import { isHiddenDiscussion } from "../../sessions/public/discussionVisibility";
-import type { Session } from "../../sessions/model/session";
+import type { Session } from "../../sessions";
+import { sessionTurnStatus } from "../../sessions/model/sessionIssue";
 import { loadSoundsEnabled, playCue } from "../../settings/model/sounds";
 import { isProjectLocked } from "../../group-lock/model/groupLock";
 import {
@@ -606,12 +607,12 @@ const announcedIssues = new Map<
  */
 export async function announceSessionIssue(
   session: Session,
-  issue: "retrying" | "failed",
+  issue: "retrying" | "failed" | "usage-limited",
   sessionVisible: boolean,
   source?: "summary",
 ): Promise<void> {
   const turn = turnKey(session);
-  const error = issue === "failed" ? turnErrorId(session) : "";
+  const error = issue === "retrying" ? "" : turnErrorId(session);
   const seen = announcedIssues.get(session.id);
   if (seen?.turn === turn && seen.issue === issue) {
     if (source === "summary" || seen.errors.has(error)) return;
@@ -641,8 +642,8 @@ export async function announceSessionFinished(
   const early = announcedEarly.get(session.id) === turnKey(session);
   announcedEarly.delete(session.id);
   if (outcome === "interrupted") return;
-  if (outcome === "failed") {
-    await announceSessionIssue(session, "failed", sessionVisible);
+  if (outcome === "failed" || outcome === "usage-limited") {
+    await announceSessionIssue(session, outcome, sessionVisible);
     return;
   }
   if (!early) await announceFinished(session, sessionVisible);
@@ -674,9 +675,10 @@ async function notifyProjectSession(
   subject: NotificationSubject,
 ): Promise<boolean> {
   const kind = attentionKind(event);
+  const usageLimited = kind === "failed" && sessionTurnStatus(session) === "usage-limited";
   // The phone hears about it when the owner is away and the project allows notifications. Only
   // the event kind and a hash of the turn leave this computer; see serverRuntime.
-  if (!windowFocused && allowsProjectNotification(subject)) {
+  if (!usageLimited && !windowFocused && allowsProjectNotification(subject)) {
     reportAgentEvent(
       kind,
       [session.id, turnKey(session), JSON.stringify(event)],
@@ -685,7 +687,8 @@ async function notifyProjectSession(
   }
   if (kind !== "input" && loadNotificationEvents()[kind] && allowsProjectNotification(subject)) {
     logNotification({
-      kind,
+      kind: usageLimited ? "notice" : kind,
+      ...(usageLimited ? { tone: "warning" as const } : {}),
       key: `${session.id}:${kind}:${turnKey(session)}${kind === "failed" ? `:${turnErrorId(session)}` : ""}`,
       title: session.title,
       label: attentionText(session, kind, { projectName: notificationProjectName(session) }).body,

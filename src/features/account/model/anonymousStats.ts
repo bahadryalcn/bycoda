@@ -3,11 +3,14 @@ import { isAccountMockMode } from "./accountClient";
 import type { AccountNative } from "./accountNative";
 import { dataTransfers, jsonSharingFile, sharingMode, type SharingMode } from "../../data-sharing";
 import {
+  getLastDeclinedPingDate,
   getLastPingDate,
   getStatsChoice,
+  getStatsConsent,
   installationId,
+  saveStatisticsConsent,
+  setLastDeclinedPingDate,
   setLastPingDate,
-  setAnonymousStatsEnabled,
   subscribeAnonymousStats,
 } from "./accountPrivacy";
 
@@ -20,16 +23,15 @@ export type PingDeps = {
   signal?: AbortSignal;
 };
 
-const statisticsMode = sharingMode("statistics", "ask");
-export const getStatisticsMode = (): SharingMode =>
-  getStatsChoice() === "on" ? (statisticsMode.load() === "auto" ? "auto" : "ask") : "off";
-export const subscribeStatisticsMode = subscribeAnonymousStats;
-export function setStatisticsMode(mode: SharingMode): boolean {
-  if (!statisticsMode.save(mode)) return false;
-  setAnonymousStatsEnabled(mode !== "off");
-  return true;
+const legacyStatisticsMode = sharingMode("statistics", "ask");
+export function getStatisticsMode(): SharingMode {
+  const { choice, mode } = getStatsConsent();
+  return (
+    mode ?? (choice === "on" ? (legacyStatisticsMode.load() === "auto" ? "auto" : "ask") : "off")
+  );
 }
-const statisticsPermission = { load: getStatisticsMode, save: setStatisticsMode };
+export const subscribeStatisticsMode = subscribeAnonymousStats;
+export const setStatisticsMode = saveStatisticsConsent;
 
 /** The local calendar day, `YYYY-MM-DD`. */
 export function localDay(now: Date): string {
@@ -44,50 +46,68 @@ export function localDay(now: Date): string {
  */
 export async function sendDailyPing(deps: PingDeps): Promise<PingResult> {
   try {
-    if (getStatsChoice() !== "on") return "skipped";
-    const date = localDay((deps.now ?? (() => new Date()))());
-    if (getLastPingDate() === date) return "skipped";
-    const status = await deps.native.status();
-    if (!status.configured || !status.apiBaseUrl) return "skipped";
-    const installId = installationId();
-    if (!installId) return "skipped";
-    const device = await deps.native.deviceInfo();
-    const ping = AnonymousPing.safeParse({
-      installId,
-      appVersion: device.appVersion,
-      platform: device.platform,
-      osVersion: device.osVersion,
-      channel: device.channel,
-      date,
-    });
-    if (!ping.success) return "skipped";
-    // Turning it off while the lookups ran stops the send.
-    if (getStatsChoice() !== "on") return "skipped";
-    const client = createAccountClient({
-      baseUrl: status.apiBaseUrl,
-      getAccessToken: async () => null,
-      fetch: deps.fetchImpl,
-    });
-    const send = () => client.anonymousPing({ body: ping.data }, { signal: deps.signal });
-    if (deps.review) {
-      const sent = await dataTransfers.run(
-        {
-          kind: "statistics",
-          destination: status.apiBaseUrl.replace(/\/+$/, "") + "/v1/anonymous/ping",
-          linkedToAccount: false,
-          files: [jsonSharingFile("anonymous-ping.json", ping.data)],
-        },
-        statisticsPermission,
-        send,
-        deps.signal,
-      );
-      if (!sent) return "skipped";
-    } else await client.anonymousPing({ body: ping.data });
-    setLastPingDate(date);
-    return "sent";
+    if (typeof navigator === "undefined" || !navigator.locks) return await deliverDailyPing(deps);
+    // Hold the lock through review as well as delivery, so another window cannot ask again.
+    return await navigator.locks.request(
+      "bycoda.account.anonymousStats",
+      { ifAvailable: true },
+      (lock) => (lock ? deliverDailyPing(deps) : "skipped"),
+    );
   } catch {
     return "failed"; // -- silent by design; the next start or day change tries again.
   }
+}
+
+async function deliverDailyPing(deps: PingDeps): Promise<PingResult> {
+  if (deps.signal?.aborted) return "skipped";
+  if (getStatsChoice() !== "on") return "skipped";
+  const date = localDay((deps.now ?? (() => new Date()))());
+  if (getLastPingDate() === date) return "skipped";
+  if (deps.review && getStatisticsMode() === "ask" && getLastDeclinedPingDate() === date)
+    return "skipped";
+  const status = await deps.native.status();
+  if (!status.configured || !status.apiBaseUrl) return "skipped";
+  const installId = installationId();
+  if (!installId) return "skipped";
+  const device = await deps.native.deviceInfo();
+  const ping = AnonymousPing.safeParse({
+    installId,
+    appVersion: device.appVersion,
+    platform: device.platform,
+    osVersion: device.osVersion,
+    channel: device.channel,
+    date,
+  });
+  if (!ping.success) return "skipped";
+  // Turning it off while the lookups ran stops the send.
+  if (getStatsChoice() !== "on") return "skipped";
+  const client = createAccountClient({
+    baseUrl: status.apiBaseUrl,
+    getAccessToken: async () => null,
+    fetch: deps.fetchImpl,
+  });
+  const send = () => client.anonymousPing({ body: ping.data }, { signal: deps.signal });
+  if (deps.review) {
+    const sent = await dataTransfers.run(
+      {
+        kind: "statistics",
+        destination: status.apiBaseUrl.replace(/\/+$/, "") + "/v1/anonymous/ping",
+        linkedToAccount: false,
+        files: [jsonSharingFile("anonymous-ping.json", ping.data)],
+      },
+      {
+        load: getStatisticsMode,
+        save: setStatisticsMode,
+        subscribe: subscribeStatisticsMode,
+        onDeclined: () => setLastDeclinedPingDate(date),
+      },
+      send,
+      deps.signal,
+    );
+    if (!sent) return "skipped";
+  } else await client.anonymousPing({ body: ping.data });
+  setLastPingDate(date);
+  return "sent";
 }
 
 const DAY_CHECK_MS = 10 * 60_000;

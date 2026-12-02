@@ -119,3 +119,22 @@ it("keeps standards mode and lets theme values never escape the base sheet", () 
   expect(page).not.toContain("alert(1)");
   expect(page).toContain("--foreground:rgb(1 2 3)");
 });
+
+it("keeps the Hub's MCP app reference when the rest of the completed output was truncated", () => {
+  const ref = { version: 2, id: "a".repeat(64), title: "Clerk · list_users", height: 240 };
+  const event = {
+    type: "tool.updated",
+    callId: "clerk-users",
+    title: "list_users",
+    detail: `${JSON.stringify({ bycodaMcpApp: ref })}\n${"x".repeat(20_000)}`,
+    detailTruncated: true,
+  } as const;
+  expect(
+    applyHarnessEvent(newSession("codex", "/tmp"), { ...event, status: "completed" }).blocks[0]
+      .inlineVisual,
+  ).toEqual(ref);
+  for (const status of ["running", "failed"])
+    expect(
+      applyHarnessEvent(newSession("codex", "/tmp"), { ...event, status }).blocks[0].inlineVisual,
+    ).toBeUndefined();
+});

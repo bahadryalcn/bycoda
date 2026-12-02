@@ -12,6 +12,7 @@ import { leafName } from "../../files/public/fileName";
 import { displayPath, pathKey, resolveWorkspacePath } from "../../../shared/lib/paths";
 import { delegatedChildIdOf } from "./delegatedBlockId";
 import { isTurnInterruptMessage } from "./inFlight";
+import { isOwnerStopNotice } from "./turnInterruption";
 import { isSessionErrorBlock } from "./sessionIssue";
 import { compactingText, isRunningCompaction } from "./compactionStatus";
 import { isStartupStatusBlock } from "./startupStatus";
@@ -171,7 +172,10 @@ export function isHiddenTool(block: Block): boolean {
 export function isNoticeBlock(block: Block): boolean {
   return (
     block.role === "system" &&
-    (!!block.notice || isSessionErrorBlock(block) || isTurnInterruptMessage(block.text))
+    (!!block.notice ||
+      isSessionErrorBlock(block) ||
+      isOwnerStopNotice(block) ||
+      isTurnInterruptMessage(block.text))
   );
 }
 

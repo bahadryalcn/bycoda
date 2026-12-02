@@ -5,7 +5,7 @@ import { MarkdownSource as IncrementalMarkdownSource } from "./markdownSource";
 import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
 import { Code } from "../../../shared/ui/Code";
-import { FoldVertical, UnfoldVertical } from "../../../shared/ui/icons";
+import { Copy, FoldVertical, UnfoldVertical } from "../../../shared/ui/icons";
 import { Link } from "../../../shared/ui/Link";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
@@ -17,6 +17,11 @@ import {
   useDevelopmentLinkMachine,
 } from "../../connections/public/workspaceUrls";
 import { TranscriptSessionId } from "./TranscriptSessionId";
+import { ChatIntegrationOpenContext } from "./ChatIntegrationOpenContext";
+import { IntegrationLinkChip } from "./IntegrationLinkChip";
+import { parseMessageLink } from "../../../shared/model/integrationLinks";
+import { UserLinkPreview } from "./UserLinkPreview";
+import { parseStandaloneHttpUrl } from "../model/linkPreview";
 import { isExternalUrl, openExternal } from "../../../platform/tauri/openExternal";
 import { hasControlCharacters } from "../../../shared/lib/controlCharacters";
 import {
@@ -55,11 +60,17 @@ import type { Element as HastElement, Root } from "hast";
 import { useRenderTrace } from "./useRenderTrace";
 import { ExplorerMenu } from "../../files/public/ExplorerMenu";
 import { fileLinkMenuItems } from "./fileLinkMenuItems";
+import { MarkdownInlineCopy, MarkdownInlineCopyContext } from "./MarkdownInlineCopy";
 import { FileActionError } from "../../files/public/FileActionError";
 import { FileTypeIcon } from "../../files/public/FileTypeIcon";
 import { useCodeHighlightPlugin } from "../../files/public/useCodeHighlightPlugin";
 import { createLazyMermaidPlugin } from "../../files/public/mermaidPlugin";
-import { displayPath, isEmailAddress, isExtensionlessFileName } from "../../../shared/lib/paths";
+import {
+  displayPath,
+  isEmailAddress,
+  isExtensionlessFileName,
+  pathKey,
+} from "../../../shared/lib/paths";
 import { useWorkspaceFileResolver } from "../model/reactiveReads";
 import type { EditorNavigation, OpenFileFn } from "../../search/model/search";
 import { remarkWorkspaceFileLinks } from "../../files/public/markdownFileLinks";
@@ -81,6 +92,7 @@ import { isKnownFileType } from "../../../shared/lib/fileReferenceKind";
 import { detectMarkdownDirection } from "../../../shared/lib/text/markdownDirection";
 import {
   FileReferenceBody,
+  FileReferenceStatus,
   fileReferenceChip,
   useChatPathIsDirectory,
 } from "../../files/public/FileReference";
@@ -94,6 +106,7 @@ import { resolveInboxMediaUrl } from "../../inbox/model/inboxMedia";
 import { isNoteImagePath } from "../../notes";
 import { InboxMedia } from "../../inbox/ui/InboxMedia";
 import { isLocalMediaPath, LocalMedia } from "./LocalMedia";
+import { useNearViewport } from "./useNearViewport";
 import { DocumentImage, ImageAltText } from "./DocumentImage";
 import { resolveDocumentImage } from "../../../shared/lib/paths";
 import { rehypeHoldImageSources, rehypeRestoreImageSources } from "./documentImageSources";
@@ -252,18 +265,52 @@ type FileLinkMenu = {
   y: number;
   path: string;
   navigation?: EditorNavigation;
+  copyValue?: string;
 };
 
 const FileOpenContext = createContext<{
   cwd?: string;
   documentPath?: string;
+  resolveInMessage?: (path: string) => Promise<string>;
+  checkFileMissing?: (path: string) => Promise<boolean>;
   onOpenFile?: OpenFileFn;
-  onFileContextMenu?: (event: ReactMouseEvent, path: string, navigation?: EditorNavigation) => void;
+  onFileContextMenu?: (
+    event: ReactMouseEvent,
+    path: string,
+    navigation?: EditorNavigation,
+    copyValue?: string,
+  ) => void;
 }>({});
 
 const RemoteMediaContext = createContext<{ enabled: boolean; base?: string }>({ enabled: false });
 const LocalMediaContext = createContext(false);
 const MarkdownLinkLabelContext = createContext(false);
+const MarkdownTableCopyContext = createContext(false);
+
+function ChatFileReference({ path, children }: { path: string; children: ReactNode }) {
+  const { checkFileMissing } = useContext(FileOpenContext);
+  const [ref, near] = useNearViewport<HTMLSpanElement>();
+  const [missingPath, setMissingPath] = useState<string>();
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- checks batched file-system metadata for the visible reference and drops results after its path changes
+  useEffect(() => {
+    if (!near || !checkFileMissing) return;
+    let current = true;
+    void checkFileMissing(path).then(
+      (missing) => {
+        if (current) setMissingPath(missing ? path : undefined);
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [near, path, checkFileMissing]);
+  return (
+    <FileReferenceStatus ref={ref} missing={!!checkFileMissing && missingPath === path}>
+      {children}
+    </FileReferenceStatus>
+  );
+}
 
 // What DirectionalBlock needs to pick each block's rehype plugins. The plugin
 // list handed to Streamdown never changes, so a reply that stops streaming
@@ -280,6 +327,7 @@ const BlockPluginContext = createContext<{
 type MarkdownLinkProps = Omit<ComponentProps<"a">, "onContextMenu"> & {
   node?: unknown;
   previewMedia?: boolean;
+  "data-inline-code-link"?: string;
   onContextMenu?: MouseEventHandler<Element>;
 };
 
@@ -290,6 +338,7 @@ function MarkdownLink({
   node: _node,
   onClick,
   onContextMenu,
+  onKeyDown,
   dir,
   previewMedia = true,
   title,
@@ -298,9 +347,11 @@ function MarkdownLink({
   useLocale();
   const { enabled: allowRemoteMedia, base: remoteBase } = useContext(RemoteMediaContext);
   const localMedia = useContext(LocalMediaContext);
-  const { cwd, onOpenFile, onFileContextMenu } = useContext(FileOpenContext);
+  const { cwd, resolveInMessage, onOpenFile, onFileContextMenu } = useContext(FileOpenContext);
   const machine = useDevelopmentLinkMachine(cwd, href);
   const sessionId = useContext(TranscriptSessionId);
+  const openIntegration = useContext(ChatIntegrationOpenContext);
+  const copyInlineCode = useContext(MarkdownInlineCopyContext);
   const resolveFile = useWorkspaceFileResolver();
   const [linkError, setLinkError] = useState<string>();
   const file = href ? resolveFile(href, cwd) : undefined;
@@ -329,10 +380,42 @@ function MarkdownLink({
       </LocalSessionReferenceLink>
     );
   }
+  const messageReference = href ? parseMessageLink(href) : null;
+  if (messageReference) {
+    if (!openIntegration || !sessionId) return <>{labelContent}</>;
+    return (
+      <IntegrationLinkChip
+        target={messageReference}
+        cwd={cwd}
+        label={label && label !== href ? labelContent : undefined}
+      />
+    );
+  }
   const mediaUrl =
     previewMedia && allowRemoteMedia && href ? resolveInboxMediaUrl(href, remoteBase) : null;
   if (mediaUrl) {
     return <InboxMedia src={mediaUrl} alt={label} />;
+  }
+
+  const integrationLink =
+    openIntegration && sessionId && href && /^https:\/\//i.test(href)
+      ? parseStandaloneHttpUrl(href)
+      : null;
+  if (
+    (integrationLink?.workItem || integrationLink?.integrationPage) &&
+    !file &&
+    !onClick &&
+    !onContextMenu
+  ) {
+    const customLabel = label && label !== href && label !== integrationLink.displayUrl;
+    return (
+      <UserLinkPreview
+        link={integrationLink}
+        cwd={cwd}
+        compact
+        label={customLabel ? labelContent : undefined}
+      />
+    );
   }
 
   const anchor = (
@@ -372,9 +455,18 @@ function MarkdownLink({
       }}
       onContextMenu={(event) => {
         onContextMenu?.(event);
-        if (event.defaultPrevented || !file || !onFileContextMenu) return;
-        onFileContextMenu(event, file.path, file.navigation);
+        if (event.defaultPrevented) return;
+        if (file && onFileContextMenu) onFileContextMenu(event, file.path, file.navigation);
+        if (props["data-inline-code-link"]) copyInlineCode?.(event);
       }}
+      onKeyDown={
+        props["data-inline-code-link"]
+          ? (event) => {
+              onKeyDown?.(event);
+              copyInlineCode?.(event);
+            }
+          : onKeyDown
+      }
     >
       {machine ? `${machine} · ` : null}
       {file ? (
@@ -386,31 +478,34 @@ function MarkdownLink({
       )}
     </Link>
   );
+  const localMediaFile = localMedia && file && isLocalMediaPath(file.path) ? file : undefined;
+  const inlineMedia = previewMedia && !isNoteImagePath(href ?? "") ? localMediaFile : undefined;
+  // A markdown link title (a cited source) shows in the shared tooltip, not a native one.
+  const titledLink = title ? <Tooltip label={title}>{anchor}</Tooltip> : anchor;
   const link = (
     <>
-      {/* A markdown link title (a cited source) shows in the shared tooltip, not a native one. */}
-      {title ? <Tooltip label={title}>{anchor}</Tooltip> : anchor}
+      {localMedia && file && !localMediaFile ? (
+        <ChatFileReference path={file.path}>{titledLink}</ChatFileReference>
+      ) : (
+        titledLink
+      )}
       {linkError ? (
         <FileActionError details={linkError} onDismiss={() => setLinkError(undefined)} />
       ) : null}
     </>
   );
-  if (
-    localMedia &&
-    previewMedia &&
-    file &&
-    isLocalMediaPath(file.path) &&
-    !isNoteImagePath(href ?? "")
-  ) {
+  if (inlineMedia) {
     return (
       <LocalMedia
-        key={file.path}
-        path={file.path}
-        label={label || file.path}
-        onOpen={onOpenFile ? () => onOpenFile(file.path, file.navigation) : undefined}
+        key={inlineMedia.path}
+        path={inlineMedia.path}
+        resolvePath={resolveInMessage}
+        label={label || inlineMedia.path}
+        onOpen={onOpenFile ? () => onOpenFile(inlineMedia.path, inlineMedia.navigation) : undefined}
         onContextMenu={(event) => {
           onContextMenu?.(event);
-          if (!event.defaultPrevented) onFileContextMenu?.(event, file.path, file.navigation);
+          if (!event.defaultPrevented)
+            onFileContextMenu?.(event, inlineMedia.path, inlineMedia.navigation);
         }}
         fallback={link}
       />
@@ -455,9 +550,11 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
   const t = useT();
   const incomplete = useIsCodeFenceIncomplete();
   const block = Object.prototype.hasOwnProperty.call(props, "data-block");
-  const { cwd, onOpenFile, onFileContextMenu } = useContext(FileOpenContext);
+  const { cwd, resolveInMessage, onOpenFile, onFileContextMenu } = useContext(FileOpenContext);
   const localMedia = useContext(LocalMediaContext);
   const inLinkLabel = useContext(MarkdownLinkLabelContext);
+  const showCopyIcon = useContext(MarkdownTableCopyContext);
+  const copyInlineCode = useContext(MarkdownInlineCopyContext);
   const resolveFile = useWorkspaceFileResolver();
   const text = block ? "" : textContent(children);
   const href = !inLinkLabel ? inlineWebLink(text) : undefined;
@@ -501,6 +598,39 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
       (/[\\/]$/.test(text.trim()) || (!!verified && verified.path === file.path && verified.isDir));
     const fileChip = file ? fileReferenceChip(leafName(file.path), fileIsDir) : undefined;
     const open = file && onOpenFile ? () => onOpenFile(file.path, file.navigation) : undefined;
+    if (!file && !href && !inLinkLabel && text) {
+      const value = (
+        <Code
+          as="button"
+          dir="ltr"
+          className={className}
+          aria-description={t("Copy value")}
+          data-inline-code-value={text}
+          onClick={copyInlineCode}
+        >
+          {children}
+        </Code>
+      );
+      if (!showCopyIcon) return value;
+      return (
+        <span className="inline-flex max-w-full items-center gap-1 align-middle" dir="ltr">
+          {value}
+          <Button
+            variant="ghost"
+            size="xs"
+            motion="none"
+            iconOnly
+            label={t("Copy value")}
+            aria-description={text}
+            data-inline-code-value={text}
+            onClick={copyInlineCode}
+            className="shrink-0"
+          >
+            <Copy className="icon-xs" aria-hidden />
+          </Button>
+        </span>
+      );
+    }
     const code = (
       <Code
         {...props}
@@ -518,7 +648,7 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
         onContextMenu={(event) => {
           onContextMenu?.(event);
           if (event.defaultPrevented || !file || !onFileContextMenu) return;
-          onFileContextMenu(event, file.path, file.navigation);
+          onFileContextMenu(event, file.path, file.navigation, text);
         }}
         onKeyDown={
           open
@@ -540,44 +670,33 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
         )}
       </Code>
     );
-    // The outer link owns labels containing Markdown code. Interactive children would
-    // compete with that destination and make the resulting anchor invalid.
-    if (inLinkLabel) return code;
-    const span = (
-      <span className="inline-flex max-w-full items-center gap-1 align-baseline">
-        {href ? (
-          <MarkdownLink href={href} className="min-w-0" dir="ltr" previewMedia={false}>
-            {code}
-          </MarkdownLink>
-        ) : (
-          code
-        )}
-        {text ? (
-          <span data-inline-code-copy="" className="shrink-0 select-none">
-            <CopyButton
-              motion="none"
-              size="xs"
-              iconOnly
-              label={href ? t("Copy link") : t("Copy value")}
-              resetKeys={[text]}
-              text={text}
-            />
-          </span>
-        ) : null}
-      </span>
-    );
+    if (href) {
+      return (
+        <MarkdownLink
+          href={href}
+          className="min-w-0"
+          dir="ltr"
+          previewMedia={false}
+          data-inline-code-link={text}
+        >
+          {code}
+        </MarkdownLink>
+      );
+    }
+    if (!localMedia || !file) return code;
+    if (!isLocalMediaPath(file.path))
+      return <ChatFileReference path={file.path}>{code}</ChatFileReference>;
     // Use the same local preview for a media path written as code or as a link.
-    return localMedia && file && isLocalMediaPath(file.path) ? (
+    return (
       <LocalMedia
         key={file.path}
         path={file.path}
+        resolvePath={resolveInMessage}
         label={fileName || text}
         onOpen={open}
         onContextMenu={(event) => onFileContextMenu?.(event, file.path, file.navigation)}
-        fallback={span}
+        fallback={code}
       />
-    ) : (
-      span
     );
   }
 
@@ -827,7 +946,8 @@ function MarkdownImage({ src, alt, node: _node, ...props }: MarkdownImageProps) 
   useLocale();
   const { enabled: allowRemoteMedia, base: remoteBase } = useContext(RemoteMediaContext);
   const localMedia = useContext(LocalMediaContext);
-  const { cwd, documentPath, onOpenFile, onFileContextMenu } = useContext(FileOpenContext);
+  const { cwd, documentPath, resolveInMessage, onOpenFile, onFileContextMenu } =
+    useContext(FileOpenContext);
   const resolveFile = useWorkspaceFileResolver();
   const url = typeof src === "string" ? src.trim() : "";
   const remoteUrl = allowRemoteMedia && url ? resolveInboxMediaUrl(url, remoteBase) : null;
@@ -862,6 +982,7 @@ function MarkdownImage({ src, alt, node: _node, ...props }: MarkdownImageProps) 
       <LocalMedia
         key={file.path}
         path={file.path}
+        resolvePath={resolveInMessage}
         label={alt || file.path}
         onOpen={onOpenFile ? () => onOpenFile(file.path, file.navigation) : undefined}
         onContextMenu={(event) => onFileContextMenu?.(event, file.path, file.navigation)}
@@ -951,21 +1072,21 @@ function MarkdownMediaTag({ src, title, node }: { src?: string; title?: string; 
 
 function MarkdownTable(props: ComponentProps<typeof defaultComponents.table>) {
   const t = useT();
+  const showCopyIcons = useContext(TranscriptSessionId) !== undefined;
   const shell = useRef<HTMLDivElement>(null);
   // Read the rendered table on click so a table still streaming in is copied
   // as it is shown, and links and inline code come out as their text.
   const getMarkdown = useCallback(() => {
     const table = shell.current?.querySelector<HTMLElement>('table[data-streamdown="table"]');
     if (!table) return "";
-    const content = table.cloneNode(true) as HTMLElement;
-    // Strip the inline controls and their live confirmations from exported cell text.
-    content.querySelectorAll("[data-inline-code-copy]").forEach((action) => action.remove());
-    return tableDataToMarkdown(extractTableDataFromElement(content));
+    return tableDataToMarkdown(extractTableDataFromElement(table));
   }, []);
   return (
     <div ref={shell} className="markdown-table-shell">
       <CodeCopyButton code="" getText={getMarkdown} label={t("Copy table as Markdown")} />
-      <defaultComponents.table {...props} />
+      <MarkdownTableCopyContext.Provider value={showCopyIcons}>
+        <defaultComponents.table {...props} />
+      </MarkdownTableCopyContext.Provider>
     </div>
   );
 }
@@ -1187,10 +1308,10 @@ export const AgentMarkdown = memo(function AgentMarkdown({
     [cwd, resolveInMessage, t],
   );
   const onFileContextMenu = useCallback(
-    (event: ReactMouseEvent, path: string, navigation?: EditorNavigation) => {
+    (event: ReactMouseEvent, path: string, navigation?: EditorNavigation, copyValue?: string) => {
       event.preventDefault();
       event.stopPropagation();
-      setFileMenu({ x: event.clientX, y: event.clientY, path, navigation });
+      setFileMenu({ x: event.clientX, y: event.clientY, path, navigation, copyValue });
     },
     [],
   );
@@ -1198,10 +1319,27 @@ export const AgentMarkdown = memo(function AgentMarkdown({
     () => ({
       cwd,
       documentPath,
+      resolveInMessage,
+      checkFileMissing: streaming
+        ? undefined
+        : async (path: string) => {
+            if (!(await chatPathInfo(path)).missing) return false;
+            const contextual = await resolveInMessage(path);
+            if (pathKey(contextual) !== pathKey(path)) return false;
+            return !cwd || pathKey(await resolveFileOpenRequest(cwd, path)) === pathKey(path);
+          },
       onOpenFile: onOpenFile ? openFile : undefined,
       onFileContextMenu,
     }),
-    [cwd, documentPath, onOpenFile, openFile, onFileContextMenu],
+    [
+      cwd,
+      documentPath,
+      resolveInMessage,
+      streaming,
+      onOpenFile,
+      openFile,
+      onFileContextMenu,
+    ],
   );
   const remarkPlugins = useMemo<PluggableList>(
     () => [
@@ -1303,10 +1441,10 @@ export const AgentMarkdown = memo(function AgentMarkdown({
       onRevealFile(menuPath, id === "reveal-local");
       return;
     }
-    const reference = await resolveInMessage(menuPath);
+    const reference = id === "copy-value" ? menuPath : await resolveInMessage(menuPath);
     // The context menu resolves shortened paths in the same way as a click.
     const path =
-      id !== "open-bycoda" && cwd
+      id !== "open-bycoda" && id !== "copy-value" && cwd
         ? await resolveFileOpenRequest(cwd, reference).catch(() => reference)
         : reference;
     if (id === "open-bycoda") {
@@ -1323,6 +1461,10 @@ export const AgentMarkdown = memo(function AgentMarkdown({
         break;
       case "copy-path":
         action = copyText(path);
+        break;
+      case "copy-value":
+        if (fileMenu.copyValue === undefined) return;
+        action = copyText(fileMenu.copyValue);
         break;
       case "copy-relative-path":
         action = copyText(displayPath(path, cwd));
@@ -1347,7 +1489,11 @@ export const AgentMarkdown = memo(function AgentMarkdown({
       <LocalMediaContext.Provider value={!!localMedia}>
         <FileOpenContext.Provider value={fileOpen}>
           <BlockPluginContext.Provider value={blockPlugins}>
-            <div ref={fadeRoot} className="min-w-0" aria-busy={markdownPending || undefined}>
+            <MarkdownInlineCopy
+              ref={fadeRoot}
+              className="min-w-0"
+              aria-busy={markdownPending || undefined}
+            >
               {sourceFallback ? (
                 <>
                   <InlineMessage tone="warning">
@@ -1375,7 +1521,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
                   </Streamdown>
                 </MarkdownProseContext.Provider>
               )}
-            </div>
+            </MarkdownInlineCopy>
             {fileMenu ? (
               <ExplorerMenu
                 x={fileMenu.x}
@@ -1385,6 +1531,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({
                   !!onOpenFile,
                   !!cwd,
                   fileMenu.path.startsWith("remote://"),
+                  !!fileMenu.copyValue && fileMenu.copyValue !== fileMenu.path,
                 )}
                 ariaLabel={t("File link actions")}
                 onPick={onFileMenuPick}

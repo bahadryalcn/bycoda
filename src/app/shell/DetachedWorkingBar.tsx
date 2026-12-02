@@ -8,6 +8,7 @@ import { useFormat, useT } from "../../shared/i18n";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { LiveAgent } from "../../features/sessions/model/liveAgents";
+import { sessionTurnStatusLabels } from "../../features/sessions/model/sessionIssue";
 import { DropdownMenu, type DropdownMenuItem } from "../../shared/ui/DropdownMenu";
 import { IS_MAC } from "../../platform/tauri/platform";
 import { WindowControls, toggleWindowMaximize } from "./WindowControls";
@@ -17,13 +18,20 @@ import { Copy } from "../../shared/ui/icons";
 type Props = { agents: LiveAgent[]; onSelectAgent: (id: string) => void };
 
 export function detachedAgentStatus(agent: LiveAgent, t: (text: string) => string): string {
-  if (agent.issue) return t(agent.issue === "retrying" ? "Retrying" : "Failed");
+  if (agent.issue) return t(sessionTurnStatusLabels[agent.issue]);
   if (agent.done) return t("Done");
   if (agent.needsApproval) return t("Needs input");
   return agent.waiting ? t("Waiting") : t("Working");
 }
 
-export type DetachedBarStatus = "needsInput" | "working" | "failed" | "waiting" | "done";
+export type DetachedBarStatus =
+  | "needsInput"
+  | "working"
+  | "failed"
+  | "usage-limited"
+  | "stopped"
+  | "waiting"
+  | "done";
 
 /** One aggregate state for the bar caption and dot. Attention and live work rank first;
  * a finished set (or none) reads as done. */
@@ -31,7 +39,9 @@ export function detachedBarStatus(agents: readonly LiveAgent[]): DetachedBarStat
   if (agents.some((agent) => agent.needsApproval)) return "needsInput";
   if (agents.some((agent) => !agent.done && !agent.waiting)) return "working";
   if (agents.some((agent) => agent.issue === "failed")) return "failed";
+  if (agents.some((agent) => agent.issue === "usage-limited")) return "usage-limited";
   if (agents.some((agent) => agent.waiting)) return "waiting";
+  if (agents.some((agent) => agent.issue === "stopped")) return "stopped";
   return "done";
 }
 
@@ -42,7 +52,9 @@ function detachedBarStatusLabel(status: DetachedBarStatus, t: (text: string) => 
     case "working":
       return t("Working");
     case "failed":
-      return t("Failed");
+    case "usage-limited":
+    case "stopped":
+      return t(sessionTurnStatusLabels[status]);
     case "waiting":
       return t("Waiting");
     case "done":
@@ -63,13 +75,15 @@ const barTone = {
   needsInput: "warning",
   working: "accent",
   failed: "danger",
+  "usage-limited": "warning",
+  stopped: "secondary",
   waiting: "secondary",
   done: "muted",
 } as const satisfies Record<DetachedBarStatus, string>;
 
 function agentTone(agent: LiveAgent) {
   if (agent.issue === "retrying") return "warning";
-  if (agent.issue === "failed") return barTone.failed;
+  if (agent.issue) return barTone[agent.issue];
   if (agent.done) return barTone.done;
   if (agent.needsApproval) return barTone.needsInput;
   return agent.waiting ? barTone.waiting : barTone.working;

@@ -151,6 +151,7 @@ const writerByOperation = new WeakMap<object, ChildProcessHandle>();
 const exitedConstructions = new WeakSet<ChildProcessHandle>();
 
 type Live = {
+  launchInstructions?: string;
   operation?: object;
   handle: ChildProcessHandle;
   sessionId: string;
@@ -1208,6 +1209,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
           // Bycoda already owns the transcript. Avoid retransmitting the
           // full history (including base64 images); Codex keeps its context.
           excludeTurns: true,
+          ...(input.launchInstructions ? { developerInstructions: input.launchInstructions } : {}),
           ...(threadConfig ? { config: threadConfig } : {}),
           ...buildThreadStartParams({
             cwd: input.cwd,
@@ -1230,6 +1232,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
         thread?: { id?: string; ephemeral?: boolean };
         model?: string;
       }>("thread/start", {
+        ...(input.launchInstructions ? { developerInstructions: input.launchInstructions } : {}),
         ...(privateDelegateHistory ? { ephemeral: true } : {}),
         ...(threadConfig ? { config: threadConfig } : {}),
         ...buildThreadStartParams({
@@ -1251,6 +1254,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     if (startingByThread.get(input.sessionId) !== startup)
       throw new Error("Provider startup cancelled");
     const live: Live = {
+      launchInstructions: input.launchInstructions,
       operation: input.operationContext?.operation,
       handle,
       sessionId: input.sessionId,
@@ -1460,8 +1464,18 @@ async function startParentTurn(
     threadId: live.threadId,
     ...codexMode(input),
     prompt:
-      [input.runtimeInstructions, replay, input.text].filter(Boolean).join("\n\n").trim() ||
-      undefined,
+      [
+        input.launchInstructionsPending !== false &&
+        input.launchInstructions !== live.launchInstructions
+          ? input.launchInstructions
+          : undefined,
+        input.runtimeInstructions,
+        replay,
+        input.text,
+      ]
+        .filter(Boolean)
+        .join("\n\n")
+        .trim() || undefined,
     attachments: input.attachments,
     skills: live.skills,
     skillText: input.skillText,

@@ -2,6 +2,7 @@ import { socialBridge, socialSpawnArgs } from "./socialBridge";
 import { runtimeLogsBridge, runtimeLogsSpawnArgs } from "./runtimeLogsBridge";
 import { conversationToolsBridge, conversationToolsSpawnArgs } from "./conversationToolsBridge";
 import { opencodeLaunchEnv } from "./externalMcpLaunch";
+import { BYCODA_HUB_SEARCH } from "../../../shared/model/bycoda-tool-guidance";
 
 export type BridgedLaunch = { launchArgs: string[]; launchEnv?: Record<string, string> };
 type BinaryProvider = Parameters<typeof socialSpawnArgs>[0];
@@ -36,11 +37,13 @@ export async function bridgedLaunch(
 ): Promise<BridgedLaunch> {
   if (binaryProvider === "claude" || binaryProvider === "codex") {
     // A child needs the conversation tools (agents.*) only; social and runtime logs stay with the owner's sessions.
-    const [social, logs, conversation] = await Promise.all([
+    const [socialBridgeValue, logsBridgeValue, conversation] = await Promise.all([
       bycodaMcpOnly ? null : socialBridge(sessionId),
       bycodaMcpOnly ? null : runtimeLogsBridge(sessionId),
       conversationToolsBridge(sessionId),
     ]);
+    const social = conversation?.hubGroups?.includes("social") ? null : socialBridgeValue;
+    const logs = conversation?.hubGroups?.includes("runtime-logs") ? null : logsBridgeValue;
     const withLogs = runtimeLogsSpawnArgs(
       binaryProvider,
       socialSpawnArgs(binaryProvider, args, social),
@@ -50,17 +53,36 @@ export async function bridgedLaunch(
     const scoped =
       bycodaMcpOnly && conversation ? { ...conversation, externalMcp: undefined } : conversation;
     const launchArgs = conversationToolsSpawnArgs(binaryProvider, withLogs, scoped);
+    const bycodaServers = [
+      scoped && "bycoda-conversation",
+      social && "bycoda-social",
+      logs && "bycoda-runtime-logs",
+    ].filter(Boolean);
+    let allowed = launchArgs;
+    if (
+      binaryProvider === "claude" &&
+      args[0]?.startsWith("-") &&
+      !args.includes("--max-turns") &&
+      !args.includes("--strict-mcp-config") &&
+      bycodaServers.length
+    ) {
+      const names = bycodaServers.map((server) => `mcp__${server}__${BYCODA_HUB_SEARCH}`);
+      const index = launchArgs.lastIndexOf("--allowedTools");
+      allowed =
+        index < 0
+          ? [...launchArgs, "--allowedTools", ...names]
+          : [...launchArgs.slice(0, index + 1), ...names, ...launchArgs.slice(index + 1)];
+    }
     return {
-      launchArgs:
-        bycodaMcpOnly && binaryProvider === "claude" ? strictClaudeMcp(launchArgs) : launchArgs,
+      launchArgs: bycodaMcpOnly && binaryProvider === "claude" ? strictClaudeMcp(allowed) : allowed,
     };
   }
-  if (binaryProvider === "opencode")
+  if (binaryProvider === "opencode") {
+    const bridge = await conversationToolsBridge(sessionId);
     return {
       launchArgs: args,
-      launchEnv: autoCompact
-        ? opencodeLaunchEnv((await conversationToolsBridge(sessionId))?.externalMcp, autoCompact)
-        : opencodeLaunchEnv((await conversationToolsBridge(sessionId))?.externalMcp),
+      launchEnv: opencodeLaunchEnv(bridge?.externalMcp, autoCompact, args[0] === "acp" ? 2 : 1),
     };
+  }
   return { launchArgs: args };
 }

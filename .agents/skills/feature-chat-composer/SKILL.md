@@ -14,7 +14,7 @@ Own input preparation and its UI state. Provider/account policy belongs to featu
 - `src/features/sessions/data/composerDraftStore.ts`
 - `src/features/connections/model/unsentMessageStore.ts`, `turnEnds.ts` there (a turn's end without a pane)
 - `src/features/sessions/model/chatCitation.ts`, `src/features/sessions/ui/ComposerCitations.tsx`
-- `src/features/sessions/ui/InterruptedNotice.tsx`: interrupted-turn recovery; keep Continue beside the explanation without changing continuation admission or blocked reasons.
+- `src/features/sessions/ui/SessionPane.tsx` and `ComposerAction.tsx`: an owner-stopped turn resumes from the empty composer's primary action. `InterruptedNotice.tsx` handles app and Host interruptions.
 
 ## Workflow
 

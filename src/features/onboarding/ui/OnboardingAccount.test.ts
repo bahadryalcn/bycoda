@@ -4,6 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { shouldShowOnboarding } from "../model/onboarding";
 import OnboardingDialog from "./OnboardingDialog";
+import { setDiagnosticsMode } from "../../diagnostics";
 
 type State = Record<string, unknown>;
 const account = vi.hoisted(() => ({
@@ -11,13 +12,13 @@ const account = vi.hoisted(() => ({
   signIn: vi.fn(() => Promise.resolve()),
   cancelSignIn: vi.fn(() => Promise.resolve()),
   stats: "off" as "on" | "off" | null,
-  setStats: vi.fn(),
 }));
 vi.mock("../../account", () => ({
   getStatsChoice: () => account.stats,
   statsDisclosure: () => "Shared statistics disclosure",
-  setStatisticsMode: account.setStats,
-  subscribeAnonymousStats: () => () => undefined,
+  getStatisticsMode: () => "off",
+  setStatisticsMode: vi.fn(),
+  subscribeStatisticsMode: () => () => undefined,
   useAccountState: () => account.state,
   signInFailure: (message: string | null) => ({
     title: "Sign-in did not finish. Try again.",
@@ -86,6 +87,7 @@ async function click(label: string) {
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   localStorage.clear();
+  setDiagnosticsMode("ask");
   vi.clearAllMocks();
   account.state = { phase: "signed-out", notice: null, message: null };
   account.stats = "off";
@@ -124,11 +126,9 @@ describe("onboarding account step", () => {
     account.stats = null;
     await render();
     await click("Continue");
-    expect(text()).toContain("Statistics");
-    await click("Don't share");
-    expect(account.setStats).toHaveBeenCalledWith("off");
-    await click("Share anonymous statistics");
-    expect(account.setStats).toHaveBeenCalledWith("auto");
+    expect(text()).toContain("Privacy & data");
+    expect(text()).toContain("Share anonymous usage statistics");
+    expect(text()).toContain("Share diagnostic logs");
     await click("Continue");
     expect(text()).toContain("Workspace body");
   });

@@ -1,17 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-
-export type UserLink = {
-  url: string;
-  host: string;
-  displayUrl: string;
-  githubWorkItem?: GithubWorkItemLink;
-};
-
-export type GithubWorkItemLink = {
-  kind: "pr" | "issue";
-  repo: string;
-  number: number;
-};
+import { parseHttpUrl, type UserLink } from "./userHttpLink";
+export { parseStandaloneHttpUrl, type UserLink } from "./userHttpLink";
 
 export type UserMessageLink = {
   link: UserLink;
@@ -89,73 +78,6 @@ export function cachedUserLinkRanges(text: string): readonly UserLinkRange[] {
     }
   }
   return ranges;
-}
-
-/** Kept as a small utility for callers that need the stricter exact-URL rule. */
-export function parseStandaloneHttpUrl(text: string): UserLink | null {
-  const value = text.trim();
-  if (!value || /\s/.test(value)) return null;
-  return parseHttpUrl(value);
-}
-
-function parseHttpUrl(value: string): UserLink | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch {
-    return null;
-  }
-
-  if (
-    (parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
-    parsed.username ||
-    parsed.password ||
-    !parsed.hostname
-  ) {
-    return null;
-  }
-
-  const host = parsed.hostname.replace(/\.$/, "").toLowerCase();
-  const displayHost = host.startsWith("www.") ? host.slice(4) : host;
-  const suffix = `${parsed.pathname === "/" ? "" : parsed.pathname}${parsed.search}${parsed.hash}`;
-  const workItem = githubWorkItem(parsed, displayHost);
-
-  return {
-    url: parsed.href,
-    host: displayHost,
-    displayUrl: `${displayHost}${suffix}`,
-    ...(workItem ? { githubWorkItem: workItem } : {}),
-  };
-}
-
-function githubWorkItem(url: URL, displayHost: string): GithubWorkItemLink | null {
-  if (displayHost !== "github.com") return null;
-  const parts = url.pathname.split("/").filter(Boolean);
-  if (parts.length < 4) return null;
-  const resource = parts[2]?.toLowerCase();
-  if (resource !== "pull" && resource !== "issues") return null;
-  const numberText = parts[3] ?? "";
-  if (!/^[1-9]\d*$/.test(numberText)) return null;
-  const number = Number(numberText);
-  if (!Number.isSafeInteger(number)) return null;
-
-  const owner = decodePathPart(parts[0] ?? "");
-  const name = decodePathPart(parts[1] ?? "");
-  if (!owner || !name || /[\s/]/.test(owner) || /[\s/]/.test(name)) return null;
-
-  return {
-    kind: resource === "pull" ? "pr" : "issue",
-    repo: `${owner}/${name}`,
-    number,
-  };
-}
-
-function decodePathPart(value: string): string {
-  try {
-    return decodeURIComponent(value);
-  } catch {
-    return "";
-  }
 }
 
 function trimUrlPunctuation(value: string): string {

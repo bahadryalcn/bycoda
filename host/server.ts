@@ -1,3 +1,4 @@
+import { crewToolAllowed, crewToolProfileOf } from "./crews/crew-tools";
 import { createRuntimeSlot } from "./server/runtime-slot";
 import { bindSessionWork } from "./work/session-adapter";
 import { type RemoteProvider } from "../src/features/connections/model/protocol";
@@ -345,6 +346,19 @@ export async function createHostServer(
     createStewardsRuntime(dependencies, stewardsRuntime.publish),
   );
   const devicesRuntime = createDevicesRuntime(dependencies);
+  engine.runtimeToolCapabilities = async (session, role) => {
+    const profile = crewToolProfileOf(session.modelSettings);
+    const allows = (action: string) => crewToolAllowed(profile, action);
+    return {
+      ...(role === "owner" && {
+        desktop:
+          allows("desktop.status") &&
+          (await dependencies.desktopControl.enabledForSession().catch(() => false)),
+      }),
+      subagents: allows("agents.options") && allows("agents.delegate"),
+      advisor: allows("agents.consult"),
+    };
+  };
   setHostQuotaHistory(
     new QuotaHistoryStore(join(devicesRuntime.featureDirectory, "usage", "quota-history.json")),
   );

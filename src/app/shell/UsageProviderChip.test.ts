@@ -120,6 +120,43 @@ async function openDetails(): Promise<string> {
 }
 
 describe("UsageProviderChip", () => {
+  it.each([
+    ["claude", "Claude Code"],
+    ["grok", "Grok Build"],
+  ] as const)("keeps %s refresh in the title row", async (provider, name) => {
+    const limits = { ...codexLimits(), provider, resetCredits: null };
+    const onRefresh = vi.fn(async () => {});
+    act(() => root.render(createElement(UsageProviderChip, { limits, now, onRefresh })));
+    await act(async () => button(`${name} usage details`).click());
+
+    const heading = document.querySelector('[role="dialog"] h2');
+    const refresh = button("Refresh usage");
+    expect(heading?.parentElement?.contains(refresh)).toBe(true);
+    await act(async () => refresh.click());
+    expect(onRefresh).toHaveBeenCalledOnce();
+  });
+
+  it("keeps missing Codex quota distinct from a signed-out account", async () => {
+    const limits: ProviderRateLimits = {
+      ...codexLimits(),
+      session: null,
+      weekly: null,
+      resetCredits: null,
+      status: "unavailable",
+      error: "No Codex usage data",
+    };
+    const onReconnect = vi.fn(async () => {});
+    act(() => root.render(createElement(UsageProviderChip, { limits, now, onReconnect })));
+
+    const trigger = button("Codex usage details");
+    expect(trigger.textContent).not.toContain("not connected");
+    await act(async () => trigger.click());
+    const dialog = document.querySelector('[role="dialog"]');
+    expect(dialog?.textContent).toContain("Usage unavailable");
+    expect(dialog?.textContent).not.toContain("Not connected");
+    expect(await openDetails()).toContain(limits.error);
+  });
+
   it("shows a failed quota refresh with the age of the saved reading", async () => {
     const limits: ProviderRateLimits = {
       ...codexLimits(),
@@ -477,12 +514,18 @@ describe("UsageProviderChip", () => {
       root.render(createElement(UsageProviderChip, { limits: codexLimits(), now }));
     });
     const trigger = button("Codex usage details");
-    expect(trigger.textContent).toContain("81%");
+    const weekly = trigger.querySelector('[role="meter"][aria-label="wk"]');
+    expect(weekly?.textContent).toBe("81%");
+    expect(weekly?.getAttribute("data-tone")).toBe("warning");
+    expect(
+      trigger.querySelector('[role="meter"][aria-label="5h"]')?.getAttribute("data-tone"),
+    ).toBe("accent");
+    expect(trigger.textContent).not.toContain("wk ·");
     expect(await tooltipText(trigger)).toContain("81% used");
     await act(async () => trigger.click());
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("81% used");
     act(() => saveShowRemainingUsage(true));
-    expect(trigger.textContent).toContain("19%");
+    expect(weekly?.textContent).toBe("19%");
     expect(await tooltipText(trigger)).toContain("19% remaining");
     expect(document.querySelector('[role="dialog"]')?.textContent).toContain("19% remaining");
   });

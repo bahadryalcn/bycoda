@@ -6,7 +6,11 @@ import { formatGithubRelativeTime as formatRelativeTime } from "../../../shared/
 import { invoke } from "@tauri-apps/api/core";
 import { createStore } from "../../../shared/lib/store";
 import { githubRead, resetGithubReadBlock } from "./githubReadGate";
-import { clearGithubRepositories, discoverGithubRepositories } from "./githubRepositories";
+import {
+  clearGithubRepositories,
+  discoverGithubRepositories,
+  forgetMissingGithubCheckout,
+} from "./githubRepositories";
 export { githubRepo, githubRepositories } from "./githubRepositories";
 import { pathKey } from "../../../shared/lib/paths";
 import { elapsedSince, monotonicNow } from "../../../shared/lib/time/timestamps";
@@ -1102,9 +1106,14 @@ async function fetchInboxItems(
             ...(inboxReadReachedLimit(items.length, query) ? { limited: true } : {}),
           });
         } catch (error) {
+          const message = inboxErrorMessage(error);
+          if (forgetMissingGithubCheckout(project.path, message)) {
+            sources.delete(key);
+            return;
+          }
           sources.set(key, {
             items: previous?.items ?? [],
-            error: `${project.repo} (${kind}): ${inboxErrorMessage(error)}`,
+            error: `${project.repo} (${kind}): ${message}`,
             ...(previous?.limited ? { limited: true } : {}),
           });
         }

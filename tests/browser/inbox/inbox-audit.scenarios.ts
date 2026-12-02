@@ -3,6 +3,61 @@ import { expect, test } from "@playwright/test";
 const providers = ["github", "jira", "gitlab", "azuredevops", "linear"];
 
 test.describe("Inbox audit", () => {
+  test("GitHub PR reply keeps its Markdown payload and draft when posting fails", async ({
+    page,
+  }) => {
+    await page.goto("/tests/browser/inbox/jira-board.html?auditProvider=github&auditKind=pr");
+    await page.getByRole("button", { name: "Reply", exact: true }).click();
+    const form = page.locator("form");
+    const editor = form.getByRole("textbox", { name: "Comment", exact: true });
+    await expect(editor).toBeFocused();
+    await editor.fill("**Reply draft**");
+    await expect(editor).toHaveText("Reply draft");
+    await form.getByRole("button", { name: "Reply", exact: true }).click();
+    await expect(form.getByText("Could not post the comment.")).toBeVisible();
+    await expect(editor).toHaveText("Reply draft");
+    const writes = await page.evaluate(() =>
+      (
+        window as unknown as { jiraFixtureCalls: { command: string; args: unknown }[] }
+      ).jiraFixtureCalls.filter(({ command }) => command === "git_github_work_item_comment"),
+    );
+    expect(writes).toEqual([
+      expect.objectContaining({
+        args: expect.objectContaining({ body: "**Reply draft**", inReplyTo: "audit-comment" }),
+      }),
+    ]);
+  });
+
+  for (const theme of ["light", "dark"]) {
+    test(`GitHub skips a missing checkout in ${theme}`, async ({ page }) => {
+      await page.goto(
+        `/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=githubCollection&missingCheckout&theme=${theme}`,
+      );
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const { jiraFixtureCalls } = window as unknown as {
+              jiraFixtureCalls: { command: string; args: Record<string, unknown> }[];
+            };
+            return jiraFixtureCalls.some(
+              ({ command, args }) =>
+                command === "git_github_repositories" && args.cwd === "G:/fixture/tradings",
+            );
+          }),
+        )
+        .toBe(true);
+      await expect(
+        page.getByRole("button", { name: /issue #42: Keep payment form drafts/ }),
+      ).toBeVisible();
+      await expect(page.getByText("Could not load.", { exact: true })).toHaveCount(0);
+      await expect(page.getByText("Partial", { exact: true })).toHaveCount(0);
+      await page.screenshot({
+        path: `temp/verification/inbox-missing-checkout/${theme}.png`,
+        animations: "disabled",
+      });
+    });
+  }
+
   for (const theme of ["light", "dark"])
     for (const width of [800, 1280]) {
       test(`GitHub split lists ${theme} ${width}`, async ({ page }) => {
@@ -213,6 +268,43 @@ test.describe("Inbox audit", () => {
           });
           const form = page.locator("form");
           const source = form.getByRole("textbox", { name: "Comment", exact: true });
+          if (provider === "github") {
+            const mode = form.getByRole("button", { name: "Markdown", exact: true });
+            await expect(mode).toHaveAttribute("aria-pressed", "false");
+            await expect(source).toHaveCSS("font-family", /sans-serif/);
+            await source.fill("Preserve this draft");
+            await source.press("ControlOrMeta+a");
+            await form.getByRole("button", { name: "Bold", exact: true }).click();
+            await expect(source).toHaveText("Preserve this draft");
+            await expect(source.locator('[data-draft-markdown="strong"]')).toBeVisible();
+            await source.press("End");
+            await page.keyboard.insertText(
+              "\n\n- A list item\n- [A link](https://example.com) and `code`",
+            );
+            await expect(source).toContainText("• A list item");
+            await expect(source.locator('[data-draft-markdown="link"]')).toHaveText("A link");
+            await expect(source.locator('[data-draft-markdown="code"]')).toHaveText("code");
+            await form.scrollIntoViewIfNeeded();
+            await form.screenshot({
+              path: `temp/verification/inbox-github-comment/formatted-${theme}-${width}.png`,
+            });
+            await mode.click();
+            await expect(mode).toHaveAttribute("aria-pressed", "true");
+            await expect(source).toHaveCSS("font-family", /monospace/);
+            await expect(source).toContainText("**Preserve this draft**");
+            await expect(source).toContainText("[A link](https://example.com) and `code`");
+            await form.screenshot({
+              path: `temp/verification/inbox-github-comment/markdown-${theme}-${width}.png`,
+            });
+            await mode.click();
+            await expect(source).toBeFocused();
+            await expect(source).toContainText("Preserve this draft");
+            await expect(source).not.toContainText("**");
+            await source.press("ControlOrMeta+z");
+            await expect(source).toHaveText("Preserve this draft");
+            await expect(source.locator('[data-draft-markdown="strong"]')).toBeVisible();
+            return;
+          }
           await source.fill(
             "**Preserve this draft**\n\n- Verify preview\n- Keep the original text",
           );
@@ -231,19 +323,9 @@ test.describe("Inbox audit", () => {
             fullPage: true,
           });
           await expect(source).toBeHidden();
-          if (provider === "github")
-            await page.screenshot({
-              path: `temp/verification/inbox-complete-audit/github-issue-preview-${theme}-${width}.png`,
-              fullPage: true,
-            });
           await toggle.click();
           await expect(preview).toHaveCount(0);
           await expect(source).toBeVisible();
-          if (provider === "github")
-            await page.screenshot({
-              path: `temp/verification/inbox-complete-audit/github-issue-source-${theme}-${width}.png`,
-              fullPage: true,
-            });
           // Every provider shares the Markdown editor, a contenteditable rather than a textarea,
           // so the draft is read back from its text, not from an input value.
           await expect(source).toContainText("**Preserve this draft**");

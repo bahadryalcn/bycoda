@@ -1,12 +1,39 @@
+import { executionUserIndex } from "./executionTurn";
+import type { Block, Session } from "./session";
+
 type TurnNotice = { role?: unknown; notice?: unknown; text?: unknown };
+
+/** The owner stopped the latest turn and no later prompt has started a new one. */
+export function isOwnerStoppedLatestTurn(session: Session): boolean {
+  if (session.busy || session.continuingElsewhere || session.worktreeRemoved) return false;
+  const blocks = session.blocks.filter((block) => !block.draft);
+  const owner = executionUserIndex(blocks);
+  if (owner < 0 || blocks[owner].turnOutcome !== "stopped") return false;
+  // A later prompt that is not a steer or answer started another turn.
+  return !blocks.slice(owner + 1).some((block) => block.role === "user" && !block.continuationOf);
+}
 
 /** Older transcripts used the same notice kind for owner Stop and lost execution. */
 export function isOwnerStopNotice(block: TurnNotice | null | undefined): boolean {
   return (
     block?.role === "system" &&
     typeof block.text === "string" &&
-    block.text.trim() === "Stopped by you."
+    /^Stopped by you\.?$/i.test(block.text.trim())
   );
+}
+
+/** Place a metadata-only stop after the last response in its execution, including steers. */
+export function stoppedRepliesWithoutNotice(turns: Block[][]): ReadonlySet<Block[]> {
+  const replies = new Map<string, Block[]>();
+  for (const turn of turns) {
+    const prompt = turn[0];
+    if (prompt.role !== "user" || prompt.draft) continue;
+    const owner = prompt.continuationOf ?? prompt.id;
+    if (prompt.turnOutcome !== "stopped" && !replies.has(owner)) continue;
+    if (turn.some(isOwnerStopNotice)) replies.delete(owner);
+    else replies.set(owner, turn);
+  }
+  return new Set(replies.values());
 }
 
 /** A former quit handler could append its marker after an already completed Stop. */

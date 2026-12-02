@@ -45,6 +45,24 @@ reads, alternative-copy reads and skill prompt expansion enforce the same policy
 | Pi / OMP                                                         | Probe the provider's own catalog (including package resources), launch with `--no-skills` and explicit enabled `--skill` paths. Rebind when policy changes. Refuse incomplete catalogs that cannot preserve enabled skills safely.                                                                                                                                                                    |
 | Cursor / Grok / FX / Hermes / Antigravity / Gemini / generic ACP | Current instructions and bycoda-owned tools/invocation gates. The connected protocols do not provide a verified individual native skill-loading control. These are instruction-level restrictions, not a guarantee against independent native discovery or arbitrary filesystem reads.                                                                                                                |
 
+## Startup cost estimate
+
+`list_skill_start_costs` runs through the authenticated workspace route on
+the selected machine. It projects the bounded asynchronous file scan into the
+shared installation source and that provider's own source. It applies provider
+markers before resolving same-name precedence, then excludes machine-disabled
+and manual-only winners. App-owned instructions follow a separate delivery path.
+The response contains only names, description character counts, description
+totals and scan status. The scan does not expand skills or launch a provider.
+
+The startup visibility estimate describes the adapter's normal workspace
+launch capability. Explicit paths apply when the corresponding adapter has
+effective restrictions. Provider-reported discovery can show a catalog or
+names, with the exact roots owned by the provider. Other adapters leave native
+startup visibility unknown. The file totals measure eligible local metadata.
+They do not establish the provider's complete native catalog, session-specific
+permissions, the contents of its startup prompt or its tokenizer usage.
+
 ## State and lifecycle boundaries
 
 Recommended catalog installations retain a `.bycoda-install.json` provider target.

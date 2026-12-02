@@ -236,9 +236,16 @@ describe("delegatedDockAgents", () => {
   });
 
   it("maps a child whose last turn errored to failed", () => {
-    const broken = finished("c4", [], { usageLimit: {} as Session["usageLimit"] });
+    const broken = finished("c4", [
+      { id: "failure", role: "system", notice: "error", text: "Storage failed" },
+    ]);
     const [row] = delegatedDockAgents([broken], 1_000);
     expect(row.status).toBe("failed");
+  });
+
+  it("keeps a usage-limited child in the warning state", () => {
+    const limited = finished("quota", [], { usageLimit: {} });
+    expect(delegatedDockAgents([limited], 1_000)[0].status).toBe("interrupted");
   });
 
   it("maps a child whose run was stopped to stopped", () => {

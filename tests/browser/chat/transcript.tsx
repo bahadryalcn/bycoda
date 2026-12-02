@@ -121,8 +121,10 @@ function ImageGalleryFixture() {
 
 function Fixture() {
   const [parked, setParked] = useState(false);
-  const streaming = new URLSearchParams(location.search).has("streaming");
-  const [streamText, setStreamText] = useState("Streaming response");
+  const params = new URLSearchParams(location.search);
+  const streaming = params.has("streaming");
+  const [streamText, setStreamText] = useState(params.has("waiting") ? "" : "Streaming response");
+  const [startedAt, setStartedAt] = useState<number>();
   const [steers, setSteers] = useState<Block[]>([]);
   const [running, setRunning] = useState(true);
   const [showJump, setShowJump] = useState(false);
@@ -133,6 +135,7 @@ function Fixture() {
   useEffect(() => {
     Object.assign(window, {
       appendFixtureStream: (text: string) => setStreamText((value) => value + text),
+      startFixtureThinking: () => setStartedAt(Date.now()),
       steerFixtureStream: (id: string) =>
         setSteers((value) => [
           ...value,
@@ -162,9 +165,12 @@ function Fixture() {
                 id: "stream-user",
                 role: "user",
                 text: "Preserve my place while streaming.",
+                startedAt,
                 durationMs: running ? undefined : 1200,
               },
-              { id: "stream-reply", role: "assistant", text: streamText },
+              ...(streamText
+                ? [{ id: "stream-reply", role: "assistant" as const, text: streamText }]
+                : []),
               ...steers,
             ]
           : rewind

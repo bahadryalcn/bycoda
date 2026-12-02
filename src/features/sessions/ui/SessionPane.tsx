@@ -9,6 +9,7 @@ import { Text } from "../../../shared/ui/Text";
 import { CrewManagedBar, useCrewManagedSession } from "../../crews/public/managed";
 import { AssistantManagedBadge } from "./AssistantManagedBadge";
 import { SessionPanelTargetsContext, SessionPanelTargetHost } from "./SessionPanelTargets";
+import { sessionAppearanceKey } from "../model/sessionAppearance";
 import { AssistantSessionControl } from "./AssistantSessionControl";
 import { useSessionLifecycleActions, type RemoteLifecycleTarget } from "./SessionLifecycleControl";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
@@ -37,6 +38,7 @@ import { RewoundHistoryDisclosure } from "./RewoundHistoryDisclosure";
 import { NoticeActionButton, TranscriptNotice } from "./TranscriptNotice";
 import { consumeOperatorCommand } from "../model/operatorCommand";
 import { isClearSessionCommand } from "../model/newSessionCommand";
+import { isCompactCommand } from "../model/compact";
 import { hostFiles, useSavedDraftProjection } from "./useSavedDraftProjection";
 import {
   useParentInputClosure,
@@ -71,7 +73,11 @@ import { LatestTurnAccessory } from "./LatestTurnAccessory";
 import { TranscriptQuestionCard } from "./TranscriptQuestionCard";
 import { revealQuestion, sameQuestionCard } from "./transcriptQuestion";
 import { isProjectlessCwd } from "../model/recentSessions";
-import { usageLimitFailureId, type UsageLimitRecovery } from "./SessionErrorNotice";
+import {
+  modelCreditFailureId,
+  usageLimitFailureId,
+  type UsageLimitRecovery,
+} from "./SessionErrorNotice";
 import { worktreeRecoveryErrorId } from "../model/sessionIssue";
 import { SessionProviderGoal, type SessionProviderGoalCommand } from "./SessionProviderGoal";
 import {
@@ -121,10 +127,12 @@ import { ActivityDock } from "./ActivityDock";
 import { ApprovalDecisionProvider } from "./ApprovalDecisionContext";
 import { sessionSubagents } from "../model/sessionSubagents";
 import { InterruptedNotice } from "./InterruptedNotice";
-import { CONTINUE_PROMPT } from "../model/inFlight";
+import { claimAutoContinue } from "../model/autoContinue";
+import { CONTINUE_PROMPT, RESUME_PROMPT } from "../model/inFlight";
+import { isOwnerStoppedLatestTurn } from "../model/turnInterruption";
+import { executionUserIndex } from "../model/executionTurn";
 import { useSubagentSheet } from "./SubagentSheet";
 import { SessionSubagentSheet, useDockActions } from "./SessionSubagentSheet";
-import { AdvisorPanelHost } from "./AdvisorRow";
 import { subagentRelayBlock, subagentRelayBlockText } from "../model/subagentRelay";
 import { confirmSessionDelete } from "../model/confirmSessionDelete";
 import { useSubagentRelay } from "./useSubagentRelay";
@@ -857,7 +865,13 @@ const LocalSessionPane = memo(function LocalSessionPane({
   // A string snapshot keeps the store read stable while the stored settings are unchanged.
   const projectBackgroundJson = useSyncExternalStore(
     subscribeProjectChatBackground,
-    () => JSON.stringify(loadProjectChatBackgroundSettings(projectKey(session.cwd))),
+    () =>
+      JSON.stringify(
+        (remoteSession
+          ? null
+          : loadProjectChatBackgroundSettings(sessionAppearanceKey(session.id))) ??
+          loadProjectChatBackgroundSettings(projectKey(session.cwd)),
+      ),
     () => "null",
   );
   const projectBackground: {
@@ -1306,6 +1320,19 @@ const LocalSessionPane = memo(function LocalSessionPane({
       return accepted;
     },
   );
+  const submitMcpApp = useStableCallback((text: string) => {
+    // MCP Apps can offer chat messages, not commands that act on the session.
+    if (
+      !visible ||
+      !showOwnerComposer ||
+      managed ||
+      isClearSessionCommand(text) ||
+      isCompactCommand(text) ||
+      consumeOperatorCommand(text).matched
+    )
+      return false;
+    return submitTurn(text, [], { intent: "default" });
+  });
   // Only what the message box sends can be its saved draft.
   const composerSubmit = useStableCallback(
     (
@@ -1419,6 +1446,12 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const continueInterruptedTurn = useStableCallback(() =>
     onSubmit(session.id, CONTINUE_PROMPT, []),
   );
+  const ownerStopped = isOwnerStoppedLatestTurn(stableSession);
+  const resumeStoppedTurn = useStableCallback(() => {
+    claimAutoContinue(session.id);
+    continueInterruptedTurn();
+  });
+  const resumeLegacyCreditTurn = useStableCallback(() => onSubmit(session.id, RESUME_PROMPT, []));
   const sessionBusy = !!session.busy;
   const turnOpen = dockTurnOpen(session);
   const hasPendingQuestion = !!session.pendingQuestion;
@@ -1639,13 +1672,15 @@ const LocalSessionPane = memo(function LocalSessionPane({
           goalControl={goalControl}
         />
       </ApprovalDecisionProvider>
-      <InterruptedNotice
-        session={stableSession}
-        interruptedTurn={interruptedTurn}
-        blockedReason={sendBlockedReason}
-        message={remote ? "The host stopped this turn before it finished." : undefined}
-        onContinue={continueInterruptedTurn}
-      />
+      {ownerStopped ? null : (
+        <InterruptedNotice
+          session={stableSession}
+          interruptedTurn={interruptedTurn}
+          blockedReason={sendBlockedReason}
+          message={remote ? "The host stopped this turn before it finished." : undefined}
+          onContinue={continueInterruptedTurn}
+        />
+      )}
       {sharedQueueRecovery}
       {session.retryMessage && (session.busy || session.continuingElsewhere) ? (
         <ProviderRetryNotice
@@ -1667,27 +1702,54 @@ const LocalSessionPane = memo(function LocalSessionPane({
   const providerAccountId = accountProvider
     ? (session.nextProviderAccountId ?? sessionAccountId)
     : undefined;
-  const quotaFailureId = session.usageLimit ? usageLimitFailureId(session.blocks) : undefined;
+  const legacyCreditFailure =
+    session.usageLimit || composerBusy ? undefined : modelCreditFailureId(stableSession.blocks);
+  const quotaFailureId = session.usageLimit
+    ? usageLimitFailureId(stableSession.blocks)
+    : legacyCreditFailure;
+  const submittedBlocks = legacyCreditFailure
+    ? stableSession.blocks.filter((block) => !block.draft)
+    : [];
+  const limitedModel = submittedBlocks[executionUserIndex(submittedBlocks)]?.turnModel;
+  const legacyModelChanged =
+    limitedModel && (limitedModel.harness !== session.harness || limitedModel.id !== session.model);
+  const quotaLimit =
+    session.usageLimit ??
+    (legacyCreditFailure
+      ? {
+          reason: "model-credits" as const,
+          ...(legacyModelChanged
+            ? { recoveryFrom: { harness: limitedModel.harness, model: limitedModel.id } }
+            : {}),
+        }
+      : undefined);
   const usageLimitRecovery: UsageLimitRecovery | undefined =
-    session.usageLimit && quotaFailureId
+    quotaLimit && quotaFailureId
       ? {
           errorId: quotaFailureId,
           notice: {
-            limit: session.usageLimit,
+            limit: quotaLimit,
             provider: accountProvider,
             accountId: providerAccountId,
+            modelId: session.model,
             onResume:
-              showOwnerComposer && onUsageLimitResumeProp ? composerUsageLimitResume : undefined,
-            resumeDisabled: composerBusy || composerDisabled,
+              showOwnerComposer && session.usageLimit && onUsageLimitResumeProp
+                ? composerUsageLimitResume
+                : showOwnerComposer && legacyModelChanged
+                  ? resumeLegacyCreditTurn
+                  : undefined,
+            resumeDisabled: composerBusy || composerDisabled || !!sendBlockedReason,
             onResumeAtReset: showOwnerComposer ? composerUsageLimitResumeAtReset : undefined,
             onSwitchAccount:
               showOwnerComposer && accountProvider && onSelectProviderAccountProp
                 ? (accountId: string) => composerSelectProviderAccount(accountProvider, accountId)
                 : undefined,
-            onSwitchModel: showOwnerComposer
-              ? () => setModelPickerOpenRequest((count) => count + 1)
-              : undefined,
-            onDismiss: showOwnerComposer ? composerUsageLimitDismiss : undefined,
+            onSwitchModel:
+              showOwnerComposer && !composerDisabled && !composerBusy
+                ? () => setModelPickerOpenRequest((count) => count + 1)
+                : undefined,
+            onDismiss:
+              showOwnerComposer && session.usageLimit ? composerUsageLimitDismiss : undefined,
           },
         }
       : undefined;
@@ -1708,6 +1770,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
       managedWorkspaceCreationReady={managedWorkspaceCreationReady}
       sendBlockedReason={sendBlockedReason}
       sendingLabel={sendingLabel}
+      onResumeStoppedTurn={
+        ownerStopped && session.providerSessionId && !session.editingQueuedMessageId
+          ? resumeStoppedTurn
+          : undefined
+      }
       sendHeldReason={
         windowMovingSessionIds?.has(session.id)
           ? t("Opening new window… Your draft will move with the conversation.")
@@ -2236,100 +2303,99 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     sessionId={session.id}
                     onMouseDown={focusPane}
                   >
-                    {/* This pane's SessionSubagentSheet answers an advisor row's open request. */}
-                    <AdvisorPanelHost.Provider value>
-                      <AgentTranscript
-                        codeExecution={
-                          !session.worktreeRemoved &&
-                          !session.inboxAsk &&
-                          !session.orchestrationLeadId &&
-                          !managed
-                            ? {
-                                sessionId: session.id,
-                                projectCwd: session.cwd,
-                                native: runsHere,
-                                cwd: runsHere ? session.scratchCwd : undefined,
-                                openTerminal: onRunCode,
-                                openRemoteTerminal: onRunRemoteCode,
-                              }
-                            : undefined
-                        }
-                        approvalContext={approvalContext}
-                        sessionId={session.id}
-                        delegatedRunOwner={session.id}
-                        blocks={withWaitingSteers(
-                          projectedDraft || recoveryErrorId
-                            ? liveBlocks.filter(
-                                (block) =>
-                                  block.id !== recoveryErrorId &&
-                                  (!projectedDraft || block.id !== draftBlock?.id),
-                              )
-                            : liveBlocks,
-                          waitingSteers,
-                        )}
-                        performanceTraceId={performanceTraceId}
-                        historyLoading={session.historyLoading}
-                        historyLoadError={session.historyLoadError}
-                        remoteHistoryHasMore={hasEarlierHistory}
-                        remoteHistoryLoading={remoteHistoryLoading}
-                        remoteHistoryError={remoteHistoryError}
-                        onLoadRemoteHistory={readEarlierHistory}
-                        onLoadRemoteBlock={onLoadRemoteBlock}
-                        inlineVisualHost={inlineVisualHost}
-                        canRewindMessage={canRewindMessage}
-                        onRewindMessage={rewindMessage}
-                        busy={!!session.busy}
-                        visible={visible}
-                        cwd={workCwd}
-                        harness={session.harness}
-                        model={session.model}
-                        modelSettings={session.modelSettings}
-                        providerAccountId={session.providerAccountId}
-                        usageLimitRecovery={usageLimitRecovery}
-                        pendingQuestion={!!session.pendingQuestion}
-                        pendingOwnerApproval={session.pendingOwnerApproval}
-                        questionBehavior={session.pendingQuestion?.behavior}
-                        liveStatusInDock
-                        backgroundTasks={session.backgroundTasks}
-                        backgroundAgents={session.backgroundAgents}
-                        retryMessage={session.retryMessage}
-                        preparingTurn={!!session.worktreePreparing}
-                        onApproval={session.worktreeRemoved ? undefined : approve}
-                        onAddToChat={addSelectionToChat}
-                        onSaveNote={notesEnabled ? saveNote : undefined}
-                        onSendDraft={draftBlock ? sendDraft : undefined}
-                        onEditDraft={showOwnerComposer && !draftUnconfirmed ? editDraft : undefined}
-                        onRemoveDraft={draftBlock && !draftUnconfirmed ? removeDraft : undefined}
-                        onSaveSelectionNote={notesEnabled ? saveSelectionNote : undefined}
-                        onOpenFile={onOpenFile}
-                        onOpenDiff={onOpenDiff}
-                        onOpenPlan={openPlan}
-                        onBuildPlan={session.worktreeRemoved ? undefined : buildPlan}
-                        planBuildTargets={!remote}
-                        onSecondOpinion={
-                          !session.inboxAsk && !session.worktreeRemoved && onSecondOpinion
-                            ? secondOpinion
-                            : undefined
-                        }
-                        onHandoff={
-                          !session.inboxAsk && !session.worktreeRemoved && onHandoff
-                            ? handoff
-                            : undefined
-                        }
-                        branch={branch}
-                        onJumpToBottomChange={setShowJumpToBottom}
-                        onReadingChange={setReadingHistory}
-                        onJumpToBottomReady={onJumpToBottomReady}
-                        onRevealReady={onRevealReady}
-                        onNavigateReady={onNavigateReady}
-                        onScrollerChange={setTranscriptScroller}
-                        editingLastTurn={editingLastTurn}
-                        onEditLastTurn={undefined}
-                        latestTurnAccessory={latestTurnAccessory}
-                        questionCard={questionCard}
-                        latestTurnReviewsChanges={showReview}
-                      />
-                    </AdvisorPanelHost.Provider>
+                    <AgentTranscript
+                      advisorPanelHost
+                      codeExecution={
+                        !session.worktreeRemoved &&
+                        !session.inboxAsk &&
+                        !session.orchestrationLeadId &&
+                        !managed
+                          ? {
+                              sessionId: session.id,
+                              projectCwd: session.cwd,
+                              native: runsHere,
+                              cwd: runsHere ? session.scratchCwd : undefined,
+                              openTerminal: onRunCode,
+                              openRemoteTerminal: onRunRemoteCode,
+                            }
+                          : undefined
+                      }
+                      approvalContext={approvalContext}
+                      sessionId={session.id}
+                      delegatedRunOwner={session.id}
+                      blocks={withWaitingSteers(
+                        projectedDraft || recoveryErrorId
+                          ? liveBlocks.filter(
+                              (block) =>
+                                block.id !== recoveryErrorId &&
+                                (!projectedDraft || block.id !== draftBlock?.id),
+                            )
+                          : liveBlocks,
+                        waitingSteers,
+                      )}
+                      performanceTraceId={performanceTraceId}
+                      historyLoading={session.historyLoading}
+                      historyLoadError={session.historyLoadError}
+                      remoteHistoryHasMore={hasEarlierHistory}
+                      remoteHistoryLoading={remoteHistoryLoading}
+                      remoteHistoryError={remoteHistoryError}
+                      onLoadRemoteHistory={readEarlierHistory}
+                      onLoadRemoteBlock={onLoadRemoteBlock}
+                      inlineVisualHost={inlineVisualHost}
+                      onMcpAppSubmit={showOwnerComposer && !managed ? submitMcpApp : undefined}
+                      canRewindMessage={canRewindMessage}
+                      onRewindMessage={rewindMessage}
+                      busy={!!session.busy}
+                      visible={visible}
+                      cwd={workCwd}
+                      harness={session.harness}
+                      model={session.model}
+                      modelSettings={session.modelSettings}
+                      providerAccountId={session.providerAccountId}
+                      usageLimitRecovery={usageLimitRecovery}
+                      pendingQuestion={!!session.pendingQuestion}
+                      pendingOwnerApproval={session.pendingOwnerApproval}
+                      questionBehavior={session.pendingQuestion?.behavior}
+                      liveStatusInDock
+                      backgroundTasks={session.backgroundTasks}
+                      backgroundAgents={session.backgroundAgents}
+                      retryMessage={session.retryMessage}
+                      preparingTurn={!!session.worktreePreparing}
+                      onApproval={session.worktreeRemoved ? undefined : approve}
+                      onAddToChat={addSelectionToChat}
+                      onSaveNote={notesEnabled ? saveNote : undefined}
+                      onSendDraft={draftBlock ? sendDraft : undefined}
+                      onEditDraft={showOwnerComposer && !draftUnconfirmed ? editDraft : undefined}
+                      onRemoveDraft={draftBlock && !draftUnconfirmed ? removeDraft : undefined}
+                      onSaveSelectionNote={notesEnabled ? saveSelectionNote : undefined}
+                      onOpenFile={onOpenFile}
+                      onOpenDiff={onOpenDiff}
+                      onOpenPlan={openPlan}
+                      onBuildPlan={session.worktreeRemoved ? undefined : buildPlan}
+                      planBuildTargets={!remote}
+                      onSecondOpinion={
+                        !session.inboxAsk && !session.worktreeRemoved && onSecondOpinion
+                          ? secondOpinion
+                          : undefined
+                      }
+                      onHandoff={
+                        !session.inboxAsk && !session.worktreeRemoved && onHandoff
+                          ? handoff
+                          : undefined
+                      }
+                      branch={branch}
+                      onJumpToBottomChange={setShowJumpToBottom}
+                      onReadingChange={setReadingHistory}
+                      onJumpToBottomReady={onJumpToBottomReady}
+                      onRevealReady={onRevealReady}
+                      onNavigateReady={onNavigateReady}
+                      onScrollerChange={setTranscriptScroller}
+                      editingLastTurn={editingLastTurn}
+                      onEditLastTurn={undefined}
+                      latestTurnAccessory={latestTurnAccessory}
+                      questionCard={questionCard}
+                      latestTurnReviewsChanges={showReview}
+                    />
                   </PooledTranscript>
                 )}
               </LiveSessionBlocks>

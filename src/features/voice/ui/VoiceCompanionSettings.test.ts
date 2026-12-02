@@ -49,12 +49,8 @@ it("links to the Room's memory notes, toggles local memory and chooses the visua
     expect(loadVoiceMemory()).toEqual({ ...memory, enabled: false });
     await act(async () => button("Orb").click());
     expect(change).toHaveBeenCalledExactlyOnceWith({ visual: "orb" });
-    const face = host.querySelector<HTMLButtonElement>(
-      '[role="switch"][aria-label="Show a face while speaking"]',
-    )!;
-    expect(face.getAttribute("aria-checked")).toBe("true");
-    await act(async () => face.click());
-    expect(change).toHaveBeenLastCalledWith({ speakingFace: false });
+    await act(async () => button("ASCII silhouette").click());
+    expect(change).toHaveBeenLastCalledWith({ speakingFace: "silhouette" });
   } finally {
     window.removeEventListener("bycoda:open-assistant", open);
     await act(async () => root.unmount());

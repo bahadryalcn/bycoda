@@ -15,6 +15,7 @@ import "../../../src/features/settings/ui/InboxSettings.css";
 const params = new URLSearchParams(location.search);
 export const inboxAudit = params.has("auditProvider");
 const githubCollection = params.get("auditScreen") === "githubCollection";
+const missingCheckout = params.has("missingCheckout") ? "G:/fixture/tradings" : null;
 const providers: InboxProvider[] = ["github", "jira", "gitlab", "azuredevops", "linear"];
 const requestedProvider = params.get("auditProvider");
 const provider = providers.find((value) => value === requestedProvider) ?? "github";
@@ -114,7 +115,13 @@ export async function inboxAuditResponse(
   if (!inboxAudit) return undefined;
   if (githubCollection) {
     if (command.endsWith("_status")) return { connected: command === "git_github_status" };
-    if (command === "git_github_repositories") return [item.repo];
+    if (command === "git_github_repositories") {
+      if (args.cwd === missingCheckout)
+        throw new Error(
+          "Cannot open working directory: Sistem belirtilen dosyayı bulamıyor. (os error 2)",
+        );
+      return [item.repo];
+    }
     if (command === "git_github_work_items") {
       const isPr = args.kind === "pr";
       return Array.from({ length: 14 }, (_, index) => {
@@ -210,7 +217,7 @@ export function InboxAuditFixture() {
         <main className="flex h-dvh min-w-0 flex-col">
           <InboxView
             cwd={item.projectPath}
-            recents={[]}
+            recents={missingCheckout ? [{ path: missingCheckout, openedAt: 0 }] : []}
             onAsk={async () => ""}
             onAskRestart={async () => ""}
             onAskMount={() => {}}

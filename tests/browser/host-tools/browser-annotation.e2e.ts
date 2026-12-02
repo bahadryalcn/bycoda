@@ -1124,6 +1124,64 @@ test("failed frame refresh retains visible image and offers recovery", async ({
   }
 });
 
+test("preview recovers from stale input after Chromium navigates to an HTTP 503 page", async ({
+  page,
+  browser,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const f = await fixture(page, browser);
+  try {
+    const image = page.locator("img.host-browser-frame");
+    const live = page.getByRole("button", { name: "Live view", exact: true });
+    if ((await live.getAttribute("aria-pressed")) === "true") await live.click();
+    await expect(image).toHaveAttribute("tabindex", "0");
+    const oldFrame = (await image.getAttribute("src"))!;
+    const maintenance = new URL("?maintenance=1", site).href;
+    await f.target.route(maintenance, (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: "text/html",
+        body: "<title>Maintenance</title><h1>503 Under Maintenance</h1>",
+      }),
+    );
+    let navigationStatus: number | undefined;
+    await page.route("**/browser-fixture/rpc", async (route) => {
+      if (route.request().postDataJSON().method === "browser.input" && !navigationStatus) {
+        navigationStatus = (await f.target.goto(maintenance))?.status();
+        await f.target.evaluate(() => {
+          document.addEventListener("keydown", () => {
+            document.body.dataset.previewKey = "received";
+          });
+        });
+      }
+      await route.fallback();
+    });
+
+    await image.press("Enter");
+    await expect
+      .poll(() => f.calls.find((call) => call.method === "browser.input")?.failure)
+      .toBe("Error: Browser document changed. Refresh before interacting.");
+    expect(navigationStatus).toBe(503);
+    await expect(image).not.toHaveAttribute("src", oldFrame);
+    await expect(image).toHaveAttribute("tabindex", "0");
+    await expect(page.getByText("Browser document changed.", { exact: false })).toHaveCount(0);
+    expect(f.calls.filter((call) => call.method === "browser.input")).toHaveLength(1);
+    expect(await f.target.locator("body").getAttribute("data-preview-key")).toBeNull();
+
+    await image.press("Enter");
+    await expect(f.target.locator("body")).toHaveAttribute("data-preview-key", "received");
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate(
+        (mode) => document.documentElement.classList.toggle("theme-light", mode === "light"),
+        theme,
+      );
+      await page.screenshot({ path: `temp/verification/browser-stale-input/${theme}-1280.png` });
+    }
+  } finally {
+    await f.close();
+  }
+});
+
 test("preview pointer drag selects real target text and preserves ordered pointer events", async ({
   page,
   browser,

@@ -6,6 +6,7 @@ import {
   notifySession,
 } from "../../../features/notifications/model/notifications";
 import { newSession, type Session } from "../../../features/sessions/model/session";
+import { listedSessionTurnStatus } from "../../../features/sessions/model/sessionIssue";
 import type { RemoteRailSession } from "../../../features/connections/model/remoteRailSessions";
 
 export interface LiveAgentAnnouncementDeps {
@@ -75,23 +76,25 @@ export function useLiveAgentAnnouncements({
   // rail only refetches when a title or status really changed.
   useEffect(() => {
     for (const { session: host, project, fresh } of unopenedRemote) {
-      if (!fresh || !host.issue) continue;
+      const issue = listedSessionTurnStatus(host);
+      if (!fresh || !issue || issue === "stopped") continue;
       const session = {
         ...newSession(host.harness, project),
         id: host.id,
         title: host.title,
         busy: host.status === "running",
-        retryMessage: host.issue === "retrying" ? host.issueMessage || "Retrying" : undefined,
+        retryMessage: issue === "retrying" ? host.issueMessage || "Retrying" : undefined,
+        usageLimit: issue === "usage-limited" ? {} : undefined,
       };
       session.blocks = [{ id: host.issueTurnId || host.runId || host.id, role: "user", text: "" }];
-      if (host.issue === "failed")
+      if (issue !== "retrying" && host.issueMessage)
         session.blocks.push({
           id: "issue",
           role: "system",
           notice: "error",
-          text: host.issueMessage || "Failed",
+          text: host.issueMessage,
         });
-      void announceSessionIssue(session, host.issue, false, "summary");
+      void announceSessionIssue(session, issue, false, "summary");
     }
   }, [unopenedRemote]);
 

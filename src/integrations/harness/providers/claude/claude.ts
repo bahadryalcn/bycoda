@@ -15,6 +15,7 @@ import {
 } from "../turnWriter";
 
 import { killChild } from "../../core/child";
+import { hubPermissionScope, hubToolIdentity } from "../../core/conversationToolsBridge";
 import { ClaudeQueryFence } from "./claudeQueryFence";
 import { ClaudeCommandLedger } from "./claudeCommandLedger";
 import { isReplayableRecord, timestampOf, userPromptText } from "./claudeTranscriptRecords";
@@ -46,6 +47,7 @@ import { continueAfterFailure } from "../../../../shared/lib/promiseQueue";
 import { deliverQuestionReply, type QuestionDelivery } from "../questionDelivery";
 import { TurnLatch } from "../../../../shared/lib/turnLatch";
 import { nativeModelId } from "../../../../features/sessions/model/models";
+import { sessionErrorPresentation } from "../../../../shared/model/sessionErrorPresentation";
 import type { SearchSource } from "../../../../shared/model/searchSources";
 import { sameProviderAccountId } from "../../../../features/providers/model/providerAccounts";
 import type {
@@ -53,6 +55,7 @@ import type {
   RuntimeMode,
   TaskListItem,
   TaskListMeta,
+  UsageLimit,
 } from "../../../../features/sessions/model/session";
 import { loadClaudeHooks } from "../../../../features/settings/model/claudeHooksSetting";
 import {
@@ -242,6 +245,7 @@ const operationTailsBySession = new Map<string, Promise<unknown>>();
 const retirements = createProviderRetirementLedger("claude.main", killChild);
 
 type Live = {
+  launchInstructions?: string;
   operation?: object;
   /** Transcript replay has no process; it must never acquire a current child. */
   handle?: ChildProcessHandle;
@@ -303,7 +307,7 @@ type Live = {
   commands: ClaudeCommandLedger;
   queryGeneration: number | null;
   /** Latest `rate_limit_event` refused requests; reported when the turn ends. */
-  usageLimit: { resetsAt?: number } | null;
+  usageLimit: Pick<UsageLimit, "resetsAt" | "reason"> | null;
   /** Claude's own limit wording from stderr, shown when it exits at the limit. */
   usageLimitText: string | null;
   /** Last stderr lines, kept to explain an unexpected exit. */
@@ -969,11 +973,13 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
   const settingsKey = settingsKeyFor(input, chrome);
   const planning = input.intent === "plan";
   const existing = liveByThread.get(input.sessionId);
+  const launchInstructions = input.launchInstructions ?? existing?.launchInstructions ?? "";
   if (
     existing &&
     existing.cwd === input.cwd &&
     existing.settingsKey === settingsKey &&
-    existing.planning === planning
+    existing.planning === planning &&
+    (existing.launchInstructions ?? "") === launchInstructions
   ) {
     if (existing.handle) observeProviderProcess(input, existing.handle);
     return existing;
@@ -1061,6 +1067,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
       onEvent: input.onEvent,
       claudeTasks,
     });
+    live.launchInstructions = launchInstructions;
     liveRef.current = live;
     startup.live = live;
 
@@ -1110,7 +1117,9 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
         if (current.muteUpdates) return;
         // A limit printed on stderr is reported only if Claude then exits.
         if (isUsageLimitText(line)) {
-          current.usageLimit ??= {};
+          if (sessionErrorPresentation(line).modelCredits)
+            current.usageLimit = { reason: "model-credits" };
+          else current.usageLimit ??= {};
           current.usageLimitText = current.stderrTail[current.stderrTail.length - 1] ?? null;
         }
         // Only these explicit failures are actionable; ordinary CLI
@@ -1128,7 +1137,10 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     await spawnChild(
       handle,
       path,
-      buildClaudeSpawnArgs(launch),
+      [
+        ...buildClaudeSpawnArgs(launch),
+        ...(launchInstructions ? ["--append-system-prompt", launchInstructions] : []),
+      ],
       input.cwd,
       { provider: "claude", id: input.providerAccountId ?? "default" },
       "claude",
@@ -1908,7 +1920,12 @@ function handleResult(live: Live, rec: Record<string, unknown>): void {
   // A refused window can still fall back to another model, so only a turn
   // that ended in error was stopped by it.
   const turnErrored = rec.is_error === true || result.status === "failed";
-  const usageLimit = live.usageLimit ?? (isUsageLimitResult(rec) ? {} : null);
+  const modelCredits = [...live.reportedTurnErrors].some(
+    (error) => sessionErrorPresentation(error).modelCredits,
+  );
+  const usageLimit = modelCredits
+    ? ({ reason: "model-credits" } as const)
+    : (live.usageLimit ?? (isUsageLimitResult(rec) ? {} : null));
   live.usageLimit = null;
   if (usageLimit && turnErrored && !live.cancelled) {
     live.onEvent({ type: "usage.limited", ...usageLimit });
@@ -1920,7 +1937,7 @@ function handleResult(live: Live, rec: Record<string, unknown>): void {
 }
 
 async function handleControlRequest(
-  _sessionId: string,
+  sessionId: string,
   live: Live,
   control: ClaudeControlRequest,
 ): Promise<void> {
@@ -2010,9 +2027,26 @@ async function handleControlRequest(
 
       nativeOutputSink(outputWork, applyKnownToolInput)(live, toolName, input, control.toolUseId);
 
+      const scope = hubPermissionScope(sessionId, toolName, input);
+      const hubScope = scope instanceof Promise ? await scope : scope;
+      if (hubScope === "read") {
+        const decision = live.cancelled || live.muteUpdates ? "deny" : "allow";
+        await nativeOutputSink(outputWork, writeJson)(
+          live,
+          buildControlResponse(control.requestId, toClaudePermissionResult(decision, input)),
+        );
+        return;
+      }
+
       if (live.planning) {
         const kind = toolKindFromName(toolName);
-        const decision = kind === "read" || kind === "search" ? "allow" : "deny";
+        const hub = hubToolIdentity(toolName);
+        const parentMessage =
+          hub?.group === "conversation" &&
+          hub.tool === "conversation_tools_call" &&
+          input.id === "conversation:agents.send" &&
+          asRecord(input.input)?.runId === "parent";
+        const decision = kind === "read" || kind === "search" || parentMessage ? "allow" : "deny";
         await nativeOutputSink(outputWork, writeJson)(
           live,
           buildControlResponse(control.requestId, toClaudePermissionResult(decision, input)),

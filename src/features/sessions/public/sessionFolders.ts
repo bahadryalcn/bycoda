@@ -14,5 +14,9 @@ export {
   renameFolder,
   reorderSessionFolders,
   saveSessionFolders,
+  setFolderBackground,
+  setFolderColor,
+  setFolderCustomColor,
+  setFolderIcon,
 } from "../model/sessionFolders";
 export type { FolderMoveTarget, SessionFolder } from "../model/sessionFolders";

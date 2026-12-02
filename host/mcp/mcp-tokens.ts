@@ -7,7 +7,7 @@ export type McpGrant = {
   id: string;
   name: string;
   projectId: string;
-  scopes: Partial<Record<McpGroup, ("read" | "write")[]>>;
+  scopes: Partial<Record<McpGroup | "hub", ("read" | "write")[]>>;
   createdAt: number;
   expiresAt: number;
   revokedAt?: number;
@@ -21,11 +21,12 @@ function validScopes(scopes: unknown): scopes is McpGrant["scopes"] {
     entries.length > 0 &&
     entries.every(
       ([group, modes]) =>
-        (MCP_GROUPS as readonly string[]).includes(group) &&
+        ((MCP_GROUPS as readonly string[]).includes(group) || group === "hub") &&
         Array.isArray(modes) &&
         modes.length > 0 &&
         modes.length <= 2 &&
         new Set(modes).size === modes.length &&
+        (group !== "hub" || (modes.length === 1 && modes[0] === "read")) &&
         modes.every((mode) => mode === "read" || mode === "write"),
     )
   );

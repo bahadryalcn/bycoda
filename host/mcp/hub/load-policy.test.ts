@@ -24,6 +24,7 @@ describe("MCP loading policy", () => {
       version: 1,
       mode: "onDemand",
       direct: [],
+      revision: 0,
     });
   });
 
@@ -34,6 +35,7 @@ describe("MCP loading policy", () => {
       version: 1,
       mode: "always",
       direct: ["a", "b"],
+      revision: 1,
     });
   });
 
@@ -41,6 +43,19 @@ describe("MCP loading policy", () => {
     await expect(
       writeLoadingPolicy(tempDir(), { version: 1, mode: "onDemand", direct: ["../x"] }),
     ).rejects.toThrow();
+  });
+
+  it("rejects a second concurrent save from the same Settings revision", async () => {
+    const dir = tempDir();
+    const current = await readLoadingPolicy(dir);
+    const results = await Promise.allSettled([
+      writeLoadingPolicy(dir, { ...current, direct: ["one"] }, current.revision),
+      writeLoadingPolicy(dir, { ...current, direct: ["two"] }, current.revision),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((result) => result.status === "rejected")).toMatchObject({
+      reason: { message: expect.stringContaining("changed") },
+    });
   });
 
   it("loads on demand with a corrupt flag and refuses writes until repaired", async () => {

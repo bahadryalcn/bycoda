@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import {
   AnonymousUsageSetting,
@@ -10,7 +10,7 @@ import {
 import {
   ActivitySharingSetting,
   SharingModeSelect,
-  SharingNoticeSetting,
+  SharingHistorySetting,
 } from "../../data-sharing";
 import { DiagnosticsSharingSetting } from "../../diagnostics";
 import {
@@ -35,6 +35,7 @@ export function PrivacyStartupSettings() {
   const maskEmails = useMaskEmails();
   const maskSaved = useMaskEmailsSaved();
   const statisticsMode = useSyncExternalStore(subscribeStatisticsMode, getStatisticsMode);
+  const [statisticsSaveFailed, setStatisticsSaveFailed] = useState(false);
   // The choice applies now; the next-launch promise holds only once it is stored.
   const startSaved = !privacy.unsavedOptions?.includes("startInPrivacyMode");
   const saveStart = (on: boolean) => {
@@ -98,16 +99,21 @@ export function PrivacyStartupSettings() {
           id="anonymous-statistics"
           label={t("Share anonymous usage statistics")}
           description={statsDisclosure()}
+          feedback={
+            statisticsSaveFailed && (
+              <SettingsFeedback state="error">{t("Could not save changes")}</SettingsFeedback>
+            )
+          }
         >
           <SharingModeSelect
             label={t("Share anonymous usage statistics")}
             value={statisticsMode}
-            change={setStatisticsMode}
+            change={(mode) => setStatisticsSaveFailed(!setStatisticsMode(mode))}
           />
         </Row>
         <AnonymousUsageSetting />
         <ActivitySharingSetting />
-        <SharingNoticeSetting />
+        <SharingHistorySetting />
         <DiagnosticsSharingSetting />
       </Group>
       <FileAccessSettings />

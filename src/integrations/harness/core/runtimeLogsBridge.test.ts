@@ -5,7 +5,6 @@ afterEach(() => vi.useRealTimers());
 import {
   runtimeLogsAcpServers,
   runtimeLogsBridge,
-  runtimeLogsCliHint,
   runtimeLogsSpawnArgs,
 } from "./runtimeLogsBridge";
 import { socialSpawnArgs } from "./socialBridge";
@@ -56,7 +55,7 @@ describe("Provider runtime log bridge", () => {
     expect(runtimeLogsSpawnArgs("codex", ["app-server"], null)).toEqual(["app-server"]);
   });
 
-  it("uses ACP metadata and shell-safe CLI fallback without credentials", () => {
+  it("uses ACP metadata without credentials", () => {
     expect(runtimeLogsAcpServers(bridge)).toEqual([
       {
         name: "bycoda-runtime-logs",
@@ -65,11 +64,6 @@ describe("Provider runtime log bridge", () => {
         env: [],
       },
     ]);
-    const hint = runtimeLogsCliHint(bridge);
-    expect(hint).toContain("runtime_logs_read");
-    expect(hint).toContain("read-only");
-    expect(hint).not.toContain("TOKEN");
-    expect(runtimeLogsCliHint(null)).toBe("");
   });
 
   it("normalizes child suffixes, caches only executable metadata and retries offline hosts after a short pause", async () => {

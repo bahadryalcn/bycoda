@@ -103,6 +103,7 @@ pub(crate) fn desktop_effect_action(action: &str) -> bool {
             | "providerManagement.patch"
             | "providerManagement.quotaRefresh"
             | "organization.patch"
+            | "organization.register"
             | "ssh.workspace.close.approve"
             | "ptyMobile.create"
             | "ptyMobile.attach"
@@ -699,6 +700,14 @@ fn history_import_input(
             "confirm",
         ],
         "organization.patch" => &["sessionId", "expectedRevision", "operationId", "change"],
+        "organization.register" => &[
+            "sessionId",
+            "operationId",
+            "mode",
+            "path",
+            "name",
+            "parentPath",
+        ],
         "organization.status" => &["sessionId", "operationId"],
         "preferences.read" => &["sessionId"],
         "preferences.templateRead" => &["sessionId", "templateId", "expectedRevision"],
@@ -1005,6 +1014,7 @@ pub(crate) fn assistant_ui_request_pinned(
             | "providerManagement.status"
             | "providerManagement.quotaRefresh"
             | "organization.read"
+            | "organization.register"
             | "organization.patch"
             | "organization.status"
             | "workspace.projects.select"
@@ -1531,6 +1541,7 @@ fn validate_conversation_ui_action(action: &str, input: &Value) -> Result<(), St
             | "historyImport.status"
             | "historyImport.cancel"
             | "organization.read"
+            | "organization.register"
             | "organization.patch"
             | "organization.status"
             | "providerManagement.read"

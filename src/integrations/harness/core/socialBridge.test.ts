@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("./child", () => ({ invokeProviderCommand: invoke }));
-import { socialAcpServers, socialBridge, socialCliHint, socialSpawnArgs } from "./socialBridge";
+import { socialAcpServers, socialBridge, socialSpawnArgs } from "./socialBridge";
 const bridge = {
   command: "C:\\Program Files\\nodejs\\node.exe",
   args: ["G:\\bycoda Host\\host.mjs"],
@@ -30,9 +30,6 @@ describe("Provider-independent social tool bridge", () => {
       "opencode",
     ] as const)
       expect(socialSpawnArgs(provider, ["run"], bridge)).toEqual(["run"]);
-    expect(socialCliHint(bridge)).toContain("social_policy_get");
-    expect(socialCliHint(bridge)).toContain("Drafts never authorize sending");
-    expect(socialCliHint(bridge)).not.toContain("TOKEN");
   });
   it.each([
     ["claude", ["auth", "login"]],

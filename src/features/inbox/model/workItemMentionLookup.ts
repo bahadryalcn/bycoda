@@ -1,4 +1,12 @@
-import type { InboxItem, InboxProvider } from "./githubTasks";
+import {
+  githubWorkItem,
+  GITHUB_WORK_ITEM_FRESH_MS,
+  inboxItemKey,
+  type InboxItem,
+  type InboxProvider,
+} from "./githubTasks";
+import { searchWorkItemMentions } from "./workItemMentionSearch";
+import { parseWorkItemLink, type ChatWorkItemTarget } from "../../../shared/model/workItemLinks";
 import {
   findWorkItemMentions,
   peekWorkItemMentionCandidates,
@@ -80,4 +88,49 @@ export async function lookupWorkItemMention(
   const item = found.find((entry) => workItemMatchesMention(entry, mention)) ?? null;
   if (item) picked.set(mentionKey(mention), item);
   return item;
+}
+
+/** Resolve under the current Inbox access before displaying a work item in chat. */
+export async function resolveChatWorkItem(
+  target: ChatWorkItemTarget,
+  cwd: string,
+  signal: AbortSignal,
+): Promise<InboxItem | null> {
+  if (target.source === "url" && target.provider === "github") {
+    const item = await githubWorkItem(cwd, target.repo, target.kind, target.number, {
+      maxAgeMs: GITHUB_WORK_ITEM_FRESH_MS,
+    });
+    signal.throwIfAborted();
+    return { ...item, provider: target.provider, projectPath: cwd };
+  }
+
+  const { provider, ref } = target;
+  const query =
+    target.source === "url" &&
+    (provider === "gitlab" || (provider === "azuredevops" && target.kind === "pr"))
+      ? target.repo + ref
+      : ref;
+  const items = await searchWorkItemMentions(cwd, [provider], query, signal);
+  signal.throwIfAborted();
+  if (target.source === "mention") {
+    const matches = new Map(
+      items
+        .filter((item) => workItemMatchesMention(item, target))
+        .map((item) => [inboxItemKey(item), item]),
+    );
+    return matches.size === 1 ? (matches.values().next().value ?? null) : null;
+  }
+  return (
+    items.find((item) => {
+      if (item.provider !== provider || !item.url) return false;
+      const candidate = parseWorkItemLink(item.url);
+      return (
+        candidate?.provider === provider &&
+        candidate.kind === target.kind &&
+        candidate.scope.toLowerCase() === target.scope.toLowerCase() &&
+        candidate.ref.toLowerCase() === ref.toLowerCase() &&
+        candidate.repo?.toLowerCase() === target.repo?.toLowerCase()
+      );
+    }) ?? null
+  );
 }

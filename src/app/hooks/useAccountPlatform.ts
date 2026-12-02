@@ -14,6 +14,7 @@ import { useDiagnostics } from "../../features/diagnostics";
 import {
   getDiagnosticsMode,
   setDiagnosticsMode,
+  subscribeDiagnosticsConsent,
 } from "../../features/diagnostics/model/diagnosticsConsent";
 import { dataTransfers } from "../../features/data-sharing";
 import { useActivitySync, useActivityTracker } from "../../features/activity";
@@ -42,8 +43,11 @@ export function useAccountPlatform(): void {
   const { machines } = useRemoteMachines();
   const hostId = machines.find(isLocalSyncMachine)?.id;
   useState(() => bindNotificationsServer(accountNotificationsPort()));
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Releases the account-owned sharing queue and receipts on identity change or unmount.
-  useLayoutEffect(() => () => dataTransfers.accountChanged(), [accountId]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- scopes the external sharing queue and history to the mounted account before paint
+  useLayoutEffect(() => {
+    dataTransfers.accountChanged(accountId);
+    return () => dataTransfers.accountChanged(null);
+  }, [accountId]);
   useEffect(() => {
     void startAccount().catch(() => undefined);
   }, []);
@@ -60,7 +64,11 @@ export function useAccountPlatform(): void {
     review: (details, send) =>
       dataTransfers.run(
         details,
-        { load: getDiagnosticsMode, save: (mode) => setDiagnosticsMode(mode) },
+        {
+          load: getDiagnosticsMode,
+          save: setDiagnosticsMode,
+          subscribe: subscribeDiagnosticsConsent,
+        },
         send,
       ),
     onFailure: reportAccountFailure,

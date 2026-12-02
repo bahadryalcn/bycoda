@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  isOpencodeAcpLaunch,
   opencodeLaunchEnv,
   opencodeSessionCompaction,
   opencodeCompactionEnv,
@@ -45,7 +44,6 @@ const published = {
         name: "blender",
         url: "http://127.0.0.1:3776/mcp/ext/blender",
         kind: "stdio",
-        mode: "shared",
         sources: ["claude", "opencode"],
       },
     ],
@@ -54,39 +52,26 @@ const published = {
 };
 
 describe("opencode launch env", () => {
-  it("recognises only an opencode acp launch", () => {
-    expect(isOpencodeAcpLaunch("C:\\Users\\me\\.bun\\bin\\opencode.exe", ["acp"])).toBe(true);
-    expect(isOpencodeAcpLaunch("/usr/local/bin/opencode", ["acp"])).toBe(true);
-    expect(isOpencodeAcpLaunch("/usr/local/bin/opencode", ["serve"])).toBe(false);
-    expect(isOpencodeAcpLaunch("/usr/local/bin/claude", ["acp"])).toBe(false);
-  });
-
   it("turns the published hub fragment into an inline config that disables local copies", () => {
-    const env = opencodeLaunchEnv("opencode.exe", ["acp"], published);
+    const env = opencodeLaunchEnv(published, 2);
     const config = JSON.parse(env.OPENCODE_CONFIG_CONTENT);
-    expect(config.mcp.rea).toEqual({
+    expect(config.mcp.servers.rea).toEqual({
       type: "local",
       command: ["bycoda-hub-hosted"],
-      enabled: false,
+      disabled: true,
     });
-    expect(config.mcp.blender).toMatchObject({
+    expect(config.mcp.servers.blender).toMatchObject({
       type: "remote",
       url: "http://127.0.0.1:3776/mcp/ext/blender",
-      enabled: true,
+      protocol: "legacy",
     });
     // The token travels by env reference only.
     expect(env.OPENCODE_CONFIG_CONTENT).toContain("{env:BYCODA_CONVERSATION_TOKEN}");
     expect(env.OPENCODE_CONFIG_CONTENT).not.toMatch(/Bearer [A-Za-z0-9_-]{20,}/);
   });
 
-  it("yields nothing for other providers or for absent and invalid metadata", () => {
-    expect(opencodeLaunchEnv("claude", ["--print"], published)).toEqual({});
-    expect(opencodeLaunchEnv("opencode", ["acp"], undefined)).toEqual({});
-    expect(opencodeLaunchEnv("opencode", ["acp"], { externalMcp: { servers: "x" } })).toEqual({});
-    expect(
-      opencodeLaunchEnv("opencode", ["acp"], {
-        externalMcp: { servers: [], disable: { claude: [], codex: [] } },
-      }),
-    ).toEqual({});
+  it("ignores invalid or absent metadata", () => {
+    expect(opencodeLaunchEnv(undefined, 2)).toEqual({});
+    expect(opencodeLaunchEnv({ externalMcp: { servers: "x" } }, 2)).toEqual({});
   });
 });

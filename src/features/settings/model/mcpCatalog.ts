@@ -1,4 +1,11 @@
-import type { McpHubServer, McpLoadingState, McpOAuthServer, McpOAuthState } from "./mcp";
+import {
+  matchesMcpAlias,
+  type McpConnectionCheck,
+  type McpHubServer,
+  type McpLoadingState,
+  type McpOAuthServer,
+  type McpOAuthState,
+} from "./mcp";
 import type { McpServerRow } from "./mcpSettingsCache";
 
 /** What the Host knows about one server: it serves it to sessions and may hold its sign-in. */
@@ -11,13 +18,19 @@ export type McpHubEntry = {
   /** Http servers only: Host-held sign-in state; absent until `mcp.oauth.status` answers. */
   oauth?: McpOAuthState;
   oauthInherited?: boolean;
+  profile?: string;
   /** The name is listed in the loading policy's `direct` list. */
   direct: boolean;
-  /** The Host may start it with every session (stdio, or a signed-in http server). */
+  /** The Host reaches it itself, so it can be wired into every session. */
   directEligible: boolean;
+  gatewayClient?: boolean;
   projectCredentialsConfigured?: boolean;
   credentialsConfigured?: boolean;
   managed?: McpHubServer["managed"];
+  imported?: McpHubServer["imported"];
+  sharing?: McpHubServer["sharing"];
+  connectionScope?: McpHubServer["connectionScope"];
+  overridesGlobal?: boolean;
 };
 
 /** One server as the owner thinks of it: one name, every provider file that declares it and its Host state. */
@@ -47,6 +60,7 @@ export function buildMcpCatalog(
   const oauthState = new Map(oauth?.map((server) => [server.name, server]));
   const direct = new Set(loading?.policy.direct);
   const eligible = new Set(loading?.servers);
+  const hosted = new Map<string, McpCatalogEntry>();
   for (const hub of loading?.inventory ?? []) {
     const hubEntry: McpHubEntry = {
       name: hub.name,
@@ -56,66 +70,91 @@ export function buildMcpCatalog(
         ? {
             oauth: oauthState.get(hub.name)?.state ?? (hub.signedIn ? "signed-in" : undefined),
             oauthInherited: oauthState.get(hub.name)?.inherited,
+            profile: oauthState.get(hub.name)?.profile,
           }
         : {}),
-      direct: direct.has(hub.name),
+      direct: direct.has(hub.name) && !hub.gatewayClient,
       directEligible: eligible.has(hub.name),
+      ...(hub.gatewayClient ? { gatewayClient: true } : {}),
       projectCredentialsConfigured: hub.projectCredentialsConfigured,
       credentialsConfigured: hub.credentialsConfigured,
       managed: hub.managed,
+      imported: hub.imported,
+      sharing: hub.sharing,
+      connectionScope: hub.connectionScope,
+      overridesGlobal: hub.overridesGlobal,
     };
     // A provider row matches when the Host names it under that provider's alias.
-    const match = [...entries.values()].find(
-      (entry) =>
-        !entry.hub &&
-        entry.configs.some((config) =>
-          hub.aliases.some(
-            (alias) => alias.provider === config.provider && alias.name === config.name,
-          ),
-        ),
-    );
-    if (match) {
-      match.hub = hubEntry;
-      continue;
+    const configs: McpServerRow[] = [];
+    for (const [key, entry] of entries) {
+      const matches = (config: McpServerRow) =>
+        hub.aliases.some((alias) => matchesMcpAlias(alias, config));
+      const belonging = entry.configs.filter(matches);
+      if (!belonging.length) continue;
+      configs.push(...belonging);
+      const remaining = entry.configs.filter((config) => !matches(config));
+      if (remaining.length) entries.set(key, { ...entry, configs: remaining });
+      else entries.delete(key);
     }
-    const name = hub.aliases[0]?.name ?? hub.name;
-    const key = entries.has(name) ? hub.name : name;
-    entries.set(key, { name: key, configs: [], hub: hubEntry });
+    const alias = hub.aliases[0]?.name;
+    const name = hub.connectionScope
+      ? hub.name
+      : (configs[0]?.name ?? (alias && !entries.has(alias) ? alias : hub.name));
+    const key = !hosted.has(name) ? name : !hosted.has(hub.name) ? hub.name : `hub:${hub.name}`;
+    hosted.set(key, { name: key, configs, hub: hubEntry });
   }
-  return [...entries.values()].sort((a, b) =>
+  for (const [key, entry] of entries) {
+    const name = hosted.has(key) ? `provider:${key}` : key;
+    hosted.set(name, { ...entry, name });
+  }
+  return [...hosted.values()].sort((a, b) =>
     a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
   );
 }
 
-export type McpEntryStatus = "off" | "sign-in" | "expired" | "ready" | "configured";
+export type McpEntryStatus =
+  | "off"
+  | "sign-in"
+  | "signed-in"
+  | "expired"
+  | "ready"
+  | "configured"
+  | "failed";
 
 export function mcpEntryLabel(entry: McpCatalogEntry): string {
   if (entry.hub?.managed) return entry.hub.managed.name;
-  if (entry.configs.length || !entry.hub?.sources.includes("claude-plugin")) return entry.name;
+  if (entry.hub?.connectionScope) return entry.hub.name;
+  if (entry.configs.length || !entry.hub?.sources.includes("claude-plugin"))
+    return entry.name.startsWith("provider:") ? entry.name.slice("provider:".length) : entry.name;
   return /^plugin:[^:]+:(.+)$/.exec(entry.name)?.[1] ?? entry.name;
 }
 
 /**
- * One summary state per server. Sign-in is only asked when nothing already proves access:
- * a Host sign-in or a provider-confirmed connection both count.
+ * One summary state per server. Only observed connection health counts as ready.
  */
 export function mcpEntryStatus(
   entry: McpCatalogEntry,
   isConnected: (row: McpServerRow) => boolean,
   needsSignIn: (row: McpServerRow) => boolean,
+  check?: McpConnectionCheck,
 ): McpEntryStatus {
   const configs = entry.configs;
-  if (entry.hub?.managed?.enabled === false) return "off";
-  if (configs.length > 0 && configs.every((config) => config.enabled === false)) return "off";
+  const owned = entry.hub?.managed ?? entry.hub?.imported;
+  if (owned?.enabled === false) return "off";
+  if (!owned && configs.length > 0 && configs.every((config) => config.enabled === false))
+    return "off";
+  if (check && "failed" in check && check.reason === "sign-in")
+    return entry.hub?.oauth === "signed-in" || entry.hub?.oauth === "expired"
+      ? "expired"
+      : "sign-in";
+  if (check) return "failed" in check ? "failed" : "ready";
   if (entry.hub?.credentialsConfigured || entry.hub?.projectCredentialsConfigured)
     return "configured";
-  const live = configs.filter((config) => config.enabled !== false);
+  const live = owned ? [] : configs.filter((config) => config.enabled !== false);
   const oauth = entry.hub?.oauth;
-  if (
-    oauth === "signed-in" ||
-    live.some((config) => config.auth === "signed_in" || isConnected(config))
-  )
-    return "ready";
+  if (live.some(isConnected)) return "ready";
+  if (oauth === "signed-in" || live.some((config) => config.auth === "signed_in"))
+    return "signed-in";
   if (oauth === "expired") return "expired";
   if (oauth === "none" || oauth === "error" || live.some(needsSignIn)) return "sign-in";
   return "configured";

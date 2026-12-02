@@ -29,7 +29,7 @@ import {
   requestRemoteStatusRead,
 } from "../../../features/connections/model/remoteStatusReads";
 import { sessionNeedsInput } from "../../../features/sessions/model/session";
-import { sessionIssue } from "../../../features/sessions/model/sessionIssue";
+import { sessionTurnStatus } from "../../../features/sessions/model/sessionIssue";
 import {
   boundSessionState,
   keepUnchangedFields,
@@ -216,7 +216,7 @@ export function useRemoteHostSync(): RemoteHostSync {
         {
           busy: !!session.busy,
           needsInput: sessionNeedsInput(session),
-          issue: sessionIssue(session),
+          issue: sessionTurnStatus(session),
         },
       );
       if (!state || !row) continue;

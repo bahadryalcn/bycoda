@@ -835,9 +835,39 @@ it.each([
   );
 });
 
+it("does not label default-branch distance as upstream divergence or outgoing commits", async () => {
+  vi.mocked(gitDiffIndex).mockResolvedValue(
+    index({ remote: "origin", upstream: null, ahead: 785, behind: 2, aheadOfDefault: 785 }),
+  );
+  const render = (expanded: boolean) =>
+    act(async () =>
+      root.render(
+        createElement(GitChangesPanel, {
+          cwd: "/repo",
+          enabled: true,
+          embedded: true,
+          repository: { name: "api", expanded, onToggle: vi.fn() },
+          onOpenFile: vi.fn(),
+          onOpenAllChanges: vi.fn(),
+          onOpenCommit: vi.fn(),
+        }),
+      ),
+    );
+  await render(false);
+  expect(container.querySelector("header")?.textContent).not.toContain("Outgoing commits");
+  await render(true);
+  expect(container.textContent).toContain("Publish Branch");
+  expect(container.textContent).toContain("No uncommitted changes");
+});
+
 it("keeps workspace rows collapsed and stages through the checkout's overflow menu", async () => {
   vi.mocked(gitDiffIndex).mockResolvedValue(
-    index({ files: [changedFile("src/app.ts")], ahead: 2, behind: 1 }),
+    index({
+      upstream: "origin/feature/pull",
+      files: [changedFile("src/app.ts")],
+      ahead: 2,
+      behind: 1,
+    }),
   );
   const toggle = vi.fn();
   await act(async () =>

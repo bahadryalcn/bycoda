@@ -1,5 +1,5 @@
 export { formatRecentRelative as formatRelative } from "../../../shared/i18n/format";
-import { sessionIssue } from "./sessionIssue";
+import { sessionTurnStatus, type SessionTurnStatus } from "./sessionIssue";
 import {
   isListedConversation,
   isUserConversation,
@@ -27,15 +27,10 @@ export type StoredSessionRow = DelegationCollectionMetadata & {
   lastActivityAt?: number;
   pinned?: boolean;
   interrupted?: boolean;
+  issue?: SessionTurnStatus;
 };
 
-export type RecentSessionStatus =
-  | "working"
-  | "input"
-  | "done"
-  | "retrying"
-  | "failed"
-  | "interrupted";
+export type RecentSessionStatus = "working" | "input" | "done" | SessionTurnStatus | "interrupted";
 
 /** What the in-memory sessions add to the stored rows. */
 export type LiveSessionInfo = DelegationCollectionMetadata & {
@@ -147,7 +142,7 @@ export function liveSessionInfos(
       harness: session.harness,
       model: session.model,
       status:
-        sessionIssue(session) ??
+        sessionTurnStatus(session) ??
         (needsInput
           ? "input"
           : busy
@@ -239,8 +234,8 @@ export function buildRecentSessions({
       remote: isRemoteProjectPath(row.cwd),
       status:
         info?.status ??
-        (row.interrupted && (!info || info.interruptionKnown === false)
-          ? "interrupted"
+        (!info || info.interruptionKnown === false
+          ? (row.issue ?? (row.interrupted ? "interrupted" : undefined))
           : undefined),
       managedBy: info?.managedBy ?? row.managedBy,
     });

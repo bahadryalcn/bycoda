@@ -1,0 +1,150 @@
+import { expect, it, vi } from "vitest";
+import { APP_SKILLS } from "../app-skills/app-skills";
+import { BYKIT_HINT } from "../bykit/bykit-hint";
+import { hubCoreTools } from "../conversation/tool-management";
+import { agentToolAllowed } from "../delegation/tools";
+import { externalMcpCatalog, mcpCatalog } from "./mcp-http";
+import { MCP_GROUPS, type McpGrant } from "./mcp-tokens";
+import { HARNESSES } from "../../src/shared/model/harnessIdentity";
+import { mcpClientGuidance } from "../../src/shared/model/bycoda-tool-guidance";
+import { harnessRuntimeHints } from "../../src/integrations/harness/core/runtimeGuidance";
+
+const bridges = vi.hoisted(() => ({
+  conversation: vi.fn(),
+  social: vi.fn(),
+  logs: vi.fn(),
+}));
+vi.mock("../../src/integrations/harness/core/conversationToolsBridge", () => ({
+  conversationToolsBridge: bridges.conversation,
+}));
+vi.mock("../../src/integrations/harness/core/socialBridge", () => ({
+  socialBridge: bridges.social,
+}));
+vi.mock("../../src/integrations/harness/core/runtimeLogsBridge", () => ({
+  runtimeLogsBridge: bridges.logs,
+}));
+
+const bridge = { command: "node", args: ["bycoda-host.mjs"] };
+const cases = ["minimal", "full", "child", "advisor"] as const;
+// The owner text names bycoda's domains once: a model searches only for what it knows may exist.
+const hintCeilings = { minimal: 322, full: 700, child: 338, advisor: 188 };
+const coreCeiling = 1_850;
+const capabilities = async () => ({
+  desktop: true,
+  browser: true,
+  headless: true,
+  externalMcpNames: ["docs", "issues", "database", "design", "metrics", "wiki"],
+});
+
+it("measures the start payload by role and transport", async () => {
+  const skills = Object.values(APP_SKILLS)
+    .map((files) => files["SKILL.md"]?.match(/^description: (.+)$/m)?.[1] ?? "")
+    .join("\n");
+  const rows = [];
+  for (const [index, harness] of HARNESSES.entries()) {
+    for (const scenario of cases) {
+      const full = scenario === "full";
+      const delegated = scenario === "child" || scenario === "advisor";
+      const model = { harness, model: "model-from-fixture" };
+      const settings = {
+        ...(scenario !== "minimal" && { crossSubagents: JSON.stringify([model]) }),
+        ...(full && { crossAdvisor: JSON.stringify(model), imageModels: '["gemini","comfyui"]' }),
+        ...(delegated && {
+          delegationParent: JSON.stringify({
+            parentSessionId: "parent",
+            runId: "run",
+            kind: scenario === "advisor" ? "advisor" : "subagent",
+            model: model.model,
+            startedAt: 1,
+          }),
+        }),
+      };
+      bridges.conversation.mockResolvedValue(bridge);
+      bridges.social.mockResolvedValue(full ? bridge : null);
+      bridges.logs.mockResolvedValue(full ? bridge : null);
+      const hint = await harnessRuntimeHints(
+        `budget-${index}-${scenario}`,
+        settings,
+        { harness },
+        true,
+        full || scenario === "child" ? capabilities : undefined,
+      );
+      const tools = hubCoreTools();
+      const instructions = [
+        mcpClientGuidance({ conversation: true }, true).instructions,
+        ...(full
+          ? [
+              mcpClientGuidance({ social: true }, true).instructions,
+              mcpClientGuidance({ runtimeLogs: true }, true).instructions,
+            ]
+          : []),
+      ]
+        .filter(Boolean)
+        .join("\n");
+      const layers = [
+        hint,
+        instructions,
+        JSON.stringify(tools),
+        skills,
+        delegated ? "" : BYKIT_HINT,
+      ];
+      const repeated = instructions.split("\n").filter((line) => line && hint.includes(line));
+      expect(hint.length).toBeGreaterThan(0);
+      expect(hint.length).toBeLessThanOrEqual(hintCeilings[scenario]);
+      expect(instructions).toBe("");
+      expect(layers[2].length).toBeLessThanOrEqual(coreCeiling);
+      expect(tools).toHaveLength(3);
+      expect(skills.length).toBeLessThanOrEqual(118);
+      expect(BYKIT_HINT.length).toBeLessThanOrEqual(194);
+      rows.push(
+        [
+          index + 1,
+          scenario,
+          ...layers.map((layer) => layer.length),
+          layers.reduce((sum, layer) => sum + Math.ceil(layer.length / 4), 0),
+          repeated.length,
+        ].join(" "),
+      );
+    }
+  }
+  if (process.env.BYCODA_MEASURE_GUIDANCE) {
+    const oldSize = (
+      groups: readonly (typeof MCP_GROUPS)[number][],
+      role: "owner" | "subagent" | "leaf",
+    ) =>
+      JSON.stringify(
+        groups.flatMap((group) =>
+          mcpCatalog(group)
+            .filter((tool) => agentToolAllowed(tool.action, role))
+            .map(({ action: _action, ...tool }) => tool),
+        ),
+      ).length;
+    const grant = {
+      scopes: {
+        conversation: ["read", "write"],
+        social: ["read", "write"],
+        "runtime-logs": ["read"],
+        hub: ["read"],
+      },
+    } as McpGrant;
+    console.log(
+      "Core size",
+      JSON.stringify({
+        tools: hubCoreTools().map((tool) => [tool.name, JSON.stringify(tool).length]),
+        total: JSON.stringify(hubCoreTools()).length,
+        before: {
+          owner: oldSize(["conversation"], "owner"),
+          fullOwner: oldSize(MCP_GROUPS, "owner"),
+          child: oldSize(["conversation"], "subagent"),
+          advisor: oldSize(["conversation"], "leaf"),
+          externalFull: JSON.stringify(
+            MCP_GROUPS.flatMap((group) =>
+              externalMcpCatalog(group, grant).map(({ action: _action, ...tool }) => tool),
+            ),
+          ).length,
+        },
+      }),
+    );
+    console.log(rows.join("\n"));
+  }
+});

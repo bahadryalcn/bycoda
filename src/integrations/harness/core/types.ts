@@ -47,7 +47,7 @@ export type HarnessEvent =
    */
   | { type: "status"; text: string; key?: string; running?: boolean; retryAt?: number }
   /** The provider refused the turn until its usage window resets (epoch ms). */
-  | { type: "usage.limited"; resetsAt?: number }
+  | { type: "usage.limited"; resetsAt?: number; reason?: "model-credits" }
   /**
    * The agent has yielded but the turn is not over: work it started is still
    * running and will wake it again. Empty once it is back at work.
@@ -253,7 +253,7 @@ export type HarnessOperationContext = Readonly<{
 
 export type HarnessSessionInput = {
   /**
-   * Claude and Codex: the only provider session that may get this message. Without it nothing
+   * For adapters that can enforce a resumed session, the only provider session that may get this message. Without it nothing
    * is written and no new session starts; the adapter throws `ProviderSessionChangedError`.
    */
   requiredProviderSessionId?: string;
@@ -289,6 +289,8 @@ export type HarnessSessionInput = {
   controlsAgents?: boolean;
   /** Grants this normal turn access to Bycoda's scoped app CLI. */
   appAccess?: boolean;
+  /** bycoda guidance for adapters with a process or thread instruction channel. */
+  launchInstructions?: string;
   onEvent: (event: HarnessEvent) => void;
 };
 
@@ -300,6 +302,8 @@ export type SendTurnInput = HarnessSessionInput & {
   privateDelegateReplay?: string;
   /** Trusted runtime guidance kept separate from native command text until a model turn starts. */
   runtimeInstructions?: string;
+  /** Whether a retained runtime needs the latest guidance via turn-level fallback. */
+  launchInstructionsPending?: boolean;
   attachments?: Attachment[];
   /**
    * The owner's words in this message, as typed. Only they may name a skill, file, plugin or

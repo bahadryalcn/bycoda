@@ -41,7 +41,11 @@ export function setTokensMode(mode: SharingMode): boolean {
   setAnonymousUsageEnabled(mode !== "off");
   return true;
 }
-const tokensPermission = { load: getTokensMode, save: setTokensMode };
+const tokensPermission = {
+  load: getTokensMode,
+  save: setTokensMode,
+  subscribe: subscribeTokensMode,
+};
 
 export function setAnonymousUsageEnabled(enabled: boolean): void {
   if (enabled !== isAnonymousUsageEnabled()) sharing.save(enabled ? Date.now() : 0);

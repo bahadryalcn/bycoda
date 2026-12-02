@@ -96,7 +96,7 @@ it("mounts only the rows near the viewport of a long grouped list and keeps the 
   expect(container.querySelector("[aria-hidden]")).not.toBeNull();
 });
 
-it("keeps the full list height while the window replaces its rows", async () => {
+it("keeps the full scroll extent inside the viewport while the window replaces its rows", async () => {
   await act(async () =>
     root.render(
       createElement(PickerList, {
@@ -108,7 +108,9 @@ it("keeps the full list height while the window replaces its rows", async () => 
     ),
   );
   const list = container.querySelector<HTMLElement>('[role="listbox"]')!;
-  expect(Number.parseFloat(list.style.minBlockSize)).toBeGreaterThanOrEqual(2000 * ROW);
+  expect(list.style.minBlockSize).toBe("");
+  const content = list.querySelector<HTMLElement>(':scope > [role="presentation"]')!;
+  expect(Number.parseFloat(content.style.minBlockSize)).toBeGreaterThanOrEqual(2000 * ROW);
 });
 
 it("keeps short lists fully mounted without window attributes", async () => {

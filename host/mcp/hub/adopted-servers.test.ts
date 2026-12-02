@@ -1,0 +1,590 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { McpHub } from "./hub";
+import { HubExternalMcpTools } from "./external-tools";
+import { inventoryFiles } from "./inventory-sources";
+import { writeLoadingPolicy } from "./load-policy";
+import { HARNESSES } from "../../../src/shared/model/harnessIdentity";
+
+const fixture = fileURLToPath(new URL("./fixtures/fake-mcp-server.mjs", import.meta.url));
+const dirs: string[] = [];
+const hubs: McpHub[] = [];
+const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+function write(path: string, value: unknown) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, typeof value === "string" ? value : JSON.stringify(value));
+}
+
+function setup() {
+  const home = mkdtempSync(join(tmpdir(), "bycoda-mcp-adoption-"));
+  dirs.push(home);
+  const project = join(home, "project-a");
+  const other = join(home, "project-b");
+  mkdirSync(other);
+  const files = inventoryFiles({}, home);
+  const storage = new Map<string, string>();
+  const vault = {
+    get: async (ref: string) => storage.get(ref),
+    set: vi.fn(async (ref: string, value: string) => {
+      storage.set(ref, value);
+    }),
+    delete: async (ref: string) => {
+      storage.delete(ref);
+    },
+  };
+  function open() {
+    const hub = new McpHub({
+      dataDir: join(home, "host"),
+      files,
+      accountDirs: async () => ({ claude: [], codex: [] }),
+      projectCredentialValues: vault,
+      adoptedValues: vault,
+    });
+    hubs.push(hub);
+    return hub;
+  }
+  return { home, project, other, files, open, vault };
+}
+
+afterEach(async () => {
+  for (const hub of hubs.splice(0)) hub.shutdown();
+  for (const dir of dirs.splice(0))
+    await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
+});
+
+it("imports documented provider files and reports invalid files without contents", async () => {
+  const { home, project, open } = setup();
+  write(join(home, ".cursor", "mcp.json"), {
+    mcpServers: { cursor: { command: "node", args: ["${userHome}${/}cursor.mjs"] } },
+  });
+  write(join(project, ".cursor", "mcp.json"), '{"secret-looking-fragment"');
+  write(
+    join(home, ".grok", "config.toml"),
+    '[mcp_servers.grok]\nurl = "https://grok.example.test/mcp"',
+  );
+  write(
+    join(home, ".hermes", "config.yaml"),
+    "mcp_servers:\n  hermes:\n    command: node\n    args: [hermes.mjs]",
+  );
+  write(join(home, ".gemini", "settings.json"), {
+    mcpServers: { gemini: { httpUrl: "https://gemini.example.test/mcp" } },
+  });
+  write(join(project, ".agents", "mcp_config.json"), {
+    mcpServers: { agy: { serverUrl: "https://antigravity.example.test/mcp" } },
+  });
+  write(join(home, ".omp", "agent", "mcp.json"), {
+    mcpServers: { omp: { transport: "stdio", command: "node", args: ["omp.mjs"] } },
+  });
+  write(join(project, ".pi", "mcp.json"), {
+    mcpServers: { pi: { command: "node", args: ["pi.mjs"] } },
+  });
+  write(join(project, "mcp.json"), {
+    mcpServers: { shared: { command: "uvx", args: ["shared"] } },
+  });
+  const hub = open();
+  const global = await hub.inventory();
+  expect(global.map((server) => server.source).sort()).toEqual([
+    "cursor",
+    "gemini",
+    "grok",
+    "hermes",
+    "oh-my-pi",
+  ]);
+  expect(global.find((def) => def.name === "cursor")?.args).toEqual([join(home, "cursor.mjs")]);
+  const effective = await hub.inventory(project);
+  expect(effective.map((def) => def.name).sort()).toEqual([
+    "agy",
+    "cursor",
+    "gemini",
+    "grok",
+    "hermes",
+    "omp",
+    "pi",
+    "shared",
+  ]);
+  expect((await hub.discoveryStatus(project))?.warnings).toEqual([
+    { path: join(project, ".cursor", "mcp.json"), reason: "invalid" },
+  ]);
+});
+
+it("adopts once, preserves stable names and reports changed or deleted sources", async () => {
+  const { open, files, vault } = setup();
+  const contents = (header: string) => ({
+    mcpServers: {
+      cloudflare: {
+        url: "https://example.test/mcp",
+        headers: { Authorization: header },
+      },
+    },
+  });
+  write(files.claudeConfig, contents("fixture-first"));
+  const hub = open();
+  const [first] = await hub.inventory();
+  expect(first.profile?.scope).toBe("user");
+  expect(await hub.inventory()).toEqual([first]);
+  expect(vault.set).toHaveBeenCalledTimes(1);
+  const startup = await hub.publication("http://127.0.0.1:41999");
+  expect(startup.servers).toEqual([]);
+  expect(startup.disable.claude).toEqual(["cloudflare"]);
+  expect(JSON.stringify(startup).includes("fixture-first")).toBe(false);
+  write(files.claudeConfig, contents("fixture-changed"));
+  const restarted = open();
+  const [afterChange] = await restarted.inventory();
+  expect(afterChange.profile?.id).toBe(first.profile?.id);
+  expect(digest(afterChange.headers!.Authorization)).toBe(digest("fixture-first"));
+  expect((await restarted.discoveryStatus())?.changed).toEqual(["cloudflare"]);
+  rmSync(files.claudeConfig);
+  restarted.refreshConfiguration();
+  expect((await restarted.inventory()).map((item) => item.name)).toEqual(["cloudflare"]);
+  expect((await restarted.discoveryStatus())?.removed).toEqual(["cloudflare"]);
+});
+
+const authorize = async () => {};
+const inFolder = (cwd: string, folder: string) =>
+  realpathSync(cwd).toLowerCase() === realpathSync(folder).toLowerCase();
+const profileCheck = async (hub: McpHub, session: string, cwd?: string) =>
+  (
+    await hub.serve(
+      "hostinger",
+      session,
+      { jsonrpc: "2.0", id: session, method: "tools/call", params: { name: "profile-check" } },
+      cwd,
+    )
+  )?.result.structuredContent as { pid: number; cwd: string; account: string };
+
+it("updates an adopted connection from its changed source only when the owner asks", async () => {
+  const { open, files } = setup();
+  const contents = (header: string) => ({
+    mcpServers: {
+      cloudflare: { url: "https://example.test/mcp", headers: { Authorization: header } },
+    },
+  });
+  write(files.claudeConfig, contents("fixture-first"));
+  const hub = open();
+  const [first] = await hub.inventory();
+  write(files.claudeConfig, contents("fixture-changed"));
+  hub.refreshConfiguration();
+  const [drifted] = await hub.inventory();
+  expect(drifted.profile?.source).toBe("changed");
+  const edit = { name: first.profile!.id, revision: first.profile!.revision };
+  await expect(
+    hub.manageServer({ action: "remove", ...edit }, undefined, authorize),
+  ).rejects.toThrow(/still declares/);
+  await hub.manageServer({ action: "reimport", ...edit }, undefined, authorize);
+  const [updated] = await hub.inventory();
+  expect(updated).toMatchObject({ name: "cloudflare", profile: { id: first.profile!.id } });
+  expect(updated.profile?.source).toBeUndefined();
+  expect(digest(updated.headers!.Authorization)).toBe(digest("fixture-changed"));
+  await expect(
+    hub.manageServer({ action: "reimport", ...edit }, undefined, authorize),
+  ).rejects.toThrow(/changed/);
+  rmSync(files.claudeConfig);
+  hub.refreshConfiguration();
+  const [orphan] = await hub.inventory();
+  expect(orphan.profile?.source).toBe("removed");
+  const current = { name: orphan.profile!.id, revision: orphan.profile!.revision };
+  await expect(
+    hub.manageServer({ action: "reimport", ...current }, undefined, authorize),
+  ).rejects.toThrow(/No provider file/);
+  expect(await hub.manageServer({ action: "remove", ...current }, undefined, authorize)).toEqual({
+    removed: true,
+  });
+  expect(await hub.inventory(undefined, true)).toEqual([]);
+});
+
+it("adopts one connection for the same server spelled differently by two providers", async () => {
+  const { home, open, files } = setup();
+  write(files.claudeConfig, {
+    mcpServers: { hostinger: { command: "npx", args: ["-y", "hostinger-api-mcp@latest"] } },
+  });
+  write(join(home, ".cursor", "mcp.json"), {
+    mcpServers: {
+      "hostinger-api": { command: "cmd", args: ["/c", "npx.cmd", "hostinger-api-mcp"] },
+      other: { command: "npx", args: ["-y", "another-mcp"] },
+    },
+  });
+  const connections = await open().inventory();
+  expect(connections.map((def) => def.name).sort()).toEqual(["hostinger", "other"]);
+  expect(
+    connections.find((def) => def.name === "hostinger")?.aliases.map((alias) => alias.provider),
+  ).toEqual(expect.arrayContaining(["claude", "cursor"]));
+});
+
+it("makes an adopted global connection discoverable from every provider without opening it", async () => {
+  const { files, open } = setup();
+  write(files.claudeConfig, {
+    mcpServers: {
+      example: {
+        command: process.execPath,
+        args: [fixture],
+        env: { FAKE_MCP_PROJECT_TOKEN: "fixture-global" },
+      },
+    },
+  });
+  const hub = open();
+  const tools = new HubExternalMcpTools({ hub });
+  for (const provider of HARNESSES) {
+    const { servers } = await tools.list(
+      { sessionId: provider, provider, projectId: "fixture" },
+      {},
+    );
+    expect(servers.map(({ name, scope, access, state }) => [name, scope, access, state])).toEqual([
+      ["example", "user", "on-demand", "unknown"],
+    ]);
+    expect(JSON.stringify(servers).includes("fixture-global")).toBe(false);
+  }
+  expect((await hub.status()).running).toBe(0);
+});
+
+it("removes a disabled adopted connection from discovery and suppresses native aliases", async () => {
+  const { files, open } = setup();
+  write(files.claudeConfig, { mcpServers: { example: { command: "npx", args: ["fixture-mcp"] } } });
+  write(files.codexConfig, '[mcp_servers.example]\ncommand = "npx"\nargs = ["fixture-mcp"]');
+  const hub = open();
+  const [def] = await hub.inventory();
+  await hub.manageServer(
+    {
+      action: "setEnabled",
+      name: def.profile!.id,
+      revision: def.profile!.revision,
+      enabled: false,
+    },
+    undefined,
+    authorize,
+  );
+  expect(await hub.inventory()).toEqual([]);
+  expect(await hub.publication("http://127.0.0.1:41999")).toEqual({
+    servers: [],
+    disable: { claude: ["example"], codex: ["example"], opencode: [] },
+  });
+});
+
+it("isolates an unknown stdio server per session in the project folder until the owner shares it", async () => {
+  const { home, project, files, open } = setup();
+  mkdirSync(project);
+  write(files.claudeConfig, {
+    mcpServers: {
+      hostinger: {
+        command: process.execPath,
+        args: [fixture],
+        env: { FAKE_MCP_START_LOG: join(home, "starts") },
+      },
+    },
+  });
+  const hub = open();
+  const [first, second] = await Promise.all([
+    profileCheck(hub, "thread-1", project),
+    profileCheck(hub, "thread-2", project),
+  ]);
+  expect(first.pid).not.toBe(second.pid);
+  expect(inFolder(first.cwd, project)).toBe(true);
+  const [def] = await hub.inventory();
+  const edit = { name: def.profile!.id, revision: def.profile!.revision };
+  const perProject = await hub.manageServer(
+    { action: "setSharing", ...edit, sharing: "project" },
+    undefined,
+    authorize,
+  );
+  if (!("revision" in perProject)) throw new Error("Expected a connection.");
+  const [third, fourth, elsewhere] = await Promise.all([
+    profileCheck(hub, "thread-1", project),
+    profileCheck(hub, "thread-2", project),
+    profileCheck(hub, "thread-3"),
+  ]);
+  expect(third.pid).toBe(fourth.pid);
+  expect(inFolder(third.cwd, project)).toBe(true);
+  expect(elsewhere.pid).not.toBe(third.pid);
+  await hub.manageServer(
+    { action: "setSharing", ...edit, revision: perProject.revision, sharing: "shared" },
+    undefined,
+    authorize,
+  );
+  const [fifth, sixth] = await Promise.all([
+    profileCheck(hub, "thread-1", project),
+    profileCheck(hub, "thread-3"),
+  ]);
+  expect(fifth.pid).toBe(sixth.pid);
+  expect(inFolder(fifth.cwd, project)).toBe(false);
+  const [shared] = await hub.inventory();
+  expect(shared.profile?.sharing).toBe("shared");
+  await hub.manageServer(
+    { action: "setSharing", ...edit, revision: shared.profile!.revision, sharing: "session" },
+    undefined,
+    authorize,
+  );
+  const [seventh, eighth] = await Promise.all([
+    profileCheck(hub, "thread-1", project),
+    profileCheck(hub, "thread-2", project),
+  ]);
+  expect(seventh.pid).not.toBe(eighth.pid);
+  expect(inFolder(seventh.cwd, project)).toBe(true);
+  expect(inFolder(eighth.cwd, project)).toBe(true);
+});
+
+it("runs a shared global and overridden stdio connection concurrently with exactly two processes", async () => {
+  const { home, project, other, files, open } = setup();
+  const startLog = join(home, "starts");
+  const localConfig = join(project, ".mcp.json");
+  const config = (secret: string) => ({
+    command: process.execPath,
+    args: [fixture],
+    env: { FAKE_MCP_START_LOG: startLog, FAKE_MCP_PROJECT_TOKEN: secret },
+  });
+  write(files.claudeConfig, { mcpServers: { hostinger: config("fixture-global") } });
+  write(localConfig, { mcpServers: { otherName: config("fixture-project") } });
+  const hub = open();
+  const [local] = await hub.inventory(project);
+  const [global] = await hub.inventory(other);
+  expect(local).toMatchObject({
+    name: "hostinger",
+    overridesGlobal: true,
+    profile: { scope: "project" },
+  });
+  expect(global).toMatchObject({ name: "hostinger", profile: { scope: "user" } });
+  expect(local.profile?.id).not.toBe(global.profile?.id);
+  for (const [cwd, def] of [
+    [project, local],
+    [undefined, global],
+  ] as const)
+    await hub.manageServer(
+      {
+        action: "setSharing",
+        name: def.profile!.id,
+        revision: def.profile!.revision,
+        sharing: "shared",
+      },
+      cwd,
+      authorize,
+    );
+  const scopes = [project, other, project, undefined, other, project, undefined, project];
+  const began = performance.now();
+  const handles = await Promise.all(
+    scopes.map(async (cwd, id) => ({
+      cwd,
+      result: (
+        await hub.serve(
+          "hostinger",
+          `thread-${id}`,
+          {
+            jsonrpc: "2.0",
+            id,
+            method: "tools/call",
+            params: { name: "profile-check" },
+          },
+          cwd,
+        )
+      )?.result.structuredContent,
+    })),
+  );
+  const elapsed = Math.round(performance.now() - began);
+  const globalPids = new Set(
+    handles.filter(({ cwd }) => cwd !== project).map(({ result }) => result.pid),
+  );
+  const projectPids = new Set(
+    handles.filter(({ cwd }) => cwd === project).map(({ result }) => result.pid),
+  );
+  expect(globalPids.size).toBe(1);
+  expect(projectPids.size).toBe(1);
+  expect([...globalPids][0]).not.toBe([...projectPids][0]);
+  for (const { cwd, result } of handles)
+    expect(result.account).toBe(digest(cwd === project ? "fixture-project" : "fixture-global"));
+  expect(readFileSync(startLog, "utf8").trim().split("\n")).toHaveLength(2);
+  console.info(
+    `MCP stdio measurement: ${scopes.length} concurrent calls, 2 connections, 2 processes, ${elapsed} ms`,
+  );
+  expect(readFileSync(localConfig, "utf8")).toBe(
+    JSON.stringify({ mcpServers: { otherName: config("fixture-project") } }),
+  );
+});
+
+it("isolates two project-only accounts for the same server even with shared processes", async () => {
+  const { project, other, open } = setup();
+  for (const [cwd, account] of [
+    [project, "left"],
+    [other, "right"],
+  ]) {
+    write(join(cwd, ".mcp.json"), {
+      mcpServers: {
+        hostinger: {
+          command: process.execPath,
+          args: [fixture],
+          env: { FAKE_MCP_PROJECT_TOKEN: account },
+        },
+      },
+    });
+  }
+  const hub = open();
+  expect(await hub.inventory()).toEqual([]);
+  for (const cwd of [project, other]) {
+    const [def] = await hub.inventory(cwd);
+    await hub.manageServer(
+      {
+        action: "setSharing",
+        name: def.profile!.id,
+        revision: def.profile!.revision,
+        sharing: "shared",
+      },
+      cwd,
+      authorize,
+    );
+  }
+  const [left, right, leftAgain] = await Promise.all([
+    profileCheck(hub, "thread-a", project),
+    profileCheck(hub, "thread-b", other),
+    profileCheck(hub, "thread-c", project),
+  ]);
+  expect(left.pid).toBe(leftAgain.pid);
+  expect(left.pid).not.toBe(right.pid);
+  expect(left.account).toBe(digest("left"));
+  expect(right.account).toBe(digest("right"));
+});
+
+it("publishes distinct names for a project label that collides with a different global endpoint", async () => {
+  const { project, files, open } = setup();
+  write(files.claudeConfig, {
+    mcpServers: {
+      example: { url: "https://global.example.test", headers: { Authorization: "fixture-global" } },
+    },
+  });
+  write(join(project, ".mcp.json"), {
+    mcpServers: {
+      example: { url: "https://local.example.test", headers: { Authorization: "fixture-project" } },
+    },
+  });
+  const hub = open();
+  const tools = new HubExternalMcpTools({ hub });
+  const context = { sessionId: "thread", projectId: "fixture", cwd: project };
+  expect((await tools.list(context, {})).servers.map(({ name, scope }) => [name, scope])).toEqual([
+    ["example", "user"],
+    ["example-project", "project"],
+  ]);
+  expect(await tools.names(context)).toEqual(["example", "example-project"]);
+  expect((await hub.inventory(project)).every((def) => !def.overridesGlobal)).toBe(true);
+});
+
+it("reuses the same stdio process after changing discovery to session wiring", async () => {
+  const { home, project, files, open } = setup();
+  const log = join(home, "starts");
+  mkdirSync(project);
+  write(files.claudeConfig, {
+    mcpServers: {
+      hostinger: { command: process.execPath, args: [fixture], env: { FAKE_MCP_START_LOG: log } },
+    },
+  });
+  const hub = open();
+  const tools = new HubExternalMcpTools({ hub });
+  const context = { sessionId: "thread", projectId: "fixture", cwd: project };
+  expect((await tools.list(context, {})).servers[0].access).toBe("on-demand");
+  await tools.describe(context, { server: "hostinger" });
+  const result = await tools.call(context, {
+    server: "hostinger",
+    tool: "echo",
+    arguments: {},
+    requestId: "one",
+  });
+  expect(result.isError).toBe(false);
+  await writeLoadingPolicy(hub.dataDir, { version: 1, mode: "always", direct: [] });
+  hub.resetPublications();
+  const startup = await hub.publication("http://127.0.0.1:41800", project);
+  expect(startup.servers.map(({ name }) => name)).toEqual(["hostinger"]);
+  const wired = await profileCheck(hub, context.sessionId, project);
+  expect(readFileSync(log, "utf8").trim().split("\n").map(Number)).toEqual([wired.pid]);
+});
+
+it("shares inherited HTTP sessions across projects, isolates overrides, and probes freshly", async () => {
+  const { project, other, files, open } = setup();
+  const url = "https://example.test/mcp";
+  const globalSecret = "Bearer fixture-hub-global";
+  const projectSecret = "Bearer fixture-hub-project";
+  write(files.claudeConfig, {
+    mcpServers: { cloudflare: { url, headers: { Authorization: globalSecret } } },
+  });
+  write(join(project, ".cursor", "mcp.json"), {
+    mcpServers: {
+      local: { url: url + "?account=project", headers: { Authorization: projectSecret } },
+    },
+  });
+  const initialized = new Map<string, string>();
+  const used = new Set<string>();
+  const deleted = new Set<string>();
+  const hub = open();
+  const upstream = (async (_url: string, init: RequestInit) => {
+    const headers = new Headers(init.headers);
+    const account = digest(headers.get("authorization") ?? "");
+    const session = headers.get("mcp-session-id");
+    if (init.method === "DELETE") {
+      if (session) deleted.add(session);
+      return new Response(null, { status: 204 });
+    }
+    const body = JSON.parse(String(init.body));
+    const respond = (result: unknown, id: string) =>
+      Response.json({ jsonrpc: "2.0", id: body.id, result }, { headers: { "Mcp-Session-Id": id } });
+    if (body.method === "initialize") {
+      const id = String(initialized.size + 1);
+      initialized.set(id, account);
+      return respond({ protocolVersion: "2025-06-18", capabilities: { tools: {} } }, id);
+    }
+    if (!session || initialized.get(session) !== account)
+      return new Response(null, { status: 403 });
+    if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (body.method === "tools/list")
+      return respond({ tools: [{ name: "read", annotations: { readOnlyHint: true } }] }, session);
+    used.add(session);
+    return respond({ content: [{ type: "text", text: headers.get("authorization") }] }, session);
+  }) as typeof fetch;
+  const tools = new HubExternalMcpTools({ hub, fetch: upstream });
+  const scopes = [project, other, undefined, project, other, project];
+  const contexts = scopes.map((cwd, id) => ({ sessionId: String(id), projectId: "", cwd }));
+  expect((await tools.list(contexts[0], {})).servers).toHaveLength(1);
+  expect(initialized.size).toBe(0);
+  const began = performance.now();
+  const replies = await Promise.all(
+    contexts.map((ctx, id) =>
+      tools.call(ctx, {
+        server: "cloudflare",
+        tool: "read",
+        arguments: {},
+        requestId: `request-${id}`,
+      }),
+    ),
+  );
+  expect(replies.every((reply) => !reply.isError && reply.text === "[secret:mcp]")).toBe(true);
+  expect([...initialized.values()].sort()).toEqual(
+    [digest(globalSecret), digest(projectSecret)].sort(),
+  );
+  expect(used.size).toBe(2);
+  console.info(
+    `MCP HTTP measurement: ${scopes.length} concurrent calls, 2 connections, 2 sessions, ${Math.round(performance.now() - began)} ms`,
+  );
+  await expect(
+    tools.call(
+      { ...contexts[0], cwd: other },
+      {
+        server: "cloudflare",
+        tool: "read",
+        arguments: {},
+        requestId: "request-0",
+      },
+    ),
+  ).rejects.toThrow(/requestId/);
+  expect((await tools.probe("cloudflare", project)).toolCount).toBe(1);
+  expect(initialized.size).toBe(3);
+  expect(deleted.size).toBe(1);
+  hub.shutdown();
+  expect(deleted.size).toBe(3);
+  const recovered = new HubExternalMcpTools({ hub: open(), fetch: upstream });
+  const reply = await recovered.call(contexts[0], {
+    server: "cloudflare",
+    tool: "read",
+    arguments: {},
+    requestId: "after-restart",
+  });
+  expect(reply).toMatchObject({ isError: false, text: "[secret:mcp]" });
+  expect(initialized.size).toBe(4);
+  expect(used.has("4")).toBe(true);
+});

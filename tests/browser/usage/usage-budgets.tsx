@@ -126,6 +126,15 @@ if (params.get("page") === "1") {
         }
       : {}),
   });
+  if (params.has("signed-out")) {
+    setCachedRateLimits("claude", "work", {
+      ...idleRateLimits("claude"),
+      status: "unavailable",
+      reason: "signedOut",
+      error: "Claude not signed in on this computer",
+      updatedAt: Date.now(),
+    });
+  }
   if (stress)
     setCachedRateLimits("claude", "shared", {
       ...idleRateLimits("claude"),

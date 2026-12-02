@@ -23,6 +23,7 @@ export function VoiceTargetMenu({
       <Button
         variant="ghost"
         size="xs"
+        padding={{ start: "none" }}
         expanded={Boolean(anchor)}
         touchTarget="control"
         aria-haspopup="dialog"

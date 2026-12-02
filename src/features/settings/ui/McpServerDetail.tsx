@@ -6,6 +6,7 @@ import { DescriptionItem, DescriptionList } from "../../../shared/ui/Description
 import { InlineError } from "../../../shared/ui/InlineError";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
 import { Sheet } from "../../../shared/ui/Sheet";
+import { Select } from "../../../shared/ui/Select";
 import { Group, Row, Toggle, useLeaveGuard } from "../../../shared/ui/settings";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { FolderOpen, Server } from "../../../shared/ui/icons";
@@ -17,6 +18,7 @@ import {
   scopeLabel,
   type ManagedMcpIdentity,
   type ManagedMcpConfig,
+  type McpSharing,
 } from "../model/mcp";
 import { confirmInApp } from "../../../shared/model/appConfirm";
 import { mcpEntryLabel, type McpCatalogEntry, type McpEntryStatus } from "../model/mcpCatalog";
@@ -28,9 +30,12 @@ import { errorText } from "../../../shared/lib/errors";
 import { AddServerModal, ProviderIcon } from "./McpAddServer";
 import { McpServerConfigEditor } from "./McpServerConfigEditor";
 import { McpProjectCredentials } from "./McpProjectCredentials";
+import { McpConnectionCheck } from "./McpConnectionCheck";
 
 export const STATUS_TONE: Record<McpEntryStatus, BadgeTone> = {
   ready: "success",
+  "signed-in": "neutral",
+  failed: "danger",
   "sign-in": "warning",
   expired: "warning",
   configured: "neutral",
@@ -38,15 +43,18 @@ export const STATUS_TONE: Record<McpEntryStatus, BadgeTone> = {
 };
 
 export function statusLabel(status: McpEntryStatus): string {
+  if (status === "failed") return t("Connection failed");
   return status === "ready"
     ? t("Ready")
-    : status === "sign-in"
-      ? t("Needs sign-in")
-      : status === "expired"
-        ? t("Sign-in expired")
-        : status === "off"
-          ? t("Off")
-          : t("Configured");
+    : status === "signed-in"
+      ? t("Signed in")
+      : status === "sign-in"
+        ? t("Needs sign-in")
+        : status === "expired"
+          ? t("Sign-in expired")
+          : status === "off"
+            ? t("Off")
+            : t("Configured");
 }
 
 /** Where the Host found a server, in the owner's words. */
@@ -61,8 +69,31 @@ export function sourceLabel(source: string): string {
   if (source === "claude") return MCP_PROVIDER_LABELS.claude;
   if (source === "codex") return MCP_PROVIDER_LABELS.codex;
   if (source === "opencode") return MCP_PROVIDER_LABELS.opencode;
+  const providerLabels: Record<string, string> = {
+    cursor: "Cursor",
+    gemini: "Gemini CLI",
+    antigravity: "Antigravity",
+    grok: "Grok",
+    pi: "Pi",
+    "oh-my-pi": "Oh My Pi",
+    hermes: "Hermes",
+    shared: "mcp.json",
+  };
+  const provider = providerLabels[source.replace(/-project$/, "")];
+  if (provider) return provider;
   return source;
 }
+
+/** What a stdio server's process sharing means for the sessions that use it. */
+function sharingDescription(sharing: McpSharing): string {
+  return sharing === "shared"
+    ? t("All sessions share one process.")
+    : sharing === "project"
+      ? t("Sessions in the same project share one process.")
+      : t("Each session starts its own process.");
+}
+
+type ManagedAction = "edit" | "remove" | "toggle" | "reimport" | "sharing";
 
 export type McpRowActions = {
   /** An operation is running; every other change waits. */
@@ -101,8 +132,12 @@ export function McpServerDetail({
   onClose: () => void;
 }) {
   const hubEntry = entry.hub;
-  const managed = hubEntry?.managed;
-  const hostHttp = !!managed && hubEntry?.kind === "http";
+  const imported = hubEntry?.imported;
+  const managed = hubEntry?.managed ?? imported;
+  const sharing = hubEntry?.sharing;
+  // An http server the Host holds no credentials for is reached through each provider's own sign-in.
+  const providerConnection =
+    hubEntry?.kind === "http" && !hubEntry.directEligible && managed?.enabled !== false;
   const policy = hub.loading?.policy;
   const transport = hubEntry?.kind ?? entry.configs[0]?.transport ?? "";
   const hubLocked =
@@ -131,7 +166,7 @@ export function McpServerDetail({
   const [managedEditor, setManagedEditor] = useState<
     ManagedMcpIdentity & { config: ManagedMcpConfig }
   >();
-  const [managedBusy, setManagedBusy] = useState<"edit" | "remove" | "toggle" | "">("");
+  const [managedBusy, setManagedBusy] = useState<ManagedAction | "">("");
   const changingManaged = useRef(false);
   const manageServer = hub.manageServer;
   const credentialRequest = hub.projectCredentials;
@@ -172,19 +207,23 @@ export function McpServerDetail({
   // Close button, Escape and backdrop all reach `onClose`; Remove can end the entry the draft belongs to.
   const leave = useLeaveGuard();
 
-  async function changeManaged(action: "edit" | "remove" | "toggle") {
+  async function changeManaged(action: ManagedAction, choice: McpSharing | null = null) {
     if (!managed || !manageServer || changingManaged.current) return;
     changingManaged.current = true;
     setManagedBusy(action);
     setFileError("");
+    const target = { name: managed.name, revision: managed.revision };
     try {
       if (action === "toggle") {
         await manageServer(managed.scope, {
           action: "setEnabled",
-          name: managed.name,
-          revision: managed.revision,
+          ...target,
           enabled: !managed.enabled,
         });
+      } else if (action === "sharing") {
+        await manageServer(managed.scope, { action: "setSharing", ...target, sharing: choice });
+      } else if (action === "reimport") {
+        await manageServer(managed.scope, { action: "reimport", ...target });
       } else if (action === "edit") {
         const result = await manageServer(managed.scope, { action: "get", name: managed.name });
         if ("config" in result) setManagedEditor({ ...managed, ...result });
@@ -193,17 +232,13 @@ export function McpServerDetail({
           title: t("Remove MCP server?"),
           message: t(
             "“{p0}” is removed from the {p1} scope. Conversations that use it lose its tools; you can add it again later.",
-            { p0: managed.name, p1: scopeLabel(managed.scope) },
+            { p0: imported ? mcpEntryLabel(entry) : managed.name, p1: scopeLabel(managed.scope) },
           ),
           confirmLabel: t("Remove server"),
           tone: "danger",
         })
       ) {
-        await manageServer(managed.scope, {
-          action: "remove",
-          name: managed.name,
-          revision: managed.revision,
-        });
+        await manageServer(managed.scope, { action: "remove", ...target });
         onClose();
       }
     } catch (cause) {
@@ -244,8 +279,32 @@ export function McpServerDetail({
               secondaryAction={{ label: t("Dismiss"), onClick: () => setFileError("") }}
             />
           ) : null}
-          {hubEntry ? (
+          {hubEntry && !hubEntry.gatewayClient && hub.checkConnection ? (
+            <McpConnectionCheck
+              key={JSON.stringify([
+                profileScope,
+                hubEntry.name,
+                managed?.revision,
+                credentialConfigured,
+              ])}
+              check={() => hub.checkConnection!(hubEntry.name)}
+              previous={hub.checks?.get(hubEntry.name)}
+              disabled={hubLocked}
+              disabledReason={hubLockedReason}
+            />
+          ) : null}
+          {hubEntry && !hubEntry.gatewayClient ? (
             <Group title={t("Use in bycoda")}>
+              {hubEntry.connectionScope ? (
+                <Row label={t("Connection")}>
+                  {[
+                    scopeLabel(hubEntry.connectionScope),
+                    hubEntry.overridesGlobal ? t("Overrides global connection") : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Row>
+              ) : null}
               {credentialRequest && (!globalOnly || managed?.scope === "user") ? (
                 <Row
                   label={globalOnly ? t("Credentials") : t("Project credentials")}
@@ -343,8 +402,15 @@ export function McpServerDetail({
                   </div>
                 </Row>
               ) : null}
-              {hostHttp ? (
-                <Row label={t("Start MCP servers")}>{t("When needed")}</Row>
+              {providerConnection ? (
+                <Row
+                  label={t("Start MCP servers")}
+                  info={t(
+                    "bycoda has no sign-in or credentials for this server, so each provider connects with its own. Sign in here to use it from every provider.",
+                  )}
+                >
+                  {t("Provider connection")}
+                </Row>
               ) : policy ? (
                 <Row
                   label={t("Start with every session")}
@@ -353,9 +419,7 @@ export function McpServerDetail({
                   disabledReason={
                     policy.mode === "always"
                       ? t("Every server already starts with each session.")
-                      : !hubEntry.directEligible
-                        ? t("Sign in first.")
-                        : undefined
+                      : hubLockedReason
                   }
                 >
                   <Toggle
@@ -363,6 +427,40 @@ export function McpServerDetail({
                     on={policy.mode === "always" || hubEntry.direct}
                     disabled={policy.mode === "always" || !hubEntry.directEligible || hubLocked}
                     onChange={(on) => void hub.setDirect(hubEntry.name, on)}
+                  />
+                </Row>
+              ) : null}
+              {sharing && managed && manageServer ? (
+                <Row
+                  label={t("Server process")}
+                  description={sharingDescription(sharing.effective)}
+                  descriptionVisible
+                  info={t(
+                    "A shared process uses less memory and CPU. Share a server only when it keeps nothing between sessions.",
+                  )}
+                  controlWidth="aligned"
+                  disabled={hubLocked || !!managedBusy}
+                  disabledReason={hubLockedReason}
+                  modified={sharing.choice !== null}
+                  onReset={() => void changeManaged("sharing")}
+                >
+                  <Select
+                    hideLabel
+                    label={t("Server process")}
+                    value={sharing.choice ?? "automatic"}
+                    disabled={hubLocked || !!managedBusy}
+                    onValueChange={(value) =>
+                      void changeManaged(
+                        "sharing",
+                        value === "automatic" ? null : (value as McpSharing),
+                      )
+                    }
+                    options={[
+                      { value: "automatic", label: t("Automatic") },
+                      { value: "shared", label: t("One for all projects") },
+                      { value: "project", label: t("One per project") },
+                      { value: "session", label: t("One per session") },
+                    ]}
                   />
                 </Row>
               ) : null}
@@ -504,7 +602,7 @@ export function McpServerDetail({
               <Row label={t("Enabled")}>
                 <Toggle
                   label={t("Enable {p0} in {p1}", {
-                    p0: managed.name,
+                    p0: imported ? mcpEntryLabel(entry) : managed.name,
                     p1: scopeLabel(managed.scope),
                   })}
                   on={managed.enabled}
@@ -512,34 +610,69 @@ export function McpServerDetail({
                   onChange={() => void changeManaged("toggle")}
                 />
               </Row>
-              <Row label={t("Configuration")}>
-                <div className="flex flex-wrap justify-end gap-2">
+              {imported?.source ? (
+                <Row
+                  label={imported.source === "changed" ? t("Source changed") : t("Source removed")}
+                  description={
+                    imported.source === "changed"
+                      ? t(
+                          "A provider file now declares different settings. bycoda keeps the saved ones until you update.",
+                        )
+                      : t(
+                          "No provider file declares this server any more. bycoda keeps the saved connection until you remove it.",
+                        )
+                  }
+                  descriptionVisible
+                >
                   <Button
                     size="sm"
-                    variant="secondary"
-                    loading={managedBusy === "edit"}
+                    variant={imported.source === "changed" ? "secondary" : undefined}
+                    tone={imported.source === "removed" ? "danger" : undefined}
+                    loading={
+                      managedBusy === (imported.source === "changed" ? "reimport" : "remove")
+                    }
                     disabled={configLocked || !!managedBusy}
                     disabledReason={
                       configLockedReason ?? t("Wait for the current operation to finish")
                     }
-                    onClick={() => void changeManaged("edit")}
-                  >
-                    {t("Edit")}
-                  </Button>
-                  <Button
-                    size="sm"
-                    tone="danger"
-                    loading={managedBusy === "remove"}
-                    disabled={configLocked || !!managedBusy}
-                    disabledReason={
-                      configLockedReason ?? t("Wait for the current operation to finish")
+                    onClick={() =>
+                      void changeManaged(imported.source === "changed" ? "reimport" : "remove")
                     }
-                    onClick={() => void changeManaged("remove")}
                   >
-                    {t("Remove")}
+                    {imported.source === "changed" ? t("Update from source") : t("Remove")}
                   </Button>
-                </div>
-              </Row>
+                </Row>
+              ) : null}
+              {!imported ? (
+                <Row label={t("Configuration")}>
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={managedBusy === "edit"}
+                      disabled={configLocked || !!managedBusy}
+                      disabledReason={
+                        configLockedReason ?? t("Wait for the current operation to finish")
+                      }
+                      onClick={() => void changeManaged("edit")}
+                    >
+                      {t("Edit")}
+                    </Button>
+                    <Button
+                      size="sm"
+                      tone="danger"
+                      loading={managedBusy === "remove"}
+                      disabled={configLocked || !!managedBusy}
+                      disabledReason={
+                        configLockedReason ?? t("Wait for the current operation to finish")
+                      }
+                      onClick={() => void changeManaged("remove")}
+                    >
+                      {t("Remove")}
+                    </Button>
+                  </div>
+                </Row>
+              ) : null}
             </Group>
           ) : entry.configs.length === 0 && hubEntry ? (
             <DescriptionList size="sm">

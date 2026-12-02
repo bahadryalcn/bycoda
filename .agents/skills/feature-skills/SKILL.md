@@ -13,6 +13,7 @@ Use for Skills management UI, catalog/policy state, document edit/preview/split,
 - `src/features/skills/model/skills.ts`, `skillPreferences.ts`, `machineSkills.ts`, `transferSkill.ts` and `deleteSkill.ts` own data/actions; `skillLibrary.ts` merges machine lists into rows and answers presence and "already installed" by name.
 - `src/features/skills/model/skillGroups.ts` owns durable groups and subscriptions; `autoGroupSkills.ts` validates isolated AI proposals, `skillGroupingModel.ts` owns model selection, and `skillGroupPicker.ts` expands groups under fresh invocation policy. In Groups view `SkillGroupNavList.tsx` lists groups and `SkillGroupEditor.tsx` edits one group's membership as a checklist; each change is one write through `setSkillGroupMembers`, with no draft. Public exports live in `src/features/skills/index.ts`.
 - Read [skill policy](../../../docs/reference/skill-policy.md) for canonical availability/enforcement rules; use [surfaces](references/surfaces.md) for source/test routing.
+- See [decision provenance](references/decisions.md) for the startup estimate.
 
 ## Recommended catalog and installation
 

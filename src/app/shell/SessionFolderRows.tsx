@@ -11,6 +11,7 @@ import {
 import type { SessionFolder } from "../../features/sessions/model/sessionFolders";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
 import { folderAccent } from "../../features/sessions/model/sessionFolders";
+import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
 import { TerminalSpinner } from "../../features/sessions/ui/TerminalSpinner";
 import { ActionHost, InlineAction, InlineMoreAction } from "../../shared/ui/ActionHost";
 import { Button } from "../../shared/ui/Button";
@@ -28,6 +29,7 @@ export function FolderRow({
   done,
   needsApproval,
   groupIcon,
+  ground,
   total,
   showCount = true,
   issue,
@@ -40,7 +42,7 @@ export function FolderRow({
   onOpenMenu,
   menuOpen,
 }: {
-  folder: Pick<SessionFolder, "name" | "colorIndex" | "customColor">;
+  folder: Pick<SessionFolder, "name" | "colorIndex" | "customColor" | "icon">;
   nameNode?: ReactNode;
   sessions: SessionSummary[];
   /** The group's full size when only part of it is loaded; defaults to the listed sessions. */
@@ -48,7 +50,7 @@ export function FolderRow({
   /** False leaves only the status marks, where a total would read as a working count. */
   showCount?: boolean;
   /** A listed session failed or was interrupted; outranks needs input like a session row. */
-  issue?: "failed" | "interrupted";
+  issue?: "failed" | "interrupted" | "usage-limited";
   /** A listed session holds an unsent draft; marked while the group is folded. */
   draft?: boolean;
   expanded: boolean;
@@ -56,6 +58,7 @@ export function FolderRow({
   done: boolean;
   needsApproval: boolean;
   groupIcon?: ReactNode;
+  ground?: string;
   onPointerDown?: (event: ReactPointerEvent<HTMLButtonElement>) => void;
   onToggle: () => void;
   onContextMenu?: (event: ReactMouseEvent<HTMLButtonElement>) => void;
@@ -81,9 +84,11 @@ export function FolderRow({
           aria-label={
             issue === "failed"
               ? t("Failed")
-              : issue === "interrupted"
-                ? t("Interrupted")
-                : t("Needs input")
+              : issue === "usage-limited"
+                ? t("Usage limit reached")
+                : issue === "interrupted"
+                  ? t("Interrupted")
+                  : t("Needs input")
           }
         >
           <CircleAlert
@@ -131,7 +136,14 @@ export function FolderRow({
           style={accent ? { color: accent } : undefined}
         >
           {groupIcon ??
-            (expanded ? (
+            (folder.icon ? (
+              <ProjectMascot
+                project={folder.name}
+                name={folder.icon}
+                color={accent}
+                className="icon-sm"
+              />
+            ) : expanded ? (
               <FolderOpen className="icon-sm" strokeWidth={1.75} />
             ) : (
               <Folder className="icon-sm" strokeWidth={1.75} />
@@ -176,10 +188,10 @@ export function FolderRow({
       </Text>
     </Button>
   );
-  if (!actionCount) return header;
+  if (!actionCount && !ground) return header;
   const newSessionLabel = t("New session");
   return (
-    <ActionHost className="w-full">
+    <ActionHost className="w-full" ground={ground}>
       {header}
       <span data-action-slot="collapse" className="flex shrink-0 items-center pe-2">
         {onNewSession ? (

@@ -129,6 +129,7 @@ export function assistantRoomMutationAllowed(profile: Policy, call: RoomManageme
       "crews.save",
       "crews.agent.save",
       "projects.organization.patch",
+      "projects.organization.register",
       "commands.run",
       "commands.dispatch",
       "terminals.create",

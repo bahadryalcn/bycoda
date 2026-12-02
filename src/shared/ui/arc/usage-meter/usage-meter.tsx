@@ -51,6 +51,8 @@ export interface UsageMeterProps {
   tone?: BadgeTone;
   /** Spoken amount when the surrounding row formats domain units. */
   valueText?: string;
+  /** Short value centered on the track. Its accessible equivalent is valueText. */
+  inlineValue?: string;
   /** Unknown usage leaves an empty track without implying zero use. */
   unknown?: boolean;
   /** Used amounts in display order. Up to four read clearly. */
@@ -386,6 +388,7 @@ export function UsageMeter({
   showRemaining = false,
   tone,
   valueText,
+  inlineValue,
   unknown = false,
   segments,
   limit,
@@ -630,6 +633,7 @@ export function UsageMeter({
           aria-valuenow={unknown ? undefined : Math.min(limit, showRemaining ? free : total)}
           aria-valuetext={unknown ? undefined : (valueText ?? summary)}
           data-active={active ?? undefined}
+          data-inline-value={inlineValue != null || undefined}
           onPointerMove={onTrackMove}
           onPointerLeave={() => setHovered(null)}
           onPointerUp={onTrackTap}
@@ -666,6 +670,11 @@ export function UsageMeter({
             <rect className={styles.overTint} width="100%" height="100%" />
             <rect width="100%" height="100%" fill={`url(#${hatchId})`} />
           </motion.svg>
+          {inlineValue != null ? (
+            <span className={styles.inlineValue} aria-hidden="true">
+              {inlineValue}
+            </span>
+          ) : null}
         </div>
         <motion.span
           className={styles.limit}

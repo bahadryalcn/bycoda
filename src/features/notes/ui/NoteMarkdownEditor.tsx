@@ -6,7 +6,14 @@ import {
 import { indentWithTab, redo } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { openSearchPanel } from "@codemirror/search";
-import { Annotation, Compartment, EditorState, Prec, type Text } from "@codemirror/state";
+import {
+  Annotation,
+  Compartment,
+  EditorState,
+  Prec,
+  type Extension,
+  type Text,
+} from "@codemirror/state";
 import {
   EditorView,
   keymap,
@@ -53,6 +60,7 @@ export type NoteEditorViewRef = { current: EditorView | null };
 
 // Marks a change that came from the note itself rather than from typing.
 const externalChange = Annotation.define<boolean>();
+const noPresentation: Extension = [];
 
 function normalizeLineBreaks(value: string) {
   return value.replace(/\r\n?/g, "\n");
@@ -122,6 +130,7 @@ export function NoteMarkdownEditor({
   inputPublication,
   readOnly = false,
   onRejectedInput,
+  presentation,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -141,6 +150,8 @@ export function NoteMarkdownEditor({
   readOnly?: boolean;
   /** The document the input budget refused, so its owner can retain it as unadmitted data. */
   onRejectedInput?: (text: string) => void;
+  /** Optional view-only decorations. Switching presentation keeps the document and history. */
+  presentation?: Extension;
 }) {
   const translate = useT();
   const placeholderText = placeholder ?? translate("Write markdown…");
@@ -150,6 +161,7 @@ export function NoteMarkdownEditor({
   const schemeConfig = useRef(new Compartment());
   const readOnlyConfig = useRef(new Compartment());
   const localeConfig = useRef(new Compartment());
+  const presentationConfig = useRef(new Compartment());
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
   const initial = useRef({
@@ -196,6 +208,7 @@ export function NoteMarkdownEditor({
         ...(initial.current.showLineNumbers ? [lineNumbers()] : []),
         EditorView.lineWrapping,
         markdown(),
+        presentationConfig.current.of(noPresentation),
         localeConfig.current.of([
           editorPlaceholder(initial.current.placeholderText),
           EditorView.contentAttributes.of({
@@ -372,6 +385,18 @@ export function NoteMarkdownEditor({
       view.destroy();
     };
   }, [viewRef, inputObserver]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Synchronizes view-only decorations without recreating the editor.
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    const extension = presentation ?? noPresentation;
+    if (presentationConfig.current.get(view.state) === extension) return;
+    const apply = () =>
+      view.dispatch({ effects: presentationConfig.current.reconfigure(extension) });
+    if (inputRef.current) inputRef.current.external(apply);
+    else apply();
+  }, [presentation, viewRef, inputObserver]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Synchronizes save ownership with the mounted editor without losing selection or undo history.
   useLayoutEffect(() => {

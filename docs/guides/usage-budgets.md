@@ -78,6 +78,13 @@ The model picker, workspace footer and Usage & limits use the same account
 reading. If a refresh fails, the last measured percentage stays visible with its
 age. A new account or a reading that has passed its reset may be unavailable
 until the provider answers. Connected mobile clients use the same Host cache.
+The footer shows each quota percentage inside its bar, then shows provider
+icons in the narrowest layout. Open a provider for all quota windows
+and reset times. **Refresh usage** sits beside the provider heading. If a
+Codex conversation's account was removed, its usage card can read the
+current default account. When a quota read fails, open **Details** for the
+cause. A signed-out Claude or Codex account in Usage & limits has its own
+sign-in action and refreshes its quota after sign-in.
 
 Grok shows the signed-in Grok Build CLI's plan quota in this view and the workspace
 footer. The used/remaining preference applies to its provider-reported credit usage

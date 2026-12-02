@@ -42,7 +42,7 @@ export function failedAskCard(block: Block): Block | undefined {
   if (!error || (!isFailedStatus(status) && !/^\s*\{[\s\S]*"error"/.test(detail))) return undefined;
   const title = kind === "consult" ? "Advisor" : "Subagent";
   const preview = block.tool?.preview;
-  const model = preview?.kind === "read" && preview.path ? preview.path : undefined;
+  const model = preview?.path;
   return {
     id: block.id,
     role: "tool",

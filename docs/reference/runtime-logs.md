@@ -107,15 +107,19 @@ project and session from its own session identity, checks issuer revocation and
 does not accept a caller-supplied project or session override. Log grants neither
 grant social actions nor replace social access grants.
 
-The `bycoda-runtime-logs` MCP bridge exposes `runtime_logs_read` and
-`runtime_logs_sources`. Providers without MCP support can use the same host CLI:
+Use `conversation_tools_search` with group `runtime-logs` to find log actions,
+then use `conversation_tools_call` with `runtime-logs:read` or
+`runtime-logs:sources`. Providers without MCP support can use the host CLI.
 
 ```text
-bycoda-host runtime-logs read --input -
-bycoda-host runtime-logs sources --input -
+bycoda-host runtime-logs search --input -
+bycoda-host runtime-logs describe --input -
+bycoda-host runtime-logs call --input -
 ```
 
-Input is a JSON object on stdin. Read filters include `source` (`browser` or
+Input is a JSON object on stdin. For example, call with
+`{"id":"runtime-logs:read","input":{"source":"browser","limit":20}}`.
+Read filters include `source` (`browser` or
 `server`), `sourceId`, `levels`, `search`, `after` and `limit`. Read-only tools
 cannot navigate a browser, execute commands, change policies, clear host history
 or send messages. Remote projects read the logs on their own host; an unavailable

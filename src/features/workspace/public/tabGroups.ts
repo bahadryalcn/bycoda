@@ -1,5 +1,6 @@
 /** Public workspace contract; exports stay explicit to preserve load isolation. */
 export {
+  TAB_GROUP_COLORS,
   TAB_GROUP_LOGOS_CHANGED,
   getTabGroupLogosSnapshot,
   railBackgroundColor,
@@ -9,14 +10,20 @@ export {
   loadTabGroupLabels,
   loadTabGroupLogos,
   loadTabGroupMascots,
+  notifyTabGroupLogosChanged,
   resolveTabGroupColor,
   resolveTabGroupLabel,
   resolveTabGroupLogo,
   resolveTabGroupLogoWith,
   resolveTabGroupMascot,
+  saveRailBackgrounds,
+  saveTabGroupColor,
+  saveTabGroupCustomColor,
+  saveTabGroupMascot,
   tabGroupLogoDisplayRevision,
   useResolvedTabGroupLogo,
   useTabGroupColors,
   useTabGroupCustomColors,
   useTabGroupMascots,
+  type RailBackground,
 } from "../model/tabGroups";

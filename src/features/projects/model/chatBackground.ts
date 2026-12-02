@@ -19,8 +19,8 @@ export async function pickAndSaveChatBackground(): Promise<string | null> {
 }
 
 /** Copies an image the user dropped or picked into the app store; the Host validates the file. */
-export function saveChatBackgroundFrom(sourcePath: string): Promise<string> {
-  return invoke<string>("save_chat_background", { sourcePath });
+export function saveChatBackgroundFrom(sourcePath: string, root?: string): Promise<string> {
+  return invoke<string>("save_chat_background", { sourcePath, ...(root ? { root } : {}) });
 }
 
 export function removeChatBackground(): Promise<void> {

@@ -15,6 +15,8 @@ import {
   newSessionChangesTab,
   newTab,
   newTerminalFile,
+  newIntegrationTab,
+  openEditorTab,
   splitPane,
 } from "./layout";
 import { createProjectTerminal, splitTerminalInDock } from "../../projects/model/projectTerminal";
@@ -405,6 +407,24 @@ describe("collectWorkspaceSnapshot", () => {
     expect(panes[0]!.files.map((entry) => entry.path)).toEqual(["/tmp/a/README.md"]);
     expect(panes[0]!.activeFileId).toBe(file.id);
     expect(leafIds(snapshot.tabs[0]!.layout)).toEqual(["s1"]);
+  });
+
+  it("keeps workspace files and chat when the snapshot drops live work-item documents", () => {
+    const chat = newTab("s1");
+    const workItem = newIntegrationTab(
+      { source: "mention", provider: "jira", ref: "ENG-42" },
+      "/tmp/a",
+    );
+    const file = newFileTab("/tmp/a/README.md", "/tmp/a");
+    const withDocument = openEditorTab(chat, workItem);
+    const withBoth = openEditorTab(openEditorTab(chat, file), workItem);
+    const only = collectWorkspaceSnapshot([withDocument], [], chat.id, "/tmp/a", new Map());
+    const mixed = collectWorkspaceSnapshot([withBoth], [], chat.id, "/tmp/a", new Map());
+
+    expect(leafIds(only.tabs[0]!.layout)).toEqual(["s1"]);
+    expect(mixed.tabs[0]!.editorPanes[0]?.files).toHaveLength(1);
+    expect(mixed.tabs[0]!.editorPanes[0]?.activeFileId).toBe(file.id);
+    expect(mixed.tabs[0]!.editorPanes[0]?.files[0]?.path).toBe(file.path);
   });
 
   it("round-trips a unified Changes tab", () => {

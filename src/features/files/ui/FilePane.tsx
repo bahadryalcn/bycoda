@@ -42,6 +42,7 @@ import { ReleaseNotesSurface } from "../../../app/ui/ReleaseNotesSurface";
 import { isRemoteProjectPath } from "../../projects/public/recents";
 import { PlanSelection } from "./PlanSelection";
 import { SurfaceSelection } from "../../sessions/public/SurfaceSelection";
+import { IntegrationPageDocument } from "./IntegrationPageDocument";
 
 /** A pane that is still loading keeps its place with an indeterminate placeholder, not a blank area. */
 const paneLoading = { fallback: <SurfaceLoading /> };
@@ -55,6 +56,16 @@ const CommitDiff = lazySurface(
 );
 const FileEditor = lazySurface(
   async () => ({ default: (await import("./FileEditor")).FileEditor }),
+  paneLoading,
+);
+const WorkItemDocument = lazySurface(
+  async () => ({ default: (await import("../../inbox/public/WorkItemDocument")).WorkItemDocument }),
+  paneLoading,
+);
+const MessageThreadDocument = lazySurface(
+  async () => ({
+    default: (await import("../../messaging/public/MessageThreadDocument")).MessageThreadDocument,
+  }),
   paneLoading,
 );
 const MediaView = lazySurface(
@@ -219,7 +230,21 @@ function FilePaneComponent({
               aria-hidden={file.id !== pane.activeFileId}
               className={file.id === pane.activeFileId ? "absolute inset-0 h-full" : "hidden"}
             >
-              {isAgentTab(file) ? (
+              {file.integration?.source === "integration-page" ? (
+                <IntegrationPageDocument key={file.integration.url} target={file.integration} />
+              ) : file.integration?.source === "message" ? (
+                <MessageThreadDocument
+                  target={file.integration}
+                  cwd={file.cwd}
+                  visible={visible && file.id === pane.activeFileId}
+                />
+              ) : file.integration ? (
+                <WorkItemDocument
+                  target={file.integration}
+                  cwd={file.cwd}
+                  visible={visible && file.id === pane.activeFileId}
+                />
+              ) : isAgentTab(file) ? (
                 <AgentTabView
                   title={file.path}
                   session={sessions.find((entry) => entry.id === file.agent.sessionId)}

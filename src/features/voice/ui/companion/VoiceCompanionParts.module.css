@@ -44,9 +44,6 @@
 .stage[data-layout="stage"] .statusEnd {
   margin-inline-start: 0;
 }
-.stage[data-layout="stage"] .meta {
-  justify-content: center;
-}
 .stage[data-full-call] {
   gap: clamp(var(--ui-space-2), 1.3dvh, var(--ui-space-4));
   padding: 0;
@@ -57,12 +54,14 @@
 .stage[data-full-call] .statusLine {
   min-block-size: 1.6rem;
 }
-.stage[data-full-call] .captionSlot {
-  min-block-size: 2.75rem;
+.captionSlot {
   display: grid;
   place-items: center;
   inline-size: 100%;
-  text-align: center;
+  min-inline-size: 0;
+}
+.stage[data-full-call] .captionSlot {
+  min-block-size: 2.75rem;
 }
 /* The words in flight on the call stage; long replies stay readable in the transcript. */
 .spoken {
@@ -73,13 +72,6 @@
 .stage[data-full-call] .spoken {
   max-inline-size: min(100%, 58ch);
   margin: 0;
-}
-.meta {
-  display: flex;
-  align-items: center;
-  gap: var(--ui-space-2);
-  min-inline-size: 0;
-  font-variant-numeric: tabular-nums;
 }
 .status {
   display: flex;

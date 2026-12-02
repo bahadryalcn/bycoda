@@ -311,7 +311,7 @@ export function ApprovalToasts({
       ? false
       : entry.target
         ? Boolean(onOpenBackground)
-        : Boolean(onOpenHistorySession) || livePending.has(entry.sessionId);
+        : Boolean(entry.sessionId && (onOpenHistorySession || livePending.has(entry.sessionId)));
   const openHistorySession = async (entry: NotificationHistoryEntry) => {
     if (entry.target) {
       onOpenBackground?.(entry.target);

@@ -400,6 +400,12 @@ export class HostDesktopControl {
       .get();
     return normalizeDesktopConfiguration(row ? JSON.parse(row.value) : {});
   }
+  /** Reports the owner switch without launching the helper or asking for permission. */
+  async enabledForSession(): Promise<boolean> {
+    await this.ready;
+    return !this.closing && !this.halted && (await this.configuration()).enabled;
+  }
+
   /** Owner-set permission mode for the conversation gate; never writable through this call. */
   async permission() {
     await this.ready;

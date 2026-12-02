@@ -173,8 +173,13 @@ for (const theme of ["dark", "light"]) {
       await expect(panel.locator(".notification-history-item")).toHaveCount(4);
       await expect(panel).toContainText("Grok Build: access denied");
       await expect(panel).toContainText("Claude Code: 2.1.325");
+      const warning = panel
+        .locator(".notification-history-item")
+        .filter({ hasText: "Connection interrupted" });
+      await warning.getByRole("button", { name: /Connection interrupted/ }).click();
+      await expect(warning.getByRole("button", { name: "Open", exact: true })).toHaveCount(0);
       await page.screenshot({
-        path: `temp/verification/notice-routing/history-${theme}-${width}.png`,
+        path: `temp/verification/screenshot-errors/history-${theme}-${width}.png`,
       });
       // Reopen without producing the same toasts again: only persisted entries can satisfy this check.
       await page.goto(`/tests/browser/notifications/notifications.html?empty&theme=${theme}`);

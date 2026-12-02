@@ -1,5 +1,15 @@
 # Sidebar footer decision provenance
 
+## Session row density and provider history
+
+Owner decision, 2026-12-02:
+
+> daha compact olsun tek tooltip te gösterelim ayrıca buna tıklanmasın bence
+
+Provider avatars are passive. Standard uses two lines and Detailed uses three
+for local and remote sessions. Session details use one tooltip and show provider
+names for history.
+
 ## Settle instead of close
 
 Owner decision, 2026-11-08:
@@ -117,3 +127,10 @@ on the shared Settled shelf cover every computer's rows, each going to the Host 
 with one confirmation that names the count per computer; running sessions and unreachable
 computers are skipped, not counted. Folders and manual pin order stay saved on this desktop,
 keyed by the project row path, without migrating the old per-copy keys.
+
+Owner decision, 2026-12-03, on provider marks in session lists:
+
+> Its own logo in color is enough. (translated)
+
+Use the provider artwork itself for the active mark. Mute earlier marks and
+leave the surfaces behind all marks transparent.

@@ -38,6 +38,35 @@ test("floating window has one way back to the app", async ({ page }) => {
     )
     .toBe(true);
 });
+
+for (const theme of ["light", "dark"])
+  test(`floating call keeps listening when speech is lost ${theme}`, async ({ page }) => {
+    await page.goto(`/tests/browser/voice/voice-overlay.html?compact=0&theme=${theme}`);
+    const panel = page.getByRole("main", { name: "Voice companion" });
+    await expect(panel).toHaveAttribute("data-voice-state", "assistant");
+    await page.evaluate(() =>
+      (window as any).fixtureOverlay.emit({
+        visualState: "listening",
+        statusText: "Listening",
+        speechLossNotice: "Some of your speech was lost. Please say it again.",
+      }),
+    );
+    const warning = panel.getByRole("status").filter({ hasText: "Some of your speech was lost." });
+    await expect(warning).toBeVisible();
+    await expect(panel).toHaveAttribute("data-voice-state", "listening");
+    await expect(panel.getByRole("alert")).toHaveCount(0);
+    await mkdir(captures, { recursive: true });
+    await panel.screenshot({
+      path: join(captures, `${theme}-speech-loss.png`),
+      animations: "disabled",
+    });
+
+    await page.evaluate(() =>
+      (window as any).fixtureOverlay.emit({ visualState: "listening", statusText: "Listening" }),
+    );
+    await expect(warning).toHaveCount(0);
+  });
+
 // Replies are chat bubbles in the companion's "Conversation" list; the newest one is last.
 // The transcript opens beside the call from its Conversation toggle.
 const showConversation = (panel: Locator) =>

@@ -2,7 +2,15 @@ import { expect, it } from "vitest";
 import { applyHarnessEvent } from "../../src/integrations/harness/core/apply";
 import type { HarnessEvent } from "../../src/integrations/harness/core/types";
 import type { Session } from "../../src/features/sessions/model/session";
-import { applyDeltaBurst, plainDeltaRun, type DeltaItem } from "./event-batch";
+import {
+  applyDeltaBurst,
+  drainPendingEvents,
+  plainDeltaRun,
+  recordLiveEvent,
+  type DeltaItem,
+  type PendingEvent,
+} from "./event-batch";
+import type { LiveBatch } from "../sessions/live-batch-recovery";
 
 const session = {
   id: "s",
@@ -62,4 +70,74 @@ it("keeps run boundaries and non-delta events out of a delta run", () => {
   } as never;
   expect(plainDeltaRun([delta("a"), delta("b"), other], 0)).toBe(2);
   expect(plainDeltaRun([delta("a"), tool, delta("b")], 0)).toBe(1);
+});
+
+type ToolUpdate = Extract<HarnessEvent, { type: "tool.updated" }>;
+const output = (detail: string, patch: Partial<ToolUpdate> = {}): ToolUpdate => ({
+  type: "tool.updated",
+  callId: "call",
+  kind: "execute",
+  status: "in_progress",
+  detail,
+  ...patch,
+});
+const pending = (event: HarnessEvent, patch: Partial<PendingEvent> = {}): PendingEvent => ({
+  runId: "r",
+  observedAt: 1,
+  event,
+  ...patch,
+});
+
+async function drained(items: PendingEvent[]): Promise<HarnessEvent[]> {
+  const applied: HarnessEvent[] = [];
+  await drainPendingEvents(items, {
+    live: () => ({ value: { runId: "r", status: "running" } }) as unknown as LiveBatch,
+    assertAuthority: async () => undefined,
+    applyOne: async (item) => void applied.push(item.event),
+    recorded: () => undefined,
+  });
+  return applied;
+}
+
+it("applies only the newest of consecutive output updates of one command", async () => {
+  const hooks: string[] = [];
+  const before = (name: string) => async () => void hooks.push(name);
+  const applied = await drained([
+    pending(output("a"), { before: before("first") }),
+    pending(output("ab"), { before: before("second") }),
+    pending(output("abc")),
+    pending(output("x", { callId: "other" })),
+    pending(output("abcd")),
+    pending(output("done", { status: "completed" })),
+  ]);
+  expect(applied.map((event) => (event as ToolUpdate).detail)).toEqual([
+    "abc",
+    "x",
+    "abcd",
+    "done",
+  ]);
+  // A skipped update's hook still runs.
+  expect(hooks).toEqual(["first", "second"]);
+});
+
+it("keeps output updates of another run apart", async () => {
+  const applied = await drained([pending(output("a")), pending(output("ab"), { runId: "other" })]);
+  expect(applied.map((event) => (event as ToolUpdate).detail)).toEqual(["a"]);
+});
+
+it("writes one output update per batch for a streaming command", () => {
+  const events: HarnessEvent[] = [];
+  const started: HarnessEvent = { type: "tool.started", callId: "call", title: "Run" };
+  for (const event of [started, output("a"), output("ab"), output("abc")])
+    recordLiveEvent(events, event);
+  expect(events).toEqual([started, output("abc")]);
+  recordLiveEvent(events, output("x", { callId: "other" }));
+  recordLiveEvent(events, output("abcd"));
+  recordLiveEvent(events, output("done", { status: "completed" }));
+  expect(events.slice(1).map((event) => (event as ToolUpdate).detail)).toEqual([
+    "abc",
+    "x",
+    "abcd",
+    "done",
+  ]);
 });

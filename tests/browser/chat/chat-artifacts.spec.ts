@@ -657,6 +657,9 @@ test("chat messages, attachment references and running work keep a readable hier
       if (width === 1440) await page.screenshot({ path: info.outputPath(`chat-${theme}.png`) });
     }
   }
+  // Running work stays folded behind its header until the reader opens it.
+  await expect(group.locator(".zen-phase-live")).toHaveCount(0);
+  await group.locator('summary[aria-label^="Show the steps for"]').first().click();
   const preview = group.locator(".zen-phase-live");
   // The live window is one bounded height rule: min(17.5rem, 45vh).
   expect((await preview.boundingBox())!.height).toBeLessThanOrEqual(17.5 * 16);
@@ -703,6 +706,7 @@ test("clipped transcript commands stay inline on hover", async ({ page }, info) 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/chat/transcript.html?chat-layout");
   const group = page.locator(".transcript-activity-group").last();
+  await group.locator('summary[aria-label^="Show the steps for"]').first().click();
   await group.getByRole("button", { name: "Show more", exact: true }).click();
   const row = group.locator(`summary[aria-label$="very-long-command-path-0.tsx"]`).first();
   const command = row.getByText(/very-long-command-path-0\.tsx/).first();
@@ -733,6 +737,9 @@ test("chat code and command results remain compact until explicitly opened", asy
     waitUntil: "domcontentloaded",
   });
   await expect(page.locator("[data-tool-inspection]")).toHaveCount(0);
+  // Running work stays folded behind its header until the reader opens it.
+  await expect(page.locator(".zen-phase-live")).toHaveCount(0);
+  await page.locator('summary[aria-label^="Show the steps for"]').first().click();
   await page.locator('summary[aria-label^="Show changes for"]').click();
   const code = page.locator("[data-tool-inspection]").first();
   await expect(code).toContainText("saved-code-marker");

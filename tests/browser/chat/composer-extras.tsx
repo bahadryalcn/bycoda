@@ -34,6 +34,8 @@ import { applyThemePreference } from "../../../src/features/settings/model/appea
 import { WorkingIndicator } from "../../../src/shared/ui/WorkingIndicator";
 import { WorkspaceFooter } from "../../../src/app/workspace/layout/WorkspaceFooter";
 import { UsageFooter } from "../../../src/app/shell/UsageFooter";
+import { UsageProviderChip } from "../../../src/app/shell/UsageProviderChip";
+import { AdvisorRow } from "../../../src/features/sessions/ui/AdvisorRow";
 import { ModelSourceContext } from "../../../src/features/sessions/ui/modelSource";
 import { buildRemoteModelSource } from "../../../src/features/connections/model/remoteModelSource";
 import {
@@ -128,10 +130,25 @@ const welcome = new URLSearchParams(location.search).has("welcome");
 const projectless = welcome && new URLSearchParams(location.search).has("no-project");
 const withCrew = new URLSearchParams(location.search).has("crew");
 const withFooter = new URLSearchParams(location.search).has("footer");
+const footerQuota = new URLSearchParams(location.search).has("footer-quota");
+const providerFailure = new URLSearchParams(location.search).has("provider-failure");
+if (footerQuota) {
+  const now = Date.now();
+  for (const provider of ["claude", "codex"] as const) {
+    setCachedRateLimits(provider, "default", {
+      ...idleRateLimits(provider),
+      status: "ok",
+      updatedAt: now,
+      session: { usedPercent: 29, windowMinutes: 300, resetsAt: now + 3_600_000 },
+      weekly: { usedPercent: 42, windowMinutes: 10_080, resetsAt: now + 86_400_000 },
+    });
+  }
+}
 const chatLayout = new URLSearchParams(location.search).has("chat-layout");
 const pastedTextFixture = new URLSearchParams(location.search).has("pasted-text");
 const workspaceFooter = new URLSearchParams(location.search).has("workspace-footer");
 const remoteLayout = new URLSearchParams(location.search).has("remote");
+const remoteAccountState = new URLSearchParams(location.search).get("remote-accounts");
 /** `?work-modes=on` or `off`. Without it, the Host doesn't say, and both modes are hidden. */
 const modeReasons = () => {
   const modes = new URLSearchParams(location.search).get("work-modes");
@@ -140,9 +157,12 @@ const modeReasons = () => {
 const remoteAccountCatalog = new URLSearchParams(location.search).has("remote-accounts")
   ? {
       claude: [
-        { id: "default", label: "Host default" },
+        {
+          id: "default",
+          label: "Host default",
+          status: remoteAccountState === "ready" ? ("ready" as const) : ("signed-out" as const),
+        },
         { id: "mac-work", label: "Mac work", isDefault: true },
-        { id: "mac-review", label: "Mac review" },
         { id: "mac-personal", label: "Mac personal" },
       ],
     }
@@ -594,7 +614,9 @@ function Fixture() {
         inputAriaLabel="Message"
         busy={busy}
         disabled={disabled}
-        providerAccountId={accountId}
+        providerAccountId={
+          remoteAccountState === "draft" && accountId === "default" ? undefined : accountId
+        }
         onSelectProviderAccount={
           accountPicker || remoteAccountCatalog
             ? (_, id) => {
@@ -663,7 +685,14 @@ function Fixture() {
               accounts: buildRemoteModelSource({
                 catalog: { models: {}, errors: {}, accounts: remoteAccountCatalog },
                 environmentId: "fixture",
-                hostSession: undefined,
+                hostSession:
+                  remoteAccountState === "draft"
+                    ? undefined
+                    : {
+                        ...contextSession,
+                        providerAccountId: accountId === "default" ? undefined : accountId,
+                        providerSessionId: "fixture-legacy-thread",
+                      },
                 descriptor: undefined,
                 providers: ["claude"],
                 refreshCatalog: source.refresh,
@@ -685,7 +714,7 @@ function Fixture() {
         className={
           welcome
             ? "flex h-screen min-w-0 flex-col bg-background-base text-content"
-            : "mx-auto flex min-h-screen max-w-3xl flex-col gap-4 bg-background-base p-3 text-content"
+            : `mx-auto flex min-h-screen flex-col gap-4 bg-background-base p-3 text-content ${footerQuota ? "max-w-none" : "max-w-3xl"}`
         }
       >
         {!welcome ? (
@@ -750,6 +779,32 @@ function Fixture() {
         ) : (
           composer
         )}
+        {providerFailure ? (
+          <>
+            <AdvisorRow
+              block={{
+                id: "advisor-fixture",
+                role: "tool",
+                text: "advisor",
+                tool: {
+                  callId: "advisor-fixture",
+                  kind: "advisor",
+                  title: "advisor",
+                  status: "failed",
+                  detail: "model_not_found",
+                },
+              }}
+              modelSettings={{ advisor: "claude-fable-5-2" }}
+            />
+            <UsageProviderChip
+              limits={{ ...idleRateLimits("claude"), status: "unavailable", reason: "signedOut" }}
+              now={Date.now()}
+              onReconnect={async () => {
+                throw new Error("Claude not signed in on this computer");
+              }}
+            />
+          </>
+        ) : null}
         {withFooter ? (
           <>
             {new URLSearchParams(location.search).has("workspace-footer-bar") ? (

@@ -2,7 +2,7 @@ import type { ComponentPropsWithRef } from "react";
 import styles from "./Code.module.css";
 import { textAttributes, type TextSize, type TextTone, type TextRoles } from "./Text";
 
-export type CodeProps = ComponentPropsWithRef<"code"> & {
+type CodeAppearance = {
   /**
    * - `plain` (default): monospaced text in the line, no box.
    * - `chip`: a quiet filled box around a short value (a command, a flag, an id).
@@ -20,6 +20,12 @@ export type CodeProps = ComponentPropsWithRef<"code"> & {
   tracking?: TextRoles["tracking"];
 };
 
+export type CodeProps = CodeAppearance &
+  (
+    | ({ as?: "code" } & ComponentPropsWithRef<"code">)
+    | ({ as: "button" } & ComponentPropsWithRef<"button">)
+  );
+
 /**
  * A short literal value in the monospaced face: a command, a flag, a path fragment, a key, an id.
  * `className` is for placement and wrapping (margin, `break-all`, `select-all`).
@@ -30,6 +36,7 @@ export type CodeProps = ComponentPropsWithRef<"code"> & {
  * <Code>{flag}</Code>
  * <Code variant="chip" size="micro" tone="secondary">{command}</Code>
  * <Code variant="block" tone="primary">{url}</Code>
+ * <Code as="button" onClick={copyValue}>{value}</Code>
  */
 export function Code({
   variant = "plain",
@@ -41,14 +48,20 @@ export function Code({
   ...props
 }: CodeProps) {
   const size = sizeProp ?? (variant === "block" ? "caption" : "inherit");
-  return (
-    <code
-      {...props}
-      {...textAttributes(
-        { size, tone, weight, tracking },
-        [styles.code, className].filter(Boolean).join(" "),
-      )}
-      data-variant={variant}
-    />
+  const attributes = textAttributes(
+    { size, tone, weight, tracking },
+    [styles.code, className].filter(Boolean).join(" "),
   );
+  if (props.as === "button") {
+    const { as: _as, children, ...button } = props;
+    return (
+      <button {...button} type="button" className={styles.action}>
+        <code {...attributes} data-variant={variant}>
+          {children}
+        </code>
+      </button>
+    );
+  }
+  const { as: _as, ...code } = props;
+  return <code {...code} {...attributes} data-variant={variant} />;
 }

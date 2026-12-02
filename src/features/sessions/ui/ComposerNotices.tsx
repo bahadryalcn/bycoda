@@ -20,6 +20,7 @@ type Props = {
   usageLimit?: UsageLimit;
   accountProvider?: ProviderAccountProvider;
   providerAccountId?: string;
+  modelId?: string;
   /** Runs a parent-owned mutation only while the composer's parent input is still current. */
   guard: (run: () => void) => void;
   onUsageLimitResume?: () => void;
@@ -42,6 +43,7 @@ export function ComposerNotices({
   usageLimit,
   accountProvider,
   providerAccountId,
+  modelId,
   guard,
   onUsageLimitResume,
   usageLimitResumeDisabled,
@@ -91,6 +93,7 @@ export function ComposerNotices({
           limit={usageLimit}
           provider={accountProvider}
           accountId={providerAccountId}
+          modelId={modelId}
           onResume={onUsageLimitResume ? () => guard(onUsageLimitResume) : undefined}
           resumeDisabled={usageLimitResumeDisabled}
           onResumeAtReset={

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { McpHub } from "./hub";
+import { McpHub, sharingOf } from "./hub";
 import type { InventoryDefinition } from "./inventory";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/fake-mcp-server.mjs", import.meta.url));
@@ -26,6 +27,8 @@ it("manages Hub servers at machine and project scope without provider configurat
   const hub = new McpHub({
     dataDir: machine,
     inventory: async () => [],
+    files: noUserFiles(machine),
+    accountDirs: noAccounts,
     policy: async () => ({ version: 1, mode: "always", direct: [] }),
     projectCredentialValues: {
       get: async (key) => secrets.get(key),
@@ -50,7 +53,10 @@ it("manages Hub servers at machine and project scope without provider configurat
     managed: { name, scope: "user" },
   });
   expect((await hub.inventory(other))[0]?.name).toBe(machineEntry.name);
-  expect((await hub.publication("http://host", other)).servers).toEqual([]);
+  // A server added in bycoda is reached through the Hub's own address, never by its URL.
+  expect((await hub.publication("http://host", other)).servers).toEqual([
+    expect.objectContaining({ kind: "http", url: `http://host/mcp/ext/${machineEntry.name}` }),
+  ]);
   await hub.setProjectCredentials(undefined, machineEntry.name, { Authorization: "machine" });
   await hub.setProjectCredentials(project, machineEntry.name, { Authorization: "project" });
   expect((await hub.projectCredentialsFor(project, machineEntry))?.values).toEqual({
@@ -64,16 +70,19 @@ it("manages Hub servers at machine and project scope without provider configurat
     project,
     authorize,
   );
+  // The same label on a different server is a second connection, not an override.
+  const projectStdio = expect.objectContaining({
+    kind: "stdio",
+    command: "fixture",
+    managed: expect.objectContaining({ scope: "project" }),
+  });
   expect(await hub.inventory(project)).toEqual([
-    expect.objectContaining({
-      kind: "stdio",
-      command: "fixture",
-      managed: expect.objectContaining({ scope: "project" }),
-    }),
+    expect.objectContaining({ kind: "http", managed: expect.objectContaining({ scope: "user" }) }),
+    projectStdio,
   ]);
-  expect((await hub.publication("http://host", project)).servers).toEqual([
-    expect.objectContaining({ kind: "stdio", mode: "perSession" }),
-  ]);
+  expect(
+    (await hub.publication("http://host", project)).servers.map((server) => server.kind),
+  ).toEqual(["http", "stdio"]);
   const disabled = await hub.manageServer(
     { action: "setEnabled", name, revision: added.revision, enabled: false },
     undefined,
@@ -81,6 +90,7 @@ it("manages Hub servers at machine and project scope without provider configurat
   );
   if (!("revision" in disabled)) throw new Error("Expected a server.");
   expect(await hub.inventory(other)).toEqual([]);
+  expect(await hub.inventory(project)).toEqual([projectStdio]);
   expect((await hub.inventory(other, true))[0]?.managed?.enabled).toBe(false);
   await expect(
     hub.manageServer({ action: "remove", name, revision: added.revision }, undefined, authorize),
@@ -110,6 +120,58 @@ it("manages Hub servers at machine and project scope without provider configurat
   expect(authorize).toHaveBeenCalledTimes(5);
 });
 
+it("lets a project connection replace the machine one for the same server and choose its sharing", async () => {
+  const machine = tempDir();
+  const project = tempDir();
+  const hub = hubWith(machine, []);
+  const authorize = async () => {};
+  const config = { command: "npx", args: ["-y", "hostinger-api-mcp"] };
+  await hub.manageServer({ action: "add", name: "hostinger", config }, undefined, authorize);
+  const added = await hub.manageServer(
+    {
+      action: "add",
+      name: "hostinger-client",
+      config: { command: "cmd", args: ["/c", "npx", "hostinger-api-mcp@latest"] },
+    },
+    project,
+    authorize,
+  );
+  if (!("revision" in added)) throw new Error("Expected a server.");
+  const [machineEntry] = await hub.inventory();
+  const [effective, ...rest] = await hub.inventory(project);
+  expect(rest).toEqual([]);
+  expect(effective).toMatchObject({
+    name: machineEntry.name,
+    overridesGlobal: true,
+    managed: { name: "hostinger-client", scope: "project" },
+  });
+  expect(sharingOf(effective)).toBe("session");
+  await hub.manageServer(
+    {
+      action: "setSharing",
+      name: "hostinger-client",
+      revision: added.revision,
+      sharing: "project",
+    },
+    project,
+    authorize,
+  );
+  const [shared] = await hub.inventory(project);
+  expect(sharingOf(shared)).toBe("project");
+  await hub.manageServer(
+    {
+      action: "setSharing",
+      name: "hostinger-client",
+      revision: shared.profile!.revision,
+      sharing: null,
+    },
+    project,
+    authorize,
+  );
+  expect(sharingOf((await hub.inventory(project))[0])).toBe("session");
+  hub.shutdown();
+});
+
 const definition = (
   name: string,
   dir: string,
@@ -123,6 +185,11 @@ const definition = (
   command: process.execPath,
   args: [FIXTURE],
   env: { FAKE_MCP_START_LOG: join(dir, `${name}.starts`), ...env },
+});
+
+const withSharing = (def: InventoryDefinition, sharing: "shared"): InventoryDefinition => ({
+  ...def,
+  profile: { id: def.name, revision: "fixture", scope: "user", enabled: true, sharing },
 });
 
 const starts = (dir: string, name: string) => {
@@ -166,6 +233,37 @@ const hubWith = (
   });
 
 describe("MCP hub children", () => {
+  it("does not replay a catalog from a different effective launch folder", async () => {
+    const dir = tempDir();
+    const a = tempDir();
+    const b = tempDir();
+    const hub = hubWith(dir, [definition("folder-tools", dir)]);
+    try {
+      await hub.serve("folder-tools", "a", initialize, a);
+      expect(await hub.peek("folder-tools", a)).toBeDefined();
+      expect(await hub.peek("folder-tools", b)).toBeUndefined();
+    } finally {
+      hub.shutdown();
+      await vi.waitFor(
+        () => {
+          // A child pins its cwd on Windows until its process exits.
+          rmSync(a, { recursive: true, force: true });
+        },
+        { timeout: 2_000 },
+      );
+    }
+  });
+
+  it("shares automatically by whole connection name only, never by a command argument", () => {
+    const dir = tempDir();
+    expect(sharingOf(definition("rea", dir))).toBe("shared");
+    for (const def of [
+      definition("node_repl", dir),
+      definition("rea-copy", dir),
+      { ...definition("custom", dir), args: [FIXTURE, "--name=dokploy"] },
+    ])
+      expect(sharingOf(def)).toBe("session");
+  });
   it.skipIf(process.platform !== "win32")(
     "persists credentials in the Windows vault without touching provider config",
     async () => {
@@ -196,7 +294,12 @@ describe("MCP hub children", () => {
     const dir = tempDir();
     const other = tempDir();
     const values = new Map<string, string>();
-    const defs = [definition("dokploy", dir, { FAKE_MCP_PROJECT_TOKEN: "provider-value" })];
+    const defs = [
+      withSharing(
+        definition("dokploy", dir, { FAKE_MCP_PROJECT_TOKEN: "provider-value" }),
+        "shared",
+      ),
+    ];
     const options = {
       projectCredentialValues: {
         get: async (ref: string) => values.get(ref),
@@ -216,17 +319,22 @@ describe("MCP hub children", () => {
     writer.shutdown();
     const hub = hubWith(dir, defs, options);
     const readToken = async (cwd?: string) =>
-      (await hub.serve("dokploy", "same-session", call("", "project-env"), cwd))?.result.content[0]
-        .text;
+      (await hub.serve("dokploy", "same-session", call("", "profile-check"), cwd))?.result
+        .structuredContent.account;
+    const hash = (value: string) => createHash("sha256").update(value).digest("hex");
     try {
-      expect(await readToken(dir)).toBe("first-value");
-      expect(await readToken(other)).toBe("second-value");
-      expect(await readToken()).toBe("provider-value");
+      expect(await readToken(dir)).toBe(hash("first-value"));
+      expect(await readToken(other)).toBe(hash("second-value"));
+      expect(await readToken()).toBe(hash("provider-value"));
+      expect(
+        (await hub.serve("dokploy", "same-session", call("", "project-env"), dir))?.result
+          .content[0].text,
+      ).toBe("[secret:mcp]");
       await hub.setProjectCredentials(dir, "dokploy", { FAKE_MCP_PROJECT_TOKEN: "updated-value" });
-      expect(await readToken(dir)).toBe("updated-value");
+      expect(await readToken(dir)).toBe(hash("updated-value"));
       await hub.clearProjectCredentials(dir, "dokploy");
-      expect(await readToken(dir)).toBe("provider-value");
-      expect(await readToken(other)).toBe("second-value");
+      expect(await readToken(dir)).toBe(hash("provider-value"));
+      expect(await readToken(other)).toBe(hash("second-value"));
     } finally {
       hub.shutdown();
     }
@@ -275,7 +383,7 @@ describe("MCP hub children", () => {
 
   it("stops an idle child and restarts it on the next call", async () => {
     const dir = tempDir();
-    const hub = hubWith(dir, [definition("fake-a", dir)], { idleMs: { perSession: 50 } });
+    const hub = hubWith(dir, [definition("fake-a", dir)], { idleMs: { session: 50 } });
     await hub.serve("fake-a", "session-1", call("one"));
     expect((await hub.status()).running).toBe(1);
     await new Promise((resolve) => setTimeout(resolve, 300));
@@ -285,9 +393,9 @@ describe("MCP hub children", () => {
     hub.shutdown();
   });
 
-  it("shares one child for stateless shared servers and isolates perSession servers", async () => {
+  it("shares one child when explicitly selected and isolates automatic servers", async () => {
     const dir = tempDir();
-    const shared = hubWith(dir, [definition("rea", dir)]);
+    const shared = hubWith(dir, [withSharing(definition("rea", dir), "shared")]);
     await shared.serve("rea", "session-1", call("a"));
     await shared.serve("rea", "session-2", call("b"));
     expect(starts(dir, "rea")).toBe(1);
@@ -300,6 +408,46 @@ describe("MCP hub children", () => {
     expect(starts(dir, "fake-a")).toBe(2);
     expect((await isolated.status()).running).toBe(2);
     isolated.shutdown();
+  });
+
+  it("measures cold start and CPU for eight concurrent session calls through the Hub", async () => {
+    async function measure(name: string, sharing?: "shared") {
+      const dir = tempDir();
+      const def = definition(name, dir);
+      const hub = hubWith(dir, [sharing ? withSharing(def, sharing) : def], {
+        policy: async () => ({ version: 1, mode: "always", direct: [] }),
+      });
+      try {
+        const published = await hub.publication("http://127.0.0.1:1/mcp/conversation");
+        expect(published.servers[0]).toMatchObject({ name, kind: "stdio" });
+        const start = performance.now();
+        const replies = await Promise.all(
+          Array.from({ length: 8 }, (_, index) =>
+            hub.serve(name, `measure-${index}`, call("", "measure-start")),
+          ),
+        );
+        const wallMs = performance.now() - start;
+        const processes = new Map<number, number>();
+        for (const reply of replies) {
+          const { pid, cpu } = reply?.result?.structuredContent ?? {};
+          const ms = (cpu.user + cpu.system) / 1000;
+          processes.set(pid, Math.max(ms, processes.get(pid) ?? 0));
+        }
+        return {
+          processes: starts(dir, name),
+          distinctPids: processes.size,
+          cpuMs: Number([...processes.values()].reduce((sum, ms) => sum + ms, 0).toFixed(1)),
+          wallMs: Number(wallMs.toFixed(1)),
+        };
+      } finally {
+        await hub.shutdown();
+      }
+    }
+    const perSession = await measure("isolated");
+    const shared = await measure("rea", "shared");
+    expect(perSession).toMatchObject({ processes: 8, distinctPids: 8 });
+    expect(shared).toMatchObject({ processes: 1, distinctPids: 1 });
+    console.info("MCP Hub eight-session fixture", { perSession, shared });
   });
 
   it("returns a JSON-RPC error when the child crashes, then restarts on the next call", async () => {
@@ -386,7 +534,6 @@ describe("MCP hub children", () => {
       expect.objectContaining({
         name: "fake-a",
         kind: "stdio",
-        mode: "perSession",
         url: "http://127.0.0.1:4555/mcp/ext/fake-a",
       }),
       expect.objectContaining({
@@ -395,6 +542,7 @@ describe("MCP hub children", () => {
         passthrough: {
           url: "https://example.test/mcp",
           headers: { Authorization: "Bearer ${REMOTE_TOKEN}" },
+          aliases: { claude: ["remote"], codex: [], opencode: [] },
         },
       }),
     ]);

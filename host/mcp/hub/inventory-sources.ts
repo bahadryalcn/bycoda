@@ -1,10 +1,20 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import { parseJsonc } from "../../usage/limits-opencode";
 import { parseTomlSubset } from "./toml";
+import { parse as parseYaml } from "yaml";
 
-export type InventoryProvider = "claude" | "codex" | "opencode";
+type AdditionalProvider =
+  | "cursor"
+  | "gemini"
+  | "antigravity"
+  | "grok"
+  | "hermes"
+  | "pi"
+  | "oh-my-pi"
+  | "shared";
+export type InventoryProvider = "claude" | "codex" | "opencode" | AdditionalProvider;
 export type InventorySourceLabel =
   | "bycoda"
   | "bycoda-project"
@@ -15,8 +25,11 @@ export type InventorySourceLabel =
   | "codex"
   | "codex-project"
   | "codex-account"
+  | "grok-account"
   | "opencode"
-  | "opencode-project";
+  | "opencode-project"
+  | AdditionalProvider
+  | `${AdditionalProvider}-project`;
 export type RawDefinition = {
   /** Server key as the provider declares it; becomes the hub name unless it collides. */
   name: string;
@@ -30,6 +43,7 @@ export type RawDefinition = {
   env?: Record<string, string>;
   url?: string;
   headers?: Record<string, string>;
+  cwd?: string;
 };
 export type InventoryFiles = {
   claudeConfig: string;
@@ -37,6 +51,10 @@ export type InventoryFiles = {
   codexConfig: string;
   opencodeConfig?: string;
   additionalOpencodeConfigs?: string[];
+  additionalHome?: string;
+  grokHome?: string;
+  hermesHome?: string;
+  piAgentDir?: string;
 };
 
 const MAX_PLUGIN_FILES = 200;
@@ -64,6 +82,10 @@ export function inventoryFiles(
       join(opencodeRoot, "opencode.jsonc"),
       ...(env.OPENCODE_CONFIG ? [resolve(env.OPENCODE_CONFIG)] : []),
     ],
+    additionalHome: home,
+    grokHome: outsideAccounts(env.GROK_HOME),
+    hermesHome: env.HERMES_HOME,
+    piAgentDir: env.PI_CODING_AGENT_DIR,
   };
 }
 
@@ -81,6 +103,19 @@ export function expandPlaceholders(
   );
 }
 
+/** Whether `vars` fills every `${VAR}` and `{env:VAR}` placeholder that has no fallback. */
+export function placeholdersResolve(
+  value: string,
+  vars: Record<string, string | undefined>,
+): boolean {
+  const placeholders = value.matchAll(
+    /\$\{([A-Za-z_][A-Za-z0-9_]*)(:-[^}]*)?\}|\{env:([A-Za-z_][A-Za-z0-9_]*)\}/g,
+  );
+  for (const [, name, fallback, envName] of placeholders)
+    if (fallback === undefined && !vars[name ?? envName]) return false;
+  return true;
+}
+
 /** Project keys in ~/.claude.json use either slash style; Windows paths ignore case. */
 export function sameProjectPath(a: string, b: string, platform = process.platform): boolean {
   const normalize = (value: string) => {
@@ -90,13 +125,34 @@ export function sameProjectPath(a: string, b: string, platform = process.platfor
   return normalize(a) === normalize(b);
 }
 
-const readJson = async (path: string): Promise<unknown> => {
-  try {
-    return JSON.parse(await readFile(path, "utf8"));
-  } catch {
-    return undefined;
-  }
+export type InventoryWarning = {
+  path: string;
+  reason: "unreadable" | "invalid" | "unsupported";
 };
+type Warn = (warning: InventoryWarning) => void;
+
+async function readConfig(
+  path: string,
+  parse: (text: string) => unknown,
+  warn?: Warn,
+): Promise<Record<string, unknown> | undefined> {
+  let text: string;
+  try {
+    text = await readFile(path, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") warn?.({ path, reason: "unreadable" });
+    return;
+  }
+  try {
+    const value = parse(text);
+    if (isObject(value)) return value;
+  } catch {
+    // Parser messages can include literal connection settings.
+  }
+  warn?.({ path, reason: "invalid" });
+}
+
+const readJson = (path: string, warn?: Warn) => readConfig(path, JSON.parse, warn);
 const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
 const strings = (value: unknown): string[] | undefined =>
@@ -115,7 +171,7 @@ function normalize(
   value: unknown,
   vars: Record<string, string | undefined>,
 ): RawDefinition | undefined {
-  if (!isObject(value)) return undefined;
+  if (!isObject(value) || value.enabled === false || value.disabled === true) return undefined;
   const type = typeof value.type === "string" ? value.type : undefined;
   const expand = (text: string) => expandPlaceholders(text, vars);
   // Placeholder-only entries (plugin manifests ship `url: ""` for unconfigured connectors,
@@ -133,11 +189,15 @@ function normalize(
       command: expand(value.command),
       args: args.map(expand),
       env: Object.fromEntries(Object.entries(env).map(([k, v]) => [k, expand(v)])),
+      ...(typeof value.cwd === "string" && value.cwd ? { cwd: expand(value.cwd) } : {}),
     };
   }
+  const url = typeof value.url === "string" ? expand(value.url) : "";
+  const endpoint = /^https?:\/\/\S+$/i.test(url) ? URL.parse(url) : null;
   if (
-    typeof value.url === "string" &&
-    /^https?:\/\/\S+$/i.test(expand(value.url)) &&
+    endpoint &&
+    !endpoint.username &&
+    !endpoint.password &&
     (!type || type === "http" || type === "sse")
   ) {
     const headers = stringMap(value.headers) ?? stringMap(value.http_headers);
@@ -147,7 +207,7 @@ function normalize(
       provider,
       source,
       kind: "http",
-      url: expand(value.url),
+      url,
       ...(headers ? { headers } : {}),
     };
   }
@@ -171,8 +231,9 @@ export async function readClaudeUserServers(
   file: string,
   vars: Record<string, string | undefined>,
   source: "claude" | "claude-account" = "claude",
+  warn?: Warn,
 ): Promise<RawDefinition[]> {
-  const root = await readJson(file);
+  const root = await readJson(file, warn);
   return isObject(root) ? claudeServers(root.mcpServers, vars, source) : [];
 }
 
@@ -181,8 +242,9 @@ export async function readClaudeProjectServers(
   file: string,
   cwd: string,
   vars: Record<string, string | undefined>,
+  warn?: Warn,
 ): Promise<RawDefinition[]> {
-  const root = await readJson(file);
+  const root = await readJson(file, warn);
   if (!isObject(root) || !isObject(root.projects)) return [];
   const match = Object.keys(root.projects).find((key) => sameProjectPath(key, cwd));
   const project = match !== undefined ? root.projects[match] : undefined;
@@ -193,8 +255,9 @@ export async function readClaudeProjectServers(
 export async function readProjectMcpJson(
   cwd: string,
   vars: Record<string, string | undefined>,
+  warn?: Warn,
 ): Promise<RawDefinition[]> {
-  const root = await readJson(join(cwd, ".mcp.json"));
+  const root = await readJson(join(cwd, ".mcp.json"), warn);
   return isObject(root) ? claudeServers(root.mcpServers, vars, "claude-project") : [];
 }
 
@@ -237,10 +300,11 @@ export async function discoverPluginManifests(
 export async function readPluginServers(
   pluginsDir: string,
   vars: Record<string, string | undefined>,
+  warn?: Warn,
 ): Promise<RawDefinition[]> {
   const out: RawDefinition[] = [];
   for (const manifest of await discoverPluginManifests(pluginsDir)) {
-    const root = await readJson(manifest.path);
+    const root = await readJson(manifest.path, warn);
     if (!isObject(root)) continue;
     const servers = isObject(root.mcpServers) ? root.mcpServers : root;
     const pluginVars = { ...vars, CLAUDE_PLUGIN_ROOT: manifest.root };
@@ -259,22 +323,18 @@ export async function readPluginServers(
 }
 
 /** Every `[mcp_servers.*]` table of a Codex config. Disabled entries are kept. */
-async function codexTables(file: string): Promise<Record<string, unknown>> {
-  try {
-    const root = parseTomlSubset(await readFile(file, "utf8")) as Record<string, unknown>;
-    return isObject(root.mcp_servers) ? root.mcp_servers : {};
-  } catch {
-    // Missing, unreadable or unsupported TOML: the inventory skips this source.
-    return {};
-  }
+async function codexTables(file: string, warn?: Warn): Promise<Record<string, unknown>> {
+  const root = await readConfig(file, parseTomlSubset, warn);
+  return isObject(root?.mcp_servers) ? root.mcp_servers : {};
 }
 
 export async function readCodexServers(
   file: string,
   vars: Record<string, string | undefined>,
   source: "codex" | "codex-project" | "codex-account" = "codex",
+  warn?: Warn,
 ): Promise<RawDefinition[]> {
-  return Object.entries(await codexTables(file)).flatMap(([name, value]) => {
+  return Object.entries(await codexTables(file, warn)).flatMap(([name, value]) => {
     if (!isObject(value) || value.enabled === false) return [];
     // The env var name is kept as a placeholder; the secret value is never read here.
     const bearer =
@@ -303,14 +363,13 @@ export async function readOpencodeServers(
   file: string,
   vars: Record<string, string | undefined>,
   source: "opencode" | "opencode-project" = "opencode",
+  warn?: Warn,
 ): Promise<RawDefinition[]> {
-  const root = await readFile(file, "utf8")
-    .then(parseJsonc)
-    .catch(() => undefined);
-  if (!isObject(root) || !isObject(root.mcp)) return [];
+  const root = await readConfig(file, parseJsonc, warn);
+  if (!isObject(root?.mcp)) return [];
   const readTable = (table: Record<string, unknown>): RawDefinition[] =>
     Object.entries(table).flatMap(([name, value]) => {
-      if (!isObject(value) || value.enabled === false) return [];
+      if (!isObject(value) || value.enabled === false || value.disabled === true) return [];
       if (name === "servers" && !value.type) return readTable(value);
       const command = strings(value.command);
       const adapted =
@@ -350,12 +409,176 @@ export function opencodeProjectConfigs(cwd: string): string[] {
   ].map((file) => join(cwd, file));
 }
 
+type ProviderFile = { provider: AdditionalProvider; path: string };
+
+export function additionalProviderFiles(files: InventoryFiles, cwd?: string): ProviderFile[] {
+  const home = files.additionalHome;
+  if (cwd)
+    return [
+      { provider: "cursor", path: join(cwd, ".cursor", "mcp.json") },
+      { provider: "gemini", path: join(cwd, ".gemini", "settings.json") },
+      { provider: "antigravity", path: join(cwd, ".agents", "mcp_config.json") },
+      { provider: "grok", path: join(cwd, ".grok", "config.toml") },
+      { provider: "pi", path: join(cwd, ".pi", "mcp.json") },
+      { provider: "oh-my-pi", path: join(cwd, ".omp", "mcp.json") },
+      { provider: "shared", path: join(cwd, "mcp.json") },
+    ];
+  if (!home) return [];
+  return [
+    { provider: "cursor", path: join(home, ".cursor", "mcp.json") },
+    { provider: "gemini", path: join(home, ".gemini", "settings.json") },
+    { provider: "antigravity", path: join(home, ".gemini", "config", "mcp_config.json") },
+    { provider: "grok", path: join(files.grokHome ?? join(home, ".grok"), "config.toml") },
+    { provider: "hermes", path: join(files.hermesHome ?? join(home, ".hermes"), "config.yaml") },
+    { provider: "pi", path: join(files.piAgentDir ?? join(home, ".pi", "agent"), "mcp.json") },
+    {
+      provider: "oh-my-pi",
+      path: join(files.piAgentDir ?? join(home, ".omp", "agent"), "mcp.json"),
+    },
+  ];
+}
+
+export async function readAdditionalProviderServers(
+  file: ProviderFile,
+  vars: NodeJS.ProcessEnv,
+  home: string,
+  cwd?: string,
+  warn?: Warn,
+): Promise<RawDefinition[]> {
+  const { provider, path } = file;
+  const grok = provider === "grok";
+  const hermes = provider === "hermes";
+  const root = await readConfig(
+    path,
+    grok ? parseTomlSubset : hermes ? (text) => parseYaml(text, { maxAliasCount: 20 }) : JSON.parse,
+    warn,
+  );
+  const table = root?.[grok || hermes ? "mcp_servers" : "mcpServers"];
+  if (table === undefined) return [];
+  if (!isObject(table)) {
+    warn?.({ path, reason: "invalid" });
+    return [];
+  }
+  const source = cwd ? (`${provider}-project` as const) : provider;
+  const expandCursor = (text: string) =>
+    text.replace(
+      /\$\{(?:env:([A-Za-z_][A-Za-z0-9_]*)|(userHome|workspaceFolder|workspaceFolderBasename|pathSeparator|\/))\}/g,
+      (match, env, variable) =>
+        env
+          ? (vars[env] ?? match)
+          : ({
+              userHome: home,
+              workspaceFolder: cwd,
+              workspaceFolderBasename: cwd && basename(cwd),
+              pathSeparator: sep,
+              "/": sep,
+            }[variable as string] ?? match),
+    );
+  return Object.entries(table).flatMap(([name, entry]) => {
+    if (!isObject(entry)) {
+      warn?.({ path, reason: "invalid" });
+      return [];
+    }
+    if (
+      entry.enabled === false ||
+      entry.disabled === true ||
+      strings(root?.[grok ? "disabled_mcp_servers" : "disabledServers"])?.includes(name)
+    )
+      return [];
+    // Importing a subset of these options can change which tools or account is visible.
+    if (
+      [
+        "envFile",
+        "auth",
+        "oauth",
+        "authProviderType",
+        "includeTools",
+        "excludeTools",
+        "bearer_token_file",
+        "requestIdFormat",
+        "tools",
+        "client_cert",
+        "client_key",
+        "ssl_verify",
+        "oauth_client_secret_env_var",
+        "oauth_client_id",
+        "setup",
+      ].some((key) => entry[key] !== undefined) ||
+      (provider === "pi" && entry.exposure === "hidden") ||
+      (provider === "gemini" && entry.url && !entry.httpUrl) ||
+      (provider === "gemini" &&
+        (root?.mcp as { allowed?: unknown; excluded?: unknown } | undefined)?.allowed !==
+          undefined) ||
+      (provider === "gemini" &&
+        (root?.mcp as { excluded?: unknown } | undefined)?.excluded !== undefined)
+    ) {
+      warn?.({ path, reason: "unsupported" });
+      return [];
+    }
+    const value =
+      provider === "cursor"
+        ? Object.fromEntries(
+            Object.entries(entry).map(([key, field]) => [
+              key,
+              typeof field === "string"
+                ? expandCursor(field)
+                : (strings(field)?.map(expandCursor) ??
+                  (stringMap(field)
+                    ? Object.fromEntries(
+                        Object.entries(stringMap(field)!).map(([item, text]) => [
+                          item,
+                          expandCursor(text),
+                        ]),
+                      )
+                    : field)),
+            ]),
+          )
+        : entry;
+    const bearer =
+      grok && typeof value.bearer_token_env_var === "string"
+        ? value.bearer_token_env_var
+        : provider === "pi" && typeof value.bearerTokenEnvVar === "string"
+          ? value.bearerTokenEnvVar
+          : undefined;
+    const def = normalize(
+      name,
+      provider,
+      source,
+      {
+        ...value,
+        type: provider === "oh-my-pi" ? (value.transport ?? value.type) : value.type,
+        url:
+          (provider === "gemini"
+            ? value.httpUrl
+            : provider === "antigravity"
+              ? value.serverUrl
+              : undefined) ?? value.url,
+        ...(bearer
+          ? { headers: { ...stringMap(value.headers), Authorization: `Bearer \${${bearer}}` } }
+          : {}),
+      },
+      vars,
+    );
+    if (!def) warn?.({ path, reason: "unsupported" });
+    return def ? [def] : [];
+  });
+}
+
 /** Files whose metadata decides whether an inventory must be rebuilt. */
 export async function inventorySourceFiles(
   files: InventoryFiles,
   cwd: string | undefined,
   accounts: AccountDirs,
 ): Promise<string[]> {
+  if (cwd)
+    return [
+      files.claudeConfig,
+      ...accounts.claude.map((dir) => join(dir, ".claude.json")),
+      join(cwd, ".mcp.json"),
+      codexProjectConfig(cwd),
+      ...opencodeProjectConfigs(cwd),
+      ...additionalProviderFiles(files, cwd).map(({ path }) => path),
+    ];
   const pluginDirs = [files.pluginsDir, ...accounts.claude.map((dir) => join(dir, "plugins"))];
   const manifests = (await Promise.all(pluginDirs.map(discoverPluginManifests))).flat();
   return [
@@ -364,17 +587,15 @@ export async function inventorySourceFiles(
     ...(files.opencodeConfig ? [files.opencodeConfig] : []),
     ...(files.additionalOpencodeConfigs ?? []),
     ...accounts.claude.map((dir) => join(dir, ".claude.json")),
-    ...accounts.codex.map((dir) => join(dir, "config.toml")),
+    ...[...accounts.codex, ...(accounts.grok ?? [])].map((dir) => join(dir, "config.toml")),
     ...pluginDirs.map((dir) => join(dir, "installed_plugins.json")),
     ...manifests.map((manifest) => manifest.path),
-    ...(cwd
-      ? [join(cwd, ".mcp.json"), codexProjectConfig(cwd), ...opencodeProjectConfigs(cwd)]
-      : []),
+    ...additionalProviderFiles(files).map(({ path }) => path),
   ];
 }
 
 /** Provider-account profile directories (default account excluded). */
-export type AccountDirs = { claude: string[]; codex: string[] };
+export type AccountDirs = { claude: string[]; codex: string[]; grok?: string[] };
 
 export async function statSignature(paths: string[]): Promise<string> {
   const parts = await Promise.all(
@@ -382,8 +603,8 @@ export async function statSignature(paths: string[]): Promise<string> {
       try {
         const info = await stat(path);
         return `${path}\0${info.mtimeMs}\0${info.size}`;
-      } catch {
-        return `${path}\0missing`;
+      } catch (error) {
+        return `${path}\0${(error as NodeJS.ErrnoException).code ?? "error"}`;
       }
     }),
   );

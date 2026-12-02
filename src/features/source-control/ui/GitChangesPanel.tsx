@@ -484,6 +484,8 @@ export function GitChangesPanel({
       detail={branchControl || worktreeSection ? undefined : branchLabel}
     />
   ) : null;
+  // An untracked branch's counters compare it with the default branch for PR eligibility.
+  const upstreamCounts = !detailsOpen && index?.upstream ? index : null;
   return (
     <div
       ref={paneRef}
@@ -553,8 +555,8 @@ export function GitChangesPanel({
                 <CheckoutStatus
                   changes={index ? files.length + conflicts.length : undefined}
                   dirty={repository.checkout?.dirty}
-                  ahead={detailsOpen ? 0 : (index?.ahead ?? 0)}
-                  behind={detailsOpen ? 0 : (index?.behind ?? 0)}
+                  ahead={upstreamCounts?.ahead}
+                  behind={upstreamCounts?.behind}
                 />
                 {conflicts.length > 0 ? (
                   <Text size="caption" tone="warning" className={styles.conflicts}>
@@ -858,6 +860,7 @@ function ChangedFiles({
   const hasRemote = Boolean(index?.remote);
   const hasOpenPr = pr?.state === "open";
   const diverged = (index?.ahead ?? 0) > 0 && (index?.behind ?? 0) > 0;
+  const divergedUpstream = diverged ? index?.upstream : null;
   const onDefault =
     !!index?.branch && !!index.defaultBranch && index.branch === index.defaultBranch;
   const committing = busy === "commit" || busy === "pr";
@@ -1584,11 +1587,11 @@ function ChangedFiles({
               context={fill ? "page" : "panel"}
               className={fill ? "h-full" : undefined}
               illustration={false}
-              icon={diverged ? <GitBranch /> : <CheckCircle tone="success" />}
-              title={diverged ? undefined : t("All clean")}
+              icon={divergedUpstream ? <GitBranch /> : <CheckCircle tone="success" />}
+              title={divergedUpstream ? undefined : t("All clean")}
               description={
-                diverged
-                  ? t("Diverged from {p0}", { p0: index.upstream ?? "upstream" })
+                divergedUpstream
+                  ? t("Diverged from {p0}", { p0: divergedUpstream })
                   : t("No uncommitted changes")
               }
             />

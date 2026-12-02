@@ -78,7 +78,7 @@ export type VoiceCompanionViewProps = {
   /** Loudness of what the speaker plays, for the orb while the assistant speaks. */
   outputLevel?: { readonly current: number };
   /** Whether the orb shows a face while the assistant speaks. */
-  face?: boolean;
+  face?: boolean | "silhouette";
   title: string;
   /** Assistant name and avatar for the stage; the name is empty before setup. */
   name: string;
@@ -94,7 +94,6 @@ export type VoiceCompanionViewProps = {
   sessionStatusText: string;
   startDisabled: boolean;
   /** Where audio goes when it leaves this computer; empty for local voice. */
-  privacy: string;
   pushHint: string;
   workspace: boolean;
   globalScope: boolean;
@@ -106,6 +105,8 @@ export type VoiceCompanionViewProps = {
   hasWork?: boolean;
   chatTurns: readonly VoiceChatTurn[];
   error: string;
+  speechLossNotice?: string;
+  onDismissSpeechLossNotice?: () => void;
   /** The owner acknowledged the error: clear it. */
   onDismissError: () => void;
   /** Replies play, but not on the chosen speaker. It changes no status and no colour. */
@@ -477,6 +478,10 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
           />
           <LiveText
             {...surfaceAttributes({ frame: "none" }, "sr-only")}
+            text={p.speechLossNotice ?? ""}
+          />
+          <LiveText
+            {...surfaceAttributes({ frame: "none" }, "sr-only")}
             text={p.speakerNotice ?? ""}
           />
         </>
@@ -496,7 +501,6 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
               statusError={Boolean(p.error)}
               drawer={drawer}
               sessionStatusText={p.sessionStatusText}
-              privacy={p.privacy}
               yielding={!p.fullScreen && !live && Boolean(p.error)}
               caption={caption}
               captionPartial={Boolean(lastTurn?.utterance)}
@@ -572,7 +576,7 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
           <div
             data-call-dock=""
             data-waiting={waiting || undefined}
-            data-notice={p.speakerNotice ? "" : undefined}
+            data-notice={p.speechLossNotice || p.speakerNotice ? "" : undefined}
             {...surfaceAttributes({ frame: "none" }, styles.actions)}
           >
             {waiting ? (
@@ -587,6 +591,19 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
                 }
               >
                 {waitingText}
+              </InlineMessage>
+            ) : null}
+            {p.speechLossNotice ? (
+              <InlineMessage
+                tone="warning"
+                className="justify-self-center"
+                action={
+                  p.onDismissSpeechLossNotice
+                    ? { label: t("Dismiss"), onClick: p.onDismissSpeechLossNotice }
+                    : undefined
+                }
+              >
+                {p.speechLossNotice}
               </InlineMessage>
             ) : null}
             {p.speakerNotice ? (

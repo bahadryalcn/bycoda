@@ -42,11 +42,7 @@ export function DockAgentCard({
       badge={advisor ? <AdvisorBadge /> : undefined}
       details={[
         agent.round && agent.round > 1 ? t("Round {p0}", { p0: agent.round }) : undefined,
-        builtInAdvisor && agent.status === "done"
-          ? agent.advice
-            ? t("Consulted")
-            : t("Advice not shared by the provider")
-          : undefined,
+        builtInAdvisor && agent.status === "done" && agent.advice ? t("Consulted") : undefined,
         agent.model ? modelNameBesideIcon(agent.model) : advisor ? undefined : t("Subagent"),
         // An account this device does not list (a remote Host's) still names the exact one used.
         account?.accountLabel ?? agent.providerAccountId,

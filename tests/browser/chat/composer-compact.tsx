@@ -9,6 +9,7 @@ import { answerLocalHost } from "../support/localHost";
 import { hydrateComposerDrafts } from "../../../src/features/sessions/data/composerDraftStore";
 import { ModelSourceContext } from "../../../src/features/sessions/ui/modelSource";
 import { newSession, type Block, type Session } from "../../../src/features/sessions/model/session";
+import { setSessions } from "../../../src/features/sessions/model/sessionsStore";
 import {
   setComposerAttachments,
   setComposerDraft,
@@ -64,6 +65,15 @@ const modelSource = {
 };
 
 const params = new URLSearchParams(location.search);
+const workspaceStatus = params.has("workspace-status");
+const credits = params.get("credits");
+const fable = { id: "claude:fable-5-2", name: "Claude Fable 5.2", harness: "claude" as const };
+if (credits) {
+  setHarnessModels("claude", [
+    fable,
+    { id: "claude:opus-5-5", name: "Claude Opus 5.5", harness: "claude" },
+  ]);
+}
 if (params.has("dictation")) saveVoiceSettings({ ...loadVoiceSettings(), dictationEnabled: true });
 const exampleSkills = ["frontend-design", "ui-ux-pro-max", "unslop"];
 const fixtureGroups = listSkillGroups();
@@ -104,11 +114,13 @@ const DRAFTS: Record<string, string> = {
   ),
 };
 const turns = Number(params.get("turns") ?? 40);
+const ownerStopped = params.has("owner-stopped");
 const baseBlocks: Block[] = Array.from({ length: turns }, (_, index): Block[] => [
   {
     id: `user-${index}`,
     role: "user",
     text: `Question ${index + 1}: what should happen with item ${index + 1}?`,
+    ...(ownerStopped && index === turns - 1 ? { turnOutcome: "stopped" } : {}),
   },
   {
     id: `reply-${index}`,
@@ -122,9 +134,13 @@ const baseBlocks: Block[] = Array.from({ length: turns }, (_, index): Block[] =>
 ]).flat();
 const initial: Session = {
   ...newSession(params.has("goal") ? "codex" : "claude", "/fixture", modelId),
+  ...(credits ? { model: fable.id, providerSessionId: sessionId } : {}),
+  ...(credits === "live" ? { usageLimit: { reason: "model-credits" as const } } : {}),
   id: sessionId,
   title: "Composer reading mode",
+  ...(ownerStopped && !params.has("no-provider") ? { providerSessionId: sessionId } : {}),
   branch: params.has("workspaceChips") ? "main" : undefined,
+  ...(workspaceStatus ? { worktreeCwd: "/fixture" } : {}),
   ...(params.has("goal")
     ? {
         busy: true,
@@ -177,9 +193,21 @@ const initial: Session = {
           ...baseBlocks,
           { id: "saved-draft", role: "user", text: "Saved draft for editing", draft: true },
         ]
-      : baseBlocks,
+      : credits
+        ? [
+            { id: "credit-prompt", role: "user", text: "Review these changes.", turnModel: fable },
+            {
+              id: "credit-error",
+              role: "system",
+              notice: "error",
+              text: "Fable 5.2 requires usage credits. Switch to another model to continue. (HTTP 429)",
+            },
+          ]
+        : baseBlocks,
   context: { used: 64000, window: 128000 },
 };
+if (workspaceStatus) setSessions([initial]);
+
 function seedComposer() {
   if (params.has("clipboardRoundTrip")) {
     const png =
@@ -266,7 +294,7 @@ function seedComposer() {
   }
 }
 
-const events = { sends: 0, stops: 0, paneDrags: 0 };
+const events = { sends: 0, stops: 0, paneDrags: 0, lastMessage: "" };
 declare global {
   interface Window {
     compactFixture: {
@@ -310,6 +338,8 @@ function Fixture() {
     visible: true,
     focused: true,
     inSplit: params.has("split"),
+    remoteSessionStarted: workspaceStatus,
+    sendBlockedReason: params.has("send-blocked") ? "Host unavailable" : undefined,
     ...(params.has("sendingSteer") ? { sendingLabel: "Sending…" } : {}),
     onPaneDragStart: params.has("pane-grab")
       ? () => {
@@ -329,8 +359,17 @@ function Fixture() {
     onModelChange: (_id, harness, model) => setSession((value) => ({ ...value, harness, model })),
     onModelSettingsChange: noop,
     onRuntimeModeChange: (_id, runtimeMode) => setSession((value) => ({ ...value, runtimeMode })),
-    onSubmit: () => {
+    onSubmit: (_id, text) => {
       events.sends++;
+      events.lastMessage = text;
+      if (ownerStopped) {
+        setSession((value) => ({
+          ...value,
+          busy: true,
+          blocks: [...value.blocks, { id: "next-message", role: "user", text }],
+        }));
+        return true;
+      }
       return false;
     },
     onSaveDraft: () => false,
@@ -383,7 +422,39 @@ Object.assign(window, {
   __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
   __TAURI_INTERNALS__: {
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
-    invoke: async (command: string, args?: { url?: string; name?: string; data?: string }) => {
+    invoke: async (
+      command: string,
+      args?: {
+        url?: string;
+        name?: string;
+        data?: string;
+        method?: string;
+        params?: { command?: string };
+      },
+    ) => {
+      if (workspaceStatus && command === "remote_request") {
+        if (args?.method === "environment.describe")
+          return { capabilities: ["workspaces.managed.v1", "sessions.desktopLive"] };
+        if (args?.method === "projects.list") return [{ id: "project", cwd: "/fixture" }];
+        if (args?.method === "sessions.list") return [];
+        if (args?.method === "workspaces.list") {
+          if (document.documentElement.hasAttribute("data-fixture-workspace-read")) return [];
+          document.documentElement.setAttribute("data-fixture-workspace-read", "");
+          await new Promise<void>((resolve) => {
+            window.addEventListener("fixture-workspace-read-failed", () => resolve(), {
+              once: true,
+            });
+          });
+          throw new Error("Workspace lookup failed in fixture");
+        }
+      }
+      if (
+        (ownerStopped || credits) &&
+        command === "remote_request" &&
+        args?.method === "workspace.run" &&
+        args.params?.command === "session_checkpoint_status"
+      )
+        return { files: [] };
       const host = answerLocalHost(command, args);
       if (host !== undefined) return host;
       if (params.has("clipboardRoundTrip") && command === "write_attachment") {

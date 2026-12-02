@@ -134,6 +134,22 @@ function connectedLimits(provider: RateLimitProvider): ProviderRateLimits {
 }
 
 describe("UsageFooter provider authentication", () => {
+  it("refreshes the default Codex usage when the conversation's account was removed", async () => {
+    rateLimitsFetch.fetchCodexRateLimits.mockResolvedValue({
+      ...connectedLimits("codex"),
+      weekly: { usedPercent: 8, resetsAt: null, windowMinutes: 10080 },
+    });
+    const session = { harness: "codex" as const, providerAccountId: "removed-codex-account" };
+    const onSelectAccount = vi.fn();
+    await act(async () =>
+      root.render(createElement(UsageFooter, { providers: ["codex"], session, onSelectAccount })),
+    );
+    await act(async () => button("Codex usage details").click());
+    await act(async () => button("Refresh usage").click());
+    expect(rateLimitsFetch.fetchCodexRateLimits.mock.calls).toEqual([["default"], ["default"]]);
+    expect(onSelectAccount).not.toHaveBeenCalled();
+  });
+
   it("persists the displayed account without changing session pins or defaults, refreshes it, and falls back after removal", async () => {
     renameProviderAccount("claude", "default", "personal");
     saveProviderAccount({ provider: "claude", id: "account-work", label: "work" });

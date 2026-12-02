@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { mkdir } from "node:fs/promises";
+import { themePalette } from "../../../src/shared/theme/palette";
 
 for (const theme of ["light", "dark"])
   for (const width of [800, 1280])
@@ -295,6 +297,48 @@ test("a Markdown local image fits its preview frame without clipping or stretchi
   await button.press("Enter");
   await expect(page.getByLabel("Opened image")).toHaveText("/fixture/chat-preview.png");
   await page.screenshot({ path: info.outputPath("local-image-fitted.png") });
+});
+
+test("a local image named in a list uses the reply's folder for its preview and open action", async ({
+  page,
+}) => {
+  const directory = "temp/verification/chat-contextual-media";
+  await mkdir(directory, { recursive: true });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/tests/browser/chat/artifact-formats.html?local-image&contextual-path");
+  const image = page.getByRole("img", { name: "Ekran görüntüsü.png", exact: true });
+  await expect(image).toHaveJSProperty("naturalWidth", 1440);
+  await expect(page.getByRole("link", { name: "Ekran görüntüsü.png", exact: true })).toHaveCount(0);
+  const missing = page.getByRole("link", { name: "missing.png", exact: true });
+  await expect(missing).toBeVisible();
+  await expect(missing.locator(".file-ref-label")).toHaveCSS(
+    "text-decoration-line",
+    "line-through",
+  );
+  await expect(page.locator("[data-local-media]")).toHaveCount(1);
+  for (const theme of ["light", "dark"] as const) {
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await expect(missing).toHaveCSS(
+      "--file-ref-hue",
+      theme === "light" ? themePalette.tealLight : themePalette.tealDark,
+    );
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(image).toBeVisible();
+      await page.screenshot({
+        path: `${directory}/image-${theme}-${width}.png`,
+        fullPage: true,
+        animations: "disabled",
+      });
+    }
+  }
+  await page.getByRole("button", { name: "Ekran görüntüsü.png", exact: true }).press("Enter");
+  await expect(page.getByLabel("Opened image")).toHaveText(
+    "C:/Users/owner/Pictures/Chat captures/Ekran görüntüsü.png",
+  );
 });
 
 for (const [shape, ratio] of [

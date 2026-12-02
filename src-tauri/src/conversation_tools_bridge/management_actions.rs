@@ -53,6 +53,7 @@ pub(crate) const MANAGEMENT_APPROVAL_ACTIONS: &[&str] = &[
     "crews.accept",
     "crews.finish",
     "projects.organization.patch",
+    "projects.organization.register",
     "organization.patch",
     "workspaces.featureClaims.acquire",
     "workspaces.featureClaims.release",

@@ -13,6 +13,8 @@
   --palette-featureLight: #7e22ce;
   --palette-orchestrationDark: #f0abfc;
   --palette-orchestrationLight: #a21caf;
+  --palette-tealDark: #5eead4;
+  --palette-tealLight: #0f766e;
   --palette-voiceListen: #2f7bff;
   --palette-voiceListenGlow: #3fd0ff;
   --palette-voiceThink: #8b5cf6;
@@ -648,6 +650,7 @@
   --color-info: var(--palette-infoDark);
   --color-feature: var(--palette-featureDark);
   --color-orchestration: var(--palette-orchestrationDark);
+  --color-teal: var(--palette-tealDark);
   --color-error: var(--color-danger);
   --color-on-solid: var(--palette-solidInk);
   --color-scrim: var(--palette-scrim);
@@ -663,4 +666,5 @@ html.theme-light {
   --color-info: var(--palette-infoLight);
   --color-feature: var(--palette-featureLight);
   --color-orchestration: var(--palette-orchestrationLight);
+  --color-teal: var(--palette-tealLight);
 }

@@ -31,6 +31,7 @@ export function DiagnosticsSharingSetting() {
   const note = useRef("");
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<DiagnosticSendStatus | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
   const send = async () => {
     note.current = "";
     const ok = await confirm({
@@ -52,7 +53,8 @@ export function DiagnosticsSharingSetting() {
     setBusy(true);
     setResult(null);
     try {
-      setResult(await sendDiagnosticLogs({ trigger: "manual", note: note.current }));
+      const outcome = await sendDiagnosticLogs({ trigger: "manual", note: note.current });
+      if (outcome !== "sent") setResult(outcome);
     } catch {
       setResult("failed");
     } finally {
@@ -63,7 +65,7 @@ export function DiagnosticsSharingSetting() {
     mode === "off"
       ? t("Nothing is sent. Pick a mode to review and share a report.")
       : mode === "auto"
-        ? t("Review a crash report or weekly logs before they are sent automatically.")
+        ? t("After a crash they are sent automatically, and once a week.")
         : t("Every report requires approval.");
   return (
     <Row
@@ -74,10 +76,10 @@ export function DiagnosticsSharingSetting() {
         { p0: DIAGNOSTIC_RETENTION_DAYS },
       )} ${modeHelp}`}
       feedback={
-        result ? (
-          <InlineMessage
-            tone={result === "sent" ? "success" : result === "declined" ? "info" : "danger"}
-          >
+        saveFailed ? (
+          <InlineMessage tone="danger">{t("Could not save changes")}</InlineMessage>
+        ) : result ? (
+          <InlineMessage tone={result === "declined" ? "info" : "danger"}>
             {diagnosticResultText(result)}
           </InlineMessage>
         ) : undefined
@@ -86,7 +88,7 @@ export function DiagnosticsSharingSetting() {
       <SegmentedControl
         label={t("Share diagnostic logs")}
         value={mode}
-        onValueChange={(value) => setDiagnosticsMode(value as DiagnosticsMode)}
+        onValueChange={(value) => setSaveFailed(!setDiagnosticsMode(value as DiagnosticsMode))}
         options={[
           { value: "off", label: t("Do not send") },
           { value: "ask", label: t("Ask every time") },

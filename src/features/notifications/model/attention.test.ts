@@ -145,7 +145,7 @@ describe("turnOutcome", () => {
     expect(turnOutcome(chat([{ id: "e", role: "system", text: "boom", notice: "error" }]))).toBe(
       "failed",
     );
-    expect(turnOutcome(chat([reply("You have reached your usage limit")]))).toBe("failed");
+    expect(turnOutcome(chat([reply("You have reached your usage limit")]))).toBe("usage-limited");
     expect(
       turnOutcome(chat([{ id: "i", role: "system", text: "stopped", notice: "interrupt" }])),
     ).toBe("interrupted");

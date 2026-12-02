@@ -28,7 +28,7 @@ it("projects short pending question and real turn timing; classifies only struct
   expect(
     sessionWidgetContext({ ...value, session: { ...value.session, usageLimit: undefined } })
       ?.failureCategory,
-  ).toBe("failed");
+  ).toBeUndefined();
 });
 
 it("does not label idle as completed without authoritative turn timing", () => {

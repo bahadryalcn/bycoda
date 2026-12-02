@@ -34,6 +34,7 @@ export type VoiceOverlayState = {
   message: string;
   error: string;
   notice?: string;
+  speechLossNotice?: string;
   /** Replies play, but not on the chosen speaker. The call itself works. */
   speakerNotice?: string;
   manualTurnEnd?: boolean;
@@ -54,6 +55,7 @@ export const VOICE_OVERLAY_COMMANDS = [
   "automaticTurnEnd",
   "silence",
   "dismissError",
+  "dismissSpeechLossNotice",
   "dismissSpeakerNotice",
   "disconnect",
   "dock",
@@ -97,9 +99,19 @@ export function pointerOutsideWindow(x: number, y: number, width: number, height
 
 /** Latest spoken line for one-line summaries: reply first, then the user's words. */
 export function voiceSummaryLine(
-  state: Pick<VoiceOverlayState, "message" | "transcript" | "error" | "statusText" | "notice">,
+  state: Pick<
+    VoiceOverlayState,
+    "message" | "transcript" | "error" | "statusText" | "notice" | "speechLossNotice"
+  >,
 ) {
-  return (state.error || state.notice || state.message || state.transcript || state.statusText)
+  return (
+    state.error ||
+    state.speechLossNotice ||
+    state.notice ||
+    state.message ||
+    state.transcript ||
+    state.statusText
+  )
     .replace(/\s+/g, " ")
     .trim();
 }

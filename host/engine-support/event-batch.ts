@@ -1,6 +1,9 @@
 import type { HarnessEvent } from "../../src/integrations/harness/core/types";
 import type { Session } from "../../src/features/sessions/model/session";
-import { applyHarnessEvents } from "../../src/integrations/harness/core/apply";
+import {
+  applyHarnessEvents,
+  isSupersededToolUpdate,
+} from "../../src/integrations/harness/core/apply";
 import { changedBlocks } from "../../src/features/sessions/model/blockChanges";
 import type { LiveBatch } from "../sessions/live-batch-recovery";
 
@@ -39,6 +42,34 @@ export function plainDeltaRun(items: readonly PendingEvent[], from: number): num
   while (end < items.length && isPlainDelta(items[end]) && items[end].runId === items[from].runId)
     end++;
   return end - from;
+}
+
+/**
+ * Number of command-output updates starting at `from` that the update after each
+ * one replaces. A running command sends one update per chunk, each carrying the
+ * whole tail so far, so only the last update of the run changes the transcript.
+ */
+export function supersededToolUpdateRun(items: readonly PendingEvent[], from: number): number {
+  let end = from;
+  while (end + 1 < items.length && items[end + 1].runId === items[from].runId) {
+    const event = items[end].event;
+    if (event.type !== "tool.updated" || !isSupersededToolUpdate(event, items[end + 1].event))
+      break;
+    end++;
+  }
+  return end - from;
+}
+
+/**
+ * Adds an applied event to the batch waiting for its write. An output update that
+ * replaces the update before it takes its place, so a streaming command writes one
+ * update per batch instead of one per chunk.
+ */
+export function recordLiveEvent(events: HarnessEvent[], event: HarnessEvent): void {
+  const last = events.at(-1);
+  if (last?.type === "tool.updated" && isSupersededToolUpdate(last, event))
+    events[events.length - 1] = event;
+  else events.push(event);
 }
 
 /**
@@ -116,8 +147,9 @@ type DrainHooks = {
 
 /**
  * Applies queued events in order. Consecutive deltas are one burst: one authority
- * check, one hook run and one transcript copy. A failing event does not drop the
- * rest; the first failure is rethrown after everything was attempted.
+ * check, one hook run and one transcript copy. Consecutive output updates of one
+ * command apply as their last one. A failing event does not drop the rest; the
+ * first failure is rethrown after everything was attempted.
  */
 export async function drainPendingEvents(
   items: readonly PendingEvent[],
@@ -126,20 +158,22 @@ export async function drainPendingEvents(
   let failure: { error: unknown } | undefined;
   for (let index = 0; index < items.length;) {
     const item = items[index];
-    const count = isPlainDelta(item) ? plainDeltaRun(items, index) : 1;
+    const count = isPlainDelta(item)
+      ? plainDeltaRun(items, index)
+      : supersededToolUpdateRun(items, index) + 1;
     index += count;
     try {
       const live = hooks.live();
       if (!live || live.value.runId !== item.runId) continue;
       await hooks.assertAuthority(live.value.authorityGeneration);
+      const run = items.slice(index - count, index);
+      // The same hook rides on every event of a turn; once per run is enough.
+      for (const before of new Set(run.map((entry) => entry.before))) await before?.();
       if (!isPlainDelta(item)) {
-        await item.before?.();
-        await hooks.applyOne(item);
+        await hooks.applyOne(run[run.length - 1]);
         continue;
       }
-      const burst = items.slice(index - count, index).filter(isPlainDelta);
-      // The same hook rides on every delta of a turn; once per burst is enough.
-      for (const before of new Set(burst.map((entry) => entry.before))) await before?.();
+      const burst = run.filter(isPlainDelta);
       const current = hooks.live();
       if (current?.value.runId === item.runId && current.value.status === "running")
         if (recordDeltaBurst(current, item.runId, burst)) hooks.recorded(item.runId);

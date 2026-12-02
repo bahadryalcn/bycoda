@@ -1,8 +1,10 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { PROJECTLESS_PROJECT_ID } from "../../../shared/model/host-contracts/projectless-sessions";
 import { forEachConcurrent } from "../../../shared/lib/concurrent";
+import { FAILURE_RETRY_DELAYS_MS } from "../../../shared/ui/reportFailure";
 import { remoteRequest } from "./connections";
 import { isLocalSyncMachine } from "./localSync";
+import { isTransientTransportError } from "./remoteFailure";
 import {
   forgetLocalHostProject,
   isLocalProjectCwd,
@@ -94,6 +96,19 @@ type SessionListReply =
 const PROJECTLESS: HostProject = { id: PROJECTLESS_PROJECT_ID, cwd: "~", name: "~" };
 const SESSION_LIST_CONCURRENCY = 8;
 
+/** Retry a single index read while the local Host restarts or drains its startup work. */
+async function readLocalIndex<T>(read: () => Promise<T>): Promise<T> {
+  for (const delay of FAILURE_RETRY_DELAYS_MS) {
+    try {
+      return await read();
+    } catch (error) {
+      if (!isTransientTransportError(error)) throw error;
+      await new Promise<void>((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  return read();
+}
+
 /**
  * Re-reads the project list and every project's session list from the Host, and the chats
  * without a project. Unchanged lists answer from their etag, so a quiet poll is one small reply
@@ -102,26 +117,30 @@ const SESSION_LIST_CONCURRENCY = 8;
 export function refreshLocalHostSessions(): Promise<void> {
   refreshing ??= (async () => {
     const host = await ensureLocalHost();
-    const projects = await remoteRequest<HostProject[]>(
-      host.machineId,
-      "projects.list",
-      {},
-      false,
-      false,
-      host.environmentId,
+    const projects = await readLocalIndex(() =>
+      remoteRequest<HostProject[]>(
+        host.machineId,
+        "projects.list",
+        {},
+        false,
+        false,
+        host.environmentId,
+      ),
     );
     // One whole-list replace: the folder's first row wins in the Host's order, never the last.
     let dirty = replaceLocalHostProjects(projects);
     const scopes = [...projects, PROJECTLESS];
     const readProject = async (project: HostProject) => {
       const known = etags.get(project.id);
-      const reply = await remoteRequest<SessionListReply>(
-        host.machineId,
-        "sessions.list",
-        { projectId: project.id, ...(known ? { known } : {}) },
-        false,
-        false,
-        host.environmentId,
+      const reply = await readLocalIndex(() =>
+        remoteRequest<SessionListReply>(
+          host.machineId,
+          "sessions.list",
+          { projectId: project.id, ...(known ? { known } : {}) },
+          false,
+          false,
+          host.environmentId,
+        ),
       );
       if (!Array.isArray(reply) && "unchanged" in reply) return;
       let list = Array.isArray(reply) ? reply : reply.sessions;

@@ -33,6 +33,7 @@ describe("sessionProviderHistory", () => {
       activeHarness: "claude",
       activeModel: "Model",
       handedOffFrom: "codex",
+      stages: ["claude", "codex", "claude"],
     });
   });
 
@@ -42,7 +43,12 @@ describe("sessionProviderHistory", () => {
         harness: "codex",
         blocks: [turn("1"), handoff("claude", "codex"), turn("2")],
       }),
-    ).toEqual({ providers: ["claude", "codex"], activeHarness: "codex", handedOffFrom: "claude" });
+    ).toEqual({
+      providers: ["claude", "codex"],
+      activeHarness: "codex",
+      handedOffFrom: "claude",
+      stages: ["claude", "codex"],
+    });
   });
 
   it("does not show a newly picked provider or unsent drafts as previously used", () => {
@@ -92,6 +98,7 @@ describe("sessionProviderHistory", () => {
       activeHarness: "codex",
       activeModel: "model",
       handedOffFrom: "claude",
+      stages: ["claude", "codex"],
     });
   });
 
@@ -119,6 +126,7 @@ describe("sessionProviderHistory", () => {
     expect(running).toEqual({
       providers: ["claude", "codex"],
       activeHarness: "codex",
+      stages: ["claude", "codex"],
       activeModel: "gpt",
       handedOffFrom: "claude",
     });

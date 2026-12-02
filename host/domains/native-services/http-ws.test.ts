@@ -15,7 +15,10 @@ import {
   WS_WIRE_VERSION,
   WS_LIMITS,
   RPC_ERROR_CODES,
+  hostRpcSupported,
 } from "../../../src/shared/model/host-contracts";
+import { EMPTY_MACHINE_PROVIDER_DEFAULTS } from "../../../src/shared/model/host-contracts/provider-defaults";
+import { machinePathKey } from "../../../src/shared/model/machineProviderDefaults";
 
 const probe = vi.hoisted(() => vi.fn());
 vi.mock("../../../src/integrations/harness/providers/codex/codexCatalog", () => ({
@@ -141,7 +144,7 @@ async function fixture() {
     expect(sha(bytes)).toBe(descriptor.sha256);
     return JSON.parse(bytes.toString());
   };
-  const connect = async (token = device.token) => {
+  const connect = async (token = device.token, clientKind: "desktop" | "mobile" = "desktop") => {
     const socket = new WebSocket(endpoint.replace("http:", "ws:") + "/ws", WS_SUBPROTOCOL, {
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -190,7 +193,7 @@ async function fixture() {
       supportedWireVersions: [WS_WIRE_VERSION],
       supportedSchemaVersions: [HOST_SCHEMA_VERSION],
       clientId: "native-fixture",
-      clientKind: "desktop",
+      clientKind,
     });
     expect(hello.result.capabilities).toEqual(
       expect.arrayContaining(["native.services.v1", "transport.ws.models.v1"]),
@@ -200,7 +203,7 @@ async function fixture() {
       expect(response.error, `${method}: ${JSON.stringify(response.error)}`).toBeUndefined();
       return decode(response.result, token);
     };
-    return { socket, request, call };
+    return { socket, request, call, hello: hello.result };
   };
   const session = await engine.command({
     type: "create",
@@ -290,6 +293,37 @@ it("preserves full owner catalog/settings over HTTP+WS and denies account invent
   expect(scoped.result.accounts).toBeUndefined();
   await f.store.revokeDevice(f.device.id);
   expect((await ws.request("models.list", {})).error.code).toBe(RPC_ERROR_CODES.unauthorized);
+});
+
+it("advertises and reads the saved project defaults and model routing on mobile WS", async () => {
+  const f = await fixture();
+  const document = {
+    ...EMPTY_MACHINE_PROVIDER_DEFAULTS,
+    projects: {
+      [machinePathKey(f.projectPath)]: {
+        defaultHarness: "codex",
+        defaultModel: "codex:özel",
+        defaults: {
+          codex: {
+            effort: "high",
+            extras: { serviceTier: "fast", crossSubagents: "", crossAdvisor: "" },
+          },
+        },
+      },
+    },
+  };
+  const saved = await f.callHttp("providerDefaults.save", {
+    expectedVersion: 0,
+    document,
+    savedBy: "fixture-desktop",
+  });
+  const mobile = await f.connect(f.device.token, "mobile");
+  for (const method of ["providerDefaults.get", "modelRouting.get"]) {
+    expect(mobile.hello.methods).toContain(method);
+    expect(hostRpcSupported(method, mobile.hello.capabilities), method).toBe(true);
+  }
+  await expect(mobile.call("providerDefaults.get")).resolves.toEqual(saved);
+  await expect(mobile.call("modelRouting.get")).resolves.toEqual(await f.callHttp("modelRouting.get"));
 });
 
 it("binds native emergency Stop to the authenticated owner over WS and strict HTTP fallback", async () => {

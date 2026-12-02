@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createHash } from "node:crypto";
 import type { McpHub } from "./hub";
+import { hubGatewayTools } from "./external-tools";
 
 export const EXT_ROUTE_PREFIX = "/mcp/ext/";
 const MAX_BYTES = 1024 * 1024;
@@ -17,9 +18,15 @@ export type ExternalMcpAuth = {
     token: string,
   ): Promise<{ kind: string; sessionId?: string; projectId?: string } | undefined>;
   projectCwd(projectId: string): Promise<string | undefined>;
+  allowServer?(
+    sessionId: string,
+    projectId: string | undefined,
+    name: string,
+    principal: object,
+  ): Promise<boolean>;
 };
 
-/** Streamable-HTTP POST route for hubbed servers, authorized with the session token. */
+/** Streamable-HTTP POST route for the connections the Hub hosts, authorized with the session token. */
 export class ExternalMcpRoute {
   private active = 0;
   private readonly tokens = new Map<string, { start: number; count: number; active: number }>();
@@ -31,7 +38,12 @@ export class ExternalMcpRoute {
     private readonly now: () => number = Date.now,
   ) {}
 
-  async handle(request: IncomingMessage, response: ServerResponse, name: string): Promise<true> {
+  async handle(
+    request: IncomingMessage,
+    response: ServerResponse,
+    name: string,
+    callTool?: (token: string, params: unknown) => Promise<unknown>,
+  ): Promise<true> {
     const reject = (status: number, message: string, stage = false) => {
       if (stage) response.setHeader("X-Bycoda-Auth-Stage", "before-dispatch");
       response.writeHead(status, {
@@ -48,8 +60,8 @@ export class ExternalMcpRoute {
     if (!principal || principal.kind !== "session" || !principal.sessionId)
       return reject(401, "MCP credential is invalid, expired or outside this scope.", true);
     const cwd = principal.projectId ? await this.auth.projectCwd(principal.projectId) : undefined;
-    if (!NAME.test(name) || !(await this.hub.hosts(name, cwd)))
-      return reject(404, "Unknown MCP server.");
+    const target = NAME.test(name) ? await this.hub.hosted(name, cwd) : undefined;
+    if (!target) return reject(404, "Unknown MCP server.");
     if (request.method !== "POST") {
       response.setHeader("Allow", "POST");
       return reject(405, "MCP subscriptions and session deletion are not supported.");
@@ -77,6 +89,11 @@ export class ExternalMcpRoute {
       const again = await this.auth.principalForToken(token);
       if (!again || again.sessionId !== principal.sessionId)
         return reject(401, "MCP credential is invalid or revoked.", true);
+      if (
+        this.auth.allowServer &&
+        !(await this.auth.allowServer(principal.sessionId, principal.projectId, name, again))
+      )
+        return reject(404, "Unknown MCP server.");
       let message: Record<string, any>;
       try {
         message = JSON.parse(raw.toString("utf8"));
@@ -109,7 +126,24 @@ export class ExternalMcpRoute {
       };
       response.once("close", onClose);
       try {
-        reply = await this.hub.serve(name, principal.sessionId, message, cwd, gone.signal);
+        if (
+          message.method === "tools/call" &&
+          message.id !== undefined &&
+          (callTool || target.kind === "http")
+        ) {
+          const result = callTool
+            ? await callTool(token, message.params)
+            : {
+                isError: true,
+                content: [{ type: "text", text: "MCP tool authorization is unavailable." }],
+              };
+          reply = { jsonrpc: "2.0", id: message.id, result };
+        } else {
+          reply =
+            target.kind === "http"
+              ? await hubGatewayTools(this.hub).forward(target, cwd, message)
+              : await this.hub.serve(name, principal.sessionId, message, cwd, gone.signal);
+        }
       } catch (error) {
         if (message.id === undefined) {
           response.writeHead(202).end();

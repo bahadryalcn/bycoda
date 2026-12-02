@@ -9,7 +9,7 @@ vi.mock("../hooks/useAccount", () => ({ useAccountState: () => ({ phase: "signed
 vi.mock("../model/accountPrivacy", () => ({
   getStatsChoice: () => null,
   recordStatsPromptShown: vi.fn(),
-  setStatsChoice: vi.fn(),
+  saveStatisticsConsent: vi.fn(),
   shouldPromptForStats: () => true,
   subscribeAnonymousStats: () => () => undefined,
 }));

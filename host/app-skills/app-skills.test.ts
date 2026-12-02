@@ -3,6 +3,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { APP_SKILLS, installAppSkills } from "./app-skills";
+
+it("routes a clear installed skill match through the advertised Hub calls", () => {
+  const router = APP_SKILLS["bycoda-skill-router"]["SKILL.md"];
+  expect(router).toContain("A clear exact match needs one search");
+  expect(router).toContain("conversation_tools_call");
+  expect(router).not.toContain("conversation_skills_search");
+});
 import { appSkillsRoot, deleteHostSkill, listHostSkills } from "../skills/skills";
 import { readHarnessSkill, searchHarnessSkills } from "../skills/harness-skills";
 import { prepareHostSkillPrompt } from "../skills/prompt-skills";

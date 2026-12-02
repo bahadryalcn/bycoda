@@ -1,7 +1,9 @@
 import { withoutConversationBridge } from "../src/integrations/harness/core/conversationBridgeConfig";
+import { BYCODA_HUB_SEARCH } from "../src/shared/model/bycoda-tool-guidance";
 import { execFileAsync as exec } from "../src/shared/lib/processExecution.node";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { createProbeGrantWarningFilter } from "./security/probe-grant-warning";
+import { withoutNativeComputerUse } from "./providers/native-desktop-config";
 import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import {
@@ -10,7 +12,7 @@ import {
   type SessionToolCapability,
 } from "./sessions/session-tools-relay";
 import { withBundledBykit } from "./bykit/bykit-path";
-import type { SessionCaller } from "./sessions/session-caller";
+import type { SessionCaller, SessionHubLaunch } from "./sessions/session-caller";
 import { authorizeSocialAcpFrame } from "./social/social-tools";
 import { authorizeRuntimeLogsAcpFrame, type RuntimeLogAccess } from "./execution/runtime-log-tools";
 import { authorizeConversationAcpFrame } from "./conversation/conversation-tools";
@@ -42,12 +44,12 @@ import {
 import { isRemoteProvider, type RemoteProvider } from "../src/features/connections/model/protocol";
 import { providerLaunch, resolveProvider } from "./process";
 import {
-  isOpencodeAcpLaunch,
   opencodeLaunchEnv,
   opencodeSessionCompaction,
   opencodeCompactionEnv,
 } from "./providers/opencode-launch-env";
 import { bridgeToolGroup } from "./mcp/hub/bridge";
+import { wiredMcpServerNames } from "./mcp/hub/member-hub";
 import { mcpReady } from "./mcp/mcp-readiness";
 import { providerAccountEnvironment } from "./providers/provider-accounts";
 import {
@@ -113,6 +115,8 @@ type TextWorkspaceSlot = {
 type ToolPreparation = {
   /** The run that starts the process these tools are for. It never changes when a run reuses it. */
   caller?: SessionCaller;
+  hubLaunch?: SessionHubLaunch;
+  hubCapabilities?: Map<SessionToolGroup, SessionToolCapability>;
   conversationSpawn?: Promise<PreparedTool | undefined>;
   live: boolean;
   owner?: object;
@@ -124,6 +128,7 @@ type ToolPreparation = {
 };
 
 export class HostChildBackend implements ChildBackend {
+  desktopControlEnabled?: (sessionId: string) => Promise<boolean>;
   private readonly reportGrantWarning = createProbeGrantWarningFilter();
   private readonly toolRelay = new SessionToolsRelay();
   private readonly preparedTools = new Map<string, ToolPreparation>();
@@ -268,6 +273,8 @@ export class HostChildBackend implements ChildBackend {
 
   async invoke<T>(command: string, args: Record<string, unknown> = {}): Promise<T> {
     const id = String(args.sessionId ?? "");
+    if (command === "harness_hub_tool_scope")
+      return (await this.hubToolScope(id, args.group, args.toolId)) as T;
     if (command === "harness_auth_status") {
       const provider = args.provider;
       if (provider !== "claude" && provider !== "codex") return "unknown" as T;
@@ -302,12 +309,23 @@ export class HostChildBackend implements ChildBackend {
       }
       const tools = this.preparation(id);
       const tool = await this.prepareTool(id, tools, toolGroup);
+      if (tool && toolGroup === "conversation")
+        await Promise.all(
+          (["social", "runtime-logs"] as const).map((group) => this.prepareTool(id, tools, group)),
+        );
       return (
         tool
           ? {
               command: process.execPath,
               args: [process.argv[1]],
               ...(tool.mcpUrl ? { mcpUrl: tool.mcpUrl } : {}),
+              ...(toolGroup === "conversation"
+                ? {
+                    hubGroups: (["social", "runtime-logs"] as const).filter((group) =>
+                      tools.hubCapabilities?.has(group),
+                    ),
+                  }
+                : {}),
               ...(await this.mcpHub?.externalMcp(tool.mcpUrl, tool.projectId, id)),
             }
           : null
@@ -880,9 +898,6 @@ export class HostChildBackend implements ChildBackend {
       cwd ??= await workingDirectory(String(args.cwd));
       check();
       if (beforeSpawn || runPreparation) await restrict();
-      const launch = await providerLaunch(String(args.command), args.args as string[]);
-      check();
-      if (beforeSpawn || runPreparation) await restrict();
       const env: NodeJS.ProcessEnv = { ...process.env, ...genericEnv, ...account?.set };
       for (const key of Object.keys(env))
         if (
@@ -907,19 +922,51 @@ export class HostChildBackend implements ChildBackend {
         check();
         if (beforeSpawn || runPreparation) await restrict();
         Object.assign(env, tool?.env);
-        if (group === "conversation" && tool && isOpencodeAcpLaunch(launch.command, launch.args)) {
+        if (
+          group === "conversation" &&
+          tool &&
+          args.binaryProvider === "opencode" &&
+          (launchArgs[0] === "acp" || launchArgs[0] === "serve")
+        ) {
           const published = await this.mcpHub?.externalMcp(tool.mcpUrl, tool.projectId, id);
-          Object.assign(env, opencodeLaunchEnv(launch.command, launch.args, published));
+          Object.assign(env, opencodeLaunchEnv(published, launchArgs[0] === "acp" ? 2 : 1));
         }
       }
       Object.assign(env, opencodeCompactionEnv(env.OPENCODE_CONFIG_CONTENT, autoCompact));
       const conversationGranted = !!env.BYCODA_CONVERSATION_TOKEN;
+      const provider = args.binaryProvider;
+      const disableComputerUse =
+        conversationGranted &&
+        (provider === "codex" || provider === "omp") &&
+        !sessionless &&
+        (await this.desktopControlEnabled?.(id));
+      const providerArgs = conversationGranted ? launchArgs : withoutConversationBridge(launchArgs);
+      if (conversationGranted) {
+        const preparation = tools;
+        tools.hubLaunch = {
+          wiredServers: wiredMcpServerNames(
+            providerArgs,
+            env.OPENCODE_CONFIG_CONTENT,
+            env.BYCODA_CONVERSATION_ENDPOINT,
+          ),
+          tokenForGroup: async (group) =>
+            preparation.live
+              ? await preparation.hubCapabilities?.get(group)?.upstreamToken()
+              : undefined,
+        };
+      }
+      const launch = await providerLaunch(
+        String(args.command),
+        disableComputerUse
+          ? await withoutNativeComputerUse(provider, providerArgs, this.artifactDirectory)
+          : providerArgs,
+      );
+      check();
       // Only a grant that should have been issued is a warning; probes and other
       // sessionless children are expected to run without one (every probe logged it).
       (conversationGranted || sessionless ? console.debug : console.warn)(
         `[session tools] provider=${String(args.binaryProvider ?? "generic")} session=${id} conversation grant=${conversationGranted ? "ok" : "failed"} reason=${conversationGranted ? "issued" : sessionless ? "sessionless child" : "grant unavailable"}`,
       );
-      if (!conversationGranted) launch.args = withoutConversationBridge(launch.args);
       for (const key of account?.remove ?? []) delete env[key];
       check();
       if (beforeSpawn || runPreparation) await restrict();
@@ -1256,6 +1303,7 @@ export class HostChildBackend implements ChildBackend {
                 scope,
                 undefined,
                 () => (tools.live ? tools.caller : undefined),
+                group === "conversation" ? () => tools.hubLaunch : undefined,
               );
         const grant = await issue();
         const issued = [grant.token];
@@ -1265,6 +1313,7 @@ export class HostChildBackend implements ChildBackend {
         check();
         const capability = await this.toolRelay.create({
           group,
+          mcpOnly: true,
           upstream: access.endpoint,
           grant,
           renew: async (scope) => {
@@ -1287,6 +1336,7 @@ export class HostChildBackend implements ChildBackend {
         });
         if (!tools.live || this.closing) capability.dispose();
         tools.capabilities.add(capability);
+        (tools.hubCapabilities ??= new Map()).set(group, capability);
         check();
         return {
           mcpUrl: `${capability.endpoint}/mcp/${group}`,
@@ -1319,6 +1369,55 @@ export class HostChildBackend implements ChildBackend {
       },
     );
     return work;
+  }
+
+  private async hubToolScope(sessionId: string, group: unknown, toolId: unknown) {
+    if (
+      (group !== "conversation" && group !== "social" && group !== "runtime-logs") ||
+      typeof toolId !== "string" ||
+      !toolId ||
+      toolId.length > 200
+    )
+      return undefined;
+    const active = this.activeTools.get(sessionId);
+    if (!active?.live) return undefined;
+    const capability = active.hubCapabilities?.get(group);
+    if (!capability) return undefined;
+    try {
+      const response = await fetch(`${capability.endpoint}/mcp/${group}`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${capability.token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: BYCODA_HUB_SEARCH, arguments: { query: toolId, limit: 1 } },
+        }),
+        redirect: "error",
+        signal: AbortSignal.timeout(4_000),
+      });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return undefined;
+      }
+      const reply = await response.json();
+      const tool = reply?.result?.structuredContent?.data?.tools?.[0];
+      if (!active.live || tool?.id !== toolId) return undefined;
+      if (
+        tool.authorizationScope === "read" &&
+        Array.isArray(tool.effects) &&
+        tool.effects.includes("read") &&
+        tool.effects.every((effect: unknown) => effect === "read" || effect === "presentation")
+      )
+        return "read";
+    } catch {
+      // A failed scope lookup leaves the existing provider approval in force.
+    }
+    return undefined;
   }
 
   private lines(

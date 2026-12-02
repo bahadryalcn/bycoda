@@ -3,14 +3,24 @@ import type {
   HostSessionSummary,
 } from "../../src/features/connections/model/protocol";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
+import type { SessionTurnStatus } from "../../src/features/sessions/model/sessionIssue";
 
 /** Authenticated summary only. Never send this object through push providers. */
 export function sessionWidgetContext(
   value: HostSession,
   startedAt?: number,
   durationMs?: number,
+  turnStatus?: SessionTurnStatus,
 ): HostSessionSummary["widgetContext"] {
   const question = value.session.pendingQuestion;
+  const failureCategory =
+    turnStatus === "stopped" || value.status === "interrupted"
+      ? "stopped"
+      : turnStatus === "usage-limited" || value.session.usageLimit
+        ? "rate_limited"
+        : turnStatus === "failed"
+          ? "failed"
+          : undefined;
   return {
     ...(value.status === "idle" &&
     Number.isFinite(startedAt) &&
@@ -27,11 +37,6 @@ export function sessionWidgetContext(
         }
       : {}),
     ...(value.status === "running" && startedAt ? { startedAt } : {}),
-    // Only structured signals classify failure. Never infer from issueMessage or block text.
-    failureCategory: value.session.usageLimit
-      ? "rate_limited"
-      : value.status === "interrupted"
-        ? "stopped"
-        : "failed",
+    ...(failureCategory ? { failureCategory } : {}),
   };
 }

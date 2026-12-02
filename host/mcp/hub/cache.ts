@@ -4,6 +4,7 @@ import { readStateFile, writeFileAtomic } from "../../storage/atomic-write";
 
 /** Listings captured from one real start, replayed while the child is down. */
 export type HubCache = {
+  version: 2;
   protocolVersion: string;
   initialize: Record<string, unknown>;
   tools: unknown[];
@@ -17,6 +18,7 @@ const isCache = (value: unknown): value is HubCache => {
   if (!value || typeof value !== "object") return false;
   const cache = value as Partial<HubCache>;
   return (
+    cache.version === 2 &&
     typeof cache.protocolVersion === "string" &&
     !!cache.initialize &&
     typeof cache.initialize === "object" &&

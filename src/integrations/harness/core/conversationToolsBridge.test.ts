@@ -5,8 +5,8 @@ afterEach(() => vi.useRealTimers());
 import {
   conversationToolsAcpServers,
   conversationToolsBridge,
-  conversationToolsCliHint,
   conversationToolsSpawnArgs,
+  hubPermissionScope,
 } from "./conversationToolsBridge";
 import { socialSpawnArgs } from "./socialBridge";
 
@@ -14,6 +14,37 @@ const bridge = {
   command: "C:\\Program Files\\nodejs\\node.exe",
   args: ["G:\\bycoda Host\\host.mjs"],
 };
+it("gets call permission from the Host and ignores an unscoped wrapper name", async () => {
+  const name = "mcp__bycoda-conversation__conversation_tools_call";
+  const input = { id: "conversation:sessions.read", input: { sessionId: "target" } };
+  invoke.mockResolvedValueOnce("read");
+  expect(await hubPermissionScope("owner", name, input)).toBe("read");
+  expect(invoke).toHaveBeenLastCalledWith("harness_hub_tool_scope", {
+    sessionId: "owner",
+    group: "conversation",
+    toolId: "conversation:sessions.read",
+  });
+  expect(await hubPermissionScope("owner", "conversation_tools_call", input)).toBeUndefined();
+  invoke.mockRejectedValueOnce(new Error("Authority revoked"));
+  expect(await hubPermissionScope("owner", name, input)).toBeUndefined();
+});
+
+it("checks exact server identity and separates pure describe from indexing", async () => {
+  const search = "conversation_tools_search";
+  const describe = "conversation_tools_describe";
+  expect(await hubPermissionScope("owner", `bycoda_conversation:${search}`, {})).toBeUndefined();
+  expect(await hubPermissionScope("owner", `bycoda-conversation:${search}`, {})).toBe("read");
+  expect(
+    await hubPermissionScope("owner", `bycoda-conversation:${describe}`, {
+      ids: ["conversation:notes.read"],
+    }),
+  ).toBe("read");
+  expect(
+    await hubPermissionScope("owner", `bycoda-conversation:${describe}`, {
+      ids: ["external:fixture"],
+    }),
+  ).toBeUndefined();
+});
 describe("Provider conversation tool bridge", () => {
   it("merges conversation tool MCP with existing Claude social and custom tools", () => {
     const args = socialSpawnArgs("claude", ["--print", "--output-format", "stream-json"], bridge);
@@ -32,7 +63,9 @@ describe("Provider conversation tool bridge", () => {
       JSON.stringify({ mcpServers: { custom: { command: "custom" } } }),
     ];
     const merged = conversationToolsSpawnArgs("claude", custom, bridge);
-    expect(JSON.parse(merged[2]).mcpServers.custom).toEqual({ command: "custom" });
+    expect(JSON.parse(merged[merged.indexOf("--mcp-config") + 1]).mcpServers.custom).toEqual({
+      command: "custom",
+    });
     expect(custom).toHaveLength(3);
   });
 
@@ -58,7 +91,7 @@ describe("Provider conversation tool bridge", () => {
     expect(conversationToolsSpawnArgs("codex", ["app-server"], null)).toEqual(["app-server"]);
   });
 
-  it("uses ACP metadata and shell-safe CLI fallback without credentials", () => {
+  it("uses ACP metadata without credentials", () => {
     expect(conversationToolsAcpServers(bridge)).toEqual([
       {
         name: "bycoda-conversation",
@@ -67,12 +100,6 @@ describe("Provider conversation tool bridge", () => {
         env: [],
       },
     ]);
-    const hint = conversationToolsCliHint(bridge);
-    expect(hint).toContain("MCP bycoda-conversation, CLI group conversation");
-    expect(hint).toContain('skills.read name "bycoda"');
-    expect(hint).toContain("markdownReference");
-    expect(hint).not.toContain("TOKEN");
-    expect(conversationToolsCliHint(null)).toBe("");
   });
 
   it("normalizes child suffixes, caches only executable metadata and retries offline hosts after a short pause", async () => {
@@ -121,7 +148,6 @@ describe("Provider conversation tool bridge", () => {
           name: "arc",
           url: "http://127.0.0.1:4555/mcp/ext/arc",
           kind: "stdio",
-          mode: "shared",
           sources: ["user"],
         },
       ],
@@ -147,16 +173,17 @@ describe("Provider conversation tool bridge", () => {
       name: "arc",
       url: "http://127.0.0.1:4555/mcp/ext/arc",
       kind: "stdio",
-      mode: "shared",
       sources: ["user"],
     };
     const passthrough = {
       name: "uiarc",
       url: "https://uiarc.dev/api/mcp",
       kind: "http",
-      mode: "shared",
       sources: ["user"],
-      passthrough: { url: "https://uiarc.dev/api/mcp" },
+      passthrough: {
+        url: "https://uiarc.dev/api/mcp",
+        aliases: { claude: ["uiarc"], codex: [], opencode: [] },
+      },
     };
     const externalMcp = { servers: [hub, passthrough], disable: { claude: [], codex: [] } };
     invoke.mockResolvedValueOnce({
@@ -206,14 +233,13 @@ describe("Provider conversation tool bridge", () => {
     expect(conversationToolsSpawnArgs("codex", ["exec"], bridge)).toEqual(["exec"]);
   });
 
-  it("applies hub wiring only when externalMcp is present and never to isolated helper spawns", () => {
+  it("keeps Claude on the gateway during cold discovery and leaves isolated helpers alone", () => {
     const externalMcp = {
       servers: [
         {
           name: "arc",
           url: "http://127.0.0.1:4555/mcp/ext/arc",
           kind: "stdio" as const,
-          mode: "shared" as const,
           sources: ["user"],
         },
       ],
@@ -262,7 +288,6 @@ describe("Provider conversation tool bridge", () => {
           name: "arc",
           url: "http://127.0.0.1:4555/mcp/ext/arc",
           kind: "stdio",
-          mode: "shared",
           sources: ["user"],
         },
       ],

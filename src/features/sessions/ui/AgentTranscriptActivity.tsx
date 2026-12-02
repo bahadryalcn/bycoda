@@ -196,10 +196,10 @@ function sameActivity(a: ActivityPhasesProps, b: ActivityPhasesProps): boolean {
 
 /**
  * One phase: a header the whole group hangs off, and the steps under it on a
- * rail. Folding is automatic — the group opens while it is the live one and
- * closes when the agent moves on — until you click, after which it stays where
- * you put it. A step still waiting on you keeps the group open regardless.
- * While live, the open body stays a short scrolling window pinned to the
+ * rail. The group stays folded, live or settled, until you open it: the header
+ * already says what is running, and the steps are detail most turns never need.
+ * A step still waiting on you keeps the group open regardless.
+ * While live, an opened body stays a short scrolling window pinned to the
  * newest step; after the turn settles an opened group is full height again.
  */
 type ActivityPhaseGroupProps = {
@@ -254,7 +254,10 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
     setWasRevealed(revealed);
     if (!revealed && override !== true) setOverride(true);
   }
-  const open = waiting || revealed || (override ?? active);
+  const open = waiting || revealed || override === true;
+  // An opened live group is a short window on its newest step until the reader asks for all of it.
+  const [full, setFull] = useRetainedDisclosure<boolean>(`phase-full:${phase.id}`, false);
+  const liveWindow = open && active && !full && !revealed && !needsAttention;
   const [liveScroller, setLiveScroller] = useState<HTMLDivElement | null>(null);
   // A step's own growth is followed by the hook's resize observer; the layout
   // pass is only needed when a step arrives, so a rebuilt array is not a trigger.
@@ -272,7 +275,7 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
   const title = activityPhaseTitle(phase, active);
   const bycodaPhase = !!bycodaWorkSummary(phase.steps, active);
   // Opening a group on purpose is also how you read the line that titled it,
-  // whole. The auto-open while it runs is a live view, not a reading one, and
+  // whole. A group that only a waiting step opened was not opened to read, and
   // a one-line note the header already shows in full has nothing to add.
   const headline =
     (override === true || revealed) && phase.headline && headlineHasMore(phase.headline)
@@ -374,14 +377,7 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
         <div className="zen-phase-body" data-open={open}>
           {open ? (
             <>
-              <div
-                ref={setLiveScroller}
-                className={
-                  active && override !== true && !revealed && !needsAttention
-                    ? "zen-phase-live"
-                    : undefined
-                }
-              >
+              <div ref={setLiveScroller} className={liveWindow ? "zen-phase-live" : undefined}>
                 <div className="flex min-w-0 flex-col">
                   {headline ? (
                     <div className="zen-phase-step py-1">
@@ -443,13 +439,8 @@ const ActivityPhaseGroup = memo(function ActivityPhaseGroup({
           ) : null}
         </div>
       </Disclosure>
-      {open &&
-      active &&
-      override !== true &&
-      !revealed &&
-      !needsAttention &&
-      phase.steps.length > 3 ? (
-        <Button variant="link" motion="none" onClick={() => setOverride(true)}>
+      {liveWindow && phase.steps.length > 3 ? (
+        <Button variant="link" motion="none" onClick={() => setFull(true)}>
           {t("Show more")}
         </Button>
       ) : null}

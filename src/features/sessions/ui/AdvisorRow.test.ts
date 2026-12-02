@@ -47,6 +47,16 @@ it("names the advisor model from the conversation's selection", () => {
   expect(advisorModelName(undefined)).toBeUndefined();
 });
 
+it("explains an unavailable advisor model inline and keeps the technical details accessible", () => {
+  act(() =>
+    root.render(row({ block: advisor("failed", "model_not_found"), modelSettings: fable })),
+  );
+  expect(container.textContent).toContain("The advisor model is unavailable.");
+  expect(container.querySelector("[data-advisor-open]")?.getAttribute("aria-label")).toBe(
+    "Details · Fable 5.2",
+  );
+});
+
 it("refreshes the advisor name when the live model catalog changes", () => {
   const settings = { crossAdvisor: '{"harness":"claude","model":"claude:advisor-fixture"}' };
   const publish = (name: string) =>
@@ -99,12 +109,13 @@ it("opens the advice in the side panel only when there is text to read", () => {
     act(() => open.click());
     expect(views).toEqual(["adv"]);
 
-    // An encrypted result: a plain step that says so, with nothing to open.
+    // An encrypted result has a completion mark and no disclosure.
     act(() => root.render(row({ block: advisor("completed") })));
     expect(container.querySelector("[data-advisor-open]")).toBeNull();
     expect(container.querySelector("button")).toBeNull();
     expect(container.textContent).toContain("Consulted the advisor");
-    expect(container.textContent).toContain("Advice not shared by the provider");
+    expect(container.querySelector('[aria-label="Done"]')).not.toBeNull();
+    expect(container.textContent).not.toContain("Advice not shared by the provider");
   } finally {
     window.removeEventListener(VIEW_SUBAGENT_EVENT, onView);
   }

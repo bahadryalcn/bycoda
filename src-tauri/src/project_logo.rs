@@ -226,8 +226,14 @@ pub async fn save_project_logo(
     app: AppHandle,
     project: String,
     source_path: String,
+    root: Option<String>,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        if let Some(root) = root {
+            let path = crate::fs::document_image_path(&expand_home(&root), &source_path)?;
+            crate::file_access::require(&app, &path, false)?;
+            return save_project_logo_sync(&app, &project, &path.to_string_lossy());
+        }
         save_project_logo_sync(&app, &project, &source_path)
     })
     .await

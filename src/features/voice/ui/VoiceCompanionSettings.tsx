@@ -57,14 +57,28 @@ export function VoiceSpeakingFaceRow({
   return (
     <Row
       id="voice-speaking-face"
-      label={t("Show a face while speaking")}
-      modified={settings.speakingFace === false}
+      label={t("Speaking appearance")}
+      modified={settings.speakingFace !== undefined && settings.speakingFace !== true}
       onReset={() => change({ speakingFace: true })}
     >
-      <Toggle
-        label={t("Show a face while speaking")}
-        on={settings.speakingFace !== false}
-        onChange={(speakingFace) => change({ speakingFace })}
+      <SegmentedControl
+        label={t("Speaking appearance")}
+        value={
+          settings.speakingFace === false
+            ? "orb"
+            : settings.speakingFace === "silhouette"
+              ? "silhouette"
+              : "face"
+        }
+        optionIdPrefix="voice-speaking-style"
+        options={[
+          { value: "orb", label: t("Orb") },
+          { value: "face", label: t("Face") },
+          { value: "silhouette", label: t("ASCII silhouette") },
+        ]}
+        onValueChange={(value) =>
+          change({ speakingFace: value === "silhouette" ? value : value === "face" })
+        }
       />
     </Row>
   );

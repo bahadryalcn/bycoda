@@ -30,6 +30,7 @@ import { normalizeProjectPath } from "../../projects/public/recents";
 import { removeSessionAdditionalDirs } from "../../projects/public/additionalDirs";
 import type { HarnessId, LinkedWorkItem, RuntimeMode, Session } from "../model/session";
 import { HARNESSES, newSession } from "../model/session";
+import { listedSessionTurnStatus, type SessionTurnStatus } from "../model/sessionIssue";
 import { listedInboxAsk } from "../../inbox/public/inboxCard";
 import { isHiddenDiscussionRow } from "../model/discussionVisibility";
 import { asRuntimeMode } from "./storedSessionFields";
@@ -42,9 +43,10 @@ export type SessionSummary = DelegationCollectionMetadata & {
   recentPinTarget?: import("./sessionPinReceipts").PinTarget | null;
   interrupted?: boolean;
   lastActivityAt?: number;
+  workedMs?: number;
   providerHistory?: import("../model/sessionProviderHistory").SessionProviderHistory;
   managedBy?: Session["managedBy"];
-  issue?: "retrying" | "failed";
+  issue?: SessionTurnStatus;
   transcriptRevision?: number;
   orchestrationLeadId?: string;
   orchestration?: OrchestrationSummary;
@@ -186,6 +188,7 @@ export function hostRowSummary(row: LocalHostSessionRow): SessionSummary {
   return normalizeSummary({
     ...(summary as unknown as SessionSummary),
     id: summary.id,
+    issue: listedSessionTurnStatus(summary),
     // The Host's own `cwd` is the folder the chat works in, which can be a worktree.
     cwd: row.cwd,
     worktreeCwd:

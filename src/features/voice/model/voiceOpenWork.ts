@@ -63,7 +63,6 @@ export function voiceSeedItems(
   openWork: string | undefined,
   turns: readonly VoiceRecentTurn[],
   voiceWork?: string,
-  droppedTools?: string,
 ) {
   const note = (text: string): VoiceRecentTurn[] => [{ role: "assistant", text }];
   return [
@@ -75,7 +74,6 @@ export function voiceSeedItems(
         )
       : []),
     ...(voiceWork ? recentVoiceContext(note(voiceWork)) : []),
-    ...(droppedTools ? recentVoiceContext(note(droppedTools)) : []),
     ...(openWork ? recentVoiceContext(note(openWork)) : []),
     ...recentVoiceContext(turns),
   ];

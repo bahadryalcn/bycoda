@@ -82,6 +82,57 @@ for (const theme of ["light", "dark"]) {
       await expect(trigger).toBeFocused();
     });
 
+    test(`screenshot fixes: footer quotas, Claude sign-in and Advisor ${theme} ${width}`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+      await page.goto(
+        `/tests/browser/chat/composer-extras.html?footer&footer-quota&theme=${theme}`,
+      );
+      const strip = page.locator("[data-provider-usage]");
+      const claude = strip.getByRole("button", { name: "Claude Code usage details" });
+      const weekly = claude.getByRole("meter", { name: "wk" });
+      const percent = weekly.getByText("58%", { exact: true });
+      await expect(percent).toBeVisible();
+      await expect(percent).toHaveCSS("font-size", "12px");
+      await expect(weekly).toHaveAttribute("data-tone", "accent");
+      await expect(weekly).toHaveAttribute("aria-valuenow", "58");
+      await expect(claude.getByText("wk · 58%")).toHaveCount(0);
+      await strip.screenshot({
+        path: `temp/verification/footer-quota-contrast/footer-${theme}-${width}.png`,
+      });
+      expect(
+        await strip.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+      ).toBe(true);
+      await page.screenshot({
+        path: `temp/verification/screenshot-errors/footer-${theme}-${width}.png`,
+      });
+      await page.setViewportSize({ width: 320, height: 900 });
+      await expect(claude).toBeInViewport();
+      await expect(weekly).toBeHidden();
+      await claude.click();
+      await expect(page.getByText("Weekly limit", { exact: true })).toBeVisible();
+
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/tests/browser/chat/composer-extras.html?provider-failure&theme=${theme}`);
+      await expect(page.locator("[data-advisor-row]")).toContainText(
+        "The advisor model is unavailable.",
+      );
+      await page.screenshot({
+        path: `temp/verification/screenshot-errors/advisor-${theme}-${width}.png`,
+      });
+      await page.getByRole("button", { name: "Claude Code usage details" }).click();
+      await page.getByRole("button", { name: "Sign in to Claude Code" }).click();
+      const panel = page.getByRole("dialog", { name: "Claude Code usage details" });
+      await expect(panel).toContainText("Claude not signed in on this computer");
+      await expect(panel.getByRole("button", { name: /^Details/ })).toHaveCount(0);
+      await page.screenshot({
+        path: `temp/verification/screenshot-errors/claude-and-advisor-${theme}-${width}.png`,
+      });
+    });
+
     test(`workspace footer spacing and scoped refresh ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await page.emulateMedia({ reducedMotion: "reduce" });
@@ -2517,33 +2568,65 @@ test("model picker aligns account rows and keeps quota readable in both themes a
   }
 });
 
-test("remote model picker selects a Host account in both themes and widths", async ({ page }) => {
-  await initializeChatLayout(page);
-  await page.emulateMedia({ reducedMotion: "reduce" });
+for (const theme of ["light", "dark"]) {
   for (const width of [1280, 800]) {
-    for (const theme of ["light", "dark"]) {
-      await page.setViewportSize({ width, height: 850 });
-      await page.goto(
-        `/tests/browser/chat/composer-extras.html?chat-layout&accounts&remote&remote-accounts&theme=${theme}`,
-      );
-      const trigger = page.locator("[data-composer-model-controls] button[aria-haspopup]").first();
-      await trigger.click();
-      const panel = page.getByRole("dialog", { name: "Model and settings", exact: true });
-      await expect(panel.locator("[data-model-account-menu]")).toHaveAccessibleName("Accounts");
-      await panel.locator("[data-model-account-menu]").click();
-      const list = panel.locator("[data-model-account-list]");
-      await expect(list.getByRole("radio")).toHaveCount(3);
-      await expect(list.getByRole("radio", { name: /^Host default/ })).toHaveCount(0);
-      await expect(list.getByRole("radio", { checked: true })).toHaveCount(0);
-      await expect(list.getByRole("radio", { name: "work", exact: true })).toHaveCount(0);
-      await panel.screenshot({
-        path: `temp/verification/remote-provider-accounts/picker-${width}-${theme}.png`,
+    for (const status of ["ready", "signed-out", "draft"]) {
+      test(`remote model picker shows account state ${status} ${theme} ${width}`, async ({
+        page,
+      }, testInfo) => {
+        await initializeChatLayout(page);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.setViewportSize({ width, height: 850 });
+        await page.goto(
+          `/tests/browser/chat/composer-extras.html?chat-layout&accounts&remote&remote-accounts=${status}&theme=${theme}`,
+        );
+        const trigger = page
+          .locator("[data-composer-model-controls] button[aria-haspopup]")
+          .first();
+        await trigger.click();
+        const panel = page.getByRole("dialog", { name: "Model and settings", exact: true });
+        const menu = panel.locator("[data-model-account-menu]");
+        const label =
+          status === "ready"
+            ? "Host default"
+            : status === "draft"
+              ? "Accounts"
+              : "Unavailable Host account";
+        await panel.screenshot({ path: testInfo.outputPath("initial-picker.png") });
+        if (status === "draft") {
+          await expect(trigger).not.toHaveAccessibleName(/Account:/);
+          await expect(menu).toHaveAccessibleName(label);
+        } else {
+          await expect(trigger).toHaveAccessibleName(new RegExp(`Account: ${label}`));
+          await expect(menu).toHaveAccessibleName(`Account: ${label}`);
+        }
+        await menu.click();
+        const list = panel.locator("[data-model-account-list]");
+        const checked = list.getByRole("radio", { checked: true });
+        await expect(list.getByRole("radio")).toHaveCount(status === "ready" ? 3 : 2);
+        if (status === "ready") {
+          await expect(checked).toHaveAccessibleName("Host default");
+        } else {
+          await expect(checked).toHaveCount(0);
+          await expect(menu).toHaveText(label);
+        }
+        await expect(list.getByRole("radio", { name: "work", exact: true })).toHaveCount(0);
+        await panel.screenshot({
+          path: `temp/verification/model-picker-account/${status}-${theme}-${width}.png`,
+        });
+        await list.getByRole("radio", { name: /^Mac work/ }).click();
+        await expect(trigger).toHaveAccessibleName(/Account: Mac work/);
+        await expect(menu).toHaveAccessibleName("Account: Mac work");
+        await menu.click();
+        await expect(checked).toHaveText(/Mac work/);
+        await expect(list.getByRole("radio")).toHaveCount(2);
+        await panel.screenshot({
+          path: `temp/verification/model-picker-account/selected-${status}-${theme}-${width}.png`,
+        });
       });
-      await list.getByRole("radio", { name: /^Mac work/ }).click();
-      await expect(trigger).toHaveAccessibleName(/Account: Mac work/);
     }
   }
-});
+}
 
 for (const theme of ["light", "dark"]) {
   for (const width of [1280, 800]) {
@@ -2614,6 +2697,47 @@ test("saved subagent rows show only model and account names", async ({ page }) =
       await editor.getByRole("button", { name: "Apply", exact: true }).click();
       await expect(selected.getByText("Sonnet 5.5 · work", { exact: true })).toHaveCount(0);
     }
+  }
+});
+
+test("subagent picker shows only named Host accounts", async ({ page }) => {
+  await initializeChatLayout(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const theme of ["light", "dark"]) {
+    await page.setViewportSize({ width: 1280, height: 850 });
+    await page.goto(
+      `/tests/browser/chat/composer-extras.html?chat-layout&remote-accounts=ready&theme=${theme}`,
+    );
+    await page
+      .getByRole("button", { name: /^Claude Code/ })
+      .first()
+      .click();
+    const panel = page.getByRole("dialog", { name: "Model and settings", exact: true });
+    await panel.getByRole("tab", { name: "Agents", exact: true }).click();
+    await panel.getByRole("radio", { name: "Custom", exact: true }).click();
+    const editor = panel.locator("[data-model-subagent-editor]");
+    await editor.getByRole("combobox", { name: "Search models" }).fill("Opus 5.5");
+    await panel.screenshot({
+      path: `temp/verification/subagent-account-names/picker-${theme}.png`,
+    });
+    await expect(editor).not.toContainText("Host default");
+    await expect(editor.getByText("Opus 5.5 · Mac work", { exact: true })).toBeVisible();
+    const filter = editor.getByRole("button", { name: /^Accounts:/ });
+    await filter.click();
+    const accounts = page.getByRole("listbox", { name: "Accounts", exact: true });
+    await expect(accounts).not.toContainText("Host default");
+    await accounts.getByRole("option", { name: "Claude Code", exact: true }).click();
+    await editor.getByRole("option", { name: /^Opus 5\.5,/ }).click();
+    await editor.getByRole("button", { name: "Apply", exact: true }).click();
+    const selected = panel.getByRole("group", { name: "Subagents", exact: true });
+    await expect(selected.getByText("Opus 5.5", { exact: true })).toBeVisible();
+    const { settings } = JSON.parse((await page.getByTestId("choice").textContent()) ?? "{}");
+    expect(JSON.parse(settings.crossSubagents)).toEqual([
+      { harness: "claude", model: "claude:opus-5-5", providerAccountId: "default" },
+    ]);
+    await panel.screenshot({
+      path: `temp/verification/subagent-account-names/selected-${theme}.png`,
+    });
   }
 });
 

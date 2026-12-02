@@ -24,6 +24,7 @@ type Options = {
   visible: boolean;
   /** The prompt that started the latest run. A steer joins that run, so it does not change this. */
   lastUserId: string | undefined;
+  anchorTurn: boolean;
   /** The latest message's id when it is a steer: it adds to the run without moving the reader. */
   steerId?: string;
   /**
@@ -54,6 +55,7 @@ export type TranscriptFollow = ReturnType<typeof useTranscriptFollow>;
 export function useTranscriptFollow({
   visible,
   lastUserId,
+  anchorTurn,
   steerId,
   onPromptChange,
   onJumpToBottomChange,
@@ -98,6 +100,7 @@ export function useTranscriptFollow({
   const checkpointUserId = useRef(lastUserId);
   // `null` until the first prompt is handled, so the first layout pass pins the end.
   const pinnedUserId = useRef<string | undefined | null>(null);
+  const wasAnchored = useRef(anchorTurn);
 
   const setShowJump = useCallback(
     (show: boolean) => {
@@ -448,6 +451,18 @@ export function useTranscriptFollow({
     pinToBottom(el);
     if (el) rememberScroll(el);
   }, [lastUserId, rememberScroll, setShowJump, steerId, virtualization]);
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- pins the transcript DOM to its real end before paint when the reserved turn height is released
+  useLayoutEffect(() => {
+    const released = wasAnchored.current && !anchorTurn;
+    wasAnchored.current = anchorTurn;
+    const el = scroller.current;
+    if (!released || !visible || !el || !stickToBottom.current) return;
+    if (performance.now() < wheelHold.current || questionHeld(el, true)) return;
+    pinToBottom(el);
+    distanceFromBottom.current = 0;
+    rememberScroll(el);
+  }, [anchorTurn, rememberScroll, visible]);
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- resizes the reserved space in the DOM before paint when a steer moves it to a new last turn
   useLayoutEffect(() => {

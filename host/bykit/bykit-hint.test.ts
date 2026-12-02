@@ -37,10 +37,10 @@ it("adds the instruction block only when bykit resolves", async () => {
   const host = store();
   const hint = await bykitHint(host, async () => "/usr/bin/bykit");
   expect(hint).toBe(BYKIT_HINT);
-  expect(hint).toContain("Never write Python/Node/shell scripts or heredocs that write files");
+  expect(hint).toContain("Never write files with scripts or heredocs");
   expect(hint).toContain("bykit edit");
-  expect(hint).toContain("name the gap in your report");
-  expect(hint.split("\n").length).toBeLessThanOrEqual(6);
+  expect(hint).toContain("bykit --help");
+  expect(hint.length).toBeLessThanOrEqual(200);
   resetBykitCache();
   expect(await bykitHint(host, async () => undefined)).toBe("");
 });

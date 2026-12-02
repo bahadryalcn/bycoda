@@ -48,6 +48,10 @@ Muting the microphone or speaker, ending voice, **Stop speaking**, your recogniz
 words or a new reply stop the request to repeat lost speech. It does not continue on
 another speaker while you talk.
 
+If part of your speech is lost while the call stays connected, the companion
+shows a warning and keeps listening. Say it again. The warning clears when
+your next words are accepted, when you dismiss it, or when the call ends.
+
 If you choose another microphone while voice connects or during a call, voice uses your
 latest choice and tries it once. If it cannot be opened, or does not open within 15
 seconds during a call, voice goes back to the previous one and says so. Choose it again
@@ -223,8 +227,12 @@ new setting is active. Changing the voice provider, reply voice or language ends
 call. If the change cuts you off while you speak, the assistant asks you to repeat it.
 If the connection dropped before your last request was answered, the assistant
 says so after reconnecting and asks whether to continue instead of repeating it.
-If what you were saying never reached the provider, it asks you to repeat only
-that sentence. A resumed call keeps recent turns and does not greet you again.
+If the connection dropped during speech and there is no accepted request awaiting an
+answer, the companion resumes listening and shows a warning to repeat the missed sentence.
+With Grok, a late confirmation can still save your sentence. If Grok confirms that the
+audio buffer was cleared, the call can keep listening while prompting you to repeat any
+lost words. A resumed call keeps recent turns and does not greet you again. Results from
+work that finishes after reconnecting are available for your next question.
 The app keeps its own record of the work voice started (sessions and jobs with
 their state), also when the connection drops while a tool is still running. A
 resumed call is given that record, so the assistant reports what really happened
@@ -428,8 +436,9 @@ call controls. The orb scales down in a shorter panel. Blue light and particles
 respond to the microphone. While waiting for a reply, the particles orbit against
 violet and pink light. During playback they move in waves over teal light. The
 scene settles when the call stops and moves slowly while connected with the microphone muted.
-Reduced motion shows a still frame for each state. When audio leaves this computer, a **Privacy** note
-says where it goes. **Conversation** opens the transcript and moves the status into a smaller row.
+Reduced motion shows a still frame for each state. The latest spoken line stays centered
+when you leave full screen. **Conversation** opens the transcript and moves the status
+into a smaller row. **Settings > Voice assistant > Voice provider** explains where audio goes.
 
 Drag any edge or corner of the expanded companion to resize it. The opposite
 edge stays in place, and the panel stays inside the window. Size and position

@@ -2,17 +2,15 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getStatisticsMode, setStatisticsMode } from "../../account/model/anonymousStats";
+import { getDiagnosticsMode, setDiagnosticsMode } from "../../diagnostics";
 import { OnboardingStatistics } from "./OnboardingStatistics";
 
-const stats = vi.hoisted(() => ({
-  choice: null as "on" | "off" | null,
-  setChoice: vi.fn(),
-}));
-vi.mock("../../account", () => ({
-  getStatsChoice: () => stats.choice,
-  setStatisticsMode: stats.setChoice,
+vi.mock("../../account", async () => ({
+  ...(await vi.importActual<typeof import("../../account/model/anonymousStats")>(
+    "../../account/model/anonymousStats",
+  )),
   statsDisclosure: () => "Shared statistics disclosure",
-  subscribeAnonymousStats: () => () => undefined,
 }));
 
 let root: Root;
@@ -22,18 +20,27 @@ async function render() {
   await act(async () => root.render(createElement(OnboardingStatistics)));
 }
 
-function option(label: string): HTMLButtonElement {
-  const found = [...container.querySelectorAll("button")].find(
-    (item) => item.textContent?.trim() === label,
-  );
+function trigger(label: string): HTMLButtonElement {
+  const found = [
+    ...container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="listbox"]'),
+  ].find((item) => item.getAttribute("aria-label")?.startsWith(`${label}: `));
   if (!found) throw new Error(`Option not found: ${label}`);
   return found;
 }
 
+async function choose(label: string, choice: string) {
+  await act(async () => trigger(label).click());
+  const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
+    (item) => item.textContent?.trim() === choice,
+  );
+  expect(option).toBeDefined();
+  await act(async () => option!.click());
+}
+
 describe("OnboardingStatistics choice", () => {
   beforeEach(() => {
-    stats.choice = null;
-    stats.setChoice.mockClear();
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    localStorage.clear();
     container = document.createElement("div");
     document.body.append(container);
     root = createRoot(container);
@@ -42,6 +49,7 @@ describe("OnboardingStatistics choice", () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     container.remove();
+    vi.unstubAllGlobals();
   });
 
   it("shows the full statistics disclosure in its own section before the choice", async () => {
@@ -53,30 +61,35 @@ describe("OnboardingStatistics choice", () => {
     expect(section.querySelector("h3")?.textContent).toBe("What is sent");
     expect(section.querySelector(`[id="${titleId}"]`)?.textContent).toBe("What is sent");
     expect(
-      section.compareDocumentPosition(option("Share anonymous statistics")) &
+      section.compareDocumentPosition(trigger("Share anonymous usage statistics")) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
-  it("shows no answer as selected while the choice is unset", async () => {
+  it("shows the same defaults as Privacy settings", async () => {
     await render();
-    expect(option("Share anonymous statistics").getAttribute("aria-pressed")).toBe("false");
-    expect(option("Don't share").getAttribute("aria-pressed")).toBe("false");
+    expect(trigger("Share anonymous usage statistics").textContent).toContain("Do not send");
+    expect(trigger("Share diagnostic logs").textContent).toContain("Ask every time");
   });
 
-  it("marks the saved answer as pressed and drops the follow-up alert", async () => {
-    stats.choice = "off";
+  it("shows existing settings, including Ask every time for statistics", async () => {
+    setStatisticsMode("ask");
+    setDiagnosticsMode("off");
     await render();
-    expect(option("Don't share").getAttribute("aria-pressed")).toBe("true");
-    expect(option("Share anonymous statistics").getAttribute("aria-pressed")).toBe("false");
-    expect(container.querySelector('[role="alert"]')).toBeNull();
+    expect(trigger("Share anonymous usage statistics").textContent).toContain("Ask every time");
+    expect(trigger("Share diagnostic logs").textContent).toContain("Do not send");
   });
 
-  it("saves yes as automatic sharing so the daily signal is not reviewed again", async () => {
+  it("persists each onboarding choice in the store read by Privacy settings", async () => {
     await render();
-    await act(async () => option("Share anonymous statistics").click());
-    expect(stats.setChoice).toHaveBeenCalledWith("auto");
-    await act(async () => option("Don't share").click());
-    expect(stats.setChoice).toHaveBeenLastCalledWith("off");
+    await choose("Share diagnostic logs", "Send every time");
+    expect(getDiagnosticsMode()).toBe("auto");
+    expect(getStatisticsMode()).toBe("off");
+    await choose("Share anonymous usage statistics", "Send every time");
+    expect(getStatisticsMode()).toBe("auto");
+    await act(async () => {
+      setDiagnosticsMode("off");
+    });
+    expect(trigger("Share diagnostic logs").textContent).toContain("Do not send");
   });
 });

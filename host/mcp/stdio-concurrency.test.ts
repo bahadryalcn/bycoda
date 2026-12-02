@@ -26,8 +26,11 @@ const conversationCall = (id: number) => ({
   id,
   method: "tools/call",
   params: {
-    name: "conversation_files_write",
-    arguments: { path: `f${id}.txt`, expectedHash: "a".repeat(64), content: "x" },
+    name: "conversation_tools_call",
+    arguments: {
+      id: "conversation:files.write",
+      input: { path: `f${id}.txt`, expectedHash: "a".repeat(64), content: "x" },
+    },
   },
 });
 const socialCall = (id: number, requestId?: string) => ({

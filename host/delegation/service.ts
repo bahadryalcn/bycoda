@@ -342,12 +342,12 @@ export class ConversationDelegation {
     );
   }
 
-  /** Which agents tools a session is offered: an owner conversation, a subagent that may start
-   * subagents, or a leaf (an advisor or a grandchild) that may only message its group. */
+  /** Resolve the role used to scope discovery and dispatch. */
   async agentRole(sessionId: string): Promise<AgentRole> {
     const link = await this.link(sessionId);
     if (!link) return "owner";
-    return link.kind === "advisor" || (await this.link(link.parentSessionId)) ? "leaf" : "subagent";
+    if (link.kind === "advisor") return "advisor";
+    return (await this.link(link.parentSessionId)) ? "leaf" : "subagent";
   }
 
   /** The run that started a session, from the store or else its parent link; none for an owner conversation. */

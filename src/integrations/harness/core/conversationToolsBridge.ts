@@ -1,5 +1,11 @@
 import { httpMcpArgs, MCP_TOOL_TIMEOUT_SECONDS, mcpMetadata, type McpBridge } from "./mcpTransport";
 import { invokeProviderCommand } from "./child";
+import {
+  BYCODA_HUB_CALL,
+  BYCODA_HUB_SEARCH,
+  BYCODA_HUB_DESCRIBE,
+  hubIndexesConnection,
+} from "../../../shared/model/bycoda-tool-guidance";
 import { createBridgeLookup } from "./bridgeLookup";
 import type { ConfigurableBinaryProvider } from "../../../features/providers/model/providerBinaryPaths";
 import {
@@ -9,7 +15,10 @@ import {
   type ExternalMcp,
 } from "./externalMcpLaunch";
 
-export type ConversationToolsBridge = McpBridge & { externalMcp?: ExternalMcp };
+export type ConversationToolsBridge = McpBridge & {
+  externalMcp?: ExternalMcp;
+  hubGroups?: readonly ("social" | "runtime-logs")[];
+};
 
 /** Renderer metadata has no token. Native/headless spawn supplies the grant. A slow,
  * offline or older Host is answered `null` after a short cap, reused briefly. */
@@ -28,6 +37,10 @@ const lookup = createBridgeLookup<ConversationToolsBridge>(
     ) {
       // Copy only executable metadata; never forward an accidental host credential.
       const metadata: ConversationToolsBridge = mcpMetadata(bridge);
+      if (Array.isArray(bridge.hubGroups))
+        metadata.hubGroups = bridge.hubGroups.filter(
+          (group) => group === "social" || group === "runtime-logs",
+        );
       const externalMcp = parseExternalMcp(bridge.externalMcp);
       return externalMcp
         ? { ...metadata, externalMcp: rebaseExternalMcp(externalMcp, metadata.mcpUrl) }
@@ -43,6 +56,31 @@ export function conversationToolsBridge(
   sessionId: string,
 ): Promise<ConversationToolsBridge | null> {
   return lookup(sessionId.replace(/#\d+$/, ""));
+}
+
+/** The dispatcher name conveys no effect. Provider permission handlers ask the Host about its ID. */
+export function hubPermissionScope(sessionId: string, name: string, value: unknown) {
+  const identity = hubToolIdentity(name);
+  if (!identity) return undefined;
+  const { group, tool } = identity;
+  if (tool === BYCODA_HUB_SEARCH) return "read" as const;
+  if (tool === BYCODA_HUB_DESCRIBE && !hubIndexesConnection(value)) return "read" as const;
+  if (tool !== BYCODA_HUB_CALL || !value || typeof value !== "object") return undefined;
+  const { id } = value as { id?: unknown };
+  if (typeof id !== "string") return undefined;
+  return invokeProviderCommand<"read" | undefined>("harness_hub_tool_scope", {
+    sessionId,
+    group,
+    toolId: id,
+  }).catch(() => undefined);
+}
+
+/** Provider-qualified identities for servers installed by the launcher. */
+export function hubToolIdentity(name: string) {
+  const match = name.match(
+    /^(?:mcp__bycoda-(conversation|social|runtime-logs)__|bycoda-(conversation|social|runtime-logs):)(conversation_tools_(?:search|describe|call))$/,
+  );
+  return match?.[0] === name ? { group: match[1] ?? match[2], tool: match[3] } : undefined;
 }
 
 /** ACP mcpServers entries carry no tool deadline, so bycoda cannot raise it for these providers;
@@ -67,7 +105,8 @@ export function conversationToolsSpawnArgs(
 ): string[] {
   if (!bridge || args.includes("--strict-mcp-config") || args.includes("--max-turns")) return args;
   const launch = conversationToolsBridgeArgs(provider, args, bridge);
-  return bridge.externalMcp ? withExternalMcpArgs(provider, launch, bridge.externalMcp) : launch;
+  if (bridge.externalMcp) return withExternalMcpArgs(provider, launch, bridge.externalMcp);
+  return launch;
 }
 
 function conversationToolsBridgeArgs(
@@ -133,10 +172,4 @@ function conversationToolsBridgeArgs(
     ];
   }
   return args;
-}
-
-/** Short capability line; each tool carries its own detailed rules. */
-export function conversationToolsCliHint(bridge: ConversationToolsBridge | null): string {
-  if (!bridge) return "";
-  return 'Conversation Tools (MCP bycoda-conversation, CLI group conversation): session-scoped bycoda app APIs for sessions, tasks, epics, crews, automations, stewards, notes, inbox, files, git, browser, devices, dev servers, terminals, saved SSH servers, logs, skills, visuals, delegation and app UI. Use them when they fit the task; each tool description carries its own rules. For bycoda feature work or how-to questions about the app, read the bycoda skill (skills.read name "bycoda") and the project feature card when one exists. Refer to another session only by its tool-returned markdownReference; reading it is not coordination.';
 }

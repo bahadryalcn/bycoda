@@ -4,15 +4,23 @@ const mocks = vi.hoisted(() => ({
   bridge: vi.fn(),
   logsBridge: vi.fn(),
   conversationBridge: vi.fn(),
+  hubScope: vi.fn(),
+  captureHandlers: vi.fn(),
+  respond: vi.fn(),
 }));
 vi.mock("./conversationToolsBridge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./conversationToolsBridge")>()),
   conversationToolsBridge: mocks.conversationBridge,
+  hubPermissionScope: mocks.hubScope,
 }));
 vi.mock("../../../platform/tauri/fs", () => ({ homeDir: async () => "/home/test" }));
 vi.mock("./jsonRpc", () => ({
   JsonRpcClient: class {
+    constructor(_process: unknown, handlers: unknown) {
+      mocks.captureHandlers(handlers);
+    }
     request = mocks.request;
+    respond = mocks.respond;
   },
 }));
 vi.mock("./socialBridge", () => ({
@@ -51,6 +59,37 @@ beforeEach(() => {
   mocks.bridge.mockReset();
   mocks.logsBridge.mockReset().mockResolvedValue(null);
   mocks.conversationBridge.mockReset().mockResolvedValue(null);
+  mocks.hubScope.mockReset();
+  mocks.captureHandlers.mockClear();
+  mocks.respond.mockReset().mockResolvedValue(undefined);
+});
+
+it("selects one-time permission only for Host-verified Hub reads", async () => {
+  const original = vi.fn();
+  new AcpClient(createChildProcessHandle("session"), { onRequest: original });
+  const { onRequest } = mocks.captureHandlers.mock.calls[0][0];
+  const method = "session/request_permission";
+  const options = [{ kind: "allow_once", optionId: "once" }];
+  const params = (id: string) => ({
+    options,
+    toolCall: { name: "bycoda-conversation:conversation_tools_call", rawInput: { id, input: {} } },
+  });
+  mocks.hubScope.mockResolvedValueOnce("read");
+  await onRequest(1, method, params("conversation:notes.read"));
+  expect(mocks.respond).toHaveBeenCalledExactlyOnceWith(1, {
+    outcome: { outcome: "selected", optionId: "once" },
+  });
+  const write = params("conversation:notes.create");
+  await onRequest(2, method, write);
+  expect(original).toHaveBeenCalledExactlyOnceWith(2, method, write, undefined);
+  const titleOnly = {
+    options,
+    toolCall: { title: params("conversation:notes.read").toolCall.name },
+  };
+  mocks.hubScope.mockResolvedValueOnce("read");
+  await onRequest(3, method, titleOnly);
+  expect(original).toHaveBeenLastCalledWith(3, method, titleOnly, undefined);
+  expect(mocks.respond).toHaveBeenCalledTimes(1);
 });
 describe("Shared social access for all ACP providers", () => {
   it.each(["session/new", "session/load", "session/resume", "session/fork"])(

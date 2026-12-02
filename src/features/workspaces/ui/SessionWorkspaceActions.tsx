@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from "react";
 import { useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { LoadingText } from "../../../shared/ui/LoadingText";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { MoreHorizontal } from "../../../shared/ui/icons";
 import { setSessions, useSession } from "../../sessions/model/sessionsStore";
@@ -107,7 +106,7 @@ export function SessionWorkspaceActions({
     if (!managedCandidate) return;
     let live = true;
     let again: ReturnType<typeof setTimeout> | undefined;
-    // A retained workspace keeps its actions while it reloads; only a first load shows a spinner.
+    // Track the first read separately from lifecycle actions.
     if (!keep) setPending("load");
     void (async () => {
       const advertised = await getWorkspaceCapabilities({ cwd });
@@ -150,7 +149,7 @@ export function SessionWorkspaceActions({
         }
       })
       .finally(() => {
-        // Only the load's own spinner; a lifecycle action in flight keeps its state.
+        // A lifecycle action in flight keeps its pending state.
         if (live) setPending((current) => (current === "load" ? null : current));
       });
     return () => {
@@ -229,8 +228,7 @@ export function SessionWorkspaceActions({
     (connection.status !== "connecting" || connection.reconnecting) &&
     !!error &&
     isConnectionFailure(classifyRemoteError(error));
-  if (!workspace && connectionIssueHandled) return null;
-  if (!workspace && !error && !pending) return null;
+  if (!workspace && (!error || connectionIssueHandled)) return null;
   const removed = workspace?.directoryState === "removed";
   // Active and idle are the normal state and need no tag; only a finished outcome is named.
   const lifecycleLabel = workspace
@@ -248,55 +246,51 @@ export function SessionWorkspaceActions({
       size="body"
       tone="inherit"
       aria-label={t("Session workspace")}
-      className="min-w-0 space-y-2"
+      className="mx-2 min-w-0 space-y-2"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        {workspace ? (
-          <>
-            <Text size="caption" tone="secondary" className="min-w-0 flex-1 break-all">
-              {workspace.branchRef.replace(/^refs\/heads\//, "")}
-              {lifecycleLabel ? ` · ${lifecycleLabel}` : ""}
-            </Text>
-            {removed ? (
-              <Button
-                loading={pending === "resume"}
-                disabled={!!pending || !!session?.busy}
-                onClick={() => void lifecycle("resume")}
-              >
-                {t("Resume")}
-              </Button>
-            ) : (
-              <Button
-                variant="secondary"
-                disabled={
-                  !!pending || !!session?.busy || !capabilities.includes("workspaces.delivery.v1")
-                }
-                disabledReason={
-                  !capabilities.includes("workspaces.delivery.v1")
-                    ? t("Update bycoda Host to review and deliver workspace changes.")
-                    : undefined
-                }
-                onClick={() => setReview(true)}
-              >
-                {t("Review changes")}
-              </Button>
-            )}
+      {workspace ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <Text size="caption" tone="secondary" className="min-w-0 flex-1 break-all">
+            {workspace.branchRef.replace(/^refs\/heads\//, "")}
+            {lifecycleLabel ? ` · ${lifecycleLabel}` : ""}
+          </Text>
+          {removed ? (
             <Button
-              ref={menuTrigger}
-              variant="ghost"
-              iconOnly
-              label={t("Workspace actions")}
-              loading={pending === "finish" || pending === "close"}
+              loading={pending === "resume"}
               disabled={!!pending || !!session?.busy}
-              onClick={() => setMenu((value) => !value)}
+              onClick={() => void lifecycle("resume")}
             >
-              <MoreHorizontal />
+              {t("Resume")}
             </Button>
-          </>
-        ) : pending === "load" ? (
-          <LoadingText />
-        ) : null}
-      </div>
+          ) : (
+            <Button
+              variant="secondary"
+              disabled={
+                !!pending || !!session?.busy || !capabilities.includes("workspaces.delivery.v1")
+              }
+              disabledReason={
+                !capabilities.includes("workspaces.delivery.v1")
+                  ? t("Update bycoda Host to review and deliver workspace changes.")
+                  : undefined
+              }
+              onClick={() => setReview(true)}
+            >
+              {t("Review changes")}
+            </Button>
+          )}
+          <Button
+            ref={menuTrigger}
+            variant="ghost"
+            iconOnly
+            label={t("Workspace actions")}
+            loading={pending === "finish" || pending === "close"}
+            disabled={!!pending || !!session?.busy}
+            onClick={() => setMenu((value) => !value)}
+          >
+            <MoreHorizontal />
+          </Button>
+        </div>
+      ) : null}
       {removed && (
         <Text as="p" size="caption" tone="secondary">
           {t("The directory was removed. Your conversation and branch are retained.")}

@@ -97,6 +97,26 @@
 .segment[data-highlight="off"] {
   opacity: 0.28;
 }
+.track[data-inline-value] {
+  display: grid;
+  place-items: center;
+  block-size: var(--ui-space-5);
+}
+@media (forced-colors: none) {
+  .track[data-inline-value] .segment[data-index="0"] {
+    /* The tint keeps the centered value legible where it crosses the fill edge. */
+    background: color-mix(in srgb, var(--segment-0) 24%, var(--ui-tone-neutral-subtle));
+    box-shadow: inset 0 calc(var(--ui-space-1) / -2) var(--segment-0);
+  }
+}
+.inlineValue {
+  position: relative;
+  font-size: var(--ui-font-caption);
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 /* Past the limit the used colours stay, struck through by a hatch; highlighting the overage floods it with the danger colour. */
 .overflow {
   position: absolute;
@@ -271,6 +291,10 @@
 
 /* Segment fills are backgrounds, which forced-colors mode flattens; system colours and a track border keep them readable. */
 @media (forced-colors: active) {
+  .inlineValue {
+    color: CanvasText;
+    background: Canvas;
+  }
   .track {
     border: 1px solid CanvasText;
   }

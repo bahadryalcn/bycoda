@@ -1925,8 +1925,8 @@ it("loads an existing conversation through a host-verified legacy project alias"
     const call = input as { method?: string } | undefined;
     if (command === "remote_request" && call?.method === "projects.list")
       return [
-        { id: "project", cwd: "/home/me/repo" },
-        { id: "canonical-project", cwd: "/home/me/repo/" },
+        { id: "project", cwd: "/home/me/repo/" },
+        { id: "canonical-project", cwd: "/home/me/repo" },
       ];
     if (command === "remote_request" && call?.method === "projects.open")
       return { id: "canonical-project", cwd: "/home/me/repo" };
@@ -3151,6 +3151,18 @@ it("keeps a saved model's effort editable when the host catalog fails", async ()
     model: "codex:gpt-test",
     modelSettings: { reasoningEffort: "low" },
   });
+});
+
+it("keeps retained Claude models available during a temporary catalog probe failure", async () => {
+  const model = { id: "claude:opus-5-5", name: "Opus 5.5", harness: "claude" as const };
+  providers = ["claude"];
+  catalog = { models: { claude: [model] }, errors: { claude: "Claude probe timed out" } };
+  openExistingChat();
+  host = { ...host!, session: { ...host!.session, harness: "claude", model: model.id } };
+  await render();
+  await openModels("Claude Code Opus 5.5");
+  expect(document.querySelector('[role="option"]')?.textContent).toContain(model.name);
+  expect(document.body.textContent).not.toContain("Couldn’t load models");
 });
 
 it("explains a dropped connection above the session and reconnects from there", async () => {

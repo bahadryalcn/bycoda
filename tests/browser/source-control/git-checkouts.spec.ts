@@ -813,6 +813,51 @@ test("a focused worktree shows one header row with its branch picker and no chec
   await expect(page.locator("[data-branch-picker]")).toBeVisible();
 });
 
+for (const width of [1280, 800]) {
+  for (const theme of ["light", "dark"]) {
+    test(`branch list stays above the creation actions ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 760 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.addInitScript(() => localStorage.setItem("bycoda.language.git", "en"));
+      await page.goto("/tests/browser/source-control/git-workspace.html?checkouts&many-branches");
+      await page.evaluate((light) => {
+        document.documentElement.classList.toggle("theme-light", light);
+      }, theme === "light");
+      await pickWorktree(page, "Project folder");
+      await branchTrigger(page).click();
+      const picker = page.getByRole("dialog", { name: "Branch picker" });
+      const branches = picker.getByRole("listbox", { name: "Branches" });
+      const newBranch = picker.getByRole("button", { name: "New branch", exact: true });
+      const newBranchFrom = picker.getByRole("button", { name: "New branch from…", exact: true });
+      await expect(branches.getByRole("option").first()).toBeVisible();
+      await expect(newBranchFrom).toBeEnabled();
+
+      const listBox = (await branches.boundingBox())!;
+      const firstAction = (await newBranch.boundingBox())!;
+      expect(listBox.y + listBox.height).toBeLessThanOrEqual(firstAction.y + 1);
+      // The last worktree row adds a second line after it mounts and is measured.
+      await expect(async () => {
+        await branches.evaluate((element) => {
+          element.scrollTop = element.scrollHeight;
+        });
+        await expect(branches.getByRole("option").last()).toBeInViewport({
+          ratio: 1,
+          timeout: 800,
+        });
+      }).toPass({ timeout: 5000 });
+      expect(await branches.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+      expect((await newBranch.boundingBox())!.y).toBeCloseTo(firstAction.y);
+      await picker.screenshot({ path: `temp/verification/branch-picker/${theme}-${width}.png` });
+      await newBranch.click();
+      await expect(page.getByRole("dialog", { name: "New branch", exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await branchTrigger(page).click();
+      await newBranchFrom.click();
+      await expect(page.getByRole("dialog", { name: "New branch from…" })).toBeVisible();
+    });
+  }
+}
+
 test("branches held by another worktree are grouped, badged and move the header focus", async ({
   page,
 }) => {
@@ -878,6 +923,61 @@ test("grouped repository files allow wheel scrolling the outer list", async ({ p
     .poll(() => outer.evaluate((element) => element.scrollTop))
     .toBeGreaterThan(diagonalBaseline);
 });
+
+for (const theme of ["light", "dark"]) {
+  for (const width of [1280, 800]) {
+    test(`only tracked branches show outgoing counts ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.addInitScript(() => localStorage.setItem("bycoda.language.git", "en"));
+      const applyTheme = () =>
+        page.evaluate((light) => {
+          document.documentElement.classList.toggle("theme-light", light);
+        }, theme === "light");
+      await page.goto(
+        "/tests/browser/source-control/git-workspace.html?checkouts&idle&fallback-counts",
+      );
+      await applyTheme();
+      const tracked = page.locator('[data-git-repository="/fixture"] header');
+      await tracked.locator("button[aria-expanded=true]").click();
+      await expect(tracked.getByText(/Outgoing commits: 2/)).toHaveCount(1);
+      const clean = page.locator('[data-git-repository="/trees/clean-one"]');
+      const toggle = clean.locator("header button[aria-expanded]").first();
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await clean.scrollIntoViewIfNeeded();
+      await expect(clean.getByText(/Outgoing commits:/)).toHaveCount(0);
+      await page.screenshot({
+        path: `temp/verification/upstream-counts/collapsed-${theme}-${width}.png`,
+      });
+      await toggle.click();
+      await expect(
+        clean.getByRole("button", { name: "Publish Branch", exact: true }),
+      ).toBeVisible();
+      const cleanFiles = clean.getByText("No uncommitted changes", { exact: true });
+      await expect(cleanFiles).toBeVisible();
+      await cleanFiles.scrollIntoViewIfNeeded();
+      await page.screenshot({
+        path: `temp/verification/upstream-counts/expanded-${theme}-${width}.png`,
+      });
+
+      await page.goto("/tests/browser/source-control/git-workspace.html?fallback-counts");
+      await page.getByRole("button", { name: "Open full graph", exact: true }).click();
+      await applyTheme();
+      const graph = page.getByRole("dialog", { name: "Commit graph", exact: true });
+      await expect(
+        graph.getByRole("button", { name: "Working tree actions", exact: true }),
+      ).toBeVisible();
+      await expect(graph.getByText(/Outgoing commits:/)).toHaveCount(0);
+      await expect(graph.getByRole("button", { name: /Push\s+785/ })).toHaveCount(0);
+      await expect(graph.getByRole("button", { name: "Publish Branch", exact: true })).toHaveCount(
+        2,
+      );
+      await graph.screenshot({
+        path: `temp/verification/upstream-counts/graph-${theme}-${width}.png`,
+      });
+    });
+  }
+}
 
 test("All repositories lists every worktree as same-level sections, opens the changed ones and follows the header focus", async ({
   page,

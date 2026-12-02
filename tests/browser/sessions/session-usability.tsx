@@ -636,6 +636,59 @@ function Fixture() {
     </main>
   );
 }
+function ProviderUsageFixture({ provider }: { provider: "claude" | "grok" }) {
+  const [refreshed, setRefreshed] = useState(false);
+  const now = 1790000000000;
+  const isClaude = provider === "claude";
+  const failed = isClaude && !refreshed;
+  return (
+    <UsageProviderChip
+      now={now}
+      usageOnly
+      accountId="default"
+      accounts={
+        isClaude
+          ? [
+              { provider: "claude", id: "default", label: "Personal", color: "green" },
+              { provider: "claude", id: "bycoda", label: "bycoda", color: "orange" },
+            ]
+          : undefined
+      }
+      onRefresh={async () => setRefreshed(true)}
+      onConsumeReset={isClaude ? async () => "reset" : undefined}
+      limits={{
+        provider,
+        session: null,
+        weekly: {
+          usedPercent: isClaude ? 2 : 8,
+          windowMinutes: 10080,
+          resetsAt: now + (isClaude ? 149 : 145) * 3_600_000,
+        },
+        monthly: null,
+        resetCredits: isClaude
+          ? {
+              availableCount: 3,
+              credits: ["first", "second", "third"].map((id) => ({
+                id,
+                kind: "fable",
+                status: "available",
+                resetType: "unknown",
+                grantedAt: null,
+                expiresAt: now + 2314 * 3_600_000,
+                title: null,
+                description: null,
+              })),
+            }
+          : null,
+        updatedAt: refreshed ? now : now - (isClaude ? 300 : 6) * 60_000,
+        error: failed ? "Fixture quota request failed" : null,
+        status: failed ? "error" : "ok",
+      }}
+    />
+  );
+}
+
+const providerUsageFixture = new URLSearchParams(location.search).get("providerUsage");
 applyThemePreference(new URLSearchParams(location.search).has("light") ? "light" : "dark");
 void languageReady.then(() =>
   createRoot(document.getElementById("root")!).render(
@@ -666,6 +719,23 @@ void languageReady.then(() =>
           color="#654321"
           group
           onChange={() => {}}
+        />
+      ) : providerUsageFixture === "claude" || providerUsageFixture === "grok" ? (
+        <ProviderUsageFixture provider={providerUsageFixture} />
+      ) : new URLSearchParams(location.search).get("projectVisual") === "usageUnavailable" ? (
+        <UsageProviderChip
+          now={1790000000000}
+          onRefresh={async () => {}}
+          limits={{
+            provider: "codex",
+            session: null,
+            weekly: null,
+            monthly: null,
+            resetCredits: null,
+            updatedAt: 1790000000000,
+            error: "No Codex usage data",
+            status: "unavailable",
+          }}
         />
       ) : new URLSearchParams(location.search).get("projectVisual") === "usage" ? (
         <UsageProviderChip
