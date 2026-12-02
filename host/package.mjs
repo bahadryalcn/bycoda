@@ -253,11 +253,21 @@ for (const target of targets) {
     /* first download */
   }
   if (!bytes || createHash("sha256").update(bytes).digest("hex") !== runtimes[target]) {
-    const response = await fetch(`https://nodejs.org/dist/v${nodeVersion}/${stem}.${extension}`, {
-      signal: AbortSignal.timeout(120_000),
-    });
-    if (!response.ok) throw new Error(`Runtime download failed: HTTP ${response.status}`);
-    bytes = Buffer.from(await response.arrayBuffer());
+    // A stalled nodejs.org download once failed a release package; retry before failing.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        const response = await fetch(
+          `https://nodejs.org/dist/v${nodeVersion}/${stem}.${extension}`,
+          { signal: AbortSignal.timeout(120_000) },
+        );
+        if (!response.ok) throw new Error(`Runtime download failed: HTTP ${response.status}`);
+        bytes = Buffer.from(await response.arrayBuffer());
+        break;
+      } catch (error) {
+        if (attempt === 3) throw error;
+        console.warn(`Node runtime download attempt ${attempt} failed: ${error}`);
+      }
+    }
     if (createHash("sha256").update(bytes).digest("hex") !== runtimes[target])
       throw new Error("Node runtime checksum mismatch");
     await writeFile(archive, bytes);
