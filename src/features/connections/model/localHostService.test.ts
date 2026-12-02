@@ -6,10 +6,16 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   recovered: vi.fn(),
+  announce: vi.fn(),
+  identity: vi.fn(),
   refresh: undefined as undefined | (() => Promise<void>),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
-vi.mock("./remoteHealth", () => ({ notifyRemoteRecovered: mocks.recovered }));
+vi.mock("./remoteHealth", () => ({
+  notifyRemoteRecovered: mocks.recovered,
+  announceRemoteRecovery: mocks.announce,
+}));
+vi.mock("./localHostState", () => ({ localHostIdentity: mocks.identity }));
 vi.mock("../../../shared/lib/foregroundPolling", () => ({
   startForegroundPolling: (refresh: () => Promise<void>) => {
     mocks.refresh = refresh;
@@ -30,6 +36,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
   mocks.invoke.mockReset();
   mocks.recovered.mockReset();
+  mocks.announce.mockReset();
+  mocks.identity.mockReset();
 });
 
 async function poll(state: string) {
@@ -37,7 +45,8 @@ async function poll(state: string) {
   await act(() => mocks.refresh!());
 }
 
-it("lets every view reload once when the Host answers again after an update", async () => {
+it("wakes only this computer's views once the updated Host answers", async () => {
+  mocks.identity.mockReturnValue({ environmentId: "env.local" });
   const { useLocalHostState } = await import("./localHostService");
   const seen: unknown[] = [];
   function Probe() {
@@ -46,22 +55,36 @@ it("lets every view reload once when the Host answers again after an update", as
   }
   act(() => root.render(createElement(Probe)));
   await poll("running");
-  expect(mocks.recovered).not.toHaveBeenCalled();
+  expect(mocks.announce).not.toHaveBeenCalled();
   await poll("updating");
   expect(seen.at(-1)).toBe("updating");
   await poll("running");
-  expect(mocks.recovered).toHaveBeenCalledTimes(1);
+  expect(mocks.announce).toHaveBeenCalledExactlyOnceWith("env.local");
+  expect(mocks.recovered).not.toHaveBeenCalled();
   await poll("running");
-  expect(mocks.recovered).toHaveBeenCalledTimes(1);
+  expect(mocks.announce).toHaveBeenCalledTimes(1);
   // A confirmed stop that ends recovers the same way; a single silent poll does too.
   await poll("stopped");
   await poll("stopped");
   expect(seen.at(-1)).toBe("stopped");
   await poll("running");
-  expect(mocks.recovered).toHaveBeenCalledTimes(2);
+  expect(mocks.announce).toHaveBeenCalledTimes(2);
   await poll("starting");
   await poll("running");
-  expect(mocks.recovered).toHaveBeenCalledTimes(3);
+  expect(mocks.announce).toHaveBeenCalledTimes(3);
+});
+
+it("does not declare recovery for every machine before the local identity is known", async () => {
+  const { useLocalHostState } = await import("./localHostService");
+  function Probe() {
+    useLocalHostState();
+    return null;
+  }
+  act(() => root.render(createElement(Probe)));
+  await poll("updating");
+  await poll("running");
+  expect(mocks.announce).not.toHaveBeenCalled();
+  expect(mocks.recovered).not.toHaveBeenCalled();
 });
 
 it("does not reload views twice after the owner starts the Host", async () => {

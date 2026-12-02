@@ -334,6 +334,7 @@ export class OpenCodeClient {
     model: { providerID: string; modelID: string };
     agent?: string;
     variant?: string;
+    system?: string;
     parts: OpenCodePromptPart[];
     delivery?: "queue" | "steer";
   }): Promise<string | undefined> {
@@ -357,6 +358,7 @@ export class OpenCodeClient {
         model: input.model,
         ...(input.agent ? { agent: input.agent } : {}),
         ...(input.variant ? { variant: input.variant } : {}),
+        ...(input.system ? { system: input.system } : {}),
         parts: input.parts,
       },
     });

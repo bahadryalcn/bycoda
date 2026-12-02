@@ -5,6 +5,7 @@ import { AgentMarkdown } from "./AgentMarkdown";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
+import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
 import { Check, ChevronRight } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
@@ -23,7 +24,7 @@ export function AdvisorStatus({
 }: {
   status: DockAgentStatus;
   needsInput?: boolean;
-  /** A short caption after the state, such as advice the provider kept back. */
+  /** A short caption after the state, such as a failure reason. */
   note?: string;
 }) {
   const t = useT();
@@ -50,9 +51,11 @@ export function AdvisorStatus({
         </Badge>
       ) : null}
       {note ? (
-        <Text size="caption" tone="muted" truncate className="min-w-0">
-          {note}
-        </Text>
+        <OverflowTooltip label={note}>
+          <Text size="caption" tone="muted" truncate className="min-w-0">
+            {note}
+          </Text>
+        </OverflowTooltip>
       ) : null}
     </span>
   );
@@ -118,6 +121,10 @@ export function AdvisorLine({
           unanswered: t("No answer"),
         }[status];
   const description = [stateWord, note].filter(Boolean).join(", ");
+  const openLabel =
+    status === "failed"
+      ? `${t("Details")} · ${model ?? t("Advisor")}`
+      : t("Show advice from {p0}", { p0: model ?? t("Advisor") });
   const summary = (
     <span className="flex min-w-0 flex-1 items-center gap-1.5">
       {harness ? <HarnessIcon harness={harness} size="sm" className="shrink-0" /> : null}
@@ -151,7 +158,7 @@ export function AdvisorLine({
             fullWidth
             motion="none"
             className="min-w-0 flex-1 text-start"
-            aria-label={t("Show advice from {p0}", { p0: model ?? t("Advisor") })}
+            aria-label={openLabel}
             aria-description={description}
             endIcon={<ChevronRight className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden />}
             onClick={onOpen}
@@ -165,7 +172,7 @@ export function AdvisorLine({
             chevron="end"
             live={running}
             summary={summary}
-            summaryLabel={t("Show advice from {p0}", { p0: model ?? t("Advisor") })}
+            summaryLabel={openLabel}
             aria-description={description}
             className="min-w-0 flex-1"
           >
@@ -212,17 +219,18 @@ export function AdvisorRow({
   const panel = useContext(AdvisorPanelHost);
   const model = useAdvisorModelName(modelSettings);
   const status = advisorPhase(block, sessionBusy);
-  const advice = block.tool?.detail?.trim() ?? "";
+  const detail = block.tool?.detail?.trim() ?? "";
+  const failure = status === "failed" ? advisorFailureText(detail, t) : undefined;
   return (
     <AdvisorLine
       harness="claude"
       model={model}
       status={status}
-      note={status === "done" && !advice ? t("Advice not shared by the provider") : undefined}
+      note={failure}
       embedded={embedded}
-      onOpen={advice && panel ? () => requestViewSubagent(block.id) : undefined}
+      onOpen={detail && panel ? () => requestViewSubagent(block.id) : undefined}
       inlineBody={
-        advice && !panel ? (
+        detail && !panel ? (
           <Text
             {...surfaceAttributes(
               { frame: "pane", edge: "inline-start" },
@@ -232,12 +240,33 @@ export function AdvisorRow({
             size="secondary"
             tone="inherit"
           >
-            <AgentMarkdown text={advice} revealOnMount={false} cwd={cwd} onOpenFile={onOpenFile} />
+            <AgentMarkdown text={detail} revealOnMount={false} cwd={cwd} onOpenFile={onOpenFile} />
           </Text>
         ) : undefined
       }
     />
   );
+}
+
+function advisorFailureText(code: string, t: ReturnType<typeof useT>): string | undefined {
+  switch (code) {
+    case "model_not_found":
+      return t("The advisor model is unavailable.");
+    case "too_many_requests":
+      return t("The advisor reached its rate limit.");
+    case "overloaded":
+      return t("The advisor provider is busy.");
+    case "max_uses_exceeded":
+      return t("This turn reached its advisor call limit.");
+    case "prompt_too_long":
+      return t("The conversation is too long for the advisor.");
+    case "execution_time_exceeded":
+      return t("The advisor timed out.");
+    case "unavailable":
+      return t("The advisor is temporarily unavailable.");
+    default:
+      return undefined;
+  }
 }
 
 /**

@@ -86,6 +86,13 @@ let branches = [
   { name: "develop", current: false, remote: null },
   { name: "main", current: false, remote: "origin" },
   { name: "feature/team", current: false, remote: "origin" },
+  ...(new URLSearchParams(location.search).has("many-branches")
+    ? Array.from({ length: 64 }, (_, index) => ({
+        name: `feature/${String(index + 1).padStart(2, "0")}-layout-check`,
+        current: false,
+        remote: null,
+      }))
+    : []),
   // Held by another worktree in the checkouts scenarios: listed under "Existing worktrees".
   ...(new URLSearchParams(location.search).has("checkouts")
     ? [
@@ -243,6 +250,9 @@ Object.assign(window, {
           branches,
         };
       if (command === "git_diff_index" || command === "git_diff_files") {
+        const fallbackCounts =
+          new URLSearchParams(location.search).has("fallback-counts") &&
+          (!checkouts || args.cwd === "/trees/clean-one");
         if (plainFolder && args.cwd === "/fixture")
           return { repository: folderInitialized, files: [], additions: 0, deletions: 0 };
         if (commitTransition && committed)
@@ -259,18 +269,18 @@ Object.assign(window, {
               ? sha(12)
               : checkoutTrees[String(args.cwd)]?.head
             : commits[0].sha,
-          files: submodules || checkouts ? filesFor(String(args.cwd)) : files,
+          files: fallbackCounts ? [] : submodules || checkouts ? filesFor(String(args.cwd)) : files,
           conflicts,
           operation,
           additions: 12,
           deletions: 6,
           remote: "origin",
-          upstream: "origin/main",
+          upstream: fallbackCounts ? null : "origin/main",
           defaultBranch: "main",
-          ahead: commitTransition ? Number(committed) : 2,
-          behind: submodules || commitTransition ? 0 : 1,
+          ahead: fallbackCounts ? 785 : commitTransition ? Number(committed) : 2,
+          behind: fallbackCounts || submodules || commitTransition ? 0 : 1,
           headPushed: false,
-          aheadOfDefault: 2,
+          aheadOfDefault: fallbackCounts ? 785 : 2,
         };
       }
       if (command === "git_commit_files") return [file("src/workspace.tsx"), file("src/theme.css")];

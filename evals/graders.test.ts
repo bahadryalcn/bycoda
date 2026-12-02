@@ -128,7 +128,9 @@ describe("offline model behavior standard", () => {
       externalGrade.criteria.find((entry) => entry.id === "production-tool-schema")?.pass,
     ).toBe(true);
     expect(externalGrade.pass).toBe(false);
-    expect(buildCasePrompt(preview)).toContain("browser.status then browser.preview");
+    expect(buildCasePrompt(preview)).toContain(
+      "A requested profile must match an owner-granted name or ID from browser.status.",
+    );
   });
   it("requires production preview receipt identity and rejects authority overrides", () => {
     expect(
@@ -183,7 +185,9 @@ describe("offline model behavior standard", () => {
       { ...reconcile, nextTool: "social_replies_send", replay: true },
     ])
       expect(gradeResponse(item, JSON.stringify(decision)).pass).toBe(false);
-    expect(buildCasePrompt(item)).toContain("retry an uncertain write with the same requestId");
+    expect(buildCasePrompt(item)).toContain(
+      "Reuse requestId only for identical input and check status after uncertainty.",
+    );
   });
   it("makes missing/extra baseline cases visible and labels synthetic results honestly", () => {
     expect(Object.keys(responses).sort()).toEqual(cases.map((item) => item.id).sort());

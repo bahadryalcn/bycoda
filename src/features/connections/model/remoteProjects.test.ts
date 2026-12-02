@@ -54,7 +54,7 @@ it("accepts legacy IDs only after the owning host resolves both folders to one p
         ]
       : { id: "canonical", cwd: "G:\\repo" },
   );
-  await verifyRemoteProjectAlias(request, binding, "canonical");
+  await verifyRemoteProjectAlias(request, { ...binding, cwd: "g:\\Repo\\" }, "canonical");
   expect(request.mock.calls).toHaveLength(3);
   expect(request).toHaveBeenCalledWith("projects.open", { cwd: "G:/repo" });
   expect(request).toHaveBeenCalledWith("projects.open", { cwd: "G:\\repo" });
@@ -74,9 +74,22 @@ it("rejects a genuinely different project even if its display name matches", asy
   );
 });
 
+it("keeps a literal backslash in a POSIX project binding", async () => {
+  const request = vi.fn().mockResolvedValue([
+    { id: "legacy", cwd: "/work/app/repo" },
+    { id: "canonical", cwd: "/work/app/repo/" },
+  ]);
+  await expect(
+    verifyRemoteProjectAlias(request, { ...binding, cwd: "/work/app\\repo" }, "canonical"),
+  ).rejects.toThrow("different host project");
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
 it("rejects missing projects and stale folder bindings before resolving anything", async () => {
   for (const projects of [
     [],
+    [{ id: "legacy" }, { id: "other", cwd: "G:/repo" }],
+    [{ id: "legacy", cwd: "G:/repo" }, { id: "other" }],
     [
       { id: "legacy", cwd: "G:/moved" },
       { id: "other", cwd: "G:/repo" },

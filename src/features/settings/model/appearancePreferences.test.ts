@@ -115,7 +115,7 @@ describe("appearance preferences", () => {
       fileToneMarkup: "warning",
       fileToneDocs: "feature",
       fileToneData: "success",
-      fileToneMedia: "orchestration",
+      fileToneMedia: "teal",
       fileToneArchive: "neutral",
       fileToneFolder: "accent",
       fileToneOther: "neutral",
@@ -125,11 +125,13 @@ describe("appearance preferences", () => {
         transcriptFileRefs: "rainbow",
         fileToneCode: "#ff0000",
         fileToneDocs: "danger",
+        fileToneMedia: "orchestration",
       } as never),
     ).toMatchObject({
       transcriptFileRefs: "colored",
       fileToneCode: "info",
       fileToneDocs: "danger",
+      fileToneMedia: "orchestration",
     });
   });
 

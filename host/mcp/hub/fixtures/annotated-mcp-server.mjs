@@ -35,6 +35,10 @@ createInterface({ input: process.stdin }).on("line", (line) => {
         instructions: "Annotated test server.\nSecond line.",
       });
     case "tools/list":
+      if (process.env.FAKE_MCP_PAGINATED === "1") {
+        if (message.params?.cursor === "second") return reply({ tools: tools.slice(2) });
+        return reply({ tools: tools.slice(0, 2), nextCursor: "second" });
+      }
       return reply({ tools });
     case "tools/call":
       if (message.params.name === "hang") return;
@@ -45,7 +49,17 @@ createInterface({ input: process.stdin }).on("line", (line) => {
             { type: "image", data: "", mimeType: "image/png" },
           ],
         });
-      return reply({ content: [{ type: "text", text: `ok:${process.pid}` }] });
+      return reply({
+        content: [
+          { type: "text", text: `ok:${process.pid}` },
+          {
+            type: "image",
+            mimeType: "image/png",
+            data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aewsAAAAASUVORK5CYII=",
+          },
+        ],
+        structuredContent: { ok: true, values: [1, 2] },
+      });
     default:
       return send({
         jsonrpc: "2.0",

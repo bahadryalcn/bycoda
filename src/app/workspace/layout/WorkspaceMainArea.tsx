@@ -23,6 +23,8 @@ import { useTabHibernation } from "../tabs/useTabHibernation";
 import { useT } from "../../../shared/i18n";
 import { Heading } from "../../../shared/ui/Heading";
 import { useCrewsPageOpen } from "../../../features/crews/model/crewsPage";
+import { ChatIntegrationOpenContext } from "../../../features/sessions/ui/ChatIntegrationOpenContext";
+import type { ChatIntegrationTarget } from "../../../shared/model/integrationLinks";
 
 type DockProps = ComponentProps<typeof ProjectTerminalDock>;
 type PaneTreeProps = ComponentProps<typeof PaneTree>;
@@ -88,6 +90,7 @@ export interface WorkspaceMainAreaProps {
   // Tab / pane tree
   tabs: WorkspaceTab[];
   activeTabId: string;
+  onOpenIntegration: (target: ChatIntegrationTarget, cwd?: string) => void;
   windowTransferPending: boolean;
   movingWindows: Set<string>;
   inboxViewOpen: boolean;
@@ -170,6 +173,7 @@ function WorkspaceMainAreaComponent({
   onTerminalMetaChange,
   tabs,
   activeTabId,
+  onOpenIntegration,
   windowTransferPending,
   movingWindows,
   inboxViewOpen,
@@ -249,6 +253,11 @@ function WorkspaceMainAreaComponent({
     notesViewOpen ||
     serversViewOpen ||
     automationsViewOpen;
+  const integrationEditorVisible = tabs
+    .find((tab) => tab.id === activeTabId)
+    ?.editorPanes.some((pane) =>
+      pane.files.some((file) => file.id === pane.activeFileId && file.integration),
+    );
   return (
     <main className="relative flex min-h-0 min-w-0 flex-1">
       {/* The session workspace's one h1; a routed screen brings its own (NavigationBoundary). */}
@@ -321,54 +330,60 @@ function WorkspaceMainAreaComponent({
                       className="flex h-full min-h-0 min-w-0 flex-1 flex-col"
                     >
                       {isHibernated(tab) ? null : (
-                        <PaneTree
-                          {...sessionPaneProps}
-                          previewSessionId={tab.previewSessionId}
-                          sessionOutlet={
-                            voiceWorkspaceOutlet?.kind === "session"
-                              ? voiceWorkspaceOutlet
-                              : undefined
-                          }
-                          visible={tab.id === activeTabId && !inboxViewOpen}
-                          layout={tab.layout}
-                          maximizedPaneId={
-                            maximizedPane?.tabId === tab.id ? maximizedPane.paneId : null
-                          }
-                          onToggleMaximizePane={onToggleMaximizePane}
-                          editorPanes={tabPanes(tab)}
-                          dirtyFileIds={dirtyFiles}
-                          fileErrorCounts={fileErrorCounts}
-                          focusedId={
-                            tab.id === activeTabId &&
-                            !inboxViewOpen &&
-                            !tab.diffFocused &&
-                            !projectTerminalFocused
-                              ? tab.focusedId
-                              : ""
-                          }
-                          addToChatSessionId={tab.id === activeTabId ? activeSessionId : undefined}
-                          composerFocused={composerFocused && !projectTerminalFocused}
-                          composerFocusToken={composerFocusToken}
-                          onSelectFile={onSelectFileSurface}
-                          onCloseFile={onCloseFile}
-                          onCloseOtherFiles={onCloseOtherFiles}
-                          onOpenInNewWindow={onOpenFileInNewWindow}
-                          onPinFile={onPinFile}
-                          onReorderFiles={onReorderFiles}
-                          onFileDirtyChange={onFileDirtyChange}
-                          onFileErrorCountChange={onFileErrorCountChange}
-                          transcriptPool={transcriptPool}
-                          onRatio={(splitId, index, ratio) =>
-                            onRatio(tab.id, splitId, index, ratio)
-                          }
-                          editorNavigation={editorNavigation}
-                          onUpdatePlan={onUpdatePlan}
-                          onMovePane={onMovePane}
-                          onMoveFile={onMoveFileBetweenPanes}
-                          onDetachPane={onDetachPane}
-                          onPopOutPane={onPopOutPane}
-                          onTerminalMetaChange={onTerminalMetaChange}
-                        />
+                        <ChatIntegrationOpenContext.Provider
+                          value={routeOpen ? null : onOpenIntegration}
+                        >
+                          <PaneTree
+                            {...sessionPaneProps}
+                            previewSessionId={tab.previewSessionId}
+                            sessionOutlet={
+                              voiceWorkspaceOutlet?.kind === "session"
+                                ? voiceWorkspaceOutlet
+                                : undefined
+                            }
+                            visible={tab.id === activeTabId && !inboxViewOpen}
+                            layout={tab.layout}
+                            maximizedPaneId={
+                              maximizedPane?.tabId === tab.id ? maximizedPane.paneId : null
+                            }
+                            onToggleMaximizePane={onToggleMaximizePane}
+                            editorPanes={tabPanes(tab)}
+                            dirtyFileIds={dirtyFiles}
+                            fileErrorCounts={fileErrorCounts}
+                            focusedId={
+                              tab.id === activeTabId &&
+                              !inboxViewOpen &&
+                              !tab.diffFocused &&
+                              !projectTerminalFocused
+                                ? tab.focusedId
+                                : ""
+                            }
+                            addToChatSessionId={
+                              tab.id === activeTabId ? activeSessionId : undefined
+                            }
+                            composerFocused={composerFocused && !projectTerminalFocused}
+                            composerFocusToken={composerFocusToken}
+                            onSelectFile={onSelectFileSurface}
+                            onCloseFile={onCloseFile}
+                            onCloseOtherFiles={onCloseOtherFiles}
+                            onOpenInNewWindow={onOpenFileInNewWindow}
+                            onPinFile={onPinFile}
+                            onReorderFiles={onReorderFiles}
+                            onFileDirtyChange={onFileDirtyChange}
+                            onFileErrorCountChange={onFileErrorCountChange}
+                            transcriptPool={transcriptPool}
+                            onRatio={(splitId, index, ratio) =>
+                              onRatio(tab.id, splitId, index, ratio)
+                            }
+                            editorNavigation={editorNavigation}
+                            onUpdatePlan={onUpdatePlan}
+                            onMovePane={onMovePane}
+                            onMoveFile={onMoveFileBetweenPanes}
+                            onDetachPane={onDetachPane}
+                            onPopOutPane={onPopOutPane}
+                            onTerminalMetaChange={onTerminalMetaChange}
+                          />
+                        </ChatIntegrationOpenContext.Provider>
                       )}
                     </div>
                   </div>
@@ -395,6 +410,7 @@ function WorkspaceMainAreaComponent({
                 !notesViewOpen &&
                 !serversViewOpen &&
                 !automationsViewOpen &&
+                !integrationEditorVisible &&
                 activeLinkedWorkItemPanel?.sessionId === panel.sessionId
               }
               onClose={() => closeLinkedWorkItemPanel(panel.sessionId)}

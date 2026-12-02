@@ -9,7 +9,7 @@
   --file-ref-hue-markup: var(--color-warning);
   --file-ref-hue-docs: var(--color-feature);
   --file-ref-hue-data: var(--color-success);
-  --file-ref-hue-media: var(--color-orchestration);
+  --file-ref-hue-media: var(--color-teal);
   --file-ref-hue-archive: var(--color-content);
   --file-ref-hue-folder: var(--color-accent);
   --file-ref-hue-other: var(--color-content);
@@ -120,6 +120,9 @@
 .file-ref-label {
   min-inline-size: 0;
   overflow-wrap: anywhere;
+}
+[data-file-reference-missing] .file-ref-label {
+  text-decoration-line: line-through;
 }
 /* The line location is a quieter tail: " · L13". */
 .file-ref-location {

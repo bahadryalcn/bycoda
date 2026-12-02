@@ -476,7 +476,14 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
           size="secondary"
           weight="medium"
           leading="normal"
-          text={`${compact && state?.error ? voiceErrorTitle(state.error) : statusText}${state?.working ? ` | ${state.workingStatus || t("Session working")}` : ""}${compact && state?.speakerNotice ? ` | ${state.speakerNotice}` : ""}`}
+          text={[
+            compact && state?.error ? voiceErrorTitle(state.error) : statusText,
+            state?.working && (state.workingStatus || t("Session working")),
+            compact && state?.speechLossNotice,
+            compact && state?.speakerNotice,
+          ]
+            .filter(Boolean)
+            .join(" | ")}
         />
         {!compact && (
           <>
@@ -550,6 +557,15 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
                   )}
                 </>
               )}
+              {state?.speechLossNotice ? (
+                <InlineMessage
+                  tone="warning"
+                  className={styles.feedback}
+                  action={{ label: t("Dismiss"), onClick: () => send("dismissSpeechLossNotice") }}
+                >
+                  {state.speechLossNotice}
+                </InlineMessage>
+              ) : null}
               {state?.speakerNotice ? (
                 <InlineMessage
                   className={styles.feedback}

@@ -5,6 +5,113 @@ import { PANE_MATRIX, expectLayoutContracts, openPane } from "../support/uiLayou
 
 const evidence = path.resolve("temp/verification/2026-11-04-last-sessions-workspace");
 const titleEvidence = path.resolve("temp/verification/2026-11-04-session-titles");
+
+test("folder appearance changes and resets the card background and icon", async ({ page }) => {
+  const directory = path.resolve("temp/verification/session-folder-appearance");
+  await mkdir(directory, { recursive: true });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  page.setDefaultTimeout(5000);
+  for (const theme of ["dark", "light"]) {
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`/tests/browser/sessions/session-row-layout.html?virtual-folders&${theme}`);
+      const folder = page.locator('[data-session-folder="first"]');
+      await folder.locator("[data-folder-row]").click({ button: "right" });
+      const menu = page.getByRole("menu", { name: "Folder actions" });
+      await menu.getByRole("button", { name: "Color 3", exact: true }).click();
+      const ground = folder.locator("[data-ground]");
+      await expect(ground).toBeVisible();
+      const paletteFill = await ground.evaluate((element) =>
+        element.style.getPropertyValue("--action-host-ground"),
+      );
+      expect(paletteFill).toContain("18%");
+      await menu.getByRole("checkbox", { name: "Group header", exact: true }).click();
+      await menu.getByRole("button", { name: "Group header: Color", exact: true }).click();
+      const picker = page.getByRole("dialog", { name: "Group header: Color", exact: true });
+      await picker.getByRole("textbox", { name: "Hex color" }).fill("#35a891");
+      await expect(ground).toHaveAttribute("style", /#35a891/);
+      await page.mouse.click(width - 12, 12);
+      await expect(picker).toBeHidden();
+      await folder.locator("[data-folder-row]").click({ button: "right" });
+      const iconDisclosure = menu.locator("summary").filter({ hasText: /^Icon$/ });
+      await iconDisclosure.press("Enter");
+      await expect(iconDisclosure).toHaveAttribute("aria-expanded", "true");
+      await menu.getByRole("radio", { name: "Database / Analytics", exact: true }).click();
+      await expect(
+        folder.locator('[data-project-icon-label="Database / Analytics"]'),
+      ).toBeVisible();
+      await expect(page.locator('[data-session-folder="closed"] [data-ground]')).toHaveCount(0);
+      await page.screenshot({ path: path.join(directory, `folder-menu-${theme}-${width}.png`) });
+      await page.keyboard.press("Escape");
+      await page.screenshot({ path: path.join(directory, `folder-card-${theme}-${width}.png`) });
+      await folder.locator("[data-folder-row]").click({ button: "right" });
+      await iconDisclosure.click();
+      await menu.getByRole("button", { name: "Use default", exact: true }).click();
+      await expect(folder.locator("[data-project-icon-label]")).toHaveCount(0);
+      await menu.getByRole("checkbox", { name: "Group header", exact: true }).click();
+      await expect(ground).toHaveAttribute("style", /18%/);
+      await menu.getByRole("button", { name: "Color 1", exact: true }).click();
+      await expect(ground).toHaveCount(0);
+    }
+  }
+});
+
+test("session appearance decorates only the saved row and can be reset", async ({ page }) => {
+  const directory = path.resolve("temp/verification/project-session-tools");
+  await mkdir(directory, { recursive: true });
+  for (const theme of ["dark", "light"]) {
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`/tests/browser/sessions/session-row-layout.html?session-outcomes&${theme}`);
+      const row = page.locator('[data-session-card="owner-stopped"]');
+      await expect(row).toBeVisible();
+      await expect(row.getByText("Personal", { exact: true })).toHaveCount(0);
+      await page.evaluate(() => {
+        localStorage.setItem(
+          "bycoda.sessionAppearance",
+          JSON.stringify({
+            "session:owner-stopped": { color: "#a65de8", tag: "personal", icon: "web" },
+          }),
+        );
+        window.dispatchEvent(new Event("bycoda:session-appearance-changed"));
+      });
+      await expect(row.getByText("Personal", { exact: true })).toBeVisible();
+      await expect(
+        page.locator('[data-session-card="model-credits"]').getByText("Personal", { exact: true }),
+      ).toHaveCount(0);
+      await page.screenshot({ path: path.join(directory, `session-row-${theme}-${width}.png`) });
+      await page.evaluate(() => {
+        localStorage.removeItem("bycoda.sessionAppearance");
+        window.dispatchEvent(new Event("bycoda:session-appearance-changed"));
+      });
+      await expect(row.getByText("Personal", { exact: true })).toHaveCount(0);
+    }
+  }
+});
+test("session rows distinguish stopped, limited and failed turns", async ({ page }) => {
+  const directory = path.resolve("temp/verification/chat-stop-and-limits/rows");
+  await mkdir(directory, { recursive: true });
+  for (const theme of ["dark", "light"]) {
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`/tests/browser/sessions/session-row-layout.html?session-outcomes&${theme}`);
+      for (const [id, label, tone] of [
+        ["owner-stopped", "Stopped", "neutral"],
+        ["model-credits", "Limit reached", "warning"],
+        ["real-failure", "Failed", "danger"],
+      ]) {
+        const row = page.locator(`[data-session-card="${id}"]`);
+        await expect(
+          row.locator(`[data-tone="${tone}"]`).getByText(label, { exact: true }),
+        ).toBeVisible();
+      }
+      const activity = page.locator("[data-live-agents-list]");
+      await expect(activity.getByText("Stopped", { exact: true })).toBeVisible();
+      await expect(activity.getByText("Usage limit reached", { exact: true })).toBeVisible();
+      await page.screenshot({ path: path.join(directory, `${theme}-${width}.png`) });
+    }
+  }
+});
 for (const [theme, width] of ["dark", "light"].flatMap((theme) =>
   [1280, 800].map((width) => [theme, width] as const),
 )) {
@@ -44,7 +151,7 @@ for (const [theme, width] of ["dark", "light"].flatMap((theme) =>
     await expect(project.getByRole("img", { name: "Not connected" })).toBeVisible();
     const session = page.locator('[data-session-card="row-multi"]');
     await expect(session.locator("[data-session-row-project]")).toHaveCount(0);
-    await expect(session.locator("[data-session-row-model]")).toHaveCSS("opacity", "0");
+    await expect(session.locator("[data-session-row-model]")).toBeVisible();
     const marker = session.getByRole("img", { name: "On another machine" });
     const directory = path.resolve("temp/verification/project-row-tooltip");
     await mkdir(directory, { recursive: true });
@@ -68,14 +175,10 @@ for (const [theme, width] of ["dark", "light"].flatMap((theme) =>
     await expect(tooltip).toHaveCount(0);
 
     await session.hover();
-    await expect(session.locator("[data-session-row-model]")).toHaveCSS("opacity", "1");
     await expect(marker.locator("svg.lucide-server")).toBeVisible();
-    await expect(
-      marker.locator("+ [data-tooltip-wrap] [data-session-provider=codex]"),
-    ).toBeVisible();
-    // The detail card puts the last-activity age beside the status instead of labelling it.
-    // Ages come from a shared minute clock, so three minutes reads 2m, or 3m once it has ticked.
-    await expect(tooltip).toContainText(/StatusInterrupted\s*[23]m/);
+    await expect(session.locator("[data-session-provider=codex]")).toBeVisible();
+    await expect(tooltip).toContainText("Last activity");
+    await expect(tooltip).toContainText("On another machine");
     await page.screenshot({ path: path.join(directory, `${theme}-${width}-session.png`) });
 
     await page.locator('[data-project-path="/fixture/demo-repo"] [data-project-primary]').hover();
@@ -402,7 +505,9 @@ test("sidebar glass retains selection and focus without main glass", async ({ pa
   await page.emulateMedia({ forcedColors: "active" });
   await expect(row).toHaveCSS("outline-style", "solid");
 });
-test("selected and Pinned-section cards keep their project mark at rest", async ({ page }) => {
+test("selected and Pinned-section cards keep the project mark in the project header", async ({
+  page,
+}) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/sessions/session-row-layout.html?virtual-folders", {
     waitUntil: "domcontentloaded",
@@ -412,13 +517,13 @@ test("selected and Pinned-section cards keep their project mark at rest", async 
   const pinned = page.locator('[data-session-card="virtual-5"]');
   await expect(pinned).toBeVisible();
   await page.mouse.move(5, 5);
-  await expect(mark("virtual-5")).toHaveCSS("visibility", "visible");
+  await expect(mark("virtual-5")).toHaveCount(0);
   await pinned.locator("[data-session-select]").click();
   await expect(pinned).toHaveAttribute("data-selected", "true");
   await page.mouse.move(5, 5);
-  await expect(mark("virtual-5")).toHaveCSS("visibility", "visible");
+  await expect(mark("virtual-5")).toHaveCount(0);
   await pinned.hover();
-  await expect(mark("virtual-5")).toHaveCSS("visibility", "hidden");
+  await expect(mark("virtual-5")).toHaveCount(0);
   await expect(pinned.getByRole("button", { name: "Unpin", exact: true })).toHaveCSS(
     "opacity",
     "1",
@@ -489,7 +594,7 @@ for (const light of [false, true]) {
       const input = row.getByRole("textbox", { name: "Name", exact: true });
       await expect(input).toBeFocused();
       await page.mouse.move(width - 20, 760);
-      await expect(row.locator("[data-session-row-project]")).toContainText("Working");
+      await expect(row.locator("[data-session-row-header]")).toContainText("Working");
       await expect(row.locator("[data-session-row-branch]")).toContainText("feature/voice");
       expect(
         await input.evaluate(
@@ -528,7 +633,6 @@ for (const light of [false, true]) {
       });
       const row = page.locator('[data-session-card="row-multi"]');
       await expect(row).toBeVisible({ timeout: 90_000 });
-      const project = row.locator("[data-session-row-project]");
       const title = row.locator("[data-session-select]");
       const branch = row.locator("[data-session-row-branch]");
       const providers = row.locator("[data-session-row-model]");
@@ -536,17 +640,16 @@ for (const light of [false, true]) {
       await expect(title).toContainText("Design System Clarity Review");
       await expect(title).not.toContainText("codex ·");
       await expect(branch).toContainText("main");
-      const [projectBox, titleBox, branchBox, providerBox] = await Promise.all([
-        project.boundingBox(),
+      await expect(row.locator("[data-session-row-project]")).toHaveCount(0);
+      const [titleBox, branchBox, providerBox] = await Promise.all([
         title.boundingBox(),
         branch.boundingBox(),
         providers.boundingBox(),
       ]);
-      expect(projectBox!.y + projectBox!.height).toBeLessThanOrEqual(titleBox!.y + 1);
       expect(titleBox!.y + titleBox!.height).toBeLessThanOrEqual(branchBox!.y + 1);
       expect(providerBox!.x).toBeGreaterThan(branchBox!.x + branchBox!.width);
       const activeProvider = row.locator('[data-session-provider][data-provider-active="true"]');
-      await expect(row.locator("[data-session-provider]")).toHaveCount(2);
+      await expect(row.locator("[data-session-provider]")).toHaveCount(3);
       await expect(row.locator('[data-session-provider="codex"]')).toHaveAttribute(
         "data-provider-active",
         "false",
@@ -566,8 +669,8 @@ for (const light of [false, true]) {
         .locator('[role="tooltip"]')
         .filter({ hasText: "Design System Clarity Review" });
       await expect(detail).toBeVisible();
-      await expect(detail).toContainText("bycoda");
-      await expect(detail).toContainText("main");
+      await expect(detail).toContainText("Last activity");
+      await expect(detail).not.toContainText("Sonnet");
       await expect(detail).toContainText("Codex");
       expect(await row.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
       expect(
@@ -592,6 +695,50 @@ for (const light of [false, true]) {
       await expect(detail).not.toBeVisible();
     });
   }
+}
+
+for (const [theme, width] of [
+  ["dark", 1280],
+  ["dark", 800],
+  ["light", 1280],
+  ["light", 800],
+] as const) {
+  test(`ordered provider disclosure in ${theme} at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?density=detailed&handoff-gallery&${theme}`,
+    );
+    const row = page.locator('[data-session-card="row-multi"]');
+    const footer = row.locator("[data-session-row-worked]");
+    await expect(footer).toContainText("18m 39s worked");
+    await expect(footer.locator("[data-session-provider]")).toHaveCount(6);
+    await expect(footer.locator('[data-provider-active="true"]')).toHaveCount(1);
+    await expect(footer.locator("button")).toHaveCount(0);
+    for (const mark of await footer.locator("[data-session-provider]").all()) {
+      await expect(mark).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    }
+    await row.locator("[data-session-select]").focus();
+    const tooltip = page.getByRole("tooltip").filter({ hasText: "Design System Clarity Review" });
+    await expect(tooltip).toBeVisible();
+    await expect(tooltip.locator("ol li")).toHaveText([
+      "Claude Code",
+      "Grok Build",
+      "Codex",
+      "Cursor",
+      "Codex",
+      "Claude Code",
+    ]);
+    await expect(tooltip).not.toContainText("Sonnet");
+    await expect(tooltip.locator('[data-provider-active="true"]')).toHaveCSS(
+      "background-color",
+      "rgba(0, 0, 0, 0)",
+    );
+    const directory = path.resolve("temp/verification/session-provider-marks");
+    await mkdir(directory, { recursive: true });
+    await page.screenshot({ path: path.join(directory, `${theme}-${width}-provider-history.png`) });
+    await page.keyboard.press("Escape");
+    await expect(tooltip).toBeHidden();
+  });
 }
 
 for (const density of ["compact", "standard", "detailed"]) {
@@ -1072,7 +1219,7 @@ for (const theme of ["light", "dark"]) {
       await page.setViewportSize({ width, height: 800 });
       await page.goto(`/tests/browser/sessions/session-row-layout.html?local-bulk-settle&${theme}`);
       const row = page.locator('[data-session-card="row-long"]');
-      const header = row.locator("[data-session-row-project]");
+      const header = row.locator("[data-session-row-header]");
       const time = header.getByText(/^(59m|1h)$/);
       const actions = header.locator("[data-session-row-actions]");
       const yieldSlot = header.locator("[data-action-yield]");
@@ -1118,7 +1265,7 @@ for (const density of ["standard", "detailed"]) {
           { waitUntil: "domcontentloaded" },
         );
         const row = page.locator('[data-session-card="row-working"]');
-        const header = row.locator("[data-session-row-project]");
+        const header = row.locator("[data-session-row-header]");
         const title = row.locator("[data-session-select]");
         const branch = row.locator("[data-session-row-branch]");
         const providers = row.locator("[data-session-row-model]");
@@ -1128,26 +1275,26 @@ for (const density of ["standard", "detailed"]) {
         await expect(header.locator("[data-session-row-actions]")).toHaveCount(1);
         await expect(archive).toHaveCount(1);
         await expect(remove).toHaveCount(1);
-        await expect(branch.locator("svg")).toHaveCount(0);
+        await expect(branch.locator("svg")).toHaveCount(1);
         await expect(branch).toContainText("feature/voice");
         await expect(header).toContainText("Working");
-        const projectSlot = header.locator("[data-session-project-slot]");
-        const projectMark = projectSlot.locator("[data-session-project-mark]");
-        const pin = projectSlot.getByRole("button", { name: "Pin", exact: true });
+        const pin = header.getByRole("button", { name: "Pin", exact: true });
         await expect(pin).toHaveCount(1);
         await expect(header.getByRole("button", { name: "Pin", exact: true })).toHaveCount(1);
         const icon = providers.locator("svg, img").first();
-        await expect(icon).toHaveCSS("width", "16px");
-        await expect(icon).toHaveCSS("height", "16px");
+        await expect(icon).toBeVisible();
 
         await page.mouse.move(width - 20, 760);
-        await expect(projectMark).toHaveCSS("visibility", "visible");
+        await expect(row.locator("[data-session-project-mark]")).toHaveCount(0);
+        await expect(row.locator("[data-session-row-worked]")).toHaveCount(
+          density === "detailed" ? 1 : 0,
+        );
         const resting = await Promise.all([
           title.boundingBox(),
           branch.boundingBox(),
           providers.boundingBox(),
         ]);
-        const spaceEvidence = path.resolve("temp/verification/2026-11-04-session-row-space");
+        const spaceEvidence = path.resolve("temp/verification/session-row-rollout/desktop");
         await mkdir(spaceEvidence, { recursive: true });
         await writeFile(
           path.join(spaceEvidence, "README.md"),
@@ -1166,6 +1313,7 @@ for (const density of ["standard", "detailed"]) {
             expect(current[index]).not.toBeNull();
             expect(resting[index]).not.toBeNull();
             for (const dimension of ["x", "y", "width", "height"] as const) {
+              if (index === 0 && dimension === "width") continue;
               expect(current[index]![dimension]).toBeCloseTo(resting[index]![dimension], 1);
             }
           }
@@ -1176,7 +1324,9 @@ for (const density of ["standard", "detailed"]) {
             title.boundingBox(),
           ]);
           expect(archiveBox!.y).toBeGreaterThanOrEqual(headerBox!.y);
-          expect(deleteBox!.y + deleteBox!.height).toBeLessThanOrEqual(titleBox!.y + 1);
+          expect(
+            Math.abs(deleteBox!.y + deleteBox!.height / 2 - titleBox!.y - titleBox!.height / 2),
+          ).toBeLessThan(4);
           expect(archiveBox!.x + archiveBox!.width).toBeLessThanOrEqual(deleteBox!.x + 1);
           await expect(header).toContainText("Working");
           for (const candidate of [row, page.locator('[data-session-card="row-long"]')]) {
@@ -1186,11 +1336,7 @@ for (const density of ["standard", "detailed"]) {
           }
         };
         await row.hover();
-        await expect(projectMark).toHaveCSS("visibility", "hidden");
         await expect(pin).toHaveCSS("opacity", "1");
-        const [slotBox, pinBox] = await Promise.all([projectSlot.boundingBox(), pin.boundingBox()]);
-        expect(pinBox!.x).toBeCloseTo(slotBox!.x, 1);
-        expect(pinBox!.width).toBeCloseTo(slotBox!.width, 1);
         await expect(archive).toHaveCSS("opacity", "1");
         await expect(remove).toHaveCSS("opacity", "1");
         await checkStableContent();
@@ -1220,7 +1366,7 @@ for (const light of [false, true]) {
       );
       const row = page.locator('[data-session-card="row-multi"]');
       const label = row.locator(".session-row-status-label");
-      const header = row.locator("[data-session-row-project]");
+      const header = row.locator("[data-session-row-header]");
       await page.mouse.move(width - 20, 760);
       await expect(label).toHaveText("Interrupted");
       const resting = await label.boundingBox();

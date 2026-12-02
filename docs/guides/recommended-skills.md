@@ -76,6 +76,21 @@ Groups work in the chat composer, the quick composer, a queued message's editor 
 
 AI grouping uses the selected skill grouping provider and model, falling back to the title-generation utility choice. Only skill names and descriptions are sent. Generation returns a proposal; existing groups change only when that proposal is explicitly applied.
 
+## Check skill start cost
+
+In **Settings > Skills**, open **Start cost** and choose a provider. If several
+machines are available, choose the machine that will run the session. The
+project's machine includes the open project's skill folders. Other machines
+show their personal scope.
+
+The estimate counts description characters for eligible skills and lists the
+largest descriptions first. Tokens are approximate, at one token per four
+UTF-8 bytes of description text, rounded up. The startup visibility line
+explains whether the adapter can specify skill paths, observe the provider's
+catalog, or cannot verify startup visibility. A partial estimate counts only
+the metadata the scan could include. Actual prompt usage depends on the
+provider's configuration, packages, startup mode and how it builds context.
+
 ## Organize installed skills
 
 Selecting a skill always opens its rendered **Preview**; choose **Edit** (or **Source** for read-only copies) or **Split** to change the view.

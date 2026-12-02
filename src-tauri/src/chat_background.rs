@@ -154,10 +154,21 @@ fn save_project_chat_background_sync(
 }
 
 #[tauri::command]
-pub async fn save_chat_background(app: AppHandle, source_path: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || save_chat_background_sync(&app, &source_path))
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn save_chat_background(
+    app: AppHandle,
+    source_path: String,
+    root: Option<String>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(root) = root {
+            let path = crate::fs::document_image_path(&expand_home(&root), &source_path)?;
+            crate::file_access::require(&app, &path, false)?;
+            return store_background(&app, &path);
+        }
+        save_chat_background_sync(&app, &source_path)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

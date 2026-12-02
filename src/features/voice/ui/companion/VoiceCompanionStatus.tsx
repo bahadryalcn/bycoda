@@ -1,7 +1,6 @@
 import { Button } from "../../../../shared/ui/Button";
 import { LiveText } from "../../../../shared/ui/LiveText";
 import { Text } from "../../../../shared/ui/Text";
-import { InfoPopover } from "../../../../shared/ui/InfoPopover";
 import { OverflowTooltip } from "../../../../shared/ui/Tooltip";
 import { Square } from "../../../../shared/ui/icons";
 import { t } from "../../../../shared/i18n";
@@ -19,7 +18,6 @@ export function VoiceCompanionStatus({
   face,
   statusText,
   sessionStatusText,
-  privacy,
   yielding,
   caption,
   captionPartial = false,
@@ -34,11 +32,9 @@ export function VoiceCompanionStatus({
   /** Loudness of what the speaker plays. */
   outputLevel?: { readonly current: number };
   /** Whether the orb shows a face while the assistant speaks. */
-  face?: boolean;
+  face?: boolean | "silhouette";
   statusText: string;
   sessionStatusText: string;
-  /** Where audio goes, only when it leaves this computer; empty for local voice. */
-  privacy: string;
   /** The idle orb makes room for an error notice beneath it. */
   yielding?: boolean;
   /** The latest spoken line, shown under the status. */
@@ -94,13 +90,6 @@ export function VoiceCompanionStatus({
                 {work}
               </Text>
             </OverflowTooltip>
-          ) : null}
-          {privacy ? (
-            <div className={styles.meta}>
-              <InfoPopover label={t("Privacy")}>
-                <p>{privacy}</p>
-              </InfoPopover>
-            </div>
           ) : null}
         </div>
       </div>

@@ -187,9 +187,12 @@ export function ModelAccountControl({
   const t = useT();
   const { formatNumber } = useFormat();
   const remaining = useShowRemainingUsage();
+  const source = useModelSource();
   const current = accounts.find((account) => account.id === accountId);
-  const implicitAccount = !current && accountId === DEFAULT_PROVIDER_ACCOUNT_ID;
-  const label = current?.label ?? t("Unavailable Host account");
+  const label =
+    current?.label ??
+    (source.accounts === undefined ? t("Removed account") : t("Unavailable Host account"));
+  const showListTitle = !accountId || (listOpen && !!current);
   // The default lives on another account: hint at it so the path to it stays visible.
   const elsewhere =
     defaultAccountId && defaultAccountId !== accountId
@@ -213,14 +216,14 @@ export function ModelAccountControl({
       className="min-w-0 flex-1"
       data-model-account-menu
       expanded={listOpen}
-      aria-label={listOpen || implicitAccount ? undefined : name}
-      tooltip={listOpen || implicitAccount ? undefined : name}
+      aria-label={showListTitle ? undefined : name}
+      tooltip={showListTitle ? undefined : name}
       onMouseDown={(event) => event.preventDefault()}
       onClick={onToggleList}
     >
       {!listOpen ? <ModelAccountNumber account={current} /> : null}
       <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1 text-start">
-        {listOpen || implicitAccount ? t("Accounts") : label}
+        {showListTitle ? t("Accounts") : label}
       </Text>
       {!listOpen && elsewhere ? <StatusDot data-model-default-elsewhere /> : null}
       {!listOpen ? <Percent value={current?.usedPercent ?? null} /> : null}

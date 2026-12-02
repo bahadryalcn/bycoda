@@ -2,15 +2,9 @@ import { resolveOnPath } from "../mcp/hub/launch";
 import type { HostStore } from "../store";
 import { bundledBykitPath } from "./bykit-path";
 
-/** Agent instruction block from the bykit contract (SPEC.md); keep it short, it costs tokens per session. */
-export const BYKIT_HINT = [
-  "Never write Python/Node/shell scripts or heredocs that write files (they change line endings); edit with your edit tool or `bykit edit`/`bykit replace`.",
-  "Use bykit for many-result searches (`bykit find`), big files (`bykit read --outline, --symbol, --lines A:B`),",
-  "locale keys (`bykit json DIR --has KEY`, `--missing-in`), SQLite (`bykit sql`), long output (`bykit run -- cmd`),",
-  "long diffs (`bykit diff`), PNGs (`bykit shot A --compare B`).",
-  "Read-only scripts only when no bykit command fits; name the gap in your report.",
-  "Output is paged: narrow by path first, then `--page N`.",
-].join("\n");
+/** Keep the editing guard here. Command options are available from the CLI. */
+export const BYKIT_HINT =
+  "Never write files with scripts or heredocs. Edit with your edit tool or bykit edit/replace to preserve line endings. For large reads or output, see bykit --help and request only the needed page.";
 
 const LOOKUP_DEADLINE_MS = 1_500;
 const CACHE_MS = 60_000;

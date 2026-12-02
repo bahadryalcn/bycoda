@@ -1,3 +1,4 @@
+import { paintAsciiFace } from "./asciiFace";
 import { useEffect, useRef } from "react";
 import { observeResize } from "../../../../shared/lib/observeResize";
 import {
@@ -42,7 +43,7 @@ export function VoiceCallScene({
   level: { readonly current: number };
   outputLevel?: { readonly current: number };
   /** Whether the orb shows a face while the assistant speaks. */
-  face?: boolean;
+  face?: boolean | "silhouette";
   className?: string;
   expanded?: boolean;
   /** "small" is the stage orb making room for a notice; it scales, never reflows. */
@@ -51,6 +52,7 @@ export function VoiceCallScene({
   drawer?: string;
 }) {
   const element = useRef<HTMLCanvasElement>(null);
+  const ascii = useRef({ angle: 0.38, morph: 0 });
   const previousState = useRef<VoiceCallArtworkState>(undefined);
   // Kept across state changes, so each change starts from where the particles are.
   const orbRef = useRef<VoiceOrb>(undefined);
@@ -68,6 +70,8 @@ export function VoiceCallScene({
     const isOrb = part === "orb";
     const first = !orbRef.current;
     const orb = (orbRef.current ??= createVoiceOrb());
+    const silhouette = isOrb && face === "silhouette";
+    const target = Number(state === "thinking" || state === "assistant");
     const calm = state === "muted" || state === "connected" || state === "error";
     const canAnimate = motion && !reduced && windowVisible && (isOrb || !calm);
     let frame: number | undefined;
@@ -88,7 +92,10 @@ export function VoiceCallScene({
       }
     }
     previousState.current = state;
-    if (isOrb && (first || !canAnimate)) orb.settle(state, face);
+    if (isOrb && (first || !canAnimate)) {
+      orb.settle(state, face === true);
+      ascii.current.morph = target;
+    }
 
     const loudness = () => {
       const measured =
@@ -106,12 +113,26 @@ export function VoiceCallScene({
         ? 0.02 * (1 + Math.sin(time * 9))
         : 0;
     };
+    const settled = () =>
+      isOrb &&
+      (silhouette
+        ? (calm || state === "off") && ascii.current.morph === target
+        : orb.still(state, face === true));
     const draw = () => {
       const { width, height } = canvas;
       if (!width || !height) return;
       context.clearRect(0, 0, width, height);
       if (isOrb) {
-        orb.paint(context, width, ink);
+        if (silhouette)
+          paintAsciiFace(
+            context,
+            width,
+            ink,
+            ascii.current.angle,
+            ascii.current.morph,
+            state === "assistant" && canAnimate ? Math.min(1, input * 16) : 0,
+          );
+        else orb.paint(context, width, ink);
         return;
       }
       paintCallBackdrop(context, width, height, state, time, input, expanded);
@@ -130,17 +151,24 @@ export function VoiceCallScene({
     };
     const tick = (now: number) => {
       const interval =
-        isOrb && !orb.resting(state, face) ? ORB_FRAME_INTERVAL : SLOW_FRAME_INTERVAL;
+        isOrb && !silhouette && !orb.resting(state, face === true)
+          ? ORB_FRAME_INTERVAL
+          : SLOW_FRAME_INTERVAL;
       if (now - lastPaint >= interval) {
         // A long gap continues smoothly instead of jumping ahead.
         const seconds = Number.isFinite(lastPaint) ? Math.min(now - lastPaint, 70) / 1000 : 0;
         lastPaint = now;
         time += seconds;
-        if (isOrb) orb.step(seconds, state, loudness(), face);
+        if (silhouette) {
+          ascii.current.angle += seconds * 1.32;
+          const delta = target - ascii.current.morph;
+          ascii.current.morph += Math.sign(delta) * Math.min(Math.abs(delta), seconds / 0.76);
+          input += (loudness() - input) * 0.23;
+        } else if (isOrb) orb.step(seconds, state, loudness(), face === true);
         else input += (loudness() - input) * 0.23;
         draw();
         // Muted and failed calls hold still and cost nothing.
-        if (isOrb && orb.still(state, face)) {
+        if (settled()) {
           stop();
           return;
         }
@@ -150,8 +178,7 @@ export function VoiceCallScene({
     const sync = () => {
       stop();
       lastPaint = -Infinity;
-      const animate =
-        canAnimate && !document.hidden && visible && !covered && !(isOrb && orb.still(state, face));
+      const animate = canAnimate && !document.hidden && visible && !covered && !settled();
       if (animate) {
         canvas.dataset.animating = "true";
         frame = requestAnimationFrame(tick);

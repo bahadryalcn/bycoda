@@ -27,6 +27,16 @@ const organizationPage = {
   },
 };
 export const PROJECT_MANAGEMENT_TOOLS = {
+  "projects.organization.register": object(
+    {
+      requestId: text,
+      mode: { enum: ["existing", "new"] },
+      path: { ...text, description: "Absolute existing folder path. Required for mode existing." },
+      name: { ...text, maxLength: 120, description: "New project name. Required for mode new." },
+      parentPath: { ...text, description: "Optional absolute parent folder for mode new." },
+    },
+    ["requestId", "mode"],
+  ),
   "projects.organization.read": object(organizationPage),
   "projects.organization.status": object(
     {
@@ -47,7 +57,7 @@ export const PROJECT_MANAGEMENT_TOOLS = {
       change: {
         type: "object",
         description:
-          "One existing desktop organization change. Kinds: projectName(name), projectGroup(groupId or null), projectMove(step), groupName(name), groupMove(step), folderCreate(name,sessionIds,parentId), folderName(folderId,name), folderMove(folderId,target), folderOrder(folderIds), sessionMove(sessionId,folderId or null), folderSessions(folderId,sessionIds), sessionOrder(list:loose|pinned,sessionIds). Read the current snapshot first; IDs must be visible in the current project. The desktop validates every field and rejects stale revisions.",
+          "One approved desktop change. Read projects.organization.read for the revision and appearance options. Project: projectName(name), projectGroup(groupId or null), projectMove(step), projectTag(tag), projectIcon(icon), projectColor(color), projectLogo(path), projectChatBackground(path?,emptyOpacity?,sessionOpacity?,scope?,effect?). Group: groupCreate(name), groupName(name,groupId?), groupMove(step), groupColor(groupId,color), groupTag(groupId,tag), groupIcon(groupId,icon). Rail: railBackground(target:project|group,groupId for group,part:header|body,value). Folder: folderCreate(name,sessionIds,parentId), folderName(folderId,name), folderColor(folderId,color), folderIcon(folderId,icon), folderBackground(folderId,value), folderMove(folderId,target), folderOrder(folderIds), folderSessions(folderId,sessionIds). Session: sessionName(sessionId,name), sessionMove(sessionId,folderId or null), sessionOrder(list:loose|pinned,sessionIds), sessionTag(sessionId,tag), sessionIcon(sessionId,icon), sessionColor(sessionId,color), sessionLogo(sessionId,path), sessionRowBackground(sessionId,value), sessionChatBackground(sessionId,path?,emptyOpacity?,sessionOpacity?,scope?,effect?). tag is personal|work|null. color is palette index 0–8, six-digit HEX, or null. icon accepts null to reset. value is {color,opacity} (opacity 0–100) or null. Logo and background paths are working-directory-relative; null clears. Only visible IDs are accepted.",
       },
     },
     ["requestId", "expectedRevision", "change"],

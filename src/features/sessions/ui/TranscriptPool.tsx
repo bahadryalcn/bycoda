@@ -25,6 +25,7 @@ export type TranscriptUiState = {
   virtualAnchorOffset?: number;
   scrollTop?: number;
   bottomFollow?: boolean;
+  releasedPromptId?: string;
   visibleTurnCount?: number;
   firstLoadedTurnId?: string;
   lastLoadedTurnId?: string;

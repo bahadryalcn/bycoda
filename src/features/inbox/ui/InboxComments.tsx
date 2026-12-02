@@ -331,6 +331,7 @@ export function InboxCommentForm({
         <JiraCommentEditor
           key={draftIdentity}
           draftIdentity={draftIdentity}
+          formatted={target === "GitHub"}
           value={draft}
           onChange={setDraft}
           images={jiraEditor ? images : undefined}

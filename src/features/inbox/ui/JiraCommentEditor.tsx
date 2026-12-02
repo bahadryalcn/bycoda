@@ -32,6 +32,7 @@ import {
   type JiraCommentImage,
 } from "../model/jiraCommentDocument";
 import { useRetainedState } from "../../../shared/hooks/useRetainedState";
+import { formattedMarkdown } from "../../sessions/public/ComposerMarkdown";
 
 const commands = [
   ["bold", Bold],
@@ -70,6 +71,7 @@ export function JiraCommentEditor({
   onSubmit,
   autoFocus,
   placeholder,
+  formatted = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -80,6 +82,7 @@ export function JiraCommentEditor({
   onSubmit: () => Promise<void>;
   autoFocus?: boolean;
   placeholder?: string;
+  formatted?: boolean;
 }) {
   useLocale();
   const viewRef: NoteEditorViewRef = useRef(null);
@@ -87,6 +90,7 @@ export function JiraCommentEditor({
   const readPending = useRef(false);
   const [imageError, setImageError] = useRetainedState(`${draftIdentity}:image-error`, "");
   const [reading, setReading] = useRetainedState(`${draftIdentity}:image-reading`, false);
+  const [source, setSource] = useRetainedState(`${draftIdentity}:markdown-source`, false);
   const locked = disabled || reading;
   const lockedReason = reading
     ? t("Reading the image…")
@@ -208,6 +212,69 @@ export function JiraCommentEditor({
   const run = (command: MarkdownCommand) => {
     if (!locked && viewRef.current) runMarkdownCommand(viewRef.current, command);
   };
+  const toolbar = () => (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      <ButtonGroup
+        surface="transparent"
+        className="self-start flex-wrap"
+        aria-label={t("Markdown formatting")}
+      >
+        {commands.map(([command, Icon]) => (
+          <Button
+            key={command}
+            type="button"
+            variant="ghost"
+            size="sm"
+            iconOnly
+            label={commandLabel(command)}
+            disabled={locked}
+            disabledReason={lockedReason}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => run(command)}
+          >
+            <Icon className="icon-sm" />
+          </Button>
+        ))}
+      </ButtonGroup>
+      {onImages ? (
+        <FileField
+          label={t("Images")}
+          hideLabel
+          buttonLabel={t("Insert image")}
+          accept={JIRA_IMAGE_TYPES.join(",")}
+          multiple
+          disabled={locked}
+          onFiles={(files) => {
+            void addFiles(files).catch((error) => setImageError(errorText(error)));
+          }}
+        />
+      ) : null}
+    </div>
+  );
+  const editor = (
+    <div className="min-w-0" inert={locked}>
+      <NoteMarkdownEditor
+        value={value}
+        onChange={onChange}
+        // Notes' Mod+S must never publish a public comment.
+        onSave={() => {}}
+        onPasteImages={
+          onImages
+            ? (files) => {
+                void addFiles(files).catch((error) => setImageError(errorText(error)));
+              }
+            : undefined
+        }
+        viewRef={viewRef}
+        minHeight={64}
+        showLineNumbers={false}
+        label={t("Comment")}
+        autoFocus={autoFocus}
+        placeholder={placeholder}
+        presentation={formatted && !source ? formattedMarkdown : undefined}
+      />
+    </div>
+  );
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Drop zone wrapper; Ctrl+Enter bubbles from the editor textbox, this wrapper is not a focus target.
     <div
@@ -236,71 +303,33 @@ export function JiraCommentEditor({
         );
       }}
     >
-      <InboxCommentPreview
-        draftIdentity={draftIdentity}
-        value={value}
-        toolbar={() => (
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <ButtonGroup
-              surface="transparent"
-              className="self-start flex-wrap"
-              aria-label={t("Markdown formatting")}
+      {formatted ? (
+        <>
+          <div className="flex min-w-0 items-start justify-between gap-2">
+            {toolbar()}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              pressed={source}
+              disabled={locked}
+              disabledReason={lockedReason}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setSource(!source);
+                viewRef.current?.focus();
+              }}
             >
-              {commands.map(([command, Icon]) => (
-                <Button
-                  key={command}
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  label={commandLabel(command)}
-                  disabled={locked}
-                  disabledReason={lockedReason}
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => run(command)}
-                >
-                  <Icon className="icon-sm" />
-                </Button>
-              ))}
-            </ButtonGroup>
-            {onImages ? (
-              <FileField
-                label={t("Images")}
-                hideLabel
-                buttonLabel={t("Insert image")}
-                accept={JIRA_IMAGE_TYPES.join(",")}
-                multiple
-                disabled={locked}
-                onFiles={(files) => {
-                  void addFiles(files).catch((error) => setImageError(errorText(error)));
-                }}
-              />
-            ) : null}
+              {t("Markdown")}
+            </Button>
           </div>
-        )}
-      >
-        <div className="min-w-0" inert={locked}>
-          <NoteMarkdownEditor
-            value={value}
-            onChange={onChange}
-            // Notes' Mod+S must never publish a public comment.
-            onSave={() => {}}
-            onPasteImages={
-              onImages
-                ? (files) => {
-                    void addFiles(files).catch((error) => setImageError(errorText(error)));
-                  }
-                : undefined
-            }
-            viewRef={viewRef}
-            minHeight={64}
-            showLineNumbers={false}
-            label={t("Comment")}
-            autoFocus={autoFocus}
-            placeholder={placeholder}
-          />
-        </div>
-      </InboxCommentPreview>
+          {editor}
+        </>
+      ) : (
+        <InboxCommentPreview draftIdentity={draftIdentity} value={value} toolbar={toolbar}>
+          {editor}
+        </InboxCommentPreview>
+      )}
       {images.length > 0 ? (
         <div className="flex flex-wrap gap-2">
           {images.map((image) => (

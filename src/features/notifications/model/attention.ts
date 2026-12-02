@@ -9,7 +9,7 @@ import { isHiddenDiscussion } from "../../sessions/public/discussionVisibility";
 import { t } from "../../../shared/i18n";
 import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { deriveActivityDock, dockTurnOpen } from "../../sessions/model/activityDock";
-import { isProviderFailureText } from "../../sessions/model/plan";
+import { sessionTurnStatus } from "../../sessions/model/sessionIssue";
 import type { NotificationPermission } from "./notifications";
 
 /** The three moments that reach the user outside the window. */
@@ -19,6 +19,7 @@ export type NotificationPayload = {
   /** Session a click opens. */
   sessionId: string;
   kind: AttentionKind;
+  usageLimited?: boolean;
   title: string;
   subtitle: string;
   body: string;
@@ -72,7 +73,7 @@ export function turnErrorId(session: Pick<Session, "blocks">): string {
   return "";
 }
 
-export type TurnOutcome = "finished" | "failed" | "interrupted";
+export type TurnOutcome = "finished" | "failed" | "interrupted" | "usage-limited";
 
 /**
  * How the turn that just ended went. An error notice, a provider usage-limit
@@ -81,14 +82,9 @@ export type TurnOutcome = "finished" | "failed" | "interrupted";
  */
 export function turnOutcome(session: Session): TurnOutcome {
   const turn = latestTurn(session.blocks);
-  const reply = lastAssistantText(turn);
-  if (
-    session.usageLimit ||
-    turn.some((block) => block.notice === "error") ||
-    isProviderFailureText(reply)
-  ) {
-    return "failed";
-  }
+  const status = sessionTurnStatus({ ...session, busy: false, continuingElsewhere: false });
+  if (status === "stopped") return "interrupted";
+  if (status === "failed" || status === "usage-limited") return status;
   return turn.some((block) => block.notice === "interrupt") ? "interrupted" : "finished";
 }
 
@@ -208,7 +204,7 @@ export function attentionText(
       title: where(
         session.retryMessage && (session.busy || session.continuingElsewhere)
           ? t("Retrying")
-          : session.usageLimit
+          : sessionTurnStatus(session) === "usage-limited"
             ? t("Usage limit reached")
             : t("Failed"),
       ),
@@ -303,6 +299,9 @@ export function decideNotification(
   return {
     sessionId: session.id,
     kind,
+    ...(kind === "failed" && sessionTurnStatus(session) === "usage-limited"
+      ? { usageLimited: true }
+      : {}),
     ...attentionText(session, kind, detail),
     projectName: detail.projectName,
     sessionTitle: sessionDisplayTitle(session.title, session.harness),
@@ -337,7 +336,7 @@ export function coalesceNotifications(items: NotificationPayload[]): Notificatio
   const kinds = new Set(unique.map((item) => item.kind));
   const count = unique.length;
   const title =
-    kinds.size > 1
+    kinds.size > 1 || unique.some((item) => item.usageLimited)
       ? t("{p0} sessions need attention", { p0: count })
       : urgent.kind === "finished"
         ? t("{p0} sessions finished", { p0: count })

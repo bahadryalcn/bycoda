@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { HARNESSES, HARNESS_TITLE } from "../../../src/shared/model/harnessIdentity";
 
 const folder = "temp/verification/2026-11-04-skill-marketplace";
 
@@ -11,6 +12,46 @@ async function discover(page: Page, label = "Discover skills", menu = "New") {
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
 });
+
+for (const theme of ["light", "dark"])
+  for (const width of [1280, 800]) {
+    test(`skill start cost ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/tests/browser/skills/skill-catalog.html?theme=${theme}&startCost`);
+      await page.getByRole("button", { name: "Start cost" }).click();
+      const dialog = page.getByRole("dialog", { name: "Skill start cost" });
+      await expect(
+        dialog.getByText("Partial estimate. Some skill metadata was omitted."),
+      ).toBeVisible();
+      await expect(dialog.getByText("1,296", { exact: true })).toBeVisible();
+      await expect(dialog.getByText("324", { exact: true })).toBeVisible();
+      const table = dialog.getByRole("table", { name: "Skill descriptions by size" });
+      await expect(table.getByRole("row").nth(1)).toContainText("testing-workflow");
+      await expect(table.getByRole("row").nth(2)).toContainText("release-checklist");
+      await expect(table.getByRole("row").nth(3)).toContainText("project-guide");
+      expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true,
+      );
+      await page.screenshot({
+        path: `temp/verification/skills-start-cost/start-cost-${theme}-${width}.png`,
+      });
+
+      await dialog.getByRole("button", { name: /^Provider:/ }).click();
+      await page.getByRole("option", { name: HARNESS_TITLE[HARNESSES[2]], exact: true }).click();
+      await expect(
+        dialog.getByText("This adapter cannot verify which skills the provider loads at startup."),
+      ).toBeVisible();
+      await expect(
+        dialog.getByText("Partial estimate. Some skill metadata was omitted."),
+      ).toHaveCount(0);
+      await dialog.getByRole("button", { name: /^Provider:/ }).click();
+      await page.getByRole("option", { name: HARNESS_TITLE[HARNESSES[5]], exact: true }).click();
+      await expect(
+        dialog.getByText("bycoda passes explicit skill paths when restrictions apply."),
+      ).toBeVisible();
+    });
+  }
+
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800]) {
     test(`catalog ${theme} ${width}`, async ({ page }) => {

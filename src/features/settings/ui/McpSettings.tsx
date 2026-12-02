@@ -5,7 +5,6 @@ import { pathKey } from "../../../shared/lib/paths";
 import { confirmInApp } from "../../../shared/model/appConfirm";
 import { InlineTextAction } from "../../../shared/ui/ActionHost";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
-import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { Button } from "../../../shared/ui/Button";
 import { CollectionFooter, ContinuousList } from "../../../shared/ui/ContinuousList";
 import { CollectionRow } from "../../../shared/ui/CollectionRow";
@@ -22,7 +21,7 @@ import { StatusDot } from "../../../shared/ui/StatusDot";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
-import { Globe, MonitorSmartphone, Plus, RefreshCw, Server, Zap } from "../../../shared/ui/icons";
+import { Globe, MonitorSmartphone, Plus, RefreshCw, Server } from "../../../shared/ui/icons";
 import { useRemoteMachines } from "../../connections/public/connections";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
 import { parseRemotePath, remoteProjectFor } from "../../connections/public/remoteProjects";
@@ -56,7 +55,13 @@ import {
   type McpSettingsSnapshot,
 } from "../model/mcpSettingsCache";
 import { invokeMcpConfig, type RemoteMcpConfigTarget } from "../model/mcpConfigTarget";
-import { AddServerModal, PROVIDERS, scopeDescription, type Provider } from "./McpAddServer";
+import {
+  AddServerModal,
+  PROVIDERS,
+  scopeDescription,
+  type AddedMcpServer,
+  type Provider,
+} from "./McpAddServer";
 import {
   McpServerDetail,
   sourceLabel,
@@ -64,6 +69,7 @@ import {
   statusLabel,
   type McpRowActions,
 } from "./McpServerDetail";
+import { McpBuiltInTools } from "./McpBuiltInTools";
 import styles from "./McpSettings.module.css";
 
 type Scope = McpConnection["scope"];
@@ -252,6 +258,7 @@ function McpConnections({
   );
   const [query, setQuery] = useRetainedState(`${stateKey}:query`, "");
   const [selected, setSelected] = useState<McpCatalogEntry | null>(null);
+  const [added, setAdded] = useState<AddedMcpServer | null>(null);
   const [actionError, setActionError] = useState("");
   const [loading, setLoading] = useState(!cached);
   const [busy, setBusy] = useState("");
@@ -321,6 +328,7 @@ function McpConnections({
       entry,
       (row) => isMcpConnected(row.status),
       (row) => !pendingHealth(row) && needsMcpSignIn(row),
+      entry.hub && hub.checks?.get(entry.hub.name),
     );
   const providerOptions = PROVIDERS.filter((provider) =>
     catalog.some((entry) => entry.configs.some((config) => config.provider === provider)),
@@ -460,7 +468,19 @@ function McpConnections({
     return row ? () => void actions.providerSignIn(row) : undefined;
   }
 
-  const current = selected && catalog.find((entry) => entry.name === selected.name);
+  const current = selected
+    ? catalog.find((entry) => entry.name === selected.name)
+    : added &&
+      catalog.find((entry) =>
+        added.provider === "hub"
+          ? entry.hub?.managed?.name === added.name && entry.hub.managed.scope === added.scope
+          : entry.configs.some(
+              (row) =>
+                row.provider === added.provider &&
+                row.name === added.name &&
+                row.scope === added.scope,
+            ),
+      );
   const open = current ?? selected;
   const policy = hub.loading?.policy;
   const checkingServers = loading || (!!remote && hub.pending);
@@ -590,13 +610,50 @@ function McpConnections({
           {servers.length ? t("Showing the last successful result.") : undefined}
         </InlineError>
       ) : null}
-      {configWarnings.length ? (
+      {configWarnings.length || hub.loading?.discovery?.warnings.length ? (
         <InlineError
-          details={describeMcpConfigWarnings(configWarnings)}
-          retry={{ onRetry: () => void refresh(), pending: loading }}
+          details={[
+            describeMcpConfigWarnings(configWarnings),
+            ...new Set(
+              hub.loading?.discovery?.warnings.map(
+                ({ path, reason }) =>
+                  `${path} — ${reason === "unsupported" ? t("Unsupported MCP configuration") : reason === "invalid" ? t("Invalid configuration") : t("Could not read file")}`,
+              ),
+            ),
+          ]
+            .filter(Boolean)
+            .join("\n")}
+          retry={{ onRetry: () => void refresh(), pending: loading || hub.pending }}
         >
-          {t("Some MCP configuration files could not be read, so their servers are not listed.")}
+          {hub.loading?.discovery?.warnings.length
+            ? t("Some MCP settings could not be imported.")
+            : t("Some MCP configuration files could not be read, so their servers are not listed.")}
         </InlineError>
+      ) : null}
+      {hub.loading?.discovery?.conflicts.length ? (
+        <SettingsFeedback state="warning">
+          {t("Multiple connections found in the same scope. Using the first for {p0}.", {
+            p0: hub.loading.discovery.conflicts.join(", "),
+          })}
+        </SettingsFeedback>
+      ) : null}
+      {hub.loading?.discovery &&
+      (hub.loading.discovery.changed.length || hub.loading.discovery.removed.length) ? (
+        <SettingsFeedback state="warning">
+          {t("Source settings changed or were removed. Keeping the saved connection for {p0}.", {
+            p0: [
+              ...new Set([...hub.loading.discovery.changed, ...hub.loading.discovery.removed]),
+            ].join(", "),
+          })}{" "}
+          {t("Open a server to update or remove it.")}
+        </SettingsFeedback>
+      ) : null}
+      {hub.loading?.nativeMcpMayLoad?.length ? (
+        <SettingsFeedback state="warning">
+          {t("Native MCP loading may still be enabled for {p0}.", {
+            p0: hub.loading.nativeMcpMayLoad.map(sourceLabel).join(", "),
+          })}
+        </SettingsFeedback>
       ) : null}
       {claudeError ? (
         <InlineError details={claudeError}>
@@ -620,7 +677,10 @@ function McpConnections({
             onReset={resetFilters}
             title={t("No MCP servers match your search.")}
           />
-        ) : error || configWarnings.length || (!!remote && hub.error) ? null : (
+        ) : error ||
+          configWarnings.length ||
+          hub.loading?.discovery?.warnings.length ||
+          (!!remote && hub.error) ? null : (
           // With unreadable files the warning above explains the empty list; "none configured" would be false.
           <EmptyState
             size="inline"
@@ -642,16 +702,38 @@ function McpConnections({
                 const signingIn = !!hub.signingIn && hub.signingIn === entry.hub?.name;
                 const signIn =
                   status === "sign-in" || status === "expired" ? quickSignIn(entry) : undefined;
-                const sources = entry.configs.length
-                  ? [
-                      ...new Set(
-                        entry.configs.map(
-                          (config) =>
-                            `${MCP_PROVIDER_LABELS[config.provider]}${config.scope === "user" ? "" : ` (${scopeLabel(config.scope)})`}`,
-                        ),
-                      ),
-                    ]
-                  : (entry.hub?.sources ?? []).map(sourceLabel);
+                const sources = [
+                  ...new Set([
+                    ...entry.configs.map(
+                      (config) =>
+                        `${MCP_PROVIDER_LABELS[config.provider]}${config.scope === "user" ? "" : ` (${scopeLabel(config.scope)})`}`,
+                    ),
+                    ...(entry.hub?.sources ?? []).map(sourceLabel),
+                  ]),
+                ];
+                const account =
+                  entry.hub?.profile ??
+                  (entry.hub?.projectCredentialsConfigured && !globalOnly
+                    ? t("Project credentials")
+                    : entry.hub?.credentialsConfigured
+                      ? t("Saved credentials")
+                      : entry.hub?.oauth === "signed-in"
+                        ? globalOnly || entry.hub.oauthInherited
+                          ? t("Computer account")
+                          : t("Project account")
+                        : undefined);
+                const loading =
+                  status === "off"
+                    ? undefined
+                    : entry.hub?.gatewayClient
+                      ? t("Connects to bycoda")
+                      : !entry.hub
+                        ? undefined
+                        : !entry.hub.directEligible
+                          ? t("Provider connection")
+                          : entry.hub.direct || policy?.mode === "always"
+                            ? t("Starts with session")
+                            : t("When needed");
                 return (
                   <CollectionRow
                     key={entry.name}
@@ -663,21 +745,18 @@ function McpConnections({
                       />
                     }
                     title={mcpEntryLabel(entry)}
-                    secondary={sources.join(" · ")}
-                    trailing={
-                      <>
-                        {entry.hub?.direct && policy?.mode === "onDemand" ? (
-                          <InfoTooltip
-                            label={t("Session startup")}
-                            icon={<Zap aria-hidden className="icon-sm" />}
-                          >
-                            {t("Starts with session")}
-                          </InfoTooltip>
-                        ) : null}
-                        {/* The dot carries the quiet default; only an exception is written. */}
-                        {status === "configured" ? null : statusLabel(status)}
-                      </>
-                    }
+                    secondary={[
+                      entry.hub?.connectionScope
+                        ? scopeLabel(entry.hub.connectionScope)
+                        : undefined,
+                      entry.hub?.overridesGlobal ? t("Overrides global connection") : undefined,
+                      ...sources,
+                      account,
+                      loading,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                    trailing={status === "configured" ? undefined : statusLabel(status)}
                     action={
                       signingIn && hub.cancelSignIn ? (
                         <InlineTextAction reveal="always" onClick={hub.cancelSignIn}>
@@ -693,7 +772,10 @@ function McpConnections({
                         </InlineTextAction>
                       ) : undefined
                     }
-                    onOpen={() => setSelected(entry)}
+                    onOpen={() => {
+                      setAdded(null);
+                      setSelected(entry);
+                    }}
                     primary={{ "aria-label": t("Open {p0}", { p0: mcpEntryLabel(entry) }) }}
                   />
                 );
@@ -714,6 +796,11 @@ function McpConnections({
           secondaryAction={{ label: t("Dismiss"), onClick: hub.dismissError }}
         />
       ) : null}
+      <McpBuiltInTools
+        key={stateKey}
+        sessions={hub.error ? undefined : hub.loading?.builtInSessions}
+        pending={hub.pending}
+      />
       <Group
         title={t("Session startup")}
         description={t("Applies to new sessions on {p0}.", { p0: machineName })}
@@ -733,8 +820,8 @@ function McpConnections({
           label={t("Start MCP servers")}
           description={
             policy?.mode === "always"
-              ? t("All servers start when a session opens.")
-              : t("A server starts the first time a session uses one of its tools.")
+              ? t("Eligible servers start with new sessions.")
+              : t("The Host starts servers when requested.")
           }
           descriptionVisible
           info={t("Open a server to start just that one with every session.")}
@@ -774,7 +861,10 @@ function McpConnections({
           hub={hub}
           actions={actions}
           stale={!current}
-          onClose={() => setSelected(null)}
+          onClose={() => {
+            setAdded(null);
+            setSelected(null);
+          }}
         />
       ) : null}
       {removeTarget ? (
@@ -849,7 +939,11 @@ function McpConnections({
             providerFilter === "all" || providerFilter === "host" ? "claude" : providerFilter
           }
           onClose={() => setAddOpen(false)}
-          onAdded={() => refresh(true, true)}
+          onAdded={async (server) => {
+            await refresh(true, true);
+            setSelected(null);
+            setAdded(server);
+          }}
         />
       ) : null}
     </div>

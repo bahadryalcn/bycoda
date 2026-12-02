@@ -415,8 +415,9 @@ repositories** filter shows each `owner/repo` once, even when several checkouts
 point to it. Forks and upstream repositories remain separate. Remote-machine
 projects are not scanned by local GitHub commands. Saved checkout filters still
 apply to their repository; clearing a selection also clears its old checkout aliases.
-Non-Git folders and folders without remotes do not block loading. Operational
-failures keep Retry and expandable details while available items remain visible.
+Discovery skips remembered folders that no longer exist, non-Git folders, and
+folders without remotes. Operational failures keep Retry and expandable details
+while available items remain visible.
 
 To link a conversation to a GitHub item, right-click its sidebar row and choose
 **Link GitHub issue or PR**. Search the conversation's repository by title or
@@ -432,9 +433,10 @@ Click it, or focus it and press Enter or Space, to return to the end and resume
 following new messages.
 **Load newer messages** appears when there are newer turns outside the open page
 that are still hidden. It loads the next page of conversation history.
-With **Anchor prompts to top** enabled, the active prompt stays at the top while
-the assistant works. When the turn finishes, the conversation ends at the latest
-reply.
+With **Anchor prompts to top** enabled, a newly sent prompt starts at the top
+while the assistant starts the turn. When work begins, the conversation follows
+the latest activity. **Jump to latest** also releases the prompt anchor, even
+while the assistant is still starting.
 
 On Windows and Linux, scrollbar thumbs appear when you hover over or focus a
 scrolling area. Touch-only devices and high-contrast mode keep them visible.
@@ -602,17 +604,17 @@ including compact details and opening a cited conversation beside the current on
 
 Use the project rail to choose a project or workspace, the sessions list to
 choose a conversation, and the top tabs to switch open work. These keep their
-existing saved widths, layout and density settings. Standard and detailed session
-rows show project identity above the conversation title. Within one project,
-rows keep neutral backgrounds while showing the saved project mark. Pin, Settle,
-Archive and Delete appear in the project header on hover or keyboard focus. Pin replaces
-the project mark beside its name; pinned rows keep the pin visible. Settle, Archive
-and Delete take the place of the idle timestamp. Touch keeps the actions available.
-Status stays at the upper right; hover or keyboard focus hides its word while
-keeping its icon and Working elapsed time. Plain branch text and larger
-provider icons sit below the title without shifting when actions appear.
-Previous providers appear muted; the last provider used retains its color. Hover or focus the title for model, location and handoff
-details. Compact density keeps one-line rows.
+existing saved widths, layout and density settings. Compact shows one line.
+Standard adds branch, applicable computer identity, and provider marks below the
+title. Detailed adds a third line with working time on the left and provider
+marks on the right. Project identity stays in the header of a scoped project list.
+
+Pin, Settle, Archive and Delete appear beside the title on hover or keyboard
+focus. Status stays at the upper right, with its icon and the Working timer
+visible on interaction. The last provider's logo keeps its own colors at the
+front of the stack. Earlier logos are muted. The marks have no added fill.
+Hover or focus a row to see its full title, activity, checkout location and
+provider history in one tooltip.
 
 Interrupted conversations show a yellow warning with an Interrupted label or an
 accessible warning icon in compact rows. Opening a conversation does not clear
@@ -661,6 +663,8 @@ layout unchanged.
 The sidebar shows **Opening…** when a selection takes longer than half a second.
 When available, the last saved page of a local Host conversation can appear while
 the Host confirms the transcript. You can keep typing a draft during this check.
+A local Host update can briefly interrupt these reads. The app retries temporary
+failures and refreshes this computer's views when its Host answers again.
 Local conversations and remote Host conversations keep one window owner, including
 idle tabs. If the owner cannot be verified, opening stops with an error so you can
 retry. Moving tabs keeps the source until the destination confirms receipt;
@@ -691,6 +695,12 @@ row actions and provider or machine icons. Within the selected time range, pinne
 conversations come first, followed by project groups and **No project**.
 The **Settled** shelf comes last. Pinning and settling update the same state used
 by each project's conversation list.
+
+In a session folder's menu, the palette and custom color tint the folder card
+and its icon. Open **Icon** to pick a symbol or restore the default folder
+icon. Under **Background colors**, enable **Group header** to choose a separate
+card color and opacity. Turning off that override restores the accent tint.
+
 Right-click a conversation to pin or rename it, including a conversation without a project,
 regenerate its title, copy identifiers, link a GitHub issue or PR, or schedule a
 reminder for a locally saved conversation. **Select** starts multi-selection across
@@ -847,6 +857,18 @@ or on keyboard focus, can be entered with the pointer, and close with Escape. Ba
 notices, reminders and approval requests stack in one column per screen corner instead of
 overlapping. Closing a failed note save, a failed reminder load or the input capacity notice
 hides only that notice. A new failure, or capacity running out again, shows it again.
+
+Cloud work-item links in chat carry the provider name and reference. Click a GitHub issue or
+pull request, a Jira or Linear issue, a GitLab issue or merge request, or an Azure DevOps
+work item or pull request to read it in an editor tab beside the conversation. Sent tracker
+mentions open the same kind of tab. Open several items, switch between them and close
+them from the file tab strip. The editor uses the connected provider
+and offers a browser action for URL links, including when the connected account cannot
+load the item.
+
+Mail and messaging references copied from Inbox open their conversation in the same
+editor. Service web links such as Gmail, Slack, Google Docs, and Notion show the
+provider and offer the original address in a tab.
 
 While you scroll up to read earlier messages, the message box shrinks to its text
 (one line when empty) to give the conversation more room. Click or tab into it, or

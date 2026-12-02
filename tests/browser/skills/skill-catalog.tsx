@@ -1,10 +1,12 @@
 import { SkillMachinesPanel } from "../../../src/features/skills/ui/SkillMachinesPanel";
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { QueryProvider } from "../../../src/app/QueryProvider";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { SkillsPage } from "../../../src/features/skills/ui/SkillsPage";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
 import { setLanguagePreference } from "../../../src/shared/i18n";
+import { HARNESSES } from "../../../src/shared/model/harnessIdentity";
 import { initAppearancePreferences } from "../../../src/features/settings/model/appearancePreferences";
 import "../../../src/styles/index.css";
 
@@ -14,6 +16,7 @@ const document =
   "---\nname: project-guide\ndescription: Project conventions.\n---\n\n# Project guide\n\nPreserve existing drafts and source ownership.\n";
 const calls: Record<string, unknown>[] = [];
 Object.assign(window, { skillCatalogFixtureCalls: calls });
+if (params.has("startCost")) Object.assign(window, { isTauri: true });
 mockWindows("main");
 mockIPC((command, args = {}) => {
   if (command === "local_host_connect")
@@ -22,12 +25,26 @@ mockIPC((command, args = {}) => {
       name: "This computer",
       localHost: true,
       environmentId: "fixture-local",
+      endpoint: "http://127.0.0.1:1",
     };
   if (command === "remote_request") {
     const request = args as Record<string, unknown>;
     const payload = (request.params ?? {}) as Record<string, unknown>;
     const input = (payload.args ?? {}) as Record<string, unknown>;
     calls.push({ ...payload });
+    if (payload.command === "list_skill_start_costs")
+      return HARNESSES.map((provider, index) => ({
+        provider,
+        certainty: index === 0 ? "observed" : index === 5 ? "controlled" : "unknown",
+        truncated: index === 0,
+        descriptionCharacters: 1296,
+        descriptionBytes: 1296,
+        skills: [
+          { name: "project-guide", descriptionCharacters: 96 },
+          { name: "testing-workflow", descriptionCharacters: 864 },
+          { name: "release-checklist", descriptionCharacters: 336 },
+        ],
+      }));
     if (payload.command === "skill_catalog_install") {
       const result = {
         requestId: input.requestId,
@@ -121,8 +138,10 @@ function MachinePanelFixture() {
 }
 void setLanguagePreference(params.get("lang") === "tr" ? "tr" : "en").then(() => {
   createRoot(window.document.getElementById("root")!).render(
-    <main style={{ display: "flex", height: "100dvh" }}>
-      {params.has("machinePanel") ? <MachinePanelFixture /> : <SkillsPage cwd="/fixture" />}
-    </main>,
+    <QueryProvider>
+      <main style={{ display: "flex", height: "100dvh" }}>
+        {params.has("machinePanel") ? <MachinePanelFixture /> : <SkillsPage cwd="/fixture" />}
+      </main>
+    </QueryProvider>,
   );
 });

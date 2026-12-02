@@ -39,7 +39,7 @@ import {
 import { dispatchCommittedEffect, TransactionEffects } from "./storage/transaction-effects";
 import { ProjectIdentityFence } from "./projects/project-identity-fence";
 import { ChangeSignal } from "./changeSignal";
-import { cachedProviderHistory, carryProviderHistory } from "./sessions/provider-history-cache";
+import { cachedSessionListMetrics, carryProviderHistory } from "./sessions/provider-history-cache";
 import { hostTurnWait } from "./sessions/session-waits";
 import { sessionNotFound } from "./sessions/session-authority";
 import { assistantJobSessionBelongs } from "./assistant/work/assistant-job-scope";
@@ -58,7 +58,12 @@ import {
 } from "./storage/snapshots";
 import { normalizeProjectPath } from "./desktop/project-path";
 import type { DeviceProofBinding, DeviceReplacement } from "./security/device-proof";
-import { isSessionErrorBlock, sessionIssue } from "../src/features/sessions/model/sessionIssue";
+import {
+  isSessionErrorBlock,
+  listedSessionTurnStatus,
+  sessionTurnStatus,
+} from "../src/features/sessions/model/sessionIssue";
+import { isOwnerStopNotice } from "../src/features/sessions/model/turnInterruption";
 import { StoreDatabase } from "./store-db";
 import { initializeNativeDeliveryStore } from "./native-delivery/native-delivery-store";
 import { randomUUID, createHash, randomBytes } from "node:crypto";
@@ -103,8 +108,17 @@ const hasCurrentSummaryFields = (cached: HostSessionSummary): boolean =>
   (!cached.needsInput || cached.inputKind !== undefined) &&
   cached.providerSessionId !== undefined &&
   cached.providerHistory !== undefined &&
+  (!cached.providerHistory.handedOffFrom || cached.providerHistory.stages !== undefined) &&
+  cached.workedMs !== undefined &&
   cached.delegationParent !== undefined &&
-  cached.unread !== undefined;
+  cached.unread !== undefined &&
+  // Older idle rows used a placeholder failure category even when the turn stopped cleanly.
+  !(
+    cached.status === "idle" &&
+    !cached.issue &&
+    cached.widgetContext?.failureCategory === "failed"
+  ) &&
+  (cached.issue !== "failed" || listedSessionTurnStatus(cached) === "failed");
 const SUMMARY_PROJECTS = 512;
 const SUMMARY_ROWS = 100000;
 // The 64 MiB weight budget in `remember` bounds memory. At 32 entries, listing one parent's
@@ -150,11 +164,12 @@ interface PendingWrite {
   timer?: ReturnType<typeof setTimeout>;
 }
 // Persistent ordered aggregate: a content edit copies only O(log blocks) nodes.
-// The four representatives preserve sessionIssue's turn boundary and reply rules.
+// The representatives preserve the turn boundary, including a later steer or answer.
 interface SummaryBlocks {
   left?: SummaryBlocks;
   right?: SummaryBlocks;
   user?: Block;
+  executionPrompt?: Block;
   error?: Block;
   reply?: Block;
   notice?: Block;
@@ -176,6 +191,7 @@ function aggregate(left: SummaryBlocks, right: SummaryBlocks): SummaryBlocks {
     left,
     right,
     user: right.user ?? left.user,
+    executionPrompt: right.executionPrompt ?? left.executionPrompt,
     error: right.error ?? left.error,
     reply: right.reply ?? left.reply,
     notice: right.notice ?? left.notice,
@@ -188,9 +204,11 @@ function aggregate(left: SummaryBlocks, right: SummaryBlocks): SummaryBlocks {
 function blockSummary(block?: Block): SummaryBlocks {
   return {
     user: block?.role === "user" && !block.draft ? block : undefined,
+    executionPrompt:
+      block?.role === "user" && !block.draft && !block.continuationOf ? block : undefined,
     error: block && isSessionErrorBlock(block) ? block : undefined,
     reply: block?.role === "assistant" && block.text.trim() ? block : undefined,
-    notice: block?.notice === "error" ? block : undefined,
+    notice: block && (block.notice === "error" || isOwnerStopNotice(block)) ? block : undefined,
     draft: block?.role === "user" && block.draft ? 1 : 0,
     approval: block?.approval && !block.approval.decided ? 1 : 0,
     shell: block?.shell?.running || block?.shell?.terminationFailed ? 1 : 0,
@@ -3757,14 +3775,15 @@ export function sessionLastActivity(value: HostSession): number {
 export function summary(value: HostSession): HostSessionSummary {
   const blocks = value.session.blocks;
   const { root, positions } = indexBlocks(blocks);
-  const representatives = [...new Set([root.user, root.error, root.reply, root.notice])]
+  const representatives = [
+    ...new Set([root.user, root.executionPrompt, root.error, root.reply, root.notice]),
+  ]
     .filter((block): block is Block => block !== undefined)
     .sort((a, b) => positions.get(a.id)! - positions.get(b.id)!);
   return {
     ...summaryFromBlocks({ ...value, session: { ...value.session, blocks: representatives } }),
     lastActivityAt: sessionLastActivity(value),
-    widgetContext: sessionWidgetContext(value, root.user?.startedAt, root.user?.durationMs),
-    providerHistory: cachedProviderHistory(value.session),
+    ...cachedSessionListMetrics(value.session),
     delegationParent:
       decodeDelegationParent(value.session.modelSettings?.[DELEGATION_PARENT_KEY]) ?? null,
     draft: root.draft > 0,
@@ -3793,7 +3812,8 @@ function summaryInput(
     : { needsInput: false };
 }
 function summaryFromBlocks(value: HostSession): HostSessionSummary {
-  const issue = sessionIssue({ ...value.session, busy: value.status === "running" });
+  const status = sessionTurnStatus({ ...value.session, busy: value.status === "running" });
+  const issue = status === "failed" || status === "retrying" ? status : undefined;
   const turn = value.session.blocks.findLast((block) => block.role === "user" && !block.draft);
   return {
     ...((value.session.managedBy ?? value.managedBy)
@@ -3802,9 +3822,9 @@ function summaryFromBlocks(value: HostSession): HostSessionSummary {
     ...(value.authorityGeneration === undefined
       ? {}
       : { authorityGeneration: value.authorityGeneration }),
-    ...(issue
+    ...(issue || status === "usage-limited"
       ? {
-          issue,
+          ...(issue ? { issue } : {}),
           issueTurnId: turn?.id,
           issueMessage: (
             value.session.retryMessage ||
@@ -3813,6 +3833,7 @@ function summaryFromBlocks(value: HostSession): HostSessionSummary {
           ).slice(0, 500),
         }
       : {}),
+    widgetContext: sessionWidgetContext(value, turn?.startedAt, turn?.durationMs, status),
     projectId: value.projectId,
     revision: value.revision,
     runId: value.runId,

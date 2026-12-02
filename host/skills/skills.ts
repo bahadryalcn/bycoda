@@ -415,7 +415,12 @@ export function claudePluginRoots(
   return roots.sort((a, b) => (a.scope === "project" ? 0 : 1) - (b.scope === "project" ? 0 : 1));
 }
 
-type DiscoveryBudget = { remaining: number; truncated: boolean; stamps: Map<string, string> };
+type DiscoveryBudget = {
+  remaining: number;
+  truncated: boolean;
+  stamps: Map<string, string>;
+  requireCompleteMetadata?: boolean;
+};
 const discoveryStamp = (value: Awaited<ReturnType<typeof lstat>>) =>
   `${value.dev}:${value.ino}:${value.mode}:${value.size}:${value.mtimeMs}:${value.ctimeMs}`;
 async function discoveryStat(path: string, budget: DiscoveryBudget) {
@@ -447,10 +452,11 @@ export async function listHostSkillCandidatesAsync(
   project: string | null,
   home = homedir(),
   provider?: string,
+  options?: { requireCompleteMetadata: boolean },
 ) {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await discoverSkillCandidatesOnce(project, home, provider);
+      return await discoverSkillCandidatesOnce(project, home, provider, options);
     } catch (error) {
       if (!(error instanceof SkillInventoryChangedError) || attempt >= DISCOVERY_ATTEMPTS)
         throw error;
@@ -462,8 +468,14 @@ async function discoverSkillCandidatesOnce(
   project: string | null,
   home: string,
   provider?: string,
+  options?: { requireCompleteMetadata: boolean },
 ) {
-  const budget: DiscoveryBudget = { remaining: 10_000, truncated: false, stamps: new Map() };
+  const budget: DiscoveryBudget = {
+    remaining: 10_000,
+    truncated: false,
+    stamps: new Map(),
+    ...options,
+  };
   const names = new Set<string>();
   const skills: HostSkillCandidate[] = [];
   for await (const skill of listSkillRootsInOrderAsync(project, home, budget)) {
@@ -600,7 +612,10 @@ async function* scanRootAsync(
   let entries: string[];
   try {
     entries = await readdir(root);
-  } catch {
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (budget.requireCompleteMetadata && code !== "ENOENT" && code !== "ENOTDIR")
+      budget.truncated = true;
     return;
   }
   for (const folder of entries) {
@@ -629,15 +644,23 @@ async function* scanRootAsync(
     try {
       text = await readPrefixAsync(file, MAX_FRONTMATTER_BYTES);
     } catch {
+      if (budget.requireCompleteMetadata) budget.truncated = true;
       continue;
     }
+    const incomplete =
+      budget.requireCompleteMetadata &&
+      Buffer.byteLength(text, "utf8") >= MAX_FRONTMATTER_BYTES &&
+      /^\uFEFF?---/.test(text) &&
+      !/\n---/.test(text);
+    // Keep an incomplete record in precedence order so a lower-priority copy cannot replace it.
+    if (incomplete) budget.truncated = true;
     const { name, description } = parseFrontmatter(text, fallback);
     if (!name) continue;
     yield {
       ...(installProvider ? { installProvider } : {}),
-      ...skillInvocationFlags(text),
+      ...(incomplete ? { modelInvocable: false } : skillInvocationFlags(text)),
       name,
-      description,
+      description: incomplete ? "" : description,
       path: file.replace(/\\/g, "/"),
       scope,
       source,

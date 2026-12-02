@@ -11,9 +11,8 @@ import {
   loadRemoteWorkedMs,
 } from "../../features/connections/model/remoteWorkedTime";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
-import { formatRelative } from "../../features/sessions/model/recentSessions";
 
-/** Last activity and total working time for the session detail card. */
+/** Completed work and the current turn's elapsed work in the session detail card. */
 export function SessionDetailTimes({
   session,
   runningSince,
@@ -26,9 +25,10 @@ export function SessionDetailTimes({
   const format = useFormat();
   const now = useMinuteNow();
   const live = useSession(session.id);
-  const loaded = live && !live.historyPartial && !live.historyLoading ? live : undefined;
+  const loaded =
+    live?.cwd === session.cwd && !live.historyPartial && !live.historyLoading ? live : undefined;
   const [stored, setStored] = useState<number | null>(null);
-  const canRead = !loaded && isTauri();
+  const canRead = session.workedMs === undefined && !loaded && isTauri();
   const remote = isRemoteProjectPath(session.cwd);
   useEffect(() => {
     if (!canRead) return;
@@ -45,16 +45,16 @@ export function SessionDetailTimes({
       current = false;
     };
   }, [canRead, remote, session.cwd, session.id]);
-  const finished = loaded ? sessionWorkedMs(loaded) : canRead ? stored : null;
+  const finished = session.workedMs ?? (loaded ? sessionWorkedMs(loaded) : canRead ? stored : null);
   const worked =
     finished === null
       ? null
       : finished + (runningSince !== undefined ? Math.max(0, now - runningSince) : 0);
 
+  if (worked === null) return null;
   return (
     <Text as="div" size="caption" tone="secondary" className="mt-(--ui-space-2) tabular-nums">
-      {formatRelative(session.lastActivityAt ?? session.updatedAt, now)}
-      {worked ? ` · ${t("{p0} worked", { p0: format.formatDuration(worked) })}` : null}
+      {t("{p0} worked", { p0: format.formatDuration(worked) })}
     </Text>
   );
 }

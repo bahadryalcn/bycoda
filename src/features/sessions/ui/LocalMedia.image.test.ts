@@ -7,6 +7,7 @@ import { LOCAL_IMAGE_MAX_BYTES, LocalMedia } from "./LocalMedia";
 const fs = vi.hoisted(() => ({
   prepareLocalFile: vi.fn<(path: string, options?: unknown) => Promise<string>>(),
   readBinaryFile: vi.fn(),
+  statFiles: vi.fn<(paths: string[]) => Promise<{ path: string; mtimeMs: number | null }[]>>(),
 }));
 
 vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (path: string) => `asset:${path}` }));
@@ -14,6 +15,7 @@ vi.mock("../../../platform/tauri/fs", () => ({
   basename: (path: string) => path.split(/[\\/]/).pop() ?? "",
   prepareLocalFile: fs.prepareLocalFile,
   readBinaryFile: fs.readBinaryFile,
+  statFiles: fs.statFiles,
 }));
 
 type Watch = { margin: string; callback: IntersectionObserverCallback; live: boolean };
@@ -54,6 +56,9 @@ beforeEach(() => {
   watches.length = 0;
   fs.prepareLocalFile.mockReset();
   fs.readBinaryFile.mockReset();
+  fs.statFiles
+    .mockReset()
+    .mockImplementation(async (paths) => paths.map((path) => ({ path, mtimeMs: 1 })));
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -77,7 +82,15 @@ it("loads a near image through the size-gated native grant and never reads its b
     expect.objectContaining({ maxBytes: LOCAL_IMAGE_MAX_BYTES }),
   );
   expect(fs.readBinaryFile).not.toHaveBeenCalled();
-  expect(container.querySelector("img")?.getAttribute("src")).toBe("asset:/work/shot.png");
+  const image = container.querySelector("img")!;
+  expect(image.getAttribute("src")).toBe("asset:/work/shot.png");
+  expect(container.textContent).toContain("fallback-card");
+
+  await act(async () => image.dispatchEvent(new Event("load")));
+  expect(container.textContent).not.toContain("fallback-card");
+
+  await act(async () => image.dispatchEvent(new Event("error")));
+  expect(container.textContent).toContain("fallback-card");
 });
 
 it("shows the fallback card for an image the native size gate refuses", async () => {
@@ -87,6 +100,18 @@ it("shows the fallback card for an image the native size gate refuses", async ()
 
   expect(container.querySelector("img")).toBeNull();
   expect(container.textContent).toContain("fallback-card");
+  expect(container.querySelector("[data-file-reference-missing]")).toBeNull();
+});
+
+it("marks the file link when metadata reports a missing image", async () => {
+  fs.prepareLocalFile.mockRejectedValue(new Error("Not a file"));
+  fs.statFiles.mockResolvedValue([{ path: "/work/missing.png", mtimeMs: null }]);
+  await mount("/work/missing.png");
+  await act(async () => report("400px", true));
+
+  expect(container.querySelector("[data-file-reference-missing]")?.textContent).toContain(
+    "fallback-card",
+  );
 });
 
 it("drops the source beyond the wide margin and reloads it when the row returns", async () => {

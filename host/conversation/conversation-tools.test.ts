@@ -310,11 +310,14 @@ describe("Conversation Tools boundary", () => {
         id: 1,
         method: "tools/call",
         params: {
-          name: "conversation_files_write",
+          name: "conversation_tools_call",
           arguments: {
-            path: "large.txt",
-            expectedHash: "a".repeat(64),
-            content: "\n".repeat(200000),
+            id: "conversation:files.write",
+            input: {
+              path: "large.txt",
+              expectedHash: "a".repeat(64),
+              content: "\n".repeat(200000),
+            },
           },
         },
       }) + "\n",
@@ -477,8 +480,11 @@ describe("Conversation Tools boundary", () => {
         id: 1,
         method: "tools/call",
         params: {
-          name: "conversation_devices_preview_status",
-          arguments: { id: "job", includeFrame: true },
+          name: "conversation_tools_call",
+          arguments: {
+            id: "conversation:devices.preview.status",
+            input: { id: "job", includeFrame: true },
+          },
         },
       }) + "\n",
     );
@@ -1023,8 +1029,11 @@ describe("Conversation Tools boundary", () => {
         id: 1,
         method: "tools/call",
         params: {
-          name: "conversation_desktop_screenshot",
-          arguments: { app: "Editor", windowId: "one" },
+          name: "conversation_tools_call",
+          arguments: {
+            id: "conversation:desktop.screenshot",
+            input: { app: "Editor", windowId: "one" },
+          },
         },
       }) + "\n",
     );
@@ -1056,8 +1065,11 @@ describe("Conversation Tools boundary", () => {
           id: 2,
           method: "tools/call",
           params: {
-            name: "conversation_devices_capture",
-            arguments: { deviceId: "ios", machineId: "mac" },
+            name: "conversation_tools_call",
+            arguments: {
+              id: "conversation:devices.capture",
+              input: { deviceId: "ios", machineId: "mac" },
+            },
           },
         }),
         JSON.stringify({
@@ -1072,9 +1084,11 @@ describe("Conversation Tools boundary", () => {
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line));
-    expect(
-      replies[0].result.tools.some((tool: any) => tool.name === "conversation_terminals_write"),
-    ).toBe(true);
+    expect(replies[0].result.tools.map((tool: { name: string }) => tool.name)).toEqual([
+      "conversation_tools_search",
+      "conversation_tools_describe",
+      "conversation_tools_call",
+    ]);
     expect(replies[1].result.content[0]).toEqual({
       type: "image",
       data: "aGVsbG8=",

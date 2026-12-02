@@ -35,7 +35,7 @@ it("gives OpenCode an inline config environment and untouched arguments", async 
     launchArgs: ["acp"],
     launchEnv: { OPENCODE_CONFIG_CONTENT: "{}" },
   });
-  expect(vi.mocked(opencodeLaunchEnv)).toHaveBeenCalledWith({ servers: [] });
+  expect(vi.mocked(opencodeLaunchEnv)).toHaveBeenCalledWith({ servers: [] }, undefined, 2);
 });
 
 it("leaves other providers alone", async () => {
@@ -45,9 +45,26 @@ it("leaves other providers alone", async () => {
   expect(conversationToolsBridge).not.toHaveBeenCalled();
 });
 
+it("combines Host-owned groups and allows only the core beside existing permission rules", async () => {
+  const conversation = vi.mocked(conversationToolsBridge);
+  conversation.mockResolvedValueOnce({
+    command: "node",
+    args: [],
+    hubGroups: ["social", "runtime-logs"],
+  });
+  const launch = await bridgedLaunch("claude", "session", ["--verbose", "--allowedTools", "Read"]);
+  expect(launch.launchArgs.filter((arg) => arg === "--allowedTools")).toHaveLength(1);
+  expect(launch.launchArgs).toEqual(
+    expect.arrayContaining(["Read", "mcp__bycoda-conversation__conversation_tools_search"]),
+  );
+  expect(launch.launchArgs).not.toContain("mcp__bycoda-conversation__conversation_tools_call");
+  expect(launch.launchArgs).not.toContain("mcp__bycoda-conversation__conversation_tools_describe");
+  expect(launch.launchArgs.some((arg) => arg.startsWith("mcp__bycoda-social__"))).toBe(false);
+});
+
 it("passes the isolated OpenCode compaction override alongside bridge metadata", async () => {
   await bridgedLaunch("opencode", "session", ["serve"], "off");
-  expect(opencodeLaunchEnv).toHaveBeenLastCalledWith({ servers: [] }, "off");
+  expect(opencodeLaunchEnv).toHaveBeenLastCalledWith({ servers: [] }, "off", 1);
 });
 
 it("starts a delegated Claude child with strict MCP and only the conversation bridge", async () => {

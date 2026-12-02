@@ -52,6 +52,7 @@ const FILE_REF_STYLE_LABELS: Record<(typeof FILE_REF_STYLES)[number], () => stri
 const FILE_TONE_LABELS: Record<FileRefTone, () => string> = {
   info: () => t("Blue"),
   success: () => t("Green"),
+  teal: () => t("Teal"),
   warning: () => t("Amber"),
   danger: () => t("Red"),
   feature: () => t("Purple"),

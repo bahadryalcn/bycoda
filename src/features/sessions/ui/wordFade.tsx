@@ -1,5 +1,6 @@
 import type { Element, ElementContent, Root } from "hast";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { requestPacedFrame } from "../../../shared/lib/pacedFrame";
 import { usePresentationVisible } from "./presentationVisibility";
 import { isWordFadeSpace as isSpace, WordFadeSegments } from "./wordFadeSegments";
 
@@ -46,7 +47,8 @@ export const MAX_PACED_TEXT_CHARS = 32 * 1024;
 // All visible replies advance in one browser callback, so React can batch their
 // updates. Keep no idle frame alive once every reply has caught up or unmounted.
 const revealFrames = new Set<(now: number) => boolean>();
-let revealFrame = 0;
+/** Cancels the pending reveal frame; undefined while no loop runs. */
+let cancelRevealFrame: (() => void) | undefined;
 /**
  * The reveal re-renders at most about 24 Hz. Each step re-runs the markdown
  * pipeline on the open block, which is the main cost of a streaming reply. The
@@ -60,32 +62,36 @@ const REVEAL_FRAME_MS = 41;
  */
 export const MAX_FADING_WORDS = 6;
 let lastRevealRun = -Infinity;
+/** The wait for the next step sleeps on a timer; only the due step takes a display frame. */
+function requestRevealFrame() {
+  cancelRevealFrame = requestPacedFrame(runRevealFrame, lastRevealRun + REVEAL_FRAME_MS);
+}
 function runRevealFrame(now: number) {
-  revealFrame = 0;
+  cancelRevealFrame = undefined;
   const since = now - lastRevealRun;
   if (since >= 0 && since < REVEAL_FRAME_MS) {
-    revealFrame = requestAnimationFrame(runRevealFrame);
+    requestRevealFrame();
     return;
   }
   lastRevealRun = now;
   for (const tick of revealFrames) {
     if (!tick(now)) revealFrames.delete(tick);
   }
-  if (revealFrames.size) revealFrame = requestAnimationFrame(runRevealFrame);
+  if (revealFrames.size) requestRevealFrame();
 }
 
 function subscribeRevealFrame(tick: (now: number) => boolean) {
   revealFrames.add(tick);
-  if (!revealFrame) {
+  if (!cancelRevealFrame) {
     // A fresh loop advances on its first frame.
     lastRevealRun = -Infinity;
-    revealFrame = requestAnimationFrame(runRevealFrame);
+    requestRevealFrame();
   }
   return () => {
     revealFrames.delete(tick);
     if (!revealFrames.size) {
-      cancelAnimationFrame(revealFrame);
-      revealFrame = 0;
+      cancelRevealFrame?.();
+      cancelRevealFrame = undefined;
     }
   };
 }

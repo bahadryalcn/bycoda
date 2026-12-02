@@ -238,7 +238,7 @@ export function SessionViewMenu({
   const t = useT();
   const display = useSessionListDisplay();
   const fields = [
-    { id: "showModel" as const, label: t("Show model") },
+    { id: "showModel" as const, label: t("Providers") },
     { id: "showBranch" as const, label: t("Show branch") },
   ];
   const grouping = [

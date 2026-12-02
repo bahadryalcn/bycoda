@@ -1,18 +1,21 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { NoticeLink, type NoticeAction } from "../../../shared/ui/Notice";
 import { useFormat, useT } from "../../../shared/i18n";
 import { Gauge } from "../../../shared/ui/icons";
 import { useMinuteNow } from "../../../shared/hooks/useMinuteNow";
 import type { ProviderAccountProvider } from "../../providers/model/providerAccounts";
 import type { UsageLimit } from "../model/session";
+import { getModelSnapshot, subscribeModels } from "../model/models";
 import { formatUsageLimitResetWith, usageLimitResetDelay } from "../model/usageLimit";
 import { ProviderAccountMenu } from "./ProviderAccountMenu";
 import { NoticeActionButton, TranscriptNotice } from "./TranscriptNotice";
+import { useModelSource } from "./modelSource";
 
 export function UsageLimitNotice({
   limit,
   provider,
   accountId,
+  modelId,
   onResume,
   resumeDisabled,
   onResumeAtReset,
@@ -26,6 +29,7 @@ export function UsageLimitNotice({
   /** Set for claude/codex; with `accountId`, other accounts can take over. */
   provider?: ProviderAccountProvider;
   accountId?: string;
+  modelId?: string;
   onResume?: () => void;
   resumeDisabled?: boolean;
   onResumeAtReset?: (enabled: boolean) => void;
@@ -39,8 +43,22 @@ export function UsageLimitNotice({
 }) {
   const t = useT();
   const format = useFormat();
+  const models = useModelSource();
+  useSyncExternalStore(subscribeModels, getModelSnapshot, getModelSnapshot);
+  const modelCredits = limit.reason === "model-credits";
   const ready = limit.recoveryFrom !== undefined;
-  const resetsAt = ready ? undefined : limit.resetsAt;
+  const resetsAt = ready || modelCredits ? undefined : limit.resetsAt;
+  const canSuggest =
+    modelCredits && !ready && onSwitchModel && provider === "claude" && models.available("claude");
+  const current = canSuggest && modelId ? models.resolve("claude", modelId) : undefined;
+  const currentFamily = current?.name.match(/\b(?:opus|sonnet|haiku|fable)\b/i)?.[0].toLowerCase();
+  const alternatives = canSuggest ? models.modelsFor("claude") : [];
+  const alternative = ["opus", "sonnet", "haiku"]
+    .filter((family) => family !== currentFamily)
+    .map((family) =>
+      alternatives.find((model) => model.name.toLowerCase().split(/\W+/).includes(family)),
+    )
+    .find(Boolean);
   // The minute clock drives the countdown label; it can trail the reset by up to a minute.
   const minuteNow = useMinuteNow(resetsAt != null);
   // Reason: the flip to "Resume" must land at resetsAt itself, so a one-shot deadline timer records it.
@@ -65,17 +83,19 @@ export function UsageLimitNotice({
       : t(
           "The reset time is unknown. If this chat does not resume by itself, try again when the limit has reset.",
         );
-  const resetText = ready
-    ? undefined
-    : resetsAt == null
+  const resetText =
+    resetsAt == null
       ? unknownText
       : waiting
         ? t("Resets {p0}", { p0: formatUsageLimitResetWith(resetsAt, now, t, format) })
         : t("Limit has reset");
+  const creditText = alternative
+    ? t("Try {p0} or choose another model.", { p0: alternative.name })
+    : t("Switch to another model to continue.");
 
   // The toggle names the action it performs: "Cancel auto-resume" while armed, "Resume at reset" to arm.
   const resume: NoticeAction | undefined =
-    !waiting && onResume
+    !waiting && (!modelCredits || ready) && onResume
       ? {
           label: ready ? t("Continue") : resetsAt == null ? t("Try again") : t("Resume"),
           disabled: resumeDisabled,
@@ -89,8 +109,8 @@ export function UsageLimitNotice({
   const primary = resume ?? (!ready ? switchModel : undefined);
   const secondary = resume && !ready ? switchModel : undefined;
   const description = [
-    resetText,
-    !waiting && !onResume ? t("Send a message to continue.") : undefined,
+    ready ? undefined : modelCredits ? creditText : resetText,
+    !waiting && !onResume && !modelCredits ? t("Send a message to continue.") : undefined,
   ]
     .filter(Boolean)
     .join(" ");
@@ -100,7 +120,11 @@ export function UsageLimitNotice({
       data-usage-limit
       kind={ready ? "info" : "warning"}
       icon={ready ? undefined : <Gauge className="icon-md" aria-hidden />}
-      title={ready ? t("Ready to continue") : (title ?? t("Usage limit reached"))}
+      title={
+        ready
+          ? t("Ready to continue")
+          : (title ?? (modelCredits ? t("Usage credits required") : t("Usage limit reached")))
+      }
       detail={description || undefined}
       onDismiss={onDismiss}
       dismissLabel={t("Dismiss usage limit notice")}

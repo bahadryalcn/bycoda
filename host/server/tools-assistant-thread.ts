@@ -30,6 +30,26 @@ import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/mcp-http";
 import { voiceThreadToolAllowed, voiceToolCatalog } from "../voice/voice-tools";
 import type { ServerBindings } from "./bindings";
 import type { HttpToolRequest } from "./http-tool-context";
+
+export function assistantThreadToolAllowed(action: string) {
+  return (
+    isLiveStreamConversationTool(action) ||
+    isModelPoolConversationTool(action) ||
+    action === "sessions.list" ||
+    action === "sessions.read" ||
+    isRoomPrWatchAction(action) ||
+    isRoomSessionFollowAction(action) ||
+    isRoomNotebookAction(action) ||
+    isRoomWorkspaceAction(action) ||
+    !!threadCrewAction(action) ||
+    THREAD_WORK_ACTIONS.has(action) ||
+    isManagementAction(action) ||
+    isDesktopControlConversationTool(action) ||
+    /^(notes|inbox)\./.test(action) ||
+    action === "host.limits.status" ||
+    action === "shell.profiles"
+  );
+}
 export async function handleAssistantThreadTools(
   dependencies: Pick<
     ServerBindings,
@@ -129,7 +149,13 @@ export async function handleAssistantThreadTools(
         if (isModelPoolConversationTool(action))
           return callModelPoolTool(action, args, dependencies.conversationThreadWork.pool);
         if (["tools.search", "tools.describe", "tools.status"].includes(action))
-          return managedDiscoveryResult(action, args, managedMcpCatalog());
+          return managedDiscoveryResult(
+            action,
+            args,
+            managedMcpCatalog().filter(
+              (tool) => tool.group === "conversation" && assistantThreadToolAllowed(tool.action),
+            ),
+          );
         if (action === "sessions.list") {
           const { list } = await dependencies.projectSessionList(ports.boundPrincipal.projectId);
           const page = conversationSessionPage(

@@ -268,10 +268,12 @@ import type { UserQuestionReply } from "../../sessions/model/userQuestion";
 import { newRequestId } from "../../../shared/lib/id/requestId";
 
 /** Cloud speech-to-speech providers, signed in through Grok Build or Codex. */
-const REALTIME: Record<"grok" | "openai", { provider: RealtimeProvider; name: string }> = {
-  grok: { provider: "xai", name: "Grok Voice" },
-  openai: { provider: "openai", name: "OpenAI Realtime" },
+const REALTIME: Record<"grok" | "openai", RealtimeProvider> = {
+  grok: "xai",
+  openai: "openai",
 };
+type RealtimeRecoveryReason = "failed" | "rotation" | "settings";
+type VoiceRecoveryOutcome = { outcome: VoiceDroppedTool; canShare: () => boolean };
 
 type SpeechTarget = {
   sessionId?: string;
@@ -449,6 +451,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   // Display only: partial words never reach `transcript`, tools or history.
   const [partialSpeech, setPartialSpeech] = useState<TranscriptUtterance>();
   const [error, setError] = useState("");
+  const [speechLostInLiveCall, setSpeechLostInLiveCall] = useState(false);
   // Not an error: the call works, only on another speaker.
   const [speakerNotice, setSpeakerNotice] = useState({ text: "", device: "" });
   const [microphoneNotice, setMicrophoneNotice] = useState({ text: "", device: "" });
@@ -1153,7 +1156,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     client.current?.silence();
   }
   /** Outcomes of tool calls that finished after their provider session closed. */
-  const droppedTools = useRef<VoiceDroppedTool[]>([]);
+  const droppedTools = useRef<{ outcomes: VoiceRecoveryOutcome[]; publish?: () => void }>({
+    outcomes: [],
+  });
   const recentTurns = useRef<
     { role: "user" | "assistant"; text: string; projectIds?: readonly string[] }[]
   >([]);
@@ -1348,7 +1353,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     )
       return;
     // Only OpenAI confirms playback of out-of-band narration.
-    const receipts = realtime?.provider === "openai";
+    const receipts = realtime === "openai";
     const abort = new AbortController();
     narrationAbort.current = abort;
     const epoch = generation.current;
@@ -1467,7 +1472,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     speakerMuted,
     settings.holdAnnouncements,
     phase,
-    realtime?.provider,
+    realtime,
     narrationDedupe,
     ledger,
   ]);
@@ -1505,7 +1510,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       // No receipt exists on this path: the accepted hand-off is what keeps the Host's later
       // followed-work event from being spoken a second time.
       const handOff = () => narrationDedupe.desktopQueued(update.keys, runtime.speak(update.data));
-      if (realtime?.provider !== "openai" || !runtime.isOutputReady()) return handOff();
+      if (realtime !== "openai" || !runtime.isOutputReady()) return handOff();
       void runtime
         .speakWithReceipt(update.speech, update.id)
         .then((receipt) => {
@@ -2234,6 +2239,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     return result;
   }
   function stopCapture(next: typeof status, preserveDrafts = false) {
+    if (next !== "reconnecting") droppedTools.current = { outcomes: [] };
     setVoiceResultTurn(undefined);
     setPresentedResult(undefined);
     livePresentedVersion.current = undefined;
@@ -2258,6 +2264,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     closeVoiceRuntime();
     audioLevel.current = 0;
     setPlayback(false);
+    setSpeechLostInLiveCall(false);
     setStatus(next);
     setPhase("listening");
     clearHistoryLoadNotice();
@@ -2267,6 +2274,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     setMuted(false);
   }
   function close() {
+    droppedTools.current = { outcomes: [] };
     setVoiceResultTurn(undefined);
     setPresentedResult(undefined);
     livePresentedVersion.current = undefined;
@@ -2296,6 +2304,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     jobs.current.clear();
     history.current.clear();
     setPlayback(false);
+    setSpeechLostInLiveCall(false);
     setStatus("idle");
     setMuted(false);
     setMessage("");
@@ -3513,7 +3522,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   /** Opens the call again: after a failure, for the planned rotation or to apply changed settings. */
   function recoverRealtime(
     provider: RealtimeProvider,
-    reason: "failed" | "rotation" | "settings",
+    reason: RealtimeRecoveryReason,
     code?: string,
   ) {
     const rotation = reason === "rotation";
@@ -3556,7 +3565,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         stopTo("sleeping");
         return;
       }
-      void startRealtime(epoch, provider, true, wasMuted);
+      void startRealtime(epoch, provider, reason, wasMuted);
     };
     recoveryLog.recovering(dropped);
     // Slow retries continue until Stop, sleep, a fatal error or the 30 minute cap.
@@ -3585,10 +3594,12 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   async function startRealtime(
     epoch: number,
     provider: RealtimeProvider,
-    reconnecting = false,
+    recoveryReason?: RealtimeRecoveryReason,
     restoreMuted = false,
   ) {
+    const reconnecting = recoveryReason !== undefined;
     const capturedHistory = activeHistoryBinding.current;
+    const recoveryTools = droppedTools.current;
     // Generated text remains visible, but becomes conversation history only
     // after this exact response has fully played. Unaligned cut text is omitted.
     const pendingReplies = new Map<
@@ -3652,6 +3663,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         },
         transcript: (text) => {
           if (generation.current === epoch) {
+            setSpeechLostInLiveCall(false);
             ownerSpeech.current = text;
             carryWork(text);
             unansweredTurn.current = text;
@@ -3668,8 +3680,12 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
             setTranscript(text);
           }
         },
-        interceptTranscript: (text) =>
-          generation.current !== epoch || interceptSpeech(text) || consumeChoice(text),
+        interceptTranscript: (text) => {
+          if (generation.current !== epoch) return true;
+          const handled = interceptSpeech(text) || consumeChoice(text);
+          if (handled) setSpeechLostInLiveCall(false);
+          return handled;
+        },
         partial: (utterance) => {
           if (!utterance || generation.current === epoch) setPartialSpeech(utterance);
         },
@@ -3695,7 +3711,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         // Arrives after the session closed, so it is not gated on this epoch: the next session
         // learns the outcome as text (tool, request id, status), never a call to run again.
         toolDropped: (outcome) => {
-          droppedTools.current = [...droppedTools.current, outcome].slice(-10);
+          if (droppedTools.current !== recoveryTools || !voiceDisclosureCurrent() || !canShare())
+            return;
+          recoveryTools.outcomes = [...recoveryTools.outcomes, { outcome, canShare }].slice(-10);
+          recoveryTools.publish?.();
         },
         timing: (event) => {
           // Bounded metadata only. This measures scheduled output, not audibility.
@@ -3706,6 +3725,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           if (fatal && details?.recoverable) {
             if (details.speechLost) lostSpeech.current = true;
             recoverRealtime(provider, "failed", details.code);
+            return;
+          }
+          if (!fatal && details?.speechLost) {
+            setSpeechLostInLiveCall(true);
             return;
           }
           if (fatal) close();
@@ -3739,11 +3762,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     voice.setOutputMuted(speakerMutedRef.current);
     if (restoreMuted) voice.mute(true);
     let connectionScope: VoiceHistoryScope | undefined;
+    const canShare = () =>
+      capturedHistory?.current?.() !== false && connectionScope?.current() !== false;
     const disclosureCurrent = () =>
-      generation.current === epoch &&
-      voiceDisclosureCurrent() &&
-      capturedHistory?.current?.() !== false &&
-      (!connectionScope || connectionScope.current());
+      generation.current === epoch && voiceDisclosureCurrent() && canShare();
     let runtimeRegistrationPending = false;
     // Every await before the socket is bounded, so "connecting" always ends in live or an error.
     const step = <T,>(name: string, work: Promise<T>, ms: number, message: string) =>
@@ -3892,7 +3914,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         renewSecret: () => realtimeSecret(provider),
         summary,
         voiceWork,
-        droppedTools: voiceDroppedToolsSeed(droppedTools.current),
         openWork,
         disclosureCurrent,
         ...(microphoneId ? { deviceId: microphoneId } : {}),
@@ -3909,13 +3930,35 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           reconnecting,
           seededWork: voiceSeededWorkCount(voiceWork),
         });
+        const delivered = new WeakSet<VoiceRecoveryOutcome>();
+        recoveryTools.publish = () => {
+          if (!disclosureCurrent()) return;
+          const pending = recoveryTools.outcomes.filter(
+            (entry) => !delivered.has(entry) && entry.canShare(),
+          );
+          if (
+            pending.length &&
+            voice.addRecoveryContext(() =>
+              disclosureCurrent()
+                ? voiceDroppedToolsSeed(
+                    pending.filter((entry) => entry.canShare()).map((entry) => entry.outcome),
+                  )
+                : "",
+            )
+          ) {
+            for (const entry of pending) delivered.add(entry);
+          }
+        };
+        recoveryTools.publish();
+        if (!disclosureCurrent()) return;
         // A review that outlived the old connection belongs to this session now.
         if (reconnecting && pendingJobs.current)
           voice.speak(voiceJobReviewClosedUpdate("reconnected"));
-        // A dropped connection must not swallow the owner's request: ask instead of going silent.
-        // The markers clear on a played reply or new speech, so an unheard notice survives a drop.
-        droppedTools.current = [];
-        if (reconnecting && (unansweredTurn.current || lostSpeech.current)) {
+        if (
+          reconnecting &&
+          (unansweredTurn.current || (recoveryReason === "settings" && lostSpeech.current))
+        ) {
+          // Report accepted work or speech cut short by an explicit settings change.
           const lost = lostSpeech.current;
           const notice = lost
             ? voiceLostSpeechNotice(unansweredTurn.current)
@@ -3923,6 +3966,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
           // Read tools let the model check what happened to earlier work; effect tools stay off.
           voice.speak(notice, false, { readTools: true });
           if (lost) watchLostSpeechNotice(voice, notice, epoch, 1);
+        } else if (reconnecting && lostSpeech.current) {
+          // Another provider turn cannot recover words that never reached transcription.
+          lostSpeech.current = false;
+          setSpeechLostInLiveCall(true);
         }
         // A brief connection must not replenish an endless retry loop.
         stableTimer.current = setTimeout(() => {
@@ -3960,7 +4007,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     recoveryLog.reset();
     unansweredTurn.current = "";
     lostSpeech.current = false;
-    droppedTools.current = [];
+    droppedTools.current = { outcomes: [] };
     setMuted(false);
     noticedSpeakers.current.clear();
     dismissDeviceNotices();
@@ -4072,7 +4119,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     if (generation.current !== epoch) return;
     const mode = loadVoiceSettings().mode;
     // Cloud modes replace local recognition, the reply provider and local speech.
-    if (mode !== "local") return startRealtime(epoch, REALTIME[mode].provider);
+    if (mode !== "local") return startRealtime(epoch, REALTIME[mode]);
     // Prime native voice enumeration before the first response.
     globalThis.speechSynthesis?.getVoices();
     // The reply provider starts in parallel with the local models.
@@ -4285,6 +4332,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     else if (command === "cancelPushToTalk") cancelPushToTalk();
     else if (command === "silence") stopSpeaking();
     else if (command === "dismissError") setError("");
+    else if (command === "dismissSpeechLossNotice") setSpeechLostInLiveCall(false);
     else if (command === "dismissSpeakerNotice") dismissDeviceNotices();
     else if (command === "disconnect") close();
     else if (command === "dock") dock();
@@ -4320,6 +4368,10 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   const shownTranscript = bodyVisible ? transcript : "",
     shownMessage = bodyVisible ? message : "",
     shownError = bodyVisible ? error : "";
+  const speechLossNotice =
+    bodyVisible && status === "live" && speechLostInLiveCall
+      ? t("Some of your speech was lost. Please say it again.")
+      : "";
   // Only for the devices that are still chosen, and only during the call.
   const shownDeviceNotice =
     status === "live" || status === "reconnecting"
@@ -4537,6 +4589,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       message: shownMessage,
       error: shownError,
       notice: historyNotice,
+      speechLossNotice,
       speakerNotice: shownDeviceNotice,
       manualTurnEnd: settings.manualTurnEnd === true,
     },
@@ -4565,6 +4618,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     message: shownMessage,
     transcript: shownTranscript,
     error: shownError || historyNotice,
+    speechLossNotice,
     statusText:
       hearingInput && status === "live" && !muted && !playback && phase === "listening"
         ? t("Sound detected")
@@ -4728,7 +4782,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         working={Boolean(target?.busy)}
         audioLevel={audioLevel}
         outputLevel={outputLevel}
-        face={settings.speakingFace !== false}
+        face={settings.speakingFace ?? true}
         title={identity.title}
         name={identity.name}
         scopeTitle={scopeTitle}
@@ -4749,13 +4803,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         statusText={statusText}
         sessionStatusText={sessionStatusText}
         startDisabled={!target && !props.workspace}
-        privacy={
-          realtime
-            ? t("Voice runs on {p1}. Audio is sent to the provider while voice is on.", {
-                p1: realtime.name,
-              })
-            : ""
-        }
         pushHint={
           status === "live" && muted && pushToTalkBinding
             ? t("Hold {p1} to talk", { p1: pushToTalkBinding })
@@ -4775,6 +4822,8 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         chatTurns={chatTurns}
         error={shownError}
         onDismissError={() => setError("")}
+        speechLossNotice={speechLossNotice}
+        onDismissSpeechLossNotice={() => setSpeechLostInLiveCall(false)}
         speakerNotice={shownDeviceNotice}
         onDismissSpeakerNotice={dismissDeviceNotices}
         liveText={

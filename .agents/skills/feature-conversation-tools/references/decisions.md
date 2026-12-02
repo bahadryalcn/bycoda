@@ -168,3 +168,25 @@ preparing a workspace may run setup commands. When in doubt, the owner is asked.
 Operator and Orchestrator have separate switches in `host/engine.ts` (`operatorOn`,
 `orchestratorOn`). The Host announces each capability only while its switch is on. Both are off,
 and each needs its own review.
+
+## Startup guidance (2026-12-02)
+
+Owner request (translated) “Set up everything needed for the most suitable,
+lowest-token start so that models solve work the most effective, optimal way.
+Look at how the best orchestration tools do it, work out how we can do it better,
+and do it.”
+
+Implementation interpretation. Start with ordinary coding tools. Give each
+available capability a task trigger, keep action-specific instructions beside
+the action, and deliver shared guidance once per session. Use only bounded
+examples in the startup payload and discover the current inventory as needed.
+
+## Shared Hub core (2026-12-02)
+
+> heryerde küçük çekirdek en z token ve aynı olsun. araçları da listeleyip arayıp kullanması için bycoda hub tooları verelim. akıllı arama yaptırabilelim yani
+
+> başlangıç token ı önemli çünkü
+
+Implementation interpretation. Publish one search, describe and call contract
+across providers. Rank matches in the authenticated catalog, include usable
+schemas when they fit, and keep startup text to decisions that precede discovery.

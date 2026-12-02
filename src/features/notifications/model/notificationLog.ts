@@ -97,6 +97,7 @@ export function logOwnerRequest(entry: {
  */
 export function logNotification(entry: {
   kind: Exclude<NotificationHistoryKind, "approval" | "question" | "owner">;
+  tone?: NotificationHistoryEntry["tone"];
   key: string;
   title: string;
   label: string;
@@ -120,6 +121,7 @@ export function logNotification(entry: {
       ? lockedNotificationText()
       : distinctLabel(entry.title, entry.label).slice(0, 2000),
     kind: entry.kind,
+    ...(entry.tone ? { tone: entry.tone } : {}),
     occurredAt: entry.occurredAt,
     ...(entry.announcedAt !== undefined && entry.announcedAt > entry.occurredAt
       ? { announcedAt: entry.announcedAt }

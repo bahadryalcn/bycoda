@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { fileURLToPath } from "node:url";
 
 export default defineConfig({
   testDir: "..",
@@ -31,8 +32,9 @@ export default defineConfig({
     { name: "webkit", use: { browserName: "webkit" } },
   ],
   webServer: {
+    cwd: fileURLToPath(new URL("../../..", import.meta.url)),
     command:
-      "pnpm exec vite build --config tests/browser/chat/vite.transcript.config.ts && pnpm exec vite preview --config tests/browser/chat/vite.transcript.config.ts",
+      "pnpm exec vp build --config tests/browser/chat/vite.transcript.config.ts && pnpm exec vp preview --config tests/browser/chat/vite.transcript.config.ts",
     url: "http://127.0.0.1:1435/tests/browser/chat/transcript.html",
     reuseExistingServer: false,
     // The fixture pages are built before they are served; a cold build outlasts the 60 s default.

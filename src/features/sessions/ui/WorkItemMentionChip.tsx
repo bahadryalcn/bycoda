@@ -17,6 +17,8 @@ import {
   type InboxItem,
 } from "../../inbox/public/workItemMentions";
 import { workItemMentionMeta } from "./ComposerWorkItemMentionRow";
+import { WORK_ITEM_PROVIDER_NAMES } from "../../../shared/model/workItemLinks";
+import { ChatIntegrationOpenContext } from "./ChatIntegrationOpenContext";
 import styles from "./WorkItemMentionChip.module.css";
 
 /** Project folder that transcript work-item chips resolve their tokens against. */
@@ -134,9 +136,10 @@ export function WorkItemMentionCard({
 /** A sent `@jira:KEY` token: provider mark and ref; the alias stays in the DOM for copying. */
 export function WorkItemMentionChip({ token }: { token: string }) {
   const cwd = useContext(WorkItemMentionCwd);
+  const openWorkItem = useContext(ChatIntegrationOpenContext);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const mention = parseWorkItemMentionToken(token);
-  if (!mention || !cwd) {
+  if (!mention || (!cwd && !openWorkItem)) {
     if (mention) {
       return (
         <Badge
@@ -157,6 +160,7 @@ export function WorkItemMentionChip({ token }: { token: string }) {
     );
   }
   const alias = token.slice(0, token.length - mention.ref.length);
+  const provider = WORK_ITEM_PROVIDER_NAMES[mention.provider];
   return (
     <>
       <Button
@@ -164,10 +168,15 @@ export function WorkItemMentionChip({ token }: { token: string }) {
         layout="text"
         motion="none"
         type="button"
-        aria-expanded={Boolean(anchor)}
+        aria-label={`${provider} · ${mention.ref}`}
+        aria-expanded={openWorkItem ? undefined : Boolean(anchor)}
         onClick={(event) => {
           event.stopPropagation();
-          setAnchor(event.currentTarget);
+          if (openWorkItem) {
+            openWorkItem({ source: "mention", provider: mention.provider, ref: mention.ref }, cwd);
+          } else {
+            setAnchor(event.currentTarget);
+          }
         }}
       >
         <Badge
@@ -178,10 +187,10 @@ export function WorkItemMentionChip({ token }: { token: string }) {
           data-work-item-mention=""
         >
           <span className="sr-only">{alias}</span>
-          {mention.ref}
+          {provider} · {mention.ref}
         </Badge>
       </Button>
-      {anchor ? (
+      {anchor && cwd ? (
         <WorkItemMentionCard
           key={token}
           token={token}

@@ -3,8 +3,7 @@ import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Heading } from "../../../shared/ui/Heading";
 import { Button } from "../../../shared/ui/Button";
-import { Alert } from "../../../shared/ui/Alert";
-import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
+import { InlineError } from "../../../shared/ui/InlineError";
 import { useT } from "../../../shared/i18n";
 import type { HarnessId } from "../model/session";
 import { HARNESS_TITLE } from "../model/session";
@@ -133,13 +132,7 @@ export function ProviderSignInPanel({
         </div>
       ) : null}
       {state === "error" && error ? (
-        <Alert
-          tone="danger"
-          className="mt-2.5 max-w-60"
-          extra={<ErrorDetails title={t("Sign-in failed")} detail={error} />}
-        >
-          {t("Sign-in failed")}
-        </Alert>
+        <InlineError className="mt-2.5 max-w-60" details={error} />
       ) : null}
     </div>
   );

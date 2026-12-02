@@ -3,6 +3,9 @@ import {
   createManagedToolCatalog,
   describeManagedTools,
   managedToolStatus,
+  managedExternalTool,
+  pageHubConnections,
+  searchHubTools,
   searchManagedTools,
   type ToolCatalogEntry,
 } from "./tool-management";
@@ -24,6 +27,64 @@ function tool(
 const text = { type: "string" };
 
 describe("managed tool discovery", () => {
+  it("ranks exact IDs first and favors headless page access for comparable matches", () => {
+    const tools = [
+      ...createManagedToolCatalog("conversation", [
+        tool("browser.read", true, {}, "Read page text"),
+        tool("desktop.snapshot", true, {}, "Read page text"),
+        tool("headless.page", true, {}, "Read page text"),
+      ]),
+      managedExternalTool(
+        "docs",
+        { name: "extract", description: "Read page text", inputSchema: {} },
+        "read",
+      ),
+    ];
+    expect(
+      searchHubTools(tools, { query: "conversation:desktop.snapshot" }).tools[0],
+    ).toMatchObject({ id: "conversation:desktop.snapshot", inputSchema: expect.any(Object) });
+    expect(searchHubTools(tools, { query: "page text" }).tools.map(({ id }) => id)).toEqual([
+      "conversation:headless.page",
+      "external:docs:extract",
+      "conversation:browser.read",
+      "conversation:desktop.snapshot",
+    ]);
+  });
+
+  it("continues large schemas and unindexed inventories without dropping entries", () => {
+    const external = managedExternalTool(
+      "docs",
+      {
+        name: "read",
+        description: "A detailed tool ".repeat(300),
+        inputSchema: { description: "large ".repeat(10_000) },
+      },
+      "read",
+    );
+    expect(searchHubTools([external]).tools[0]).toMatchObject({ describe: external.id });
+    let page = describeManagedTools([external], { ids: [external.id] });
+    let document = page.content;
+    while (page.nextCursor) {
+      page = describeManagedTools([external], { ids: [external.id], cursor: page.nextCursor });
+      document += page.content;
+    }
+    expect(JSON.parse(document).tools[0]).toMatchObject({
+      inputSchema: external.inputSchema,
+      description: external.description,
+    });
+    const connections = Array.from({ length: 105 }, (_, index) => ({
+      id: `external:server-${index}`,
+      name: `server-${index}`,
+      indexed: false,
+    }));
+    let inventory = pageHubConnections(connections, undefined);
+    const shown = [...inventory.unindexedConnections];
+    while (inventory.nextConnectionsCursor) {
+      inventory = pageHubConnections(connections, inventory.nextConnectionsCursor);
+      shown.push(...inventory.unindexedConnections);
+    }
+    expect(shown).toEqual(connections);
+  });
   it("describes SSH command approval, same-process recovery and cancellation separately from inventory", () => {
     const entries = createManagedToolCatalog("conversation", [
       tool("servers.ssh.execute", false, { id: text, requestId: text, command: text }),
@@ -130,8 +191,8 @@ describe("managed tool discovery", () => {
     expect(() => searchManagedTools([], { limit: 1.2 })).toThrow();
     expect(() => searchManagedTools([], { query: "x".repeat(201) })).toThrow();
     expect(() => searchManagedTools([], { cursor: "0" })).toThrow("cursor");
-    expect(() => searchManagedTools([], { group: "external" as never })).toThrow(
-      'Unsupported tool group. Expected one of: "conversation", "social", "runtime-logs". Omit group to search all groups; use family for domains such as sessions, providers or browser.',
+    expect(() => searchManagedTools([], { group: "unknown" as never })).toThrow(
+      "Unsupported tool group.",
     );
   });
 

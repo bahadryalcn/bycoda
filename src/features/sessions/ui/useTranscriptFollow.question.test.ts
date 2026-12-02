@@ -21,7 +21,7 @@ let follow: TranscriptFollow | undefined;
 let unregister: () => void;
 
 function Probe() {
-  follow = useTranscriptFollow({ visible: true, lastUserId: undefined });
+  follow = useTranscriptFollow({ visible: true, lastUserId: undefined, anchorTurn: false });
   return null;
 }
 

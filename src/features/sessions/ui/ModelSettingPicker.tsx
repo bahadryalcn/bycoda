@@ -16,7 +16,6 @@ import {
   usePickerList,
 } from "../../../shared/ui/picker";
 import { ArrowLeft, CheckList, Minus } from "../../../shared/ui/icons";
-import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../providers/public/providerAccounts";
 import {
   delegationOptionHarness,
   delegationOptionSelected,
@@ -89,18 +88,26 @@ export function ModelSettingPicker({
           bulk && ref
             ? JSON.stringify([
                 ref.harness,
-                ref.providerAccountId ??
-                  (option.accountLabel ? DEFAULT_PROVIDER_ACCOUNT_ID : undefined),
+                option.exactValue
+                  ? decodeAdvisor(option.exactValue)?.providerAccountId
+                  : ref.providerAccountId,
               ])
             : "",
       };
     });
-  const accountOptions = Array.from(
-    new Map(
-      entries.flatMap(({ accountKey, group }) => (group ? [[accountKey, group] as const] : [])),
+  const accountGroups = new Map(
+    entries.flatMap(({ accountKey, group, option }) =>
+      group ? [[accountKey, { group, number: option.accountNumber }] as const] : [],
     ),
-    ([value, label]) => ({ value, label }),
   );
+  const accountOptions = Array.from(accountGroups, ([value, { group, number }]) => ({
+    value,
+    label:
+      number !== undefined &&
+      [...accountGroups].some(([key, account]) => key !== value && account.group === group)
+        ? `${group} · ${number}`
+        : group,
+  }));
   const shown = entries.filter(
     ({ option, accountKey }) =>
       (!bulk || !accountFilter || accountFilter === accountKey) &&
@@ -125,6 +132,10 @@ export function ModelSettingPicker({
     const { option, group, reason } = entry;
     const picked = delegationOptionSelected(setting, selection, option.value);
     const accountShownInFilter = Boolean(accountFilter && option.accountLabel);
+    let detail = reason;
+    if (!detail) {
+      detail = option.disabled ? t("Loading accounts…") : !bulk ? option.detail : undefined;
+    }
     return {
       value: option.value,
       title:
@@ -142,23 +153,17 @@ export function ModelSettingPicker({
       ),
       meta:
         option.accountNumber !== undefined && !accountShownInFilter ? (
-          <span className="inline-flex items-center gap-1">
-            <ModelAccountNumber account={option} />
-            {!bulk ? option.accountLabel : null}
-          </span>
-        ) : option.followsChat && !bulk ? (
-          // It has no number of its own, but must differ from the rows with a named account.
-          option.accountLabel
+          <ModelAccountNumber account={option} />
         ) : undefined,
-      description: reason ? (
-        <Text size="inherit" tone="inherit" wrap="anywhere">
-          {reason}
-        </Text>
-      ) : option.disabled ? (
-        t("Loading accounts…")
-      ) : bulk ? undefined : (
-        option.detail
-      ),
+      description:
+        [
+          !bulk && (option.accountNumber !== undefined || option.followsChat)
+            ? option.accountLabel
+            : undefined,
+          detail,
+        ]
+          .filter(Boolean)
+          .join(" · ") || undefined,
       group: accountFilter ? undefined : group,
       disabled:
         disabled ||

@@ -1,6 +1,9 @@
 import { createRoot } from "react-dom/client";
+import { useState } from "react";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { InlineVisual } from "../../../src/features/sessions/ui/InlineVisual";
+import { McpAppSubmitContext } from "../../../src/features/sessions/ui/McpAppCard";
+import { TranscriptSessionId } from "../../../src/features/sessions/ui/TranscriptSessionId";
 import { applyThemePreference } from "../../../src/features/settings/model/appearance";
 import { languageReady } from "../../../src/shared/i18n";
 import "../../../src/styles/index.css";
@@ -8,21 +11,24 @@ import "../../../src/styles/index.css";
 const params = new URLSearchParams(location.search);
 localStorage.setItem("bycoda.language", "en");
 mockWindows("inline-visual-fixture");
-const controls = { fail: params.has("error"), calls: [] as string[] };
+const controls = { fail: params.has("error"), calls: [] as string[], sent: [] as string[] };
 Object.assign(window, { inlineVisualFixture: controls });
 mockIPC(
   async (command, args) => {
     if (command === "create_html_preview") {
       controls.calls.push(command);
       if (controls.fail) throw new Error("Preview unavailable. Reload to try again.");
+      const preview = args as { path: string; content: string };
       const response = await fetch("/__inline-preview", {
         method: "POST",
-        body: String((args as { content: string }).content),
+        body: preview.content,
+        headers: { "x-fixture-mcp-app": preview.path.startsWith("mcp-app://") ? "1" : "0" },
       });
       if (!response.ok) throw new Error("Fixture preview transport failed.");
       return response.text();
     }
-    if (command === "inline_visual_read") return JSON.stringify(storedVisual);
+    if (command === "inline_visual_read")
+      return JSON.stringify(params.has("mcp-app") ? storedApp : storedVisual);
     if (command === "close_html_preview") {
       controls.calls.push(command);
       await fetch(`/__inline-preview/${(args as { token: string }).token}`, { method: "DELETE" });
@@ -47,12 +53,80 @@ const storedVisual = {
   height: 260,
   html: `<!doctype html><html><style>.crew{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}.card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px}.card b{display:block;margin-bottom:4px}.card span{color:var(--muted-foreground);font-size:12px}.bar{height:8px;border-radius:4px;background:var(--muted);margin-top:12px;overflow:hidden}.bar i{display:block;height:100%}</style><div class="crew"><div class="card"><b>Main agent</b><span>Plans and edits</span><div class="bar"><i style="width:80%;background:var(--chart-1)"></i></div></div><div class="card"><b>Advisor</b><span>Reviews choices</span><div class="bar"><i style="width:55%;background:var(--chart-2)"></i></div></div><div class="card"><b>Subagents</b><span>Search in parallel</span><div class="bar"><i style="width:35%;background:var(--chart-3)"></i></div></div></div></html>`,
 };
+const storedApp = {
+  title: "Clerk · list_users",
+  height: 240,
+  app: {
+    server: "Clerk",
+    sessionId: "fixture-session",
+    input: { application: "app_fixture" },
+    result: { content: [], structuredContent: { name: "Example Review", id: "user_fixture" } },
+  },
+  html: `<!doctype html><style>
+    table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:8px 12px;border-bottom:1px solid var(--border)}
+    th{color:var(--muted-foreground);font-weight:500}button{font:inherit;background:none;border:0;color:inherit;padding:0;text-align:left;cursor:pointer}
+    button strong,button small{display:block}button small,#status{color:var(--muted-foreground)}#status{margin:6px 12px;font-size:12px}
+  </style><table><thead><tr><th>User</th><th>Last sign-in</th><th>Created</th></tr></thead>
+  <tbody><tr><td><button id="user" disabled><strong></strong><small>review@example.test</small></button></td><td>Never</td><td>Dec 3, 2026</td></tr></tbody></table>
+  <div id="status" role="status"></div><script>
+    const button = document.querySelector('#user');
+    const status = document.querySelector('#status');
+    const post = (message) => parent.postMessage({jsonrpc:'2.0', ...message}, '*');
+    let id = 1;
+    addEventListener('message', ({data}) => {
+      if (data.id === 1 && data.result) post({method:'ui/notifications/initialized'});
+      if (data.method === 'ui/notifications/tool-input') button.dataset.application = data.params.arguments.application;
+      if (data.method === 'ui/notifications/tool-result') {
+        const user = data.params.structuredContent;
+        button.querySelector('strong').textContent = user.name;
+        button.disabled = false;
+        post({method:'ui/notifications/size-changed', params:{height:150}});
+        button.onclick = () => post({id:++id, method:'ui/message', params:{role:'user', content:[{type:'text',text:'Show me the user card for '+user.id+' (application '+button.dataset.application+').'}]}});
+      }
+      if (data.id > 1) status.textContent = data.error ? 'Declined' : 'Accepted';
+    });
+    post({id, method:'ui/initialize', params:{protocolVersion:'2026-01-26'}});
+  </script>`,
+};
 applyThemePreference(params.get("theme") === "light" ? "light" : "dark");
 await languageReady;
 
 const html = `<!doctype html><html lang="en"><meta charset="utf-8"><style>
 :root{--bg:light-dark(#fafaf9,#181818);--text:light-dark(#242422,#e9e9e6);--muted:light-dark(#73736b,#a5a59a);--line:light-dark(#dfdfd8,#383833);--accent:light-dark(#376855,#a9d4ba)}*{box-sizing:border-box}body{margin:0;padding:26px 28px;background:var(--bg);color:var(--text);font:14px/1.55 system-ui}header{display:flex;justify-content:space-between;gap:12px;align-items:start}small{font-size:11px;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}h1{font-size:22px;letter-spacing:-.04em;line-height:1.2;margin:7px 0 9px}p{margin:0;color:var(--muted)}.flow{display:grid;grid-template-columns:1fr 28px 1fr 28px 1fr;align-items:center;margin:27px 0 21px}.step{border-top:2px solid var(--line);padding-top:12px}.step b{display:block;font-size:14px;margin-bottom:3px}.step span{font-size:12px;color:var(--muted)}.arrow{text-align:center;color:var(--muted)}footer{border-top:1px solid var(--line);padding-top:15px;display:flex;gap:16px;justify-content:space-between;align-items:center}button{font:inherit;white-space:nowrap;border:1px solid var(--line);border-radius:7px;background:transparent;color:var(--text);padding:7px 11px;cursor:pointer}button:hover{border-color:var(--accent)}#count{color:var(--accent);font-weight:600}footer p{font-size:12px}@media(max-width:460px){body{padding:20px}.flow{grid-template-columns:1fr;gap:12px;margin:21px 0}.arrow{display:none}.step{padding-top:8px}footer{align-items:start;flex-direction:column;gap:12px}}
 </style><header><div><small>Working with references</small><h1>Keep context attached.</h1><p>A selection becomes a reference you can continue from.</p></div></header><div class="flow"><div class="step"><b>01 · Select</b><span>Choose a useful part of the answer.</span></div><div class="arrow">→</div><div class="step"><b>02 · Comment</b><span>Add what you want to change.</span></div><div class="arrow">→</div><div class="step"><b>03 · Continue</b><span>Send both with the next message.</span></div></div><footer><p>Try the interaction. <span id="count">0 references</span></p><button onclick="const n=Number(this.dataset.n||0)+1;this.dataset.n=n;document.getElementById('count').textContent=n+' reference'+(n===1?'':'s')">Add a reference ↗</button></footer></html>`;
+
+const recordSend = (text: string) => {
+  controls.sent.push(text);
+};
+
+function FixtureAppCard() {
+  const [sessionId, setSessionId] = useState("fixture-session");
+  return (
+    <TranscriptSessionId.Provider value={sessionId}>
+      <McpAppSubmitContext.Provider value={params.has("read-only") ? undefined : recordSend}>
+        <InlineVisual
+          snapshot={{
+            version: 2,
+            id: "a".repeat(64),
+            title: storedApp.title,
+            height: storedApp.height,
+          }}
+        />
+        {params.has("switcher") && (
+          <button
+            type="button"
+            data-fixture-switch
+            onClick={() =>
+              setSessionId((id) => (id === "fixture-session" ? "other-session" : "fixture-session"))
+            }
+          >
+            Switch conversation
+          </button>
+        )}
+      </McpAppSubmitContext.Provider>
+    </TranscriptSessionId.Provider>
+  );
+}
 
 createRoot(document.getElementById("root")!).render(
   <main className="min-h-dvh bg-(--ui-surface) text-content" data-session-drop="fixture-session">
@@ -64,14 +138,20 @@ createRoot(document.getElementById("root")!).render(
         <span>Local fixture</span>
       </header>
       <div className="mb-7 ml-auto max-w-xl rounded-xl bg-(--ui-surface-raised) px-4 py-3 text-ui-body">
-        Show me how selected text and comments stay together in the next message.
+        {params.has("mcp-app")
+          ? "Show the review account."
+          : "Show me how selected text and comments stay together in the next message."}
       </div>
       <article className="min-w-0 flex-1">
         <p className="mb-3 text-ui-caption text-(--ui-text-muted)">bycoda</p>
         <p className="mb-4 text-ui-body leading-relaxed">
-          The reference keeps the original selection and your comment together. Here’s the flow:
+          {params.has("mcp-app")
+            ? "I found the review account in Clerk."
+            : "The reference keeps the original selection and your comment together. Here’s the flow:"}
         </p>
-        {params.has("stored") ? (
+        {params.has("mcp-app") ? (
+          <FixtureAppCard />
+        ) : params.has("stored") ? (
           <InlineVisual
             snapshot={{ version: 2, id: "c".repeat(64), title: "Agent crew", height: 260 }}
           />
@@ -80,10 +160,12 @@ createRoot(document.getElementById("root")!).render(
             snapshot={{ version: 1, title: "From selection to reference", html, height: 340 }}
           />
         )}
-        <p className="mt-4 max-w-2xl text-ui-body leading-relaxed">
-          You can edit the comment before sending. Opening the reference brings you back to the
-          original answer.
-        </p>
+        {!params.has("mcp-app") && (
+          <p className="mt-4 max-w-2xl text-ui-body leading-relaxed">
+            You can edit the comment before sending. Opening the reference brings you back to the
+            original answer.
+          </p>
+        )}
       </article>
       <label className="mt-8 block rounded-xl border border-(--ui-pane-border) bg-(--ui-surface) p-3">
         <span className="sr-only">Message</span>

@@ -8,17 +8,12 @@ import {
   type InboxProvider,
 } from "../../inbox/public/workItemMentions";
 import { fuzzyMatch } from "../../../shared/lib/fuzzy";
+import { WORK_ITEM_PROVIDER_NAMES } from "../../../shared/model/workItemLinks";
 
 export const WORK_ITEM_MENTION_PREFIX = "work-item/";
 export const WORK_ITEM_HINT_PREFIX = "work-item-hint/";
 
-export const WORK_ITEM_PROVIDER_NAMES: Readonly<Record<InboxProvider, string>> = {
-  github: "GitHub",
-  jira: "Jira",
-  linear: "Linear",
-  gitlab: "GitLab",
-  azuredevops: "Azure DevOps",
-};
+export { WORK_ITEM_PROVIDER_NAMES };
 
 export type WorkItemMentionTarget =
   | { kind: "item"; provider: InboxProvider; item: InboxItem; token: string }

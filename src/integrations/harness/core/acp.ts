@@ -7,8 +7,12 @@ import {
 } from "./jsonRpc";
 import { socialAcpServers, socialBridge } from "./socialBridge";
 import { runtimeLogsAcpServers, runtimeLogsBridge } from "./runtimeLogsBridge";
-import { conversationToolsAcpServers, conversationToolsBridge } from "./conversationToolsBridge";
-import type { NativeOutputWork } from "./nativeOutputDelivery";
+import {
+  conversationToolsAcpServers,
+  conversationToolsBridge,
+  hubPermissionScope,
+} from "./conversationToolsBridge";
+import { nativeOutputSink, type NativeOutputWork } from "./nativeOutputDelivery";
 import type { ChildProcessHandle, ChildTurnWriter } from "./child";
 import { homeDir } from "../../../platform/tauri/fs";
 
@@ -51,8 +55,38 @@ export class AcpClient {
     const rpcHandlers: JsonRpcHandlers = {
       onNotification: (method, params, work) =>
         this.handlers.onNotification?.(method, params, work),
-      onRequest: (id, method, params, work) => {
+      onRequest: async (id, method, params, work) => {
         const numeric = typeof id === "number" ? id : Number(id);
+        if (method === "session/request_permission" && params && typeof params === "object") {
+          const request = params as {
+            toolCall?: Record<string, unknown>;
+            tool_call?: Record<string, unknown>;
+            options?: { kind: string; optionId: string }[];
+          };
+          const call = request.toolCall ?? request.tool_call;
+          const name = call?.name;
+          const option = Array.isArray(request.options)
+            ? request.options.find(
+                (entry) => entry.kind === "allow_once" && typeof entry.optionId === "string",
+              )
+            : undefined;
+          const scope =
+            option && typeof name === "string"
+              ? hubPermissionScope(
+                  this.sessionId,
+                  name,
+                  call?.rawInput ?? call?.raw_input ?? call?.input ?? call?.arguments,
+                )
+              : undefined;
+          const resolved = scope instanceof Promise ? await scope : scope;
+          if (option && resolved === "read") {
+            return await nativeOutputSink(work ?? null, () =>
+              this.rpc.respond(numeric, {
+                outcome: { outcome: "selected", optionId: option.optionId },
+              }),
+            )();
+          }
+        }
         return this.handlers.onRequest?.(numeric, method, params, work);
       },
     };
@@ -163,12 +197,20 @@ export class AcpClient {
             mcpServers: [
               ...servers.filter(
                 (server) =>
-                  !(bridge && server?.name === "bycoda-social") &&
-                  !(logs && server?.name === "bycoda-runtime-logs") &&
+                  !(
+                    (bridge || conversation?.hubGroups?.includes("social")) &&
+                    server?.name === "bycoda-social"
+                  ) &&
+                  !(
+                    (logs || conversation?.hubGroups?.includes("runtime-logs")) &&
+                    server?.name === "bycoda-runtime-logs"
+                  ) &&
                   !(conversation && server?.name === "bycoda-conversation"),
               ),
-              ...socialAcpServers(bridge),
-              ...runtimeLogsAcpServers(logs),
+              ...socialAcpServers(conversation?.hubGroups?.includes("social") ? null : bridge),
+              ...runtimeLogsAcpServers(
+                conversation?.hubGroups?.includes("runtime-logs") ? null : logs,
+              ),
               ...conversationToolsAcpServers(conversation),
             ],
           },

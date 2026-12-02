@@ -9,7 +9,11 @@ import type {
   ToolPreviewKind,
   ToolPreviewLine,
 } from "../../../features/sessions/model/session";
-import { bycodaConversationLabel } from "../../../shared/model/bycodaConversationLabels";
+import {
+  BYCODA_ACTION_LABELS,
+  bycodaConversationLabel,
+  bycodaHubTarget,
+} from "../../../shared/model/bycodaConversationLabels";
 import { displayPath } from "../../../shared/lib/paths";
 import { isWebSearchName, searchSourcesFromText } from "../../../shared/model/searchSources";
 import type { HarnessFileChange } from "./types";
@@ -49,6 +53,38 @@ export function extractToolPreview(
     coerceString(tool.name);
   const rawKind = (coerceString(update.kind) ?? coerceString(tool.kind) ?? "").toLowerCase();
   if (isToolSearchName(title) || isToolSearchName(rawKind)) return undefined;
+  const rawInput =
+    update.rawInput ??
+    update.raw_input ??
+    update.input ??
+    update.arguments ??
+    tool.rawInput ??
+    tool.raw_input ??
+    tool.input ??
+    tool.arguments;
+  const hub = [title, coerceString(update.name), coerceString(tool.name), rawKind]
+    .map((name) => ({ name, target: bycodaHubTarget(name, rawInput) }))
+    .find((candidate) => candidate.target);
+  if (hub?.target) {
+    const { action, tool, input } = hub.target;
+    const model = coerceString(input.model);
+    const path = action.startsWith("files.") ? coerceString(input.path) : undefined;
+    return {
+      kind: /^(files|notes)\.(write|create|update|delete|move|rename|copy)$/.test(action)
+        ? "write"
+        : /(?:^|\.)(read|list|get|status|inspect|details)$/.test(action)
+          ? "read"
+          : /(?:^|\.)search(?:Content)?$/.test(action)
+            ? "search"
+            : "other",
+      title: tool,
+      actionTitle: specialToolTitle(hub.name!, rawInput as Record<string, unknown>),
+      ...(path ? { path } : {}),
+      ...(/^agents\.(delegate|consult)$/.test(action) && model && looksLikeToolPath(model)
+        ? { path: model }
+        : {}),
+    };
+  }
   const bycodaTool = bycodaConversationTool(title) ?? bycodaConversationTool(rawKind);
   const inputs = inputRecords(
     update.rawInput ?? update.raw_input ?? update.input,
@@ -367,6 +403,13 @@ function specialToolTitle(name: string, input: Record<string, unknown>): string 
     }
     return query ? `Search tools: ${query}` : "Search tools";
   }
+  const hub = bycodaHubTarget(name, input);
+  if (hub) {
+    const label = specialToolTitle(hub.tool, hub.input);
+    return /^agents\.(delegate|consult)$/.test(hub.action)
+      ? (label ?? BYCODA_ACTION_LABELS[hub.action])
+      : (BYCODA_ACTION_LABELS[hub.action] ?? humanToolName(hub.action.replace(/\./g, "_")));
+  }
   const action = bycodaConversationTool(name);
   if (!action) return undefined;
   if (/agents_(delegate|consult)$/.test(action)) {
@@ -522,6 +565,7 @@ export function mergeToolPreview(next?: ToolPreview, prev?: ToolPreview): ToolPr
   return {
     kind: next.kind || prev.kind,
     title: pickStrong(next.title, prev.title),
+    actionTitle: next.actionTitle ?? prev.actionTitle,
     path: next.path || prev.path,
     fileName: next.fileName || prev.fileName,
     startLine: next.startLine ?? prev.startLine,

@@ -12,6 +12,7 @@ export type { CrewTheme, DiffLayout, FollowUpBehavior } from "./model/settings";
 export type * as modelAppearanceApi from "./public/appearance";
 export type * as uiChatBackgroundMediaApi from "./public/ChatBackgroundMedia";
 export type * as uiBackgroundHistoryApi from "./public/BackgroundHistory";
+export type * as modelBackgroundHistoryApi from "./public/backgroundHistoryModel";
 export type * as modelBackgroundControlApi from "./public/backgroundControl";
 export type * as modelAppearancePreferencesApi from "./public/appearancePreferences";
 export type * as modelApplicationPreferencesControlApi from "./public/applicationPreferencesControl";

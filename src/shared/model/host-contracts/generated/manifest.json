@@ -47943,6 +47943,25 @@
                         "type": "string"
                       },
                       "type": "array"
+                    },
+                    "stages": {
+                      "items": {
+                        "enum": [
+                          "codex",
+                          "claude",
+                          "cursor",
+                          "grok",
+                          "opencode",
+                          "pi",
+                          "omp",
+                          "fx",
+                          "hermes",
+                          "antigravity",
+                          "acp"
+                        ],
+                        "type": "string"
+                      },
+                      "type": "array"
                     }
                   },
                   "required": ["providers", "activeHarness"],
@@ -48032,6 +48051,7 @@
                   },
                   "type": "object"
                 },
+                "workedMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                 "workspaceId": {
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                   "type": "string"
@@ -48323,6 +48343,25 @@
                             "type": "string"
                           },
                           "type": "array"
+                        },
+                        "stages": {
+                          "items": {
+                            "enum": [
+                              "codex",
+                              "claude",
+                              "cursor",
+                              "grok",
+                              "opencode",
+                              "pi",
+                              "omp",
+                              "fx",
+                              "hermes",
+                              "antigravity",
+                              "acp"
+                            ],
+                            "type": "string"
+                          },
+                          "type": "array"
                         }
                       },
                       "required": ["providers", "activeHarness"],
@@ -48412,6 +48451,7 @@
                       },
                       "type": "object"
                     },
+                    "workedMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
                     "workspaceId": {
                       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                       "type": "string"
@@ -102016,6 +102056,25 @@
                 "type": "string"
               },
               "type": "array"
+            },
+            "stages": {
+              "items": {
+                "enum": [
+                  "codex",
+                  "claude",
+                  "cursor",
+                  "grok",
+                  "opencode",
+                  "pi",
+                  "omp",
+                  "fx",
+                  "hermes",
+                  "antigravity",
+                  "acp"
+                ],
+                "type": "string"
+              },
+              "type": "array"
             }
           },
           "required": ["providers", "activeHarness"],
@@ -102101,6 +102160,7 @@
           },
           "type": "object"
         },
+        "workedMs": { "maximum": 9007199254740991, "minimum": 0, "type": "integer" },
         "workspaceId": {
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
           "type": "string"
@@ -102740,5 +102800,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "0f146b11ad9c5a580b3da1e770ff29dc00ccd019b15733cfe77698dd6f3af4de"
+  "schemaHash": "550f0d1acf076351d59ba4648332e00bfb81b16ce3daa39bf0f77e7bf046abab"
 }

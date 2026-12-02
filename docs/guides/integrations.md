@@ -31,9 +31,10 @@ row to open its details and use **Back** to return.
 
 ## Inbox attachments
 
-Jira, GitHub, GitLab, Azure DevOps and Linear comment drafts offer **Source**, **Split** and **Preview**. Split shows the
-Markdown source beside its live preview and stacks them when space is limited.
-Switching views keeps the draft, editor history and attached images. Only
+GitHub issue and pull request comments show formatting as you edit. Select
+**Markdown** to edit the source, then select it again to return to formatted text.
+Jira, GitLab, Azure DevOps and Linear offer a separate **Preview**. Switching views
+keeps the draft, editor history and attached images. Only
 **Comment** or Ctrl/Cmd+Enter publishes the comment.
 Jira keeps its image attachment controls. The other providers keep their existing
 text and reply formats; the local preview does not upload attachments.
@@ -198,6 +199,12 @@ open; use the refresh button any time.
 
 Credentials stay on this computer. Remove an account from its card to disconnect it
 and delete its stored credentials.
+
+Use **Copy link** in an Inbox conversation header and paste it into chat. Select the
+link to read the conversation in an editor tab beside chat. That link uses the exact
+connected account and is valid on the desktop that has the account. Copy a fresh link
+after changing the connection. A provider website link opens a branded tab with the
+original address and a browser action when Bycoda has no reader for that address.
 
 ## Mention work items in chat
 

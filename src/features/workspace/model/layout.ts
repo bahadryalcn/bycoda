@@ -7,6 +7,10 @@ import {
 } from "../../terminal/model/terminalTab";
 import type { HarnessId } from "../../sessions/model/session";
 import { pathKey } from "../../../shared/lib/paths";
+import {
+  integrationLabel,
+  type ChatIntegrationTarget,
+} from "../../../shared/model/integrationLinks";
 
 /**
  * Split tree for a tab. Same-direction splits share a group so
@@ -67,6 +71,8 @@ export type FilePaneTab = {
   external?: boolean;
   plan?: PlanTabSource;
   releaseNotes?: ReleaseNotesTabSource;
+  /** A provider document opened from chat. Its identity is live window state. */
+  integration?: ChatIntegrationTarget;
   review?: boolean;
   /** Single working-tree review of every changed file (unified diff). */
   changes?: boolean;
@@ -283,6 +289,10 @@ export function newPlanTab(
     cwd,
     plan: { sessionId, blockId, title },
   };
+}
+
+export function newIntegrationTab(integration: ChatIntegrationTarget, cwd: string): FilePaneTab {
+  return { id: crypto.randomUUID(), path: integrationLabel(integration), cwd, integration };
 }
 
 export function newReleaseNotesWorkspaceTab(releaseNotes: ReleaseNotesTabSource): WorkspaceTab {
@@ -527,7 +537,13 @@ export function isAgentTab(file: FilePaneTab): file is FilePaneTab & { agent: Ag
 }
 
 export function isVirtualDocumentTab(file: FilePaneTab): boolean {
-  return isPlanTab(file) || isReleaseNotesTab(file) || isCommitTab(file) || isAgentTab(file);
+  return (
+    !!file.integration ||
+    isPlanTab(file) ||
+    isReleaseNotesTab(file) ||
+    isCommitTab(file) ||
+    isAgentTab(file)
+  );
 }
 
 export function isFilesystemTab(file: FilePaneTab): boolean {
@@ -601,6 +617,33 @@ export function isSessionChangesTab(
 }
 
 export function editorTabKey(file: FilePaneTab): string {
+  const integration = file.integration;
+  if (integration?.source === "integration-page") return "integration-page:" + integration.url;
+  if (integration?.source === "message") {
+    return (
+      "message:" +
+      JSON.stringify([
+        integration.provider,
+        integration.accountId,
+        integration.revision,
+        integration.threadId,
+      ])
+    );
+  }
+  if (integration) {
+    const scope =
+      integration.source === "url" ? [integration.scope, integration.repo, integration.kind] : [];
+    return (
+      "work-item:" +
+      JSON.stringify([
+        file.cwd,
+        integration.provider,
+        integration.source,
+        integration.ref.toLowerCase(),
+        ...scope,
+      ])
+    );
+  }
   if (file.terminal) return `terminal:${file.id}`;
   if (file.agent) return `agent:${file.agent.sessionId}`;
   if (file.plan) return `plan:${file.plan.blockId}`;
@@ -628,7 +671,14 @@ export type OpenEditorTabOptions = {
 
 /** Tabs opened by browsing lists: files, per-file diffs, commits, session diffs. */
 export function isPreviewableTab(file: FilePaneTab): boolean {
-  return !file.terminal && !file.agent && !file.plan && !file.releaseNotes && !file.changes;
+  return (
+    !file.integration &&
+    !file.terminal &&
+    !file.agent &&
+    !file.plan &&
+    !file.releaseNotes &&
+    !file.changes
+  );
 }
 
 function withoutPreview(file: FilePaneTab): FilePaneTab {
@@ -667,26 +717,26 @@ export function openEditorTab(
   );
   const existingFile = existingPane?.files.find((entry) => editorTabKey(entry) === key);
   if (existingPane && existingFile) {
+    const integration = file.integration;
     return {
       ...tab,
+      layout: integration ? selectPaneTab(tab.layout, existingPane.id) : tab.layout,
       focusedId: existingPane.id,
       diffFocused: false,
       editorPanes: tab.editorPanes.map((pane) =>
         pane.id === existingPane.id
           ? {
               ...pane,
-              files: options.pin
-                ? pane.files.map((entry) =>
-                    entry === existingFile
-                      ? {
-                          ...withoutPreview(entry),
-                          ...(file.review ? { changeKind: file.changeKind } : {}),
-                        }
-                      : entry,
-                  )
-                : file.review
+              files:
+                options.pin || file.review || integration
                   ? pane.files.map((entry) =>
-                      entry === existingFile ? { ...entry, changeKind: file.changeKind } : entry,
+                      entry === existingFile
+                        ? {
+                            ...(options.pin ? withoutPreview(entry) : entry),
+                            ...(file.review ? { changeKind: file.changeKind } : {}),
+                            ...(integration ? { integration } : {}),
+                          }
+                        : entry,
                     )
                   : pane.files,
               activeFileId: existingFile.id,
@@ -698,7 +748,8 @@ export function openEditorTab(
 
   file = isPreviewableTab(file) && !options.pin ? { ...file, preview: true } : withoutPreview(file);
   const focusedPane = tab.editorPanes.find((pane) => pane.id === tab.focusedId);
-  const targetPane = focusedPane ?? tab.editorPanes[0];
+  const targetPane =
+    focusedPane ?? (file.integration ? editorPaneToRight(tab) : tab.editorPanes[0]);
   if (targetPane) {
     const previewIndex = file.preview ? targetPane.files.findIndex((entry) => entry.preview) : -1;
     const files =
@@ -707,6 +758,7 @@ export function openEditorTab(
         : [...targetPane.files, file];
     return {
       ...tab,
+      layout: file.integration ? selectPaneTab(tab.layout, targetPane.id) : tab.layout,
       focusedId: targetPane.id,
       diffFocused: false,
       editorPanes: tab.editorPanes.map((pane) =>
@@ -733,8 +785,25 @@ export function openEditorTab(
     ),
     focusedId: editorPane.id,
     diffFocused: false,
-    editorPanes: [editorPane],
+    editorPanes: [...tab.editorPanes, editorPane],
   };
+}
+
+function editorPaneToRight(tab: WorkspaceTab): EditorPane | undefined {
+  const leaves = layoutLeaves(tab.layout);
+  const chat = leaves.find(
+    (leaf) => leaf.id === tab.focusedId || leaf.tabIds?.includes(tab.focusedId),
+  );
+  if (!chat) return;
+  const { x, y, h } = chat.rect;
+  for (const leaf of leaves) {
+    const rect = leaf.rect;
+    if (rect.x <= x || rect.y >= y + h || rect.y + rect.h <= y) continue;
+    const editor = tab.editorPanes.find(
+      (pane) => pane.id === leaf.id || leaf.tabIds?.includes(pane.id),
+    );
+    if (editor) return editor;
+  }
 }
 
 /** Focus this working copy's Changes tab, creating it if needed. */

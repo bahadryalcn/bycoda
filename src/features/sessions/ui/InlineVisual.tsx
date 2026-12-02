@@ -20,6 +20,7 @@ import {
 } from "../model/inlineVisual";
 import { useInlineVisualSource } from "../hooks/useInlineVisualSource";
 import { createInlineVisualFrameHost, moveInlineVisualFrameHost } from "./inlineVisualFrameHost";
+import { McpAppCard } from "./McpAppCard";
 
 type View = "inline" | "panel" | "expanded";
 
@@ -51,7 +52,20 @@ export function useInlineVisualScheme() {
 export function InlineVisual({ snapshot }: { snapshot: InlineVisualValue }) {
   const t = useT();
   const resolved = useInlineVisualSource(snapshot);
-  if (resolved.state === "ready") return <InlineVisualFrame valid={resolved.source} />;
+  const scheme = useInlineVisualScheme();
+  if (resolved.state === "ready") {
+    const { source } = resolved;
+    if (source.app)
+      return (
+        <McpAppCard
+          app={source.app}
+          title={source.title}
+          dark={scheme.dark}
+          html={sandboxedInlineVisual(source.html, scheme.dark, scheme.theme)}
+        />
+      );
+    return <InlineVisualFrame valid={source} scheme={scheme} />;
+  }
   if (resolved.state === "error")
     return (
       // Same box as the loaded visual, so a retry that succeeds does not shift the transcript.
@@ -95,7 +109,13 @@ export function InlineVisual({ snapshot }: { snapshot: InlineVisualValue }) {
   );
 }
 
-function InlineVisualFrame({ valid }: { valid: InlineVisualSource }) {
+function InlineVisualFrame({
+  valid,
+  scheme,
+}: {
+  valid: InlineVisualSource;
+  scheme: ReturnType<typeof readScheme>;
+}) {
   const t = useT();
   const [view, setView] = useState<View>("inline");
   const [sourceOpen, setSourceOpen] = useState(false);
@@ -128,7 +148,6 @@ function InlineVisualFrame({ valid }: { valid: InlineVisualSource }) {
     }
     previousView.current = view;
   }, [view]);
-  const scheme = useInlineVisualScheme();
   const source = sandboxedInlineVisual(valid.html, scheme.dark, scheme.theme);
   const controls = (location: View) => (
     <>

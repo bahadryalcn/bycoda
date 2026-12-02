@@ -217,6 +217,7 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "projects.browse",
       "projects.createDirectory",
       "projects.open",
+      "projects.organization.register",
       "projects.organization.read",
       "projects.organization.patch",
       "projects.organization.status",

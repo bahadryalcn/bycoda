@@ -4,7 +4,7 @@ import {
   decodeDelegationParent,
 } from "../../../shared/model/host-contracts/delegation";
 import { isHiddenDiscussion } from "./discussionVisibility";
-import { sessionIssue } from "./sessionIssue";
+import { sessionTurnStatus, sessionTurnStatusLabels, type SessionTurnStatus } from "./sessionIssue";
 import type { SessionLifecycleView } from "./sessionLifecycle";
 import { delegationParentOf, isDelegatedChildOf } from "./delegatedAgents";
 import { sessionWait, waitStillWorking, type SessionWait } from "./sessionWait";
@@ -37,7 +37,7 @@ export type LiveAgent = {
   /** Distinguishes a clarifying question from permission to run an action. */
   inputKind?: "approval" | "question";
   done: boolean;
-  issue?: "retrying" | "failed";
+  issue?: SessionTurnStatus;
   /**
    * The turn ended and only delegated children or wake sources hold it; not counted as
    * working. The turn's own subagents and commands count as working.
@@ -75,16 +75,19 @@ export function liveAgentsFromSessions(
           (byParent.get(session.id) ?? []).filter((child) => isDelegatedChildOf(child, session)),
         );
   return sessions
-    .map((session) => ({ session, wait: waitOf(session) }))
+    .map((session) => ({ session, wait: waitOf(session), issue: sessionTurnStatus(session) }))
     .filter(
-      ({ session, wait }) =>
+      ({ session, wait, issue }) =>
         isLiveAgentSession(session, wait) &&
         (isWorking(session) ||
           wait !== null ||
-          sessionIssue(session) === "failed" ||
+          issue === "failed" ||
+          issue === "usage-limited" ||
           unseenFinishedIds.has(session.id)),
     )
-    .map(({ session, wait }) => toLiveAgent(session, unseenFinishedIds.has(session.id), wait))
+    .map(({ session, wait, issue }) =>
+      toLiveAgent(session, unseenFinishedIds.has(session.id), wait, issue),
+    )
     .sort(compareLiveAgents);
 }
 
@@ -119,8 +122,8 @@ function toLiveAgent(
   session: Session,
   unseenFinished: boolean,
   wait: SessionWait | null,
+  issue = sessionTurnStatus(session),
 ): LiveAgent {
-  const issue = sessionIssue(session);
   const pending = hasPendingApproval(session.blocks)
     ? session.blocks.find((block) => block.approval && !block.approval.decided)
     : undefined;
@@ -128,7 +131,7 @@ function toLiveAgent(
   const pendingQuestion = questionAwaitsAnswer(session.pendingQuestion)
     ? session.pendingQuestion
     : undefined;
-  const done = (unseenFinished || issue === "failed") && !isWorking(session) && !(wait && !issue);
+  const done = (unseenFinished || !!issue) && !isWorking(session) && !(wait && !issue);
   const activityBlock = pending ?? lastActivityBlock(session.blocks);
   return {
     id: session.id,
@@ -137,9 +140,7 @@ function toLiveAgent(
     harness: session.harness,
     issue,
     activity: issue
-      ? issue === "retrying"
-        ? "Retrying"
-        : "Failed"
+      ? sessionTurnStatusLabels[issue]
       : done
         ? "Done"
         : pendingQuestion

@@ -2,16 +2,10 @@
 
 ## Sessions
 
-- A session is one conversation with a provider (Claude, Codex, Cursor, OpenCode, Grok
-  and others) in a project. Sessions run on the host and survive closing the app.
+- A session is one provider conversation in a project. Sessions run on the host
+  and survive closing the app.
 - `sessions.list` / `sessions.read` read other conversations in this project, a few
   exchanges per page; page older with `nextBefore`. They are read-only.
-- At the first mention of another session, use the exact returned `markdownReference`
-  (or `link`). Never construct a target from a title, provider ID or guessed session ID.
-  `sessions.read` also returns references for its stable `turnId` values. Read a
-  session before describing its work. A found/read reference does not mean a
-  coordination request was sent, acknowledged or agreed. Opening a reference
-  grants no send authority and never starts migration or agent work.
 - Owner-only UI: provider handoff, message queue edits, rewind to a checkpoint,
   compact, account switching.
 
@@ -19,8 +13,7 @@
 
 - Tasks are tracked work units with a worker and, by default, a reviewer. They appear
   in the Tasks view.
-- `tasks.create` (`taskId`, `title`, `prompt`; optional `dependsOn`, `verifyCommand`,
-  `status` `todo` or `queued`). Use `tasks.start` for a task left in `todo`, then poll
+- Use `tasks.create`. Use `tasks.start` for a task left in `todo`, then poll
   `tasks.get`.
 - Tasks created here run in the shared checkout (direct mode). The owner reviews and
   commits the diff. Isolated worktree tasks and auto-merge are chosen in the UI.
@@ -50,28 +43,19 @@
   a new commit's checks finish, or the PR is merged or closed. End your turn after
   watching instead of polling. `pullRequests.watches` lists them; `pullRequests.unwatch`
   removes one.
-- Secrets: when a task needs a credential, call `secrets.request` (`name`, `purpose`).
-  Use a credential name that identifies its deployment environment or account when needed.
-  The Host adds the current project prefix and returns the saved name and reference.
-  A match in that project is reused. Pass `replace: true` to ask the owner again.
-  The owner enters credentials in the secure request card. Settings > Secrets lists
-  saved credentials and lets the owner remove them. Prefer `secrets.run` and map
-  the environment variable expected by the command to the returned reference. Output comes back
-  redacted. `secrets.materialize` writes an owner-only file for commands that must run in
-  your own shell; it is deleted after 10 minutes.
+- Project credentials live in the owner's secure storage. The owner enters credentials in a secure card. Conversations show only credential references.
 
 ## Crews
 
 - A crew is a team definition: a coordinator plus member agents with roles, models and
   file scopes. Users manage them on the Crews page.
-- One expert, one job: `crews.member.ask` (`handle` or `memberId`, `prompt`, `requestId`,
-  optional `files`) is the `@member` ask. It runs one library member in its own
+- One expert, one job. `crews.member.ask` is the `@member` ask. It runs one library member in its own
   conversation, with no coordinator or review, and reports back to this conversation.
   Reuse the `requestId` only to retry the identical ask. Use a crew (below) when several
   members must coordinate. `crews.active.list` reads this project's working members.
 - Flow:
   1. `crews.schema`, then `crews.inspect`, then `crews.save` (project scope).
-  2. `crews.start` (`definitionId`, `prompt`, `requestId`).
+  2. `crews.start`.
   3. As coordinator, `crews.assign` work to members. Then `crews.get`, `crews.accept`
      each result, and `crews.finish`.
 - Only the coordinator assigns, accepts, pauses or finishes. Members use `crews.request`.
@@ -83,17 +67,11 @@
 
 - Project notes live in the Notes view. Use them for findings, decisions and handoff
   context that other sessions should see.
-- `notes.create` (your own unique `id`, `body`, optional `title`/`tags`). Pass
-  `expectedUpdatedAt` from a read to `notes.update` and `notes.delete`.
+- Read the current note before updating or deleting it.
 
 ## Automations
 
-- Scheduled agent runs. `automations.create` needs `automationId`, `name`, `prompt`
-  and `scheduleKind`:
-  - `hourly` takes a `minute`.
-  - `daily` and `weekdays` take a `time` ("HH:MM").
-  - `weekly` takes `time` and `dayOfWeek` (0-6).
-    Times are in the host's local time. There are no cron strings or event triggers.
+- Automation schedules use the Host's local time. Read the tool contract for supported schedules.
 - `automations.runNow` to test; verify with `automations.runs`. Pause stops future runs
   only; `stopRun` stops an active run.
 

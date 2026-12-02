@@ -14,7 +14,7 @@ import { InlineError } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Group, Row } from "../../../shared/ui/settings";
 import { AnonymousUsageSetting } from "./AnonymousUsageSetting";
-import { ActivitySharingSetting, SharingNoticeSetting } from "../../data-sharing";
+import { ActivitySharingSetting, SharingHistorySetting } from "../../data-sharing";
 import { useDataExport, useDataSummary } from "../hooks/useAccountData";
 
 export function retentionLabel(key: RetentionKey): string {
@@ -171,7 +171,7 @@ export function AccountData() {
       <DataExportRow />
       <AnonymousUsageSetting />
       <ActivitySharingSetting />
-      <SharingNoticeSetting />
+      <SharingHistorySetting />
     </Group>
   );
 }

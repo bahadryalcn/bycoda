@@ -2,7 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { startForegroundPolling } from "../../../shared/lib/foregroundPolling";
 import type { RemoteMachine } from "./protocol";
-import { notifyRemoteRecovered } from "./remoteHealth";
+import { localHostIdentity } from "./localHostState";
+import { announceRemoteRecovery, notifyRemoteRecovered } from "./remoteHealth";
 
 /** `stopped` requires evidence the host is down; failed health checks are `unknown`. */
 export type LocalHostState = "absent" | "running" | "starting" | "stopped" | "updating" | "unknown";
@@ -56,16 +57,16 @@ function loadLocalHost(): Promise<void> {
         return;
       }
       if (next !== "stopped" || localHostPrevious === "stopped") publishLocalHost(next);
-      // The Host answers again after an update, a restart or an outage: views that failed while
-      // it was down reload now instead of on their next own retry or the owner's next action.
-      // No environment is named, so every view reloads; the Host's id is not known here.
+      // Wake this Host's views once its lifecycle endpoint answers again. Their next
+      // authenticated read still has to verify the connection and data.
       const recovered =
         next === "running" &&
         (localHostPrevious === "updating" ||
           localHostPrevious === "stopped" ||
           localHostPrevious === "starting");
       localHostPrevious = next;
-      if (recovered) notifyRemoteRecovered();
+      const environmentId = localHostIdentity()?.environmentId;
+      if (recovered && environmentId) announceRemoteRecovery(environmentId);
     },
     () => {
       if (session !== localHostSession) return;

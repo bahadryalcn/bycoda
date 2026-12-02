@@ -15,7 +15,7 @@ export default defineConfig({
   projects: [{ name: "chromium", use: { browserName: "chromium" } }],
   webServer: {
     cwd: fileURLToPath(new URL("../../..", import.meta.url)),
-    command: `pnpm exec vite build --config tests/browser/chat/vite.inline-visuals.config.ts && pnpm exec vite preview --config tests/browser/chat/vite.inline-visuals.config.ts --port ${port}`,
+    command: `pnpm exec vp build --config tests/browser/chat/vite.inline-visuals.config.ts && pnpm exec vp preview --config tests/browser/chat/vite.inline-visuals.config.ts --port ${port}`,
     url: `${baseURL}/tests/browser/chat/inline-visuals.html`,
     timeout: 300_000,
     reuseExistingServer: !process.env.CI,

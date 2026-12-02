@@ -309,8 +309,9 @@ export function GitGraphWorkspace({
   const showBusy =
     busy &&
     !(conflict && (busy === t("Saving conflict resolution…") || busy === t("Resolving conflict…")));
-  // One short sync action leads the header (Pull when behind, Push when ahead, otherwise Fetch);
-  // the other two live in the actions menu.
+  // Prefer the action for the tracked branch, or publish a branch that has no upstream yet.
+  const tracking = index.data?.upstream ? index.data : null;
+  const canPublish = Boolean(index.data?.remote && index.data.branch && !tracking);
   const hostReason = !supported
     ? t("Update bycoda Host in Machines settings to use this on projects on another machine.")
     : busy
@@ -330,7 +331,7 @@ export function GitGraphWorkspace({
     },
     pull: {
       label: t("Pull"),
-      count: index.data?.behind ?? 0,
+      count: tracking?.behind ?? 0,
       reason:
         hostReason ??
         (index.data?.upstream ? operationReason : t("This branch has no upstream branch.")),
@@ -339,17 +340,17 @@ export function GitGraphWorkspace({
       run: () => void run(t("Pulling…"), () => gitPull(cwd)),
     },
     push: {
-      label: t("Push"),
-      count: index.data?.ahead ?? 0,
+      label: canPublish ? t("Publish Branch") : t("Push"),
+      count: tracking?.ahead ?? 0,
       reason: hostReason ?? (index.data?.remote ? operationReason : t("No remotes")),
       disabled: !supported || !!busy || !index.data?.remote || !!index.data?.operation,
       pending: t("Pushing…"),
       run: () => void run(t("Pushing…"), () => gitPush(cwd)),
     },
   };
-  const primarySync: keyof typeof syncActions = index.data?.behind
+  const primarySync: keyof typeof syncActions = tracking?.behind
     ? "pull"
-    : index.data?.ahead
+    : tracking?.ahead || canPublish
       ? "push"
       : "fetch";
   const primary = syncActions[primarySync];
@@ -437,8 +438,8 @@ export function GitGraphWorkspace({
             {index.data ? (index.data.branch ?? t("Detached HEAD")) : "…"}
           </MiddleTruncate>
         </Text>
-        {index.data ? (
-          <AheadBehindCount ahead={index.data.ahead ?? 0} behind={index.data.behind ?? 0} />
+        {tracking ? (
+          <AheadBehindCount ahead={tracking.ahead ?? 0} behind={tracking.behind ?? 0} />
         ) : null}
       </PaneHeader>
       {actionAnchor ? (

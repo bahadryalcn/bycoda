@@ -25,6 +25,7 @@ export function StatsConsentNotice() {
   const available = useAccountState().phase !== "unavailable";
   const choice = useSyncExternalStore(subscribeAnonymousStats, getStatsChoice);
   const [shown, setShown] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   useEffect(() => {
     if (!available || !shouldPromptForStats()) return;
     let timer = setTimeout(function check() {
@@ -39,14 +40,15 @@ export function StatsConsentNotice() {
   }, [available]);
   if (!shown || choice !== null) return null;
   const answer = (value: "on" | "off") => {
-    setStatisticsMode(value === "on" ? "auto" : "off");
-    setShown(false);
+    const saved = setStatisticsMode(value === "on" ? "auto" : "off");
+    setSaveFailed(!saved);
+    if (saved) setShown(false);
   };
   return (
     <Toast
       tone="info"
       title={t("Anonymous statistics")}
-      message={statsDisclosure()}
+      message={saveFailed ? t("Could not save changes") : statsDisclosure()}
       durationMs={null}
       width="lg"
       actionsPlacement="footer"

@@ -1,8 +1,9 @@
+// @vitest-environment happy-dom
 import { afterEach, expect, it, vi } from "vitest";
+import { createSharingHistory } from "./sharingHistory";
 import {
   createTransferQueue,
   jsonSharingFile,
-  RECEIPT_NOTICE_MS,
   type SharingDetails,
   type SharingMode,
   type SharingPermission,
@@ -17,27 +18,30 @@ const details: SharingDetails = {
 
 const fixed = (mode: SharingMode): SharingPermission => ({ load: () => mode, save: () => true });
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  localStorage.clear();
+  vi.useRealTimers();
+});
 
-it("shows the same payload before and after approval and only dismisses the current receipt", async () => {
-  const queue = createTransferQueue(() => true);
+it("shows the same payload in history after approval", async () => {
+  const queue = createTransferQueue();
+  queue.accountChanged("account-a");
   const send = vi.fn(async () => undefined);
   const first = queue.run(details, fixed("ask"), send);
   expect(send).not.toHaveBeenCalled();
   expect(queue.pending()).toMatchObject(details);
   queue.pending()?.decide(true);
   expect(await first).toBe(true);
-  expect(queue.receipts()[0]).toMatchObject(details);
-  queue.dismiss(queue.receipts()[0]!.id);
-  expect(queue.receipts()).toHaveLength(0);
+  expect(queue.history()[0]).toMatchObject(details);
   const second = queue.run(details, fixed("ask"), send);
   queue.pending()?.decide(true);
   await second;
-  expect(queue.receipts()).toHaveLength(1);
+  expect(queue.history()).toHaveLength(2);
 });
 
 it("sends every time without asking again and still leaves a receipt", async () => {
-  const queue = createTransferQueue(() => true);
+  const queue = createTransferQueue();
+  queue.accountChanged("account-a");
   const send = vi.fn(async () => undefined);
   for (const kind of ["statistics", "tokens", "diagnostics"] as const) {
     const result = queue.run({ ...details, kind }, fixed("auto"), send);
@@ -45,22 +49,33 @@ it("sends every time without asking again and still leaves a receipt", async () 
     expect(await result).toBe(true);
   }
   expect(send).toHaveBeenCalledTimes(3);
-  expect(queue.receipts()).toHaveLength(3);
+  expect(queue.history()).toHaveLength(3);
 });
 
-it("expires a receipt notice on the wall clock and keeps its details", async () => {
-  vi.useFakeTimers();
-  const queue = createTransferQueue(() => true);
+it("restores metadata after restart and scopes it to its account", async () => {
+  const queue = createTransferQueue(createSharingHistory(true));
+  queue.accountChanged("account-a");
   await queue.run(details, fixed("auto"), async () => undefined);
-  expect(queue.receipts()[0]?.expired).toBeUndefined();
-  vi.advanceTimersByTime(RECEIPT_NOTICE_MS - 1);
-  expect(queue.receipts()[0]?.expired).toBeUndefined();
-  vi.advanceTimersByTime(1);
-  expect(queue.receipts()[0]).toMatchObject({ ...details, expired: true });
+  const restored = createTransferQueue(createSharingHistory(true));
+  const stop = restored.subscribeHistory(() => undefined);
+  restored.accountChanged("account-b");
+  expect(restored.history()).toHaveLength(0);
+  restored.accountChanged("account-a");
+  expect(restored.history()[0]).toMatchObject({
+    kind: details.kind,
+    destination: details.destination,
+    linkedToAccount: true,
+    sentAt: expect.any(Number),
+  });
+  expect(restored.history()[0]?.files).toBeUndefined();
+  restored.accountChanged(null);
+  expect(restored.history()).toHaveLength(0);
+  stop();
 });
 
-it("does not send canceled requests or show receipts for hidden or failed uploads", async () => {
-  const queue = createTransferQueue(() => false);
+it("records only confirmed deliveries", async () => {
+  const queue = createTransferQueue();
+  queue.accountChanged("account-a");
   const send = vi.fn(async () => undefined);
   const lifetime = new AbortController();
   const canceled = queue.run(details, fixed("ask"), send, lifetime.signal);
@@ -71,18 +86,17 @@ it("does not send canceled requests or show receipts for hidden or failed upload
   const approved = queue.run(details, fixed("ask"), send);
   queue.pending()?.decide(true);
   expect(await approved).toBe(true);
-  expect(queue.receipts()).toHaveLength(0);
-  const visibleQueue = createTransferQueue(() => true);
-  const failed = visibleQueue.run(details, fixed("ask"), async () => {
+  expect(queue.history()).toHaveLength(1);
+  const failed = queue.run(details, fixed("ask"), async () => {
     throw new Error("offline");
   });
-  visibleQueue.pending()?.decide(true);
+  queue.pending()?.decide(true);
   await expect(failed).rejects.toThrow("offline");
-  expect(visibleQueue.receipts()).toHaveLength(0);
+  expect(queue.history()).toHaveLength(1);
 });
 
 it("Always send persists the category mode through the review's permission", async () => {
-  const queue = createTransferQueue(() => false);
+  const queue = createTransferQueue();
   let mode: SharingMode = "ask";
   const permission: SharingPermission = {
     load: () => mode,
@@ -96,4 +110,33 @@ it("Always send persists the category mode through the review's permission", asy
   queue.pending()?.decide(true);
   expect(await result).toBe(true);
   expect(mode).toBe("auto");
+});
+
+it("reconciles a queued report with the permission chosen during onboarding", async () => {
+  const queue = createTransferQueue();
+  queue.accountChanged("account-a");
+  let mode: SharingMode = "ask";
+  let onChange: (() => void) | undefined;
+  const send = vi.fn(async () => undefined);
+  const result = queue.run(
+    details,
+    {
+      load: () => mode,
+      save: () => true,
+      subscribe: (listener) => {
+        onChange = listener;
+        return () => {
+          onChange = undefined;
+        };
+      },
+    },
+    send,
+  );
+  expect(queue.pending()).not.toBeNull();
+  mode = "auto";
+  onChange?.();
+  expect(await result).toBe(true);
+  expect(queue.pending()).toBeNull();
+  expect(send).toHaveBeenCalledOnce();
+  expect(queue.history()).toHaveLength(1);
 });

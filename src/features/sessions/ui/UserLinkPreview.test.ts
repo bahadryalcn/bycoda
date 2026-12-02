@@ -60,17 +60,17 @@ import {
   peekGithubWorkItem,
   peekGithubWorkItemDetails,
 } from "../../inbox/model/githubTasks";
-import { fetchLinkPreviewMetadata, type UserLink } from "../model/linkPreview";
+import {
+  fetchLinkPreviewMetadata,
+  parseStandaloneHttpUrl,
+  type UserLink,
+} from "../model/linkPreview";
 import { UserLinkPreview } from "./UserLinkPreview";
 import { TranscriptSessionId } from "./TranscriptSessionId";
+import { ChatIntegrationOpenContext } from "./ChatIntegrationOpenContext";
 import { UserTextPreview } from "./UserTextPreview";
 
-const link: UserLink = {
-  url: "https://github.com/acme/widgets/pull/73",
-  host: "github.com",
-  displayUrl: "github.com/acme/widgets/pull/73",
-  githubWorkItem: { kind: "pr", repo: "acme/widgets", number: 73 },
-};
+const link = parseStandaloneHttpUrl("https://github.com/acme/widgets/pull/73")!;
 
 let container: HTMLDivElement;
 let root: Root;
@@ -293,8 +293,8 @@ describe("GitHub work item link preview", () => {
     act(() => root.render(createElement(UserLinkPreview, { link, cwd: "/workspace/widgets" })));
 
     const chip = container.querySelector<HTMLAnchorElement>('[data-github-work-item-chip="pr"]')!;
-    expect(chip.textContent).toBe("Pull request #73");
-    expect(chip.getAttribute("aria-label")).toBe("Open pull request #73 in acme/widgets");
+    expect(chip.textContent).toBe("GitHub · Pull request #73");
+    expect(chip.getAttribute("aria-label")).toBe("GitHub · Open pull request #73 in acme/widgets");
 
     await act(async () => {
       chip.focus();
@@ -337,12 +337,7 @@ describe("GitHub work item link preview", () => {
   });
 
   it("localizes visible and accessible labels for GitHub issues and pull requests", async () => {
-    const issueLink: UserLink = {
-      url: "https://github.com/acme/widgets/issues/9",
-      host: "github.com",
-      displayUrl: "github.com/acme/widgets/issues/9",
-      githubWorkItem: { kind: "issue", repo: "acme/widgets", number: 9 },
-    };
+    const issueLink = parseStandaloneHttpUrl("https://github.com/acme/widgets/issues/9")!;
     await setLanguagePreference("de");
     try {
       act(() =>
@@ -354,11 +349,13 @@ describe("GitHub work item link preview", () => {
       const issue = container.querySelector('[data-github-work-item-chip="issue"]');
       const pr = container.querySelector('[data-github-work-item-chip="pr"]');
 
-      expect(issue?.textContent).toBe("Problem #9");
-      expect(issue?.getAttribute("aria-label")).toBe("Öffnen Sie das Problem #9 in acme/widgets");
-      expect(pr?.textContent).toBe("Pull-Anfrage #73");
+      expect(issue?.textContent).toBe("GitHub · Problem #9");
+      expect(issue?.getAttribute("aria-label")).toBe(
+        "GitHub · Öffnen Sie das Problem #9 in acme/widgets",
+      );
+      expect(pr?.textContent).toBe("GitHub · Pull-Anfrage #73");
       expect(pr?.getAttribute("aria-label")).toBe(
-        "Öffnen Sie die Pull-Anfrage #73 in acme/widgets",
+        "GitHub · Öffnen Sie die Pull-Anfrage #73 in acme/widgets",
       );
     } finally {
       await act(async () => setLanguagePreference("en"));
@@ -372,6 +369,32 @@ describe("GitHub work item link preview", () => {
     act(() => chip.click());
 
     expect(openUrl).toHaveBeenCalledWith(link.url);
+  });
+
+  it("opens the exact work item beside the conversation when a workspace is present", () => {
+    const openItem = vi.fn();
+    act(() =>
+      root.render(
+        createElement(ChatIntegrationOpenContext.Provider, {
+          value: openItem,
+          children: createElement(UserLinkPreview, { link, cwd: "/work/project" }),
+        }),
+      ),
+    );
+    const chip = container.querySelector<HTMLAnchorElement>('[data-work-item-link="github"]')!;
+    act(() => chip.click());
+    expect(openItem).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "github",
+        kind: "pr",
+        repo: "acme/widgets",
+        number: 73,
+        url: link.url,
+      }),
+      "/work/project",
+    );
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(chip.getAttribute("href")).toBe(link.url);
   });
 
   it("uses a compact treatment centered with inline message text", () => {

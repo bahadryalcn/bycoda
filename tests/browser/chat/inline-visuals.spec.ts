@@ -4,6 +4,87 @@ import { mkdir } from "node:fs/promises";
 const directory = "temp/verification/inline-visuals";
 const title = "From selection to reference";
 const frame = (page: Page) => page.frameLocator('iframe[title="HTML live preview"]');
+const appFrame = (page: Page) => frame(page).frameLocator('iframe[title="MCP app"]');
+const appDirectory = "temp/verification/mcp-app-message";
+const proposedMessage = "Show me the user card for user_fixture (application app_fixture).";
+const sentMessages = (page: Page) =>
+  page.evaluate(
+    () =>
+      (window as unknown as { inlineVisualFixture: { sent: string[] } }).inlineVisualFixture.sent,
+  );
+
+for (const theme of ["dark", "light"])
+  for (const width of [1280, 800])
+    test(`MCP app confirms the exact chat message: ${theme} ${width}`, async ({ page }) => {
+      await mkdir(appDirectory, { recursive: true });
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/tests/browser/chat/inline-visuals.html?mcp-app&theme=${theme}`);
+      const user = appFrame(page).getByRole("button", { name: /Example Review/ });
+      await expect(user).toBeVisible();
+      await page.screenshot({ path: `${appDirectory}/card-${theme}-${width}.png` });
+
+      const dialog = page.getByRole("dialog", { name: "Send message" });
+      await user.click();
+      await expect(dialog).toContainText("From Clerk");
+      await expect(dialog).toContainText(proposedMessage);
+      expect(await sentMessages(page)).toEqual([]);
+      await page.screenshot({ path: `${appDirectory}/confirm-${theme}-${width}.png` });
+
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(appFrame(page).getByRole("status")).toHaveText("Declined");
+      expect(await sentMessages(page)).toEqual([]);
+
+      await user.click();
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      expect(await sentMessages(page)).toEqual([]);
+
+      await user.evaluate((row) => {
+        (row as HTMLButtonElement).click();
+        (row as HTMLButtonElement).click();
+      });
+      await expect(dialog).toHaveCount(1);
+      await dialog.getByRole("button", { name: "Confirm", exact: true }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(appFrame(page).getByRole("status")).toHaveText("Accepted");
+      expect(await sentMessages(page)).toEqual([proposedMessage]);
+      await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
+        "Keep my existing draft.",
+      );
+    });
+
+test("a read-only MCP app card cannot offer a chat message", async ({ page }) => {
+  await page.goto("/tests/browser/chat/inline-visuals.html?mcp-app&read-only");
+  await appFrame(page)
+    .getByRole("button", { name: /Example Review/ })
+    .click();
+  await expect(appFrame(page).getByRole("status")).toHaveText("Declined");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await sentMessages(page)).toEqual([]);
+});
+
+test("switching conversations withdraws an MCP app offer from the previous conversation", async ({
+  page,
+}) => {
+  await page.goto("/tests/browser/chat/inline-visuals.html?mcp-app&switcher");
+  const user = appFrame(page).getByRole("button", { name: /Example Review/ });
+  const dialog = page.getByRole("dialog", { name: "Send message" });
+  const switchSession = () =>
+    page
+      .locator("[data-fixture-switch]")
+      .evaluate((button) => (button as HTMLButtonElement).click());
+  await user.click();
+  await expect(dialog).toBeVisible();
+  await switchSession();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Clerk · list_users" })).toHaveCount(0);
+  await switchSession();
+  await expect(user).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  expect(await sentMessages(page)).toEqual([]);
+});
 
 for (const theme of ["dark", "light"])
   for (const width of [1280, 800]) {

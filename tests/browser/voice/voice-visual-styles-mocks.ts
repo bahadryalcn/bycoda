@@ -174,6 +174,13 @@ export async function converseWithAssistant(input: {
   transcript: string;
   execute: (name: string, args: Record<string, unknown>) => Promise<any>;
 }) {
+  if (input.transcript === "Summarize this morning.") {
+    return {
+      action: "reply",
+      reply:
+        "This morning you finished two sessions. The first took four minutes and the second took nineteen.",
+    };
+  }
   if (input.transcript === "start a job to review recovery and improve the help page") {
     const result = await input.execute("give_jobs", {
       jobs: [

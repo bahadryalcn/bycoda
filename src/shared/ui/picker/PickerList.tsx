@@ -397,8 +397,9 @@ export function PickerList({
     }
     const lead = (win.items[0]?.start ?? paddingStart) - paddingStart;
     const tail = win.totalSize - (win.items[win.items.length - 1]?.end ?? paddingStart);
+    // Keep the full scroll extent during row swaps without growing the list viewport.
     return (
-      <>
+      <div role="presentation" style={{ minBlockSize: win.totalSize - paddingStart }}>
         {lead > 0 ? <div aria-hidden style={{ blockSize: lead }} /> : null}
         {blocks.map((block) =>
           block.group ? (
@@ -410,7 +411,7 @@ export function PickerList({
           ),
         )}
         {tail > 0 ? <div aria-hidden style={{ blockSize: tail }} /> : null}
-      </>
+      </div>
     );
   };
 
@@ -468,8 +469,6 @@ export function PickerList({
         aria-busy={loading || undefined}
         aria-activedescendant={listOwnsFocus ? list.activeOptionId : undefined}
         tabIndex={listOwnsFocus ? 0 : -1}
-        // Replacing the window must not shrink the list mid-commit: WebKit would clamp its scroll.
-        style={windowed ? { minBlockSize: win.totalSize - paddingStart } : undefined}
         onKeyDown={(event) => {
           if (!(event.target instanceof Element)) return;
           // Inline actions keep their own keyboard activation and navigation.

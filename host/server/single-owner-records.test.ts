@@ -229,6 +229,26 @@ describe("sessions.feed", () => {
     expect(next.revision).not.toBe(first.revision);
     expect(next.rows?.map((row) => row.id)).toEqual(["s2", "s1"]);
   });
+
+  it("publishes completed work and a provider return in the feed", async () => {
+    vi.spyOn(branchCache, "get").mockResolvedValue("main");
+    const store = memoryStore();
+    const cwd = folder();
+    const project = await store.addProject(cwd, "repo");
+    const blocks = ["codex", "claude", "codex"].map((harness, index) => ({
+      id: `u${index}`,
+      role: "user",
+      text: "hi",
+      durationMs: 1000,
+      turnModel: { harness, id: "model" },
+    }));
+    await store.save(hostSession("handoff", project.id, cwd, blocks), { type: "test" });
+    const feed = new SessionFeed(store);
+    expect((await feed.read()).rows?.[0]).toMatchObject({
+      workedMs: 3000,
+      providerHistory: { activeHarness: "codex", stages: ["codex", "claude", "codex"] },
+    });
+  });
 });
 
 describe("sessions.import", () => {

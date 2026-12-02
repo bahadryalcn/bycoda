@@ -1,7 +1,7 @@
 {
   "name": "bycoda-desktop",
   "private": true,
-  "version": "0.7.45",
+  "version": "0.7.46",
   "type": "module",
   "packageManager": "pnpm@12.21.0",
   "engines": {
@@ -216,6 +216,7 @@
     "unified": "11.0.5",
     "ws": "8.22.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "yaml": "2.9.1",
     "zod": "4.6.7",
     "zustand": "^5.0.16"
   },

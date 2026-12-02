@@ -1,8 +1,8 @@
 import { t } from "../../../shared/i18n/core";
+import { COMPACTION_STATUS_KEY } from "../../../shared/model/compactionStatus";
 import type { Block } from "./session";
 
-/** One transcript row follows a compaction from "Compacting…" to "Compacted". */
-export const COMPACTION_STATUS_KEY = "compaction";
+export { COMPACTION_STATUS_KEY };
 /** Translated when the row is emitted, so it follows the current language. */
 export function compactingText(): string {
   return t("Compacting context…");

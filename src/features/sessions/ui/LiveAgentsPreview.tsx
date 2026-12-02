@@ -26,6 +26,7 @@ import {
   Clock,
   Internet,
   MessageSquare,
+  Pause,
   RotateCcw,
 } from "../../../shared/ui/icons";
 import { RailSectionHeader } from "../../../app/shell/useRailSections";
@@ -153,6 +154,8 @@ export function LiveAgentsPreview({
 const activityStates = {
   working: { label: "Working", tone: "accent", icon: WorkingIndicator },
   failed: { label: "Failed", tone: "danger", icon: CircleX },
+  stopped: { label: "Stopped", tone: "neutral", icon: Pause },
+  "usage-limited": { label: "Usage limit reached", tone: "warning", icon: CircleAlert },
   question: { label: "Question", tone: "warning", icon: MessageSquare },
   done: { label: "Done", tone: "success", icon: Check },
   approval: { label: "Need approval", tone: "warning", icon: CircleAlert },

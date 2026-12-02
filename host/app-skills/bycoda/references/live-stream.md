@@ -1,7 +1,7 @@
 # Live streaming
 
-Discover the `liveStream` family with `tools.search` and `tools.describe`. In MCP,
-`liveStream.status` is `conversation_liveStream_status`. Each action operates on
+Find the `liveStream` family with `conversation_tools_search`. For example, the Hub
+ID for `liveStream.status` is `conversation:liveStream.status`. Each action operates on
 the Host serving the authenticated conversation. Check the intended Host before
 changing a shared OBS setup.
 

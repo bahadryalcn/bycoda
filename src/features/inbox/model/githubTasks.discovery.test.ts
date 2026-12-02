@@ -1,9 +1,16 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { clearInboxCache, listInboxItems, uniqueInboxProjects } from "./githubTasks";
+import {
+  clearInboxCache,
+  listInboxItems,
+  uniqueInboxProjects,
+  type InboxQuery,
+} from "./githubTasks";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 const query = { assignedToMe: false, state: "open" as const, search: "" };
+const missingDirectory =
+  "Cannot open working directory: Sistem belirtilen dosyayı bulamıyor. (os error 2)";
 
 beforeEach(() => {
   clearInboxCache();
@@ -46,6 +53,62 @@ it("ignores ineligible remembered folders while keeping operational failures vis
   );
 });
 
+it.each([
+  missingDirectory,
+  "Cannot open working directory: The system cannot find the path specified. (os error 3)",
+])("skips a missing remembered checkout without marking the list partial: %s", async (error) => {
+  const workItem = { number: 42, repo: "acme/web", kind: "issue" };
+  vi.mocked(invoke).mockImplementation(async (command, args) => {
+    if (command === "git_github_repositories") {
+      const cwd = (args as { cwd: string }).cwd;
+      if (cwd === "G:/tradings") throw error;
+      return ["acme/web"] as never;
+    }
+    if (command === "git_github_work_items") return [workItem] as never;
+    return { connected: false } as never;
+  });
+
+  const result = await listInboxItems([{ path: "G:/tradings" }, { path: "G:/web" }], {
+    ...query,
+    githubKinds: ["issue"],
+  });
+
+  expect(result.errors).toEqual({});
+  expect(result.items).toEqual([
+    expect.objectContaining({ ...workItem, projectPath: "G:/web", provider: "github" }),
+  ]);
+});
+
+it("drops a checkout that disappears after discovery and rediscovers it when restored", async () => {
+  const projects = [{ path: "G:/tradings" }];
+  const issueQuery: InboxQuery = { ...query, githubKinds: ["issue"] };
+  const item = { number: 42, repo: "acme/web", kind: "issue" };
+  let exists = true;
+  vi.mocked(invoke).mockImplementation(async (command) => {
+    if (command === "git_github_repositories") {
+      if (!exists) throw missingDirectory;
+      return ["acme/web"] as never;
+    }
+    if (command === "git_github_work_items") {
+      if (!exists) throw missingDirectory;
+      return [item] as never;
+    }
+    return { connected: false } as never;
+  });
+
+  expect((await listInboxItems(projects, issueQuery)).items).toHaveLength(1);
+  exists = false;
+  const missing = await listInboxItems(projects, issueQuery, { force: true });
+  expect(missing.errors).toEqual({});
+  expect(missing.items).toEqual([]);
+
+  exists = true;
+  vi.mocked(invoke).mockClear();
+  const restored = await listInboxItems(projects, issueQuery, { force: true });
+  expect(restored.items).toHaveLength(1);
+  expect(invoke).toHaveBeenCalledWith("git_github_repositories", { cwd: "G:/tradings" });
+});
+
 it("deduplicates Windows checkout variants without folding POSIX case", () => {
   expect(
     uniqueInboxProjects([
@@ -60,6 +123,7 @@ it("deduplicates Windows checkout variants without folding POSIX case", () => {
 it("keeps missing executables, authentication and invalid provider responses visible", async () => {
   for (const error of [
     "The system cannot find the file specified. (os error 2)",
+    "Cannot open working directory: Access is denied. (os error 5)",
     "gh auth login required",
     "GitHub did not return a repository",
     "spawn gh ENOENT",

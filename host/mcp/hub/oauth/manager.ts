@@ -26,6 +26,7 @@ const CALLBACK_ERRORS = new Set(["access_denied", "invalid_request", "server_err
 export type OAuthServerRef = {
   name: string;
   url: string;
+  connectionId?: string;
   account?: string;
   /** Only inherited provider entries may use the legacy owner sign-in. */
   inheritOwner?: boolean;
@@ -66,7 +67,8 @@ type Pending = {
 type CallbackInput = { state: string; code?: string; error?: string };
 type CallbackStatus = Exclude<OAuthPageKind, "invalid">;
 
-const idFor = (server: OAuthServerRef) => credentialId(server.name, server.url, server.account);
+const idFor = (server: OAuthServerRef) =>
+  credentialId(server.connectionId ?? server.name, server.url, server.account);
 
 /** Host-held OAuth for HTTP MCP servers. Sign-in only ever starts from an owner RPC. */
 export class McpOAuth {
@@ -106,7 +108,7 @@ export class McpOAuth {
       const own = entries.find((item) => item.id === idFor(server));
       const inherited =
         !own && server.inheritOwner
-          ? entries.find((item) => item.id === credentialId(server.name, server.url))
+          ? entries.find((item) => item.id === idFor({ ...server, account: undefined }))
           : undefined;
       const entry = own ?? inherited;
       if (!entry) return { name: server.name, state: "none" as const };
@@ -299,7 +301,6 @@ export class McpOAuth {
         {
           id: flow.id,
           name: flow.server.name,
-          url: flow.server.url,
           account: flow.server.account ?? DEFAULT_ACCOUNT,
           state: "signed-in",
           expiresAt: tokens.expiresAt,
@@ -330,7 +331,6 @@ export class McpOAuth {
       .mark({
         id,
         name: server.name,
-        url: server.url,
         account: server.account ?? DEFAULT_ACCOUNT,
         state: "error",
         error: code,
@@ -369,7 +369,6 @@ export class McpOAuth {
       await this.store.signOutProject({
         id,
         name: server.name,
-        url: server.url,
         account: server.account,
         state: "none",
       });
@@ -384,21 +383,33 @@ export class McpOAuth {
     const id = idFor(server);
     const entry = await this.store.entry(id);
     if (!entry || entry.state === "none" || this.signingOut.has(id)) return undefined;
+    if (entry.state === "expired" && !entry.refreshable) return undefined;
     let token = this.refreshing.get(id);
     if (!token) {
-      token = this.freshToken(id, server).finally(() => this.refreshing.delete(id));
+      token = this.freshToken(id, server, entry.error === "access_token_rejected").finally(() =>
+        this.refreshing.delete(id),
+      );
       this.refreshing.set(id, token);
     }
     const value = await token;
     return value && !this.signingOut.has(id) ? { Authorization: `Bearer ${value}` } : undefined;
   }
 
-  private async freshToken(id: string, server: OAuthServerRef): Promise<string | undefined> {
+  async rejectHttpAuth(server: OAuthServerRef, authorization: string): Promise<void> {
+    const token = /^Bearer (.+)$/i.exec(authorization)?.[1];
+    if (token && (await this.store.rejectAccessToken(idFor(server), token)))
+      this.options.onChange?.();
+  }
+
+  private async freshToken(
+    id: string,
+    server: OAuthServerRef,
+    forceRefresh: boolean,
+  ): Promise<string | undefined> {
     const credential = await this.store.credential(id).catch(() => undefined);
     const base: OAuthIndexEntry = {
       id,
       name: server.name,
-      url: server.url,
       account: server.account ?? DEFAULT_ACCOUNT,
       state: "signed-in",
     };
@@ -409,7 +420,7 @@ export class McpOAuth {
       return undefined;
     }
     const { tokens } = credential;
-    if (tokens.expiresAt - this.now() > REFRESH_SKEW_MS) return tokens.accessToken;
+    if (!forceRefresh && tokens.expiresAt - this.now() > REFRESH_SKEW_MS) return tokens.accessToken;
     if (!tokens.refreshToken) {
       await this.store
         .mark({ ...base, state: "expired", expiresAt: tokens.expiresAt, refreshable: false })
@@ -437,7 +448,7 @@ export class McpOAuth {
         return undefined;
       }
       // Unreachable or failing server: keep the sign-in and use the old token while it lasts.
-      return tokens.expiresAt > this.now() ? tokens.accessToken : undefined;
+      return !forceRefresh && tokens.expiresAt > this.now() ? tokens.accessToken : undefined;
     }
   }
 

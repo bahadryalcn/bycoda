@@ -69,7 +69,6 @@ export function socialSpawnArgs(
   }
   return args;
 }
-/** Short capability line; the CLI prefix is stated once by harnessRuntimeHints. */
 export function socialCliHint(bridge: SocialBridge | null): string {
   if (!bridge) return "";
   return "Social media (MCP bycoda-social, CLI group social): call social_policy_get (CLI policy.get) for the target accountId before writing any post, reply or message. Drafts never authorize sending; sends need owner approval or an explicitly active rule.";

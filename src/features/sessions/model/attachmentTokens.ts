@@ -2,7 +2,7 @@ import type { Attachment } from "./session";
 import { formatAttachmentSize } from "./attachmentPresentation";
 import { runNow, scanMarkdown } from "./markdownScan";
 import { parser, GFM, Subscript, Superscript, Emoji } from "@lezer/markdown";
-import { parseStandaloneHttpUrl } from "./linkPreview";
+import { parseStandaloneHttpUrl } from "./userHttpLink";
 
 // Match the editor's Markdown dialect without loading the editor and its DOM runtime.
 const markdownParser = parser.configure([GFM, Subscript, Superscript, Emoji]);

@@ -7,9 +7,11 @@ import "../../../src/styles/index.css";
 const cwd = "G:/Projects/Acme/UI DEVELOPMENTS/ui-tests";
 const directory = `${cwd}/investor-deck`;
 const name = "Acme-Observer-Yatirimci-Sunumu";
-const existing = new Set(
-  ["html", "pdf", "docx"].map((extension) => `${directory}/${name}.${extension}`),
-);
+const indexed = { name: "indexed.ts", path: `${cwd}/src/indexed.ts`, relative: "src/indexed.ts" };
+const existing = new Set([
+  ...["html", "pdf", "docx"].map((extension) => `${directory}/${name}.${extension}`),
+  indexed.path,
+]);
 document.documentElement.classList.toggle(
   "theme-light",
   new URLSearchParams(location.search).get("theme") === "light",
@@ -29,7 +31,8 @@ Object.assign(window, {
           isDir: path === directory,
         }));
       }
-      if (command === "list_project_files") return [];
+      if (command === "list_project_files") return [indexed];
+      if (command === "list_dir") return [];
       return null;
     },
   },
@@ -41,6 +44,10 @@ const text = [
   `- \`${name}.html\` — 19 slaytlık, tek dosya.`,
   `- \`${name}.pdf\` — aynı 19 slayt, 16:9 sayfa düzeninde.`,
   `- \`${name}.docx\` — 20 sayfalık A4 belge.`,
+  "- `indexed.ts`",
+  "- `missing.pdf`",
+  "- [missing.docx](missing.docx)",
+  "- `missing.zip`",
 ].join("\n");
 
 function Fixture() {
@@ -52,6 +59,7 @@ function Fixture() {
       <AgentMarkdown
         text={text}
         cwd={cwd}
+        localMedia
         onOpenFile={(path) => {
           setOpened(path);
           setOpenCount((count) => count + 1);

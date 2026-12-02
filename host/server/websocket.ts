@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import { DEVICE_PROOF_CAPABILITY } from "../../src/integrations/device-proof";
+import { HOST_MODEL_ROUTING } from "../../src/shared/model/host-contracts/model-routing";
+import { HOST_PROVIDER_DEFAULTS } from "../../src/shared/model/host-contracts/provider-defaults";
 import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-contracts/projectless-sessions";
 import { attachDevServerTunnel, TUNNEL_CAPABILITY } from "../dev-servers/dev-server-tunnel";
 import { hostBulkDependencies } from "../transport/http/bulk";
@@ -41,6 +43,8 @@ export function createWebsocketRuntime(
       "browser.sessionScopes.v1",
       "browser.ownerPresentationScopes.v1",
       "transport.ws.models.v1",
+      HOST_MODEL_ROUTING,
+      HOST_PROVIDER_DEFAULTS,
       "transport.ws.devices.v1",
       "transport.ws.devices.video.v1",
       "devices.touch.v1",

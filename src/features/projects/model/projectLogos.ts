@@ -54,21 +54,29 @@ async function forgetLogoFile(path: string | null): Promise<void> {
 export async function pickAndSetProjectLogo(projectPath: string): Promise<string | null> {
   const sourcePath = await pickImageFile(projectPath);
   if (!sourcePath) return null;
-  const project = projectKey(projectPath);
+  return setProjectLogoFrom(projectKey(projectPath), sourcePath);
+}
+
+export async function setProjectLogoFrom(project: string, sourcePath: string, root?: string) {
   const logos = loadTabGroupLogos();
-  const path = await invoke<string>("save_project_logo", {
-    project,
-    sourcePath,
-  });
+  const path = await importLogoFile(project, sourcePath, root);
   await forgetLogoFile(droppableLogoFile(logos, project, path));
   saveTabGroupLogo(project, path);
   notifyTabGroupLogosChanged();
   return path;
 }
 
+export function importLogoFile(project: string, sourcePath: string, root?: string) {
+  return invoke<string>("save_project_logo", { project, sourcePath, ...(root ? { root } : {}) });
+}
+
+export function removeLogoFiles(project: string) {
+  return invoke<void>("remove_project_logo", { project });
+}
+
 export async function clearProjectLogo(project: string): Promise<void> {
   const stale = droppableLogoFile(loadTabGroupLogos(), project);
-  await invoke("remove_project_logo", { project });
+  await removeLogoFiles(project);
   await forgetLogoFile(stale);
   saveTabGroupLogo(project, null);
   notifyTabGroupLogosChanged();

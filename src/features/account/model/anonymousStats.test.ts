@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { createMockAccountServer } from "@bycoda/account-contracts/mock";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { dataTransfers } from "../../data-sharing";
 import {
   getStatsConsent,
   installationId,
@@ -16,6 +17,7 @@ import {
   sendDailyPing,
   setStatisticsMode,
   startAnonymousStats,
+  type PingResult,
 } from "./anonymousStats";
 
 const LEGACY = "bycoda.account.anonymousStats";
@@ -64,6 +66,31 @@ describe("statistics consent", () => {
     expect(getStatisticsMode()).toBe("auto");
     setStatisticsMode("off");
     expect(getStatisticsMode()).toBe("off");
+  });
+
+  it("commits the sharing choice with one storage write", () => {
+    const values = new Map<string, string>();
+    const setItem = vi.fn((key: string, value: string) => {
+      if (values.size) throw new Error("Storage unavailable");
+      values.set(key, value);
+    });
+    vi.stubGlobal("localStorage", { getItem: (key: string) => values.get(key) ?? null, setItem });
+    try {
+      expect(setStatisticsMode("auto")).toBe(true);
+      expect(getStatisticsMode()).toBe("auto");
+      expect(setItem).toHaveBeenCalledOnce();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reads an existing automatic choice from the prior two-key format", () => {
+    localStorage.setItem("bycoda.data-sharing.statistics", "auto");
+    expect(getStatisticsMode()).toBe("off");
+    setStatsChoice("on");
+    expect(getStatisticsMode()).toBe("auto");
+    setStatisticsMode("ask");
+    expect(getStatisticsMode()).toBe("ask");
   });
 
   it("is not asked yet by default", () => {
@@ -160,6 +187,54 @@ describe("daily signal", () => {
     expect(await sendDailyPing({ ...deps, now: () => NEXT_DAY })).toBe("sent");
     expect(requests).toHaveLength(2);
     expect((requests[1]!.body as { installId: string }).installId).toBe(id);
+  });
+
+  it("lets only one active window attempt a statistics delivery", async () => {
+    setStatsChoice("on");
+    let held = false;
+    const request = vi.fn(
+      async (
+        name: string,
+        _options: LockOptions,
+        callback: (lock: Lock | null) => Promise<PingResult> | PingResult,
+      ) => {
+        if (held) return callback(null);
+        held = true;
+        try {
+          return await callback({ name, mode: "exclusive" });
+        } finally {
+          held = false;
+        }
+      },
+    );
+    vi.stubGlobal("navigator", { locks: { request } });
+    try {
+      const { deps, requests } = setup();
+      expect(await Promise.all([sendDailyPing(deps), sendDailyPing(deps)])).toEqual([
+        "sent",
+        "skipped",
+      ]);
+      expect(requests).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("keeps today's explicit decline across windows without clearing tomorrow's review", async () => {
+    setStatisticsMode("ask");
+    const { deps, requests } = setup();
+    const pending = sendDailyPing({ ...deps, review: true });
+    await vi.waitFor(() => expect(dataTransfers.pending()?.kind).toBe("statistics"));
+    dataTransfers.pending()?.decide(false, "user");
+    expect(await pending).toBe("skipped");
+    expect(await sendDailyPing({ ...deps, review: true })).toBe("skipped");
+    expect(dataTransfers.pending()).toBeNull();
+    const next = sendDailyPing({ ...deps, now: () => NEXT_DAY, review: true });
+    await vi.waitFor(() => expect(dataTransfers.pending()?.kind).toBe("statistics"));
+    dataTransfers.pending()?.decide(true, "user");
+    expect(await next).toBe("sent");
+    expect(requests).toHaveLength(1);
+    expect(getStatisticsMode()).toBe("ask");
   });
 
   it("fails silently and retries on the next call", async () => {

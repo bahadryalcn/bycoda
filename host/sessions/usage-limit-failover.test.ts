@@ -124,6 +124,22 @@ async function limitedChat(
 const notes = (blocks: { role: string; text?: string }[]) =>
   blocks.filter((block) => block.role === "system").map((block) => block.text);
 
+it("keeps a model-credit refusal on its selected account for an explicit model change", async () => {
+  const { failover, store, id, provider } = await limitedChat("account");
+  const value = await store.session(id);
+  await store.save(
+    {
+      ...value,
+      revision: value.revision + 1,
+      session: { ...value.session, usageLimit: { reason: "model-credits" } },
+    },
+    { type: "test.model-credits" },
+  );
+  await failover.settled(id, {});
+  expect(provider.send).toHaveBeenCalledTimes(1);
+  expect((await store.session(id)).session.providerAccountId).toBe("work");
+});
+
 it("moves to another account with quota and resumes there once", async () => {
   const { failover, store, id, turns, waitForTurnStart, provider } = await limitedChat("account");
 

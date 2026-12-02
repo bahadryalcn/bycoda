@@ -5,7 +5,12 @@ import { assertSessionGrantScope, type SessionGrantScope } from "./session-autho
 
 export type SessionToolGroup = "conversation" | "runtime-logs" | "social";
 export type SessionToolGrant = { token: string; expiresAt: number; scope: SessionGrantScope };
-export type SessionToolCapability = { endpoint: string; token: string; dispose(): void };
+export type SessionToolCapability = {
+  endpoint: string;
+  token: string;
+  upstreamToken(): Promise<string | undefined>;
+  dispose(): void;
+};
 const METHODS: Record<SessionToolGroup, string> = {
   conversation: "conversation.tools.call",
   "runtime-logs": "runtimeLogs.tools.call",
@@ -23,6 +28,7 @@ type Entry = {
   renew(scope: SessionGrantScope): Promise<SessionToolGrant>;
   refreshing?: Promise<void>;
   active: boolean;
+  mcpOnly?: boolean;
   requests: Set<AbortController>;
 };
 
@@ -112,9 +118,10 @@ export class SessionToolsRelay {
       // Hubbed inherited servers ride the conversation grant only.
       const hubRoute =
         entry.group === "conversation" && /^\/mcp\/ext\/[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(url);
+      const groupRoute = url === `/mcp/${entry.group}`;
       if (
         request.method !== "POST" ||
-        !(["/rpc", `/mcp/${entry.group}`].includes(url) || hubRoute)
+        !(groupRoute || hubRoute || (url === "/rpc" && !entry.mcpOnly))
       ) {
         reject(404);
         request.resume();
@@ -251,6 +258,7 @@ export class SessionToolsRelay {
     upstream: string;
     grant: SessionToolGrant;
     renew(scope: SessionGrantScope): Promise<SessionToolGrant>;
+    mcpOnly?: boolean;
   }): Promise<SessionToolCapability> {
     const parsed = new URL(options.upstream);
     if (
@@ -281,12 +289,18 @@ export class SessionToolsRelay {
       scope,
       renew: options.renew,
       active: true,
+      mcpOnly: options.mcpOnly,
       requests: new Set(),
     };
     this.entries.set(token, entry);
     return {
       endpoint,
       token,
+      upstreamToken: async () => {
+        if (!entry.active || this.closing) return undefined;
+        if (entry.grant.expiresAt <= Date.now()) await this.refresh(entry, entry.grant.token);
+        return entry.active ? entry.grant.token : undefined;
+      },
       dispose: () => {
         entry.active = false;
         if (this.entries.get(token) === entry) this.entries.delete(token);

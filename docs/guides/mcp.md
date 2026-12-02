@@ -8,10 +8,48 @@ Each connection shows permission, verified readiness and activity separately.
 Configured or signed in does not mean verified ready. Current successful connection
 health can confirm readiness; a failed refresh clears the old health observation.
 Activity stays unknown where the provider does not expose a live operation feed.
-Opening this page only reads configuration and status; it does not enable a server.
+Opening this page reads connection status and imports new definitions into the selected Host.
+The Hub inventory read does not start servers.
+Choose **Test connection** in the server details to initialize that server on the
+selected Host and read its tools. The details show the check time, the searchable
+tool list or a recovery step. The test uses that project's effective credentials.
 
-Settings > MCP lists provider configurations and the servers the selected bycoda Host
-finds, including Claude plugins and account connections. Open a row and look under
+Rows show configuration sources, effective account scope and startup behavior.
+**Built-in bycoda tools** shows a recent conversation's observed MCP attachments,
+the grant each group requires and the time the Host last saw its tool list.
+An unseen group is **Unverified**. The view does not probe tools or start servers.
+
+The Host scans global and project MCP configurations, including Claude Code, Codex,
+OpenCode, Cursor, Grok, Gemini CLI, Antigravity, Hermes, Pi and Oh My Pi. It imports
+supported settings into its encrypted vault. Source edits and removals are reported in
+Settings. The Hub keeps the saved connection: open the server and choose **Update from
+source** to take the file's new settings, or **Remove** once no provider file declares it.
+Import leaves provider files intact.
+
+The Hub serves every server it can reach itself: local (stdio) servers, and remote servers
+with headers, saved credentials or a bycoda sign-in. Sessions reach these through the Hub,
+so their launch details and credentials stay on the Host. A remote server bycoda has no
+sign-in or credentials for is a **Provider connection**: each provider connects with its own
+sign-in. Sign in under **Use in bycoda** to use it from every provider.
+Provider-only connections stay in their own configuration. Strict provider
+launches can reuse simple endpoint and environment references. If the declaration
+requires a private value, connect it in **Use in bycoda** to make it available there.
+
+Each server has one effective connection in a project. A project connection overrides
+the global connection for the same server: the same program and arguments, or the same
+HTTP origin and path. A launcher spelled differently (`npx` and `cmd /c npx`, `-y`,
+`@latest`) is the same server. The model sees one name. Projects without an override
+share the global connection. The project and global connections can run concurrently with
+separate credentials, processes, upstream sessions and catalog cache entries. A row and
+its details identify the effective scope and indicate when it overrides a global connection.
+
+**Server process** in the details of a local server chooses who shares one running process:
+**Automatic**, **One for all projects**, **One per project** or **One per session**.
+Automatic shares only servers known to keep nothing between sessions; every other server
+gets one process per session, started in the project folder. A shared process uses less
+memory and CPU, and the row states what applies now.
+
+Open a row and look under
 **Use in bycoda** to manage sign-in, project credentials where supported, and session
 startup for that server.
 Provider controls include **Enabled**, the file path, **Edit provider JSON**, and
@@ -19,10 +57,33 @@ Provider controls include **Enabled**, the file path, **Edit provider JSON**, an
 after you open it, reload it and apply your edits again.
 
 **Session startup** below the list applies to new sessions on the selected computer.
-**Start MCP servers** chooses **When needed** (a server starts the first time a session
-uses one of its tools) or **With every session** (all servers start when a session
-opens). A line under the name shows what the current choice does. To start just one
-server with every session, open it and turn on **Start with every session**.
+**Start MCP servers** chooses **When needed** or **With every session** for
+eligible servers. In on-demand mode, one `bycoda-conversation` connection lets a
+tool-capable session discover, describe and call servers on its owning Host.
+Listing the inventory starts no servers. Describing an uncached server can start
+it. To start just one server with every session, open it and turn on
+**Start with every session**. This applies to every server the Hub serves, local or remote.
+
+Claude Code, Codex and OpenCode use the Hub startup configuration for eligible
+servers. OpenCode v2 uses a private ACP process for conversations with session
+tool grants. A conversation that acquires grants after using the shared service
+must reopen its original provider session through private ACP.
+Other ACP clients can use the conversation gateway even when their adapters do
+not apply startup configuration. Pi and Oh My Pi can use the Host CLI when the
+hint lists it. Pi's native MCP discovery is disabled for bycoda's live Pi process.
+Settings identifies providers that may still load native copies of imported servers.
+
+The chat's `/mcp` picker shows its Host's Hub inventory alongside provider
+configuration. A Hub selection adds the server's Host name to the message context.
+The Host still resolves the project and checks session permissions at call time.
+
+The session hint previews only connections available on demand, without starting
+them. The gateway distinguishes on-demand, wired and provider connections.
+Wired HTTP tool calls use the same write approval as on-demand calls. Gateway
+results can include bounded structured data and PNG or JPEG images.
+The Host reuses an upstream HTTP session for requests on the same effective connection.
+It retires idle, expired or failed sessions and requests deletion when supported.
+**Test connection** uses a fresh session.
 
 Settings > MCP opens in **Global** view. Choose a **Computer** to see its machine-wide
 provider configuration. The list starts on **This computer**. Switch to **Project**
@@ -41,9 +102,8 @@ personal Claude configuration. Filters can narrow the list by provider and scope
 **Add server** defaults to **bycoda Hub** on the selected computer. Add a Global
 server for that computer or a Project server for the selected project. The Hub
 publishes the entry to bycoda-managed Claude Code, Codex and OpenCode sessions.
-The Hub runs managed HTTP servers on demand through conversation tools.
 Open a Hub server to edit, disable or remove its definition. A project definition
-with the same name takes precedence over a Global definition for that project.
+for the same server takes precedence over the Global one for that project.
 Global Hub credentials apply on that computer. Project credentials can override
 them. Choose a provider in the add form when you need its own configuration file.
 In Project view you
@@ -51,7 +111,8 @@ can also choose the scope. Claude Code starts with **Local project** in this vie
 For HTTP or HTTPS servers, enter the **Server URL** where
 supported. Choose **JSON configuration**
 to paste an `mcpServers` block or a server object, including stdio configurations.
-The project path appears for project scopes. If saving
+Project scopes identify their project. A successful save opens the new server's
+details for authentication and the connection test. If saving
 succeeds but refreshing fails, the dialog keeps the saved fields locked. **Retry**
 only refreshes discovery; it does not add the server again. **Done** closes the dialog.
 Credentials saved by one provider are not evidence that another
@@ -65,8 +126,8 @@ shared with the project. These credentials apply to bycoda sessions for the sele
 project on that computer. Start a new session after setting, replacing or removing
 credentials. Saving replaces all previously saved values for that server in the
 project. Removing them restores the server's default authentication for new sessions.
-bycoda uses its conversation tools to start HTTP servers with project credentials on
-demand. This keeps their credentials in the Host.
+Sessions reach a server with saved credentials through the Hub, so the values stay on
+the Host.
 
 Use a file's **Enabled** switch in the detail panel to enable or disable a server for
 Codex, OpenCode or Claude Code. Codex and OpenCode changes apply
@@ -138,10 +199,26 @@ configuration before submitting the same change again.
 bycoda's local Host. Creating one does not sign in to Cloudflare, Hostinger or any
 other outgoing MCP service.
 
-Incoming tokens retain their project, tool groups, access modes and expiry. The Host
-checks expiry again after project validation before issuing a token, and rechecks
+Incoming tokens retain their project, tool groups, access modes and expiry.
+Select **MCP servers** to grant read access to the project's Hub. Register the
+same local `/mcp` endpoint with any compatible Streamable HTTP client. The grant
+lets the client list, describe and call read-only Hub tools. Hub writes use a
+bycoda session and its owner approval rules. Existing tokens retain their scopes.
+The older local `bycoda-control` adapter is a gateway client. Its provider entry
+remains visible for the external Codex installation. The Host omits it from
+startup and session Hub discovery to prevent the gateway from loading itself.
+
+The Host checks expiry again after project validation before issuing a token, and rechecks
 revocation and expiry before returning access. Invalid stored grants do not authorize
 requests. Lists expose grant metadata only; a failed refresh keeps the last successful
 list visible. The issued secret remains a one-time display, never a history field.
 
 MCP operation errors can be dismissed using the close control beside the message. Dismissing an error does not retry the operation.
+
+## Interactive tool cards
+
+Tools connected through the Hub can show interactive MCP App cards in desktop chat
+when they provide a self-contained HTML view. Selecting a user in a directory card,
+for example, can suggest a follow-up message. Bycoda shows the server and the message
+before sending. Choose **Confirm** to send it in the same conversation or **Cancel**
+to dismiss it. Any message you were already drafting stays in the composer.

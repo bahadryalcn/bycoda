@@ -2,10 +2,11 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { InterruptedNotice, isOwnerStoppedLatestTurn } from "./InterruptedNotice";
+import { InterruptedNotice } from "./InterruptedNotice";
 import { setLanguagePreference } from "../../../shared/i18n";
 import { newSession, type Session } from "../model/session";
 import { markTurnInterrupted } from "../model/inFlight";
+import { isOwnerStoppedLatestTurn } from "../model/turnInterruption";
 import {
   claimAutoContinue,
   isAutoContinueDue,
@@ -127,17 +128,14 @@ const stoppedSession = (): Session => ({
   ],
 });
 
-it("offers Continue after the owner pressed Stop on the latest turn", async () => {
+it("keeps a deliberate Stop out of the interruption notice", async () => {
   const stopped = stoppedSession();
   expect(isOwnerStoppedLatestTurn(stopped)).toBe(true);
   await render({ session: stopped });
-  expect(container.querySelector("[data-owner-stopped]")).not.toBeNull();
-  expect(container.textContent).toContain("You stopped this turn");
-  await act(async () => container.querySelector("button")!.click());
-  expect(onContinue).toHaveBeenCalledOnce();
+  expect(container.querySelector("[data-interrupted-turn]")).toBeNull();
 });
 
-it("stops showing the stopped notice once another turn starts or runs", () => {
+it("only recognizes a stopped turn until another turn starts or runs", () => {
   const stopped = stoppedSession();
   expect(isOwnerStoppedLatestTurn({ ...stopped, busy: true })).toBe(false);
   expect(
@@ -157,10 +155,4 @@ it("stops showing the stopped notice once another turn starts or runs", () => {
     }),
   ).toBe(true);
   expect(isOwnerStoppedLatestTurn({ ...stopped, worktreeRemoved: true })).toBe(false);
-});
-
-it("shows the stopped notice without Continue when there is no provider thread to resume", async () => {
-  await render({ session: { ...stoppedSession(), providerSessionId: undefined } });
-  expect(container.textContent).toContain("You stopped this turn");
-  expect(container.querySelector("button")).toBeNull();
 });

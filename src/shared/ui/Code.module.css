@@ -5,6 +5,31 @@
   font-family: var(--font-mono);
 }
 
+.action {
+  display: inline;
+  max-inline-size: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-control);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-style: italic;
+  font-weight: 700;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: copy;
+  user-select: text;
+}
+
+.action:hover {
+  text-decoration: underline;
+}
+
+.action:focus-visible {
+  outline: var(--ui-focus-width) solid var(--ui-focus-ring-color);
+}
+
 /* A quiet filled box that sits in a line of text without changing its height. */
 .code[data-variant="chip"] {
   padding-block: 0.0625rem;

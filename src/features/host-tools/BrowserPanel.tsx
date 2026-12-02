@@ -880,13 +880,12 @@ function ProjectBrowserPanel({
     const requestId = crypto.randomUUID();
     const epoch = inputEpoch.current;
     queuedInputs.current++;
-    scheduleInputFrame();
     inputQueue.current = inputQueue.current
       .catch(() => {})
       .then(async () => {
         if (coalescedInput.current === entry) coalescedInput.current = undefined;
+        if (epoch !== inputEpoch.current && !allowHidden) return;
         if (
-          (epoch !== inputEpoch.current && !allowHidden) ||
           !alive.current ||
           (!activeRef.current && !allowHidden) ||
           !latest.current?.controlling ||
@@ -905,16 +904,40 @@ function ProjectBrowserPanel({
             leaseId: expectedLease,
             ...(documentId ? { documentId } : {}),
           });
+          scheduleInputFrame();
         } catch (cause) {
           inputEpoch.current++;
+          const message = errorText(cause);
+          if (/Browser (?:document|view) changed\. Refresh before interacting\.$/.test(message)) {
+            // The Host rejected the input before dispatch. Only the frame can be retried.
+            if (pending.current || !activeRef.current) return;
+            if (inputFrameTimer.current) clearTimeout(inputFrameTimer.current);
+            inputFrameTimer.current = undefined;
+            await action(async () => {
+              const version = generation.current;
+              const stopped = () =>
+                !alive.current || !activeRef.current || version !== generation.current;
+              try {
+                await readFrameWithRetry(
+                  () => (stopped() ? Promise.resolve(undefined) : request("browser.frame")),
+                  stopped,
+                );
+              } catch (refreshError) {
+                if (stopped()) return;
+                inputBlockedRef.current = true;
+                setInputBlocked(true);
+                throw refreshError;
+              }
+            });
+            return;
+          }
           inputBlockedRef.current = true;
           if (alive.current) setInputBlocked(true);
-          if (alive.current) setError(errorText(cause));
+          if (alive.current) setError(message);
         }
       })
       .finally(() => {
         queuedInputs.current--;
-        if (!queuedInputs.current && activeRef.current) scheduleInputFrame();
       });
   };
   const frameCurrent =

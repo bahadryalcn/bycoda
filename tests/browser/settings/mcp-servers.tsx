@@ -1,6 +1,9 @@
 import { createRoot } from "react-dom/client";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { McpSettings } from "../../../src/features/settings/ui/McpSettings";
+import { McpServerPicker } from "../../../src/features/sessions/ui/McpServerPicker";
+import { hubMcpChoices } from "../../../src/features/sessions/model/mcpPicker";
+import type { McpHubServer } from "../../../src/features/settings/public/mcp";
 import { setLanguagePreference } from "../../../src/shared/i18n";
 import {
   applyThemePreference,
@@ -31,7 +34,7 @@ const hubServer = (
   name: string,
   kind: "stdio" | "http",
   sources: string[],
-  aliases: [string, string][],
+  aliases: [McpHubServer["aliases"][number]["provider"], string][],
   signedIn = false,
 ) => ({
   name,
@@ -41,7 +44,7 @@ const hubServer = (
   aliases: aliases.map(([provider, alias]) => ({ provider, name: alias })),
   signedIn,
 });
-const inventory = [
+const inventory: McpHubServer[] = [
   hubServer(
     "blender",
     "stdio",
@@ -66,6 +69,19 @@ const inventory = [
   hubServer("stripe", "http", ["claude-plugin"], [["claude", "stripe"]]),
   hubServer("notion", "http", ["claude-plugin"], [["claude", "notion"]]),
 ];
+// A stdio connection taken from a provider file whose source changed since it was adopted.
+let cloudflare: McpHubServer | undefined = {
+  ...hubServer("cloudflare", "stdio", ["claude"], []),
+  connectionScope: "user",
+  imported: {
+    name: "fixture-cloudflare",
+    revision: "fixture-revision-1",
+    scope: "user",
+    enabled: true,
+    source: "changed",
+  },
+  sharing: { choice: null, effective: "session" },
+};
 let policy = { version: 1, mode: "onDemand", direct: ["firebase"] };
 const oauth = [
   { name: "linear", state: "signed-in" },
@@ -132,9 +148,95 @@ mockIPC(
       return {
         policy,
         corrupt: false,
-        servers: ["blender", "dokploy", "firebase", "linear"],
-        inventory,
+        servers: [
+          "blender",
+          "dokploy",
+          "firebase",
+          "linear",
+          ...(search.has("adopted") ? ["cloudflare", "hostinger"] : []),
+        ],
+        inventory: search.has("adopted")
+          ? [
+              ...inventory,
+              ...(cloudflare ? [cloudflare] : []),
+              {
+                ...hubServer("hostinger", "http", ["grok", "cursor-project"], []),
+                connectionScope: body.projectId || body.cwd ? "project" : "user",
+                overridesGlobal: !!(body.projectId || body.cwd),
+                credentialsConfigured: true,
+                imported: {
+                  name: "fixture-hostinger",
+                  revision: "fixture-revision",
+                  scope: body.projectId || body.cwd ? "project" : "user",
+                  enabled: true,
+                },
+              },
+            ]
+          : inventory,
+        ...(search.has("adopted")
+          ? {
+              nativeMcpMayLoad: ["grok", "cursor"],
+              discovery: {
+                warnings: [],
+                conflicts: [],
+                changed: cloudflare?.imported?.source ? ["cloudflare"] : [],
+                removed: [],
+              },
+            }
+          : {}),
+        connectionChecks: true,
+        builtInSessions: [
+          {
+            id: "mcp-chat",
+            title: "Integration cleanup",
+            groups: [
+              { group: "conversation", attached: true, verifiedAt: 1_796_181_000_000 },
+              { group: "runtime-logs", attached: false, verifiedAt: 1_796_180_900_000 },
+              { group: "social", attached: false, verifiedAt: null },
+            ],
+          },
+        ],
+        managedServers: true,
       };
+    if (method === "mcp.hub.servers" && body.action === "add") {
+      const name = String(body.name);
+      inventory.push({
+        ...hubServer(`bycoda-${name}-fixture`, "http", ["bycoda"], []),
+        managed: { name, scope: "user", revision: "fixture-revision", enabled: true },
+      });
+      return { name, revision: "fixture-revision", config: body.config };
+    }
+    if (method === "mcp.hub.servers" && cloudflare?.imported?.name === body.name) {
+      const { imported } = cloudflare;
+      if (body.revision !== imported.revision) throw new Error("Stale fixture revision");
+      if (body.action === "remove") {
+        cloudflare = undefined;
+        return { removed: true };
+      }
+      const revision = `${imported.revision}+`;
+      const { source: _source, ...kept } = imported;
+      cloudflare = {
+        ...cloudflare,
+        imported: {
+          ...(body.action === "reimport" ? kept : imported),
+          revision,
+          ...(body.action === "setEnabled" ? { enabled: body.enabled === true } : {}),
+        },
+        ...(body.action === "setSharing"
+          ? {
+              sharing: {
+                choice: (body.sharing ?? null) as "shared" | "project" | "session" | null,
+                effective: (body.sharing ?? "session") as "shared" | "project" | "session",
+              },
+            }
+          : {}),
+      };
+      return { name: imported.name, revision, enabled: cloudflare.imported?.enabled };
+    }
+    if (method === "mcp.hub.probe")
+      return body.name === "firebase"
+        ? { checkedAt: 1_796_181_000_000, toolCount: 2, tools: ["list_projects", "read_project"] }
+        : { checkedAt: 1_796_181_000_000, failed: true, reason: "forbidden" };
     if (method === "mcp.hub.loading.set") {
       policy = { version: 1, mode: String(body.mode), direct: body.direct as string[] };
       return { policy, corrupt: false };
@@ -167,6 +269,21 @@ applyThemePreference(theme);
 await setLanguagePreference(search.get("lang") === "tr" ? "tr" : "en");
 createRoot(document.getElementById("root")!).render(
   <main style={{ padding: 16, maxWidth: 1080, marginInline: "auto" }}>
-    <McpSettings cwd="C:/fixture" />
+    {search.has("picker") ? (
+      <McpServerPicker
+        connections={hubMcpChoices(inventory, [], "grok")}
+        harness="grok"
+        claudeStatus={new Map()}
+        loading={false}
+        error=""
+        onPick={(server) => {
+          document.body.dataset.pickedMcp = server.name;
+        }}
+        onManage={() => {}}
+        onDismiss={() => {}}
+      />
+    ) : (
+      <McpSettings cwd="C:/fixture" />
+    )}
   </main>,
 );

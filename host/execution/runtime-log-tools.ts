@@ -1,9 +1,15 @@
+import { bycodaToolGuidance } from "../../src/shared/model/bycoda-tool-guidance";
 import { createHash, randomBytes } from "node:crypto";
 import { createInterface } from "node:readline";
 import { HOST_PROTOCOL_VERSION } from "../../src/features/connections/model/protocol";
 import type { RuntimeLogQuery } from "../../src/features/host-tools/runtimeLogTypes";
 import type { SocialService } from "../social/social";
-import { recordSessionCaller, type SessionCaller } from "../sessions/session-caller";
+import {
+  recordSessionCaller,
+  recordSessionHubLaunch,
+  type SessionCaller,
+  type SessionHubLaunch,
+} from "../sessions/session-caller";
 import type { StoreAuthorization } from "../store-db";
 import {
   assertSessionGrantScope,
@@ -31,6 +37,7 @@ type Grant = {
   expiresAt: number;
   deviceHash?: string;
   caller?: () => SessionCaller | undefined;
+  hubLaunch?: () => SessionHubLaunch | undefined;
 };
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 
@@ -78,6 +85,7 @@ export class RuntimeLogAccess {
     assistantThreadId?: string,
     /** Only the code that starts provider processes passes this. It is read for each request. */
     caller?: () => SessionCaller | undefined,
+    hubLaunch?: () => SessionHubLaunch | undefined,
   ): Promise<Awaited<{ token: string; expiresAt: number; scope: SessionGrantScope }>> {
     await this.identity.store.ready;
     if (!sessionId || sessionId.length > 300)
@@ -131,6 +139,7 @@ export class RuntimeLogAccess {
         expiresAt,
         deviceHash,
         caller,
+        hubLaunch,
       };
       // An outer caller transaction may still roll back. Never publish its authority early.
       this.identity.store.afterCommit(() => {
@@ -258,6 +267,8 @@ export class RuntimeLogAccess {
         const principal = { ...grant.principal };
         const caller = grant.caller?.();
         if (caller?.sessionId === principal.sessionId) recordSessionCaller(principal, caller);
+        const launch = grant.hubLaunch?.();
+        if (launch) recordSessionHubLaunch(principal, launch);
         return principal;
       } catch (error) {
         if (!(error instanceof SessionAuthorityUnavailable))
@@ -512,6 +523,7 @@ export async function runRuntimeLogsMcp(
         protocolVersion: "2024-11-05",
         capabilities: { tools: {} },
         serverInfo: { name: "bycoda-runtime-logs", version: "1.0.0" },
+        instructions: bycodaToolGuidance({ runtimeLogs: true }),
       });
     else if (request.method === "ping") respond({});
     else if (request.method === "tools/list")

@@ -7,6 +7,8 @@ import { t, useLocale } from "../../../shared/i18n";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { Button } from "../../../shared/ui/Button";
+import { CopyButton } from "../../../shared/ui/CopyButton";
+import { buildMessageLink } from "../../../shared/model/integrationLinks";
 import { CollectionFooter } from "../../../shared/ui/ContinuousList";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Heading } from "../../../shared/ui/Heading";
@@ -30,10 +32,12 @@ export function MessageThreadView({
   thread,
   account,
   onSent,
+  accountRevision,
 }: {
   thread: MessageThread;
   account: MessagingAccount | undefined;
-  onSent: (thread: MessageThread, message: ThreadMessage) => void;
+  onSent?: (thread: MessageThread, message: ThreadMessage) => void;
+  accountRevision?: number;
 }) {
   const locale = useLocale();
   const {
@@ -46,7 +50,7 @@ export function MessageThreadView({
     loadingEarlier,
     earlierError,
     loadEarlier,
-  } = useThreadMessages(thread);
+  } = useThreadMessages(thread, accountRevision);
   const [linkFailed, setLinkFailed] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   // The reader follows the newest message until they scroll up, so a refresh or an opened
@@ -174,6 +178,23 @@ export function MessageThreadView({
         >
           <RefreshCw className="icon-sm" strokeWidth={1.75} />
         </Button>
+        {account?.connected &&
+        account.id === thread.accountId &&
+        account.provider === thread.provider ? (
+          <CopyButton
+            iconOnly
+            label={t("Copy link")}
+            text={buildMessageLink({
+              source: "message",
+              provider: thread.provider,
+              accountId: account.id,
+              revision: account.updatedAt,
+              threadId: thread.id,
+            })}
+            resetKeys={[account.id, account.updatedAt, thread.id]}
+            className="shrink-0"
+          />
+        ) : null}
         {thread.url ? (
           <Button
             iconOnly
@@ -282,17 +303,19 @@ export function MessageThreadView({
           </Button>
         </div>
       ) : null}
-      <MessageReplyComposer
-        key={`${thread.accountId}\u0000${thread.id}`}
-        thread={thread}
-        replyAddress={thread.provider === "email" ? emailReplyAddress(messages) : null}
-        onSent={(message) => {
-          // The reader's own reply is always shown, wherever they had scrolled.
-          followEnd.current = true;
-          append(message);
-          onSent(thread, message);
-        }}
-      />
+      {onSent ? (
+        <MessageReplyComposer
+          key={`${thread.accountId}\u0000${thread.id}`}
+          thread={thread}
+          replyAddress={thread.provider === "email" ? emailReplyAddress(messages) : null}
+          onSent={(message) => {
+            // The reader's own reply is always shown, wherever they had scrolled.
+            followEnd.current = true;
+            append(message);
+            onSent(thread, message);
+          }}
+        />
+      ) : null}
     </section>
   );
 }

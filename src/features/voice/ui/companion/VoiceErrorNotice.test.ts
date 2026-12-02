@@ -133,7 +133,6 @@ function viewProps(overrides: Partial<VoiceCompanionViewProps>): VoiceCompanionV
     statusText: "Ready to connect",
     sessionStatusText: "",
     startDisabled: false,
-    privacy: "Audio goes to the provider.",
     pushHint: "",
     workspace: true,
     globalScope: true,
@@ -260,10 +259,4 @@ it("titles a failed session create with its own sentence and keeps the raw cause
   // Raw text that merely starts with another line keeps the generic title.
   expect(voiceErrorTitle("socket hang up\nmore")).toBe("Voice needs attention");
   expect(voiceErrorDetail("socket hang up")).toBe("socket hang up");
-});
-
-it("names the privacy info button, which opens its explanation", async () => {
-  const view = await renderView({});
-  const info = view.querySelector<HTMLButtonElement>('button[aria-label="Privacy"]')!;
-  expect(info.getAttribute("aria-haspopup")).toBe("dialog");
 });

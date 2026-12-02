@@ -74,11 +74,11 @@ it("attaches the hub entry through its provider alias, including a suffixed hub 
     ),
     [{ name: "docs", state: "expired" }],
   );
-  // One name, one entry; the second alias match claims the entry only while it has no hub yet.
+  // Distinct Hub identities retain their own provider rows even when names collide.
   const blender = catalog.find((entry) => entry.name === "blender")!;
   expect(blender.hub?.name).toBe("blender");
   const extra = catalog.find((entry) => entry.name === "blender-opencode")!;
-  expect(extra.configs).toEqual([]);
+  expect(extra.configs.map((config) => config.provider)).toEqual(["opencode"]);
   expect(extra.hub?.name).toBe("blender-opencode");
   const docs = catalog.find((entry) => entry.name === "docs")!;
   expect(docs.hub).toMatchObject({
@@ -87,6 +87,33 @@ it("attaches the hub entry through its provider alias, including a suffixed hub 
     directEligible: true,
     oauth: "expired",
   });
+});
+
+it("keeps separate Settings rows for matching labels on different project and global endpoints", () => {
+  const configs = [
+    row({ provider: "claude", name: "example", scope: "user" }),
+    row({ provider: "claude", name: "example", scope: "project" }),
+  ];
+  const catalog = buildMcpCatalog(
+    configs,
+    loading([
+      hubServer({
+        name: "example",
+        connectionScope: "user",
+        aliases: [{ provider: configs[0].provider, name: "example", scope: "user" }],
+      }),
+      hubServer({
+        name: "example-project",
+        connectionScope: "project",
+        aliases: [{ provider: configs[1].provider, name: "example", scope: "project" }],
+      }),
+    ]),
+    undefined,
+  );
+  expect(catalog.map((entry) => [entry.name, entry.configs[0].scope])).toEqual([
+    ["example", "user"],
+    ["example-project", "project"],
+  ]);
 });
 
 it("aliases a suffixed hub name onto the opencode row when only opencode declares it", () => {
@@ -186,8 +213,21 @@ it("derives one status with the documented precedence", () => {
   expect(mcpEntryStatus(entry([off], "signed-in"), connected, needs)).toBe("off");
   // a disabled row does not count as live access
   expect(mcpEntryStatus(entry([off, on]), never, never)).toBe("configured");
-  // host sign-in or a provider-confirmed connection proves access
-  expect(mcpEntryStatus(entry([on], "signed-in"), never, needs)).toBe("ready");
+  // Stored authentication is separate from an observed connection.
+  expect(mcpEntryStatus(entry([on], "signed-in"), never, needs)).toBe("signed-in");
+  expect(
+    mcpEntryStatus(entry([on], "signed-in"), never, needs, {
+      checkedAt: 1,
+      toolCount: 1,
+      tools: ["read"],
+    }),
+  ).toBe("ready");
+  expect(
+    mcpEntryStatus(entry([on], "signed-in"), never, needs, {
+      checkedAt: 2,
+      failed: true,
+    }),
+  ).toBe("failed");
   expect(mcpEntryStatus(entry([{ ...on, status: "Connected" }], "none"), connected, needs)).toBe(
     "ready",
   );
@@ -196,8 +236,7 @@ it("derives one status with the documented precedence", () => {
   expect(mcpEntryStatus(entry([on], "error"), never, never)).toBe("sign-in");
   expect(mcpEntryStatus(entry([on]), never, needs)).toBe("sign-in");
   expect(mcpEntryStatus(entry([on]), never, never)).toBe("configured");
-  // A provider-reported sign-in (Codex auth) proves access like a connection.
-  expect(mcpEntryStatus(entry([{ ...on, auth: "signed_in" }]), never, needs)).toBe("ready");
+  expect(mcpEntryStatus(entry([{ ...on, auth: "signed_in" }]), never, needs)).toBe("signed-in");
   // host-only entries have no configs to turn off
   expect(mcpEntryStatus(entry([]), never, never)).toBe("configured");
 });

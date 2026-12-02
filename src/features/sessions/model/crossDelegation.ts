@@ -466,12 +466,10 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
       accountLabel: subagent || account?.accountNumber ? account?.accountLabel : undefined,
     };
     if (!account && accountId === DEFAULT_PROVIDER_ACCOUNT_ID && offered && input.accountChoices) {
-      const accountLabel = t("Default account");
       return {
         value: refValue(ref),
-        label: `${HARNESS_TITLE[ref.harness]} · ${offered.name} · ${accountLabel}`,
+        label: `${HARNESS_TITLE[ref.harness]} · ${offered.name}`,
         modelLabel: subagentModelLabel(ref.harness, offered.name),
-        accountLabel,
       };
     }
     if (!option || (ref.providerAccountId && !account))

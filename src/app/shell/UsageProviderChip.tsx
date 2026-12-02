@@ -12,15 +12,7 @@ import { motionAttributes } from "../../shared/ui/Motion";
 import { UsageMeter as QuotaMeter } from "../../shared/ui/UsageMeter";
 import { useDismissPopover } from "../../shared/hooks/useDismissPopover";
 import { useFormat, useT } from "../../shared/i18n";
-import {
-  Fragment,
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type FormEvent,
-  type RefObject,
-} from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import {
   clampUsedPercent,
   formatResetCountdownWith,
@@ -117,7 +109,7 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
   const loading =
     limits.status === "idle" ||
     (limits.status === "fetching" && !limits.session && !limits.weekly && !limits.monthly);
-  const disconnected = limits.status === "unavailable";
+  const disconnected = providerAccountSignedOut(limits);
   const windows = usageWindows(limits);
   const tooltip = windows
     .map((entry) => rateLimitWindowTooltipWith(entry.window, now, showRemaining, t, format))
@@ -150,7 +142,7 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
       >
         <HarnessIcon harness={iconHarness} className="icon-sm shrink-0" />
         {accounts.length > 1 && activeAccount ? (
-          <span className="inline-flex min-w-0 items-center gap-1">
+          <span className="inline-flex min-w-0 items-center gap-1 @max-[40rem]/usage:hidden">
             <AccountColorDot account={activeAccount} className="size-1.5" />
             <Text size="inherit" tone="secondary" truncate className="max-w-24">
               {activeAccount.label}
@@ -166,16 +158,9 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
         ) : windows.length === 0 ? (
           <UnknownUsageBar label={t("Usage unavailable")} detail={errorNote || undefined} />
         ) : (
-          <span className="flex min-w-0 items-center gap-2 tabular-nums">
-            {windows.map((entry, index) => (
-              <Fragment key={entry.key}>
-                {index > 0 ? (
-                  <Text aria-hidden="true" size="inherit" tone="secondary">
-                    ·
-                  </Text>
-                ) : null}
-                <UsageWindowStat window={entry.window} now={now} />
-              </Fragment>
+          <span className="flex min-w-0 items-center gap-2 tabular-nums @max-[25rem]/usage:hidden">
+            {windows.map((entry) => (
+              <UsageWindowStat key={entry.key} window={entry.window} now={now} />
             ))}
           </span>
         )}
@@ -441,6 +426,7 @@ function UsageProviderDetails({
                     {providerLabel}
                     {t(" usage")}
                   </Heading>
+                  {refreshButton}
                 </div>
                 {savedReading ? (
                   <InlineMessage tone="warning">
@@ -520,9 +506,6 @@ function UsageProviderDetails({
                   close();
                 }}
               />
-            ) : null}
-            {refreshButton ? (
-              <div className="flex justify-end pt-(--ui-space-2)">{refreshButton}</div>
             ) : null}
             {limits.provider === "codex" || limits.provider === "claude" ? (
               <BankedResets
@@ -910,31 +893,22 @@ function EmptyUsageState({ limits, loading }: { limits: ProviderRateLimits; load
   const t = useT();
   return (
     <Surface variant="card" className="flex flex-col gap-2">
-      <LiveText
-        size="micro"
-        tone="inherit"
-        weight="medium"
-        text={
-          loading
-            ? t("Loading usage…")
-            : limits.status === "unavailable"
-              ? t("Not connected")
-              : t("Usage unavailable")
-        }
-      />
-      <UnknownUsageBar
-        label={loading ? t("Loading usage…") : t("Usage unavailable")}
-        loading={loading}
-      />
-      {usageRenewalPending(limits) ? (
+      {loading ? (
+        <LoadingText size="caption">{t("Loading usage…")}</LoadingText>
+      ) : usageRenewalPending(limits) ? (
         <Text as="p" size="caption" tone="secondary">
           {t("Usage updates the next time this account is used.")}
         </Text>
       ) : limits.error ? (
         <InlineError live="off" details={limits.error}>
-          {t("Could not read the provider status.")}
+          {providerAccountSignedOut(limits) ? t("Not connected") : t("Usage unavailable")}
         </InlineError>
-      ) : null}
+      ) : (
+        <LiveText
+          size="caption"
+          text={providerAccountSignedOut(limits) ? t("Not connected") : t("Usage unavailable")}
+        />
+      )}
     </Surface>
   );
 }

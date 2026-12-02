@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { activitySharing, dataTransfers, type SharingMode } from "../model/transfers";
 import { DataSharingNotices } from "./DataSharingNotices";
 
-it("applies all five active-time choices and closes the notice without a receipt once answered", async () => {
+it("applies all five active-time choices, recording successful sends without a toast", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal(
     "ResizeObserver",
@@ -55,6 +55,7 @@ it("applies all five active-time choices and closes the notice without a receipt
   };
 
   try {
+    dataTransfers.accountChanged("account-a");
     act(() => root.render(createElement(DataSharingNotices)));
     const oneTime = openReview();
     await act(async () => {
@@ -63,10 +64,9 @@ it("applies all five active-time choices and closes the notice without a receipt
     });
     expect(activitySharing.load()).toBe("ask");
     expect(sentModes).toEqual(["ask"]);
-    expect(dataTransfers.receipts()).toHaveLength(0);
+    expect(dataTransfers.history()).toHaveLength(1);
     expect(document.body.textContent).not.toContain("Approve data sharing");
     expect(document.body.textContent).not.toContain("Data sent");
-    act(() => dataTransfers.clearReceipts());
     await expect(transfer()).resolves.toBe(false);
     expect(dataTransfers.pending()).toBeNull();
     expect(send).toHaveBeenCalledOnce();
@@ -78,19 +78,19 @@ it("applies all five active-time choices and closes the notice without a receipt
       expect(await today).toBe(true);
     });
     expect(activitySharing.load()).toBe("ask");
-    expect(dataTransfers.receipts()).toHaveLength(0);
-    act(() => dataTransfers.clearReceipts());
+    expect(dataTransfers.history()).toHaveLength(2);
     await act(async () => {
       const following = transfer();
       expect(dataTransfers.pending()).toBeNull();
       await expect(following).resolves.toBe(true);
     });
-    expect(dataTransfers.receipts()).toHaveLength(0);
+    expect(dataTransfers.history()).toHaveLength(2);
 
     act(() => {
       void transfer("account-b");
       expect(dataTransfers.pending()).not.toBeNull();
-      dataTransfers.accountChanged();
+      dataTransfers.accountChanged(null);
+      dataTransfers.accountChanged("account-a");
     });
 
     vi.setSystemTime(new Date(2026, 10, 27, 0, 1));
@@ -107,15 +107,14 @@ it("applies all five active-time choices and closes the notice without a receipt
     expect(sentModes).toEqual(["ask", "ask", "ask", "auto"]);
     expect(activitySharing.load()).toBe("auto");
     expect(localStorage.getItem("bycoda.data-sharing.activity")).toBe("auto");
-    expect(dataTransfers.receipts()).toHaveLength(0);
+    expect(dataTransfers.history()).toHaveLength(3);
     await act(async () => {
       const following = transfer();
       expect(dataTransfers.pending()).toBeNull();
       await expect(following).resolves.toBe(true);
     });
-    expect(dataTransfers.receipts()).toHaveLength(0);
+    expect(dataTransfers.history()).toHaveLength(3);
     act(() => {
-      dataTransfers.clearReceipts();
       activitySharing.save("ask");
     });
     vi.setSystemTime(new Date(2026, 10, 28, 23, 55));
@@ -143,7 +142,7 @@ it("applies all five active-time choices and closes the notice without a receipt
   } finally {
     act(() => root.unmount());
     dataTransfers.pending()?.decide(false);
-    dataTransfers.clearReceipts();
+    dataTransfers.accountChanged(null);
     localStorage.clear();
     container.remove();
     vi.useRealTimers();
@@ -203,7 +202,6 @@ it("offers Always send for every category and saves it through the category perm
   } finally {
     act(() => root.unmount());
     dataTransfers.pending()?.decide(false);
-    dataTransfers.clearReceipts();
     container.remove();
     vi.unstubAllGlobals();
   }
@@ -266,7 +264,6 @@ it("walks the open details through every queued request and closes the notice af
   } finally {
     act(() => root.unmount());
     while (dataTransfers.pending()) dataTransfers.pending()?.decide(false);
-    dataTransfers.clearReceipts();
     container.remove();
     vi.unstubAllGlobals();
   }

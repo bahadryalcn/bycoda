@@ -11,6 +11,8 @@ import {
 } from "react";
 import { MediaVisibilityContext } from "../../files/public/mediaVisibility";
 import { prepareLocalFile } from "../../../platform/tauri/fs";
+import { chatPathInfo } from "../../files/public/chatPathChecks";
+import { FileReferenceStatus } from "../../files/public/FileReference";
 import { isImagePath } from "../../files/public/filePreviewMetadata";
 import { mediaKind } from "../../files/public/mediaPreview";
 import { InlineAudio } from "./InlineAudio";
@@ -53,12 +55,14 @@ const RELEASE_MARGIN = 2400;
  */
 export function LocalMedia({
   path,
+  resolvePath,
   label,
   onOpen,
   onContextMenu,
   fallback,
 }: {
   path: string;
+  resolvePath?: (path: string) => Promise<string>;
   label: string;
   onOpen?: () => void;
   onContextMenu?: (event: MouseEvent) => void;
@@ -66,10 +70,12 @@ export function LocalMedia({
 }) {
   // Source and failure are keyed by the path they belong to, so a late reply or an old
   // failure for a previous path is never shown for the current one.
-  const [source, setSource] = useState<{ path: string; url: string }>();
-  const [failedPath, setFailedPath] = useState<string>();
-  const url = source?.path === path ? source.url : undefined;
-  const failed = failedPath === path;
+  const [source, setSource] = useState<{ path: string; localPath: string; url: string }>();
+  const [failure, setFailure] = useState<{ path: string; missing?: boolean }>();
+  const currentSource = source?.path === path ? source : undefined;
+  const url = currentSource?.url;
+  const failed = failure?.path === path;
+  const onMediaError = () => setFailure({ path });
   // The fallback card replaces the box, so the box is observed again after a failure ends.
   const [box, near] = useNearViewport<HTMLSpanElement>(LOAD_MARGIN, RELEASE_MARGIN, failed);
   // Intrinsic size reported on load; keyed by path so a new file starts at the placeholder.
@@ -109,18 +115,29 @@ export function LocalMedia({
     const controller = new AbortController();
     const maxBytes = kind ? undefined : LOCAL_IMAGE_MAX_BYTES;
     void (async () => {
+      let resolved: string | undefined;
       try {
+        if (resolvePath) resolved = await resolvePath(path);
+        else resolved = path;
+        if (controller.signal.aborted) return;
+        if (!isLocalMediaPath(resolved)) {
+          setFailure({ path });
+          return;
+        }
         // shortcut: the native size gate runs once at preparation; a file that grows
         // afterwards is still streamed by the asset protocol, add a native read cap
         // to the asset grant if that matters.
-        const local = await prepareLocalFile(path, {
+        const local = await prepareLocalFile(resolved, {
           signal: controller.signal,
           maxBytes,
         });
         if (controller.signal.aborted) return;
-        setSource({ path, url: convertFileSrc(local) });
+        setSource({ path, localPath: local, url: convertFileSrc(local) });
       } catch {
-        if (!controller.signal.aborted) setFailedPath(path);
+        if (controller.signal.aborted) return;
+        let missing = false;
+        if (resolved) missing = !!(await chatPathInfo(resolved)).missing;
+        if (!controller.signal.aborted) setFailure({ path, missing });
       }
     })();
     return () => {
@@ -130,8 +147,11 @@ export function LocalMedia({
       // audio player keeps its element, which pauses on its own when hidden.
       if (!kind) setSource(undefined);
     };
-  }, [near, path, kind]);
+  }, [near, path, kind, resolvePath]);
 
+  if (failed && failure.missing) {
+    return <FileReferenceStatus missing>{fallback}</FileReferenceStatus>;
+  }
   if (failed || !isLocalMediaPath(path)) return <>{fallback}</>;
   const image = url ? (
     <img
@@ -146,7 +166,7 @@ export function LocalMedia({
           height: event.currentTarget.naturalHeight,
         })
       }
-      onError={() => setFailedPath(path)}
+      onError={onMediaError}
       className="block size-full object-contain"
     />
   ) : null;
@@ -159,13 +179,13 @@ export function LocalMedia({
           data-local-media={path}
           className="[margin-block:0.5rem] block min-h-11 w-[26rem] max-w-full"
         >
-          {url ? (
+          {currentSource ? (
             <InlineAudio
-              path={path}
-              url={url}
+              path={currentSource.localPath}
+              url={currentSource.url}
               label={label}
               playerRef={attachPlayer}
-              onFailed={() => setFailedPath(path)}
+              onFailed={onMediaError}
               onPlay={pauseUnlessVisible}
               onOpen={onOpen}
             />
@@ -187,7 +207,7 @@ export function LocalMedia({
             url={url}
             label={label}
             playerRef={attachPlayer}
-            onFailed={() => setFailedPath(path)}
+            onFailed={onMediaError}
             onPlay={pauseUnlessVisible}
             onMetadata={(size) => setMeasured({ path, ...size })}
           />
@@ -210,7 +230,7 @@ export function LocalMedia({
           image
         )}
       </span>
-      {fallback}
+      {video || measured?.path !== path ? fallback : null}
     </>
   );
 }

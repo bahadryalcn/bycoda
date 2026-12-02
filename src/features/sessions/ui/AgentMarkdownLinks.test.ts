@@ -3,6 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentMarkdown } from "./AgentMarkdown";
+import { TranscriptSessionId } from "./TranscriptSessionId";
 
 const openExternal = vi.hoisted(() => vi.fn(async (_url: string) => {}));
 const copyText = vi.hoisted(() => vi.fn(async (_text: string) => {}));
@@ -32,9 +33,15 @@ describe("markdown navigation and copy", () => {
     vi.restoreAllMocks();
   });
 
-  async function render(texts: string[]) {
+  async function render(texts: string[], sessionId?: string) {
     await act(async () =>
-      root.render(texts.map((text, key) => createElement(AgentMarkdown, { key, text }))),
+      root.render(
+        createElement(
+          TranscriptSessionId.Provider,
+          { value: sessionId },
+          texts.map((text, key) => createElement(AgentMarkdown, { key, text })),
+        ),
+      ),
     );
   }
 
@@ -58,22 +65,28 @@ describe("markdown navigation and copy", () => {
     expect(openExternal).toHaveBeenCalledExactlyOnceWith(url);
   });
 
-  it("copies exact inline values and URLs, with confirmation only after a successful write", async () => {
+  it("copies the inline text itself and reports the clipboard result in one tooltip", async () => {
     const url = "https://example.com/resend/webhook?mode=test&source=chat";
-    await render([`Use \`email.bounced\`, \`RESEND_API_KEY\`, and \`${url}\`.`]);
+    const values = ["demo.ecvirtualclinic.com", "100.106.53.9", "RESEND_API_KEY"];
+    await render([`Use ${values.map((value) => `\`${value}\``).join(", ")}, and \`${url}\`.`]);
     const buttons = Array.from(container.querySelectorAll<HTMLButtonElement>("button"));
-    expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
-      "Copy value",
-      "Copy value",
-      "Copy link",
-    ]);
+    expect(buttons.map((button) => button.textContent)).toEqual(values);
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
     copyText.mockRejectedValueOnce(new Error("Clipboard denied"));
     await act(async () => buttons[0].click());
-    expect(buttons[0].dataset.copyState).toBe("failed");
-    for (const [index, value] of ["email.bounced", "RESEND_API_KEY", url].entries()) {
-      await act(async () => buttons[index].click());
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Copy failed. Try again.");
+    const write = Promise.withResolvers<void>();
+    copyText.mockReturnValueOnce(write.promise);
+    await act(async () => buttons[0].click());
+    expect(document.querySelector('[role="tooltip"]')).toBeNull();
+    await act(async () => write.resolve());
+    expect(document.querySelector('[role="tooltip"]')?.textContent).toBe("Copied");
+    for (const [index, value] of values.entries()) {
+      await act(async () => buttons[index].querySelector("code")?.click());
       expect(copyText).toHaveBeenLastCalledWith(value);
-      expect(buttons[index].dataset.copyState).toBe("copied");
+      const tips = document.querySelectorAll('[role="tooltip"]');
+      expect(tips).toHaveLength(1);
+      expect(tips[0].textContent).toBe("Copied");
     }
     expect(openExternal).not.toHaveBeenCalled();
   });
@@ -97,11 +110,25 @@ describe("markdown navigation and copy", () => {
     expect(openExternal).toHaveBeenCalledExactlyOnceWith("https://example.com/target");
   });
 
-  it("copies table cells without including inline clipboard feedback", async () => {
-    await render(["| Event |\n| --- |\n| `email.bounced` |"]);
-    const copyCode = container.querySelector<HTMLButtonElement>('button[aria-label="Copy value"]');
-    expect(copyCode).not.toBeNull();
-    await act(async () => copyCode?.click());
+  it("copies an inline table value from its text or icon without affecting table export", async () => {
+    const text = "Outside `same.value`.\n\n| Event |\n| --- |\n| `email.bounced` |";
+    await render([text]);
+    expect(container.querySelector('button[aria-label="Copy value"]')).toBeNull();
+    await render([text], "copy-test");
+    expect(container.querySelectorAll('button[aria-label="Copy value"]')).toHaveLength(1);
+    const cell = container.querySelector("td")!;
+    const copyCode = cell.querySelector<HTMLButtonElement>("button[data-inline-code-value]")!;
+    const copyIcon = cell.querySelector<HTMLButtonElement>('button[aria-label="Copy value"]')!;
+    expect(copyCode.textContent).toBe("email.bounced");
+    expect(copyIcon.getAttribute("aria-description")).toBe("email.bounced");
+    for (const target of [copyCode, copyIcon]) {
+      copyText.mockClear();
+      await act(async () => target.click());
+      expect(copyText).toHaveBeenCalledExactlyOnceWith("email.bounced");
+      const tips = document.querySelectorAll('[role="tooltip"]');
+      expect(tips).toHaveLength(1);
+      expect(tips[0].textContent).toBe("Copied");
+    }
     const copyTable = container.querySelector<HTMLButtonElement>(
       'button[aria-label="Copy table as Markdown"]',
     );

@@ -38,8 +38,13 @@ saved owner pause applies to both runtimes, never answering mid-sentence. Drop u
 rejected idle candidates without ending voice; an overflowing candidate is dropped only with a
 speech-lost signal to the owner. A long turn is cut into 60 s chunks that are joined until the
 speaker stops, so it stays one candidate. Candidates are appended in bounded chunks and
-never committed while a tool call is pending. An unacknowledged commit ends voice, except
-when a provider frame arrived within the last 5 s: then only that candidate is lost (clear
+never committed while a tool call is pending. After a Grok commit timeout with an open socket
+and an empty send queue, keep the original candidate bound and wait up to 1.5 s for the clear
+acknowledgement. A late commit can still be accepted. When the clear is confirmed with no commit
+or item evidence, report the loss and send the next candidate. When the clear is unconfirmed,
+renew the connection. Unrelated frames and older clear acknowledgements cannot release this wait.
+For OpenAI, an unacknowledged commit ends voice except when a provider frame arrived within
+the last 5 s: then only that candidate is lost (clear
 sent, speech-lost signal, new commits wait briefly for the clear ACK, the next provider frame
 or a 1.5 s timer, never failing the session) and the session stays. The dropped commit is
 remembered: its late committed and owner-audio item events are consumed in order as stale (the
@@ -67,9 +72,13 @@ the `wakeEnabled` switch.
 An accepted owner transcript always gets a response: no `response.created` within 4 s asks
 once more, and an xAI cancel that named no response id waits at most 2 s. Results of tool calls
 that finish after their session closed are seeded into the next session as text only (tool,
-request id, status), never re-executed. The lost-speech notice runs with read tools only (effect
-tools are refused), is repeated once if unheard, then a local spoken line in the owner's language
-plays.
+request id, status), never re-executed. Results that arrive during or after the new handshake
+are added silently to that session. Retain recent outcomes across reconnects of the same call
+and check the source and destination disclosure scopes. When lost speech accompanies an unanswered accepted
+request, its notice runs with read tools only (effect tools are refused), is repeated once if
+unheard, then a local spoken line in the owner's language plays. The same notice applies when
+an explicit settings change cuts off speech. After an unexpected drop that lost only unaccepted
+speech, recovery shows the repeat warning and resumes listening without a provider turn.
 
 ## Conversation policy and delivery
 

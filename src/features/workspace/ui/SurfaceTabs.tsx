@@ -226,6 +226,15 @@ export function surfaceTabPresentation(
   translate: typeof t,
   file: FilePaneTab,
 ): SurfaceTabPresentation {
+  if (file.integration) {
+    const label = file.path;
+    return {
+      name: label,
+      label,
+      iconName: "issue.md",
+      tooltip: "url" in file.integration ? file.integration.url : label,
+    };
+  }
   if (isReleaseNotesTab(file)) {
     const title = releaseNotesTitle(file.releaseNotes.version);
     return {

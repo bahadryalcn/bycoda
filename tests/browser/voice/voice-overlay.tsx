@@ -134,7 +134,6 @@ const state: VoiceOverlayState = {
           "Remote conversation history is unavailable on this Host. Voice tools use the selected remote session.",
       }
     : {}),
-  privacy: "Audio is processed on this computer.",
   ...(params.has("choice")
     ? {
         choice: parseVoiceChoice({

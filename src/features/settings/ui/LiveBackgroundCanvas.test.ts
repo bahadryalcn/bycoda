@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { beginResizeGesture } from "../../../shared/lib/resizeGesture";
 import { LiveBackgroundCanvas } from "./LiveBackgroundCanvas";
 
 const state = vi.hoisted(() => ({
@@ -33,6 +34,7 @@ vi.mock("./live-background", () => ({
 }));
 let root: Root, container: HTMLDivElement;
 let intersection: (entries: Array<{ isIntersecting: boolean }>) => void;
+let resized: (entries: Array<{ target: Element }>) => void;
 let raf: ReturnType<typeof vi.fn>, cancel: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   vi.useFakeTimers();
@@ -59,6 +61,9 @@ beforeEach(() => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
+      constructor(fn: typeof resized) {
+        resized = fn;
+      }
       observe() {}
       unobserve() {}
       disconnect() {}
@@ -210,6 +215,25 @@ it("does not start a loop in a window that is already hidden or minimized", () =
   intersect(true);
   expect(raf).not.toHaveBeenCalled();
   expect(state.draw).toHaveBeenCalled();
+});
+
+it("keeps its drawing buffer through a live resize and fits it once when the resize ends", () => {
+  render();
+  const canvas = container.querySelector("canvas")!;
+  const fitted = canvas.width;
+  const paints = state.draw.mock.calls.length;
+  const end = beginResizeGesture();
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+    width: 200,
+    height: 300,
+  } as DOMRect);
+  act(() => resized([{ target: canvas }]));
+  act(() => resized([{ target: canvas }]));
+  expect(canvas.width).toBe(fitted);
+  expect(state.draw).toHaveBeenCalledTimes(paints);
+  act(() => end());
+  expect(canvas.width).toBe(fitted / 2);
+  expect(state.draw).toHaveBeenCalledTimes(paints + 1);
 });
 
 it.each([false, true])("bounds full-pane drawing buffers on an 8K display (still=%s)", (still) => {

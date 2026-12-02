@@ -5,6 +5,7 @@ import type { CSSProperties } from "react";
 /**
  * Quota bar showing used and remaining amount with "Remaining" / "Over limit" copy; `color` sets the account
  * or series color. `compact` with `showLegend={false}` is the same quota bar in an already labelled row.
+ * Pass `inlineValue` to center a short value on the track.
  * @group data
  * @use Used vs limit for a quota, budget or rate window, optionally with reset time.
  * @avoid Generic bounded measure: Meter. Task progress: Progress. Exact values for comparison: a table.

@@ -69,9 +69,17 @@ export function parseClaudeMcpList(output: string): McpServer[] {
 }
 
 /** Mirrors the Host loading policy file; `direct` names stay wired into every session on demand. */
-export type McpLoadingPolicy = { version: 1; mode: "onDemand" | "always"; direct: string[] };
+export type McpLoadingPolicy = {
+  version: 1;
+  revision?: number;
+  mode: "onDemand" | "always";
+  direct: string[];
+};
 
-/** Result of `mcp.hub.loading.get/set`; `servers` are the hub-hosted names eligible for `direct`. */
+/**
+ * Result of `mcp.hub.loading.get/set`. `servers` are the connections the Host reaches itself:
+ * they can be listed under `direct`; every other one still uses a provider's own connection.
+ */
 export type McpLoadingState = {
   policy: McpLoadingPolicy;
   /** The stored file is invalid: loading stays on demand and saving is refused until repaired. */
@@ -79,8 +87,35 @@ export type McpLoadingState = {
   servers: string[];
   /** Secret-free hub inventory; absent on older Hosts. */
   inventory?: McpHubServer[];
+  discovery?: {
+    warnings: { path: string; reason: "unreadable" | "invalid" | "unsupported" }[];
+    conflicts: string[];
+    changed: string[];
+    removed: string[];
+  };
+  nativeMcpMayLoad?: string[];
   managedServers?: boolean;
+  connectionChecks?: boolean;
+  builtInSessions?: McpBuiltInSession[];
 };
+
+export type McpBuiltInSession = {
+  id: string;
+  title: string;
+  groups: {
+    group: "conversation" | "runtime-logs" | "social";
+    attached: boolean;
+    verifiedAt: number | null;
+  }[];
+};
+
+export type McpConnectionCheck =
+  | {
+      checkedAt: number;
+      failed: true;
+      reason?: "sign-in" | "forbidden" | "credentials" | "timeout" | "unavailable";
+    }
+  | { checkedAt: number; toolCount: number; tools: string[] };
 
 export type ManagedMcpIdentity = {
   name: string;
@@ -100,19 +135,44 @@ export type ManagedMcpRequest =
   | { action: "add"; name: string; config: unknown }
   | { action: "update"; name: string; revision: string; config: unknown }
   | { action: "setEnabled"; name: string; revision: string; enabled: boolean }
+  /** `null` returns the connection to automatic sharing. */
+  | { action: "setSharing"; name: string; revision: string; sharing: McpSharing | null }
+  /** Replace a connection taken from a provider file with what that file declares now. */
+  | { action: "reimport"; name: string; revision: string }
   | { action: "remove"; name: string; revision: string };
+
+/** Who shares one running process of a stdio server. */
+export type McpSharing = "shared" | "project" | "session";
 
 export type McpHubServer = {
   name: string;
   kind: "stdio" | "http";
   source: string;
   sources: string[];
-  aliases: { provider: "claude" | "codex" | "opencode"; name: string }[];
+  aliases: { provider: string; name: string; scope?: "user" | "project" }[];
   signedIn: boolean;
+  gatewayClient?: boolean;
   projectCredentialsConfigured?: boolean;
   credentialsConfigured?: boolean;
   managed?: ManagedMcpIdentity;
+  /** Taken from a provider file; `source` is set when that file changed or no longer declares it. */
+  imported?: ManagedMcpIdentity & { source?: "changed" | "removed" };
+  /** Stdio only: the owner's choice (`null` is automatic) and what applies now. */
+  sharing?: { choice: McpSharing | null; effective: McpSharing };
+  connectionScope?: "user" | "project";
+  overridesGlobal?: boolean;
 };
+
+export function matchesMcpAlias(
+  alias: McpHubServer["aliases"][number],
+  row: McpConnection,
+): boolean {
+  return (
+    alias.provider === row.provider &&
+    alias.name === row.name &&
+    (!alias.scope || (alias.scope === "user") === (row.scope === "user"))
+  );
+}
 
 /** Adds or removes one name; the result is sorted and unique so repeated toggles stay stable. */
 export function withDirectServer(

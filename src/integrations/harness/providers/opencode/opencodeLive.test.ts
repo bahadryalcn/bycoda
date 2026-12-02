@@ -10,6 +10,18 @@ import { newSession, type RuntimeMode } from "../../../../features/sessions/mode
 import { applyHarnessEvent } from "../../core/apply";
 import type { HostRunHandle } from "../../core/hostRun";
 import type { HostHarnessHttpSource, HarnessHttpInput } from "../../core/child";
+import type { ConversationToolsBridge } from "../../core/conversationToolsBridge";
+
+const bridge = vi.hoisted(() => vi.fn<() => Promise<ConversationToolsBridge | null>>());
+const acpSend = vi.hoisted(() => vi.fn());
+vi.mock("../../core/conversationToolsBridge", async (read) => ({
+  ...(await read<typeof import("../../core/conversationToolsBridge")>()),
+  conversationToolsBridge: bridge,
+}));
+vi.mock("../generic-acp/genericAcpAdapter", async (read) => ({
+  ...(await read<typeof import("../generic-acp/genericAcpAdapter")>()),
+  sendGenericAcpTurn: acpSend,
+}));
 
 let onStdout: ((line: string) => void) | undefined;
 let onChildExit: ((code: number | null) => void) | undefined;
@@ -288,6 +300,8 @@ beforeEach(() => {
   captureHostHarnessHttp.mockClear();
   strictHttp.length = 0;
   currentHttpOwner = undefined;
+  bridge.mockReset().mockResolvedValue(null);
+  acpSend.mockReset().mockResolvedValue(undefined);
   __openCodeTestReset();
 });
 
@@ -978,6 +992,28 @@ describe("OpenCode 2.x completion correlation", () => {
 
   beforeEach(() => {
     openCodeVersion = "opencode v2.0.19";
+  });
+
+  it("moves a shared v2 conversation to private ACP when a grant appears and requires the original session", async () => {
+    admittedIds[PROMPT] = ["msg_first"];
+    const first = turn([]);
+    await waitFor(() => calls(PROMPT) === 1, "first prompt");
+    await drain();
+    v2("session.execution.started");
+    v2("session.inbox.delivered", { inboxID: "msg_first" });
+    v2("session.execution.succeeded");
+    await first;
+    bridge.mockResolvedValue({ command: "fixture-host", args: [] });
+    acpSend.mockRejectedValueOnce(new Error("Fixture resume failed."));
+    await expect(turn([])).rejects.toThrow("Fixture resume failed.");
+    await turn([]);
+    expect(acpSend).toHaveBeenCalledTimes(2);
+    for (const [input, program] of acpSend.mock.calls) {
+      expect(input.requiredProviderSessionId).toBe("session_1");
+      expect(program.args).toEqual(["acp"]);
+    }
+    expect(calls(PROMPT)).toBe(1);
+    expect(closeHarnessSse).toHaveBeenCalledWith("opencode-live");
   });
 
   it("does not let a stopped run's late interrupt finish the next turn", async () => {

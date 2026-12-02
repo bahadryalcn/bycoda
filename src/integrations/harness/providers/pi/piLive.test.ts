@@ -127,6 +127,49 @@ describe("Pi live session", () => {
   });
 
   it.each([PI_FLAVOR, OMP_FLAVOR])(
+    "rebinds $label when owner instructions change",
+    async (flavor) => {
+      const sessionId = `instructions-${flavor.id}`;
+      const input = {
+        sessionId,
+        cwd: "/repo",
+        model: `${flavor.id}:default`,
+        runtimeMode: "supervised" as const,
+        text: "Owner message",
+        attachments: [],
+        onEvent: () => undefined,
+      };
+      const promptCommands = () =>
+        mocks.request.mock.calls
+          .map(([command]) => command)
+          .filter((command) => command.type === "prompt");
+      for (const [index, launchInstructions] of [
+        "First owner instruction.",
+        "Updated owner instruction.",
+      ].entries()) {
+        const turn = sendTurn(flavor, { ...input, launchInstructions });
+        await vi.waitFor(() => expect(promptCommands()).toHaveLength(index + 1));
+        mocks.frames.at(-1)!({ type: "agent_end" });
+        await turn;
+      }
+      expect(mocks.spawnChild).toHaveBeenCalledTimes(2);
+      expect(mocks.spawnChild.mock.calls[1][2]).toEqual(
+        expect.arrayContaining([
+          flavor.resumeFlag,
+          "pi_session",
+          "--append-system-prompt",
+          "Updated owner instruction.",
+        ]),
+      );
+      expect(promptCommands().map((command) => command.message)).toEqual([
+        "Owner message",
+        "Owner message",
+      ]);
+      await forgetSession(flavor, sessionId);
+    },
+  );
+
+  it.each([PI_FLAVOR, OMP_FLAVOR])(
     "creates and cold-resumes a $label delegate in its private directory",
     async (flavor) => {
       const sessionId = `private-${flavor.id}`;

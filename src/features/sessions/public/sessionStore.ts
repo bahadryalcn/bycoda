@@ -8,5 +8,6 @@ export {
   loadWorkspaceSnapshot,
   setSessionArchived,
   setSessionPinned,
+  updateOwnedSessionMetadata,
 } from "../data/sessionStore";
 export type { SessionSummary } from "../data/sessionStore";

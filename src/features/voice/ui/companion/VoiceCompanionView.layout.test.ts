@@ -39,7 +39,6 @@ async function render(overrides: Partial<VoiceCompanionViewProps> = {}) {
     statusText: "Ready to connect",
     sessionStatusText: "",
     startDisabled: false,
-    privacy: "",
     pushHint: "",
     workspace: true,
     globalScope: true,

@@ -17,10 +17,12 @@ up to 224 px before scrolling inside the writing area. Sent messages
 display Markdown. Click a long message to read it in the chat, or use **Expand** to open it in a
 dialog with the same formatting. **Copy message** and **Save as note** use the original Markdown.
 
-In the transcript, a complete HTTP, HTTPS, or `mailto:` address written as inline code
-opens like a Markdown link. Use the adjacent copy control to copy the displayed URL,
-event name, setting name, command, or file reference exactly as written. The copy control
-confirms success after the clipboard write and offers a retry if it fails.
+Click a bold italic inline value in the transcript to copy it exactly as displayed. In tables,
+you can also use the copy icon to the right of the value. A tooltip confirms the clipboard write.
+If the write fails, click again to retry. A complete HTTP,
+HTTPS, or `mailto:` address written as inline code opens like a Markdown link. Right-click it
+and choose **Copy link** to copy the address. File references have path-copy actions in their
+context menu.
 
 In a live reply, text inside a code fence is immediately available to select and copy.
 Syntax colors appear as the fence closes or the reply finishes.
@@ -28,10 +30,16 @@ Syntax colors appear as the fence closes or the reply finishes.
 When Codex generates an inline image, a placeholder reserves its space in the conversation.
 The finished image opens in the same frame. Select it for a full-screen preview, or use Save
 beside the image details. A failed or stopped generation shows its status in place.
+Press **Esc** to close the full-screen image preview and return to the conversation.
 
 Sent image attachments and consecutive generated images use up to three previews per row.
 Narrow panes wrap sooner. Local image paths written as inline code in an assistant reply
 show a preview when the file can be read.
+For images, video and audio listed by filename, the preview can use a folder named
+elsewhere in the same reply. After an image loads, select it to open the file.
+The file link appears while the image loads and if the preview fails. Missing files
+in assistant replies appear with their names crossed out. Media links use a teal tint
+by default, shaded for the active theme.
 
 Drafts with a very long unbroken line use the native text field so the caret stays visible
 while typing. The draft keeps its text and attachment references.
@@ -53,13 +61,13 @@ Markdown replies and document previews up to 131,072 characters parse without a 
 
 When Host delegation is unavailable for a turn, the conversation notice uses your app language. Automatic without an effort ceiling permits built-in subagents; otherwise subagents remain limited to your selected models and effort ceiling. Model-facing fallback guidance stays in English.
 
-Tool rows keep the conversation compact. Long command lines end in an ellipsis. Select the command row or its output chevron to inspect the saved command and result. Use **Changes** beside an edit to inspect its saved code or patch. Expanded text can be selected and copied. A failed command opens its output by itself; close it to hide it again. Edit rows show the number of added and removed lines. In the command inspector, an edit's diff switches between **Unified** and **Split**; Split needs a wide enough inspector and diffs of up to 1,200 lines. A failed call shows its error before any earlier output. The summary skips terminal control codes so startup sequences do not hide the error text.
+Tool rows keep the conversation compact. A group of steps stays folded under its header, also while it runs; select the header to see the steps. A step that waits for your approval opens its group. Long command lines end in an ellipsis. Select the command row or its output chevron to inspect the saved command and result. Use **Changes** beside an edit to inspect its saved code or patch. Expanded text can be selected and copied. A failed command opens its output by itself; close it to hide it again. Edit rows show the number of added and removed lines. In the command inspector, an edit's diff switches between **Unified** and **Split**; Split needs a wide enough inspector and diffs of up to 1,200 lines. A failed call shows its error before any earlier output. The summary skips terminal control codes so startup sequences do not hide the error text.
 
 Command details and Copy preserve retained output indentation, blank output and final line breaks. A log containing the failure message remains available alongside the error. If loading full output from a connected machine fails, its summary stays visible and **Retry** requests the same content again. It loads while the conversation keeps running, unless that output itself has changed.
 
 Repeated Stop clicks share one pending request per target. After its unconfirmed timeout, another attempt is allowed; an older attempt's late error cannot change the newer attempt's feedback. A Stop acknowledgement alone does not confirm that the command ended.
 
-Subagent rows show the latest status, elapsed time and step counts beside the name, before the disclosure arrow. Previous status labels and counter values are replaced immediately. Completed runs use the success color, failed runs use the danger color, interrupted or stopped runs use the warning color, and running agents use the accent color. Failed-step counts appear in red; a failed step does not mean the entire run failed.
+Subagent rows show status, elapsed time and step counts beside the name. Running and completed runs use a working mark or checkmark with progress. Runs that need input, fail, stop or are interrupted also show a text status. The status remains available to screen readers. Failed-step counts appear in red, independently of the run's outcome.
 
 Two or three subagents show as cards in a row. Select a card's title to open that run's work below the cards. A failed card shows its reason and opens itself. One subagent keeps its own row, and more than three show as aligned rows under a counter of how many are done.
 
@@ -79,7 +87,11 @@ itself shows "Stopping…" in place; no separate loading line appears beside the
 Stop again, or a Stop that reaches the Host after the turn already ended or after a newer turn
 began, is not an error and never stops the newer turn. A Stop that really fails shows a notice and
 the button returns, so you can try again.
-After you press Stop on a running turn, the conversation shows **You stopped this turn** with **Continue** when the session can resume.
+After you press Stop, the conversation shows **Stopped by you**. When the session can resume,
+the empty message box offers **Resume** in place of **Send**. Click the play button or press Enter
+in the empty box to continue. Add a message or attachment to bring back **Send**.
+The sidebar displays **Stopped** for owner stops and **Limit reached** for
+credit or quota warnings.
 
 ## Composer mentions
 
@@ -430,8 +442,8 @@ For ordinary questions that accept custom text, select a suggested answer and ad
 
 Type `@alias:ref` in a chat message to include a connected tracker item as reference
 context. See "Composer mentions" for what the agent gets. Tokens stay plain text while
-editing and receive emphasis in the draft and sent message. Sent tokens are selectable
-text; they do not open a tracker item.
+editing and receive emphasis in the draft and sent message. Select a sent token to open
+the tracker item in an editor tab beside the conversation.
 
 Supported aliases and examples:
 

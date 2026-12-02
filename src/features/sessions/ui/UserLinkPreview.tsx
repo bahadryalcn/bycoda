@@ -1,10 +1,11 @@
-import { useContext, type CSSProperties, type MouseEvent } from "react";
+import { useContext, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { ClampText } from "../../../shared/ui/ClampText";
 import { Text, type TextTone } from "../../../shared/ui/Text";
 import { Heading } from "../../../shared/ui/Heading";
 import { Badge } from "../../../shared/ui/Badge";
 import { BadgeList } from "../../../shared/ui/BadgeList";
+import { Button } from "../../../shared/ui/Button";
 import { Link, linkContentAttributes } from "../../../shared/ui/Link";
 import { TOOLTIP_DELAY_MS, Tooltip } from "../../../shared/ui/Tooltip";
 import { t, useLocale, useT } from "../../../shared/i18n";
@@ -30,6 +31,14 @@ import {
 } from "../../connections/public/workspaceUrls";
 import { UserLinkIcon } from "./UserLinkIcon";
 import { TranscriptSessionId } from "./TranscriptSessionId";
+import { ChatIntegrationOpenContext } from "./ChatIntegrationOpenContext";
+import { IntegrationLinkChip } from "./IntegrationLinkChip";
+import { InboxProviderMark } from "../../inbox/public/workItemMentions";
+import {
+  WORK_ITEM_PROVIDER_NAMES,
+  type CodeHostWorkItem,
+  type WorkItemLink,
+} from "../../../shared/model/workItemLinks";
 import {
   formatRelativeTime,
   githubWorkItem,
@@ -41,7 +50,6 @@ import {
 } from "../../inbox/model/githubTasks";
 import {
   fetchLinkPreviewMetadata,
-  type GithubWorkItemLink,
   type LinkPreviewMetadata,
   type UserLink,
 } from "../model/linkPreview";
@@ -50,25 +58,109 @@ export function UserLinkPreview({
   link,
   cwd,
   compact = false,
+  label,
 }: {
   link: UserLink;
   cwd?: string;
   compact?: boolean;
+  label?: ReactNode;
 }) {
   useLocale();
-  if (link.githubWorkItem) {
-    const workItem = link.githubWorkItem;
+  const target = link.workItem;
+  if (target?.provider === "github") {
     return (
       <GithubWorkItemPreview
-        key={`${cwd || "."}:${workItem.repo}:${workItem.kind}:${workItem.number}`}
-        link={link}
-        workItem={workItem}
+        key={`${cwd || "."}:${target.repo}:${target.kind}:${target.number}`}
+        target={target}
         cwd={cwd}
         compact={compact}
+        label={label}
       />
     );
   }
+  if (target) return <WorkItemLinkChip target={target} cwd={cwd} compact={compact} label={label} />;
+  if (link.integrationPage)
+    return <IntegrationLinkChip target={link.integrationPage} cwd={cwd} label={label} />;
   return <GenericLinkPreview key={`${cwd ?? ""}:${link.url}`} link={link} cwd={cwd} />;
+}
+
+function WorkItemLinkChip({
+  target,
+  cwd,
+  compact,
+  label,
+  accessibleLabel,
+  onActivate,
+  ...props
+}: {
+  target: WorkItemLink;
+  cwd?: string;
+  compact: boolean;
+  label?: ReactNode;
+  accessibleLabel?: string;
+  onActivate?: () => void;
+} & Omit<React.ComponentProps<typeof Link>, "href" | "children" | "target">) {
+  const t = useT();
+  const openItem = useContext(ChatIntegrationOpenContext);
+  const provider = WORK_ITEM_PROVIDER_NAMES[target.provider];
+  const kind =
+    target.kind === "pr"
+      ? target.provider === "gitlab"
+        ? t("Merge request")
+        : t("Pull request")
+      : t("Issue");
+  const numberRef = target.ref.startsWith("#") || target.ref.startsWith("!");
+  return (
+    <Link
+      {...props}
+      href={target.url}
+      dir="auto"
+      appearance="chip"
+      data-user-link-preview
+      data-work-item-link={target.provider}
+      data-github-work-item-chip={target.provider === "github" ? target.kind : undefined}
+      data-compact={compact || undefined}
+      aria-label={accessibleLabel ? `${provider} · ${accessibleLabel}` : undefined}
+      className={`mx-0.5 inline-flex max-w-full items-center gap-1 ${compact ? "align-middle" : "align-[-0.25em]"}`}
+      onClick={(event) => {
+        if (
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        )
+          return;
+        event.stopPropagation();
+        onActivate?.();
+        if (!openItem) return;
+        event.preventDefault();
+        openItem(target, cwd);
+      }}
+    >
+      <Text
+        size={compact ? "caption" : "micro"}
+        tone={target.kind === "pr" ? "accent" : "neutral"}
+        weight="medium"
+        {...surfaceAttributes(
+          { radius: "row", tone: target.kind === "pr" ? "accent" : "neutral" },
+          `inline-flex min-w-0 items-center gap-1 ${compact ? "h-4.5" : "h-5"} px-1.5`,
+        )}
+      >
+        <InboxProviderMark provider={target.provider} className="icon-sm shrink-0" />
+        <Text size="inherit" tone="inherit" weight="medium" truncate>
+          {provider} · {numberRef ? `${kind} ` : ""}
+          {target.ref}
+        </Text>
+      </Text>
+      {label ? (
+        <Text size="caption" tone="secondary" truncate>
+          {label}
+        </Text>
+      ) : null}
+    </Link>
+  );
 }
 
 function GenericLinkPreview({ link, cwd }: { link: UserLink; cwd?: string }) {
@@ -195,17 +287,19 @@ function GenericLinkPreview({ link, cwd }: { link: UserLink; cwd?: string }) {
 }
 
 function GithubWorkItemPreview({
-  link,
-  workItem,
+  target,
   cwd,
   compact,
+  label,
 }: {
-  link: UserLink;
-  workItem: GithubWorkItemLink;
+  target: WorkItemLink & CodeHostWorkItem;
   cwd?: string;
   compact: boolean;
+  label?: ReactNode;
 }) {
+  const workItem = target;
   const t = useT();
+  const openItem = useContext(ChatIntegrationOpenContext);
   const mounted = useRef(true);
   const requestStarted = useRef(false);
   const [item, setItem] = useState<GithubWorkItem | null>(() =>
@@ -272,7 +366,6 @@ function GithubWorkItemPreview({
   });
 
   const itemTitle = item?.title.trim();
-  const kindLabel = workItem.kind === "pr" ? t("Pull request") : t("Issue");
   const openParams = {
     p1: workItem.number,
     p2: workItem.repo,
@@ -285,38 +378,15 @@ function GithubWorkItemPreview({
 
   return (
     <>
-      <Link
+      <WorkItemLinkChip
         {...hover.trigger}
-        unstyled
-        href={link.url}
-        data-user-link-preview
-        data-github-work-item-chip={workItem.kind}
-        data-compact={compact || undefined}
-        aria-label={openLabel}
-        appearance="chip"
-        className={`mx-0.5 inline-flex max-w-full items-center gap-1 ${compact ? "align-middle" : "align-[-0.25em]"}`}
-        onClick={(event) => {
-          hover.close();
-          event.stopPropagation();
-        }}
-      >
-        <Text
-          size={compact ? "caption" : "micro"}
-          tone={workItem.kind === "pr" ? "accent" : "success"}
-          weight="medium"
-          {...surfaceAttributes(
-            { radius: "row", tone: workItem.kind === "pr" ? "accent" : "success" },
-            `inline-flex shrink-0 items-center ${compact ? "h-4.5 gap-0.5 px-1.5" : "h-5 gap-1 px-1.5"}`,
-          )}
-        >
-          {workItem.kind === "pr" ? (
-            <GitPullRequest className={compact ? "icon-xs" : "icon-sm"} aria-hidden="true" />
-          ) : (
-            <CircleDot className={compact ? "icon-xs" : "icon-sm"} aria-hidden="true" />
-          )}
-          {kindLabel} #{workItem.number}
-        </Text>
-      </Link>
+        target={target}
+        cwd={cwd}
+        compact={compact}
+        label={label}
+        accessibleLabel={openLabel}
+        onActivate={hover.close}
+      />
       {hover.card(() => (
         <Text as="div" size="inherit" tone="neutral">
           <GithubWorkItemCard
@@ -324,6 +394,14 @@ function GithubWorkItemPreview({
             item={item}
             details={details}
             loadState={loadState}
+            open={
+              openItem
+                ? () => {
+                    hover.close();
+                    openItem(target, cwd);
+                  }
+                : undefined
+            }
           />
         </Text>
       ))}
@@ -336,11 +414,13 @@ function GithubWorkItemCard({
   item,
   details,
   loadState,
+  open,
 }: {
-  parsed: GithubWorkItemLink;
+  parsed: CodeHostWorkItem;
   item: GithubWorkItem | null;
   details: GithubWorkItemDetails | null;
   loadState: "idle" | "loading" | "ready" | "unavailable";
+  open?: () => void;
 }) {
   const t = useT();
   const status = workItemStatus(parsed.kind, item, t);
@@ -353,11 +433,18 @@ function GithubWorkItemCard({
   return (
     <div className="min-w-0 text-start">
       <Text as="div" size="micro" tone="inherit" className="flex min-w-0 items-center gap-2">
-        <status.Icon className="icon-md shrink-0" tone={status.tone} aria-hidden="true" />
+        <InboxProviderMark provider="github" className="icon-md shrink-0" />
         <Text size="inherit" tone="secondary" weight="medium" truncate className="min-w-0 flex-1">
           {parsed.repo}
         </Text>
-        <Badge tone="neutral">{status.label}</Badge>
+        <Badge tone="neutral" icon={<status.Icon tone={status.tone} aria-hidden="true" />}>
+          {status.label}
+        </Badge>
+        {open ? (
+          <Button variant="secondary" size="sm" onClick={open}>
+            {t("Show details")}
+          </Button>
+        ) : null}
       </Text>
 
       {item ? (
@@ -544,7 +631,7 @@ function GithubAvatar({
 type Translate = typeof t;
 
 function workItemStatus(
-  kind: GithubWorkItemLink["kind"],
+  kind: CodeHostWorkItem["kind"],
   item: GithubWorkItem | null,
   t: Translate,
 ): { Icon: IconComponent; label: string; tone: TextTone } {

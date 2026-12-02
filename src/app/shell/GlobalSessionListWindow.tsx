@@ -67,6 +67,8 @@ function SegmentLoaderRow({
 
 const stateLabels = (t: ReturnType<typeof useT>): Record<SessionRowStatusKind, string> => ({
   failed: t("Failed"),
+  stopped: t("Stopped"),
+  "usage-limited": t("Usage limit reached"),
   retrying: t("Retrying"),
   interrupted: t("Interrupted"),
   input: t("Needs approval"),
@@ -318,9 +320,11 @@ export function GlobalSessionListWindow({
                 issue={
                   states.has("failed")
                     ? "failed"
-                    : states.has("interrupted")
-                      ? "interrupted"
-                      : undefined
+                    : states.has("usage-limited")
+                      ? "usage-limited"
+                      : states.has("interrupted")
+                        ? "interrupted"
+                        : undefined
                 }
                 draft={states.has("draft")}
                 expanded={!project.collapsed}

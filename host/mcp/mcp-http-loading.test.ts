@@ -20,9 +20,11 @@ function setup(withProjectCredentials = false) {
     oauthSignedIn: async () => withProjectCredentials,
     oauthServerRef: McpHub.prototype.oauthServerRef,
     oauthProjectScoped: async () => false,
+    hubConnects: async ({ kind }: { kind: string }) => kind === "stdio" || withProjectCredentials,
+    discoveryStatus: async () => undefined,
     projectCredentialsFor: async (cwd: string | undefined, { name }: { name: string }) =>
       cwd && withProjectCredentials && (name === "alpha" || name === "remote")
-        ? { values: { TOKEN: "SECRET" } }
+        ? { scope: "project", values: { TOKEN: "SECRET" } }
         : undefined,
     inventory: async () => [
       {
@@ -89,9 +91,12 @@ describe("mcp.hub.loading owner RPCs", () => {
     const s = setup();
     const { result } = await s.call("mcp.hub.loading.get", {});
     expect(result).toEqual({
-      policy: { version: 1, mode: "onDemand", direct: [] },
+      policy: { version: 1, mode: "onDemand", direct: [], revision: 0 },
       corrupt: false,
       managedServers: true,
+      connectionChecks: true,
+      nativeMcpMayLoad: [],
+      builtInSessions: [],
       servers: ["alpha", "zeta"],
       inventory: [
         {
@@ -131,10 +136,10 @@ describe("mcp.hub.loading owner RPCs", () => {
     expect(text).not.toContain("SECRET");
   });
 
-  it("reports project credentials without publishing private HTTP directly", async () => {
+  it("reports project credentials and offers every hosted connection for session wiring", async () => {
     const s = setup(true);
     const { result } = await s.call("mcp.hub.loading.get", { cwd: s.dir });
-    expect(result.servers).toEqual(["alpha", "zeta"]);
+    expect(result.servers).toEqual(["alpha", "remote", "zeta"]);
     expect(result.inventory).toEqual([
       expect.objectContaining({ name: "alpha", projectCredentialsConfigured: true }),
       expect.objectContaining({ name: "remote", projectCredentialsConfigured: true }),
@@ -145,8 +150,12 @@ describe("mcp.hub.loading owner RPCs", () => {
 
   it("validates, persists atomically and resets publications", async () => {
     const s = setup();
-    const { result } = await s.call("mcp.hub.loading.set", { mode: "onDemand", direct: ["alpha"] });
-    expect(result.policy).toEqual({ version: 1, mode: "onDemand", direct: ["alpha"] });
+    const { result } = await s.call("mcp.hub.loading.set", {
+      mode: "onDemand",
+      direct: ["alpha"],
+      expectedRevision: 0,
+    });
+    expect(result.policy).toEqual({ version: 1, mode: "onDemand", direct: ["alpha"], revision: 1 });
     expect(JSON.parse(readFileSync(s.file, "utf8")).direct).toEqual(["alpha"]);
     expect(s.resetPublications).toHaveBeenCalledOnce();
     for (const bad of [
@@ -154,8 +163,25 @@ describe("mcp.hub.loading owner RPCs", () => {
       { mode: "always", direct: ["../evil"] },
       { mode: "always" },
     ])
-      await expect(s.call("mcp.hub.loading.set", bad)).rejects.toThrow(/Invalid MCP loading/);
+      await expect(s.call("mcp.hub.loading.set", { ...bad, expectedRevision: 1 })).rejects.toThrow(
+        /Invalid MCP loading/,
+      );
     expect(s.resetPublications).toHaveBeenCalledOnce();
+  });
+
+  it("requires a revision for loading policy writes", async () => {
+    const s = setup();
+    await expect(s.call("mcp.hub.loading.set", { mode: "always", direct: [] })).rejects.toThrow(
+      /Invalid MCP loading/,
+    );
+    await s.call("mcp.hub.loading.set", { mode: "always", direct: [], expectedRevision: 0 });
+    await expect(
+      s.call("mcp.hub.loading.set", {
+        mode: "onDemand",
+        direct: [],
+        expectedRevision: 0,
+      }),
+    ).rejects.toThrow(/changed/);
   });
 
   it("flags a corrupt file and refuses to overwrite it", async () => {
@@ -165,9 +191,9 @@ describe("mcp.hub.loading owner RPCs", () => {
     const { result } = await s.call("mcp.hub.loading.get", {});
     expect(result.corrupt).toBe(true);
     expect(result.policy.mode).toBe("onDemand");
-    await expect(s.call("mcp.hub.loading.set", { mode: "always", direct: [] })).rejects.toThrow(
-      /corrupt/,
-    );
+    await expect(
+      s.call("mcp.hub.loading.set", { mode: "always", direct: [], expectedRevision: 0 }),
+    ).rejects.toThrow(/corrupt/);
     expect(readFileSync(s.file, "utf8")).toBe("{not json");
     expect(s.resetPublications).not.toHaveBeenCalled();
   });

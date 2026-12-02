@@ -34,9 +34,17 @@ html.has-native-glass:not(.theme-light) .bycoda-sidebar [data-session-card][data
 }
 
 /* Keep prior providers recognizable while the last active provider retains its brand. */
-.session-provider-inactive {
+.session-provider-stack > * + * {
+  margin-inline-start: calc(-1 * var(--ui-space-1));
+}
+
+[data-provider-active="false"] {
   filter: grayscale(1);
   opacity: 0.55;
+}
+
+.session-provider-stack [data-provider-active="true"] {
+  position: relative;
 }
 
 .session-row-model-short {

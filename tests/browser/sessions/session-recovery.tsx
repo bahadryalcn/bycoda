@@ -56,6 +56,14 @@ sessions[3].blocks.push({
   text: "Fixture provider failed",
   notice: "error",
 });
+if (new URLSearchParams(location.search).has("usage-limited")) {
+  sessions[3].blocks[1] = {
+    id: "limit",
+    role: "system",
+    notice: "error",
+    text: "Fable 5.2 requires usage credits.",
+  };
+}
 sessions[4].busy = true;
 sessions[5].blocks.push({
   id: "approval",

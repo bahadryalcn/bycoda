@@ -11,9 +11,13 @@ const gate = () => {
   });
   return { promise, release };
 };
-const call = (id: number, name = "conversation_sessions_list") =>
-  JSON.stringify({ jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: {} } }) +
-  "\n";
+const call = (id: number, action = "conversation:sessions.list") =>
+  JSON.stringify({
+    jsonrpc: "2.0",
+    id,
+    method: "tools/call",
+    params: { name: "conversation_tools_call", arguments: { id: action, input: {} } },
+  }) + "\n";
 
 it("forwards cancellation past a saturated read queue and bounded look-ahead", async () => {
   const held = gate(),

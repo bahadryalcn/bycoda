@@ -42,10 +42,12 @@ vi.mock("../../notes/ui/NoteMarkdownEditor", () => ({
     value,
     onChange,
     onSave,
+    presentation,
   }: {
     value: string;
     onChange: (value: string) => void;
     onSave: () => void;
+    presentation?: unknown;
   }) =>
     createElement("textarea", {
       value,
@@ -54,6 +56,7 @@ vi.mock("../../notes/ui/NoteMarkdownEditor", () => ({
         if (event.ctrlKey && event.key === "s") onSave();
       },
       "aria-label": "Comment editor",
+      "data-formatted": String(Boolean(presentation)),
     }),
   runMarkdownCommand: vi.fn(),
 }));
@@ -226,7 +229,7 @@ it("admits native file drops only inside the editor and supports image-only comm
 });
 
 it.each(["GitHub", "GitLab", "Azure DevOps", "Linear"])(
-  "keeps %s drafts and submission contract across preview modes and remount",
+  "keeps %s drafts and submission contract across editor modes and remount",
   async (target) => {
     const container = document.createElement("div");
     document.body.append(container);
@@ -253,12 +256,23 @@ it.each(["GitHub", "GitLab", "Azure DevOps", "Linear"])(
       );
       field.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const toggle = () =>
-      container.querySelector<HTMLButtonElement>('button[aria-label="Preview"]')!;
-    await act(async () => toggle().click());
-    expect(field.closest("[hidden]")).not.toBeNull();
-    expect(container.querySelector("[data-comment-preview]")?.textContent).toBe("**draft**");
-    await act(async () => toggle().click());
+    if (target === "GitHub") {
+      const toggle = Array.from(container.querySelectorAll("button")).find(
+        (button) => button.textContent === "Markdown",
+      )!;
+      expect(field.dataset.formatted).toBe("true");
+      await act(async () => toggle.click());
+      expect(field.dataset.formatted).toBe("false");
+      expect(field.value).toBe("**draft**");
+      await act(async () => toggle.click());
+      expect(field.dataset.formatted).toBe("true");
+    } else {
+      const toggle = container.querySelector<HTMLButtonElement>('button[aria-label="Preview"]')!;
+      await act(async () => toggle.click());
+      expect(field.closest("[hidden]")).not.toBeNull();
+      expect(container.querySelector("[data-comment-preview]")?.textContent).toBe("**draft**");
+      await act(async () => toggle.click());
+    }
     expect(field.closest("[hidden]")).toBeNull();
     await act(async () =>
       container

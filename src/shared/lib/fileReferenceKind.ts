@@ -18,6 +18,7 @@ export type FileRefKind = (typeof FILE_REF_KINDS)[number];
 export const FILE_REF_TONES = [
   "info",
   "success",
+  "teal",
   "warning",
   "danger",
   "feature",
@@ -32,7 +33,7 @@ export const FILE_REF_TONE_DEFAULTS: Record<FileRefKind, FileRefTone> = {
   markup: "warning",
   docs: "feature",
   data: "success",
-  media: "orchestration",
+  media: "teal",
   archive: "neutral",
   folder: "accent",
   other: "neutral",

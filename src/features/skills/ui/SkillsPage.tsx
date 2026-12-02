@@ -11,6 +11,7 @@ import { ClampText } from "../../../shared/ui/ClampText";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { SkillActionsMenu } from "./SkillActionsMenu";
 import { SkillsLibraryToolbar } from "./SkillsLibraryToolbar";
+import { SkillStartCostDialog } from "./SkillStartCostDialog";
 import { useSkillGroups } from "../index";
 import { SkillGroupNavList } from "./SkillGroupNavList";
 import { SkillGroupEditor } from "./SkillGroupEditor";
@@ -122,6 +123,7 @@ export function SkillsPage({
   const [groupError, setGroupError] = useState<string | null>(null);
   const revealed = useContext(RevealedSetting);
   const [advancedOpen, setAdvancedOpen] = useState(revealed === "skill-folders");
+  const [startCostOpen, setStartCostOpen] = useState(false);
   const [lastReveal, setLastReveal] = useState({
     id: revealed,
     request: revealRequest,
@@ -841,18 +843,30 @@ export function SkillsPage({
     </div>
   ) : null;
   const filterField = (
-    <TextField
-      ref={filterInput}
-      type="search"
-      label={t("Filter skills")}
-      hideLabel
-      value={query}
-      onChange={(event) => setQuery(event.target.value)}
-      placeholder={t("Search skills")}
-      aria-label={t("Filter skills")}
-      spellCheck={false}
-      autoComplete="off"
-    />
+    <div className={styles.headingRow}>
+      <div className={styles.filter}>
+        <TextField
+          ref={filterInput}
+          type="search"
+          label={t("Filter skills")}
+          hideLabel
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={t("Search skills")}
+          aria-label={t("Filter skills")}
+          spellCheck={false}
+          autoComplete="off"
+        />
+      </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        onClick={() => setStartCostOpen(true)}
+        aria-haspopup="dialog"
+      >
+        {t("Start cost")}
+      </Button>
+    </div>
   );
   const shownCopy: SkillCopy | null = previewSkill
     ? { skill: previewSkill, machine: previewMachine }
@@ -984,6 +998,14 @@ export function SkillsPage({
         <SkillAdvancedDialog
           cwd={remoteProject ? "" : cwd}
           onClose={() => setAdvancedOpen(false)}
+        />
+      ) : null}
+      {startCostOpen ? (
+        <SkillStartCostDialog
+          localCwd={remoteProject ? "" : cwd}
+          projectMachine={projectMachine}
+          machines={machines}
+          onClose={() => setStartCostOpen(false)}
         />
       ) : null}
       <div className={styles.workspace}>

@@ -10,17 +10,27 @@ const PolicySchema = z.object({
   mode: z.enum(["onDemand", "always"]),
   /** Hub names that stay wired into every session even in on-demand mode. */
   direct: z.array(z.string().regex(NAME)).max(200),
+  revision: z.number().int().nonnegative().default(0),
 });
 
-export type McpLoadingPolicy = z.infer<typeof PolicySchema>;
+export type McpLoadingPolicy = z.input<typeof PolicySchema>;
 /** `corrupt` is set when the file exists but is invalid; writes are refused until repaired. */
-export type McpLoadingPolicyState = McpLoadingPolicy & { corrupt?: true };
+export type McpLoadingPolicyState = z.output<typeof PolicySchema> & { corrupt?: true };
 
-const DEFAULT_POLICY: McpLoadingPolicy = { version: 1, mode: "onDemand", direct: [] };
+const DEFAULT_POLICY: McpLoadingPolicyState = {
+  version: 1,
+  mode: "onDemand",
+  direct: [],
+  revision: 0,
+};
+
+/** Whether a Hub-hosted connection is wired into sessions instead of being reached on demand. */
+export const loadsWithSession = (policy: McpLoadingPolicy, name: string) =>
+  policy.mode === "always" || policy.direct.includes(name);
 
 const policyFile = (dataDir: string) => join(dataDir, "mcp-hub", "loading.json");
 
-const parsePolicy = (text: string): McpLoadingPolicy => {
+const parsePolicy = (text: string): McpLoadingPolicyState => {
   const policy = PolicySchema.parse(JSON.parse(text));
   return { ...policy, direct: [...new Set(policy.direct)] };
 };
@@ -39,22 +49,35 @@ export async function readLoadingPolicy(dataDir: string): Promise<McpLoadingPoli
 
 /**
  * Persists the policy atomically. Refuses while the stored file is corrupt unless
- * `repair` is set (an explicit owner action), and when `expectedVersion` differs from
- * the stored schema version.
+ * `repair` is set (an explicit owner action). Compare and publish serially per file.
  */
+const pendingWrites = new Map<string, Promise<McpLoadingPolicyState>>();
+
 export async function writeLoadingPolicy(
   dataDir: string,
   policy: McpLoadingPolicy,
-  expectedVersion?: number,
+  expectedRevision?: number,
   options: { repair?: boolean } = {},
-): Promise<McpLoadingPolicy> {
+): Promise<McpLoadingPolicyState> {
   const next = parsePolicy(JSON.stringify(policy));
-  const current = await readLoadingPolicy(dataDir);
-  if (current.corrupt && !options.repair)
-    throw new Error("The MCP loading policy file is corrupt; repair it before saving.");
-  if (expectedVersion !== undefined && expectedVersion !== current.version)
-    throw new Error("The MCP loading policy changed; reload and try again.");
-  await mkdir(join(dataDir, "mcp-hub"), { recursive: true });
-  await writeFileAtomic(policyFile(dataDir), JSON.stringify(next, null, 2));
-  return next;
+  const file = policyFile(dataDir);
+  const previous = pendingWrites.get(file);
+  const writing = (async () => {
+    await previous?.catch(() => {});
+    const current = await readLoadingPolicy(dataDir);
+    if (current.corrupt && !options.repair)
+      throw new Error("The MCP loading policy file is corrupt; repair it before saving.");
+    if (expectedRevision !== undefined && expectedRevision !== current.revision)
+      throw new Error("The MCP loading policy changed; reload and try again.");
+    const saved = { ...next, revision: current.revision + 1 };
+    await mkdir(join(dataDir, "mcp-hub"), { recursive: true });
+    await writeFileAtomic(file, JSON.stringify(saved, null, 2));
+    return saved;
+  })();
+  pendingWrites.set(file, writing);
+  try {
+    return await writing;
+  } finally {
+    if (pendingWrites.get(file) === writing) pendingWrites.delete(file);
+  }
 }

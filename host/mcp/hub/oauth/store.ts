@@ -19,7 +19,6 @@ export type StoredCredential = {
 export type OAuthIndexEntry = {
   id: string;
   name: string;
-  url: string;
   account: string;
   state: "signed-in" | "expired" | "error" | "none";
   expiresAt?: number;
@@ -48,7 +47,6 @@ function parseIndex(text: string): OAuthIndexEntry[] {
       !!entry &&
       typeof entry.id === "string" &&
       typeof entry.name === "string" &&
-      typeof entry.url === "string" &&
       ["signed-in", "expired", "error", "none"].includes(entry.state),
   );
 }
@@ -132,6 +130,22 @@ export class OAuthStore {
     await this.locked(async () => {
       const others = (await this.load()).filter((item) => item.id !== entry.id);
       await this.save([...others, entry]);
+    });
+  }
+
+  /** A late response authenticated with an earlier token cannot expire a new sign-in. */
+  async rejectAccessToken(id: string, token: string): Promise<boolean> {
+    return await this.locked(async () => {
+      const entries = await this.load();
+      const entry = entries.find((item) => item.id === id);
+      const credential = entry?.state === "signed-in" ? await this.credential(id) : undefined;
+      if (!entry || credential?.tokens.accessToken !== token) return false;
+      await this.save(
+        entries.map((item) =>
+          item === entry ? { ...item, state: "expired", error: "access_token_rejected" } : item,
+        ),
+      );
+      return true;
     });
   }
 

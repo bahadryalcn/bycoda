@@ -15,6 +15,8 @@ export const themePalette = {
   featureLight: "#7e22ce",
   orchestrationDark: "#f0abfc",
   orchestrationLight: "#a21caf",
+  tealDark: "#5eead4",
+  tealLight: "#0f766e",
   voiceListen: "#2f7bff",
   voiceListenGlow: "#3fd0ff",
   voiceThink: "#8b5cf6",

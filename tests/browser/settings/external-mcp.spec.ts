@@ -2,6 +2,24 @@ import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 
 for (const theme of ["light", "dark"])
+  for (const width of [1280, 800])
+    test(`external MCP Hub permission ${theme} ${width}`, async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/tests/browser/settings/external-mcp.html?theme=${theme}`);
+      await page.getByRole("button", { name: "Create token", exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog.getByRole("button", { name: /MCP servers: No access/ }).click();
+      await expect(page.getByRole("option", { name: "Read", exact: true })).toBeVisible();
+      await expect(page.getByRole("option", { name: "Write", exact: true })).toHaveCount(0);
+      await page.getByRole("option", { name: "Read", exact: true }).click();
+      await expect(dialog.getByRole("button", { name: /MCP servers: Read/ })).toBeEnabled();
+      await page.screenshot({
+        path: `temp/verification/mcp-hub-gateway/grant-${theme}-${width}.png`,
+      });
+    });
+
+for (const theme of ["light", "dark"])
   for (const width of [390, 768, 1024, 1440]) {
     test(`external MCP lifecycle ${theme} ${width}`, async ({
       page,

@@ -66,10 +66,22 @@ export function accountDisplayLabel(
   account: { id: string; label: string },
 ): string {
   const key = account.label.trim().toLocaleLowerCase();
+  if (!key) return "";
   const shared = accounts.some(
     (other) => other.id !== account.id && other.label.trim().toLocaleLowerCase() === key,
   );
   return shared ? `${account.label} · ${account.id}` : account.label;
+}
+
+/** Older Host catalogs expose generated display labels alongside owner names. */
+function modelAccountName(account: ModelAccountProfile, fromHost: boolean): string {
+  const label = account.label.trim();
+  if (label === account.id) return "";
+  if (account.id === DEFAULT_PROVIDER_ACCOUNT_ID)
+    return label === (fromHost ? "Host default" : "Default account") ? "" : label;
+  if (fromHost && !account.kind && /^(Claude|Codex|Grok Build) account [1-9]\d*$/.test(label))
+    return "";
+  return label;
 }
 
 /** The model name of a choice without its trailing account label. */
@@ -97,19 +109,24 @@ export function accountModelChoices(
     const key = `${model.harness}:${preferred ?? ""}`;
     let accounts = identities.get(key);
     if (!accounts) {
+      const profiles = distinctProviderAccounts(
+        catalog === undefined ? providerAccounts(model.harness) : (catalog[model.harness] ?? []),
+        preferred,
+      );
       accounts = modelAccountIdentities(
         model.harness,
-        distinctProviderAccounts(
-          catalog === undefined ? providerAccounts(model.harness) : (catalog[model.harness] ?? []),
-          preferred,
-        ),
+        profiles.map((account) => ({
+          ...account,
+          label: modelAccountName(account, catalog !== undefined),
+        })),
       );
       identities.set(key, accounts);
     }
     return accounts.map(({ id, isDefault: _default, ...account }) => ({
       ...model,
       ...account,
-      name: `${model.name} ${account.accountLabel}`,
+      accountLabel: account.accountLabel || undefined,
+      name: account.accountLabel ? `${model.name} ${account.accountLabel}` : model.name,
       accountId: id,
     }));
   });

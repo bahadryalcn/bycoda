@@ -1,5 +1,9 @@
 import type { Root, RootContent } from "mdast";
 import { parseLocalSessionLink } from "../model/localSessionReference";
+import { parseMessageLink } from "../../../shared/model/integrationLinks";
+
+const isLocalReference = (href: string) =>
+  !!(parseLocalSessionLink(href) || parseMessageLink(href));
 
 /** Copied plain references are actionable too; code and existing links stay literal. */
 export function remarkLocalSessionLinks() {
@@ -9,14 +13,14 @@ export function remarkLocalSessionLinks() {
         if (node.type === "text") {
           const output: RootContent[] = [];
           const pattern =
-            /\b(?:bycoda:\/\/session|https:\/\/link\.bycoda\.codes\/session)\/[^\s<>`]+/g;
+            /\b(?:bycoda:\/\/(?:session|message)|https:\/\/link\.bycoda\.codes\/session)\/[^\s<>`]+/g;
           let offset = 0;
           for (const match of node.value.matchAll(pattern)) {
             const candidate = match[0];
-            const href = parseLocalSessionLink(candidate)
+            const href = isLocalReference(candidate)
               ? candidate
               : candidate.replace(/[.,;!?)\]]+$/, "");
-            if (!parseLocalSessionLink(href)) continue;
+            if (!isLocalReference(href)) continue;
             const index = match.index!;
             if (index > offset)
               output.push({ type: "text", value: node.value.slice(offset, index) });

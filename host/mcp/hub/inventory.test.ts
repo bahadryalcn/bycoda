@@ -2,11 +2,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { McpInventory, mergeDefinitions } from "./inventory";
-import { inventoryFiles, sameProjectPath } from "./inventory-sources";
+import { McpInventory, mcpServerIdentity, mergeDefinitions } from "./inventory";
+import { inventoryFiles, placeholdersResolve, sameProjectPath } from "./inventory-sources";
 import { parseTomlSubset } from "./toml";
 import { McpHub } from "./hub";
-import { hubMode } from "./policy";
+import { automaticSharing, effectiveSharing } from "./policy";
 
 const dirs: string[] = [];
 const noAccounts = async () => ({ claude: [], codex: [] });
@@ -237,18 +237,59 @@ describe("global MCP inventory", () => {
     ]);
     expect(merged.map((def) => def.name)).toEqual(["srv", "srv-codex"]);
     expect(merged[0].sources).toEqual(["claude", "codex", "claude-account"]);
-    // Env from every identical launch is kept; the first claim wins a conflicting key.
-    expect(merged[0].env).toEqual({ SRV_URL: "http://codex", SHARED: "codex" });
+    // Credentials from independent accounts are never merged.
+    expect(merged[0].env).toEqual({});
   });
 
   it("classifies only the known stateless servers as shared", () => {
-    expect(hubMode("dokploy", { kind: "stdio", command: "npx" })).toBe("shared");
-    expect(hubMode("anything", { kind: "stdio", command: "node", args: ["rea.mjs"] })).toBe(
-      "shared",
+    expect(automaticSharing("dokploy", { kind: "stdio", command: "npx" })).toBe("shared");
+    // A fragment of the launch command proves nothing about what runs.
+    expect(
+      automaticSharing("anything", { kind: "stdio", command: "node", args: ["rea.mjs"] }),
+    ).toBe("session");
+    expect(automaticSharing("mem0-cloud", { kind: "stdio", command: "npx" })).toBe("shared");
+    // A REPL keeps variables between calls.
+    expect(automaticSharing("node_repl", { kind: "stdio", command: "node" })).toBe("session");
+    expect(automaticSharing("desktop-commander", { kind: "stdio", command: "npx" })).toBe(
+      "session",
     );
-    expect(hubMode("mem0-cloud", { kind: "stdio", command: "npx" })).toBe("shared");
-    expect(hubMode("desktop-commander", { kind: "stdio", command: "npx" })).toBe("perSession");
-    expect(hubMode("computer-use", { kind: "stdio", command: "node" })).toBe("perSession");
+    expect(automaticSharing("computer-use", { kind: "stdio", command: "node" })).toBe("session");
+  });
+
+  it("lets the owner's choice replace automatic sharing for a process, never for http", () => {
+    const stdio = { kind: "stdio" as const, command: "npx" };
+    expect(effectiveSharing("desktop-commander", stdio)).toBe("session");
+    expect(effectiveSharing("desktop-commander", { ...stdio, sharing: "shared" })).toBe("shared");
+    expect(effectiveSharing("dokploy", { ...stdio, sharing: "project" })).toBe("project");
+    expect(effectiveSharing("remote", { kind: "http", sharing: "session" })).toBe("shared");
+  });
+
+  it("identifies a server by what starts, not by how a provider file spells it", () => {
+    const stdio = (command: string, ...args: string[]) =>
+      mcpServerIdentity({ kind: "stdio", command, args });
+    const plain = stdio("npx", "hostinger-api-mcp");
+    expect(stdio("npx", "-y", "hostinger-api-mcp@latest")).toBe(plain);
+    expect(stdio("cmd", "/c", "npx", "--yes", "hostinger-api-mcp")).toBe(plain);
+    expect(stdio("C:\\Program Files\\nodejs\\NPX.CMD", "hostinger-api-mcp")).toBe(plain);
+    expect(stdio("npx", "hostinger-api-mcp@1.2.0")).not.toBe(plain);
+    expect(stdio("npx", "hostinger-api-mcp", "--readonly")).not.toBe(plain);
+    expect(stdio("npx", "@scope/server@latest")).toBe(stdio("npx", "@scope/server"));
+    // An unknown program keeps its exact path: two builds of one tool are two servers.
+    expect(stdio("/opt/a/server", "run")).not.toBe(stdio("/opt/b/server", "run"));
+    const http = (url: string) => mcpServerIdentity({ kind: "http", url });
+    expect(http("https://mcp.example.test/mcp/?account=a")).toBe(
+      http("https://mcp.example.test/mcp"),
+    );
+    expect(http("https://mcp.example.test/other")).not.toBe(http("https://mcp.example.test/mcp"));
+  });
+
+  it("knows when the environment fills every header placeholder", () => {
+    const vars = { TOKEN: "t", EMPTY: "" };
+    expect(placeholdersResolve("Bearer literal", vars)).toBe(true);
+    expect(placeholdersResolve("Bearer ${TOKEN} {env:TOKEN}", vars)).toBe(true);
+    expect(placeholdersResolve("Bearer ${MISSING:-fallback}", vars)).toBe(true);
+    expect(placeholdersResolve("Bearer ${MISSING}", vars)).toBe(false);
+    expect(placeholdersResolve("Bearer {env:EMPTY}", vars)).toBe(false);
   });
 });
 
@@ -324,7 +365,7 @@ describe("project-scoped sources", () => {
       `{
       // Same endpoint and alias, independent project authentication.
       "mcp": {
-        "remote-http": {
+         "different-project-alias": {
           "type": "remote",
           "url": "https://r.test/mcp",
           "headers": { "authorization": "Bearer project", },
@@ -349,10 +390,12 @@ describe("project-scoped sources", () => {
     expect(withProject["shared-name"]).toMatchObject({ kind: "http", source: "claude-project" });
     expect(withProject["claude-proj"].source).toBe("claude-project");
     expect(withProject["codex-proj"].source).toBe("codex-project");
-    expect(withProject["remote-http-project"]).toMatchObject({
+    expect(withProject["remote-http"]).toMatchObject({
       source: "opencode-project",
       headers: { authorization: "Bearer project" },
+      overridesGlobal: true,
     });
+    expect(withProject["different-project-alias"]).toBeUndefined();
     // Same name, different launch than the global codex `dokploy`: suffixed, not replaced.
     expect(withProject["dokploy-project"]).toMatchObject({
       source: "claude-project",
@@ -360,9 +403,9 @@ describe("project-scoped sources", () => {
     });
     expect(withProject["dokploy"].sources).toEqual(["codex"]);
     expect(withProject["desktop-commander"].sources).toEqual([
+      "claude-project",
       "claude",
       "claude-plugin",
-      "claude-project",
     ]);
 
     const globalOnly = Object.fromEntries(

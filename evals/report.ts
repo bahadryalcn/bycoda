@@ -19,7 +19,7 @@ const sources = [
   "host/conversation/conversation-tools.ts",
   "host/conversation/tool-management.ts",
   "host/social/social-tools.ts",
-  "src/integrations/harness/core/toolWorkflowGuidance.ts",
+  "src/shared/model/bycoda-tool-guidance.ts",
   "src/integrations/harness/core/skillPolicy.ts",
   "host/sessions/session-authority.ts",
   "src/shared/model/host-contracts/methods.ts",

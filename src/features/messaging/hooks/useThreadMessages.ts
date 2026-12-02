@@ -31,11 +31,11 @@ type EarlierState = { key: string; loading: boolean; error: string | null };
  * response for a thread that is no longer the requested one is dropped; the cached newest page
  * shows at once while a reload runs.
  */
-export function useThreadMessages(thread: MessageThread) {
+export function useThreadMessages(thread: MessageThread, accountRevision?: number) {
   const key = threadKey(thread);
   const [state, setState] = useState<LoadedState>(() => ({
     key,
-    page: threadPageCache.get(key) ?? null,
+    page: accountRevision === undefined ? (threadPageCache.get(key) ?? null) : null,
     error: null,
   }));
   const [earlierState, setEarlierState] = useState<EarlierState>({
@@ -60,7 +60,7 @@ export function useThreadMessages(thread: MessageThread) {
       Promise.resolve()
         .then(() => {
           if (token === request.current) setLoading(true);
-          return listThreadMessages(accountId, threadId);
+          return listThreadMessages(accountId, threadId, undefined, accountRevision);
         })
         .then((page) => {
           if (stale()) return;
@@ -88,7 +88,7 @@ export function useThreadMessages(thread: MessageThread) {
           if (token === request.current) setLoading(false);
         });
     },
-    [accountId, threadId],
+    [accountId, threadId, accountRevision],
   );
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Drop the conversation and outstanding reads when the shared account cache is cleared.
@@ -129,7 +129,13 @@ export function useThreadMessages(thread: MessageThread) {
   );
 
   const view =
-    state.key === key ? state : { key, page: threadPageCache.get(key) ?? null, error: null };
+    state.key === key
+      ? state
+      : {
+          key,
+          page: accountRevision === undefined ? (threadPageCache.get(key) ?? null) : null,
+          error: null,
+        };
   const cursor = view.page?.earlier ?? null;
 
   const loadEarlier = useCallback(() => {
@@ -138,7 +144,7 @@ export function useThreadMessages(thread: MessageThread) {
     const token = ++earlierRequest.current;
     earlierPending.current = true;
     setEarlierState({ key: requestKey, loading: true, error: null });
-    listThreadMessages(accountId, threadId, cursor)
+    listThreadMessages(accountId, threadId, cursor, accountRevision)
       .then((page) => {
         if (token !== earlierRequest.current) return;
         const messages = Array.isArray(page.messages) ? page.messages : [];
@@ -156,7 +162,7 @@ export function useThreadMessages(thread: MessageThread) {
       .finally(() => {
         if (token === earlierRequest.current) earlierPending.current = false;
       });
-  }, [accountId, threadId, cursor]);
+  }, [accountId, threadId, cursor, accountRevision]);
 
   /** Adds a sent message to this thread, even if the user moved to another thread meanwhile. */
   const append = useCallback(

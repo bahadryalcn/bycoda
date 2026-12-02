@@ -13,6 +13,33 @@ import {
 import { previewFromTool } from "../providers/claude/claudeProtocol";
 import { MAX_TOOL_INSPECTION_CHARS } from "../../../features/sessions/model/toolInspection";
 
+it("preserves the Hub target title and the underlying delegation identity", () => {
+  const name = "bycoda-conversation:conversation_tools_call";
+  const input = { id: "conversation:agents.delegate", input: { title: "Review activity" } };
+  expect(titleFromToolInput(name, "other", input)).toBe("Review activity");
+  const update = { name, title: "Tool call", rawInput: input };
+  expect(extractToolPreview(update, update)).toMatchObject({
+    title: "bycoda-conversation:conversation_agents_delegate",
+    actionTitle: "Review activity",
+  });
+  expect(
+    titleFromToolInput(name, "other", {
+      id: "conversation:agents.wait",
+      input: { runId: "run" },
+    }),
+  ).toBe("Wait for a subagent");
+});
+
+it("preserves write activity and decodes external Hub identities", () => {
+  const name = "bycoda-conversation:conversation_tools_call";
+  const preview = (id: string) => extractToolPreview({ name, rawInput: { id, input: {} } }, {});
+  expect(preview("conversation:files.write")).toMatchObject({ kind: "write" });
+  expect(preview("external:fixture:records%2Flookup")).toMatchObject({
+    title: "fixture:records/lookup",
+    kind: "other",
+  });
+});
+
 describe("tool input change previews", () => {
   it("retains code beyond six lines and 120 columns while bounding saved inspection", () => {
     const content = `${"x".repeat(180)}\n${Array.from({ length: 12 }, (_, i) => `line-${i}`).join("\n")}`;

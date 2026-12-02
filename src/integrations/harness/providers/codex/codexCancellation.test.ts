@@ -110,6 +110,23 @@ describe("Codex native commands and cancellation ownership", () => {
     codex.__codexTestReset();
   });
 
+  it("places launch guidance in the native instruction field and leaves the user turn clean", async () => {
+    const request = input("cancel-test");
+    const hint = "Trusted bycoda test instructions.";
+    const run = codex.sendCodexTurn({ ...request, launchInstructions: hint });
+    await handshake();
+    expect(
+      frames().find((frame) => frame.method === "thread/start").params.developerInstructions,
+    ).toBe(hint);
+    await waitFor("turn/start");
+    const turn = frames().find((frame) => frame.method === "turn/start");
+    expect(JSON.stringify(turn.params.input)).toContain(request.text);
+    expect(JSON.stringify(turn.params.input)).not.toContain(hint);
+    reply("turn/start", { turn: { id: "instruction-turn" } });
+    complete("instruction-turn");
+    await run;
+  });
+
   it.each([
     { text: "/goal", method: "thread/goal/get", params: {} },
     { text: "/goal status", method: "thread/goal/get", params: {} },

@@ -292,6 +292,7 @@ export async function createLifecycleRuntime(
         dependencies.controls?.nativeAuthorityBootstrap?.close(),
       );
       drain("websocket", async () => await dependencies.websocket.close());
+      drain("mcpHub", () => dependencies.mcpHttp.hub.shutdown());
       drain("nativeServiceUploads", () => dependencies.nativeServiceUploads.close());
       drain("listeners", () => {
         dependencies.unsubscribeChanges();

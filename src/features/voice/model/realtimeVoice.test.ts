@@ -3357,6 +3357,139 @@ function speechFrames(count: number, silence = 30) {
 const commitsOf = (socket: Socket) =>
   socket.sent().filter((event) => event.type === "input_audio_buffer.commit");
 
+it("keeps Grok connected on a confirmed clear when the last provider frame was six seconds ago", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = callbacks();
+    const voice = await connectedWithFakeTimers(events, "xai");
+    const socket = sockets[0];
+    candidateAudio();
+    await vi.advanceTimersByTimeAsync(8_500);
+    socket.emit({ type: "rate_limits.updated" });
+    await vi.advanceTimersByTimeAsync(6_500);
+    expect(socket.sent()).toContainEqual({ type: "input_audio_buffer.clear" });
+    expect(socket.close).not.toHaveBeenCalled();
+
+    candidateAudio();
+    socket.emit({ type: "rate_limits.updated" });
+    expect(commitsOf(socket)).toHaveLength(1);
+    expect(events.error).not.toHaveBeenCalled();
+    socket.emit({ type: "input_audio_buffer.cleared" });
+    expect(commitsOf(socket)).toHaveLength(2);
+    expect(events.error).toHaveBeenCalledExactlyOnceWith(SPEECH_LOST, false, {
+      recoverable: true,
+      code: "audio-commit-unacknowledged",
+      speechLost: true,
+    });
+    socket.emit({ type: "input_audio_buffer.committed", item_id: "fresh" });
+    socket.emit({
+      type: "conversation.item.input_audio_transcription.completed",
+      item_id: "fresh",
+      transcript: "merhaba",
+    });
+    expect(events.transcript).toHaveBeenCalledExactlyOnceWith("merhaba");
+    voice.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("accepts Grok's delayed transcript before the clear is confirmed", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = callbacks();
+    const voice = await connectedWithFakeTimers(events, "xai");
+    const socket = sockets[0];
+    candidateAudio();
+    await vi.advanceTimersByTimeAsync(15_000);
+    socket.emit({ type: "input_audio_buffer.committed", item_id: "delayed" });
+    socket.emit({
+      type: "conversation.item.input_audio_transcription.completed",
+      item_id: "delayed",
+      transcript: "merhaba",
+    });
+    expect(events.transcript).toHaveBeenCalledExactlyOnceWith("merhaba");
+    expect(socket.sent().filter((event) => event.type === "response.create")).toHaveLength(0);
+
+    socket.emit({ type: "input_audio_buffer.cleared" });
+    expect(socket.sent().filter((event) => event.type === "response.create")).toHaveLength(1);
+    expect(events.error).not.toHaveBeenCalled();
+    voice.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("closes Grok when only earlier clears are acknowledged during commit recovery", async () => {
+  vi.useFakeTimers();
+  try {
+    const events = callbacks();
+    const voice = await connectedWithFakeTimers(events, "xai");
+    const socket = sockets[0];
+    voice.mute(true);
+    voice.mute(false);
+    candidateAudio();
+    await vi.advanceTimersByTimeAsync(15_000);
+    candidateAudio();
+    socket.emit({ type: "input_audio_buffer.cleared" });
+    socket.emit({ type: "input_audio_buffer.cleared" });
+    expect(commitsOf(socket)).toHaveLength(1);
+    expect(socket.close).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(commitsOf(socket)).toHaveLength(1);
+    expect(socket.close).toHaveBeenCalledOnce();
+    expect(events.error).toHaveBeenCalledExactlyOnceWith(expect.any(String), true, {
+      recoverable: true,
+      code: "audio-commit-unacknowledged",
+      speechLost: true,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("adds a late recovery result as silent text context", async () => {
+  setup();
+  const events = callbacks();
+  const voice = new RealtimeVoice("xai", events, "tr");
+  const status = 'Recovered tool status: {"requestId":"req-9","status":"done"}';
+  expect(voice.addRecoveryContext(() => status)).toBe(false);
+  await voice.connect(secret("xai"));
+  expect(voice.addRecoveryContext(() => status)).toBe(true);
+  expect(sockets[0].sent()).toContainEqual({
+    type: "conversation.item.create",
+    item: { type: "message", role: "assistant", content: [{ type: "output_text", text: status }] },
+  });
+  expect(sockets[0].sent().filter((event) => event.type === "response.create")).toHaveLength(0);
+  expect(events.tool).not.toHaveBeenCalled();
+  voice.close();
+  expect(voice.addRecoveryContext(() => status)).toBe(false);
+});
+
+it("waits until Grok finishes responding and rechecks disclosure before sending late results", async () => {
+  setup();
+  const voice = new RealtimeVoice("xai", callbacks(), "tr");
+  await voice.connect(secret("xai"));
+  const socket = sockets[0];
+  acceptInput(socket, "merhaba");
+  socket.emit({ type: "response.created", response: { id: "r1" } });
+  let visible = true;
+  const readStatus = vi.fn(() => (visible ? "Withheld outcome" : ""));
+  expect(voice.addRecoveryContext(readStatus)).toBe(true);
+  expect(voice.addRecoveryContext(() => "Visible outcome")).toBe(true);
+  expect(readStatus).not.toHaveBeenCalled();
+  expect(JSON.stringify(socket.sent())).not.toContain("Visible outcome");
+
+  visible = false;
+  socket.emit({ type: "response.done", response: { id: "r1", output: [] } });
+  expect(readStatus).toHaveBeenCalledOnce();
+  expect(JSON.stringify(socket.sent())).toContain("Visible outcome");
+  expect(JSON.stringify(socket.sent())).not.toContain("Withheld outcome");
+  expect(socket.sent().filter((event) => event.type === "response.create")).toHaveLength(1);
+  voice.close();
+});
+
 it("holds a candidate while a tool call is pending and commits it after the result is sent", async () => {
   setup();
   let settle!: (value: unknown) => void;
@@ -3473,11 +3606,11 @@ it("rejects a pending commit with speechLost when the provider reports an unrela
   }
 });
 
-it("clears a slow commit and keeps the session when the provider is still alive (D4)", async () => {
+it("clears a slow OpenAI commit and keeps the session when the provider is still alive (D4)", async () => {
   vi.useFakeTimers();
   try {
     const events = callbacks();
-    const voice = await connectedWithFakeTimers(events, "xai");
+    const voice = await connectedWithFakeTimers(events, "openai");
     candidateAudio();
     await vi.advanceTimersByTimeAsync(12_000);
     sockets[0].emit({ type: "rate_limits.updated" });
@@ -3740,11 +3873,11 @@ it("ends a held long turn when the microphone is switched instead of joining it 
   voice.close();
 });
 
-it("resumes commits after a cleared commit without any cleared event and keeps the session", async () => {
+it("resumes OpenAI commits after an unrelated event when no clear acknowledgement arrives", async () => {
   vi.useFakeTimers();
   try {
     const events = callbacks();
-    const voice = await connectedWithFakeTimers(events, "xai");
+    const voice = await connectedWithFakeTimers(events, "openai");
     candidateAudio();
     await vi.advanceTimersByTimeAsync(12_000);
     sockets[0].emit({ type: "rate_limits.updated" });
@@ -3764,11 +3897,11 @@ it("resumes commits after a cleared commit without any cleared event and keeps t
   }
 });
 
-it("releases the clear fence by timer when the provider stays silent", async () => {
+it("releases the OpenAI clear fence by timer when the provider stays silent", async () => {
   vi.useFakeTimers();
   try {
     const events = callbacks();
-    const voice = await connectedWithFakeTimers(events, "xai");
+    const voice = await connectedWithFakeTimers(events, "openai");
     candidateAudio();
     await vi.advanceTimersByTimeAsync(12_000);
     sockets[0].emit({ type: "rate_limits.updated" });
@@ -3784,10 +3917,10 @@ it("releases the clear fence by timer when the provider stays silent", async () 
   }
 });
 
-it("deletes the stale item the provider inserts for a cleared commit", async () => {
+it("deletes the stale item OpenAI inserts for a cleared commit", async () => {
   vi.useFakeTimers();
   try {
-    const voice = await connectedWithFakeTimers(callbacks(), "xai");
+    const voice = await connectedWithFakeTimers(callbacks(), "openai");
     candidateAudio();
     await vi.advanceTimersByTimeAsync(12_000);
     sockets[0].emit({ type: "rate_limits.updated" });
@@ -3828,11 +3961,11 @@ it("keeps a pending commit when the provider error belongs to a response", async
   }
 });
 
-it("never binds the stale events of a dropped commit to the next commit", async () => {
+it("never binds OpenAI's stale events for a dropped commit to the next commit", async () => {
   vi.useFakeTimers();
   try {
     const events = callbacks();
-    const voice = await connectedWithFakeTimers(events, "xai");
+    const voice = await connectedWithFakeTimers(events, "openai");
     const socket = sockets[0];
     candidateAudio();
     await vi.advanceTimersByTimeAsync(12_000);
@@ -3872,7 +4005,7 @@ it("never binds the stale events of a dropped commit to the next commit", async 
 });
 
 async function dropTwoCommitsWithoutCleared(events: ReturnType<typeof callbacks>) {
-  const voice = await connectedWithFakeTimers(events, "xai");
+  const voice = await connectedWithFakeTimers(events, "openai");
   const socket = sockets[0];
   candidateAudio();
   await vi.advanceTimersByTimeAsync(12_000);

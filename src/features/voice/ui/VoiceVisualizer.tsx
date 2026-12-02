@@ -6,6 +6,7 @@ import {
   useMotionWindowVisible,
 } from "../../settings/public/decorativeMotion";
 import brandGeometry from "../../../shared/lib/brandGeometry.json";
+import { requestPacedFrame } from "../../../shared/lib/pacedFrame";
 import type { VoiceVisual } from "../model/voiceSettings";
 import type { VoiceVisualState } from "../model/voiceVisualState";
 import styles from "./VoiceVisualizer.module.css";
@@ -58,7 +59,7 @@ export function VoiceVisualizer({
     const sweep = element.querySelector<SVGPathElement>("[data-sweep]");
     let visible = true;
     let lastPaint = -Infinity;
-    let frame: number | undefined;
+    let cancelFrame: (() => void) | undefined;
     let meter: ReturnType<typeof setInterval> | undefined;
     let disposed = false;
     /** Highlighted progress dot while connecting without decorative motion. */
@@ -183,7 +184,7 @@ export function VoiceVisualizer({
     }
 
     function tick(time: number) {
-      frame = undefined;
+      cancelFrame = undefined;
       if (
         disposed ||
         document.hidden ||
@@ -198,19 +199,19 @@ export function VoiceVisualizer({
         lastPaint = time;
         paint(time, false);
       }
-      frame = requestAnimationFrame(tick);
+      cancelFrame = requestPacedFrame(tick, lastPaint + PAINT_INTERVAL_MS);
     }
     function refresh() {
-      if (frame !== undefined) cancelAnimationFrame(frame);
+      cancelFrame?.();
       clearInterval(meter);
-      frame = undefined;
+      cancelFrame = undefined;
       step = undefined;
       const calm = prefersReducedMotion() || !motion;
       const onScreen = !disposed && !document.hidden && visible && windowVisible;
       const running = onScreen && !calm && !preview && !STATIC_STATES.has(state);
       element!.dataset.animating = String(running);
       paint(1300, true);
-      if (running) frame = requestAnimationFrame(tick);
+      if (running) cancelFrame = requestPacedFrame(tick, lastPaint + PAINT_INTERVAL_MS);
       // Reduced motion keeps an input meter, without decorative time-based motion.
       if (onScreen && calm && !preview && (state === "listening" || state === "user"))
         meter = setInterval(() => paint(1300, true), 120);
@@ -234,7 +235,7 @@ export function VoiceVisualizer({
     refresh();
     return () => {
       disposed = true;
-      if (frame !== undefined) cancelAnimationFrame(frame);
+      cancelFrame?.();
       clearInterval(meter);
       observer.disconnect();
       document.removeEventListener("visibilitychange", refresh);

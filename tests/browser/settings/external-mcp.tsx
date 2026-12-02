@@ -54,7 +54,7 @@ mockIPC(
     if (command !== "remote_request") throw new Error(`Unsupported fixture command: ${command}`);
     if (args.method === "projects.list")
       return [{ id: "project", name: "Local project", cwd: "/fixture" }];
-    if (args.method === "mcp.tokens.list") return { tokens };
+    if (args.method === "mcp.tokens.list") return { tokens, hubScope: true };
     if (args.method === "mcp.hub.loading.get")
       return { policy: loading, corrupt: false, servers: ["github", "playwright", "filesystem"] };
     if (args.method === "mcp.hub.loading.set") {

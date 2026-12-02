@@ -1,16 +1,24 @@
-import { withRoomPrivacyMutation } from "../../group-lock/model/roomPrivacyProjection";
-import { listSessionsByProject, type SessionSummary } from "../../sessions/public/sessionStore";
+import { withRoomPrivacyMutation } from "../../group-lock/public/roomPrivacy";
+import {
+  getSession,
+  listSessionsByProject,
+  updateOwnedSessionMetadata,
+  type SessionSummary,
+} from "../../sessions/public/sessionStore";
 
 import { getGroupLockView } from "../../group-lock/model/groupLock";
 import { isProjectLockedIn } from "../../group-lock/model/lockState";
 import { pathKey, projectKey } from "../../../shared/lib/paths";
 import { buildMobileProjectDirectory } from "./mobileProjectDirectory";
+import { formatSessionTitle } from "../../sessions/model/session";
 import { loadCustomTabGroupLabels, saveTabGroupLabel } from "../../workspace/model/tabGroups";
 import {
+  createProjectGroup,
   loadProjectGroups,
   saveProjectGroups,
   setProjectGroupAssignment,
   updateProjectGroup,
+  type ProjectGroup,
 } from "./projectGroups";
 import { loadPinnedProjects, loadProjectRailOrder, saveProjectRailOrder } from "./recents";
 import {
@@ -26,6 +34,10 @@ import {
   renameFolder,
   reorderSessionFolders,
   saveSessionFolders,
+  setFolderBackground,
+  setFolderColor,
+  setFolderCustomColor,
+  setFolderIcon,
   type FolderMoveTarget,
   type SessionFolder,
 } from "../../sessions/public/sessionFolders";
@@ -34,6 +46,18 @@ import {
   saveSessionOrder,
   type SessionOrder,
 } from "../../sessions/public/sessionOrder";
+import {
+  appearanceKeys,
+  appearanceOptions,
+  groupAppearance,
+  organizationColor,
+  prepareAppearanceChange,
+  railBackgroundValue,
+  projectAppearance,
+  sessionAppearance,
+  type OrganizationColor,
+} from "./projectOrganizationAppearance";
+import { normalizeProjectMascotName } from "./projectMascots";
 
 export type ProjectOrganizationContext = {
   environmentId: string;
@@ -59,7 +83,9 @@ export type ProjectOrganizationSnapshot = {
   name: string;
   customName: string;
   groupId: string | null;
-  groups: { id: string; name: string }[];
+  appearance: ReturnType<typeof projectAppearance>;
+  appearanceOptions: typeof appearanceOptions;
+  groups: ({ id: string; name: string } & ReturnType<typeof groupAppearance>)[];
   projectPosition: number;
   projectCount: number;
   folders: {
@@ -70,8 +96,11 @@ export type ProjectOrganizationSnapshot = {
     pinned?: boolean;
     collapsed: boolean;
     ordered?: boolean;
+    color?: OrganizationColor;
+    icon?: SessionFolder["icon"];
+    background?: SessionFolder["background"];
   }[];
-  sessions: { id: string; title: string }[];
+  sessions: { id: string; title: string; appearance?: ReturnType<typeof sessionAppearance> }[];
   order: SessionOrder;
 };
 export type ProjectOrganizationStatus = {
@@ -82,11 +111,21 @@ export type ProjectOrganizationStatus = {
 type Change = Record<string, unknown> & { kind: string };
 type Deps = {
   sessions: (cwd: string) => Promise<SessionSummary[]>;
+  renameSession: (sessionId: string, title: string, cwd: string) => Promise<void>;
   hash: (value: string) => Promise<string>;
   salt: () => string;
 };
 const defaults: Deps = {
   sessions: listSessionsByProject,
+  renameSession: async (sessionId, title, cwd) => {
+    const session = await getSession(sessionId);
+    if (!session || pathKey(session.cwd) !== pathKey(cwd))
+      throw new Error("Conversation is not in this project");
+    const saved = await updateOwnedSessionMetadata(sessionId, {
+      title: formatSessionTitle(session.harness, title),
+    });
+    if (!saved) throw new Error("Session title could not be saved");
+  },
   salt: () => crypto.randomUUID(),
   hash: async (value) =>
     [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))]
@@ -105,6 +144,7 @@ const META_KEYS = [
   "bycoda:tab-group:workspace-labels",
   "bycoda.sessionFolders",
   "bycoda.sessionOrder",
+  ...appearanceKeys,
 ];
 const ARRAY_KEYS = new Set([
   "bycoda.projectGroups",
@@ -227,7 +267,11 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
     if (!project) throw new Error("Project is unavailable in the desktop directory");
     const sessions = stored
       .filter((row) => !row.orchestrationLeadId && pathKey(row.cwd) === pathKey(context.projectCwd))
-      .map((row) => ({ id: row.id, title: row.title.slice(0, 1000) }));
+      .map((row) => ({
+        id: row.id,
+        title: row.title.slice(0, 1000),
+        appearance: sessionAppearance(row.id),
+      }));
     const ownIds = new Set(sessions.map((row) => row.id));
     const folders = loadSessionFolders(context.projectCwd);
     const sessionOrder = loadSessionOrder(context.projectCwd);
@@ -260,19 +304,44 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
       atomic: false,
       name: project.name,
       customName: loadCustomTabGroupLabels()[projectKey(context.projectCwd)] ?? "",
+      appearance: projectAppearance(context.projectCwd),
+      appearanceOptions,
       groupId: project.groupId ?? null,
-      groups: groups.filter((row) => groupIds.has(row.id)).map(({ id, name }) => ({ id, name })),
+      groups: groups
+        .filter((row) => groupIds.has(row.id))
+        .map((group) => ({
+          id: group.id,
+          name: group.name,
+          ...groupAppearance(group),
+        })),
       projectPosition: peers.findIndex((row) => pathKey(row.cwd) === pathKey(context.projectCwd)),
       projectCount: peers.length,
-      folders: folders.map(({ id, name, sessionIds, parentId, pinned, collapsed, ordered }) => ({
-        id,
-        name,
-        sessionIds: sessionIds.filter((id) => ownIds.has(id)),
-        parentId,
-        pinned,
-        collapsed,
-        ordered,
-      })),
+      folders: folders.map(
+        ({
+          id,
+          name,
+          sessionIds,
+          parentId,
+          pinned,
+          collapsed,
+          ordered,
+          colorIndex,
+          customColor,
+          icon,
+          background,
+        }) => ({
+          id,
+          name,
+          sessionIds: sessionIds.filter((id) => ownIds.has(id)),
+          parentId,
+          pinned,
+          collapsed,
+          ordered,
+          color: customColor ?? colorIndex ?? null,
+          icon,
+          background,
+        }),
+      ),
       sessions,
       order: Object.fromEntries(
         Object.entries(sessionOrder).map(([list, entries]) => [
@@ -336,7 +405,10 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
       if (current.snapshot.revision !== input.expectedRevision)
         throw new Error("Desktop organization changed; review it again");
       const change = input.change as Change;
-      let save: () => void | Promise<void>;
+      let save: (writers: {
+        createGroup: (created: ProjectGroup) => void;
+        updateGroup: typeof updateProjectGroup;
+      }) => void | Promise<void>;
       let verify: () => boolean | Promise<boolean>;
       const folder = (value: unknown) => {
         if (!id(value)) throw new Error("Invalid folder selection");
@@ -351,9 +423,28 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
         return chosen;
       };
       const saveFolders = (next: SessionFolder[]) => {
+        const serialize = (folders: SessionFolder[]) =>
+          JSON.stringify(folders, (_, value: unknown) =>
+            record(value)
+              ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)))
+              : value,
+          );
         save = () => saveSessionFolders(context.projectCwd, next);
-        verify = () =>
-          JSON.stringify(loadSessionFolders(context.projectCwd)) === JSON.stringify(next);
+        verify = () => serialize(loadSessionFolders(context.projectCwd)) === serialize(next);
+      };
+      const group = (groupId: unknown) => {
+        const target = current.groups.find(
+          (row) => row.id === groupId && current.groupIds.has(row.id),
+        );
+        if (!target) throw new Error("Group is unavailable or private");
+        return target;
+      };
+      const assertCurrent = async () => {
+        if (context.authorize && !(await context.authorize()))
+          throw new Error("Organization authority revoked");
+        assert(context);
+        if ((await reviewedMetadata()) !== current.raw || privacySignature() !== current.privacy)
+          throw new Error("Desktop organization changed before saving");
       };
       switch (change.kind) {
         case "projectName": {
@@ -379,6 +470,14 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
             buildMobileProjectDirectory([context.projectCwd]).projects.find(
               (row) => pathKey(row.cwd) === pathKey(context.projectCwd),
             )?.groupId === (groupId ?? undefined);
+          break;
+        }
+        case "groupCreate": {
+          exact(change, ["kind", "name"]);
+          const label = name(change.name);
+          const created = { ...createProjectGroup(current.groups), name: label };
+          save = ({ createGroup }) => createGroup(created);
+          verify = () => loadProjectGroups().some((row) => row.id === created.id);
           break;
         }
         case "projectMove": {
@@ -407,10 +506,8 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
           break;
         }
         case "groupName": {
-          exact(change, ["kind", "name"]);
-          const groupId = current.snapshot.groupId;
-          if (!groupId || !current.groupIds.has(groupId))
-            throw new Error("Assign this project to an available group first");
+          exact(change, ["kind", "name", "groupId"]);
+          const groupId = group(change.groupId ?? current.snapshot.groupId).id;
           const label = name(change.name);
           save = () => {
             if (!updateProjectGroup(groupId, (group) => ({ ...group, name: label })))
@@ -458,6 +555,38 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
           saveFolders(renameFolder(current.folders, target.id, label));
           break;
         }
+        case "folderColor": {
+          exact(change, ["kind", "folderId", "color"]);
+          const target = folder(change.folderId);
+          const color = organizationColor(change.color);
+          saveFolders(
+            typeof color === "string"
+              ? setFolderCustomColor(current.folders, target.id, color)
+              : setFolderColor(current.folders, target.id, color),
+          );
+          break;
+        }
+        case "folderIcon": {
+          exact(change, ["kind", "folderId", "icon"]);
+          const target = folder(change.folderId);
+          const icon =
+            typeof change.icon === "string" ? normalizeProjectMascotName(change.icon) : null;
+          if (!icon && change.icon !== null) throw new Error("Unknown folder icon");
+          saveFolders(setFolderIcon(current.folders, target.id, icon));
+          break;
+        }
+        case "folderBackground": {
+          exact(change, ["kind", "folderId", "value"]);
+          const target = folder(change.folderId);
+          saveFolders(
+            setFolderBackground(
+              current.folders,
+              target.id,
+              railBackgroundValue(change.value, exact),
+            ),
+          );
+          break;
+        }
         case "folderMove": {
           exact(change, ["kind", "folderId", "target"]);
           const targetFolder = folder(change.folderId);
@@ -488,6 +617,18 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
           const selected = ids(change.folderIds);
           selected.forEach(folder);
           saveFolders(reorderSessionFolders(current.folders, selected));
+          break;
+        }
+        case "sessionName": {
+          exact(change, ["kind", "sessionId", "name"]);
+          const [sessionId] = sessions([change.sessionId]);
+          const title = name(change.name);
+          save = () => deps.renameSession(sessionId, title, context.projectCwd);
+          verify = async () =>
+            (await deps.sessions(context.projectCwd)).some(
+              (row) =>
+                row.id === sessionId && (row.title === title || row.title.endsWith(` · ${title}`)),
+            );
           break;
         }
         case "sessionMove": {
@@ -526,19 +667,30 @@ export function createProjectOrganizationControl(overrides: Partial<Deps> = {}) 
             JSON.stringify(loadSessionOrder(context.projectCwd)) === JSON.stringify(next);
           break;
         }
-        default:
-          throw new Error("Unsupported organization change");
+        default: {
+          const appearance = prepareAppearanceChange(
+            change,
+            context,
+            group,
+            (id) => sessions([id])[0],
+            exact,
+            assertCurrent,
+          );
+          ({ save, verify } = appearance);
+        }
       }
       assert(context);
       if (context.authorize && !(await context.authorize()))
         throw new Error("Organization authority revoked");
       await withRoomPrivacyMutation(async () => {
-        if (context.authorize && !(await context.authorize()))
-          throw new Error("Organization authority revoked");
-        assert(context);
-        if ((await reviewedMetadata()) !== current.raw || privacySignature() !== current.privacy)
-          throw new Error("Desktop organization changed before saving");
-        await save!();
+        await assertCurrent();
+        await save!({
+          createGroup: (created) => {
+            if (!saveProjectGroups([...current.groups, created]))
+              throw new Error("Could not create project group");
+          },
+          updateGroup: (groupId, update) => updateProjectGroup(groupId, update),
+        });
         if (!(await verify!())) throw new Error("Organization save could not be verified");
       }, context.privacyRequestId);
       receipt.status = { state: "applied", snapshot: (await capture(context)).snapshot };

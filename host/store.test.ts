@@ -133,6 +133,7 @@ describe("managed workspace persistence", () => {
       activeHarness: "codex",
       activeModel: "GPT",
       handedOffFrom: "claude",
+      stages: ["claude", "codex"],
     };
     await store.save(value, {});
     expect((await store.summaries(project.id))[0].providerHistory).toEqual(expected);
@@ -527,6 +528,25 @@ describe("incremental project summaries", () => {
       await writer.close();
     }
   });
+  it("refreshes a cached generic widget failure category for a saved owner stop", async () => {
+    const store = new HostStore(join(open(), "legacy-stop-summary.db"));
+    cleanups.push(async () => await store.close());
+    const project = await store.addProject("/legacy-stop", "Stop");
+    const value = session("stopped", project.id);
+    value.session.blocks = [
+      { id: "prompt", role: "user", text: "go" },
+      { id: "stop", role: "system", text: "Stopped by you." },
+    ];
+    const saved = await store.save(value, {});
+    const legacy = { ...summary(saved), widgetContext: { failureCategory: "failed" } };
+    await store.db
+      .prepare("UPDATE session_state SET summary=? WHERE id=?")
+      .run(JSON.stringify(legacy), "stopped");
+    const [row] = await store.summaries(project.id);
+    expect(row.widgetContext?.failureCategory).toBe("stopped");
+    expect(row.issue).toBeUndefined();
+  });
+
   it("keeps the cached row count equal to the rows held across projects", async () => {
     const store = new HostStore(join(open(), "summary-row-count.db"));
     cleanups.push(async () => await store.close());

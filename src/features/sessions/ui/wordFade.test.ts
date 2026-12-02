@@ -80,7 +80,10 @@ describe("paced streaming", () => {
       root.render(createElement(PresentationVisibility.Provider, { value: true }, replies())),
     );
     expect(raf).toHaveBeenCalledTimes(1);
-    act(() => vi.advanceTimersByTime(16));
+    // After a step the loop sleeps until the next one is due instead of taking every frame.
+    act(() => vi.advanceTimersByTime(48));
+    expect(raf).toHaveBeenCalledTimes(1);
+    act(() => vi.advanceTimersByTime(8));
     expect(raf).toHaveBeenCalledTimes(2);
     act(() =>
       root.render(createElement(PresentationVisibility.Provider, { value: false }, replies())),

@@ -13,6 +13,8 @@ import {
 import { loadRateLimits, useCachedRateLimits } from "../../providers/model/rateLimitsCache";
 import type { RateLimitProvider } from "../../providers/model/rateLimits";
 import { UsageAccountRow } from "./UsageAccountRow";
+import { providerAccountSignedOut } from "../../providers/public/accountUsage";
+import { ProviderSignInDialog } from "../../sessions/public/ProviderSignInDialog";
 import { UsageOverview } from "./UsageOverview";
 import type { UsageFilters } from "../model/usageAnalytics";
 import { UsageDisplaySettings } from "./UsageDisplaySettings";
@@ -121,30 +123,50 @@ function AccountLimits({
   const name = accountDisplayLabel(account, accounts, identity?.email);
   const showRemaining = useShowRemainingUsage();
   const limits = useCachedRateLimits(provider, accountId);
+  const [signInOpen, setSignInOpen] = useState(false);
+  const retry = () => {
+    void loadRateLimits(provider, accountId, true).catch((error: unknown) =>
+      console.warn("Could not refresh provider account limits", error),
+    );
+  };
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- sync this account's quota cache with the page refresh generation
   useEffect(() => {
     void loadRateLimits(provider, accountId, refresh > 0);
   }, [provider, accountId, refresh]);
   return (
-    <UsageAccountRow
-      provider={provider}
-      account={account}
-      name={name}
-      limits={limits}
-      showRemaining={showRemaining}
-      color={providerAccountColorValue(account)}
-      menu
-      subtitle={
-        <ProviderAccountSubtitle
-          identity={identity}
-          wrap
-          size="caption"
-          tone="secondary"
-          className="usage-account-subtitle"
+    <>
+      <UsageAccountRow
+        provider={provider}
+        account={account}
+        name={name}
+        limits={limits}
+        showRemaining={showRemaining}
+        color={providerAccountColorValue(account)}
+        menu
+        subtitle={
+          <ProviderAccountSubtitle
+            identity={identity}
+            wrap
+            size="caption"
+            tone="secondary"
+            className="usage-account-subtitle"
+          />
+        }
+        retryLabel={`${t("Retry")}: ${name}`}
+        onRetry={retry}
+        onSignIn={providerAccountSignedOut(limits) ? () => setSignInOpen(true) : undefined}
+      />
+      {signInOpen ? (
+        <ProviderSignInDialog
+          harness={account.provider}
+          accountId={accountId}
+          onClose={() => setSignInOpen(false)}
+          onSignedIn={() => {
+            setSignInOpen(false);
+            retry();
+          }}
         />
-      }
-      retryLabel={`${t("Retry")}: ${name}`}
-      onRetry={() => void loadRateLimits(provider, accountId, true)}
-    />
+      ) : null}
+    </>
   );
 }

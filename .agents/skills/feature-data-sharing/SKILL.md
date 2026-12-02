@@ -18,15 +18,16 @@ Desktop owns outbound sharing review for diagnostic reports, active time, anonym
 1. Identify the exact destination and validated body at the last call before transport.
 2. Prepare the file contents that represent that body. Redact diagnostics before opening the preview.
 3. Put the body behind its category permission and produce the receipt only after transport succeeds.
-4. Verify rejection, consent changes, receipt visibility and identity changes with a fake transport.
+4. Verify rejection, consent changes, successful history entries and identity changes with a fake transport.
 
 ## Preserve
 
-- Permission is specific to the data category. Receipt visibility is a separate preference.
-- Never expose authentication headers or store payloads in notification history. Linked details are cleared when the account changes.
+- Permission is specific to the data category. Setup and Settings use the same preference for each category.
+- Keep successful delivery history in Settings. Persist time, category and destination locally and scope linked entries to the account or registered device.
+- Never expose authentication headers or persist payloads. Linked files are cleared when the account changes.
 - Closing an automatic preview resumes its review window. Dismissing a pending notice cancels that transfer.
 - Cancellation leaves active-time synchronization watermarks and anonymous delivery records unchanged.
-- Pending content and receipts are in-memory only.
+- Pending content and recent history file previews are in-memory only.
 
 ## Focused checks
 

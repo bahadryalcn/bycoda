@@ -147,14 +147,16 @@ requests) and how long it is kept, and never your sessions, prompts, code or fil
 In **Settings → Privacy**, choose **Do not send**, **Ask every time** or **Send every time** for each sharing category. **Send every time** sends without a notice beforehand; only **Ask every time** asks for approval. Active time uses **Ask daily** by default. Choosing **Do not send** keeps new active-time records on the local Host. Previous uploads remain in the account.
 
 Previously enabled anonymous statistics and token totals ask for approval until you explicitly choose **Send every time**.
+Anonymous statistics asks once across open windows. Skipping a day's review
+keeps that day's signal unsent and leaves the next day's choice available.
 
 Open **Details** in the lower-left notice to see the destination. Expand a file to read its full contents. In every category, **Send once** sends only the reviewed data and **Always send** saves **Send every time** for that category. For active time, **Send once** sends the reviewed data and pauses further requests until local midnight. **Send for today** lets active time sync for this account on this computer until local midnight. **Always send** saves **Send every time** and lets future active-time transfers sync automatically. Under **More options**, **Ask later** skips this transfer and waits until midnight. Dismissing the pending notice has the same effect. **Never send** disables active-time sharing until you change the preference in **Settings → Privacy**.
 
-Active time shows at most one successful upload receipt per day. The receipt shows the time sent and lets you inspect the same destination and files. Dismiss the receipt from its notice. **Data sharing receipts** controls the receipts independently of permission.
+Open **Settings → Privacy → Data sharing history** to see recent successful transfers from this computer. The dialog shows the category, time and destination, with one active-time entry per account per day. The latest 30 entries stay on this computer. Files from the five most recent entries are available in the sending window during the session. Account-linked entries are visible with that account signed in.
 
 **Share anonymous usage statistics** is off by default and needs no account. bycoda asks
 once in first-run setup or in a small non-blocking notice for existing installations.
-Statistics stay off until you opt in. Saying yes there saves **Send every time**, so the daily signal is not reviewed again. When on, bycoda sends at most once a day a random install id, the
+Statistics stay off until you opt in. Setup and Settings show the same saved sharing mode. Saying yes in the small notice saves **Send every time**. When on, bycoda sends at most once a day a random install id, the
 app version, operating system, release channel and date, and nothing else. Without an account
 the same switch is in Settings → Privacy. Turning it off stops sending immediately.
 
@@ -168,7 +170,7 @@ seven days after an outage.
 
 ### Diagnostic logs
 
-**Share diagnostic logs** defaults to **Ask every time**. Bycoda uses error logs only to understand problems and improve the app.
+**Share diagnostic logs** defaults to **Ask every time**. Setup and Settings show the same choice. Bycoda uses error logs only to understand problems and improve the app.
 Logs are the app, Host and interface logs of this computer. They are redacted here before
 they leave it (secrets, tokens, e-mail addresses and your user name are removed) and again on
 the server, never include your conversations, prompts or code, and are kept 90 days.

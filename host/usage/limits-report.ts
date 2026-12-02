@@ -172,7 +172,9 @@ export function readAccountQuota(
       (withinBackoff &&
         last.latest.status === "error" &&
         last.latest.reason !== "signedOut" &&
-        !last.latest.renewalPending))
+        !last.latest.renewalPending &&
+        // Codex can retry a failed probe on demand. Keep provider-requested delays.
+        (provider !== "codex" || now < last.attemptedAt + (last.latest.retryAfterMs ?? 0))))
   ) {
     return Promise.resolve(last);
   }

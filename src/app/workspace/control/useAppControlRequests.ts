@@ -223,6 +223,11 @@ export function useAppControlRequests({
                 action: payload.action,
               }),
           };
+          if (payload.action === "organization.register") {
+            const { registerDesktopProject } =
+              await import("../../../features/projects/model/projectRegistrationControl");
+            return registerDesktopProject(payload.input, context.authorize);
+          }
           if (
             payload.action.startsWith("organization.") &&
             payload.projectId &&
@@ -738,6 +743,29 @@ export function useAppControlRequests({
             const { handleProviderAccountControl } =
               await import("../../../features/providers/model/providerAccountControl");
             return handleProviderAccountControl(context, payload.action, request);
+          }
+          if (payload.action === "organization.register") {
+            const { environmentId, projectCwd, sessionId, ...input } = payload.input;
+            const authorized = async () =>
+              !disposed &&
+              typeof environmentId === "string" &&
+              typeof projectCwd === "string" &&
+              sessionId === source.id &&
+              !source.cwd.startsWith("remote://") &&
+              sessionsRef.current.some(
+                (current) =>
+                  current.id === source.id &&
+                  sameProjectPath(current.cwd, source.cwd) &&
+                  sameProjectPath(sessionWorkCwd(current), projectCwd),
+              ) &&
+              !isProjectLockedIn(getGroupLockView().lock, source.cwd) &&
+              (await invoke<boolean>("control_desktop_authorize_effect", {
+                id: payload.id,
+                action: payload.action,
+              }));
+            const { registerDesktopProject } =
+              await import("../../../features/projects/model/projectRegistrationControl");
+            return registerDesktopProject(input, authorized);
           }
           if (
             ["organization.read", "organization.patch", "organization.status"].includes(

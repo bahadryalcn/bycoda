@@ -1,5 +1,7 @@
 import type { Block, Session } from "./session";
 import { isProviderFailureText } from "./plan";
+import { sessionErrorPresentation } from "./sessionErrorPresentation";
+import { isOwnerStopNotice } from "./turnInterruption";
 
 export const REMOVED_WORKTREE_ERROR = "Worktree unavailable";
 
@@ -45,6 +47,7 @@ export function sessionRetryNotice(message: string | undefined): {
 export function isSessionErrorBlock(block: Block): boolean {
   return (
     block.role === "system" &&
+    !isOwnerStopNotice(block) &&
     (block.notice === "error" ||
       (!block.notice &&
         !block.interjection &&
@@ -55,34 +58,71 @@ export function isSessionErrorBlock(block: Block): boolean {
 
 // The block-derived part of `sessionIssue` rides on the immutable block array's
 // identity, so tool events that leave the blocks alone do not rescan the turn.
-const latestTurnScans = new WeakMap<Block[], { errored: boolean; reply: string | undefined }>();
+type TurnScan = { error?: string; reply?: string; stopped: boolean };
+const latestTurnScans = new WeakMap<Block[], TurnScan>();
 
-function scanLatestTurn(blocks: Block[]): { errored: boolean; reply: string | undefined } {
+function scanLatestTurn(blocks: Block[]): TurnScan {
   const cached = latestTurnScans.get(blocks);
   if (cached) return cached;
-  let reply: string | undefined;
-  let errored = false;
+  const scan: TurnScan = { stopped: false };
   for (let i = blocks.length - 1; i >= 0; i--) {
     const block = blocks[i];
-    if (block.role === "user" && !block.draft) break;
-    if (isSessionErrorBlock(block)) {
-      errored = true;
+    if (block.role === "user" && !block.draft && !block.continuationOf) {
+      scan.stopped ||= block.turnOutcome === "stopped";
       break;
     }
-    if (reply === undefined && block.role === "assistant" && block.text.trim()) reply = block.text;
+    if (isOwnerStopNotice(block)) scan.stopped = true;
+    if (scan.error === undefined && isSessionErrorBlock(block)) scan.error = block.text;
+    if (scan.reply === undefined && block.role === "assistant" && block.text.trim())
+      scan.reply = block.text;
   }
-  const scan = { errored, reply };
   latestTurnScans.set(blocks, scan);
   return scan;
 }
 
+export type SessionTurnStatus = "retrying" | "failed" | "stopped" | "usage-limited";
+export const sessionTurnStatusLabels = {
+  retrying: "Retrying",
+  failed: "Failed",
+  stopped: "Stopped",
+  "usage-limited": "Usage limit reached",
+} as const satisfies Record<SessionTurnStatus, string>;
+
 /** Only the latest submitted turn can require attention. */
-export function sessionIssue(session: Session): "retrying" | "failed" | undefined {
-  if ((session.busy || session.continuingElsewhere) && session.retryMessage) return "retrying";
-  if (session.usageLimit) return "failed";
-  const { errored, reply } = scanLatestTurn(session.blocks);
-  if (errored) return "failed";
-  if (!session.busy && !session.continuingElsewhere && isProviderFailureText(reply ?? ""))
-    return "failed";
+export function sessionTurnStatus(session: Session): SessionTurnStatus | undefined {
+  const running = session.busy || session.continuingElsewhere;
+  if (running && session.retryMessage) return "retrying";
+  const { stopped, error, reply } = scanLatestTurn(session.blocks);
+  if (!running && stopped) return "stopped";
+  if (
+    session.usageLimit ||
+    sessionErrorPresentation(error ?? (!running ? reply : "") ?? "").usageLimit
+  )
+    return "usage-limited";
+  if (error !== undefined || (!running && isProviderFailureText(reply ?? ""))) return "failed";
   return undefined;
+}
+
+export function sessionIssue(session: Session): "retrying" | "failed" | undefined {
+  const status = sessionTurnStatus(session);
+  return status === "retrying" || status === "failed" ? status : undefined;
+}
+
+/** Lists can be older than either the desktop or its execution Host. */
+export function listedSessionTurnStatus(session: {
+  status: string;
+  issue?: "retrying" | "failed";
+  issueMessage?: string;
+  widgetContext?: { failureCategory?: string };
+}): SessionTurnStatus | undefined {
+  if (session.issue === "retrying") return "retrying";
+  if (session.widgetContext?.failureCategory === "rate_limited") return "usage-limited";
+  if (session.status === "idle" && session.widgetContext?.failureCategory === "stopped")
+    return "stopped";
+  if (!session.issueMessage) return session.issue;
+  if (isOwnerStopNotice({ role: "system", text: session.issueMessage }))
+    return session.status === "idle" ? "stopped" : undefined;
+  return sessionErrorPresentation(session.issueMessage).usageLimit
+    ? "usage-limited"
+    : session.issue;
 }

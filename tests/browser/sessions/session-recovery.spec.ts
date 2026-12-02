@@ -1,4 +1,24 @@
 import { expect, test } from "@playwright/test";
+import { mkdir } from "node:fs/promises";
+
+test("recovery shows a warning for an exhausted model credit balance", async ({ page }) => {
+  const directory = "temp/verification/chat-stop-and-limits/recovery";
+  await mkdir(directory, { recursive: true });
+  for (const theme of ["dark", "light"]) {
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`/tests/browser/sessions/session-recovery.html?theme=${theme}&usage-limited`);
+      const dialog = page.getByRole("dialog", { name: "Recovered sessions" });
+      await expect(
+        dialog
+          .locator('[data-status="needs-you"]')
+          .getByText("Usage limit reached", { exact: true }),
+      ).toBeVisible();
+      await expect(dialog.getByText("Failed", { exact: true })).toHaveCount(0);
+      await page.screenshot({ path: `${directory}/${theme}-${width}.png` });
+    }
+  }
+});
 
 for (const theme of ["dark", "light"]) {
   test(`failed status aligns with last activity in ${theme}`, async ({ page }) => {

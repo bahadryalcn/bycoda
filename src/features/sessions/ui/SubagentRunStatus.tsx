@@ -104,6 +104,7 @@ export function SubagentRunStatus({
 }) {
   const t = useT();
   const waiting = status === "running" && needsInput;
+  const showLabel = waiting || (status !== "running" && status !== "done");
   const label = waiting
     ? t("Needs input")
     : status === "stopped"
@@ -116,14 +117,16 @@ export function SubagentRunStatus({
       ) : (
         <AgentStatusDot status={status} />
       )}
-      <Text
-        size="caption"
-        weight="medium"
-        tone={waiting ? "warning" : STATUS_TONE[status]}
-        truncate
-      >
-        {label}
-      </Text>
+      {showLabel ? (
+        <Text
+          size="caption"
+          weight="medium"
+          tone={waiting ? "warning" : STATUS_TONE[status]}
+          truncate
+        >
+          {label}
+        </Text>
+      ) : null}
     </span>
   );
   const clock = <AgentClock startedAt={startedAt} endedAt={endedAt} live={status === "running"} />;

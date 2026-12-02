@@ -2,7 +2,10 @@ import { projectDisplayName } from "../../../features/projects/model/projectName
 import type { Session } from "../../../features/sessions/model/session";
 import type { ToolsSession } from "../../../features/host-tools/toolsSessionRegistry";
 import { isProjectLockedIn } from "../../../features/group-lock/model/lockState";
-import { sessionIssue } from "../../../features/sessions/model/sessionIssue";
+import {
+  sessionTurnStatus,
+  sessionTurnStatusLabels,
+} from "../../../features/sessions/model/sessionIssue";
 import { wasTurnInterrupted } from "../../../features/sessions/model/inFlight";
 import { useMemo } from "react";
 import { remoteSessionFor } from "../../../features/connections/model/connections";
@@ -15,6 +18,7 @@ import type { LinkedWorkItemPanelState } from "../helpers/types";
 export function toolsContextForSession(session: Session): ToolsSession | null {
   const sessionId = session.cwd.startsWith("remote://") ? remoteSessionFor(session.id) : session.id;
   if (!sessionId) return null;
+  const status = sessionTurnStatus(session);
   return {
     cwd: session.cwd,
     sessionId,
@@ -24,14 +28,13 @@ export function toolsContextForSession(session: Session): ToolsSession | null {
     branch: session.branch,
     worktreeCwd: session.worktreeCwd,
     model: `${session.harness} · ${session.model}`,
-    status:
-      sessionIssue(session) === "failed"
-        ? "Failed"
-        : session.busy || session.continuingElsewhere
-          ? "Working"
-          : wasTurnInterrupted(session)
-            ? "Interrupted"
-            : "Idle",
+    status: status
+      ? sessionTurnStatusLabels[status]
+      : session.busy || session.continuingElsewhere
+        ? "Working"
+        : wasTurnInterrupted(session)
+          ? "Interrupted"
+          : "Idle",
   };
 }
 

@@ -804,12 +804,70 @@ for (const light of [true, false])
       await usage.screenshot({ path: info.outputPath(`codex-usage-${light}-${width}.png`) });
       const headingBox = (await heading.boundingBox())!;
       const refreshBox = (await refresh.boundingBox())!;
-      // Refresh is the trailing icon under the limit rows, inside the dialog and right-aligned.
       const usageBox = (await usage.boundingBox())!;
-      expect(refreshBox.y).toBeGreaterThan(headingBox.y + headingBox.height);
+      expect(refreshBox.y).toBeLessThan(headingBox.y + headingBox.height);
+      expect(refreshBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
       expect(refreshBox.x + refreshBox.width).toBeLessThanOrEqual(usageBox.x + usageBox.width);
       expect(refreshBox.x).toBeGreaterThan(usageBox.x + usageBox.width / 2);
     });
+for (const light of [true, false])
+  for (const width of [800, 1280])
+    test(`Codex quota unavailable ${light ? "light" : "dark"} ${width}`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(
+        `/tests/browser/sessions/session-usability.html?projectVisual=usageUnavailable${light ? "&light" : ""}`,
+      );
+      const trigger = page.getByRole("button", { name: "Codex usage details" });
+      await expect(trigger).not.toContainText("not connected");
+      await trigger.click();
+      const usage = page.getByRole("dialog", { name: "Codex usage details" });
+      const message = usage.getByText("Usage unavailable", { exact: true });
+      const refresh = usage.getByRole("button", { name: "Refresh usage" });
+      await expect(message).toBeVisible();
+      await expect(refresh).toBeEnabled();
+      const heading = usage.getByRole("heading", { name: "Codex usage", exact: true });
+      const headingBox = (await heading.boundingBox())!;
+      const refreshBox = (await refresh.boundingBox())!;
+      expect(refreshBox.y).toBeLessThan(headingBox.y + headingBox.height);
+      expect(refreshBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
+      await usage.screenshot({ path: info.outputPath(`codex-usage-unavailable-${width}.png`) });
+    });
+for (const [provider, name, remaining, resets] of [
+  ["claude", "Claude Code", 98, 3],
+  ["grok", "Grok Build", 92, 0],
+] as const)
+  for (const theme of ["light", "dark"])
+    for (const width of [800, 1280])
+      test(`provider usage heading refresh ${provider} ${theme} ${width}`, async ({
+        page,
+      }, info) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(
+          `/tests/browser/sessions/session-usability.html?providerUsage=${provider}${theme === "light" ? "&light" : ""}`,
+        );
+        const title = `${name} usage`;
+        await page.getByRole("button", { name: `${title} details` }).click();
+        const usage = page.getByRole("dialog", { name: `${title} details` });
+        const heading = usage.getByRole("heading", { name: title, exact: true });
+        const refresh = usage.getByRole("button", { name: "Refresh usage" });
+        await expect(refresh).toBeEnabled();
+        await expect(usage.getByText(`${remaining}% remaining`)).toBeVisible();
+        await expect(usage.getByRole("button", { name: "Use reset" })).toHaveCount(resets);
+        if (provider === "claude")
+          await expect(usage.getByText("Refresh failed. Updated 5h ago")).toBeVisible();
+        await refresh.click({ trial: true });
+        const headingBox = (await heading.boundingBox())!;
+        const refreshBox = (await refresh.boundingBox())!;
+        expect(refreshBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
+        expect(
+          Math.abs(refreshBox.y + refreshBox.height / 2 - headingBox.y - headingBox.height / 2),
+        ).toBeLessThanOrEqual(1);
+        await usage.screenshot({
+          path: info.outputPath(`${provider}-usage-${theme}-${width}.png`),
+        });
+        await refresh.click();
+        await expect(usage.getByText("Updated just now", { exact: true })).toBeVisible();
+      });
 for (const light of [true, false])
   for (const width of [800, 1280])
     test(`provider account usage caller ${light ? "light" : "dark"} ${width}`, async ({

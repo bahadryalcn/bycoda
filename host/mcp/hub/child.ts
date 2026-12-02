@@ -5,6 +5,8 @@ import { hubChildLeadsGroup, killProcessTree, reapProcessGroup } from "./process
 import { splitStdoutLines } from "./stdout-lines";
 import type { InventoryDefinition } from "./inventory";
 import type { HubCache } from "./cache";
+import { collectMcpTools } from "./tool-pages";
+import { redactSecretValues } from "../../secrets/secret-redact";
 
 type Rpc = Record<string, any>;
 type Pending = {
@@ -25,7 +27,7 @@ const LIST_METHODS = new Set(["resources/list", "resources/templates/list", "pro
 export type ChildOptions = {
   definition: InventoryDefinition;
   projectEnv?: Record<string, string>;
-  /** "shared" or the session id, which is also the `cwd` source for perSession children. */
+  /** "shared", `project:<account>` or the session id: which callers share this process. */
   scopeKey: string;
   cwd: string;
   idleMs: number;
@@ -88,7 +90,7 @@ export class McpChild {
 
   /** Returns the response for requests, or undefined for notifications. `signal` cancels the
    * wait for a process slot or the shared start; a request already written to the child runs on. */
-  async handle(message: Rpc, signal?: AbortSignal): Promise<Rpc | undefined> {
+  async handle(message: Rpc, signal?: AbortSignal, live = false): Promise<Rpc | undefined> {
     this.touch();
     const method = typeof message.method === "string" ? message.method : "";
     if (message.id === undefined) {
@@ -97,13 +99,13 @@ export class McpChild {
       this.write({ jsonrpc: "2.0", method, ...(message.params ? { params: message.params } : {}) });
       return undefined;
     }
-    const cache = await this.options.loadCache();
+    const cache = live ? undefined : await this.options.loadCache();
     if (method === "initialize") {
       this.clientParams = (message.params ?? {}) as Record<string, unknown>;
       if (cache && this.cacheUsable(cache))
         return { jsonrpc: "2.0", id: message.id, result: cache.initialize };
       try {
-        await this.start(true, signal);
+        await this.start(!live, signal);
         return { jsonrpc: "2.0", id: message.id, result: this.initResult };
       } catch (error) {
         return this.startFailure(message.id, error, signal);
@@ -111,7 +113,7 @@ export class McpChild {
     }
     if (!this.proc && cache) {
       if (method === "ping") return { jsonrpc: "2.0", id: message.id, result: {} };
-      if (method === "tools/list" && cache.tools)
+      if (method === "tools/list" && message.params?.cursor === undefined)
         return { jsonrpc: "2.0", id: message.id, result: { tools: cache.tools } };
       if (LIST_METHODS.has(method) && cache.lists[method] !== undefined)
         return { jsonrpc: "2.0", id: message.id, result: cache.lists[method] };
@@ -288,7 +290,11 @@ export class McpChild {
       if (!waiting) return;
       this.pending.delete(key);
       clearTimeout(waiting.timer);
-      waiting.resolve(message);
+      const secrets = Object.values({
+        ...this.options.definition.env,
+        ...this.options.projectEnv,
+      }).map((value) => ({ name: "mcp", value }));
+      waiting.resolve(redactSecretValues(message, secrets));
       this.touch();
       // Idle again, so the hub may reuse its slot for a waiting caller.
       if (this.pending.size === 0) this.options.onCapacityChange?.();
@@ -357,7 +363,9 @@ export class McpChild {
         return undefined;
       }
     };
-    const tools = caps.tools ? await listing("tools/list", true) : {};
+    const tools = caps.tools
+      ? await collectMcpTools((params) => this.request("tools/list", params)).catch(() => undefined)
+      : [];
     if (!tools) return;
     const lists: Record<string, unknown> = {};
     for (const [method, enabled] of [
@@ -369,9 +377,10 @@ export class McpChild {
       if (value !== undefined) lists[method] = value;
     }
     await this.options.saveCache({
+      version: 2,
       protocolVersion: String(init.protocolVersion ?? ""),
       initialize: init,
-      tools: Array.isArray((tools as Rpc).tools) ? (tools as Rpc).tools : [],
+      tools,
       lists,
       savedAt: this.options.now(),
     });

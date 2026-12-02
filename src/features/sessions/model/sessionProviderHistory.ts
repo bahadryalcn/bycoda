@@ -5,6 +5,8 @@ export type SessionProviderHistory = {
   activeHarness: HarnessId;
   activeModel?: string;
   handedOffFrom?: HarnessId;
+  /** Successive providers, including a return to an earlier provider. */
+  stages?: HarnessId[];
 };
 
 type ProviderHistoryInput = Pick<Session, "harness"> &
@@ -14,6 +16,7 @@ type ProviderHistoryInput = Pick<Session, "harness"> &
 
 type ProviderWalk = {
   providers: HarnessId[];
+  stages: HarnessId[];
   activeHarness?: HarnessId;
   activeModel?: string;
   handedOffFrom?: HarnessId;
@@ -35,7 +38,11 @@ export function sessionProviderHistory(session: ProviderHistoryInput): SessionPr
     session.harness;
   const walked = walkBlocks(blocks, start);
   // Copy the cached walk: the tail below mutates the state for the live target.
-  const state: ProviderWalk = { ...walked, providers: [...walked.providers] };
+  const state: ProviderWalk = {
+    ...walked,
+    providers: [...walked.providers],
+    stages: [...walked.stages],
+  };
   if (session.runningModelTarget) {
     recordHarness(state, session.runningModelTarget.harness);
     state.activeModel = session.runningModelTarget.model;
@@ -46,6 +53,7 @@ export function sessionProviderHistory(session: ProviderHistoryInput): SessionPr
     activeHarness: state.activeHarness!,
     ...(state.activeModel ? { activeModel: state.activeModel } : {}),
     ...(state.handedOffFrom ? { handedOffFrom: state.handedOffFrom } : {}),
+    ...(state.stages.length > 1 ? { stages: state.stages } : {}),
   };
 }
 
@@ -61,14 +69,16 @@ export function sameSessionProviderHistory(
     a.activeModel === b.activeModel &&
     a.handedOffFrom === b.handedOffFrom &&
     a.providers.length === b.providers.length &&
-    a.providers.every((harness, index) => harness === b.providers[index])
+    a.providers.every((harness, index) => harness === b.providers[index]) &&
+    a.stages?.length === b.stages?.length &&
+    (!a.stages || a.stages.every((harness, index) => harness === b.stages?.[index]))
   );
 }
 
 function walkBlocks(blocks: readonly Block[], start: HarnessId): ProviderWalk {
   const cached = walkByBlocks.get(blocks);
   if (cached?.start === start) return cached.walk;
-  const walk: ProviderWalk = { providers: [] };
+  const walk: ProviderWalk = { providers: [], stages: [] };
   let inferred = start;
   for (const block of blocks) {
     if (block.handoff?.status === "ready" && !block.handoff.pending) {
@@ -84,8 +94,10 @@ function walkBlocks(blocks: readonly Block[], start: HarnessId): ProviderWalk {
 }
 
 function recordHarness(walk: ProviderWalk, harness: HarnessId): void {
+  if (walk.activeHarness === harness) return;
   if (!walk.providers.includes(harness)) walk.providers.push(harness);
-  if (walk.activeHarness && walk.activeHarness !== harness) walk.handedOffFrom = walk.activeHarness;
+  if (walk.activeHarness) walk.handedOffFrom = walk.activeHarness;
+  walk.stages.push(harness);
   walk.activeHarness = harness;
 }
 

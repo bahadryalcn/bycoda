@@ -148,16 +148,41 @@ pub async fn resolve_project_location(
     window: tauri::Window,
     path: String,
     identity: Option<String>,
+    canonical_only: Option<bool>,
 ) -> Result<Option<ProjectLocation>, String> {
     let admission = admit_window_buffers(&window)?;
     run_admitted_blocking(admission, move || {
         let location = resolve_project_location_sync(&path, identity.as_deref())?;
         if let Some(location) = &location {
-            crate::file_access::authorize(&app, &expand_home(&location.path), true)?;
+            let requested = expand_home(&location.path);
+            if canonical_only == Some(true) {
+                require_canonical_project_path(&requested)?;
+            }
+            crate::file_access::authorize(&app, &requested, true)?;
         }
         Ok(location)
     })
     .await
+}
+
+fn require_canonical_project_path(requested: &Path) -> Result<(), String> {
+    let original = path_to_js(requested);
+    if !requested.is_absolute() || original.split('/').any(|part| matches!(part, "." | "..")) {
+        return Err("Use an absolute project folder path without traversal".into());
+    }
+    let canonical = crate::file_access::canonical_target(requested)?;
+    let resolved = path_to_js(&canonical);
+    let original = original.trim_end_matches('/');
+    let resolved = resolved.trim_end_matches('/');
+    let same = if cfg!(windows) {
+        original.eq_ignore_ascii_case(resolved)
+    } else {
+        original == resolved
+    };
+    if !same {
+        return Err("Use the actual project folder path instead of a directory alias".into());
+    }
+    Ok(())
 }
 
 fn resolve_project_location_sync(
@@ -8222,10 +8247,14 @@ pub async fn create_path(
     parent: String,
     name: String,
     is_dir: bool,
+    canonical_only: Option<bool>,
 ) -> Result<String, String> {
     let admission = admit_window_buffers(&window)?;
     run_admitted_blocking(admission, move || {
         let parent_dir = expand_home(&parent);
+        if canonical_only == Some(true) {
+            require_canonical_project_path(&parent_dir)?;
+        }
         let dest = resolve_under(&parent_dir, &name)?;
         crate::file_access::require(&app, &dest, true)?;
         let label = file_label(&dest, &name);
@@ -8760,7 +8789,7 @@ fn read_binary_file_sync(path: &str) -> Result<Vec<u8>, String> {
     std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn document_image_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
+pub(crate) fn document_image_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let relative_path = Path::new(relative);
     if relative.is_empty()
         || relative.contains('\\')
@@ -9572,6 +9601,20 @@ mod tests {
         add_name_status("M\0 한글 => \"name\".md \0D\0new\tname.md\0", &mut statuses);
         assert_eq!(statuses[" 한글 => \"name\".md "], "modified");
         assert_eq!(statuses["new\tname.md"], "deleted");
+    }
+
+    #[test]
+    fn project_registration_requires_an_actual_project_path() {
+        let dir = tmp("project-registration");
+        let root = dir.0.canonicalize().unwrap();
+        let project = root.join("project");
+        std::fs::create_dir(&project).unwrap();
+        assert!(require_canonical_project_path(&project).is_ok());
+        assert!(require_canonical_project_path(&root.join("new").join("project")).is_ok());
+        // PathBuf::join normalizes parent segments on verbatim Windows paths.
+        // Build the literal caller input so the native validator receives the segment.
+        let traversal = PathBuf::from(format!("{}/..", path_to_js(&project)));
+        assert!(require_canonical_project_path(&traversal).is_err());
     }
 
     #[test]

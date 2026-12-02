@@ -22,6 +22,7 @@ import {
 import { voiceLanguageCode } from "../../../shared/model/voice-realtime/voiceLanguage";
 import {
   classifyVoiceFailure,
+  recentVoiceContext,
   VOICE_ROTATION_MS,
   type VoiceDroppedTool,
   type VoiceFailure,
@@ -106,8 +107,7 @@ const APPEND_SAMPLES = 32_000;
 /** A turn this long is handed over in chunks that are joined again until the speaker stops. */
 const MAX_TURN_SECONDS = 60;
 const MAX_JOINED_SECONDS = 180;
-/** A provider frame this recent proves the session is alive, so a missing commit ACK only costs
- * that candidate (owner decision D4). */
+/** OpenAI's recent-frame window for dropping only the unacknowledged commit (D4). */
 const PROVIDER_ALIVE_MS = 5_000;
 /** Longest wait for the provider to settle a cleared commit before new commits resume. */
 const CLEAR_FENCE_MS = 1_500;
@@ -127,6 +127,7 @@ export type VoiceDiagnostic =
     }
   | { kind: "ready"; connectMs: number; seededItems: number }
   | { kind: "provider-error"; code: string; type: string; recoverable: boolean }
+  | { kind: "commit-clear-confirmed"; speechLost: boolean }
   | { kind: "tool-result-dropped"; name: string; elapsedMs: number }
   | {
       kind: "fail";
@@ -331,6 +332,7 @@ export class RealtimeVoice {
   private speaking = false;
   private replyStarted = false;
   private updates: string[] = [];
+  private recoveryNotes: (() => string)[] = [];
   private calls = new Map<string, string>();
   private pendingCalls = 0;
   /** Pending calls that wait for the owner's answer; a spoken answer must still be committed. */
@@ -371,7 +373,8 @@ export class RealtimeVoice {
     items: number;
     timer?: ReturnType<typeof setTimeout>;
   };
-  private clearing?: { timer: ReturnType<typeof setTimeout> };
+  private clearing?: { timer: ReturnType<typeof setTimeout>; requiresAck?: boolean };
+  private pendingClears = 0;
   private candidates: { audio: Int16Array; epoch: number; activate?: () => void }[] = [];
   private pendingInput?: {
     epoch: number;
@@ -613,8 +616,6 @@ export class RealtimeVoice {
       openWork?: string;
       /** The app's own record of work this assistant started (`VoiceWorkLedger.seed`), data only. */
       voiceWork?: string;
-      /** Outcomes of calls the previous session never received (`voiceDroppedToolsSeed`), data only. */
-      droppedTools?: string;
       deviceId?: string;
       disclosureCurrent?: () => boolean;
       /** Mints a fresh credential when `secret` would expire before the socket finishes. */
@@ -947,7 +948,6 @@ export class RealtimeVoice {
               options.openWork,
               recentTurns,
               options.voiceWork,
-              options.droppedTools,
             );
             this.diagnose({
               kind: "ready",
@@ -993,6 +993,7 @@ export class RealtimeVoice {
           // that arrives after the clear proves the provider moved on.
           if (
             fence &&
+            !fence.requiresAck &&
             this.clearing === fence &&
             !/^(input_audio_buffer\.|conversation\.item\.(created|added))/.test(String(event.type))
           )
@@ -1135,10 +1136,26 @@ export class RealtimeVoice {
         };
         break;
       }
-      case "input_audio_buffer.cleared":
+      case "input_audio_buffer.cleared": {
+        // A mute change can already have a clear awaiting acknowledgement.
+        if (this.pendingClears > 0) this.pendingClears--;
+        if (this.pendingClears > 0) break;
+        const pending = this.pendingInput;
+        if (this.clearing?.requiresAck) {
+          let speechLost = false;
+          if (pending && !pending.acknowledged && !pending.itemId) {
+            clearTimeout(pending.timer);
+            this.pendingInput = undefined;
+            this.clearPartial();
+            speechLost = pending.epoch === this.inputEpoch;
+          }
+          this.diagnose({ kind: "commit-clear-confirmed", speechLost });
+          if (speechLost) this.reportSpeechLost("audio-commit-unacknowledged");
+        }
         this.clearStale();
         this.settleClearing();
         break;
+      }
       case "input_audio_buffer.speech_stopped":
         // Provider VAD events never authorize a user turn or an interruption.
         break;
@@ -1291,6 +1308,7 @@ export class RealtimeVoice {
                 "string";
             const lostCommit =
               !responseScoped &&
+              !this.clearing?.requiresAck &&
               !!this.pendingInput &&
               !this.pendingInput.itemId &&
               !this.pendingInput.acknowledged;
@@ -1418,7 +1436,7 @@ export class RealtimeVoice {
     clearTimeout(pending.timer);
     this.pendingInput = undefined;
     this.clearPartial();
-    this.send({ type: "input_audio_buffer.clear" });
+    this.clearInputBuffer();
     // The provider may never send `input_audio_buffer.cleared`: release on that event, on the
     // next unrelated provider frame, or after a short timer, never by failing the session.
     this.clearing = { timer: setTimeout(() => this.settleClearing(), CLEAR_FENCE_MS) };
@@ -1436,6 +1454,11 @@ export class RealtimeVoice {
   private clearStale() {
     if (this.staleCommits) clearTimeout(this.staleCommits.timer);
     this.staleCommits = undefined;
+  }
+
+  private clearInputBuffer() {
+    if (this.send({ type: "input_audio_buffer.clear" }) && this.provider === "xai")
+      this.pendingClears++;
   }
 
   private settleClearing() {
@@ -1504,8 +1527,32 @@ export class RealtimeVoice {
             : Math.round(elapsedSince(this.lastProviderFrameAt)),
       });
       if (pending.itemId) return this.rejectPending(true);
+      if (
+        this.provider === "xai" &&
+        !pending.acknowledged &&
+        pending.diagnostic?.commitQueued &&
+        buffered === 0 &&
+        this.socket?.readyState === WebSocket.OPEN
+      ) {
+        // Keep the original commit and its target bound until Grok confirms the clear.
+        // An unrelated frame cannot release the fence or consume the next candidate's ACK.
+        this.clearing = {
+          requiresAck: true,
+          timer: setTimeout(
+            () =>
+              this.fail(
+                "Voice connection is too slow. Start voice again.",
+                "audio-commit-unacknowledged",
+              ),
+            CLEAR_FENCE_MS,
+          ),
+        };
+        this.clearInputBuffer();
+        return;
+      }
       // Slow ACK but a live provider: only this candidate is lost (owner decision D4).
       if (
+        this.provider !== "xai" &&
         !pending.acknowledged &&
         this.lastProviderFrameAt !== undefined &&
         elapsedSince(this.lastProviderFrameAt) < PROVIDER_ALIVE_MS
@@ -1930,7 +1977,7 @@ export class RealtimeVoice {
       this.candidates.length
     )
       return;
-    if (!this.continueAfterTools && !this.pendingTurn) return;
+    if (!this.flushRecoveryContext() || (!this.continueAfterTools && !this.pendingTurn)) return;
     this.continueAfterTools = false;
     this.pendingTurn = false;
     this.expectedResponse = this.continueReadOnly
@@ -2032,6 +2079,25 @@ export class RealtimeVoice {
     return true;
   }
 
+  /** Add status from an old connection for the next turn, without requesting a reply. */
+  addRecoveryContext(readText: () => string) {
+    if (!this.ready) return false;
+    this.recoveryNotes = [...this.recoveryNotes, readText].slice(-10);
+    return this.flushRecoveryContext();
+  }
+
+  private flushRecoveryContext() {
+    // Grok is ready for new conversation items once the current response completes.
+    if (this.responding || this.pendingCalls) return true;
+    return this.recoveryNotes
+      .splice(0)
+      .every((readText) =>
+        recentVoiceContext([{ role: "assistant", text: readText() }]).every((item) =>
+          this.send(item),
+        ),
+      );
+  }
+
   /** Out-of-band narration on the existing idle OpenAI connection. */
   speakWithReceipt(
     text: string,
@@ -2098,6 +2164,7 @@ export class RealtimeVoice {
       (!this.updates.length && !this.notice)
     )
       return;
+    if (!this.flushRecoveryContext()) return;
     if (this.notice) {
       const notice = this.notice;
       this.notice = undefined;
@@ -2154,7 +2221,7 @@ export class RealtimeVoice {
     this.stream?.getAudioTracks().forEach((track) => {
       track.enabled = !value;
     });
-    this.send({ type: "input_audio_buffer.clear" });
+    this.clearInputBuffer();
   }
 
   private finishPlayback(id: string) {
@@ -2514,6 +2581,7 @@ export class RealtimeVoice {
     this.responseTools.clear();
     this.readOnlyResponses.clear();
     this.notice = undefined;
+    this.recoveryNotes = [];
     if (this.rotationTimer) clearInterval(this.rotationTimer);
     this.rotationTimer = undefined;
     this.ready = false;

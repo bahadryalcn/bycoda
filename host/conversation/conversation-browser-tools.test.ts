@@ -32,12 +32,15 @@ describe("conversation browser annotation catalog", () => {
           id: 1,
           method: "tools/call",
           params: {
-            name: `conversation_browser_annotation_${action}`,
+            name: "conversation_tools_call",
             arguments: {
-              leaseId: "lease",
-              navigationId: "navigation",
-              annotationId: "selection",
-              ...(action === "select" ? { x: 50, y: 35 } : {}),
+              id: `conversation:browser.annotation.${action}`,
+              input: {
+                leaseId: "lease",
+                navigationId: "navigation",
+                annotationId: "selection",
+                ...(action === "select" ? { x: 50, y: 35 } : {}),
+              },
             },
           },
         }) + "\n",

@@ -12,7 +12,10 @@ import { rememberRemoteProject } from "../../../src/features/connections/model/r
 import { projectlessMachineProject } from "../../../src/features/connections/model/sessionMachineTarget";
 import { saveSessionFolders } from "../../../src/features/sessions/model/sessionFolders";
 import { setSessionLifecycleList } from "../../../src/features/sessions/model/sessionLifecycleClient";
-import type { SessionSummary } from "../../../src/features/sessions/data/sessionStore";
+import {
+  hostRowSummary,
+  type SessionSummary,
+} from "../../../src/features/sessions/data/sessionStore";
 import {
   saveAutoTabGroupLabel,
   saveRailBackgrounds,
@@ -26,6 +29,7 @@ import {
   type SessionListDensity,
 } from "../../../src/features/sessions/model/sessionListDisplay";
 import { LiveAgentsPreview } from "../../../src/features/sessions/ui/LiveAgentsPreview";
+import type { LiveAgent } from "../../../src/features/sessions/model/liveAgents";
 import type { SessionWait } from "../../../src/features/sessions/model/sessionWait";
 import {
   applyThemePreference,
@@ -236,10 +240,14 @@ const initial: SessionSummary[] = [
     // The repository matches the project, so rows show the branch without a repeated prefix.
     repo: "bycoda",
     branch: "main",
+    workedMs: 1_119_000,
     providerHistory: {
       providers: ["codex", "claude"] as ("claude" | "codex")[],
       activeHarness: "claude" as const,
       handedOffFrom: "codex" as const,
+      stages: params.has("handoff-gallery")
+        ? (["claude", "codex", "cursor", "codex", "grok", "claude"] as const).slice()
+        : (["claude", "codex", "claude"] as const).slice(),
     },
     createdAt: now - 3_600_000,
     updatedAt: now - 180_000,
@@ -273,6 +281,32 @@ const initial: SessionSummary[] = [
   harness: row.harness as "claude" | "codex",
   runtimeMode: "supervised" as const,
 }));
+if (params.has("session-outcomes")) {
+  const legacy = (id: string, title: string, issueMessage: string) =>
+    hostRowSummary({
+      cwd,
+      projectId: "fixture-project",
+      summary: {
+        id,
+        cwd,
+        title,
+        projectId: "fixture-project",
+        revision: 1,
+        status: "idle",
+        updatedAt: now,
+        harness: "claude",
+        model: "claude:fable-5-2",
+        pinned: true,
+        issue: "failed",
+        issueMessage,
+      },
+    });
+  initial.unshift(
+    legacy("owner-stopped", "Owner ended the turn", "Stopped by you."),
+    legacy("model-credits", "Fable needs usage credits", "Fable 5.2 requires usage credits."),
+    legacy("real-failure", "Session storage could not save", "Disk is full"),
+  );
+}
 if (params.has("global-time")) {
   const old = initial.find((row) => row.id === "row-old")!;
   initial.push(
@@ -319,7 +353,7 @@ const statusWaits = new Map<string, SessionWait>([
     { kind: "pull-request", count: 1, since: now - 47 * 60_000, label: "owner/repo#12" },
   ],
 ]);
-const statusLiveAgents = [
+const statusLiveAgents: LiveAgent[] = [
   {
     id: "status-working",
     cwd,
@@ -341,6 +375,22 @@ const statusLiveAgents = [
     done: false,
   },
 ];
+if (params.has("session-outcomes")) {
+  statusLiveAgents.push(
+    ...initial
+      .filter((row) => row.id === "owner-stopped" || row.id === "model-credits")
+      .map((row) => ({
+        id: row.id,
+        cwd: row.cwd,
+        harness: row.harness,
+        title: row.title,
+        issue: row.issue,
+        activity: "",
+        needsApproval: false,
+        done: true,
+      })),
+  );
+}
 // ?paged: 40 projects with 3000 deterministic sessions over 60 days, served by an in-memory
 // catalog that hands out 30 rows of one project per loadMore, like the paged native history.
 const PAGED_PAGE = 30;
@@ -619,7 +669,7 @@ function Fixture() {
         />
         <main className="min-w-0 flex-1 p-8">
           <p className="text-ui-body">Session list layout fixture</p>
-          {params.has("statuses") ? (
+          {params.has("statuses") || params.has("session-outcomes") ? (
             <div className="mt-4 w-72 rounded-lg border border-stroke bg-(--ui-surface)">
               <LiveAgentsPreview agents={statusLiveAgents} />
             </div>

@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { listMessageThreads } from "./messagingApi";
+import { listMessageThreads, listThreadMessages } from "./messagingApi";
 import { dropAllMessagingCaches, syncMessagingAccounts } from "./messagingCache";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -62,4 +62,14 @@ it("keeps previews after an ordinary load", async () => {
   await load;
   await flush();
   expect(commands()).toEqual(["messaging_list_threads"]);
+});
+
+it("binds a linked read to the requested account revision, including older pages", async () => {
+  await listThreadMessages("a", "e:abcd", "older", 42);
+  expect(invoke).toHaveBeenCalledWith("messaging_thread_messages", {
+    accountId: "a",
+    threadId: "e:abcd",
+    before: "older",
+    accountRevision: 42,
+  });
 });

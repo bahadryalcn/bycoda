@@ -340,6 +340,23 @@ describe("McpOAuth tokens", () => {
     expect(await s.oauth.signedIn(s.server)).toBe(true);
   });
 
+  it("refreshes a rejected access token once and ignores late rejection of that token", async () => {
+    const fake = await fakeServer({ lifetime: 3600 });
+    const s = setup(fake);
+    await s.signIn();
+    const first = (await s.oauth.httpAuth(s.server))!.Authorization;
+    await s.oauth.rejectHttpAuth(s.server, first);
+    expect((await s.oauth.status([s.server]))[0].state).toBe("expired");
+    const replies = await Promise.all([s.oauth.httpAuth(s.server), s.oauth.httpAuth(s.server)]);
+    expect(replies).toEqual([
+      { Authorization: "Bearer access-2" },
+      { Authorization: "Bearer access-2" },
+    ]);
+    await s.oauth.rejectHttpAuth(s.server, first);
+    expect((await s.oauth.status([s.server]))[0].state).toBe("signed-in");
+    expect(fake.tokenCalls()).toBe(2);
+  });
+
   it("returns nothing for a server that was never signed in", async () => {
     const fake = await fakeServer();
     const s = setup(fake);
@@ -586,7 +603,10 @@ describe("owner RPC and publication", () => {
       servers: [{ name: def.name, state: "signed-in", inherited: true }],
     });
     expect(s.vault.size).toBe(2);
-    expect((await hub.publication("http://127.0.0.1:4555", projectA)).servers).toEqual([]);
+    const hosted = [
+      expect.objectContaining({ name: def.name, url: `http://127.0.0.1:4555/mcp/ext/${def.name}` }),
+    ];
+    expect((await hub.publication("http://127.0.0.1:4555", projectA)).servers).toEqual(hosted);
     await oauthRpc(hub, "mcp.oauth.signOut", { cwd: projectA, name: def.name });
     expect(await oauthRpc(hub, "mcp.oauth.status", { cwd: projectA })).toEqual({
       servers: [{ name: def.name, state: "none" }],
@@ -594,7 +614,10 @@ describe("owner RPC and publication", () => {
     expect(await hub.httpAuth(hub.oauthServerRef(def, projectA))).toBeUndefined();
     expect(await hub.httpAuth(hub.oauthServerRef(def, projectB))).toEqual(ownerAuth);
     expect(await hub.httpAuth(hub.oauthServerRef(def))).toEqual(ownerAuth);
-    expect((await hub.publication("http://127.0.0.1:4555", projectA)).servers).toEqual([]);
+    // Signed out for this project only: the Hub still owns it here, so no provider copy loads.
+    const signedOut = await hub.publication("http://127.0.0.1:4555", projectA);
+    expect(signedOut.servers).toEqual(hosted);
+    expect(signedOut.disable.claude).toEqual([def.name]);
     expect(s.vault.size).toBe(1);
   });
 
@@ -627,6 +650,12 @@ describe("owner RPC and publication", () => {
     direct = ["signed"];
     published = await hub.publication("http://127.0.0.1:4555");
     expect(published.servers.map((server) => server.name)).toEqual(["signed", "plain"]);
+    expect(published.servers).toEqual([
+      expect.objectContaining({ url: "http://127.0.0.1:4555/mcp/ext/signed" }),
+      expect.objectContaining({
+        passthrough: expect.objectContaining({ url: "https://b.example/mcp" }),
+      }),
+    ]);
     expect(published.disable.claude).toEqual(["signed"]);
   });
 });

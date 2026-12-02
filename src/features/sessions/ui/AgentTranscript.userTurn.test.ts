@@ -69,10 +69,32 @@ describe("user turn layout", () => {
     expect(markup.indexOf("<time")).toBeLessThan(markup.indexOf('aria-label="Copy message"'));
   });
 
-  it("shows the stopped badge and the draft footer under the bubble, not inside it", () => {
-    const stopped = render([{ id: "u", role: "user", text: "Stop", turnOutcome: "stopped" }]);
-    expect(stopped.indexOf("user-message-bubble")).toBeLessThan(stopped.indexOf("Stopped by you"));
+  it.each([undefined, "interrupt"] as const)(
+    "shows the stop once after the latest reply, with notice tag %s",
+    (notice) => {
+      const markup = render([
+        { id: "u", role: "user", text: "Start", turnOutcome: "stopped" },
+        { id: "steer", role: "user", text: "Refine", continuationOf: "u" },
+        { id: "a", role: "assistant", text: "Partial reply" },
+        { id: "stop", role: "system", text: "Stopped by you.", notice },
+      ]);
+      const status = ">Stopped by you</p>";
+      expect(markup.match(/>Stopped by you<\/p>/g)).toHaveLength(1);
+      expect(markup.indexOf(status)).toBeGreaterThan(markup.indexOf("Partial reply"));
+    },
+  );
 
+  it("places a metadata-only stop after the last reply, even after a steer", () => {
+    const markup = render([
+      { id: "u", role: "user", text: "Start", turnOutcome: "stopped" },
+      { id: "steer", role: "user", text: "Refine", continuationOf: "u" },
+      { id: "a", role: "assistant", text: "Partial reply" },
+    ]);
+    expect(markup.match(/>Stopped by you<\/p>/g)).toHaveLength(1);
+    expect(markup.indexOf(">Stopped by you</p>")).toBeGreaterThan(markup.indexOf("Partial reply"));
+  });
+
+  it("shows the draft footer outside the bubble", () => {
     const draft = render([
       { id: "d", role: "user", text: "Later", draft: true, followUpDelivery: "uncertain" },
     ]);

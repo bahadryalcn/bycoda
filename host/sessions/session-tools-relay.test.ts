@@ -64,6 +64,32 @@ const request = (
     body: JSON.stringify(input),
   });
 
+it("provider relay accepts Hub calls and rejects its former direct RPC entry", async () => {
+  const upstream = vi.fn((_req: IncomingMessage, res: ServerResponse) => res.end("{}"));
+  const f = await fixture(upstream);
+  const cap = await f.relay.create({
+    group: "conversation",
+    upstream: f.upstream,
+    grant: grant(),
+    renew: async () => grant(),
+    mcpOnly: true,
+  });
+  expect((await request(cap.endpoint, cap.token)).status).toBe(404);
+  expect(upstream).not.toHaveBeenCalled();
+  const listed = await request(
+    cap.endpoint,
+    cap.token,
+    {
+      jsonrpc: "2.0",
+      method: "tools/list",
+      id: 1,
+    } as never,
+    "/mcp/conversation",
+  );
+  expect(listed.status).toBe(200);
+  expect(upstream).toHaveBeenCalledOnce();
+});
+
 it.each(["conversation", "runtime-logs", "social"] as const)(
   "renews only pre-dispatch rejected %s grants without exposing private tokens",
   async (group) => {

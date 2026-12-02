@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  hubMcpChoices,
   mcpContextText,
   mcpPickerServers,
   mcpTagParts,
@@ -31,6 +32,34 @@ const servers: McpConnection[] = [
     transport: "stdio",
   },
 ];
+
+it("uses the same Host identity for managed selections across providers", () => {
+  const choices = hubMcpChoices(
+    [
+      {
+        name: "bycoda-docs-abc",
+        kind: "stdio",
+        source: "bycoda-project",
+        sources: ["bycoda-project"],
+        aliases: [],
+        signedIn: false,
+        managed: { name: "docs", scope: "project", enabled: true, revision: "r1" },
+      },
+    ],
+    servers,
+    "grok",
+  );
+  expect(mcpPickerServers(choices, "antigravity", new Map(), "docs")[0]).toMatchObject({
+    provider: "hub",
+    label: "docs",
+    availability: "available",
+  });
+  const tag = newMcpTag(choices[0], []);
+  expect(tag.token).toBe("@mcp/docs");
+  expect(mcpContextText([tag.server], "read docs")).toContain(
+    '"bycoda-docs-abc" (bycoda Host MCP gateway)',
+  );
+});
 
 it("prioritizes usable servers while retaining authentication and other providers", () => {
   const ranked = mcpPickerServers(

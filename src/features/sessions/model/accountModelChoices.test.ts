@@ -18,6 +18,7 @@ it("reads local accounts once per provider when expanding a model catalog", () =
 });
 
 vi.mock("../../providers/model/providerAccounts", () => ({
+  DEFAULT_PROVIDER_ACCOUNT_ID: "default",
   providerAccounts: vi.fn(() => [
     { id: "native-secret", label: "Native profile", provider: "codex", isDefault: true },
   ]),
@@ -57,6 +58,32 @@ it("keeps a model whose Host accounts are unknown, drops one whose Host has none
   expect(accountModelChoices([model], true, { codex: [] })).toEqual([]);
   expect(providerAccounts).not.toHaveBeenCalled();
   expect(accountModelChoices([model], true)[0]).toMatchObject({ accountId: "native-secret" });
+});
+
+it("keeps unnamed Host profiles selectable without displaying generated names", () => {
+  const catalog = {
+    codex: [
+      { id: "default", label: "Host default" },
+      { id: "unnamed", label: "Codex account 1" },
+      { id: "work", label: "bycoda" },
+    ],
+  };
+  const choices = accountModelChoices([model], true, catalog);
+  expect(
+    choices.map(({ accountId, accountNumber, accountLabel, name }) => ({
+      accountId,
+      accountNumber,
+      accountLabel,
+      name,
+    })),
+  ).toEqual([
+    { accountId: "default", accountNumber: 1, accountLabel: undefined, name: "Model" },
+    { accountId: "unnamed", accountNumber: 2, accountLabel: undefined, name: "Model" },
+    { accountId: "work", accountNumber: 3, accountLabel: "bycoda", name: "Model bycoda" },
+  ]);
+  expect(
+    accountModelChoices([model], true, { codex: [{ id: "default", label: "Personal" }] })[0],
+  ).toMatchObject({ accountId: "default", accountLabel: "Personal" });
 });
 
 it("keeps same-labelled accounts distinguishable without touching the stored label", () => {

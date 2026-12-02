@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import type { McpConnection } from "../../settings";
+import {
+  readProjectMcpHub,
+  matchesMcpAlias,
+  remoteMcpProjectTarget,
+  type McpHubServer,
+} from "../../settings/public/mcp";
+import { parseRemotePath } from "../../connections/public/remoteProjects";
 import { t } from "../../../shared/i18n";
 import {
   describeMcpConfigWarnings,
@@ -9,9 +15,10 @@ import {
   type McpSettingsSnapshot,
 } from "../../settings/public/mcpSettingsCache";
 import type { HarnessId } from "../model/session";
+import { hubMcpChoices, type McpChoice } from "../model/mcpPicker";
 
 export type ComposerMcpCatalog = {
-  connections: McpConnection[];
+  connections: McpChoice[];
   /** Claude health by server name; empty for other harnesses. */
   status: ReadonlyMap<string, string>;
   loading: boolean;
@@ -20,7 +27,7 @@ export type ComposerMcpCatalog = {
 
 type ScopedMcpCatalog = ComposerMcpCatalog & { scope: string };
 
-const NO_CONNECTIONS: McpConnection[] = [];
+const NO_CONNECTIONS: McpChoice[] = [];
 const NO_STATUS: ReadonlyMap<string, string> = new Map();
 const IDLE: ComposerMcpCatalog = {
   connections: NO_CONNECTIONS,
@@ -68,12 +75,13 @@ export function visibleMcpCatalog(
  */
 export function useComposerMcpCatalog(input: {
   executionCwd: string;
+  projectCwd?: string;
   harness: HarnessId;
   active: boolean;
 }): ComposerMcpCatalog & { reset(): void } {
-  const { executionCwd, harness, active } = input;
+  const { executionCwd, projectCwd = executionCwd, harness, active } = input;
   const claudeHealth = harness === "claude";
-  const scope = mcpCatalogScope(executionCwd, claudeHealth);
+  const scope = JSON.stringify([mcpCatalogScope(executionCwd, claudeHealth), projectCwd, harness]);
   const [state, setState] = useState<ScopedMcpCatalog | null>(null);
 
   /** Opening the picker shows a loading list rather than the previous one. */
@@ -81,28 +89,60 @@ export function useComposerMcpCatalog(input: {
     setState({ ...LOADING, scope });
   };
 
+  // Reason: read both inventories while the picker is open and ignore replies for closed scopes.
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
+    let stop: (() => void) | undefined;
+    let latest: McpSettingsSnapshot | undefined;
+    let inventory: McpHubServer[] = [];
+    let discoveryWarning = "";
     const apply = (snapshot: McpSettingsSnapshot) => {
       if (cancelled) return;
+      latest = snapshot;
+      const servers = snapshot.servers.filter(
+        (row) =>
+          !inventory.some(
+            (entry) =>
+              (entry.gatewayClient || entry.connectionScope) &&
+              entry.aliases.some((alias) => matchesMcpAlias(alias, row)),
+          ),
+      );
+      const hub = hubMcpChoices(inventory, servers, harness);
       setState({
         scope,
-        connections: snapshot.servers,
+        connections: [...servers, ...hub],
         status: claudeMcpStatus(snapshot.servers),
-        error: mcpCatalogError(snapshot),
+        error: discoveryWarning || (hub.length ? "" : mcpCatalogError(snapshot)),
         loading: false,
       });
     };
-    const stop = subscribeMcpSettings(executionCwd, apply);
-    const cached = getCachedMcpSettings(executionCwd);
-    if (cached) apply(cached);
-    void loadMcpSettings(executionCwd, false, { claudeHealth });
+    async function load() {
+      const source = parseRemotePath(projectCwd);
+      const remote = source ? await remoteMcpProjectTarget(projectCwd) : undefined;
+      if (cancelled) return;
+      const discoveryCwd = source?.hostPath ?? executionCwd;
+      stop = subscribeMcpSettings(discoveryCwd, apply, false, remote);
+      const cached = getCachedMcpSettings(discoveryCwd, false, remote);
+      if (cached) apply(cached);
+      void loadMcpSettings(discoveryCwd, false, { claudeHealth, remote }).catch(() => undefined);
+      const reply = await readProjectMcpHub(projectCwd, remote).catch(() => undefined);
+      inventory = reply?.inventory ?? [];
+      if (reply?.discovery?.warnings.length)
+        discoveryWarning = `${t("Some MCP settings could not be imported.")}\n${[
+          ...new Set(reply.discovery.warnings.map(({ path }) => path)),
+        ].join("\n")}`;
+      if (latest) apply(latest);
+    }
+    void load().catch(() => {
+      if (!cancelled)
+        setState({ ...IDLE, scope, error: t("Could not load MCP computers and projects.") });
+    });
     return () => {
       cancelled = true;
-      stop();
+      stop?.();
     };
-  }, [active, claudeHealth, executionCwd, scope]);
+  }, [active, claudeHealth, executionCwd, harness, projectCwd, scope]);
 
   const view = visibleMcpCatalog(state, scope, active);
   return {

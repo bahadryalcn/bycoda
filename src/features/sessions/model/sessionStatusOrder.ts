@@ -28,7 +28,12 @@ export function sessionStatusOrder(
   const rank = (session: SessionSummary): number => {
     const working = workingIds.has(session.id);
     if (inputIds.has(session.id)) return 0;
-    if ((session.issue === "failed" || (session.interrupted && !working)) && recent(session))
+    if (
+      (session.issue === "failed" ||
+        session.issue === "usage-limited" ||
+        (session.interrupted && !working)) &&
+      recent(session)
+    )
       return 1;
     if (doneIds?.has(session.id)) return 2;
     if (working || session.issue === "retrying") return 3;

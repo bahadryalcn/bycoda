@@ -2,6 +2,7 @@ import type { ModelSource } from "../../sessions/public/modelSource";
 import type { AgentModel } from "../../sessions/public/models";
 import type { HarnessId, Session } from "../../sessions";
 import { usableHostAccounts } from "../../providers/public/providerAccountId";
+import { DEFAULT_PROVIDER_ACCOUNT_ID } from "../../providers/public/providerAccounts";
 import type { HostDescriptor, RemoteProvider } from "./protocol";
 import { hostImplicitAccount } from "../../../shared/model/helperSettings";
 import { remoteModelControls } from "./remoteModels";
@@ -28,10 +29,13 @@ export function buildRemoteModelSource({
   const models = (harness: HarnessId) => catalog?.models[harness as RemoteProvider] ?? [];
   const savedModel = hostSession?.model;
   const savedSettings = hostSession?.modelSettings ?? {};
+  const activeAccountId = hostSession?.providerSessionId
+    ? (hostSession.providerAccountId ?? DEFAULT_PROVIDER_ACCOUNT_ID)
+    : undefined;
   const accounts = Object.fromEntries(
     Object.entries(catalog?.accounts ?? {}).map(([provider, profiles]) => [
       provider,
-      usableHostAccounts(profiles),
+      usableHostAccounts(profiles, provider === hostSession?.harness ? activeAccountId : undefined),
     ]),
   );
   return {

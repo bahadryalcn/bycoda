@@ -25,6 +25,7 @@ import {
   newTab,
   newTerminalFile,
   newTerminalWorkspaceTab,
+  newIntegrationTab,
   restartTerminalTabInProject,
   nextTerminalTitle,
   resetTabToSession,
@@ -45,8 +46,47 @@ import {
   updateTerminalTab,
   type WorkspaceTab,
 } from "./layout";
+import { parseWorkItemLink } from "../../../shared/model/workItemLinks";
 
 describe("preview tabs", () => {
+  it("opens work items as editor documents beside chat and reselects an existing tab", () => {
+    const url = "https://github.com/acme/studio/issues/1463";
+    const first = newIntegrationTab(parseWorkItemLink(url)!, "/repo");
+    const linkedComment = newIntegrationTab(parseWorkItemLink(url + "#issuecomment-74")!, "/repo");
+    const jira = newIntegrationTab(
+      { source: "mention", provider: "jira", ref: "DESK-12" },
+      "/repo",
+    );
+    const initial = openEditorTab(newTab("chat"), first);
+    const reopened = openEditorTab(openEditorTab(initial, jira), linkedComment);
+    const pane = reopened.editorPanes[0]!;
+
+    expect(isFilesystemTab(first)).toBe(false);
+    expect(layoutLeaves(reopened.layout).map((entry) => entry.id)).toEqual(["chat", pane.id]);
+    expect(pane.files.map((file) => file.id)).toEqual([first.id, jira.id]);
+    expect(pane.activeFileId).toBe(first.id);
+    expect(pane.files[0]?.integration).toEqual(linkedComment.integration);
+  });
+
+  it("keeps an existing left editor and opens the work item to the right of chat", () => {
+    const file = newFileTab("/repo/README.md", "/repo");
+    const left = openEditorTab(newTab("chat"), file, { split: "left" });
+    const workItem = newIntegrationTab(
+      { source: "mention", provider: "jira", ref: "ENG-42" },
+      "/repo",
+    );
+    const opened = openEditorTab({ ...left, focusedId: "chat" }, workItem);
+    const [leftEditor, rightEditor] = opened.editorPanes;
+
+    expect(layoutLeaves(opened.layout).map((entry) => entry.id)).toEqual([
+      leftEditor!.id,
+      "chat",
+      rightEditor!.id,
+    ]);
+    expect(leftEditor!.files).toContainEqual(expect.objectContaining({ id: file.id }));
+    expect(rightEditor!.files).toEqual([workItem]);
+  });
+
   it("keeps remote files from different machines in distinct editor tabs", () => {
     const first = newFileTab("remote://machine-a/repo/a.ts", "remote://machine-a/repo");
     const second = newFileTab("remote://machine-b/repo/a.ts", "remote://machine-b/repo");

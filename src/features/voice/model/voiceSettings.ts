@@ -52,7 +52,7 @@ export type VoiceSettings = {
   /** Opt-in: drop hesitations ("eee", "um") from the owner's recognized speech. */
   removeFillers?: boolean;
   /** The call orb becomes a face while the assistant speaks. Missing means on. */
-  speakingFace?: boolean;
+  speakingFace?: boolean | "silhouette";
   /** Opt-in: speak when the owner returns, then listen for a bounded window. Off by default. */
   returnCall?: boolean;
   /** Opt-in: a local listener opens Talk after the wake phrase; the sleep phrase closes it. */
@@ -224,7 +224,9 @@ export function normalizeVoiceSettings(value: VoiceSettings): VoiceSettings {
       : {}),
     ...(typeof value?.allowBargeIn === "boolean" ? { allowBargeIn: value.allowBargeIn } : {}),
     ...(value?.removeFillers === true ? { removeFillers: true } : {}),
-    ...(value?.speakingFace === false ? { speakingFace: false } : {}),
+    ...(value?.speakingFace === false || value?.speakingFace === "silhouette"
+      ? { speakingFace: value.speakingFace }
+      : {}),
     ...(value?.returnCall === true ? { returnCall: true } : {}),
     ...(value?.wakeEnabled === true ? { wakeEnabled: true } : {}),
     ...wakePhraseField("wakePhrase", value?.wakePhrase),

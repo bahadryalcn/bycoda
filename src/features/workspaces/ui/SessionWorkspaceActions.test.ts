@@ -238,7 +238,7 @@ it("backs off temporary read failures and stops after a bounded number of attemp
   }
 });
 
-it("shows loading state without an extra retry before the workspace result", async () => {
+it("keeps background workspace discovery quiet until the workspace result", async () => {
   let resolve!: (value: never) => void;
   vi.mocked(workspaceRequest).mockImplementationOnce(
     () =>
@@ -257,8 +257,7 @@ it("shows loading state without an extra retry before the workspace result", asy
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, LOADING_DELAY_MS + 50));
   });
-  expect(container.querySelector('[role="status"]')).not.toBeNull();
-  expect(container.textContent).not.toContain("Retry workspace");
+  expect(container.firstElementChild).toBeNull();
   await act(async () => resolve([workspace] as never));
   expect(container.textContent).toContain("Resume");
 });

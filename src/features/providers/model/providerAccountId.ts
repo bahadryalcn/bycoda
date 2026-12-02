@@ -26,13 +26,18 @@ export function distinctProviderAccounts<T extends Pick<CatalogAccount, "id" | "
   return distinct.length === accounts.length ? accounts : distinct;
 }
 
-/** Account offers shared by clients of both current and older Hosts. */
-export function usableHostAccounts<T extends CatalogAccount>(accounts: readonly T[]): T[] {
+/** Account offers shared by clients of both current and older Hosts. An active thread can retain its ready CLI profile. */
+export function usableHostAccounts<T extends CatalogAccount>(
+  accounts: readonly T[],
+  activeAccountId?: string,
+): T[] {
   const hasNamedDefault = accounts.some(({ id, isDefault }) => id !== "default" && isDefault);
   const hasMarkedDefault = accounts.some(({ isDefault }) => isDefault);
   const seen = new Set<string>();
   return accounts.filter(({ id, isDefault, status }) => {
-    if (id === "default" && isDefault === undefined && hasNamedDefault) return false;
+    const activeReady = id === activeAccountId && status === "ready";
+    if (id === "default" && isDefault === undefined && hasNamedDefault && !activeReady)
+      return false;
     if (seen.has(id)) return false;
     const usable =
       status === undefined ||

@@ -1,6 +1,12 @@
 import { markdownLanguage } from "@codemirror/lang-markdown";
 import type { Range } from "@codemirror/state";
-import { Decoration, type DecorationSet } from "@codemirror/view";
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  WidgetType,
+  type DecorationSet,
+} from "@codemirror/view";
 import type { SyntaxNode, Tree } from "@lezer/common";
 import { Fragment, useEffect, useState, type ReactNode, type RefObject } from "react";
 import { cachedUserLinkRanges } from "../model/linkPreview";
@@ -62,15 +68,50 @@ export function composerMarkdownDecorations(
   tree: Tree,
   text: string,
   editedMark: number | null,
+  compact?: { from: number; to: number },
 ): DecorationSet {
   const ranges: Range<Decoration>[] = [];
+  const replace = (from: number, to: number, glyph?: string) => {
+    ranges.push(
+      Decoration.replace({ widget: glyph ? new MarkdownGlyph(glyph) : undefined }).range(from, to),
+    );
+  };
   tree.iterate({
     enter({ node, from, to }) {
       if (from === to) return;
+      if (compact && node.name === "CodeInfo") {
+        replace(from, to);
+        return;
+      }
       const marker = marks.has(node.name);
       const kind = marker ? markdownMarker(node, text.slice(from, to)) : markdownFormat(node);
       if (node.name === "Link" && !kind) return false;
       if (!kind) return;
+      if (compact && kind === "link") {
+        const [open, close] = node.getChildren("LinkMark");
+        if (open && close && text[close.from] === "]") {
+          const editingDestination = compact.from < to && compact.to > close.from;
+          replace(open.from, open.to);
+          if (!editingDestination) replace(close.from, to);
+          if (open.to < close.from) {
+            ranges.push(
+              Decoration.mark({
+                class: styles.markdownText,
+                attributes: { "data-draft-markdown": kind },
+              }).range(open.to, close.from),
+            );
+          }
+          return;
+        }
+      }
+      if (compact && marker) {
+        // Link syntax is handled by its parent so the destination stays editable.
+        if (node.name === "LinkMark") return;
+        const glyph = glyphs[kind];
+        const end = node.name === "HeaderMark" && text[to] === " " ? to + 1 : to;
+        replace(from, end, glyph);
+        return;
+      }
       const attributes: Record<string, string> = { "data-draft-markdown": kind };
       if (marker && from === editedMark) attributes["data-editing-mark"] = "";
       ranges.push(
@@ -83,6 +124,62 @@ export function composerMarkdownDecorations(
   });
   return Decoration.set(ranges, true);
 }
+
+const glyphs: Readonly<Record<string, string>> = {
+  bullet: "•",
+  "quote-mark": "│",
+  "task-open": "☐",
+  "task-done": "☑",
+};
+
+class MarkdownGlyph extends WidgetType {
+  constructor(readonly glyph: string) {
+    super();
+  }
+
+  override eq(other: MarkdownGlyph) {
+    return this.glyph === other.glyph;
+  }
+
+  toDOM(view: EditorView) {
+    const element = view.dom.ownerDocument.createElement("span");
+    element.textContent = this.glyph;
+    return element;
+  }
+}
+
+const formattedMarkdownView = ViewPlugin.define(
+  (view) => {
+    let text = view.state.doc.toString();
+    let tree = markdownLanguage.parser.parse(text);
+    const decorate = () => composerMarkdownDecorations(tree, text, null, view.state.selection.main);
+    return {
+      decorations: decorate(),
+      update(update) {
+        if (update.docChanged) {
+          text = view.state.doc.toString();
+          tree = markdownLanguage.parser.parse(text);
+        }
+        if (update.docChanged || update.selectionSet) this.decorations = decorate();
+      },
+    };
+  },
+  { decorations: (plugin) => plugin.decorations },
+);
+
+/** Editable Markdown formatting with compact punctuation and the original source offsets. */
+export const formattedMarkdown = [
+  formattedMarkdownView,
+  EditorView.editorAttributes.of({ class: "cm-formatted-markdown" }),
+  EditorView.theme({
+    "&.cm-editor.cm-formatted-markdown .cm-content": {
+      fontFamily: "var(--font-sans)",
+      fontSize: "var(--ui-font-body)",
+    },
+    '[data-draft-markdown="strong"]': { fontWeight: "bold", WebkitTextStroke: "0" },
+    '[data-draft-markdown="fence"]': { fontFamily: "var(--font-mono)" },
+  }),
+];
 
 /** Format the existing text overlay, keeping source offsets in the native input. */
 export function ComposerMarkdown({

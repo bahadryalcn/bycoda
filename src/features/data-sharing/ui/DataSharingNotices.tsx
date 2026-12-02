@@ -1,35 +1,12 @@
 import { useState, useSyncExternalStore } from "react";
-import { t, useFormat, useLocale } from "../../../shared/i18n";
+import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { Code } from "../../../shared/ui/Code";
-import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
-import { Disclosure } from "../../../shared/ui/Disclosure";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
-import { FileScript } from "../../../shared/ui/icons";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Modal, ModalActions } from "../../../shared/ui/Modal";
-import { OutputBlock } from "../../../shared/ui/OutputBlock";
-import { Text } from "../../../shared/ui/Text";
 import { Toast } from "../../../shared/ui/ToastRegion";
-import {
-  dataTransfers,
-  sharingNotices,
-  type SharingKind,
-  type SharingMode,
-} from "../model/transfers";
-
-function sharingTitle(kind: SharingKind) {
-  switch (kind) {
-    case "diagnostics":
-      return t("Diagnostic report");
-    case "activity":
-      return t("Active time");
-    case "statistics":
-      return t("Anonymous usage statistics");
-    case "tokens":
-      return t("Anonymous token totals");
-  }
-}
+import { dataTransfers, type SharingKind, type SharingMode } from "../model/transfers";
+import { SharingDetailsView, sharingTitle } from "./SharingDetailsView";
 
 function sharingPurpose(kind: SharingKind) {
   switch (kind) {
@@ -48,28 +25,16 @@ function sharingPurpose(kind: SharingKind) {
 
 export function DataSharingNotices() {
   useLocale();
-  const format = useFormat();
   const pending = useSyncExternalStore(dataTransfers.subscribe, dataTransfers.pending);
-  const receipts = useSyncExternalStore(dataTransfers.subscribe, dataTransfers.receipts);
-  const showReceipts = useSyncExternalStore(sharingNotices.subscribe, sharingNotices.load);
   const [openedId, setOpenedId] = useState<number | null>(null);
   const [failedSaveId, setFailedSaveId] = useState<number | null>(null);
   const [menuAnchor, setMenuAnchor] = useState<HTMLButtonElement | null>(null);
   const openPending = pending && openedId === pending.id ? pending : null;
   const isActivityReview = openPending?.kind === "activity";
-  const openReceipt = showReceipts ? receipts.find((item) => item.id === openedId) : undefined;
-  const details = openPending ?? openReceipt;
   const close = () => {
-    openPending?.inspect(false);
     setMenuAnchor(null);
     setOpenedId(null);
     setFailedSaveId(null);
-  };
-  const open = (id: number) => {
-    if (openPending && openPending.id !== id) openPending.inspect(false);
-    if (pending?.id === id) pending.inspect(true);
-    setMenuAnchor(null);
-    setOpenedId(id);
   };
   // An answer moves the open details on to the next queued request, so one review answers every
   // request waiting at that moment and the notice closes with the last one.
@@ -80,7 +45,6 @@ export function DataSharingNotices() {
       close();
       return;
     }
-    next.inspect(true);
     setMenuAnchor(null);
     setFailedSaveId(null);
     setOpenedId(next.id);
@@ -94,8 +58,6 @@ export function DataSharingNotices() {
     }
     answer(() => openPending.decide(mode === "auto"));
   };
-  const lastReceipt = showReceipts ? receipts[receipts.length - 1] : undefined;
-  const latestReceipt = lastReceipt?.expired ? undefined : lastReceipt;
   return (
     <>
       {pending && (
@@ -107,143 +69,93 @@ export function DataSharingNotices() {
           durationMs={null}
           action={{
             label: t("Details"),
-            onClick: () => open(pending.id),
+            onClick: () => setOpenedId(pending.id),
           }}
           onDismiss={() => pending.decide(false, "user")}
         />
       )}
-      {latestReceipt && (
-        <Toast
-          key={`receipt-${latestReceipt.id}`}
-          tone="success"
-          title={t("Data sent")}
-          message={sharingTitle(latestReceipt.kind)}
-          action={{ label: t("Details"), onClick: () => open(latestReceipt.id) }}
-          onDismiss={() => dataTransfers.dismiss(latestReceipt.id)}
-        />
-      )}
-      {details && (
+      {openPending && (
         <Modal
-          key={`details-${details.id}`}
-          title={sharingTitle(details.kind)}
-          description={sharingPurpose(details.kind)}
+          key={`details-${openPending.id}`}
+          title={sharingTitle(openPending.kind)}
+          description={sharingPurpose(openPending.kind)}
           onClose={close}
           initialFocus="summary"
           size="md"
           fitViewport
           footer={
-            openPending && (
-              <ModalActions
-                start={
-                  isActivityReview && (
-                    <>
-                      <Button
-                        variant="ghost"
-                        aria-haspopup="menu"
-                        aria-expanded={menuAnchor !== null}
-                        onClick={(event) => setMenuAnchor(menuAnchor ? null : event.currentTarget)}
-                      >
-                        {t("More options")}
-                      </Button>
-                      {menuAnchor && (
-                        <DropdownMenu
-                          anchor={menuAnchor}
-                          label={t("More options")}
-                          side="top"
-                          align="start"
-                          items={[
-                            { kind: "item", id: "later", label: t("Ask later") },
-                            { kind: "item", id: "never", label: t("Never send") },
-                          ]}
-                          onClose={() => setMenuAnchor(null)}
-                          onPick={(id) => {
-                            if (id === "never") saveMode("off");
-                            if (id === "later") answer(() => openPending.decide(false, "user"));
-                          }}
-                        />
-                      )}
-                    </>
-                  )
-                }
+            <ModalActions
+              start={
+                isActivityReview && (
+                  <>
+                    <Button
+                      variant="ghost"
+                      aria-haspopup="menu"
+                      aria-expanded={menuAnchor !== null}
+                      onClick={(event) => setMenuAnchor(menuAnchor ? null : event.currentTarget)}
+                    >
+                      {t("More options")}
+                    </Button>
+                    {menuAnchor && (
+                      <DropdownMenu
+                        anchor={menuAnchor}
+                        label={t("More options")}
+                        side="top"
+                        align="start"
+                        items={[
+                          { kind: "item", id: "later", label: t("Ask later") },
+                          { kind: "item", id: "never", label: t("Never send") },
+                        ]}
+                        onClose={() => setMenuAnchor(null)}
+                        onPick={(id) => {
+                          if (id === "never") saveMode("off");
+                          if (id === "later") answer(() => openPending.decide(false, "user"));
+                        }}
+                      />
+                    )}
+                  </>
+                )
+              }
+            >
+              {!isActivityReview && (
+                <Button
+                  variant="ghost"
+                  onClick={() => answer(() => openPending.decide(false, "user"))}
+                >
+                  {t("Do not send")}
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                onClick={() => answer(() => openPending.decide(true, "user"))}
               >
-                {!isActivityReview && (
-                  <Button
-                    variant="ghost"
-                    onClick={() => answer(() => openPending.decide(false, "user"))}
-                  >
-                    {t("Do not send")}
-                  </Button>
-                )}
+                {t("Send once")}
+              </Button>
+              {openPending.allowToday && (
                 <Button
                   variant="secondary"
-                  onClick={() => answer(() => openPending.decide(true, "user"))}
+                  onClick={() => {
+                    if (!openPending.allowToday?.()) {
+                      setFailedSaveId(openPending.id);
+                      return;
+                    }
+                    answer(() => openPending.decide(true));
+                  }}
                 >
-                  {t("Send once")}
+                  {t("Send for today")}
                 </Button>
-                {openPending.allowToday && (
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      if (!openPending.allowToday?.()) {
-                        setFailedSaveId(openPending.id);
-                        return;
-                      }
-                      answer(() => openPending.decide(true));
-                    }}
-                  >
-                    {t("Send for today")}
-                  </Button>
-                )}
-                <Button variant="primary" onClick={() => saveMode("auto")}>
-                  {t("Always send")}
-                </Button>
-              </ModalActions>
-            )
+              )}
+              <Button variant="primary" onClick={() => saveMode("auto")}>
+                {t("Always send")}
+              </Button>
+            </ModalActions>
           }
         >
           <div className="grid gap-4">
-            {openPending && failedSaveId === openPending.id && (
+            {failedSaveId === openPending.id && (
               <InlineError>{t("Could not save changes")}</InlineError>
             )}
-            <DescriptionList>
-              <DescriptionItem term={t("Destination")}>
-                <Code size="caption">{details.destination}</Code>
-                {details.linkedToAccount && (
-                  <Text as="p" size="caption" tone="secondary">
-                    {t("Linked to your Bycoda account")}
-                  </Text>
-                )}
-              </DescriptionItem>
-              {openReceipt && (
-                <DescriptionItem term={t("Sent")}>
-                  {format.formatDate(openReceipt.sentAt, {
-                    dateStyle: "medium",
-                    timeStyle: "short",
-                  })}
-                </DescriptionItem>
-              )}
-            </DescriptionList>
-            <div className="grid gap-2">
-              {details.files.map((file) => (
-                <Disclosure
-                  key={file.name}
-                  summary={
-                    <span className="flex min-w-0 items-center gap-2">
-                      <FileScript className="icon-sm shrink-0" aria-hidden />
-                      <Code size="caption" className="min-w-0 wrap-anywhere">
-                        {file.name}
-                      </Code>
-                    </span>
-                  }
-                  variant="card"
-                  chevron="end"
-                >
-                  <OutputBlock frame="filled" scroll className="max-h-64" tabIndex={0}>
-                    {file.text}
-                  </OutputBlock>
-                </Disclosure>
-              ))}
-            </div>
+            <SharingDetailsView {...openPending} />
           </div>
         </Modal>
       )}

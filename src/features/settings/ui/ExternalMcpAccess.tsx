@@ -37,7 +37,7 @@ import { CopyButton } from "../../../shared/ui/CopyButton";
 import styles from "./ExternalMcpAccess.module.css";
 import { OutputBlock } from "../../../shared/ui/OutputBlock";
 
-const groups = ["conversation", "runtime-logs", "social"] as const;
+const groups = ["conversation", "runtime-logs", "social", "hub"] as const;
 type GroupId = (typeof groups)[number];
 type Scopes = Partial<Record<GroupId, ("read" | "write")[]>>;
 
@@ -47,6 +47,7 @@ function groupLabel(group: string) {
   if (group === "conversation") return t("Conversation");
   if (group === "runtime-logs") return t("Runtime logs");
   if (group === "social") return t("Social media");
+  if (group === "hub") return t("MCP servers");
   return group;
 }
 type Grant = {
@@ -88,12 +89,14 @@ function CreateToken({
   machine,
   projects,
   cwd,
+  hubScope,
   onClose,
   onCreated,
 }: {
   machine: RemoteMachine;
   projects: HostProject[];
   cwd: string;
+  hubScope: boolean;
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -106,6 +109,7 @@ function CreateToken({
     conversation: "read",
     "runtime-logs": "",
     social: "",
+    hub: "",
   });
   const [secret, setSecret] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -256,33 +260,35 @@ function CreateToken({
               disabled={busy}
             />
             <FieldGroup legend={t("Tool groups and scopes")} disabled={busy}>
-              {groups.map((group) => (
-                <div key={group} className={styles.scope}>
-                  <span>{groupLabel(group)}</span>
-                  <Select
-                    hideLabel
-                    label={groupLabel(group)}
-                    value={modes[group]}
-                    disabled={busy}
-                    options={[
-                      { value: "", label: t("No access") },
-                      { value: "read", label: t("Read") },
-                      ...(group === "runtime-logs"
-                        ? []
-                        : [
-                            { value: "write", label: t("Write") },
-                            { value: "read,write", label: t("Read and write") },
-                          ]),
-                    ]}
-                    onChange={(value) => setModes((current) => ({ ...current, [group]: value }))}
-                  />
-                  {group === "runtime-logs" ? (
-                    <Text as="p" size="caption" tone="secondary" leading="inherit">
-                      {t("Runtime logs are read-only.")}
-                    </Text>
-                  ) : null}
-                </div>
-              ))}
+              {groups
+                .filter((group) => group !== "hub" || hubScope)
+                .map((group) => (
+                  <div key={group} className={styles.scope}>
+                    <span>{groupLabel(group)}</span>
+                    <Select
+                      hideLabel
+                      label={groupLabel(group)}
+                      value={modes[group]}
+                      disabled={busy}
+                      options={[
+                        { value: "", label: t("No access") },
+                        { value: "read", label: t("Read") },
+                        ...(group === "runtime-logs" || group === "hub"
+                          ? []
+                          : [
+                              { value: "write", label: t("Write") },
+                              { value: "read,write", label: t("Read and write") },
+                            ]),
+                      ]}
+                      onChange={(value) => setModes((current) => ({ ...current, [group]: value }))}
+                    />
+                    {group === "runtime-logs" ? (
+                      <Text as="p" size="caption" tone="secondary" leading="inherit">
+                        {t("Runtime logs are read-only.")}
+                      </Text>
+                    ) : null}
+                  </div>
+                ))}
             </FieldGroup>
             <Disclosure summary={t("Advanced")} variant="row">
               <NumberField
@@ -311,6 +317,7 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
     machine: RemoteMachine;
     projects: HostProject[];
     tokens: Grant[];
+    hubScope: boolean;
   }>();
   const [loading, setLoading] = useState(true);
   const [errorTitle, setErrorTitle] = useState("");
@@ -349,10 +356,10 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
       if (!machine) throw new Error("Local host unavailable");
       const [projects, result] = await Promise.all([
         remoteRequest<HostProject[]>(machine.id, "projects.list"),
-        remoteRequest<{ tokens: Grant[] }>(machine.id, "mcp.tokens.list"),
+        remoteRequest<{ tokens: Grant[]; hubScope?: boolean }>(machine.id, "mcp.tokens.list"),
       ]);
       if (version === epoch.current) {
-        setData({ machine, projects, tokens: result.tokens });
+        setData({ machine, projects, tokens: result.tokens, hubScope: result.hubScope === true });
         setNow(Date.now());
       }
     } catch {
@@ -634,6 +641,7 @@ export function ExternalMcpAccess({ cwd }: { cwd: string }) {
           machine={data.machine}
           projects={data.projects}
           cwd={cwd}
+          hubScope={data.hubScope}
           onClose={() => setCreating(false)}
           onCreated={() => void refresh()}
         />

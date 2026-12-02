@@ -295,6 +295,11 @@ function ChatOverflowFixture() {
 }
 
 function LocalImageFixture() {
+  const contextual = new URLSearchParams(location.search).has("contextual-path");
+  const cwd = contextual ? "G:/Projects/app" : "/fixture";
+  const path = contextual
+    ? "C:/Users/owner/Pictures/Chat captures/Ekran görüntüsü.png"
+    : "/fixture/chat-preview.png";
   const [opened, setOpened] = useState("");
   const [ready] = useState(() => {
     const canvas = document.createElement("canvas");
@@ -310,8 +315,17 @@ function LocalImageFixture() {
     context.fillText("BOTTOM EDGE", 560, 860);
     const source = canvas.toDataURL("image/png");
     // Local images load through an exact native file grant and the asset protocol, not as bytes.
-    mockIPC((command) => {
-      if (command === "prepare_local_file") return "/fixture/chat-preview.png";
+    mockIPC((command, args) => {
+      if (command === "stat_files") {
+        return (args as { paths: string[] }).paths.map((candidate) => ({
+          path: candidate,
+          mtimeMs: candidate === path ? 1 : null,
+          isDir: false,
+        }));
+      }
+      if (command === "prepare_local_file" && (args as { path: string }).path === path) {
+        return path;
+      }
       throw new Error(`Unsupported fixture command: ${command}`);
     });
     (
@@ -330,8 +344,12 @@ function LocalImageFixture() {
       }}
     >
       <AgentMarkdown
-        text={"![Chat preview](/fixture/chat-preview.png)\n\nThe complete message after the image."}
-        cwd="/fixture"
+        text={
+          contextual
+            ? "Files in `C:\\Users\\owner\\Pictures\\Chat captures`\n\n1. `Ekran görüntüsü.png`\n2. `missing.png`"
+            : "![Chat preview](/fixture/chat-preview.png)\n\nThe complete message after the image."
+        }
+        cwd={cwd}
         localMedia
         onOpenFile={setOpened}
       />

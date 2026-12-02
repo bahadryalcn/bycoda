@@ -152,6 +152,7 @@ function retirementsFor(flavor: PiFlavor) {
 }
 
 type Live = {
+  launchInstructions?: string;
   operation?: object;
   handle: ChildProcessHandle;
   bindingWork?: NativeOutputWork | null;
@@ -763,6 +764,10 @@ async function ensureLive(
   }
   const state = stateFor(flavor);
   const { resumeByThread, startingByThread } = state;
+  const captured = captureStop(flavor, input.sessionId);
+  const { starting, live: existing } = captured;
+  const launchInstructions = input.launchInstructions ?? existing?.launchInstructions ?? "";
+  input = { ...input, launchInstructions };
   const key = JSON.stringify([
     input.cwd,
     input.intent,
@@ -770,9 +775,8 @@ async function ensureLive(
     input.modelSettings,
     input.skillPolicy,
     delegateHistoryDirectory,
+    launchInstructions,
   ]);
-  const captured = captureStop(flavor, input.sessionId);
-  const { starting, live: existing } = captured;
   if (starting?.key === key) {
     let live: Live;
     try {
@@ -795,7 +799,8 @@ async function ensureLive(
     existing.planning === wantPlanning &&
     existing.chatOnly === leanContext(input.modelSettings) &&
     (flavor.id !== "omp" || existing.autoCompact === input.modelSettings?.autoCompact) &&
-    existing.skillPolicyKey === JSON.stringify(input.skillPolicy)
+    existing.skillPolicyKey === JSON.stringify(input.skillPolicy) &&
+    (existing.launchInstructions ?? "") === launchInstructions
   ) {
     observeProviderProcess(input, existing.handle);
     return existing;
@@ -917,6 +922,7 @@ async function startLive(
     );
 
     const live: Live = {
+      launchInstructions: input.launchInstructions,
       operation: input.operationContext?.operation,
       handle,
       skillPolicyKey: JSON.stringify(input.skillPolicy),
@@ -1014,6 +1020,8 @@ async function startLive(
           ...(chatOnly ? { chatOnlyCwd: input.cwd } : {}),
           sessionDir: input.delegateHistoryDirectory,
           plan: input.intent === "plan",
+          launchInstructions: input.launchInstructions,
+          hubMcpOnly: flavor.id === "pi",
           ...(skillPaths ? { skillPaths } : {}),
         }),
         input.cwd,

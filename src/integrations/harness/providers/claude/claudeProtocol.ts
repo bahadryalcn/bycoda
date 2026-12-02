@@ -9,6 +9,7 @@ import type {
   TurnMetrics,
 } from "../../../../features/sessions/model/session";
 import type { TurnUsage } from "../../../../features/sessions/model/sessionUsage";
+import { sessionErrorPresentation } from "../../../../shared/model/sessionErrorPresentation";
 import {
   attachmentPathText,
   promptText,
@@ -35,9 +36,8 @@ import { normalizeSearchSources, type SearchSource } from "../../../../shared/mo
 import type { ApprovalDecision, HarnessEvent } from "../../core/types";
 
 /** Claude Code versions that first ship Opus 5.5 / Opus 5 / Sonnet 5 / Fable 5 / Opus 4.8 / 4.7. */
-// shortcut: Fable 5.2 is advertised by the account, not gated in the CLI binary;
-// 2.1.319 is the first version seen offering it. Lower it if an older one is confirmed.
-export const MINIMUM_CLAUDE_FABLE_5_2_VERSION = "2.1.319";
+// Use Claude Code's documented minimum when no account catalog is available.
+export const MINIMUM_CLAUDE_FABLE_5_2_VERSION = "2.1.321";
 export const MINIMUM_CLAUDE_FABLE_5_1_VERSION = "2.1.255";
 export const MINIMUM_CLAUDE_OPUS_5_5_VERSION = "2.1.280";
 export const MINIMUM_CLAUDE_OPUS_5_VERSION = "2.1.219";
@@ -609,7 +609,7 @@ const USAGE_LIMIT_TEXT = /hit your (?:(?:usage|weekly) )?limit|usage limit reach
 
 /** Claude's wording for a refused usage window, in a result or on stderr. */
 export function isUsageLimitText(text: string): boolean {
-  return USAGE_LIMIT_TEXT.test(text);
+  return USAGE_LIMIT_TEXT.test(text) || sessionErrorPresentation(text).modelCredits === true;
 }
 
 /** Claude also ends a limited turn with the limit as its error text. */
@@ -982,12 +982,16 @@ function serverToolResultFromBlock(block: unknown): ToolResultRow[] {
   if (!toolUseId) return [];
   const content = asRecord(row.content);
   const contentType = stringField(content, "type") ?? "";
+  const advisorErrorCode =
+    contentType === "advisor_tool_result_error" ? stringField(content, "error_code") : undefined;
   const sources = type === "web_search_tool_result" ? normalizeSearchSources(row.content) : [];
   return [
     {
       toolUseId,
       isError: row.is_error === true || contentType.endsWith("_error"),
-      text: content ? (stringField(content, "text") ?? "") : toolResultText(row.content),
+      text: content
+        ? stringField(content, "text") || advisorErrorCode || ""
+        : toolResultText(row.content),
       ...(sources.length ? { sources } : {}),
     },
   ];

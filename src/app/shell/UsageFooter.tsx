@@ -126,31 +126,25 @@ export function UsageFooter({
     : session?.harness === "claude"
       ? sessionProviderAccountIdIn(claudeAccounts, session)
       : defaultProviderAccountIdIn(claudeAccounts);
-  const codexAccountId = codexAccounts.some((account) => account.id === preferredCodexAccountId)
-    ? preferredCodexAccountId!
-    : session?.harness === "codex"
-      ? sessionProviderAccountIdIn(codexAccounts, session)
-      : defaultProviderAccountIdIn(codexAccounts);
+  const codexSessionAccountId =
+    session?.harness === "codex" ? sessionProviderAccountIdIn(codexAccounts, session) : undefined;
+  // The quota display can use an existing account even when the conversation's pin was removed.
+  const codexAccountId =
+    codexAccounts.find((account) => account.id === preferredCodexAccountId)?.id ??
+    codexAccounts.find((account) => account.id === codexSessionAccountId)?.id ??
+    defaultProviderAccountIdIn(codexAccounts);
   const claudeAccountAvailable = providerAccountExistsIn(claudeAccounts, claudeAccountId);
-  const codexAccountAvailable = providerAccountExistsIn(codexAccounts, codexAccountId);
   const cachedClaude = useRateLimitQuery(
     "claude",
     claudeAccountId,
     wantClaude && claudeAccountAvailable,
   );
-  const cachedCodex = useRateLimitQuery(
-    "codex",
-    codexAccountId,
-    wantCodex && codexAccountAvailable,
-  );
+  const codex = useRateLimitQuery("codex", codexAccountId, wantCodex);
   const opencode = useRateLimitQuery("opencode", "default", wantOpencode);
   const grok = useRateLimitQuery("grok", "default", wantGrok);
   const claude = claudeAccountAvailable
     ? cachedClaude
     : unavailableRateLimits("claude", "This conversation uses a removed account");
-  const codex = codexAccountAvailable
-    ? cachedCodex
-    : unavailableRateLimits("codex", "This conversation uses a removed account");
 
   const refresh = useCallback((provider: RateLimitProvider, accountId = "default") => {
     const targets: [RateLimitProvider, string][] = [[provider, accountId]];
@@ -301,15 +295,15 @@ export function UsageFooter({
       aria-label={ariaLabel}
       {...surfaceAttributes(
         embedded ? {} : { frame: "pane", edge: "top" },
-        `@container/usage flex h-(--ui-control-height-compact) min-w-0 items-center gap-1 ${embedded ? "flex-1" : "shrink-0 px-1.5"}`,
+        `flex h-(--ui-control-height-compact) min-w-0 items-center gap-1 ${embedded ? "flex-1" : "shrink-0 px-1.5"}`,
       )}
     >
-      {/* The row stays one line. Clipped chips remain reachable by scrolling and keyboard focus. */}
+      {/* Size quota detail against the space left for the strip, after fixed footer actions. */}
       <ScrollArea
         axis="x"
         scrollbar="hidden"
         data-provider-usage
-        className="flex min-w-0 flex-1 items-center gap-1 overscroll-x-contain"
+        className="@container/usage flex min-w-0 flex-1 items-center gap-1 overscroll-x-contain"
       >
         {session?.harness === "pi" ? (
           <PiUsage model={session.model} now={now} />
@@ -348,9 +342,7 @@ export function UsageFooter({
                 onConsumeReset={(creditId) => consumeReset("codex", codexAccountId, creditId)}
                 onReconnect={reconnectCodex}
                 refreshing={refreshing}
-                onRefresh={
-                  codexAccountAvailable ? (accountId) => refresh("codex", accountId) : undefined
-                }
+                onRefresh={(accountId) => refresh("codex", accountId)}
               />
             ) : null}
             {showOpencodeChip ? (

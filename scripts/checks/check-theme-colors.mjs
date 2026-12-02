@@ -34,6 +34,7 @@ const roles = {
   info: "info",
   feature: "feature",
   orchestration: "orchestration",
+  teal: "teal",
 };
 const lines = [
   "/* Generated from src/shared/theme/palette.ts. Do not edit directly.",

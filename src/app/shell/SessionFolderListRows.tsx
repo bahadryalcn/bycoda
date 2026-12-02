@@ -1,7 +1,11 @@
-import { actionDragAttributes } from "../../shared/ui/ActionHost";
+import { ActionHost, actionDragAttributes } from "../../shared/ui/ActionHost";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
-import type { SessionListEntry } from "../../features/sessions/model/sessionFolders";
+import {
+  folderShellFill,
+  type SessionListEntry,
+} from "../../features/sessions/model/sessionFolders";
+import { railBackgroundColor } from "../../features/workspace/model/tabGroups";
 import styles from "./Sidebar.module.css";
 import { useT } from "../../shared/i18n";
 import { ContextMenu, type ContextMenuItem } from "../../shared/ui/ContextMenu";
@@ -50,6 +54,9 @@ export function SessionFolderListHeader({
   onOpenMenu: (anchor: HTMLButtonElement) => void;
 }) {
   const topLevel = depth === 0 && !entry.folder.pinned;
+  const ground =
+    railBackgroundColor(entry.folder.background) ??
+    folderShellFill(entry.folder.colorIndex, entry.folder.customColor);
   return (
     <li
       {...virtual}
@@ -71,14 +78,17 @@ export function SessionFolderListHeader({
     >
       <div {...surfaceAttributes({ radius: "row" }, "overflow-hidden")}>
         {renaming ? (
-          <FolderRenameRow
-            folder={entry.folder}
-            onCommit={onRenameCommit}
-            onCancel={onRenameCancel}
-          />
+          <ActionHost ground={ground}>
+            <FolderRenameRow
+              folder={entry.folder}
+              onCommit={onRenameCommit}
+              onCancel={onRenameCancel}
+            />
+          </ActionHost>
         ) : (
           <FolderRow
             folder={entry.folder}
+            ground={ground}
             nameNode={nameNode}
             sessions={entry.allSessions}
             expanded={expanded}

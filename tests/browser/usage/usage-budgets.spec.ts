@@ -2,6 +2,25 @@ import { expect, test, type Page } from "@playwright/test";
 
 for (const theme of ["light", "dark"]) {
   for (const width of [1280, 800]) {
+    test(`signed-out usage account opens its own recovery ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(
+        `/tests/browser/usage/usage-budgets.html?page=1&limits=1&signed-out&theme=${theme}`,
+      );
+      const account = page.getByRole("region", { name: "Claude Code · Work", exact: true });
+      await expect(account.getByText("Signed out", { exact: true })).toBeVisible();
+      await expect(account.getByRole("button", { name: /Retry/ })).toHaveCount(0);
+      await page.screenshot({
+        path: `temp/verification/screenshot-errors/usage-account-${theme}-${width}.png`,
+      });
+      await account.getByRole("button", { name: "Sign in to Claude Code" }).click();
+      const dialog = page.getByRole("dialog", { name: "Claude Code sign-in required" });
+      await expect(dialog.getByRole("button", { name: "Sign in to Claude Code" })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+    });
+
     test(`compact limits contain account content ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 1000 });
       await page.emulateMedia({ reducedMotion: "reduce" });

@@ -426,6 +426,23 @@ describe("OpenCodeClient v2", () => {
     );
   });
 
+  it("sends v1 system guidance separately from the user prompt", async () => {
+    const client = new OpenCodeClient("http://127.0.0.1:4096", "/repo", "v1");
+    const parts = [{ type: "text" as const, text: "Fix it" }];
+    await client.promptAsync({
+      sessionID: "ses_1",
+      model: { providerID: "fixture", modelID: "model" },
+      system: "Ordinary coding needs no bycoda tools.",
+      parts,
+    });
+    const [request] = mocks.harnessHttp.mock.calls.at(-1)!;
+    expect(new URL(request.url).pathname).toBe("/session/ses_1/prompt_async");
+    expect(JSON.parse(request.body)).toMatchObject({
+      system: "Ordinary coding needs no bycoda tools.",
+      parts,
+    });
+  });
+
   it("sets model and agent before queueing a prompt", async () => {
     const client = new OpenCodeClient("http://127.0.0.1:4096", "/repo", "v2");
 

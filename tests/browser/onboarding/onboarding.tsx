@@ -179,6 +179,10 @@ try {
       "bycoda.account.anonymousStats.consent.v2",
       JSON.stringify({ choice: "off", decidedAt: "2026-01-01T00:00:00.000Z" }),
     );
+    localStorage.setItem(
+      "bycoda.diagnostics.consent.v1",
+      JSON.stringify({ mode: "ask", decidedAt: "2026-01-01T00:00:00.000Z" }),
+    );
   }
 } catch {
   // Without storage the leading steps stay and the specs fail loudly.

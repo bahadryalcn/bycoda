@@ -433,6 +433,7 @@ type Props = {
   sendBlockedReason?: string;
   /** The last message is on its way to the Host: Send shows progress under this name. */
   sendingLabel?: string;
+  onResumeStoppedTurn?: () => void;
   /** Send is refused while set (another computer is mid-turn on this session). */
   sendHeldReason?: string;
   context?: ContextUsage;
@@ -676,6 +677,7 @@ export const Composer = memo(function Composer({
   adoptedSteerSupported,
   sendBlockedReason,
   sendingLabel,
+  onResumeStoppedTurn,
   sendHeldReason,
   remoteFeatures,
   context,
@@ -1130,6 +1132,7 @@ export const Composer = memo(function Composer({
   }
   const mcpCatalog = useComposerMcpCatalog({
     executionCwd,
+    projectCwd: cwd,
     harness,
     active: mcpPickerOpen,
   });
@@ -1272,7 +1275,7 @@ export const Composer = memo(function Composer({
     remotePlan: !!remoteFeatures?.plan,
     remoteOperator: operatorAvailable,
     remoteOrchestrator: orchestratorAvailable,
-    mcpHere: runsHere,
+    mcpHere: runsHere || !!parseRemotePath(cwd),
     sideQuestions,
     hideOrchestrator: hideTopBar || hideOrchestrator,
     canStartNewSession: !!onNewSession,
@@ -2492,6 +2495,38 @@ export const Composer = memo(function Composer({
     turn: () => endedTurnsRef.current,
     send: (queue) => submitNow(ref.current?.value ?? "", queue),
   });
+  const submittingAction =
+    finishing ?? (submission?.sessionId === sessionId ? submission?.action : null);
+  const actionDisabled = disabled || workspaceActionBlocked;
+  const actionBlockedReason =
+    sendHeldReason ??
+    sendBlockedReason ??
+    (workspaceActionBlocked
+      ? workspaceCreationError || t("Checking workspace policy…")
+      : undefined);
+  const showResume =
+    !!onResumeStoppedTurn &&
+    !busy &&
+    !stopping &&
+    !hasValue &&
+    !submittingAction &&
+    !sendingLabel &&
+    !worktreeRemoved &&
+    !questionShown &&
+    !draftActive &&
+    !resendEdited;
+  const resumeTurn = () => {
+    if (
+      !canMutateDraft() ||
+      actionDisabled ||
+      actionBlockedReason ||
+      submitLockRef.current ||
+      pasteFlightRef.current ||
+      ref.current?.value.trim()
+    )
+      return;
+    onResumeStoppedTurn?.();
+  };
   const submit = (value: string, queue = false) => {
     // A send that cannot start must not stop dictation; `submitNow` says why it is blocked.
     const canStart =
@@ -3339,7 +3374,11 @@ export const Composer = memo(function Composer({
 
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
-      submit(e.currentTarget.value);
+      if (showResume && !e.ctrlKey && !e.metaKey && !e.altKey && !pasteFlightRef.current) {
+        if (!e.repeat) resumeTurn();
+      } else {
+        submit(e.currentTarget.value);
+      }
     }
   };
 
@@ -4000,14 +4039,6 @@ export const Composer = memo(function Composer({
         />
       ) : null}
       {sessionId ? <WorkspaceRewindPreviewHost sessionId={sessionId} /> : null}
-      {sessionId && !draftWorkspace && !worktreeRemoved ? (
-        <SessionWorkspaceActions
-          key={`workspace-actions:${sessionId}`}
-          sessionId={sessionId}
-          cwd={cwd}
-          enabled={enabled}
-        />
-      ) : null}
       {hasProject &&
       draftWorkspace &&
       workspaceCreationError &&
@@ -4075,6 +4106,7 @@ export const Composer = memo(function Composer({
         usageLimit={usageLimitInTranscript ? undefined : usageLimit}
         accountProvider={accountProvider}
         providerAccountId={providerAccountId}
+        modelId={model}
         guard={(run) => mutateParentInput(parentChanged, run)}
         onUsageLimitResume={onUsageLimitResume}
         usageLimitResumeDisabled={busy || disabled}
@@ -4788,12 +4820,10 @@ export const Composer = memo(function Composer({
               />
               <ComposerAction
                 busy={busy}
-                submitting={
-                  finishing ?? (submission?.sessionId === sessionId ? submission?.action : null)
-                }
+                submitting={submittingAction}
                 finishing={finishing !== null}
                 sendingLabel={sendingLabel}
-                disabled={disabled || workspaceActionBlocked}
+                disabled={actionDisabled}
                 hasValue={hasValue && !worktreeRemoved}
                 allowBusySubmit={allowBusySubmit}
                 label={draftActive ? t("Save draft") : t("Send")}
@@ -4817,14 +4847,9 @@ export const Composer = memo(function Composer({
                       ? "queue"
                       : "steer"
                 }
-                blockedReason={
-                  sendHeldReason ??
-                  sendBlockedReason ??
-                  (workspaceActionBlocked
-                    ? workspaceCreationError || t("Checking workspace policy…")
-                    : undefined)
-                }
+                blockedReason={actionBlockedReason}
                 onSend={() => submit(ref.current?.value ?? "")}
+                onResume={showResume ? resumeTurn : undefined}
                 onQueue={
                   queueShortcutApplies({
                     busy,
@@ -5008,6 +5033,14 @@ export const Composer = memo(function Composer({
               </div>
             ) : null}
           </Text>
+        ) : null}
+        {sessionId && !draftWorkspace && !worktreeRemoved ? (
+          <SessionWorkspaceActions
+            key={`workspace-actions:${sessionId}`}
+            sessionId={sessionId}
+            cwd={cwd}
+            enabled={enabled}
+          />
         ) : null}
       </div>
     </div>

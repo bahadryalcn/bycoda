@@ -1,4 +1,5 @@
-import { Children, useEffect, useState, type ReactNode } from "react";
+import { Children, useEffect, useState, type ReactNode, type Ref } from "react";
+import { useT } from "../../../shared/i18n";
 import { chatPathInfo } from "../model/chatPathChecks";
 import { FileTypeIcon } from "./FileTypeIcon";
 import { fileReferenceKind, splitFileLocation } from "../../../shared/lib/fileReferenceKind";
@@ -6,6 +7,25 @@ import { fileReferenceKind, splitFileLocation } from "../../../shared/lib/fileRe
 /** Class and kind attribute that give a link or inline code the file reference chip (file-references.css). */
 export function fileReferenceChip(name: string, isDir: boolean) {
   return { className: "file-ref", "data-file-kind": fileReferenceKind(name, isDir) } as const;
+}
+
+/** Marks the label without replacing the file link or its actions. */
+export function FileReferenceStatus({
+  children,
+  missing,
+  ref,
+}: {
+  children: ReactNode;
+  missing: boolean;
+  ref?: Ref<HTMLSpanElement>;
+}) {
+  const t = useT();
+  return (
+    <span ref={ref} data-file-reference-missing={missing ? "" : undefined}>
+      {children}
+      {missing ? <span className="sr-only">{t("Unavailable")}</span> : null}
+    </span>
+  );
 }
 
 /**

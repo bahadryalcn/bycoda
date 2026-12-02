@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { McpHub } from "../hub";
-import { HubExternalMcpTools } from "../external-tools";
+import { hubGatewayTools } from "../external-tools";
 
 const NAME = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/);
 const INPUT = z.object({
@@ -38,7 +38,7 @@ export async function oauthRpc(hub: McpHub, method: string, input: Record<string
       state?.state === "signed-in" &&
       !(await hub.projectCredentialsFor(cwd, selected))
     ) {
-      const reader = new HubExternalMcpTools({ hub, httpAuth: (ref) => hub.httpAuth(ref) });
+      const reader = hubGatewayTools(hub);
       const profile = await reader.accountProfile(selected, cwd);
       if (profile)
         return {

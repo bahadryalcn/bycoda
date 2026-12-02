@@ -30,6 +30,13 @@ export function usageLimitFailureId(blocks: readonly Block[]): string | undefine
   return undefined;
 }
 
+/** A saved credit refusal can predate the structured usage-limit event. */
+export function modelCreditFailureId(blocks: readonly Block[]): string | undefined {
+  const id = usageLimitFailureId(blocks);
+  const block = id && blocks.find((entry) => entry.id === id);
+  return block && sessionErrorPresentation(block.text).modelCredits ? block.id : undefined;
+}
+
 /**
  * The one transcript failure notice: the reason once, with Retry beside it when the turn can be
  * resent. Protocol diagnostics stay behind Details; a usage limit says everything in its title
@@ -47,11 +54,20 @@ export function SessionErrorNotice({ text, errorId }: { text: string; errorId?: 
     !missingPath && message.summary ? message.summary : t("The last turn failed"),
   );
   if (message.usageLimit) {
-    const title = message.weekly ? t("Weekly limit reached") : t("Usage limit reached");
+    const title = message.modelCredits
+      ? t("Usage credits required")
+      : message.weekly
+        ? t("Weekly limit reached")
+        : t("Usage limit reached");
     if (usageLimitRecovery && usageLimitRecovery.errorId === errorId) {
       return (
         <UsageLimitNotice
           {...usageLimitRecovery.notice}
+          limit={
+            message.modelCredits
+              ? { ...usageLimitRecovery.notice.limit, reason: "model-credits" }
+              : usageLimitRecovery.notice.limit
+          }
           title={title}
           providerSummary={message.summary ? errorHeadline(message.summary) : undefined}
         />

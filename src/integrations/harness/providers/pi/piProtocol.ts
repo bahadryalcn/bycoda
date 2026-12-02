@@ -148,11 +148,16 @@ export function buildPiSpawnArgs(
     /** Managed native history location. Pass the same directory when resuming. */
     sessionDir?: string;
     plan?: boolean;
+    launchInstructions?: string;
+    hubMcpOnly?: boolean;
     /** Authoritative enabled native paths; an empty array intentionally disables all skills. */
     skillPaths?: readonly string[];
   },
 ): string[] {
   const args = ["--mode", "rpc"];
+  if (!input.chatOnlyCwd && !input.isolated && input.launchInstructions)
+    args.push("--append-system-prompt", input.launchInstructions);
+  if (!input.chatOnlyCwd && !input.isolated && input.hubMcpOnly) args.push("--no-mcp");
   if (input.chatOnlyCwd) {
     if (flavor.id !== "pi") throw new Error("Chat-only mode requires stock Pi.");
     args.push(...PI_CHAT_ONLY_FLAGS, "--system-prompt", "You are a helpful assistant.");

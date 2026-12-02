@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { createWork } from "../tasks/work-request";
 import { agentToolAllowed } from "../delegation/tools";
+import { isPassiveManagedTool } from "../conversation/tool-management";
 import { conversationLeaseOwner } from "../devices/lease-holder";
 import { assertAgentDevicesEnabled } from "../devices/device-agent-access";
 import { dirname } from "node:path";
@@ -69,7 +70,7 @@ import {
   isLiveStreamConversationTool,
   requestLiveStreamStreamApproval,
 } from "../live-stream/tools";
-import { HubExternalMcpTools } from "../mcp/hub/external-tools";
+import { hubGatewayTools } from "../mcp/hub/external-tools";
 import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/mcp-http";
 import { readHarnessSkill, searchHarnessSkills } from "../skills/harness-skills";
 import type { ServerBindings } from "./bindings";
@@ -146,6 +147,19 @@ export async function dispatchConversationTools(
       const originalArgs = request.params.input as Record<string, unknown>;
       validateSessionConversationTool(action, originalArgs);
       if (action.startsWith("devices.")) await assertAgentDevicesEnabled(dependencies.engine.store);
+      const role = await dependencies.conversationDelegation.agentRole(boundPrincipal.sessionId);
+      const advisorCatalog =
+        role === "advisor"
+          ? managedMcpCatalog().filter(
+              (tool) =>
+                tool.group === "conversation" &&
+                (isPassiveManagedTool(tool) || tool.action === "agents.send"),
+            )
+          : undefined;
+      if (advisorCatalog && !advisorCatalog.some((tool) => tool.action === action))
+        throw new Error("Advisors can only read and message their parent.");
+      if (role === "advisor" && action === "agents.send" && originalArgs.runId !== "parent")
+        throw new Error("Advisors can message their parent only.");
       const crewAllows = await crewToolGate(dependencies, boundPrincipal, action);
       const args = conversationListArguments(action, originalArgs);
       const scopedDeviceAuthorized = async () => {
@@ -311,11 +325,7 @@ export async function dispatchConversationTools(
         const own = (await dependencies.featureMeta(boundPrincipal.sessionId)).session;
         request.result = await conversationExternalMcp(
           dependencies.mcpHub,
-          () =>
-            new HubExternalMcpTools({
-              hub: dependencies.mcpHub,
-              httpAuth: (server) => dependencies.mcpHub.httpAuth(server),
-            }),
+          () => hubGatewayTools(dependencies.mcpHub),
           dependencies.conversationDesktop,
         ).call(action, args, {
           principal: boundPrincipal,
@@ -417,20 +427,22 @@ export async function dispatchConversationTools(
           async () => !!(await dependencies.conversationAccess.principalForToken(request.token)),
         );
       else if (action === "tools.list") {
-        const role = await dependencies.conversationDelegation.agentRole(boundPrincipal.sessionId);
         request.result = {
           environmentId: dependencies.engine.store.environmentId,
           projectId,
           tools: sessionConversationToolCatalog()
             .filter(crewAllows)
+            .filter(
+              (tool) =>
+                !advisorCatalog || advisorCatalog.some((entry) => entry.action === tool.action),
+            )
             .filter((tool) => agentToolAllowed(tool.action, role)),
         };
       } else if (["tools.search", "tools.describe", "tools.status"].includes(action)) {
-        const role = await dependencies.conversationDelegation.agentRole(boundPrincipal.sessionId);
         request.result = managedDiscoveryResult(
           action,
           args,
-          managedMcpCatalog()
+          (advisorCatalog ?? managedMcpCatalog())
             .filter(crewAllows)
             .filter((tool) => agentToolAllowed(tool.action, role)),
         );

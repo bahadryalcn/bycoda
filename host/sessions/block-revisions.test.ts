@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { blockRevisions, materializeBlockRevisions } from "./block-revisions";
-import { cachedProviderHistory, carryProviderHistory } from "./provider-history-cache";
+import { cachedSessionListMetrics, carryProviderHistory } from "./provider-history-cache";
 import { sessionProviderHistory } from "../../src/features/sessions/model/sessionProviderHistory";
 import { HostStore } from "../store";
 import { applyHarnessEvent } from "../../src/integrations/harness/core/apply";
@@ -37,7 +37,7 @@ describe("sparse block revisions", () => {
       { id: "a", role: "user", text: "hello" },
       { id: "b", role: "assistant", text: "one" },
     ]).session;
-    expect(cachedProviderHistory(first)).toEqual(sessionProviderHistory(first));
+    expect(cachedSessionListMetrics(first).providerHistory).toEqual(sessionProviderHistory(first));
     const text = { ...first.blocks[1], text: "two" };
     const next = { ...first, blocks: [first.blocks[0], text] };
     carryProviderHistory(
@@ -49,7 +49,7 @@ describe("sparse block revisions", () => {
         ["b", 1],
       ]),
     );
-    expect(cachedProviderHistory(next)).toEqual(sessionProviderHistory(next));
+    expect(cachedSessionListMetrics(next).providerHistory).toEqual(sessionProviderHistory(next));
     const draft = { ...next.blocks[0], draft: true };
     const changed = { ...next, blocks: [draft, text], harness: "claude" as const };
     carryProviderHistory(
@@ -61,7 +61,7 @@ describe("sparse block revisions", () => {
         ["b", 1],
       ]),
     );
-    expect(cachedProviderHistory(changed)).toEqual(sessionProviderHistory(changed));
+    expect(cachedSessionListMetrics(changed).providerHistory).toEqual(sessionProviderHistory(changed));
   });
   it("does not inspect historical blocks for a trusted text update and keeps prior revisions immutable", () => {
     let historyReads = 0;

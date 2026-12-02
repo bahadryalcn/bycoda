@@ -205,6 +205,13 @@ data for a destructive test. Before treating an owner screenshot as a new defect
 build status and source identity; equal versions or capture times do not prove
 inclusion. Report UNVERIFIED only for a named check you could not run, with its blocker.
 
+Show screenshots requested by the owner or cited in a report as inline images in the
+chat. Use the chat's inline visual tool when available, or Markdown image syntax with
+each screenshot's verified absolute path. Show multiple screenshots in a compact gallery
+or stack, with a way to see the rest when the set is large. Each linked caption or
+fallback points to one real file. Spell out filenames containing theme and width values
+instead of writing a brace pattern such as `overflow-{light,dark}-{800,1280}.png`.
+
 Reports: outcome, paths, checks (name fast mode), screenshots, blockers, branch/SHA.
 T2 adds done by surface, exact unverified checks, readiness, blocker owners and build
 stamp with inclusion included/excluded/unknown. Reports and handoffs live in the session

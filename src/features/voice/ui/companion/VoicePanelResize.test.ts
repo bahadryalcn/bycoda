@@ -95,7 +95,6 @@ const viewProps = (panel: RefObject<HTMLElement | null>, noop = () => {}) =>
     statusText: "Listening",
     sessionStatusText: "",
     startDisabled: false,
-    privacy: "",
     pushHint: "",
     workspace: true,
     globalScope: true,

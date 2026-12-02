@@ -2,7 +2,7 @@
 
 Paths are repository-root relative.
 
-- `src/shared/ui/Sheet.tsx`: shared non-modal, resizable side panel for the conversation-owned snapshot. `src/integrations/harness/core/toolWorkflowGuidance.ts` supplies proactive visual-answer guidance when the conversation bridge is offered.
+- `src/shared/ui/Sheet.tsx`: shared non-modal, resizable side panel for the conversation-owned snapshot. Visual tool descriptions live in `host/conversation/conversation-visual-tools.ts`.
 
 - `host/conversation/conversation-visual-tools.ts`: `visuals.preview` and `visuals.render`, HTML/path exclusivity and existing confined file reads; `host/conversation/conversation-tools.ts` exposes authenticated MCP/CLI schemas; `host/server.ts` resolves caller project/session and rechecks principal.
 - `host/conversation/inline-visual-store.ts`: content-addressed `inline-visuals/<sha256>.json` under the Host data folder. `src-tauri/src/inline_visual.rs` handles local reads. `host/domains/sessions/service.ts` authorizes `sessions.inlineVisual` against the selected transcript before reading from the remote Host.

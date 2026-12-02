@@ -168,6 +168,47 @@ it("follows the screen as video and stops still captures once the stream decodes
   expect(container.querySelector("img")).not.toBeNull();
 });
 
+it("verifies the control connection after a failure while video keeps streaming", async () => {
+  const { subscribe, subscriptions } = pushStream();
+  const api = { ...makeApi(undefined), subscribeStream: subscribe };
+  await act(async () => root.render(createElement(DevicePanel, { api })));
+  await settle();
+  await act(async () =>
+    subscriptions[0]!.chunk(chunk({ cursor: 22, reset: true, base64: keyPicture })),
+  );
+  expect(container.querySelector("canvas.device-panel-live")).not.toBeNull();
+  const captures = vi.mocked(api.capture).mock.calls.length;
+  let finishCapture!: (value: Awaited<ReturnType<DevicePanelApi["capture"]>>) => void;
+  vi.mocked(api.capture).mockReturnValueOnce(
+    new Promise((resolve) => {
+      finishCapture = resolve;
+    }),
+  );
+  vi.mocked(api.action).mockRejectedValueOnce(
+    new Error("RPC_HOST_UNAVAILABLE: host connection closed"),
+  );
+
+  await act(async () => button("Home").click());
+  expect(button("Home").matches(':disabled, [aria-disabled="true"]')).toBe(true);
+  await act(async () =>
+    subscriptions[0]!.chunk(chunk({ cursor: 22 + keyBytes.length, base64: keyPicture })),
+  );
+  expect(FakeVideoDecoder.decoded).toHaveLength(2);
+  expect(container.querySelector("canvas.device-panel-live")).not.toBeNull();
+  expect(button("Home").matches(':disabled, [aria-disabled="true"]')).toBe(true);
+  expect(api.capture).toHaveBeenCalledTimes(captures + 1);
+  expect(api.action).toHaveBeenCalledOnce();
+
+  await act(async () =>
+    finishCapture({ mime: "image/png", base64: "fresh-frame", capturedAt: "recovered" }),
+  );
+  expect(button("Home").matches(':disabled, [aria-disabled="true"]')).toBe(false);
+  await act(async () => button("Home").click());
+  expect(api.action).toHaveBeenCalledTimes(2);
+  await advance(2000);
+  expect(api.capture).toHaveBeenCalledTimes(captures + 1);
+});
+
 it("falls back to still captures when the Host cannot stream this device", async () => {
   const stream = vi
     .fn<NonNullable<DevicePanelApi["stream"]>>()

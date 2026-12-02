@@ -9,6 +9,7 @@ import { HostEngine } from "../engine";
 import { createHostServer } from "../server";
 import { McpTokens } from "./mcp-tokens";
 import { runMcpProxy } from "./mcp-proxy";
+import { HUB_DESCRIBE } from "../conversation/tool-management";
 
 describe("stdio HTTP MCP proxy", () => {
   it("forwards all groups with external and session tokens through both packaged entry points", async () => {
@@ -52,10 +53,10 @@ describe("stdio HTTP MCP proxy", () => {
     };
     try {
       for (const entry of ["host.mjs", "bycoda-host.mjs"]) {
-        for (const [scope, tool] of [
-          ["conversation", "conversation_tools_list"],
-          ["runtime-logs", "runtime_logs_sources"],
-          ["social", "social_accounts_list"],
+        for (const [scope, id] of [
+          ["conversation", "conversation:sessions.list"],
+          ["runtime-logs", "runtime-logs:sources"],
+          ["social", "social:accounts.list"],
         ] as const) {
           for (const external of [true, false]) {
             const token = external ? grant.token : sessionTokens[scope];
@@ -110,7 +111,7 @@ describe("stdio HTTP MCP proxy", () => {
                     jsonrpc: "2.0",
                     id: "call",
                     method: "tools/call",
-                    params: { name: tool, arguments: {} },
+                    params: { name: "conversation_tools_call", arguments: { id, input: {} } },
                   },
                 ]
                   .map((m) => JSON.stringify(m))
@@ -127,9 +128,11 @@ describe("stdio HTTP MCP proxy", () => {
             const byId = new Map(messages.map((message) => [message.id, message]));
             expect([...byId.keys()]).toEqual(expect.arrayContaining([1, 2, "call"]));
             expect(byId.get(1).result.serverInfo.name).toBe(`bycoda-${scope}`);
-            expect(byId.get(2).result.tools.some((t: { name: string }) => t.name === tool)).toBe(
-              true,
-            );
+            expect(byId.get(2).result.tools.map((tool: { name: string }) => tool.name)).toEqual([
+              "conversation_tools_search",
+              "conversation_tools_describe",
+              "conversation_tools_call",
+            ]);
             expect(byId.get("call").result.isError).toBeUndefined();
           }
         }
@@ -145,6 +148,40 @@ describe("stdio HTTP MCP proxy", () => {
       await store.close();
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it.each([
+    { ids: ["external:fixture"], concurrency: 1 },
+    { ids: ["conversation:notes.read"], concurrency: 2 },
+  ])("orders describe with $ids according to its effect", async ({ ids, concurrency }) => {
+    let active = 0;
+    let peak = 0;
+    const messages = [1, 2].map(
+      (id) =>
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id,
+          method: "tools/call",
+          params: { name: HUB_DESCRIBE, arguments: { ids } },
+        }) + "\n",
+    );
+    await runMcpProxy(
+      "conversation",
+      Readable.from(messages),
+      new Writable({
+        write(_chunk, _encoding, done) {
+          done();
+        },
+      }),
+      { BYCODA_MCP_TOKEN: "fixture", BYCODA_MCP_ENDPOINT: "http://127.0.0.1:1234" },
+      async (_url, init) => {
+        peak = Math.max(peak, ++active);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        active--;
+        return Response.json({ jsonrpc: "2.0", id: JSON.parse(String(init?.body)).id, result: {} });
+      },
+    );
+    expect(peak).toBe(concurrency);
   });
 
   it("rejects unsafe endpoints, bounds input and hides transport diagnostics", async () => {

@@ -19,7 +19,13 @@ import { displayPath } from "../../../../shared/lib/paths";
 import { normalizeTaskListStatus } from "../../../../features/sessions/model/taskList";
 import { MAX_TOOL_DETAIL_CHARS } from "../../core/toolDetailLimits";
 import { parseRetryAt, retryAtField } from "../../core/retryAt";
-import { composeToolTitle, extractToolPreview, formatAgentType } from "../../core/preview";
+import {
+  composeToolTitle,
+  extractToolPreview,
+  formatAgentType,
+  titleFromToolInput,
+} from "../../core/preview";
+import { bycodaHubTarget } from "../../../../shared/model/bycodaConversationLabels";
 import { formatShellIntent, inferShellIntent } from "../../core/shellIntent";
 import { outsideCodexNames, withoutOutsideCodexLinks } from "../../core/ownerText";
 import { streamTextDelta } from "../../core/streamText";
@@ -905,13 +911,15 @@ function mapToolItem(
   if (itemType === "mcpToolCall") {
     const server = stringField(item, "server") ?? "mcp";
     const tool = stringField(item, "tool") ?? "tool";
-    const title = `${server}:${tool}`;
+    const name = `${server}:${tool}`;
     const status = mapItemStatus(stringField(item, "status"), completed);
     const args = item.arguments;
+    const hub = bycodaHubTarget(name, args);
+    const title = hub ? titleFromToolInput(name, "other", args as Record<string, unknown>) : name;
     const preview =
       extractToolPreview(
-        { kind: "other", title, rawInput: args },
-        { kind: "other", title, rawInput: args },
+        { kind: "other", title: name, rawInput: args },
+        { kind: "other", title: name, rawInput: args },
       ) ?? undefined;
     if (!completed) {
       return {

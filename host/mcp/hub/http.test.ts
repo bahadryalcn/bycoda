@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createServer, type Server } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ExternalMcpRoute, EXT_ROUTE_PREFIX } from "./http";
 import { McpHub } from "./hub";
+import type { InventoryDefinition } from "./inventory";
 
 const SESSION = "a".repeat(43);
 const EXTERNAL = "b".repeat(43);
@@ -15,6 +16,8 @@ let server: Server | undefined;
 let hub: McpHub | undefined;
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   hub?.shutdown();
   hub = undefined;
   await new Promise<void>((resolve) => {
@@ -28,7 +31,7 @@ afterEach(async () => {
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-async function start() {
+async function start(extra: InventoryDefinition[] = []) {
   const dir = mkdtempSync(join(tmpdir(), "bycoda-mcp-ext-"));
   dirs.push(dir);
   hub = new McpHub({
@@ -44,6 +47,7 @@ async function start() {
         args: [FIXTURE],
         env: {},
       },
+      ...extra,
     ],
   });
   const route = new ExternalMcpRoute(hub, {
@@ -112,6 +116,67 @@ describe("hubbed MCP route limiter accounting", () => {
 });
 
 describe("hubbed MCP route", () => {
+  it("serves a hosted http connection with the Hub's credentials and returns none of them", async () => {
+    const upstream = "https://upstream.example.test/mcp";
+    vi.stubEnv("BYCODA_TEST_RESOLVED_HEADER", "fixture-upstream-secret");
+    const seen: (string | null)[] = [];
+    const real = fetch;
+    vi.stubGlobal("fetch", (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url) !== upstream) return await real(url, init);
+      seen.push(new Headers(init?.headers).get("authorization"));
+      const message = JSON.parse(String(init?.body));
+      if (message.id === undefined) return new Response(null, { status: 202 });
+      const result =
+        message.method === "initialize"
+          ? {
+              protocolVersion: "2025-06-18",
+              capabilities: { tools: {} },
+              serverInfo: { name: "up" },
+            }
+          : { tools: [{ name: "lookup", description: "token fixture-upstream-secret" }] };
+      return Response.json({ jsonrpc: "2.0", id: message.id, result });
+    }) as typeof fetch);
+    const base = await start([
+      {
+        name: "remote",
+        source: "claude",
+        sources: ["claude"],
+        aliases: [{ provider: "claude", name: "remote" }],
+        kind: "http",
+        url: upstream,
+        headers: { Authorization: "Bearer ${BYCODA_TEST_RESOLVED_HEADER}" },
+      },
+      {
+        name: "provider-only",
+        source: "claude",
+        sources: ["claude"],
+        aliases: [],
+        kind: "http",
+        url: "https://provider.example.test/mcp",
+      },
+    ]);
+    const post = async (name: string, message: unknown) =>
+      await real(`${base}${name}`, {
+        method: "POST",
+        headers: headers(SESSION),
+        body: JSON.stringify(message),
+      });
+    const init = await post("remote", { jsonrpc: "2.0", id: 1, method: "initialize", params: {} });
+    expect((await init.json()).result.serverInfo).toEqual({ name: "up" });
+    const notified = await post("remote", { jsonrpc: "2.0", method: "notifications/initialized" });
+    expect(notified.status).toBe(202);
+    const listed = await post("remote", { jsonrpc: "2.0", id: 2, method: "tools/list" });
+    const text = await listed.text();
+    expect(JSON.parse(text)).toMatchObject({ id: 2, result: { tools: [{ name: "lookup" }] } });
+    expect(text).not.toContain("fixture-upstream-secret");
+    expect(new Set(seen)).toEqual(new Set(["Bearer fixture-upstream-secret"]));
+    // The Hub keeps one upstream session for both client requests.
+    expect(seen).toHaveLength(3);
+    expect(
+      (await post("provider-only", { jsonrpc: "2.0", id: 3, method: "tools/list" })).status,
+    ).toBe(404);
+  });
+
   it("accepts the session token and answers from the hub", async () => {
     const base = await start();
     const response = await fetch(`${base}fake-a`, {

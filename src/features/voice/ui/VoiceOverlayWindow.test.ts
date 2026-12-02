@@ -225,6 +225,32 @@ it("shows a speaker notice beside the call, never as a failure", async () => {
   expect(host.textContent).toContain(speakerNotice);
 });
 
+it("mirrors lost speech as a warning and leaves dismissal to the call owner", async () => {
+  const { emitTo } = await import("@tauri-apps/api/event");
+  const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
+  const speechLossNotice = "Some of your speech was lost. Please say it again.";
+  saveVoiceSettings({ ...loadVoiceSettings(), compact: false });
+  await act(async () => root.render(createElement(VoiceOverlayWindow, { owner: "main" })));
+  await show({ speechLossNotice, visualState: "listening" });
+
+  const warning = host.querySelector('[role="status"][data-tone="warning"]')!;
+  expect(warning.textContent).toContain(speechLossNotice);
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(host.querySelector("main")?.getAttribute("data-voice-state")).toBe("listening");
+  await act(async () => warning.querySelector("button")!.click());
+  expect(vi.mocked(emitTo)).toHaveBeenCalledWith(
+    "main",
+    "voice_overlay_command",
+    "dismissSpeechLossNotice",
+  );
+
+  await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), compact: true }));
+  await show({ speechLossNotice, visualState: "listening" });
+  expect(host.querySelector("header")?.textContent).toContain(speechLossNotice);
+  await show({ speechLossNotice: "", visualState: "listening" });
+  expect(host.textContent).not.toContain(speechLossNotice);
+});
+
 it("says what failed in the alert itself", async () => {
   const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
   saveVoiceSettings({ ...loadVoiceSettings(), compact: false });

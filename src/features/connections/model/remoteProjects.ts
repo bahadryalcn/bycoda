@@ -1,4 +1,4 @@
-import { isRemoteProjectPath } from "../../../shared/lib/paths";
+import { isRemoteProjectPath, sameProjectPath } from "../../../shared/lib/paths";
 import { REMOTE_PATH_PREFIX as REMOTE_PROJECT_PREFIX } from "../../../shared/lib/remotePaths";
 import type { HostProject } from "./protocol";
 
@@ -153,7 +153,12 @@ export async function verifyRemoteProjectAlias(
   if (!Array.isArray(projects)) throw mismatch();
   const expected = projects.find((entry) => entry.id === project.projectId);
   const actual = projects.find((entry) => entry.id === actualProjectId);
-  if (!expected || !actual || expected.cwd !== project.cwd) throw mismatch();
+  if (
+    typeof expected?.cwd !== "string" ||
+    typeof actual?.cwd !== "string" ||
+    !sameProjectPath(expected.cwd, project.cwd)
+  )
+    throw mismatch();
   const resolved = await Promise.all(
     [expected, actual].map(async (entry) => {
       const value = (await request("projects.open", { cwd: entry.cwd })) as HostProject;

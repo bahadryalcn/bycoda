@@ -1,3 +1,4 @@
+import { requireProviderSession } from "../../core/providerSession";
 import {
   queueProviderOperation,
   assertProviderOperation,
@@ -418,6 +419,7 @@ export async function sendGenericAcpTurn(
                 }
               }
               if (!state.providerId) {
+                requireProviderSession(input.requiredProviderSessionId, undefined);
                 if (resume) {
                   resumes.delete(input.sessionId);
                   emitNative({
@@ -433,6 +435,7 @@ export async function sendGenericAcpTurn(
                 state.providerId = setup.sessionId;
                 state.modes = setup.modes;
               }
+              requireProviderSession(input.requiredProviderSessionId, state.providerId);
               if (state.cancelled || starting.get(input.sessionId) !== state)
                 throw new Error("ACP startup cancelled");
               lives.set(input.sessionId, state);

@@ -1,15 +1,32 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { AddressInfo } from "node:net";
 import { request } from "node:http";
+import { fileURLToPath } from "node:url";
 import { HostStore } from "../store";
 import { HostEngine } from "../engine";
 import { createHostServer } from "../server";
 import { McpTokens, MCP_GROUPS } from "./mcp-tokens";
-import { mcpCatalog, externalMcpCatalog, sessionRpcTimeoutMs } from "./mcp-http";
-import { conversationToolCatalog } from "../conversation/conversation-tools";
+import { mcpCatalog, externalMcpCatalog, managedMcpCatalog, sessionRpcTimeoutMs } from "./mcp-http";
+import {
+  conversationToolCatalog,
+  sessionConversationToolCatalog,
+} from "../conversation/conversation-tools";
+import {
+  HUB_CALL,
+  HUB_DESCRIBE,
+  HUB_SEARCH,
+  hubCoreTools,
+  isPassiveManagedTool,
+} from "../conversation/tool-management";
+import { isExternalMcpTool } from "../conversation/conversation-external-mcp-tools";
+import { assistantThreadToolAllowed } from "../server/tools-assistant-thread";
+import { crewToolAllowed, crewToolProfileOf } from "../crews/crew-tools";
+import { readAgentDevicesEnabled } from "../devices/device-agent-access";
+import { ConversationSecretTools } from "../secrets/conversation-secret-tools";
+import { redactSecretValues } from "../secrets/secret-redact";
 import { HOST_PROTOCOL_VERSION } from "../../src/features/connections/model/protocol";
 import { SOCIAL_TOOLS, socialToolName } from "../../src/features/social/model/social";
 import { socialToolCatalog } from "../social/social-tools";
@@ -20,8 +37,16 @@ import type { SessionGrantScope } from "../sessions/session-authority";
 import { ConversationWorkspaceTools } from "../conversation/conversation-workspace-tools";
 import { parseLocalSessionLink } from "../../src/features/sessions/model/localSessionReference";
 import { DelegationStore } from "../delegation/store";
+import { McpHub } from "./hub/hub";
+import { inventoryFiles } from "./hub/inventory-sources";
+import { withCrewTools } from "../crews/crew-identity";
 
 const cleanup: (() => Promise<void>)[] = [];
+const routedAction = (action: string) =>
+  !["tools.list", "tools.search", "tools.describe", "tools.status"].includes(action) &&
+  !isExternalMcpTool(action);
+const sessionAction = (action: string, devicesEnabled: boolean) =>
+  routedAction(action) && (devicesEnabled || !action.startsWith("devices."));
 afterEach(async () => {
   for (const fn of cleanup.splice(0)) await fn();
   vi.unstubAllEnvs();
@@ -43,7 +68,26 @@ async function setup(providers: Parameters<typeof createHostServer>[1] = []) {
       answer: () => {},
     },
   });
-  const server = await createHostServer(engine, providers);
+  const mcpHub = new McpHub({
+    dataDir: dir,
+    files: inventoryFiles({}, dir),
+    accountDirs: async () => ({ claude: [], codex: [] }),
+    projectCwd: async (id) => (await store.project(id).catch(() => undefined))?.cwd,
+  });
+  const server = await createHostServer(
+    engine,
+    providers,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    mcpHub,
+  );
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const device = await store.issueDevice("Owner");
@@ -55,7 +99,7 @@ async function setup(providers: Parameters<typeof createHostServer>[1] = []) {
     await server.closeResources();
     await engine.close();
     await store.close();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
   const tokens = new McpTokens(store);
   const grant = async (scopes: object, projectId = project.id) =>
@@ -97,8 +141,169 @@ async function setup(providers: Parameters<typeof createHostServer>[1] = []) {
     });
     return { status: res.status, headers: res.headers, body: (await res.json()) as any };
   };
-  return { store, engine, project, foreign, server, tokens, grant, rpc, send, url };
+  const hub = (token: string, name: string, args: object, route = "/mcp") =>
+    send(token, "tools/call", { name, arguments: args }, route);
+  const call = (token: string, id: string, input: object = {}, route = "/mcp") =>
+    hub(token, HUB_CALL, { id, input }, route);
+  const search = async (token: string, args: object = {}, route = "/mcp") =>
+    (await hub(token, HUB_SEARCH, args, route)).body.result.structuredContent.data;
+  const searchIds = async (token: string, route = "/mcp") => {
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await search(token, { limit: 20, cursor }, route);
+      ids.push(...page.tools.map((tool: { id: string }) => tool.id));
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    expect(new Set(ids).size).toBe(ids.length);
+    return ids.sort();
+  };
+  return {
+    store,
+    engine,
+    project,
+    foreign,
+    server,
+    tokens,
+    grant,
+    rpc,
+    send,
+    hub,
+    call,
+    search,
+    searchIds,
+    url,
+    mcpHub,
+  };
 }
+
+it("keeps room-only tools out of coding session discovery", async () => {
+  const s = await setup();
+  const session = await s.engine.command({
+    type: "create",
+    workspaceMode: "current",
+    commandId: "coding-discovery",
+    projectId: s.project.id,
+    harness: "codex",
+    model: "fixture",
+    runtimeMode: "supervised",
+  });
+  const token = (await s.server.conversationAccess.issueSessionGrant(session.sessionId)).token;
+  const list = await s.send(token, "tools/list", {}, "/mcp/conversation");
+  expect(list.body.result.tools).toEqual(hubCoreTools());
+  const devicesEnabled = await readAgentDevicesEnabled(s.store);
+  expect(await s.searchIds(token, "/mcp/conversation")).toEqual(
+    sessionConversationToolCatalog()
+      .filter((tool) => sessionAction(tool.action, devicesEnabled))
+      .map((tool) => `conversation:${tool.action}`)
+      .sort(),
+  );
+  for (const query of ["work.compose", "tools.selfCheck", "models.pool.list"]) {
+    const reply = await s.hub(token, HUB_SEARCH, { query }, "/mcp/conversation");
+    expect(
+      reply.body.result.structuredContent.data.tools.map((tool: { action: string }) => tool.action),
+    ).not.toContain(query);
+    const denied = await s.hub(token, HUB_CALL, { id: `conversation:${query}`, input: {} });
+    expect(denied.body.result.content[0].text).toContain("Unknown or unavailable tool ID.");
+  }
+  expect((await s.hub(token, "conversation_sessions_list", {})).body.result.isError).toBe(true);
+});
+
+it("rejects an outer retry ID for terminal writes before either attempt can execute", async () => {
+  const s = await setup();
+  const session = await s.engine.command({
+    type: "create",
+    commandId: "terminal-retry",
+    workspaceMode: "current",
+    projectId: s.project.id,
+    harness: "codex",
+    model: "fixture",
+    runtimeMode: "supervised",
+  });
+  const { token } = await s.server.conversationAccess.issueSessionGrant(session.sessionId);
+  const write = vi.spyOn(ConversationDesktopRelay.prototype, "call");
+  const args = {
+    id: "conversation:terminals.write",
+    requestId: "retry",
+    input: { terminalId: "fixture", data: "Fixture" },
+  };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await s.hub(token, HUB_CALL, args);
+    expect(response.body.result.content[0].text).toContain("retry contract in input");
+  }
+  expect(write).not.toHaveBeenCalled();
+});
+
+it("uses verified companion grants for one session catalog and rechecks their revocation", async () => {
+  const s = await setup();
+  const session = await s.engine.command({
+    type: "create",
+    workspaceMode: "current",
+    commandId: "hub-companions",
+    projectId: s.project.id,
+    harness: "codex",
+    model: "fixture",
+    runtimeMode: "supervised",
+  });
+  const social = await s.server.social.issueSessionGrant(session.sessionId);
+  const logs = await s.server.runtimeLogAccess.issueSessionGrant(session.sessionId);
+  const { token } = await s.server.conversationAccess.issueSessionGrant(
+    session.sessionId,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => ({
+      wiredServers: [],
+      tokenForGroup: async (group) => (group === "social" ? social.token : logs.token),
+    }),
+  );
+  const route = "/mcp/conversation";
+  expect((await s.send(token, "tools/list", {}, route)).body.result.tools).toEqual(hubCoreTools());
+  const settings = await s.rpc("mcp.hub.loading.get", { projectId: s.project.id });
+  expect(settings.body.result.builtInSessions[0].groups).toEqual(
+    MCP_GROUPS.map((group) => ({ group, attached: true, verifiedAt: expect.any(Number) })),
+  );
+  for (const id of ["conversation:sessions.list", "runtime-logs:sources", "social:accounts.list"]) {
+    const search = await s.search(token, { query: id }, route);
+    expect(search.tools[0]).toMatchObject({ id, inputSchema: expect.any(Object) });
+    expect((await s.call(token, id, {}, route)).body.result.isError).toBeUndefined();
+  }
+  s.server.runtimeLogAccess.revokeSessionGrant(logs.token);
+  const reply = await s.call(token, "runtime-logs:sources", {}, route);
+  expect(reply.body.result.isError).toBe(true);
+  expect(JSON.stringify(reply.body)).not.toContain(logs.token);
+});
+
+it("gives a Room thread the same core and its own action scope", async () => {
+  const s = await setup();
+  vi.spyOn(s.server.assistant, "threadBinding").mockResolvedValue({
+    id: "room-hub",
+    projectId: s.project.id,
+  });
+  const { token } = await s.server.conversationAccess.issueThreadGrant("room-hub", s.project.id);
+  const route = "/mcp/conversation";
+  expect((await s.send(token, "tools/list", {}, route)).body.result.tools).toEqual(hubCoreTools());
+  expect((await s.search(token, { query: "sessions.list" }, route)).tools[0]).toMatchObject({
+    id: "conversation:sessions.list",
+  });
+  expect(await s.searchIds(token, route)).toEqual(
+    conversationToolCatalog()
+      .filter((tool) => routedAction(tool.action) && assistantThreadToolAllowed(tool.action))
+      .map((tool) => `conversation:${tool.action}`)
+      .sort(),
+  );
+  expect(
+    (
+      await s.call(
+        token,
+        "conversation:files.write",
+        { path: "fixture.txt", content: "Fixture" },
+        route,
+      )
+    ).body.result.content[0].text,
+  ).toContain("Unknown or unavailable tool ID.");
+});
 
 it("requires owner authority and an exact Host project for native MCP configuration", async () => {
   const s = await setup();
@@ -123,6 +328,237 @@ it("requires owner authority and an exact Host project for native MCP configurat
   expect(
     (await s.rpc("mcp.config.call", { ...discover, projectId: s.project.id })).body.result,
   ).toEqual({ connections: [], warnings: [], nativeConfigAvailable: false });
+});
+
+it("scopes the gateway and treats upstream read annotations as unverified", async () => {
+  const s = await setup();
+  const fixture = fileURLToPath(
+    new URL("./hub/fixtures/annotated-mcp-server.mjs", import.meta.url),
+  );
+  const added = await s.rpc("mcp.hub.servers", {
+    action: "add",
+    name: "example",
+    projectId: s.project.id,
+    config: { command: process.execPath, args: [fixture] },
+  });
+  expect(added.body.error).toBeUndefined();
+  const inventory = await s.rpc("mcp.hub.loading.get", { projectId: s.project.id });
+  const name = inventory.body.result.inventory.find(
+    (row: { managed?: { name: string } }) => row.managed?.name === "example",
+  ).name;
+  const legacy = await s.grant({ conversation: ["read"] });
+  const gateway = await s.grant({ hub: ["read"], "runtime-logs": ["read"] });
+  const other = await s.grant({ hub: ["read"] }, s.foreign.id);
+  await expect(s.grant({ hub: ["write"] })).rejects.toThrow(/Invalid MCP scopes/);
+
+  expect((await s.send(legacy.token)).body.result.tools).toEqual(hubCoreTools());
+  expect((await s.send(gateway.token)).body.result.tools).toEqual(hubCoreTools());
+  const connection = `external:${name}`;
+  const ownedSearch = await s.hub(gateway.token, HUB_SEARCH, { query: name });
+  expect(ownedSearch.body.result.structuredContent.data.unindexedConnections).toEqual([
+    expect.objectContaining({ id: connection, indexed: false }),
+  ]);
+  for (const grant of [other, legacy]) {
+    const scopedSearch = await s.hub(grant.token, HUB_SEARCH, { query: name });
+    expect(scopedSearch.body.result.structuredContent.data.unindexedConnections).toEqual([]);
+  }
+  const readId = `${connection}:look`;
+  const indexed = await s.hub(gateway.token, HUB_DESCRIBE, { ids: [connection] });
+  // A read grant sees and runs only what the server marks read-only and not destructive.
+  expect(
+    indexed.body.result.structuredContent.data.tools.map((tool: { id: string }) => tool.id).sort(),
+  ).toEqual([`${connection}:hang`, readId]);
+  const granted = await s.hub(gateway.token, HUB_CALL, { id: readId, input: {}, requestId: "g1" });
+  expect(granted.body.result.isError).not.toBe(true);
+  expect(granted.body.result.content[0].text).toContain("ok:");
+  const denied = await s.hub(gateway.token, HUB_CALL, {
+    id: `${connection}:risky`,
+    input: {},
+    requestId: "g2",
+  });
+  expect(denied.body.result.content[0].text).toContain("Unknown or unavailable tool ID.");
+  const owner = await s.engine.command({
+    type: "create",
+    commandId: "external-owner",
+    workspaceMode: "current",
+    projectId: s.project.id,
+    harness: "codex",
+    model: "fixture",
+    runtimeMode: "full-access",
+  });
+  const { token } = await s.server.conversationAccess.issueSessionGrant(owner.sessionId);
+  const ownerIndex = await s.hub(token, HUB_DESCRIBE, { ids: [connection] });
+  expect(ownerIndex.body.result.structuredContent.data.tools).toContainEqual(
+    expect.objectContaining({ id: readId, inputSchema: expect.any(Object) }),
+  );
+  const found = await s.hub(token, HUB_SEARCH, { query: readId });
+  expect(found.body.result.structuredContent.data.tools[0]).toMatchObject({
+    id: readId,
+    authorizationScope: "read",
+  });
+  const read = await s.hub(token, HUB_CALL, { id: readId, input: {}, requestId: "r1" });
+  expect(read.body.result.isError).not.toBe(true);
+  expect(read.body.result.content[0].text).toContain("ok:");
+  expect(read.body.result.content[1]).toMatchObject({ type: "image", mimeType: "image/png" });
+  expect(read.body.result.structuredContent).toMatchObject({
+    untrusted: true,
+    source: "mcp-server",
+    data: { structuredContent: { ok: true, values: [1, 2] } },
+  });
+  const marker = "fixture-catalog-value";
+  const redact = vi
+    .spyOn(ConversationSecretTools.prototype, "redact")
+    .mockImplementation(async (projectId, value) =>
+      projectId === s.project.id
+        ? redactSecretValues(value, [{ name: "FIXTURE", value: marker }])
+        : value,
+    );
+  const peek = vi.spyOn(s.mcpHub, "peek").mockResolvedValue({
+    tools: [
+      {
+        name: "look",
+        description: marker,
+        inputSchema: { type: "object", properties: { [marker]: {} } },
+      },
+    ],
+  });
+  for (const discovery of [
+    await s.hub(token, HUB_SEARCH, { query: readId }),
+    await s.hub(token, HUB_DESCRIBE, { ids: [readId] }),
+  ]) {
+    const result = JSON.stringify(discovery.body.result);
+    expect(result.includes(marker)).toBe(false);
+    expect(result).toContain("[secret:FIXTURE]");
+    expect(discovery.body.result.isError).toBeUndefined();
+  }
+  expect(redact).toHaveBeenCalledWith(s.project.id, expect.anything());
+  peek.mockResolvedValue({ tools: [{ name: "look", description: 42 }] });
+  const recovered = await s.search(token, { query: "conversation:notes.list" });
+  expect(recovered.tools[0]?.id).toBe("conversation:notes.list");
+  expect(recovered.connectionErrors).toEqual([
+    { id: connection, name, error: "MCP catalog unavailable." },
+  ]);
+  peek.mockRestore();
+  const write = await s.hub(gateway.token, HUB_CALL, {
+    id: `${connection}:mutate`,
+    input: {},
+    requestId: "r2",
+  });
+  expect(write.body.result.isError).toBe(true);
+  expect(write.body.result.content[0].text).toContain("Unknown or unavailable tool ID.");
+
+  const probe = { name, projectId: s.project.id };
+  expect((await s.rpc("mcp.hub.probe", probe, gateway.token)).status).toBe(401);
+  expect((await s.rpc("mcp.hub.probe", probe)).body.result).toMatchObject({
+    checkedAt: expect.any(Number),
+    toolCount: 5,
+    tools: expect.arrayContaining(["look"]),
+  });
+});
+
+it("asks the owner before invoking a write through a wired HTTP connection", async () => {
+  const s = await setup();
+  const endpoint = "https://mcp.example.test/wired";
+  const nativeFetch = globalThis.fetch;
+  const upstreamCall = vi.fn();
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (address, init) => {
+    if (address !== endpoint) return nativeFetch(address, init);
+    if (init?.method === "DELETE") return new Response(null, { status: 204 });
+    const message = JSON.parse(String(init?.body));
+    const reply = (result: unknown) => Response.json({ jsonrpc: "2.0", id: message.id, result });
+    if (message.method === "notifications/initialized") return new Response(null, { status: 202 });
+    if (message.method === "initialize")
+      return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} } });
+    if (message.method === "tools/list")
+      return reply({ tools: [{ name: "update", inputSchema: { type: "object" } }] });
+    upstreamCall(message.params);
+    return reply({ content: [{ type: "text", text: "done" }] });
+  });
+  const add = await s.rpc("mcp.hub.servers", {
+    action: "add",
+    name: "wired",
+    projectId: s.project.id,
+    config: { url: endpoint },
+  });
+  expect(add.body.error).toBeUndefined();
+  expect(
+    (await s.rpc("mcp.hub.loading.set", { mode: "always", direct: [], expectedRevision: 0 })).body
+      .error,
+  ).toBeUndefined();
+  const inventory = await s.rpc("mcp.hub.loading.get", { projectId: s.project.id });
+  const name: string = inventory.body.result.inventory.find(
+    (row: { managed?: { name: string } }) => row.managed?.name === "wired",
+  ).name;
+  const created = await s.engine.command({
+    type: "create",
+    workspaceMode: "current",
+    commandId: "wired-call",
+    projectId: s.project.id,
+    harness: "codex",
+    model: "fixture",
+    runtimeMode: "supervised",
+  });
+  const { token } = await s.server.conversationAccess.issueSessionGrant(
+    created.sessionId,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    () => ({ wiredServers: [name], tokenForGroup: async () => undefined }),
+  );
+  const unattached = await s.server.conversationAccess.issueSessionGrant(created.sessionId);
+  expect((await s.send(unattached.token, "tools/list", {}, `/mcp/ext/${name}`)).status).toBe(404);
+  expect(
+    (await s.rpc("mcp.hub.loading.set", { mode: "onDemand", direct: [], expectedRevision: 1 })).body
+      .error,
+  ).toBeUndefined();
+  const approve = vi
+    .spyOn(ConversationDesktopRelay.prototype, "call")
+    .mockResolvedValue({ approved: false });
+  const call = () =>
+    s.send(token, "tools/call", { name: "update", arguments: {} }, `/mcp/ext/${name}`);
+  const denied = await call();
+  expect(denied.status).toBe(200);
+  expect(denied.body.result).toMatchObject({ isError: true });
+  expect(denied.body.result.content[0].text).toContain("Owner denied this MCP write.");
+  expect(approve).toHaveBeenCalledWith(
+    "mcp.call.authorize",
+    expect.objectContaining({ server: name, tool: "update" }),
+    s.project.cwd,
+    expect.objectContaining({ projectId: s.project.id }),
+    expect.any(Function),
+  );
+  expect(upstreamCall).not.toHaveBeenCalled();
+  approve.mockResolvedValue({ approved: true });
+  expect((await call()).body.result.isError).toBe(false);
+  expect(upstreamCall).toHaveBeenCalledOnce();
+
+  const head = await s.store.session(created.sessionId);
+  await s.store.save(
+    {
+      ...head,
+      revision: head.revision + 1,
+      session: {
+        ...head.session,
+        modelSettings: withCrewTools({}, { tools: { preset: "custom", mcpServers: ["another"] } }),
+      },
+    },
+    { type: "test.restrict-mcp" },
+  );
+  expect((await call()).status).toBe(404);
+  mkdirSync(s.foreign.cwd);
+  const other = await s.engine.command({
+    type: "create",
+    workspaceMode: "current",
+    commandId: "foreign-wired-call",
+    projectId: s.foreign.id,
+    harness: "codex",
+    model: "fixture",
+    runtimeMode: "supervised",
+  });
+  const foreign = await s.server.conversationAccess.issueSessionGrant(other.sessionId);
+  expect((await s.send(foreign.token, "tools/list", {}, `/mcp/ext/${name}`)).status).toBe(404);
+  expect(upstreamCall).toHaveBeenCalledOnce();
 });
 
 it("manages a Headless Host Hub server with owner authority and a registered project", async () => {
@@ -222,7 +658,49 @@ it.each(["parent", "store child", "settings child", "settings grandchild", "advi
           ? all.filter((action) => action !== "agents.consult")
           : ["agents.list", "agents.send"]
     ).sort();
+    const passive = new Set(
+      managedMcpCatalog()
+        .filter(isPassiveManagedTool)
+        .map((tool) => tool.id),
+    );
+    const devicesEnabled = await readAgentDevicesEnabled(s.store);
+    expect(await s.searchIds(token)).toEqual(
+      sessionConversationToolCatalog()
+        .filter(
+          ({ action }) =>
+            sessionAction(action, devicesEnabled) &&
+            (action.startsWith("agents.")
+              ? expected.includes(action)
+              : kind !== "advisor" || passive.has(`conversation:${action}`)),
+        )
+        .map(({ action }) => `conversation:${action}`)
+        .sort(),
+    );
     const catalog = await call("tools.list");
+    if (kind === "advisor") {
+      const forbidden = "conversation:notes.create";
+      const search = await s.search(token, { query: forbidden });
+      expect(search.tools.map((tool: { id: string }) => tool.id)).not.toContain(forbidden);
+      expect((await s.hub(token, HUB_DESCRIBE, { ids: [forbidden] })).body.result.isError).toBe(
+        true,
+      );
+      const input = { id: "advisor-note", body: "Fixture" };
+      expect((await s.call(token, forbidden, input)).body.result.content[0].text).toContain(
+        "Unknown or unavailable tool ID.",
+      );
+      expect(
+        (await s.rpc("conversation.tools.call", { action: "notes.create", input }, token)).body
+          .error,
+      ).toContain("Advisors can only read and message their parent.");
+      const misdirected = await s.call(token, "conversation:agents.send", {
+        requestId: "fixture",
+        runId: "sibling",
+        message: "Question",
+      });
+      expect(misdirected.body.result.content[0].text).toContain(
+        "Advisors can message their parent only.",
+      );
+    }
     expect(
       catalog.tools
         .filter((tool: any) => tool.action.startsWith("agents."))
@@ -252,14 +730,44 @@ it.each(["parent", "store child", "settings child", "settings grandchild", "advi
       else expect(status).toMatchObject({ supported: false, capability: { state: "unsupported" } });
     }
     const listed = await s.send(token, "tools/list", {}, "/mcp/conversation");
+    expect(listed.body.result.tools).toEqual(hubCoreTools());
+    const search = await s.hub(token, HUB_SEARCH, { family: "agents", limit: 20 });
     expect(
-      listed.body.result.tools
-        .filter((tool: any) => tool.name.startsWith("conversation_agents_"))
-        .map((tool: any) => tool.name)
-        .sort(),
-    ).toEqual(expected.map((action) => `conversation_${action.replaceAll(".", "_")}`).sort());
+      search.body.result.structuredContent.data.tools.map((tool: any) => tool.action).sort(),
+    ).toEqual(expected);
   },
 );
+
+it("pages the complete crew catalog and refuses a valid input outside its profile", async () => {
+  const s = await setup();
+  const modelSettings = withCrewTools({}, { tools: { preset: "read-only" } });
+  const created = await s.engine.command({
+    type: "create",
+    commandId: "crew-catalog",
+    workspaceMode: "current",
+    projectId: s.project.id,
+    harness: "codex",
+    model: "fixture",
+    runtimeMode: "supervised",
+    modelSettings,
+  });
+  const { token } = await s.server.conversationAccess.issueSessionGrant(created.sessionId);
+  const devicesEnabled = await readAgentDevicesEnabled(s.store);
+  const profile = crewToolProfileOf(modelSettings);
+  expect(await s.searchIds(token)).toEqual(
+    sessionConversationToolCatalog()
+      .filter(
+        ({ action }) => sessionAction(action, devicesEnabled) && crewToolAllowed(profile, action),
+      )
+      .map(({ action }) => `conversation:${action}`)
+      .sort(),
+  );
+  const denied = await s.call(token, "conversation:notes.create", {
+    id: "fixture",
+    body: "Fixture",
+  });
+  expect(denied.body.result.content[0].text).toContain("Unknown or unavailable tool ID.");
+});
 
 it("renews a conversation grant lost after admission through the real Host and relay", async () => {
   const s = await setup();
@@ -311,28 +819,19 @@ it("keeps bounded managed discovery inside external grants and preserves complet
     arguments: { group: "sessions", query: "model settings" },
   });
   expect(invalidGroup.body.result.isError).toBe(true);
-  expect(invalidGroup.body.result.content[0].text).toContain(
-    'Expected one of: "conversation", "social", "runtime-logs".',
-  );
-  expect(invalidGroup.body.result.content[0].text).toContain("Use family for domains");
+  expect(invalidGroup.body.result.content[0].text).toContain("Unsupported tool group.");
   const search = await s.send(grant.token, "tools/call", {
     name: "conversation_tools_search",
     arguments: { family: "browser", limit: 2 },
   });
-  const external = JSON.parse(search.body.result.content[0].text);
+  const external = search.body.result.structuredContent.data;
   expect(external.tools).toEqual([]);
   const hidden = await s.send(grant.token, "tools/call", {
     name: "conversation_tools_describe",
     arguments: { ids: ["conversation:browser.open"] },
   });
-  const hiddenDescription = JSON.parse(JSON.parse(hidden.body.result.content[0].text).content);
-  expect(hiddenDescription.tools).toEqual([
-    {
-      id: "conversation:browser.open",
-      supported: false,
-      capability: { state: "unsupported", evidence: null },
-    },
-  ]);
+  expect(hidden.body.result.isError).toBe(true);
+  expect(hidden.body.result.content[0].text).toContain("Unknown or unavailable tool ID.");
   const created = await s.engine.command({
     type: "create",
     workspaceMode: "current",
@@ -352,10 +851,12 @@ it("keeps bounded managed discovery inside external grants and preserves complet
   expect(rpc.body.result.nextCursor).toBeTruthy();
   expect(rpc.body.result.tools.every((tool: any) => tool.capability === "unknown")).toBe(true);
   const status = await s.send(token, "tools/call", {
-    name: "conversation_tools_status",
+    name: "conversation_tools_describe",
     arguments: { ids: ["conversation:browser.preview"] },
   });
-  expect(JSON.parse(status.body.result.content[0].text).tools[0].capability.state).toBe("unknown");
+  expect(
+    JSON.parse(status.body.result.structuredContent.data.content).tools[0].capability.state,
+  ).toBe("unknown");
 });
 
 it("composes a scoped mobile preview and mounted project panel through the real MCP route", async () => {
@@ -397,10 +898,7 @@ it("composes a scoped mobile preview and mounted project panel through the real 
     width: 390,
     height: 844,
   };
-  const first = await s.send(token, "tools/call", {
-    name: "conversation_browser_preview",
-    arguments: args,
-  });
+  const first = await s.call(token, "conversation:browser.preview", args);
   const content = first.body.result.content;
   expect(first.body.result.isError).toBeUndefined();
   expect(JSON.parse(content[0].text)).toMatchObject({
@@ -418,7 +916,7 @@ it("composes a scoped mobile preview and mounted project panel through the real 
     expect.any(Function),
   );
   const before = browser.mock.calls.length;
-  await s.send(token, "tools/call", { name: "conversation_browser_preview", arguments: args });
+  await s.call(token, "conversation:browser.preview", args);
   expect(browser).toHaveBeenCalledTimes(before);
   expect(
     browser.mock.calls.every(
@@ -467,35 +965,32 @@ it("returns the same verified Host references through scoped RPC and external MC
       sessionId: created.sessionId,
     },
   });
-  const externalList = await s.send(external, "tools/call", {
-    name: "conversation_sessions_list",
-    arguments: {},
-  });
+  const externalList = await s.call(external, "conversation:sessions.list");
   expect(
     JSON.parse(externalList.body.result.content[0].text).sessions.find(
       (row: any) => row.id === created.sessionId,
     ).link,
   ).toBe(entry.link);
   for (const token of [scoped, external]) {
-    const reply = await s.send(token, "tools/call", {
-      name: "conversation_sessions_read",
-      arguments: { sessionId: created.sessionId, maxChars: 200, limit: 1 },
+    const reply = await s.call(token, "conversation:sessions.read", {
+      sessionId: created.sessionId,
+      maxChars: 200,
+      limit: 1,
     });
     const page = JSON.parse(reply.body.result.content[0].text);
     expect(page.link).toBe(entry.link);
     expect(parseLocalSessionLink(page.turns[0].link)?.turnId).toBe("turn-one");
     expect(page.turns[0].user.text).toHaveLength(200);
     expect(JSON.stringify(page)).not.toContain("private evidence");
-    const denied = await s.send(token, "tools/call", {
-      name: "conversation_sessions_send",
-      arguments: { sessionId: created.sessionId, prompt: "Not authorized" },
+    const denied = await s.call(token, "conversation:sessions.send", {
+      sessionId: created.sessionId,
+      prompt: "Not authorized",
     });
     expect(denied.body.result?.isError ?? !!denied.body.error).toBe(true);
   }
   const foreign = (await s.grant({ conversation: ["read"] }, s.foreign.id)).token;
-  const denied = await s.send(foreign, "tools/call", {
-    name: "conversation_sessions_read",
-    arguments: { sessionId: created.sessionId },
+  const denied = await s.call(foreign, "conversation:sessions.read", {
+    sessionId: created.sessionId,
   });
   expect(denied.body.result.isError).toBe(true);
 });
@@ -577,16 +1072,13 @@ describe("Streamable HTTP MCP", () => {
       return await originalGet.call(this, token);
     });
     try {
-      const result = await s.send(
+      const result = await s.call(
         grant.token,
-        "tools/call",
+        "conversation:notes.create",
         {
-          name: "conversation_notes_create",
-          arguments: {
-            id: "committed-before-auth-loss",
-            title: "Committed",
-            body: "Do not replay",
-          },
+          id: "committed-before-auth-loss",
+          title: "Committed",
+          body: "Do not replay",
         },
         "/mcp/conversation",
       );
@@ -618,25 +1110,18 @@ describe("Streamable HTTP MCP", () => {
     const token = (await s.server.conversationAccess.issueSessionGrant(created.sessionId)).token;
     writeFileSync(join(s.project.cwd, "large.txt"), "");
     const snapshot = JSON.parse(
-      (
-        await s.send(token, "tools/call", {
-          name: "conversation_files_read",
-          arguments: { path: "large.txt" },
-        })
-      ).body.result.content[0].text,
+      (await s.call(token, "conversation:files.read", { path: "large.txt" })).body.result.content[0]
+        .text,
     );
     const content = "\n".repeat(600000);
-    const params = {
-      name: "conversation_files_write",
-      arguments: { path: "large.txt", expectedHash: snapshot.hash, content },
-    };
-    const saved = await s.send(token, "tools/call", params);
+    const input = { path: "large.txt", expectedHash: snapshot.hash, content };
+    const saved = await s.call(token, "conversation:files.write", input);
     expect(saved.status).toBe(200);
     expect(saved.body.result.isError).toBeUndefined();
     expect(JSON.parse(saved.body.result.content[0].text).saved).toBe(true);
     expect(readFileSync(join(s.project.cwd, "large.txt"), "utf8")).toBe(content);
     const external = await s.grant({ conversation: ["write"] });
-    expect((await s.send(external.token, "tools/call", params)).status).toBe(413);
+    expect((await s.call(external.token, "conversation:files.write", input)).status).toBe(413);
   });
   it("uses the shared annotation image adapter over session HTTP MCP", async () => {
     const s = await setup();
@@ -664,17 +1149,14 @@ describe("Streamable HTTP MCP", () => {
     });
     try {
       for (const action of ["select", "read"]) {
-        const result = await s.send(
+        const result = await s.call(
           token,
-          "tools/call",
+          `conversation:browser.annotation.${action}`,
           {
-            name: `conversation_browser_annotation_${action}`,
-            arguments: {
-              leaseId: "lease",
-              navigationId: "navigation",
-              annotationId: "selection",
-              ...(action === "select" ? { x: 50, y: 35 } : {}),
-            },
+            leaseId: "lease",
+            navigationId: "navigation",
+            annotationId: "selection",
+            ...(action === "select" ? { x: 50, y: 35 } : {}),
           },
           "/mcp/conversation",
         );
@@ -696,7 +1178,7 @@ describe("Streamable HTTP MCP", () => {
       dispatch.mockRestore();
     }
   });
-  it("negotiates stateless HTTP and serves the existing catalogs and schemas", async () => {
+  it("negotiates stateless HTTP and keeps one core for all groups", async () => {
     const s = await setup();
     const grant = await s.grant({
       conversation: ["read", "write"],
@@ -704,31 +1186,58 @@ describe("Streamable HTTP MCP", () => {
       "runtime-logs": ["read"],
     });
     const { token } = grant;
-    expect(
-      (await s.send(token, "initialize", { protocolVersion: "2025-06-18" })).body.result
-        .protocolVersion,
-    ).toBe("2025-06-18");
-    expect((await s.send(token)).body.result.tools).toHaveLength(
-      MCP_GROUPS.flatMap((group) => externalMcpCatalog(group, grant)).length,
-    );
+    const { result } = (await s.send(token, "initialize", { protocolVersion: "2025-06-18" })).body;
+    expect(result.protocolVersion).toBe("2025-06-18");
+    expect(result.instructions).toContain("conversation_tools_search");
+    expect(result.instructions).not.toMatch(/Computer Use|desktop\.|browser\.|visuals\./i);
+    expect((await s.send(token)).body.result.tools).toEqual(hubCoreTools());
     expect(mcpCatalog("conversation")).toEqual(conversationToolCatalog());
     for (const tool of SOCIAL_TOOLS) {
       expect(
         mcpCatalog("social").find((entry) => entry.name === socialToolName(tool))?.inputSchema,
       ).toEqual(socialToolCatalog().find((entry) => entry.action === tool)?.inputSchema);
     }
-    expect(
-      (await s.send(token, "tools/list", {}, "/mcp/social")).body.result.tools.every((tool: any) =>
-        tool.name.startsWith("social_"),
-      ),
-    ).toBe(true);
+    expect((await s.send(token, "tools/list", {}, "/mcp/social")).body.result.tools).toEqual(
+      hubCoreTools(),
+    );
     expect(
       (await s.send(token, "tools/list", {}, "/mcp?scope=runtime-logs")).body.result.tools,
-    ).toHaveLength(2);
+    ).toEqual(hubCoreTools());
+    expect((await s.call(token, "runtime-logs:sources")).body.result.isError).toBeUndefined();
+  });
+
+  it("reports the last observed built-in attachment only in its project", async () => {
+    const s = await setup();
+    const created = await s.engine.command({
+      type: "create",
+      workspaceMode: "current",
+      commandId: "builtin-mcp",
+      projectId: s.project.id,
+      harness: "codex",
+      model: "fixture",
+      runtimeMode: "supervised",
+    });
+    const { token } = await s.server.conversationAccess.issueSessionGrant(created.sessionId);
+    const initialize = await s.send(token, "initialize", {}, "/mcp/conversation");
+    expect(initialize.status).toBe(200);
+    expect(initialize.body.result).not.toHaveProperty("instructions");
+    expect((await s.send(token, "tools/list", {}, "/mcp/conversation")).status).toBe(200);
+    const own = await s.rpc("mcp.hub.loading.get", { projectId: s.project.id });
+    expect(own.body.result.builtInSessions).toEqual([
+      expect.objectContaining({
+        id: created.sessionId,
+        groups: [
+          { group: "conversation", attached: true, verifiedAt: expect.any(Number) },
+          { group: "runtime-logs", attached: false, verifiedAt: null },
+          { group: "social", attached: false, verifiedAt: null },
+        ],
+      }),
+    ]);
+    mkdirSync(s.foreign.cwd);
     expect(
-      (await s.send(token, "tools/call", { name: "runtime_logs_sources", arguments: {} })).body
-        .result.isError,
-    ).toBeUndefined();
+      (await s.rpc("mcp.hub.loading.get", { projectId: s.foreign.id })).body.result.builtInSessions,
+    ).toEqual([]);
+    expect(JSON.stringify(own.body.result)).not.toContain(token);
   });
 
   it.each(MCP_GROUPS)("enforces independent read/write scopes for %s", async (group) => {
@@ -737,16 +1246,18 @@ describe("Streamable HTTP MCP", () => {
       const grant = await s.grant({ [group]: [mode] });
       const { token } = grant;
       const listed = (await s.send(token)).body.result.tools;
-      expect(listed.map((tool: any) => tool.name)).toEqual(
-        externalMcpCatalog(group, grant).map((tool) => tool.name),
+      expect(listed).toEqual(hubCoreTools());
+      expect(await s.searchIds(token)).toEqual(
+        externalMcpCatalog(group, grant)
+          .filter(({ action }) => routedAction(action))
+          .map(({ action }) => `${group}:${action}`)
+          .sort(),
       );
       const denied = mcpCatalog(group).find(
         (tool) => tool.annotations.readOnlyHint !== (mode === "read"),
       );
       if (denied)
-        expect((await s.send(token, "tools/call", { name: denied.name })).body.result.isError).toBe(
-          true,
-        );
+        expect((await s.call(token, `${group}:${denied.action}`)).body.result.isError).toBe(true);
       const other = MCP_GROUPS.find((value) => value !== group)!;
       expect((await s.send(token, "tools/list", {}, `/mcp/${other}`)).status).toBe(401);
     }
@@ -757,9 +1268,13 @@ describe("Streamable HTTP MCP", () => {
     async (...modes) => {
       const s = await setup();
       const grant = await s.grant({ conversation: modes });
-      const tools = (await s.send(grant.token, "tools/list", {}, "/mcp/conversation")).body.result
-        .tools;
-      const names = tools.map((tool: any) => tool.name);
+      const ids = await s.searchIds(grant.token);
+      expect(ids).toEqual(
+        externalMcpCatalog("conversation", grant)
+          .filter(({ action }) => routedAction(action))
+          .map(({ action }) => `conversation:${action}`)
+          .sort(),
+      );
       for (const forbidden of [
         "skills_search",
         "skills_read",
@@ -773,40 +1288,16 @@ describe("Streamable HTTP MCP", () => {
         "inbox_review",
         "inbox_prAction",
       ])
-        expect(names).not.toContain(`conversation_${forbidden}`);
-      expect(
-        tools.every((tool: any) =>
-          tool.annotations.readOnlyHint
-            ? modes.includes("read" as never)
-            : modes.includes("write" as never),
-        ),
-      ).toBe(true);
+        expect(ids).not.toContain(`conversation:${forbidden.replaceAll("_", ".")}`);
       if (modes.includes("read" as never)) {
-        expect(names).toContain("conversation_notes_list");
-        expect(names).toContain("conversation_sessions_list");
-        const nested = (
-          await s.send(grant.token, "tools/call", {
-            name: "conversation_tools_list",
-            arguments: {},
-          })
-        ).body;
-        const nestedTools = JSON.parse(nested.result.content[0].text).tools;
-        expect(nestedTools.map((tool: any) => tool.name)).toEqual(names);
-        const sessions = (
-          await s.send(grant.token, "tools/call", {
-            name: "conversation_sessions_list",
-            arguments: {},
-          })
-        ).body;
+        expect(ids).toContain("conversation:notes.list");
+        expect(ids).toContain("conversation:sessions.list");
+        const sessions = (await s.call(grant.token, "conversation:sessions.list")).body;
         expect(sessions.result.isError).toBeUndefined();
       }
-      if (modes.includes("write" as never)) expect(names).toContain("conversation_notes_create");
-      const refused = (
-        await s.send(grant.token, "tools/call", {
-          name: "conversation_skills_search",
-          arguments: { query: "review" },
-        })
-      ).body;
+      if (modes.includes("write" as never)) expect(ids).toContain("conversation:notes.create");
+      const refused = (await s.call(grant.token, "conversation:skills.search", { query: "review" }))
+        .body;
       expect(refused.result.isError).toBe(true);
     },
   );
@@ -865,39 +1356,28 @@ describe("Streamable HTTP MCP", () => {
   it("blocks session context and owner actions, restricts project identity and keeps stdio RPC alive", async () => {
     const s = await setup();
     const { token } = await s.grant({ conversation: ["read", "write"], social: ["read", "write"] });
-    for (const name of [
-      "conversation_ui_tools_open",
-      "conversation_inbox_comment",
-      "conversation_inbox_review",
-      "conversation_inbox_prAction",
-      "social_replies_send",
-      "social_messages_send",
-      "social_comments_send",
-      "social_campaigns_schedule",
+    for (const id of [
+      "conversation:ui.tools.open",
+      "conversation:inbox.comment",
+      "conversation:inbox.review",
+      "conversation:inbox.prAction",
+      "social:replies.send",
+      "social:messages.send",
+      "social:comments.send",
+      "social:campaigns.schedule",
     ]) {
-      const reply = (await s.send(token, "tools/call", { name, arguments: {} })).body;
+      const reply = (await s.call(token, id)).body;
       expect(reply.result?.isError ?? !!reply.error).toBe(true);
     }
     expect(
-      (
-        await s.send(token, "tools/call", {
-          name: "conversation_sessions_list",
-          arguments: { projectId: s.foreign.id },
-        })
-      ).body.result.isError,
+      (await s.call(token, "conversation:sessions.list", { projectId: s.foreign.id })).body.result
+        .isError,
     ).toBe(true);
     expect(
-      (
-        await s.send(token, "tools/call", {
-          name: "conversation_sessions_read",
-          arguments: { sessionId: "foreign" },
-        })
-      ).body.result.isError,
+      (await s.call(token, "conversation:sessions.read", { sessionId: "foreign" })).body.result
+        .isError,
     ).toBe(true);
-    expect(
-      (await s.send(token, "tools/call", { name: "social_accounts_list", arguments: {} })).body
-        .result.isError,
-    ).toBeUndefined();
+    expect((await s.call(token, "social:accounts.list")).body.result.isError).toBeUndefined();
     // The exact existing session grant and stdio RPC path also work via HTTP.
     const created = await s.engine.command({
       type: "create",
@@ -911,16 +1391,14 @@ describe("Streamable HTTP MCP", () => {
     const sessionToken = (await s.server.conversationAccess.issueSessionGrant(created.sessionId))
       .token;
     expect(
-      (await s.send(sessionToken, "tools/list", {}, "/mcp/conversation")).body.result.tools.map(
-        (tool: any) => tool.name,
-      ),
-    ).toEqual(conversationToolCatalog().map((tool) => tool.name));
+      (await s.send(sessionToken, "tools/list", {}, "/mcp/conversation")).body.result.tools,
+    ).toEqual(hubCoreTools());
     const direct = await s.rpc(
       "conversation.tools.call",
-      { action: "tools.list", input: {} },
+      { action: "sessions.list", input: {} },
       sessionToken,
     );
-    const http = await s.send(sessionToken, "tools/call", { name: "conversation_tools_list" });
+    const http = await s.call(sessionToken, "conversation:sessions.list");
     expect(JSON.parse(http.body.result.content[0].text)).toEqual(direct.body.result);
     expect((await s.send(sessionToken, "tools/list", {}, "/mcp/social")).status).toBe(401);
     const logToken = (await s.server.runtimeLogAccess.issueSessionGrant(created.sessionId)).token;
@@ -929,7 +1407,7 @@ describe("Streamable HTTP MCP", () => {
       { action: "sources", input: {} },
       logToken,
     );
-    const logHttp = await s.send(logToken, "tools/call", { name: "runtime_logs_sources" });
+    const logHttp = await s.call(logToken, "runtime-logs:sources");
     expect(JSON.parse(logHttp.body.result.content[0].text)).toEqual(logDirect.body.result);
     const socialToken = (await s.server.social.issueSessionGrant(created.sessionId)).token;
     const socialDirect = await s.rpc(
@@ -937,7 +1415,7 @@ describe("Streamable HTTP MCP", () => {
       { action: "accounts.list", input: {} },
       socialToken,
     );
-    const socialHttp = await s.send(socialToken, "tools/call", { name: "social_accounts_list" });
+    const socialHttp = await s.call(socialToken, "social:accounts.list");
     expect(JSON.parse(socialHttp.body.result.content[0].text)).toEqual(socialDirect.body.result);
   });
 
@@ -985,17 +1463,16 @@ describe("Streamable HTTP MCP", () => {
       projectIds: [s.foreign.id],
     })) as { id: string };
     const { token } = await s.grant({ social: ["read", "write"], conversation: ["read", "write"] });
-    const call = async (name: string, args: object) =>
-      (await s.send(token, "tools/call", { name, arguments: args })).body.result;
-    expect(JSON.parse((await call("social_accounts_list", {})).content[0].text)).toEqual([]);
-    expect((await call("social_capabilities_get", { accountId: account.id })).isError).toBe(true);
-    expect((await call("social_accounts_list", { actorId: "owner" })).isError).toBe(true);
-    const send = await call("social_replies_send", { id: "already-approved-draft" });
+    const call = async (id: string, args: object) => (await s.call(token, id, args)).body.result;
+    expect(JSON.parse((await call("social:accounts.list", {})).content[0].text)).toEqual([]);
+    expect((await call("social:capabilities.get", { accountId: account.id })).isError).toBe(true);
+    expect((await call("social:accounts.list", { actorId: "owner" })).isError).toBe(true);
+    const send = await call("social:replies.send", { id: "already-approved-draft" });
     expect(send.isError).toBe(true);
-    expect(send.content[0].text).toMatch(/Owner approval/);
-    const ui = await call("conversation_ui_tools_open", { tab: "logs", placement: "right" });
+    expect(send.content[0].text).toMatch(/Unknown or unavailable tool ID/);
+    const ui = await call("conversation:ui.tools.open", { tab: "logs", placement: "right" });
     expect(ui.isError).toBe(true);
-    expect(ui.content[0].text).toMatch(/session/);
+    expect(ui.content[0].text).toMatch(/Unknown or unavailable tool ID/);
     expect(JSON.stringify(ui)).not.toContain(token);
     // A token cannot grow its own scope through the original host RPC.
     expect((await s.rpc("mcp.tokens.revoke", { id: "any" }, token)).status).toBe(401);
@@ -1004,21 +1481,16 @@ describe("Streamable HTTP MCP", () => {
   it("uses the existing project note service for external writes and reads", async () => {
     const s = await setup();
     const { token } = await s.grant({ conversation: ["read", "write"] });
-    const created = await s.send(token, "tools/call", {
-      name: "conversation_notes_create",
-      arguments: { id: "external-note", title: "HTTP", body: "Project-scoped note" },
+    const created = await s.call(token, "conversation:notes.create", {
+      id: "external-note",
+      title: "HTTP",
+      body: "Project-scoped note",
     });
     expect(created.body.result.isError, JSON.stringify(created.body)).toBeUndefined();
-    const read = await s.send(token, "tools/call", {
-      name: "conversation_notes_read",
-      arguments: { id: "external-note" },
-    });
+    const read = await s.call(token, "conversation:notes.read", { id: "external-note" });
     expect(JSON.parse(read.body.result.content[0].text).body).toBe("Project-scoped note");
     const foreign = await s.grant({ conversation: ["read"] }, s.foreign.id);
-    const denied = await s.send(foreign.token, "tools/call", {
-      name: "conversation_notes_read",
-      arguments: { id: "external-note" },
-    });
+    const denied = await s.call(foreign.token, "conversation:notes.read", { id: "external-note" });
     expect(denied.body.result.isError).toBe(true);
   });
 

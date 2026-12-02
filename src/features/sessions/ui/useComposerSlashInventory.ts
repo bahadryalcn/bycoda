@@ -53,7 +53,7 @@ export function useComposerSlashInventory(input: {
   /** The chat's Host runs these modes. Operator is picked in the Mode menu, so it isn't listed. */
   remoteOperator?: boolean;
   remoteOrchestrator?: boolean;
-  /** The chat runs on this computer, whose MCP servers the picker lists. */
+  /** The chat has a local or registered remote project whose Host can list MCP servers. */
   mcpHere?: boolean;
   /** This chat can take side questions right now, so the menu offers `/btw`. */
   sideQuestions?: boolean;

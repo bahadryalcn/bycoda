@@ -77,6 +77,7 @@ import {
 } from "./workspace-text-upload";
 import { inspectConversationPath } from "../conversation/conversation-file-mutations";
 import { migrateSkillPolicy, setSkillEnabled } from "../skills/skill-policy";
+import { listSkillStartCosts } from "../skills/skill-start-cost";
 import {
   installCatalogSkill,
   parseSkillInstallRequest,
@@ -168,6 +169,7 @@ export const WORKSPACE_COMMANDS = [
   "replace_project",
   "cancel_project_search",
   "list_skills",
+  "list_skill_start_costs",
   "list_claude_commands",
   "skill_export",
   "skill_delete",
@@ -687,6 +689,10 @@ export class WorkspaceCommands {
           input.disabledPaths,
           input.provider,
           input.withStatus,
+        );
+      case "list_skill_start_costs":
+        return await listSkillStartCosts(
+          input.cwd === "" ? null : (await this.existing(input.cwd, true)).path,
         );
       case "skill_policy_get":
         return migrateSkillPolicy(input.legacyDisabledPaths);

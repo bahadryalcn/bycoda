@@ -14,10 +14,12 @@ import {
   newEditorWorkspaceTab,
   newFileTab,
   newPlanTab,
+  newIntegrationTab,
   openEditorTab,
   openWorkspaceFile,
   type WorkspaceTab,
 } from "../../../features/workspace/model/layout";
+import type { ChatIntegrationTarget } from "../../../shared/model/integrationLinks";
 import {
   rememberOpenedFile,
   resolveFileOpenRequest,
@@ -54,6 +56,7 @@ export interface EditorFileOpen {
     ]
   ) => void;
   onOpenPlan: (sessionId: string, blockId: string) => void;
+  onOpenIntegration: (target: ChatIntegrationTarget, cwd?: string) => void;
 }
 
 /** Opens files and plans in the editor, either in the active tab or in a workspace file tab. */
@@ -245,8 +248,23 @@ export function useEditorFileOpen(deps: EditorFileOpenDeps): EditorFileOpen {
     [activeTabId, sessionsRef, tabsRef, setTabs, setComposerFocused],
   );
 
+  const onOpenIntegration = useCallback(
+    (target: ChatIntegrationTarget, cwd?: string) => {
+      const tabId = activeTabIdRef.current;
+      const file = newIntegrationTab(target, cwd || ".");
+      setTabs((previous) =>
+        previous.map((tab) =>
+          tab.id === tabId ? openEditorTab(tab, file, { split: "right" }) : tab,
+        ),
+      );
+      setProjectTerminalFocused(false);
+      setComposerFocused(false);
+    },
+    [activeTabIdRef, setTabs, setProjectTerminalFocused, setComposerFocused],
+  );
+
   useExternalFileDrop(onOpenFile);
-  return { onOpenFile, onOpenPlan };
+  return { onOpenFile, onOpenPlan, onOpenIntegration };
 }
 
 function preserveOpenFocus(previous: WorkspaceTab[], next: WorkspaceTab[]): WorkspaceTab[] {

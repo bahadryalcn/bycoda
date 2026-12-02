@@ -114,7 +114,7 @@ export function collectWorkspaceSnapshot(
       .filter((id) => !keptIds.has(id)),
   );
   const snapshot = withoutInternalWorkspaceSessions({
-    tabs: withoutAgentTabs(kept)
+    tabs: withoutTransientDocuments(kept)
       .map(sanitizeTab)
       .filter((tab): tab is WorkspaceTab => tab != null),
     sessions: sessions
@@ -187,17 +187,18 @@ function parseProjectReturnTargets(raw: unknown): ProjectReturnMemory {
 }
 
 /**
- * Agent tabs watch a live worker, and a run does not outlive the window that
- * started it. Dropping them in `sanitizeFile` would strand an empty pane and
+ * Agent and work-item tabs keep their current window's context. Dropping
+ * them in `sanitizeFile` would strand an empty pane and
  * cost the whole workspace tab on restore, so the pane is closed here instead.
  */
-function withoutAgentTabs(tabs: WorkspaceTab[]): WorkspaceTab[] {
+function withoutTransientDocuments(tabs: WorkspaceTab[]): WorkspaceTab[] {
+  const transient = (file: FilePaneTab) => isAgentTab(file) || !!file.integration;
   return tabs.flatMap((tab) => {
-    if (!tab.editorPanes.some((pane) => pane.files.some(isAgentTab))) return [tab];
+    if (!tab.editorPanes.some((pane) => pane.files.some(transient))) return [tab];
     let remaining: WorkspaceTab | null = tab;
     const panes: EditorPane[] = [];
     for (const pane of tab.editorPanes) {
-      const files = pane.files.filter((file) => !isAgentTab(file));
+      const files = pane.files.filter((file) => !transient(file));
       if (files.length === pane.files.length) {
         panes.push(pane);
       } else if (files.length === 0) {
@@ -633,6 +634,7 @@ function sanitizePane(raw: unknown): EditorPane | null {
 function sanitizeFile(raw: unknown): FilePaneTab | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Record<string, unknown>;
+  if ("integration" in value || "workItem" in value) return null;
   if (typeof value.id !== "string" || !value.id) return null;
   if (typeof value.path !== "string" || !value.path) return null;
   if (typeof value.cwd !== "string" || !value.cwd) return null;

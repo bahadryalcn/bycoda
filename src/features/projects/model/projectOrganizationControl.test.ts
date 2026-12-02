@@ -6,12 +6,7 @@ import {
   type ProjectOrganizationSnapshot,
   type ProjectOrganizationStatus,
 } from "./projectOrganizationControl";
-import {
-  loadProjectGroups,
-  saveProjectGroups,
-  setProjectGroupAssignment,
-  type ProjectGroup,
-} from "./projectGroups";
+import { loadProjectGroups, saveProjectGroups, setProjectGroupAssignment } from "./projectGroups";
 import { rememberProject, saveProjectRailOrder, loadProjectRailOrder } from "./recents";
 import { loadCustomTabGroupLabels } from "../../workspace/model/tabGroups";
 import { projectKey, pathKey } from "../../../shared/lib/paths";
@@ -19,13 +14,12 @@ import { loadSessionFolders, saveSessionFolders } from "../../sessions/model/ses
 import { loadSessionOrder } from "../../sessions/model/sessionOrder";
 import type { SessionSummary } from "../../sessions/data/sessionStore";
 const privacy = vi.hoisted(() => ({
-  groups: [] as ProjectGroup[],
   lockedGroups: new Set<string>(),
   lockedProjects: new Set<string>(),
 }));
 vi.mock("../../group-lock/model/groupLock", () => ({
   getGroupLockView: () => ({
-    groups: privacy.groups,
+    groups: loadProjectGroups(),
     lock: { lockedGroupIds: privacy.lockedGroups, lockedProjectKeys: privacy.lockedProjects },
   }),
 }));
@@ -36,7 +30,6 @@ const summaries = [
 ] as SessionSummary[];
 beforeEach(() => {
   localStorage.clear();
-  privacy.groups = [];
   privacy.lockedGroups.clear();
   privacy.lockedProjects.clear();
   rememberProject("/alpha");
@@ -45,8 +38,14 @@ beforeEach(() => {
 function fixture() {
   let valid = true;
   let operation = 0;
+  let sessions = summaries;
   const control = createProjectOrganizationControl({
-    sessions: async () => summaries,
+    sessions: async () => sessions,
+    renameSession: async (sessionId, title) => {
+      sessions = sessions.map((session) =>
+        session.id === sessionId ? { ...session, title } : session,
+      );
+    },
     salt: () => "private-window-salt",
     hash: async (value) => createHash("sha256").update(value).digest("hex"),
   });
@@ -79,6 +78,93 @@ function fixture() {
     },
   };
 }
+
+it("edits project, group and session folder appearance through the reviewed organization route", async () => {
+  const f = fixture();
+  const group = (await f.patch({ kind: "groupCreate", name: "Design" })).groups.find(
+    (row) => row.name === "Design",
+  )!;
+  await f.patch({ kind: "projectGroup", groupId: group.id });
+  await f.patch({ kind: "projectTag", tag: "personal" });
+  await f.patch({ kind: "projectColor", color: "#5C4EDD" });
+  await f.patch({
+    kind: "railBackground",
+    target: "project",
+    part: "header",
+    value: { color: "#111111", opacity: 35 },
+  });
+  await f.patch({ kind: "groupColor", groupId: group.id, color: 3 });
+  const { folders } = await f.patch({ kind: "folderCreate", name: "Research", sessionIds: ["s1"] });
+  await f.patch({ kind: "folderColor", folderId: folders[0].id, color: "#abcdef" });
+  await f.patch({ kind: "folderIcon", folderId: folders[0].id, icon: "weave" });
+  await f.patch({
+    kind: "folderBackground",
+    folderId: folders[0].id,
+    value: { color: "#111111", opacity: 27 },
+  });
+  const snapshot = await f.patch({ kind: "sessionName", sessionId: "s1", name: "Research notes" });
+  expect(snapshot.appearance).toMatchObject({
+    color: "#5c4edd",
+    tag: "personal",
+    railBackground: { header: { color: "#111111", opacity: 35 } },
+  });
+  expect(snapshot.groups).toContainEqual(expect.objectContaining({ id: group.id, color: 3 }));
+  expect(snapshot.folders[0].color).toBe("#abcdef");
+  expect(snapshot.folders[0]).toMatchObject({
+    icon: "weave",
+    background: { color: "#111111", opacity: 27 },
+  });
+  expect(snapshot.sessions).toContainEqual(
+    expect.objectContaining({ id: "s1", title: "Research notes" }),
+  );
+});
+
+it("reads and changes the appearance of one visible conversation without touching its siblings", async () => {
+  const f = fixture();
+  await f.patch({ kind: "sessionColor", sessionId: "s1", color: "#2288DD" });
+  await f.patch({ kind: "sessionTag", sessionId: "s1", tag: "work" });
+  const styled = await f.patch({
+    kind: "sessionRowBackground",
+    sessionId: "s1",
+    value: {
+      color: "#222255",
+      opacity: 25,
+    },
+  });
+  expect(styled.sessions[0].appearance).toMatchObject({
+    color: "#2288dd",
+    tag: "work",
+    railBackground: { color: "#222255", opacity: 25 },
+  });
+  expect(styled.sessions[1].appearance).toBeUndefined();
+  const denied = await f.control(f.context, "organization.patch", {
+    expectedRevision: styled.revision,
+    operationId: "foreign-session",
+    change: { kind: "sessionColor", sessionId: "foreign", color: 2 },
+  });
+  expect(denied).toMatchObject({ state: "failed" });
+  const reset = await f.patch({ kind: "sessionColor", sessionId: "s1", color: null });
+  expect(reset.sessions[0].appearance).toMatchObject({ tag: "work" });
+  expect(reset.sessions[0].appearance?.color).toBeUndefined();
+});
+
+it("refuses an asset source outside the working directory", async () => {
+  const f = fixture();
+  const { revision } = await f.read();
+  for (const [index, path] of [
+    "../logo.png",
+    "C:/private/logo.png",
+    "/private/logo.png",
+  ].entries()) {
+    const result = await f.control(f.context, "organization.patch", {
+      expectedRevision: revision,
+      operationId: `escape-${index}`,
+      change: { kind: "projectLogo", path },
+    });
+    expect(result).toMatchObject({ state: "failed" });
+  }
+  expect((await f.read()).appearance.customLogo).toBe(false);
+});
 it("binds Room organization writes to the explicit project and current authority", async () => {
   const f = fixture();
   const context = {
@@ -115,7 +201,6 @@ it("returns current-project canonical metadata and explicitly optimistic revisio
     { id: "public", name: "Public", collapsed: false },
     { id: "private", name: "Secret group", collapsed: false },
   ]);
-  privacy.groups = loadProjectGroups();
   privacy.lockedGroups.add("private");
   saveSessionFolders("/alpha", [
     { id: "folder", name: "Own folder", sessionIds: ["s1", "foreign"], collapsed: true },
@@ -132,7 +217,6 @@ it("returns current-project canonical metadata and explicitly optimistic revisio
 });
 it("reuses display labels and group assignment/names while preserving unrelated metadata", async () => {
   saveProjectGroups([{ id: "g", name: "Before", collapsed: true, customColor: "#123456" }]);
-  privacy.groups = loadProjectGroups();
   const f = fixture();
   expect((await f.patch({ kind: "projectName", name: "Readable project" })).name).toBe(
     "Readable project",
@@ -159,7 +243,6 @@ it("moves project/group order in visible slots while private entries retain thei
     { id: "hidden", name: "Hidden", collapsed: true },
     { id: "c", name: "C", collapsed: false },
   ]);
-  privacy.groups = loadProjectGroups();
   privacy.lockedGroups.add("hidden");
   setProjectGroupAssignment("/alpha", "c");
   await f.patch({ kind: "groupMove", step: "up" });
@@ -272,7 +355,6 @@ it("reprojects receipt snapshots after another group becomes private and refuses
     { id: "public", name: "Public", collapsed: false },
     { id: "later-private", name: "Later private", collapsed: false },
   ]);
-  privacy.groups = loadProjectGroups();
   const f = fixture();
   const preview = await f.read();
   const input = {

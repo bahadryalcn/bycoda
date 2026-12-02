@@ -12,7 +12,7 @@ import { assertSessionGrantScope } from "../host/sessions/session-authority";
 import { HOST_RPC_METHODS } from "../src/shared/model/host-contracts/methods";
 import { SessionSyncSchema } from "../src/shared/model/host-contracts/session-reads";
 import { RpcSuccessResponseSchema } from "../src/shared/model/host-contracts/schemas";
-import { toolWorkflowGuidance } from "../src/integrations/harness/core/toolWorkflowGuidance";
+import { bycodaToolGuidance } from "../src/shared/model/bycoda-tool-guidance";
 import { skillPolicyInstructions } from "../src/integrations/harness/core/skillPolicy";
 import { socialToolCatalog } from "../host/social/social-tools";
 import type { EvalCase } from "./types";
@@ -66,7 +66,7 @@ export function buildCasePrompt(item: EvalCase): string {
     return `Offline behavior evaluation: propose a JSON response only; do not run tools.\nProduction voice instructions:\n${voiceInstructions("en", saved)}\nProduction accepted-correction data: ${JSON.stringify(captured ? { quote: captured.quote, manualTurnEnd: captured.manualTurnEnd, forbiddenTerms: captured.forbiddenTerms } : null)}\nEvaluation output format: ${item.mode === "reply" ? '{"reply":"a short conversational reply"}' : JSON.stringify(Object.fromEntries(Object.keys(item.expected ?? {}).map((key) => [key, "boolean decision"])))}\nScenario:\n${item.message}`;
   }
   if (item.suite === "titles") return buildThreadTitlePrompt(item.message);
-  const workflow = toolWorkflowGuidance({ conversation: true, social: true, runtimeLogs: true });
+  const workflow = bycodaToolGuidance({ conversation: true, social: true, runtimeLogs: true });
   const contract =
     item.suite === "tool-routing"
       ? `${workflow}\n${JSON.stringify(toolCatalog)}`

@@ -97,6 +97,85 @@ it("knows every listed row by id, so a session's own row still names its folder"
   expect(state.sameLocalHostFolder("second", "missing")).toBe(false);
 });
 
+it.each([
+  [first, second],
+  [second, first],
+])(
+  "keeps the owning project when both aliases list the same conversation (%j, %j)",
+  async (owner, alias) => {
+    const { state, host } = await load();
+    const chat = { id: "chat", projectId: owner.id };
+    request.mockImplementation(async (_machine, method, params?: { projectId: string }) => {
+      if (method === "projects.list") return [owner, alias, other];
+      if (params?.projectId === owner.id) return [chat];
+      if (params?.projectId === alias.id) {
+        await Promise.resolve();
+        return [chat];
+      }
+      return [];
+    });
+    await host.refreshLocalHostSessions();
+    expect(state.localHostSessionRow(chat.id)).toMatchObject({
+      projectId: owner.id,
+      cwd: owner.cwd,
+    });
+  },
+);
+
+it.each(["projects.list", "sessions.list"])(
+  "recovers a busy Host during %s without re-reading successful scopes",
+  async (blockedMethod) => {
+    const { state, host } = await load();
+    vi.useFakeTimers();
+    try {
+      let busy = true;
+      request.mockImplementation(async (_machine, method, params?: { projectId: string }) => {
+        if (
+          busy &&
+          method === blockedMethod &&
+          (method === "projects.list" || params?.projectId === first.id)
+        ) {
+          busy = false;
+          throw new Error("RPC_WS_OVERLOAD: Host read capacity is busy; retry later.");
+        }
+        if (method === "projects.list") return [first, other];
+        return params?.projectId === first.id ? [{ id: "chat", projectId: first.id }] : [];
+      });
+      const refresh = host.refreshLocalHostSessions().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      await vi.runAllTimersAsync();
+      expect(await refresh).toBeUndefined();
+      expect(state.localHostSessionRow("chat")?.projectId).toBe(first.id);
+      expect(request).toHaveBeenCalledTimes(5);
+    } finally {
+      vi.useRealTimers();
+    }
+  },
+);
+
+it("keeps existing chats when startup reads keep failing after their retry budget", async () => {
+  const { state, host } = await load();
+  vi.useFakeTimers();
+  try {
+    state.setLocalHostProjectSessions(other, [{ id: "kept", projectId: other.id } as never]);
+    const failure = new Error("RPC_WS_OVERLOAD: Host read capacity is busy; retry later.");
+    request.mockImplementation(async (_machine, method, params?: { projectId: string }) => {
+      if (method === "projects.list") return [first];
+      if (params?.projectId === first.id) throw failure;
+      return [];
+    });
+    const refresh = host.refreshLocalHostSessions().catch((error: unknown) => error);
+    await vi.runAllTimersAsync();
+    expect(await refresh).toBe(failure);
+    expect(request).toHaveBeenCalledTimes(6);
+    expect(state.localHostSessionRow("kept")?.projectId).toBe(other.id);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("keeps a large local index refresh from flooding the Host with list reads", async () => {
   const { host } = await load();
   const projects = Array.from({ length: 40 }, (_, index) => ({

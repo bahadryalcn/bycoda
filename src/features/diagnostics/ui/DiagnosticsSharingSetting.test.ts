@@ -45,4 +45,5 @@ it("asks for the note in a dialog and sends it with the manual trigger", async (
   typeNote("Original problem");
   await press("Review report");
   expect(send).toHaveBeenCalledWith({ trigger: "manual", note: "Original problem" });
+  expect(container.textContent).not.toContain("Diagnostic logs sent");
 });

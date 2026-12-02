@@ -237,7 +237,7 @@ export function createUsageLimitFailover(ports: UsageLimitFailoverPorts) {
   const run = async (id: string) => {
     const value = await store.session(id);
     const limit = value.session.usageLimit;
-    if (!limit || limit.recoveryFrom) return;
+    if (!limit || limit.recoveryFrom || limit.reason === "model-credits") return;
     const origin = failoverAccountKey(value.session.harness, value.session.providerAccountId);
     limited.hold(origin, Date.now(), limit.resetsAt);
     const defaults = await readHostAgentDefaults(store);

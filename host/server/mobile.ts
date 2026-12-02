@@ -19,7 +19,9 @@ export function createMobileRuntime(
     | "mcpHub"
     | "social"
     | "conversationAccess"
+    | "conversationDesktop"
     | "conversationDelegation"
+    | "conversationSecrets"
     | "runtimeLogAccess"
     | "runtimeLogs"
     | "refreshLogSources"
@@ -144,7 +146,10 @@ export function createMobileRuntime(
     store: dependencies.engine.store,
     social: dependencies.social,
     conversationAccess: dependencies.conversationAccess,
+    conversationDesktop: dependencies.conversationDesktop,
     agentRole: (sessionId) => dependencies.conversationDelegation.agentRole(sessionId),
+    redactProjectResult: (projectId, value) =>
+      dependencies.conversationSecrets.redact(projectId, value),
     runtimeLogAccess: dependencies.runtimeLogAccess,
     runtimeLogs: dependencies.runtimeLogs,
     refreshLogSources: dependencies.refreshLogSources,

@@ -3,7 +3,10 @@
 A clean working tree shows a centered check icon above its empty-state message.
 If a file is committed or restored while its diff is open, the comparison clears
 and the editor keeps any unsaved text.
-If the branch has diverged, the panel keeps the divergence message and uses a branch icon.
+If the branch has diverged from its upstream, the panel keeps the divergence message and uses a branch icon.
+Incoming and outgoing counts compare a branch with its configured upstream.
+For a branch awaiting publication, the action is **Publish Branch**. **All clean**
+describes the uncommitted files in the working tree.
 
 The sidebar's **Changes** tab opens source control. Its caption hides when the
 icon and change counts need the available space. **Generate commit message**
@@ -74,6 +77,8 @@ With one worktree selected, the Changes header is a single row: a `folder · bra
 picker leads, with refresh, worktree management and the Git menu at the end. The panel
 has no Worktrees or Branches tabs. A branch checked out in another worktree appears under
 **In a worktree** with a worktree badge; selecting it opens that worktree.
+When the branch list scrolls, **New branch** and **New branch from…** stay
+visible below the list.
 
 When a conversation's worktree folder is gone, the composer offers to continue in the
 project folder's current branch or choose another worktree. The conversation and draft

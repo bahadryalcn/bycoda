@@ -10,7 +10,10 @@ import {
   type ManagementAction,
 } from "./conversation-management-tools";
 import { validateConversationTool, conversationToolCatalog } from "./conversation-tools";
-import { voiceThreadToolAllowed } from "../../src/shared/model/voiceToolScope";
+import {
+  voiceGlobalToolAllowed,
+  voiceThreadToolAllowed,
+} from "../../src/shared/model/voiceToolScope";
 
 const principal = {
   kind: "assistant-thread" as const,
@@ -37,6 +40,29 @@ function fixture() {
   return { receipts, execute, approve, ports, tools: new ConversationManagementTools(ports) };
 }
 describe("management authority and uncertain delivery", () => {
+  it("allows global registration only as a reviewed write with a stable operation ID", async () => {
+    const f = fixture();
+    const action = "projects.organization.register";
+    const input = { requestId: "register", mode: "existing", path: "C:/projects/design" };
+    const source: GlobalManagementPrincipal = {
+      kind: "assistant-thread",
+      threadId: "room",
+      environmentId: "host",
+    };
+    const tools = new ConversationManagementTools<ManagementAction, GlobalManagementPrincipal>(
+      f.ports,
+    );
+    expect(voiceGlobalToolAllowed("conversation", action)).toBe(true);
+    expect(MANAGEMENT_READS.has(action)).toBe(false);
+    expect(() => validateConversationTool(action, { ...input, approved: true })).toThrow(
+      "protected",
+    );
+    await tools.call(action, input, source, async () => true);
+    await tools.call(action, input, source, async () => true);
+    expect(f.approve).toHaveBeenCalledOnce();
+    expect(f.execute).toHaveBeenCalledOnce();
+    expect(f.approve.mock.calls[0][0]).toMatchObject({ action, input });
+  });
   it("records who admitted an operation that skipped the prompt in its receipt", async () => {
     for (const approvedBy of ["sessionFullAccess", "standingConsent", "forged", undefined]) {
       const f = fixture();

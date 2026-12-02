@@ -11,6 +11,7 @@ const labels: Record<RecoveryStatus, string> = {
   unknown: "Status not verified",
   unavailable: "Session unavailable",
   failed: "Failed",
+  "usage-limited": "Usage limit reached",
   retrying: "Retrying",
 };
 
@@ -23,6 +24,7 @@ const tones: Record<RecoveryStatus, StatusTextTone> = {
   unknown: "idle",
   unavailable: "idle",
   failed: "failed",
+  "usage-limited": "needs-you",
   retrying: "needs-you",
 };
 

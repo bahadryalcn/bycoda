@@ -50,6 +50,14 @@ it("tells a folder from a file and a missing path", async () => {
   ).toEqual([
     { exists: true, isDir: true },
     { exists: true, isDir: false },
-    { exists: false, isDir: false },
+    { exists: false, isDir: false, missing: true },
   ]);
+});
+
+it("leaves the missing status unknown when metadata cannot be read", async () => {
+  vi.mocked(statFiles).mockRejectedValueOnce(new Error("offline"));
+  await expect(chatPathInfo("remote://office/work/report.pdf")).resolves.toEqual({
+    exists: false,
+    isDir: false,
+  });
 });

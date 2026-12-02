@@ -368,6 +368,20 @@ it("lists every kind of the common log with its label and opens a background tar
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
 
+it("does not offer to open a conversation for an untargeted model catalog warning", () => {
+  localStorage.setItem(
+    NOTIFICATION_HISTORY_KEY,
+    JSON.stringify([logEntry({ title: "Couldn’t load models from This computer (local sync)." })]),
+  );
+  const onOpenHistorySession = vi.fn(async () => false);
+  act(() => renderWith([], { onOpenHistorySession }));
+  openHistory();
+  expandRow(historyRows()[0]);
+  expect(rowButton(historyRows()[0], "Open")).toBeUndefined();
+  expect(rowButton(historyRows()[0], "Dismiss")).toBeDefined();
+  expect(onOpenHistorySession).not.toHaveBeenCalled();
+});
+
 it("shows a background row without an open action when nothing can open it", () => {
   localStorage.setItem(
     NOTIFICATION_HISTORY_KEY,

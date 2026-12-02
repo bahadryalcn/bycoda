@@ -177,6 +177,7 @@ describe("ActivityDock", () => {
     const row = container.querySelector<HTMLButtonElement>('[data-dock-agent="a1"]')!;
     expect(row.getAttribute("data-dock-agent-state")).toBe("done");
     expect(row.getAttribute("aria-label")).toContain("Done");
+    expect(row.querySelector("[data-subagent-state]")?.textContent).not.toContain("Done");
     expect(row.querySelector("[data-subagent-identity]")?.textContent).toContain(
       "Completed review",
     );
@@ -199,6 +200,7 @@ describe("ActivityDock", () => {
     act(() => container.querySelector<HTMLButtonElement>("button[data-dock-toggle]")?.click());
     const row = dock()!.querySelector('[data-dock-agent="a1"]')!;
     expect(row.getAttribute("aria-label")).toContain("Running");
+    expect(row.querySelector("[data-subagent-state]")?.textContent).not.toContain("Running");
     expect(row.querySelector("[data-subagent-state]")?.textContent).toContain("×1");
     expect(row.getAttribute("aria-label")).toContain("2 steps, 1 failed");
 
