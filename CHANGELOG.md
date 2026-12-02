@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.43]
+
+### Added
+
+- Antigravity runs over its new `agy acp` mode when the installed CLI offers it, and then supports Steer like the other providers.
+
+### Changed
+
+- A message waiting to steer shows in the conversation as a faded sent message with "Steers when ready" under it, instead of in the queue.
+- Pasted or copied attachment references open from the files this app already holds.
+- Work Repeats is now Automations, and assistant and voice settings are grouped again.
+- Project secrets carry the project prefix, and each environment name points to its own secret.
+- Theme previews stay inactive until you choose Apply, and you can save a theme on its own.
+- Quota and unavailable-provider errors keep the provider's own message, and a commit message that could not be generated is reported as not sent.
+
+### Fixed
+
+- A pending approval ends when its conversation moves to another window.
+- Full CI runs take about 37 minutes instead of 55.
+
 ## [0.7.42]
 
 ### Added
