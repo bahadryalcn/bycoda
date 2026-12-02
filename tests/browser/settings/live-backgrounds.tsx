@@ -60,8 +60,8 @@ function Fixture() {
         }
       >
         <LiveBackgroundLayer
+          effect={effect}
           active={active}
-          visible
           speech={speaking ? speech : -1}
           activity={speaking ? speech : -1}
         />

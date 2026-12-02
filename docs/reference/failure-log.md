@@ -74,7 +74,9 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
   behavior. The next release stopped until all of them were fixed.
 - **Rule:** Run `pnpm check:preflight` and the tests of every changed feature
   before committing to main, as AGENTS.md "Integration" requires. When a change
-  removes or renames behavior on purpose, update its tests in the same commit.
+  removes or renames behavior on purpose, update its tests in the same commit,
+  including the browser specs and fixtures of that screen (`pnpm check:plan`
+  lists them). Updating only the unit tests left 11 browser suites red in CI.
   A gate result printed through a pipe (`cmd | tail && git commit`) does not stop
   the commit; check the gate's own exit code.
 

@@ -237,8 +237,10 @@ for (const theme of ["dark", "light"]) {
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await page.getByRole("button", { name: "Notifications", exact: true }).click();
       await expect(panel.locator(".approval-toast")).toHaveCount(2);
-      // Clearing history lives in the options popover, not the sheet header.
-      await expect(page.getByRole("button", { name: "Clear all", exact: true })).toHaveCount(0);
+      // Every option is a header icon in one toolbar; there is no separate options popover.
+      const toolbar = panel.getByRole("group", { name: "Notification options", exact: true });
+      await expect(toolbar.getByRole("button", { name: "Clear all", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Notification options" })).toHaveCount(0);
       await expect(panel.getByText(/What this app announced/)).toHaveCount(0);
       // Only a problem carries a glyph; finished rows have no "Finished" label. The tone lives on
       // the icon slot.
@@ -269,25 +271,20 @@ for (const theme of ["dark", "light"]) {
       await page.screenshot({
         path: `temp/verification/2026-11-11-notification-center/${theme}-${width}.png`,
       });
-      await page.getByRole("button", { name: "Notification options", exact: true }).click();
-      await page.getByRole("button", { name: "Clear all", exact: true }).click();
+      // The clear question replaces the toolbar in place; Cancel brings the toolbar back.
+      await toolbar.getByRole("button", { name: "Clear all", exact: true }).click();
       await expect(page.getByRole("button", { name: "Clear", exact: true })).toBeVisible();
+      await expect(toolbar).toHaveCount(0);
       expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
       await page.screenshot({
         path: `temp/verification/2026-11-11-notification-center/confirm-${theme}-${width}.png`,
       });
       await page.getByRole("button", { name: "Cancel", exact: true }).click();
-      const settings = page.getByRole("region", { name: "Notification options", exact: true });
-      const toggle = settings.getByRole("switch", { name: "Show request popups", exact: true });
+      await expect(toolbar).toBeVisible();
+      const toggle = toolbar.getByRole("button", { name: "Show request popups", exact: true });
       await toggle.click();
-      await expect(toggle).toHaveAttribute("aria-checked", "false");
+      await expect(toggle).toHaveAttribute("aria-pressed", "false");
       await expect(panel).toBeVisible();
-      await page.keyboard.press("Escape");
-      await expect(settings).toHaveCount(0);
-      await expect(panel).toBeVisible();
-      await expect(
-        page.getByRole("button", { name: "Notification options", exact: true }),
-      ).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(panel).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeFocused();
@@ -303,9 +300,8 @@ test("empty state, persisted preferences and clearing history", async ({ page })
   await expect(
     page.getByRole("region", { name: "Notifications", exact: true }).getByRole("article").first(),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Notification options", exact: true }).click();
-  await page.getByRole("switch", { name: "Show request popups", exact: true }).click();
-  // Clearing asks in place, in the options popover, and only empties it once the write is confirmed.
+  await page.getByRole("button", { name: "Show request popups", exact: true }).click();
+  // Clearing asks in place, in the sheet header, and only empties it once the write is confirmed.
   await page.getByRole("button", { name: "Clear all", exact: true }).click();
   // A press right after the question opens is its own tail, not an answer.
   await page.waitForTimeout(400);
@@ -316,15 +312,11 @@ test("empty state, persisted preferences and clearing history", async ({ page })
   await expect(page.getByText("All clear", { exact: true })).toBeVisible();
   await page.reload();
   await page.getByRole("button", { name: "Notifications", exact: true }).click();
-  await page.getByRole("button", { name: "Notification options", exact: true }).click();
   await expect(
-    page.getByRole("switch", { name: "Show request popups", exact: true }),
-  ).toHaveAttribute("aria-checked", "false");
-  await page.getByRole("button", { name: "Notifications", exact: true }).click();
-  await page.getByRole("button", { name: "Notifications", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Notification options", exact: true })).toHaveCount(
-    0,
-  );
+    page.getByRole("button", { name: "Show request popups", exact: true }),
+  ).toHaveAttribute("aria-pressed", "false");
+  // An empty history offers nothing to clear.
+  await expect(page.getByRole("button", { name: "Clear all", exact: true })).toHaveCount(0);
 });
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800]) {
@@ -357,24 +349,21 @@ for (const theme of ["light", "dark"])
 
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800]) {
-    test(`options popover rows share one inset ${theme} ${width}`, async ({ page }) => {
+    test(`header options share one icon row ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`/tests/browser/notifications/notifications.html?theme=${theme}`);
       await page.getByRole("button", { name: "Notifications", exact: true }).click();
-      await page.getByRole("button", { name: "Notification options", exact: true }).click();
-      const settings = page.getByRole("region", { name: "Notification options", exact: true });
-      const box = async (role: "switch" | "button", name: string, text = false) => {
-        const control = settings.getByRole(role, { name, exact: true });
-        return (await (text ? control.getByText(name, { exact: true }) : control).boundingBox())!;
-      };
-      // Text rows share one inset; the bordered Clear all starts at the rows' own edge.
-      const switchText = (await box("switch", "Show request popups", true)).x;
-      expect(Math.abs(switchText - (await box("button", "Hide all popups", true)).x)).toBeLessThan(
-        2,
-      );
-      const rowEdge = (await box("button", "Hide all popups")).x;
-      expect(Math.abs(rowEdge - (await box("button", "Clear all")).x)).toBeLessThan(2);
+      const settings = page.getByRole("group", { name: "Notification options", exact: true });
+      const buttons = settings.getByRole("button");
+      await expect(buttons.first()).toBeVisible();
+      // The options are icon buttons on one line: same top, same height, no wrapped row.
+      const boxes = await Promise.all((await buttons.all()).map(async (b) => b.boundingBox()));
+      expect(boxes.length).toBeGreaterThanOrEqual(2);
+      for (const box of boxes) {
+        expect(Math.abs(box!.y - boxes[0]!.y)).toBeLessThan(2);
+        expect(Math.abs(box!.height - boxes[0]!.height)).toBeLessThan(2);
+      }
       await settings.screenshot({
         path: `temp/verification/2026-11-26-notification-options/options-${theme}-${width}.png`,
       });

@@ -271,9 +271,6 @@
       "feature-typography": 3,
       "surface-style": 11
     },
-    "src/features/settings/ui/appearance/controls/TranscriptPreview.tsx": {
-      "inline-style-property": 1
-    },
     "src/features/social/ui/accounts/accounts.css": {
       "shared-internal-selector": 2
     },
@@ -340,7 +337,7 @@
       "shared-internal-selector": 6
     },
     "src/features/tasks/ui/task-board.css": {
-      "shared-internal-selector": 4
+      "shared-internal-selector": 2
     },
     "src/features/tasks/ui/task-detail.css": {
       "shared-internal-selector": 5

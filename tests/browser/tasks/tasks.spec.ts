@@ -327,9 +327,11 @@ for (const width of [1280, 800])
         ).taskFixtureDisconnectSprintServer(),
       );
       await page.clock.fastForward(16_000);
-      const offlineSprint = page.getByRole("button", { name: /^Mac sprint\b/ });
+      // Sprints are grouped by state; the state badge heads the group, not each row.
+      const activeSprints = page.getByRole("region", { name: "Active", exact: true });
+      await expect(activeSprints.locator('[data-sprint-state="active"]')).toBeVisible();
+      const offlineSprint = activeSprints.getByRole("button", { name: /^Mac sprint\b/ });
       await expect(offlineSprint).toBeDisabled();
-      await expect(offlineSprint.locator('[data-sprint-state="active"]')).toBeVisible();
       await expect(page.getByRole("button", { name: /^Desktop sprint\b/ })).toBeEnabled();
       await expect(page.getByText(/Fixture sprint server offline/)).toBeVisible();
       await capture("sprint-server-offline");
