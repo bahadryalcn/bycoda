@@ -73,14 +73,35 @@ it("reads the Keychain only on darwin and walks the account fallbacks", async ()
   const calls: string[][] = [];
   const run = async (args: string[]) => {
     calls.push(args);
-    return args.includes("claude-code-user") ? blob : null;
+    return args.includes("-a") ? null : blob;
   };
   expect(await readClaudeKeychain(null, { platform: "win32", run })).toBeNull();
   expect(calls).toEqual([]);
   expect(await readClaudeKeychain(null, { platform: "darwin", run })).toBe(blob);
-  expect(calls[0]).toEqual(["find-generic-password", "-s", "Claude Code-credentials", "-w"]);
-  expect(calls).toHaveLength(3);
+  expect(calls[0]?.slice(0, 4)).toEqual([
+    "find-generic-password",
+    "-s",
+    "Claude Code-credentials",
+    "-a",
+  ]);
+  expect(calls).toContainEqual([
+    "find-generic-password",
+    "-s",
+    "Claude Code-credentials",
+    "-a",
+    "claude-code-user",
+    "-w",
+  ]);
+  expect(calls.at(-1)).toEqual(["find-generic-password", "-s", "Claude Code-credentials", "-w"]);
   expect(claudeKeychainService("/tmp/profile")).toBe("Claude Code-credentials-902e721c");
+});
+
+it("prefers the user's Keychain item over a stale signed-out item under another account", async () => {
+  const stale = JSON.stringify({
+    claudeAiOauth: { accessToken: "", expiresAt: 0 },
+  });
+  const run = async (args: string[]) => (args.includes("-a") ? blob : stale);
+  expect(await readClaudeKeychain(null, { platform: "darwin", run })).toBe(blob);
 });
 
 it("uses a Keychain token for Claude limits and stays quiet when the Keychain is empty", async () => {
