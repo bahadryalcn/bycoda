@@ -312,11 +312,14 @@ export class McpHttp {
 
   private async builtInSessions(cwd?: string) {
     const sessions = [];
+    // A project ID resolves to the stored path and a local request to its real path; compare both resolved.
+    const canonical = (directory: string) => realpath(directory).catch(() => directory);
+    const wanted = cwd ? await canonical(cwd) : undefined;
     for (const [sessionId, observation] of [...this.observations].reverse()) {
       const { projectId, groups } = observation;
-      if (cwd) {
+      if (wanted) {
         const project = await this.options.store.project(projectId).catch(() => undefined);
-        if (!project || (await realpath(project.cwd).catch(() => project.cwd)) !== cwd) continue;
+        if (!project || (await canonical(project.cwd)) !== wanted) continue;
       }
       const session = await this.options.store.session(sessionId).catch(() => undefined);
       if (!session || session.projectId !== projectId) continue;

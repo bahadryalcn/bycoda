@@ -20,8 +20,8 @@ for (const theme of ["light", "dark"])
       });
     });
 
-/** Save state sits beside Save in the toolbar row: the view shell for Markdown, the header for plain files. */
-const saveStatus = (page: Page) => page.locator("[role=status]:not([aria-label])");
+/** The Markdown file toolbar owns save status independently of preview announcements. */
+const saveStatus = (page: Page) => page.locator(".markdown-view-actions").getByRole("status");
 
 test("Ctrl+S distinguishes a saved source from a failed format without claiming failed disk writes were saved", async ({
   page,
