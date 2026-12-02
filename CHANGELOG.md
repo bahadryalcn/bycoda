@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.44]
+
+### Fixed
+
+- After a Host startup failure the app finds the local Host again as soon as it answers, instead of keeping the failure for up to five minutes.
+- Retry after a failed restore checks the saved conversations on the Host again before it reloads the tabs.
+
 ## [0.7.43]
 
 ### Added
