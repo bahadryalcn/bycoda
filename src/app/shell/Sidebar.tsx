@@ -5588,7 +5588,15 @@ function WorkspaceNewSessionButton({
   const shortcut = useKeybindingShortcut("Tab: New");
   const label = t("New session");
   const actions = onChooseProject
-    ? [{ id: "project", label: t("Choose project"), onSelect: onChooseProject }]
+    ? // The lone action opens the project chooser, so the arrow runs it in one click.
+      [
+        {
+          id: "project",
+          label: t("Choose project"),
+          popup: "dialog" as const,
+          onSelect: onChooseProject,
+        },
+      ]
     : [];
   if (onNew && actions.length > 0)
     return (
