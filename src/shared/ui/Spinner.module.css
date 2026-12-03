@@ -11,7 +11,7 @@
   border-inline-end-color: transparent;
   border-radius: 50%;
   vertical-align: middle;
-  animation: rotate var(--motion-spin-duration) linear infinite;
+  animation: rotate var(--motion-spin-duration) var(--motion-step-spin, linear) infinite;
 }
 .spinner[data-size="xs"] {
   --spinner-size: var(--ui-icon-xs, 0.75rem);
@@ -46,7 +46,8 @@
 /* Reduced motion keeps the pending state visible without rotation. */
 @media (prefers-reduced-motion: reduce) {
   .spinner {
-    animation: pulse var(--motion-pulse-duration) var(--motion-ease-standard) infinite;
+    animation: pulse var(--motion-pulse-duration)
+      var(--motion-step-pulse, var(--motion-ease-standard)) infinite;
   }
 }
 @media (forced-colors: active) {

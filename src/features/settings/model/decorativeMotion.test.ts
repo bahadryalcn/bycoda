@@ -245,6 +245,27 @@ describe("high refresh displays", () => {
     expect(backgroundPlaybackEnabled()).toBe(false);
   });
 
+  it("keeps stylesheet decorations at 240 Hz only when both stepped switches are on", () => {
+    subscribe();
+    const root = document.documentElement.dataset;
+    const apply = () => window.dispatchEvent(new CustomEvent(DECORATIVE_MOTION_CHANGE_EVENT));
+    noteDisplayRefreshRate(240);
+    try {
+      root.motionSteppedHighRefresh = "on";
+      apply();
+      expect(root.decorativeMotion).toBe("off");
+      root.motionStepped = "on";
+      apply();
+      expect(root.decorativeMotion).toBe("on");
+      expect(decorativeMotionEnabled()).toBe(false);
+      saveDecorativeMotionEnabled(false);
+      expect(root.decorativeMotion).toBe("off");
+    } finally {
+      delete root.motionStepped;
+      delete root.motionSteppedHighRefresh;
+    }
+  });
+
   it("turns decorative motion off by default at 120 Hz and above unless the user chose it", () => {
     const { listener } = subscribe();
     expect(loadDecorativeMotionEnabled()).toBe(true);

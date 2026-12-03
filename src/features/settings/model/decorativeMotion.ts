@@ -175,7 +175,7 @@ function syncDecorativeMotionAttribute(snapshot?: ReturnType<typeof exposedState
   if (typeof document === "undefined") return;
   const state = snapshot ?? exposedState();
   const root = document.documentElement.dataset;
-  root.decorativeMotion = state.decorative ? "on" : "off";
+  root.decorativeMotion = state.stylesheetDecorative ? "on" : "off";
   // Working rows use stepped effects, so they can follow the capped playback policy.
   root.workingRowMotion = state.capped ? "on" : "off";
   root.windowVisible = state.visible ? "on" : "off";
@@ -189,6 +189,8 @@ function exposedState() {
   const reduced = followSystem && ((media ?? reducedMotionMedia())?.matches ?? false);
   const visible = motionWindowVisible();
   const pauseUnfocused = loadPauseBackgroundsUnfocused();
+  const decorative = preference && !reduced && visible;
+  const capped = (saved ?? DECORATIVE_MOTION_DEFAULT) && !reduced && visible;
   return {
     preference,
     followSystem,
@@ -196,9 +198,19 @@ function exposedState() {
     visible,
     pauseUnfocused,
     backgrounds: visible && !(pauseUnfocused && getWindowState()?.focused === false),
-    decorative: preference && !reduced && visible,
-    capped: (saved ?? DECORATIVE_MOTION_DEFAULT) && !reduced && visible,
+    decorative,
+    capped,
+    // Stepped CSS loops repaint at a capped rate, so they can follow the capped policy. Script
+    // driven decoration reads `decorative` through the hooks and stays as it was.
+    stylesheetDecorative: steppedOnHighRefresh() ? capped : decorative,
   };
+}
+
+/** Prototype opt-in, off by default; the switches are described in styles/stepped-motion.css. */
+function steppedOnHighRefresh(): boolean {
+  if (typeof document === "undefined") return false;
+  const root = document.documentElement.dataset;
+  return root.motionStepped === "on" && root.motionSteppedHighRefresh === "on";
 }
 
 /** Resize and focus bursts re-read the window often; only a real change wakes subscribers. */

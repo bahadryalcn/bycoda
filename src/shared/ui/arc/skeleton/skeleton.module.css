@@ -67,7 +67,8 @@
     background-size: 40vw 100%;
     background-attachment: fixed;
     background-position: -40vw 0;
-    animation: skeleton-shimmer var(--motion-pulse-duration) ease-in-out 11 both;
+    animation: skeleton-shimmer var(--motion-pulse-duration) var(--motion-step-shimmer, ease-in-out)
+      11 both;
   }
   :global(html[data-decorative-motion="off"]) .shape {
     animation: none;
