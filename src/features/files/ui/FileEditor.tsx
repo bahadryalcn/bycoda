@@ -57,6 +57,7 @@ import {
   type GitFileDiffKind,
 } from "../../../platform/tauri/fs";
 import { syncWatchedMtime, watchFile } from "../model/fileWatch";
+import { diffInputs, diffInputsUnchanged, type DiffInputs } from "../model/diffInputs";
 import { displayPath } from "../../../shared/lib/paths";
 import type { EditorNavigation, OpenFileFn } from "../../search/model/search";
 import { MarkdownDocumentPreview } from "../../sessions/public/MarkdownDocumentPreview";
@@ -323,6 +324,11 @@ export function FileEditor({
   const diskTextRef = useRef<string | null>(null);
   /** The Host's stamp of that text (connected machines only); a save sends it as `baseVersion`. */
   const diskVersionRef = useRef<string | undefined>(undefined);
+  /**
+   * Modification time of that text as `statFiles` reports it, when the read could attest it.
+   * A watcher sample with this time is the text already held, so it reloads nothing.
+   */
+  const diskStampRef = useRef<number | null | undefined>(undefined);
   const draftBaselineRef = useRef<string | null>(null);
   const latestDocumentRef = useRef<string | Text | null>(null);
   const eolRef = useRef<LineEnding>("\n");
@@ -523,8 +529,9 @@ export function FileEditor({
   );
 
   const applyDiskContent = useCallback(
-    (raw: string) => {
+    (raw: string, mtimeMs: number | null | undefined) => {
       editorClosure.changed();
+      diskStampRef.current = mtimeMs;
       // CodeMirror documents are LF-only; keep the editor in that convention
       // and restore the file's own line endings on save. Feeding CRLF text
       // into the LF document doubles every line (see editorDoc.ts).
@@ -561,7 +568,7 @@ export function FileEditor({
       const generation = ++loadGeneration.current;
       const edits = editVersion.current;
       try {
-        const { text: content, version } = await readTextFileVersioned(path);
+        const { text: content, version, mtimeMs } = await readTextFileVersioned(path);
         settled.apply(() => {
           if (
             generation !== loadGeneration.current ||
@@ -578,7 +585,10 @@ export function FileEditor({
               content !==
               (recoveryReviewRef.current ? draftBaselineRef.current : diskTextRef.current);
             // Same text under a new stamp (a touch): the draft still rests on this text.
-            if (!pendingDiskRef.current) diskVersionRef.current = version;
+            if (!pendingDiskRef.current) {
+              diskVersionRef.current = version;
+              diskStampRef.current = mtimeMs;
+            }
             setDiskConflict(pendingDiskRef.current);
             return;
           }
@@ -593,7 +603,7 @@ export function FileEditor({
             onDirtyChangeRef.current(path, false);
             setEditorRevision((value) => value + 1);
           }
-          applyDiskContent(content);
+          applyDiskContent(content, mtimeMs);
           if (force) captureDraft(normalizeLineBreaks(content));
         });
       } catch (error: unknown) {
@@ -678,10 +688,12 @@ export function FileEditor({
         verifyLane();
         let actual: string | null = null;
         let diskError: unknown = null;
+        diskStampRef.current = undefined;
         try {
           const disk = await readTextFileVersioned(path);
           actual = disk.text;
           diskVersionRef.current = disk.version;
+          diskStampRef.current = disk.mtimeMs;
         } catch (error) {
           diskError = error;
         }
@@ -712,11 +724,11 @@ export function FileEditor({
         loadedDocumentRef.current = { id: documentId, reloadKey };
         setLoadState({ status: "ready", content: normalizeLineBreaks(payload.diskBaseline) });
       } else {
-        const { text: content, version } = await readTextFileVersioned(path);
+        const { text: content, version, mtimeMs } = await readTextFileVersioned(path);
         if (cancelled || generation !== loadGeneration.current) return;
         diskVersionRef.current = version;
         loadedDocumentRef.current = { id: documentId, reloadKey };
-        settled.apply(() => applyDiskContent(content));
+        settled.apply(() => applyDiskContent(content, mtimeMs));
       }
     })()
       .catch((error: unknown) => {
@@ -785,6 +797,13 @@ export function FileEditor({
       };
     };
 
+    // The exact inputs of the diff on screen: its blob ids and the time of the working-tree
+    // bytes it read. A later listing with the same ids (and an unchanged working file) keeps
+    // the diff instead of reading both sides again.
+    let held: (DiffInputs & { eolDiffers: boolean }) | null = null;
+    // Modification time of the working file the shown diff rests on, for the disk watcher.
+    let heldDiskStamp: number | null | undefined;
+
     // Until a diff has arrived, a load takes the side the Changes panel named
     // and asks git for that diff alone. A later reload follows the file:
     // staging it moves the diff to the staged side instead of leaving an
@@ -800,6 +819,7 @@ export function FileEditor({
         let file = listing?.file;
         if (listing && !file && (!listing.comparable || !dirtyRef.current)) {
           shown = true;
+          held = null;
           // A successful listing already settled the clean view. Fetch the Git
           // baseline if the user edits, before enabling selective staging.
           setGitBase(listing.comparable ? { path, kind: "disk" } : null);
@@ -816,10 +836,24 @@ export function FileEditor({
                 : file?.staged && !file.unstaged
                   ? "staged"
                   : "unstaged";
+        const kept = held;
+        if (file && kept && kept.kind === kind && (await diffInputsUnchanged(kept, path, file))) {
+          if (cancelled || request !== generation) return;
+          const eolOnly = !!(file.staged || file.unstaged) && kept.eolDiffers;
+          setGitBase((current) =>
+            current && current.kind !== "disk" && current.eolOnly !== eolOnly
+              ? { ...current, eolOnly }
+              : current,
+          );
+          setGitSettledPath(path);
+          return;
+        }
+        if (cancelled || request !== generation) return;
         const diff = await gitFileDiff(cwd, relative, kind);
         if (cancelled || request !== generation) return;
         shown = true;
         if (diff.binary || diff.tooLarge || diff.status === "unlisted") {
+          held = null;
           setGitBase(null);
           setGitSettledPath(path);
           return;
@@ -833,6 +867,10 @@ export function FileEditor({
           file = (await listed()).file;
           if (cancelled || request !== generation) return;
         }
+        const inputs = diffInputs(diff, kind);
+        held = inputs && { ...inputs, eolDiffers };
+        // An unstaged diff read the working file itself; a staged one rests on the text held.
+        heldDiskStamp = kind === "unstaged" ? diff.worktreeMtimeMs : diskStampRef.current;
         setGitBase({
           path,
           original,
@@ -845,12 +883,14 @@ export function FileEditor({
       })().catch(() => {
         if (cancelled || request !== generation) return;
         shown = true;
+        held = null;
+        heldDiskStamp = undefined;
         setGitBase(null);
         setGitSettledPath(path);
       });
     };
 
-    load();
+    const firstLoad = load();
     reloadGitRef.current = load;
     const onFocus = () => {
       if (!shownRef.current) deferred.current.git = true;
@@ -859,7 +899,15 @@ export function FileEditor({
     const onGit = onFocus;
     let timer = 0;
     const queued = new Set<EditorWorkTicket>();
-    const onDisk = () => {
+    const onDisk = (mtimeMs?: number | null) => {
+      // A sample of the very bytes both the diff and the text rest on changes nothing.
+      if (
+        mtimeMs !== undefined &&
+        mtimeMs === heldDiskStamp &&
+        mtimeMs === diskStampRef.current &&
+        !pendingDiskRef.current
+      )
+        return;
       const accepted = editorClosure.operation("diff-watch-reconcile");
       if (!accepted) {
         editorClosure.external(() => {
@@ -891,7 +939,13 @@ export function FileEditor({
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onFocus);
     const unsubGit = subscribeGitChanged(onGit, { cwd });
-    const unsubWatch = watchFile(path, onDisk);
+    // Watched from the first diff on, with the time of the bytes it read: the watcher's first
+    // sample is then compared with them instead of always reading and diffing again.
+    let unsubWatch = () => {};
+    const watch = () => {
+      if (!cancelled) unsubWatch = watchFile(path, onDisk, heldDiskStamp);
+    };
+    void firstLoad.then(watch, watch);
     return () => {
       cancelled = true;
       reloadGitRef.current = null;
@@ -924,7 +978,10 @@ export function FileEditor({
     if (loadState.status !== "ready") return;
     let timer = 0;
     const queued = new Set<EditorWorkTicket>();
-    const stop = watchFile(path, () => {
+    const onChange = (mtimeMs?: number | null) => {
+      // The first sample after a read, or one equal to it, is the text already held.
+      if (mtimeMs !== undefined && mtimeMs === diskStampRef.current && !pendingDiskRef.current)
+        return;
       const accepted = editorClosure.operation("watch-reconcile");
       if (!accepted) {
         editorClosure.external(() => {
@@ -958,7 +1015,8 @@ export function FileEditor({
           original.forEach((ticket) => ticket()),
         );
       }, 50);
-    });
+    };
+    const stop = watchFile(path, onChange, diskStampRef.current);
     return () => {
       window.clearTimeout(timer);
       for (const ticket of queued) ticket();
@@ -1038,7 +1096,9 @@ export function FileEditor({
             current.status === "ready" ? { status: "ready", content } : current,
           );
         });
-        await syncWatchedMtime(path);
+        const savedStamp = await syncWatchedMtime(path);
+        // Only while the text written is still the one held: a later read owns the stamp.
+        if (diskTextRef.current === serializedContent) diskStampRef.current = savedStamp;
         notifyGitChanged(cwd, "index");
         if (generation === saveGeneration.current) {
           setSaveState({ status: "saved" });
@@ -1097,6 +1157,7 @@ export function FileEditor({
       loadGeneration.current += 1;
       recoveryReviewRef.current = false;
       diskTextRef.current = serializedContent;
+      diskStampRef.current = undefined;
       // Adopt the stamp the peer's write returned; without it a save here would skip the check.
       const peerVersion = writtenTextVersion(path, serializedContent);
       const verifyGeneration = loadGeneration.current;

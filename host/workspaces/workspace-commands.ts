@@ -944,7 +944,7 @@ export class WorkspaceCommands {
   private async readText(
     input: unknown,
     withVersion?: unknown,
-  ): Promise<string | { text: string; version: string }> {
+  ): Promise<string | { text: string; version: string; mtimeMs: number }> {
     const decode = (bytes: Buffer) => {
       if (bytes.includes(0)) throw new Error("Binary files cannot be edited.");
       try {
@@ -964,7 +964,9 @@ export class WorkspaceCommands {
       const bytes = await readFile(path);
       const after = await stat(path, { bigint: true });
       const version = fileVersion(before);
-      if (version === fileVersion(after)) return { text: decode(bytes), version };
+      // `mtimeMs` as `stat_files` reports it, so the editor can match it to watcher samples.
+      if (version === fileVersion(after))
+        return { text: decode(bytes), version, mtimeMs: Number(before.mtimeMs) };
     }
     throw new Error("The file keeps changing. Try again.");
   }

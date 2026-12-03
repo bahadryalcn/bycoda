@@ -394,6 +394,9 @@ export type GitChangedFile = {
   deletions: number;
   staged: boolean;
   unstaged: boolean;
+  /** Blob ids in HEAD and in the index, when the listing knows them (absent on older hosts). */
+  headOid?: string;
+  indexOid?: string;
 };
 
 export type GitDiffIndex = {
@@ -473,6 +476,12 @@ export type GitFileDiff = {
   current: string;
   binary: boolean;
   tooLarge: boolean;
+  /** Blob id of the "before" side (HEAD when staged, the index otherwise); null when absent. */
+  originalOid?: string | null;
+  /** A staged diff's index blob id. */
+  currentOid?: string | null;
+  /** Unstaged: modification time of the working-tree bytes read, as `statFiles` reports it. */
+  worktreeMtimeMs?: number | null;
 };
 
 export type GitFileDiffKind = "staged" | "unstaged";
@@ -1610,12 +1619,22 @@ export function writeTextFile(path: string, content: string): Promise<void> {
   return invoke<void>("write_text_file", { path, content });
 }
 
-/** A file's text with the Host's version stamp; only a connected machine reports a version. */
+/**
+ * A file's text with the Host's version stamp (only a connected machine reports a version) and
+ * the modification time of exactly these bytes as `statFiles` reports it, when known: an open
+ * editor compares it with the file watcher's samples instead of reading the file again.
+ */
 export async function readTextFileVersioned(
   path: string,
-): Promise<{ text: string; version?: string }> {
-  if (!isRemotePath(path)) return { text: await readTextFile(path) };
-  let reply: string | { text: string; version?: string };
+): Promise<{ text: string; version?: string; mtimeMs?: number | null }> {
+  if (!isRemotePath(path)) {
+    const reply = await invoke<string | { text: string; mtimeMs?: number | null }>(
+      "read_text_file",
+      { path, withStamp: true },
+    );
+    return typeof reply === "string" ? { text: reply } : reply;
+  }
+  let reply: string | { text: string; version?: string; mtimeMs?: number | null };
   try {
     reply = await invoke<string | { text: string; version?: string }>("read_text_file", {
       path,
