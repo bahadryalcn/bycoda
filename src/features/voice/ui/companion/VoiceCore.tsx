@@ -1,4 +1,5 @@
 import { requestPacedFrame } from "../../../../shared/lib/pacedFrame";
+import { setAttributeIfChanged, setDataIfChanged, setStyleIfChanged } from "../writeIfChanged";
 import { surfaceAttributes } from "../../../../shared/ui/Surface";
 import { useEffect, useRef } from "react";
 import {
@@ -89,11 +90,12 @@ export function VoiceCore({
       const measured = level.current;
       const input = Number.isFinite(measured) ? Math.max(0, Math.min(1, measured)) : 0;
       const pose = state === "listening" && input > 0.04 ? "user" : state;
-      element!.dataset.pose = pose;
+      setDataIfChanged(element!, "pose", pose);
       rings.forEach((ring) => {
         const period = Number(ring.dataset.turn) * (state === "thinking" ? 0.18 : 1);
         const degrees = ((time / period) * 360) % 360;
-        ring.setAttribute(
+        setAttributeIfChanged(
+          ring,
           "transform",
           `rotate(${(ring.dataset.reverse ? -degrees : degrees).toFixed(1)} 50 50)`,
         );
@@ -101,9 +103,10 @@ export function VoiceCore({
       lines.forEach((line, index) => {
         const length = 1 + spectrum(pose, input, time, index) * 9;
         const { sin, cos } = SPOKES[index];
-        line.setAttribute("x2", (50 + sin * (INNER + length)).toFixed(2));
-        line.setAttribute("y2", (50 - cos * (INNER + length)).toFixed(2));
-        line.style.opacity = (0.35 + length / 14).toFixed(2);
+        setAttributeIfChanged(line, "x2", (50 + sin * (INNER + length)).toFixed(2));
+        setAttributeIfChanged(line, "y2", (50 - cos * (INNER + length)).toFixed(2));
+        // `Number` drops trailing zeros, matching how the style reads the value back.
+        setStyleIfChanged(line, "opacity", String(Number((0.35 + length / 14).toFixed(2))));
       });
     }
     function tick(time: number) {
