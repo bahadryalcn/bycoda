@@ -8,7 +8,7 @@ import { PopoverSearchHeader } from "../../../shared/ui/PopoverSearchHeader";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { t, useLocale } from "../../../shared/i18n/git";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useProjectWorktrees } from "../hooks/useProjectWorktrees";
 import { useChangeTotals } from "../hooks/useChangeTotals";
 import { changeSectionRoots } from "../model/worktreeScope";
@@ -205,7 +205,6 @@ export function SidebarWorktreeSwitcher({
       <Button
         variant="item"
         motion="none"
-        style={{ "--button-icon-size": "var(--ui-icon-xs)" } as CSSProperties}
         padding={{ inline: "xs" }}
         ref={anchor}
         type="button"
@@ -224,7 +223,10 @@ export function SidebarWorktreeSwitcher({
               tone="muted"
             />
           ) : (
-            <ChevronDown aria-hidden className="icon-xs" tone="secondary" />
+            // The wrapper keeps the glyph at its own xs size inside the Button's sm icon slot.
+            <span className="inline-flex shrink-0">
+              <ChevronDown aria-hidden className="icon-xs" tone="secondary" />
+            </span>
           )
         }
         // The trigger shows project and branch; the hint adds the folder, or the clipped text.
