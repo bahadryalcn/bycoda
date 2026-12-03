@@ -565,11 +565,24 @@ export type AttachmentScanResume = {
     startedAt: number;
     /** `PRAGMA data_version` at the start: it moves when another connection writes. */
     dataVersion: unknown;
+    /** Rows per paged query, adapted to row size (see `SCAN_QUERY_BUDGET_MS`). */
+    rowsPerQuery?: number;
   };
 };
 /** Work per slice before the database queue is released. */
 const SCAN_SLICE_MS = 40;
 const SCAN_ROWS_PER_QUERY = 25;
+/**
+ * One paged query runs in the worker without a yield. 25 `sessions` rows carry 25 full
+ * snapshots: that one query took up to 1 s on a 700 MB database and held the writer queue
+ * for 1.3 s. A query slower than this halves the page, a much faster one doubles it again.
+ */
+const SCAN_QUERY_BUDGET_MS = 20;
+/**
+ * Search indexes derived only from tables this scan reads anyway. Their copies of the text
+ * add nothing but time: the session search index alone was 650 of the sweep's queries.
+ */
+const DERIVED_TABLES = new Set(["session_search_fts", "session_search_garbage"]);
 /** A pass that takes longer is discarded: references written since its start may be missed. */
 const SCAN_PASS_MAX_MS = 15 * 60 * 1000;
 const UUID_PATTERN = /[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/gi;
@@ -644,6 +657,7 @@ export async function collectAttachmentGarbage(
             .map((table) => String(table.name))
             .filter(
               (name) =>
+                !DERIVED_TABLES.has(name) &&
                 !(
                   eligible &&
                   ["attachment_ownership_files", "attachment_ownership_claims"].includes(name)
@@ -706,17 +720,23 @@ export async function collectAttachmentGarbage(
         }
         const name = scan.tables[scan.table]!;
         let rows: Record<string, unknown>[] | undefined;
+        const limit = scan.rowsPerQuery ?? SCAN_ROWS_PER_QUERY;
         if (resume) {
+          const queryStarted = performance.now();
           try {
             rows = (await store.db
               .prepare(
-                `SELECT rowid AS "__attachment_scan_rowid", * FROM ${quote(name)} WHERE rowid>? ORDER BY rowid LIMIT ${SCAN_ROWS_PER_QUERY}`,
+                `SELECT rowid AS "__attachment_scan_rowid", * FROM ${quote(name)} WHERE rowid>? ORDER BY rowid LIMIT ${limit}`,
               )
               .all(scan.rowid)) as Record<string, unknown>[];
           } catch {
             // A WITHOUT ROWID table cannot be paged by rowid: read it whole in this slice.
             rows = undefined;
           }
+          const queryMs = performance.now() - queryStarted;
+          if (queryMs > SCAN_QUERY_BUDGET_MS) scan.rowsPerQuery = Math.max(1, limit >> 1);
+          else if (queryMs < SCAN_QUERY_BUDGET_MS / 4)
+            scan.rowsPerQuery = Math.min(SCAN_ROWS_PER_QUERY, limit * 2);
         }
         if (rows) {
           for (const row of rows) {
@@ -724,7 +744,7 @@ export async function collectAttachmentGarbage(
             if (!(await inspect(values))) return abandon();
             scan.rowid = Number(rowid);
           }
-          if (rows.length < SCAN_ROWS_PER_QUERY) {
+          if (rows.length < limit) {
             scan.table++;
             scan.rowid = 0;
           }
