@@ -16,7 +16,7 @@ import {
   discardSelectedCopy,
   discardUnstagedCopy,
 } from "./gitConfirmCopy";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openExternal } from "../../../platform/tauri/openExternal";
 import { openUrlSafely } from "../../../shared/lib/openUrlSafely";
 import {
   CheckCircle,
@@ -274,12 +274,14 @@ export function GitChangesPanel({
   const [feedback] = useGitPanelState(cwd, "feedback");
   const [fetchError, setFetchError] = useState<string | null>(null);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- owns the window timer that expires transient status.
   useEffect(() => {
     if (!status) return;
     const timer = window.setTimeout(() => setStatus(null), 4000);
     return () => window.clearTimeout(timer);
   }, [status, setStatus]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- owns the timer that clears the same repository feedback if no newer result replaced it.
   useEffect(() => {
     if (feedback?.kind !== "success") return;
     const timer = window.setTimeout(() => {
@@ -311,6 +313,7 @@ export function GitChangesPanel({
     deferInvalidation(() => invalidateWatchedFiles(paths), 150);
   };
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- owns the background Git fetch interval while the current repository is visible and eligible.
   useEffect(() => {
     if (!enabled || !autoFetch || !canFetch || !detailsOpen) return;
     let cancelled = false;
@@ -434,7 +437,7 @@ export function GitChangesPanel({
               size="sm"
               className="mx-3 mb-2 self-start"
               onClick={() =>
-                void openUrl(feedback.url!).catch((error) =>
+                void openExternal(feedback.url!).catch((error) =>
                   setGitFeedback(cwd, {
                     ...feedback,
                     detail: presentRemoteError(error, { explicit: true }),
@@ -1233,6 +1236,7 @@ function ChangedFiles({
     });
   };
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- publishes the committed Git operations to the imperative menu caller.
   useLayoutEffect(() => {
     actionsRef.current = {
       refreshPr: reloadPr,
@@ -1289,7 +1293,7 @@ function ChangedFiles({
       if (Number.isInteger(number) && number > 0) recordPrActivity(number);
       reloadPr();
       try {
-        await openUrl(url.trim());
+        await openExternal(url.trim());
         setGitFeedback(cwd, {
           kind: "success",
           get title() {
@@ -1662,7 +1666,6 @@ function ChangedFiles({
                       return t("Open All Changes");
                     },
                     icon: <FileDiff className="icon-sm" strokeWidth={1.75} />,
-                    overflow: true,
                     onClick: () => onOpenAllChanges("staged"),
                   },
                   {
@@ -1722,7 +1725,6 @@ function ChangedFiles({
                         : t("Discard All Changes");
                     },
                     icon: <Undo2 className="icon-sm" strokeWidth={1.75} />,
-                    danger: true,
                     onClick: () => void runAll("discard"),
                   },
                   {

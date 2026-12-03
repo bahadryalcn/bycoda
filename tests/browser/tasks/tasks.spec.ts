@@ -287,7 +287,7 @@ for (const width of [1280, 800])
       await capture("remote-sprint");
       await expect(page.getByRole("button", { name: /^Running ·/ })).toHaveCount(0);
       const sprints = page.getByRole("region", { name: "Sprints", exact: true });
-      await taskMenuAction(page, sprints, "New sprint");
+      await sprints.getByRole("button", { name: "New sprint", exact: true }).click();
       const form = page.getByRole("dialog", { name: "New sprint", exact: true });
       await form.getByLabel("Name", { exact: true }).fill("Shared rollout");
       await form.getByRole("button", { name: /^Projects:/ }).click();
@@ -1558,8 +1558,7 @@ async function mutations(page: Page) {
 }
 async function openCreate(page: Page, kind: "task" | "goal") {
   if (kind === "goal") {
-    await page.getByRole("button", { name: "More creation options", exact: true }).click();
-    await page.getByRole("menuitem", { name: "New epic", exact: true }).click();
+    await page.getByRole("button", { name: "New epic", exact: true }).click();
   } else await page.getByRole("button", { name: "New work", exact: true }).click();
 }
 /** A plan is created through work.compose, so an epic run's Host offers it. */
@@ -1724,8 +1723,13 @@ test("task and epic controls stay inside a narrow viewport", async ({ page }, te
       await expect(page.getByRole("region", { name: "Work", exact: true })).toBeVisible();
       await expect(page.getByRole("button", { name: "Filter", exact: true })).toBeEnabled();
       await expect(page.getByText("No task board", { exact: true })).toHaveCount(0);
-      for (const label of ["More actions", "New work", "More creation options"]) {
-        const control = page.getByRole("button", { name: label, exact: true });
+      const metrics = page.getByRole("button", { name: "Compare accepted results", exact: true });
+      await expect(metrics).toHaveAttribute("aria-haspopup", "dialog");
+      for (const control of [
+        metrics,
+        page.getByRole("button", { name: "New work", exact: true }),
+        page.getByRole("button", { name: "New epic", exact: true }),
+      ]) {
         await expect(control).toBeVisible();
         const bounds = await control.boundingBox();
         expect(bounds).not.toBeNull();

@@ -115,6 +115,7 @@ export function TaskCreationSplit({ create, epic }: Pick<TaskToolbarProps, "crea
           id: "epic",
           label: t("New epic"),
           icon: <Sparkles className="icon-sm" />,
+          popup: "dialog",
           onSelect: epic.onCreate,
         },
       ]}
@@ -177,17 +178,30 @@ export function TaskToolbar({
         />
         {section !== "repeats" ? (
           <div className="task-board-commands">
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              label={t("More actions")}
-              aria-haspopup="menu"
-              aria-expanded={!!menuAnchor}
-              onClick={(event) => setMenuAnchor(event.currentTarget)}
-            >
-              <MoreHorizontal className="icon-sm" />
-            </Button>
+            {select.visible ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                iconOnly
+                label={t("More actions")}
+                aria-haspopup="menu"
+                aria-expanded={!!menuAnchor}
+                onClick={(event) => setMenuAnchor(event.currentTarget)}
+              >
+                <MoreHorizontal className="icon-sm" />
+              </Button>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                iconOnly
+                label={t("Compare accepted results")}
+                aria-haspopup="dialog"
+                onClick={() => menu.onPick("metrics")}
+              >
+                <ChartBreakoutSquare className="icon-sm" />
+              </Button>
+            )}
             {create.visible ? <TaskCreationSplit create={create} epic={epic} /> : null}
           </div>
         ) : null}
@@ -230,23 +244,19 @@ export function TaskToolbar({
           ) : null}
         </div>
       ) : null}
-      {menuAnchor && section !== "repeats" ? (
+      {menuAnchor && select.visible && section !== "repeats" ? (
         <DropdownMenu
           anchor={menuAnchor}
           label={t("More actions")}
           items={[
-            ...(select.visible
-              ? [
-                  {
-                    kind: "item" as const,
-                    id: "select",
-                    label: t("Select tasks"),
-                    checked: select.active,
-                    disabled: select.disabled,
-                    icon: <CheckList className="icon-sm" />,
-                  },
-                ]
-              : []),
+            {
+              kind: "item",
+              id: "select",
+              label: t("Select tasks"),
+              checked: select.active,
+              disabled: select.disabled,
+              icon: <CheckList className="icon-sm" />,
+            },
             {
               kind: "item",
               id: "metrics",
