@@ -6141,21 +6141,26 @@ const SessionCard = memo(function SessionCard({
     timeStyle: "short",
   });
   const worked = session.workedMs;
-  // Detailed "All sessions" rows carry the date beside the branch, so it drops the current year.
+  // Detailed "All sessions" rows carry the date beside the branch, which needs the room: the
+  // time of day says enough for today and the day for an earlier one. The row's details keep
+  // the full date.
+  const activityDate = new Date(activityAt);
+  const today = new Date();
+  const activityThisYear = activityDate.getFullYear() === today.getFullYear();
+  const activityToday =
+    activityThisYear &&
+    activityDate.getMonth() === today.getMonth() &&
+    activityDate.getDate() === today.getDate();
   const activityText =
     worked !== undefined
       ? t("{p0} worked", { p0: format.formatDuration(worked) })
       : projectNamed
-        ? format.formatDate(activityAt, {
-            month: "short",
-            day: "numeric",
-            hour: "numeric",
-            minute: "2-digit",
-            year:
-              new Date(activityAt).getFullYear() === new Date().getFullYear()
-                ? undefined
-                : "numeric",
-          })
+        ? format.formatDate(
+            activityAt,
+            activityToday
+              ? { hour: "numeric", minute: "2-digit" }
+              : { month: "short", day: "numeric", year: activityThisYear ? undefined : "numeric" },
+          )
         : lastActivity;
   const worktree = !!session.worktreeCwd && !session.worktreeRemoved;
   // Standard rows name the branch only; detailed rows add the repository only when it
@@ -6715,7 +6720,10 @@ const SessionCard = memo(function SessionCard({
         data-session-row-branch
         size="caption"
         tone="secondary"
-        className="session-row-branch flex min-w-0 items-center gap-1"
+        // Beside the date of an "All sessions" row the branch gives way first, but keeps room
+        // for a short name such as "main"; past that a "worked" duration truncates. The large
+        // factor keeps the neighbour's share below a layout unit, so it gets no early ellipsis.
+        className={`session-row-branch flex items-center gap-1 ${projectLine ? "min-w-14 shrink-[9999]" : "min-w-0"}`}
       >
         <span className="sr-only">{worktree ? t("Worktree") : t("Branch")}</span>
         <BranchIcon className="icon-xs shrink-0" strokeWidth={1.75} aria-hidden="true" />
@@ -7052,7 +7060,8 @@ const SessionCard = memo(function SessionCard({
                     truncate
                     size="caption"
                     tone="secondary"
-                    className="shrink-0"
+                    // A date is short and stays whole; only a "worked" duration may truncate.
+                    className={worked === undefined ? "shrink-0" : "min-w-0"}
                   >
                     {activityText}
                   </Text>
