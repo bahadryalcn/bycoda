@@ -1,3 +1,4 @@
+import { createPublicKey, verify as verifySignature } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import {
   DEVICE_PROOF_HEADER,
@@ -68,6 +69,28 @@ function singleProofHeader(request: IncomingMessage): string | undefined {
 }
 
 /**
+ * Node's native Ed25519 check. OpenSSL verifies the cofactorless equation with a canonical R and
+ * S below the group order, so what it accepts the shared ZIP-215 (cofactored) check accepts too.
+ * It is only a fast path: a false answer, including any failure here, is decided by the shared
+ * check. It costs a fraction of the pure-JavaScript one, which ran on every client request.
+ */
+export function nativeEd25519Verify(
+  signature: Uint8Array,
+  message: Uint8Array,
+  publicKey: Uint8Array,
+): boolean {
+  try {
+    const key = createPublicKey({
+      key: { kty: "OKP", crv: "Ed25519", x: Buffer.from(publicKey).toString("base64url") },
+      format: "jwk",
+    });
+    return verifySignature(null, message, key, signature);
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Verifies the request's `DPoP` proof against the key a device credential is bound to: structure,
  * key, signature, claims, clock skew, then replay. The only place a proof is accepted.
  */
@@ -89,6 +112,7 @@ export function requireDeviceProof(options: {
     path: options.request.url ?? "",
     environmentId: options.environmentId,
     expectedJkt: options.binding.jkt,
+    fastVerify: nativeEd25519Verify,
     ...(options.now === undefined ? {} : { now: options.now }),
   });
   if (!verified.ok) return { ok: false, reason: "invalid-proof" };
