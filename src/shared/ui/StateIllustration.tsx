@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { observeVisible } from "../lib/observeVisible";
 import styles from "./StateIllustration.module.css";
 
 /** Every scene, with the frames of its loop (frame 0 is the rest pose) and the width / height of one frame. */
@@ -62,13 +63,17 @@ function motionGateClosed() {
   return decorativeMotion === "off" || windowVisible === "off";
 }
 
-/** The loop step to draw: runs while the window is visible and motion is allowed, rests on step 0 otherwise. */
-function useLoopStep(steps: number) {
+/**
+ * The loop step to draw: runs while the sprite can be seen and motion is allowed. Without motion it
+ * rests on step 0; out of view it holds its step.
+ */
+function useLoopStep(steps: number, element: RefObject<Element | null>) {
   const [step, setStep] = useState(0);
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the sprite timer in step with reduced motion, the decorative-motion setting and window visibility
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the sprite timer in step with reduced motion, the decorative-motion setting and the sprite's visibility
   useEffect(() => {
     const motion = window.matchMedia?.(REDUCED_MOTION);
     let timer: ReturnType<typeof setInterval> | undefined;
+    let shown = true;
     const sync = () => {
       clearInterval(timer);
       timer = undefined;
@@ -76,9 +81,16 @@ function useLoopStep(steps: number) {
         setStep(0);
         return;
       }
+      if (!shown) return;
       timer = setInterval(() => setStep((current) => (current + 1) % steps), 1000 / FPS);
     };
     sync();
+    const stopWatching =
+      element.current &&
+      observeVisible(element.current, (visible) => {
+        shown = visible;
+        sync();
+      });
     motion?.addEventListener("change", sync);
     document.addEventListener("visibilitychange", sync);
     const gate = new MutationObserver(sync);
@@ -87,12 +99,13 @@ function useLoopStep(steps: number) {
       attributeFilter: ["data-decorative-motion", "data-window-visible"],
     });
     return () => {
+      stopWatching?.();
       gate.disconnect();
       clearInterval(timer);
       motion?.removeEventListener("change", sync);
       document.removeEventListener("visibilitychange", sync);
     };
-  }, [steps]);
+  }, [steps, element]);
   return step;
 }
 
@@ -124,11 +137,13 @@ export function StateIllustration({
   const height = HEIGHTS[size];
   const frames = framesOf(name);
   const loop = name === "chat-empty" ? CHAT_LOOP : LOOP;
-  const step = useLoopStep(frames.length > 1 ? loop.length : 0);
+  const image = useRef<HTMLImageElement>(null);
+  const step = useLoopStep(frames.length > 1 ? loop.length : 0, image);
   usePreloaded(frames);
   const frame = frames[loop[step] ?? 0] ?? frames[0];
   return (
     <img
+      ref={image}
       className={styles.art}
       src={frame}
       alt=""
