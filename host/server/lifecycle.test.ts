@@ -241,10 +241,14 @@ describe("lifecycle activity", () => {
     try {
       await database.scope(async () => {
         await database.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000");
+        // Checkpoint writes update `session_state` only, so `sessions` can still say idle.
+        // Reading `sessions` also walked every snapshot's overflow pages on each probe.
         await database.exec(
-          `CREATE TABLE sessions (id TEXT, status TEXT, shell_running INTEGER, summary TEXT, updated_at INTEGER);
+          `CREATE TABLE sessions (id TEXT, snapshot TEXT, status TEXT, shell_running INTEGER, summary TEXT, updated_at INTEGER);
+           CREATE TABLE session_state (id TEXT, status TEXT, shell_running INTEGER, summary TEXT, updated_at INTEGER);
            CREATE TABLE automation_runs (value TEXT);
-           INSERT INTO sessions VALUES ('s1', 'running', 0, '{"title":"Build"}', 2), ('s2', 'idle', 1, NULL, 1);`,
+           INSERT INTO sessions VALUES ('s1', 'x', 'idle', 0, '{"title":"Build"}', 1), ('s2', 'x', 'idle', 0, NULL, 1);
+           INSERT INTO session_state VALUES ('s1', 'running', 0, '{"title":"Build"}', 2), ('s2', 'idle', 1, NULL, 1);`,
         );
       });
       const entered = Promise.withResolvers<void>();
