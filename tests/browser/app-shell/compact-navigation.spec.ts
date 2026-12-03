@@ -28,9 +28,19 @@ test("notification count fixture captures single, double and capped counts", asy
         await expect(badge).not.toHaveCSS("box-shadow", "none");
         const glyph = (await bell.locator("svg").boundingBox())!;
         const pill = (await badge.boundingBox())!;
-        expect(pill.y + pill.height).toBeLessThanOrEqual(glyph.y + 2);
+        expect(pill.y + pill.height).toBeLessThanOrEqual(glyph.y);
+        if (width === 800) {
+          const dividerEnd = await bell.evaluate((element) => {
+            const personal = element.closest('[data-surface-edge="top"]')!;
+            return (
+              personal.getBoundingClientRect().top +
+              parseFloat(getComputedStyle(personal).borderTopWidth)
+            );
+          });
+          expect(pill.y - 1.5).toBeGreaterThanOrEqual(dividerEnd);
+        }
         await page.screenshot({
-          path: `temp/verification/2026-12-03-ui-batch/W-B/${process.env.BYCODA_BADGE_CAPTURE_PHASE ?? "after"}-shell-${theme}-${width}-${count}.png`,
+          path: `${process.env.BYCODA_BADGE_CAPTURE_DIR ?? "temp/verification/notification-bell"}/${process.env.BYCODA_BADGE_CAPTURE_PHASE ?? "after"}-shell-${theme}-${width}-${count}.png`,
         });
       }
     }
@@ -66,7 +76,7 @@ test("notification bell lives beside Settings in both left rail modes", async ({
       const bounds = (await bell.boundingBox())!;
       const glyph = (await bell.locator("svg").boundingBox())!;
       const badge = (await bell.locator("[data-notification-badge]").boundingBox())!;
-      expect(badge.x + badge.width).toBeGreaterThan(glyph.x + glyph.width);
+      expect(badge.x).toBeGreaterThanOrEqual(glyph.x + glyph.width / 2);
       expect(badge.y + badge.height / 2).toBeLessThan(glyph.y);
       expect(bounds.x + bounds.width).toBeLessThan(width / 2);
       expect(bounds.y).toBeGreaterThan(650);

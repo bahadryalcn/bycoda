@@ -250,7 +250,7 @@ for (const [theme, width] of [
     const activeFilter = page.getByRole("button", { name: "Filters (1)", exact: true });
     await expect(activeFilter.locator("[data-count-badge]")).toHaveText("1");
     await page.screenshot({
-      path: `temp/verification/2026-12-03-ui-batch/W-B/${process.env.BYCODA_BADGE_CAPTURE_PHASE ?? "after"}-usage-${theme}.png`,
+      path: `${process.env.BYCODA_BADGE_CAPTURE_DIR ?? "temp/verification/usage-filter-count"}/${process.env.BYCODA_BADGE_CAPTURE_PHASE ?? "after"}-usage-${theme}.png`,
     });
     await page.getByRole("tab", { name: "Projects", exact: true }).click();
     await expect(page.locator('[data-usage-chart="trend"]')).toHaveCount(0);
