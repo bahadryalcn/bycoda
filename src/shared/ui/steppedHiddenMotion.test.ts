@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { readFileSync } from "node:fs";
+import type { Window as HappyWindow } from "happy-dom";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -45,7 +46,7 @@ const KEYWORD =
 
 /** The longhands one `animation` shorthand value sets, unset ones at their initial value. */
 function longhands(value: string): string {
-  const tokens = value.match(/[^\s(]+(?:\([^)]*\))?/g) ?? [];
+  const tokens: string[] = value.match(/[^\s(]+(?:\([^)]*\))?/g) ?? [];
   const timing = tokens.find((token) => TIMING.test(token)) ?? "ease";
   const count = tokens.find((token) => /^(?:infinite|\d+(?:\.\d+)?)$/.test(token)) ?? "1";
   const name =
@@ -97,7 +98,9 @@ function state(element: HTMLElement) {
 }
 
 function setReduced(reduce: boolean) {
-  window.happyDOM!.settings.device.prefersReducedMotion = reduce ? "reduce" : "no-preference";
+  (window as unknown as HappyWindow).happyDOM.settings.device.prefersReducedMotion = reduce
+    ? "reduce"
+    : "no-preference";
   motion.saveFollowSystemMotionEnabled(true);
 }
 function setWindowHidden(next: boolean) {
