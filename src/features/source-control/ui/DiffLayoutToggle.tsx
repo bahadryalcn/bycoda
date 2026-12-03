@@ -2,6 +2,7 @@ import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { FileDiff, LayoutGrid, SplitSquare } from "../../../shared/ui/icons";
 import { t, useLocale } from "../../../shared/i18n/git";
+import { observeResize } from "../../../shared/lib/observeResize";
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import {
   loadDiffLayoutPreference,
@@ -21,27 +22,25 @@ export function useDiffLayout(): DiffLayout {
 
 export const DIFF_INLINE_BREAKPOINT = 900;
 
-/** Automatic follows the editor's available width, without changing the saved choice. */
+/** Automatic follows the available width. Null means the first width is still unknown. */
 export function useResponsiveDiffLayout(
   surface: RefObject<HTMLElement | null>,
   mounted = true,
-): "inline" | "split" {
+): "inline" | "split" | null {
   const preference = useDiffLayout();
-  const [automatic, setAutomatic] = useState<"inline" | "split">("inline");
+  const [automatic, setAutomatic] = useState<"inline" | "split" | null>(null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync the automatic layout with the mounted surface's width.
   useEffect(() => {
     const element = surface.current;
     if (!mounted || !element || preference !== "auto") return;
     const update = (width: number) => {
       // Hidden tabs keep their current editor and drafts until shown again.
-      if (width > 0) setAutomatic(width < DIFF_INLINE_BREAKPOINT ? "inline" : "split");
+      setAutomatic((previous) =>
+        width > 0 ? (width < DIFF_INLINE_BREAKPOINT ? "inline" : "split") : (previous ?? "inline"),
+      );
     };
     update(element.getBoundingClientRect().width);
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) update(entry.contentRect.width);
-    });
-    observer.observe(element);
-    return () => observer.disconnect();
+    return observeResize(element, (entry) => update(entry.contentRect.width));
   }, [mounted, preference, surface]);
   return preference === "auto" ? automatic : preference;
 }

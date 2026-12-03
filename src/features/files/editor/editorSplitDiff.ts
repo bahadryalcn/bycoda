@@ -234,12 +234,37 @@ export function splitLineStats(split: MergeView): {
   return diffLineStats(split.b.state.doc, split.chunks, split.a.state.doc);
 }
 
-/** Whether an update to the right pane can change the change counter. */
+function readSplitNavigation(split: MergeView) {
+  return {
+    chunks: split.chunks,
+    before: split.a.state.doc,
+    after: split.b.state.doc,
+    positions: splitNavigablePositions(split),
+    ...splitLineStats(split),
+  };
+}
+
+const navigationBySplit = new WeakMap<MergeView, ReturnType<typeof readSplitNavigation>>();
+
+/** Document-based navigation data stays valid across viewport and spacer updates. */
+export function splitNavigationData(split: MergeView) {
+  let data = navigationBySplit.get(split);
+  if (
+    !data ||
+    data.chunks !== split.chunks ||
+    data.before !== split.a.state.doc ||
+    data.after !== split.b.state.doc
+  ) {
+    data = readSplitNavigation(split);
+    navigationBySplit.set(split, data);
+  }
+  return data;
+}
+
+/** Whether an update to the right pane can change the navigable hunks. */
 export function splitNavUpdateRelevant(update: ViewUpdate): boolean {
   return (
-    update.docChanged ||
-    update.geometryChanged ||
-    getChunks(update.state)?.chunks !== getChunks(update.startState)?.chunks
+    update.docChanged || getChunks(update.state)?.chunks !== getChunks(update.startState)?.chunks
   );
 }
 
