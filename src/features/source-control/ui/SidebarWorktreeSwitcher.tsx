@@ -17,6 +17,7 @@ import { createProjectWorktree } from "../model/remoteWorktrees";
 import { pathKey, prettyCwd, projectName } from "../../../shared/lib/paths";
 import { Popover } from "../../../shared/ui/Popover";
 import { shortSha } from "../../../shared/lib/shortSha";
+import { truncateGraphemes } from "../../../shared/lib/text/truncate";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
 import { ChevronDown, ChevronRight, GitBranch, Plus } from "../../../shared/ui/icons";
 
@@ -57,6 +58,7 @@ export function SidebarWorktreeSwitcher({
   const currentCwd = useRef(cwd);
   currentCwd.current = cwd;
   const mounted = useRef(true);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Tracks mount lifetime so a pending worktree request cannot navigate after unmount.
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -98,6 +100,7 @@ export function SidebarWorktreeSwitcher({
     void refresh();
   };
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Focuses the mounted search field when the picker opens or creation finishes.
   useEffect(() => {
     if (!open || creating) return;
     search.current?.focus();
@@ -132,7 +135,7 @@ export function SidebarWorktreeSwitcher({
     }
   };
 
-  // A deleted worktree cannot stay focused, or new sessions would start there.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Clears the external worktree selection when refreshed Git data no longer lists it.
   useEffect(() => {
     if (
       focus &&
@@ -189,6 +192,8 @@ export function SidebarWorktreeSwitcher({
       : (main?.branch ?? undefined);
   const project = projectLabel ?? projectName(cwd);
   const fullTitle = copyName ? `${project} · ${copyName}` : project;
+  const shortProject = truncateGraphemes(project, 6, "") === project;
+  const shortCopyName = !!copyName && truncateGraphemes(copyName, 6, "") === copyName;
   return (
     <>
       <Button
@@ -212,7 +217,9 @@ export function SidebarWorktreeSwitcher({
               tone="muted"
             />
           ) : (
-            <ChevronDown aria-hidden className="icon-xs shrink-0" tone="secondary" />
+            <span className="inline-flex">
+              <ChevronDown aria-hidden className="icon-xs" tone="secondary" />
+            </span>
           )
         }
         // The trigger shows project and branch; the hint adds the folder, or the clipped text.
@@ -227,19 +234,30 @@ export function SidebarWorktreeSwitcher({
           event.preventDefault();
           openPicker();
         }}
-        className="flex w-fit min-w-0 max-w-full items-center gap-2 @max-[280px]/workspace-pane:gap-1"
+        className="flex w-fit min-w-0 max-w-full items-center gap-1"
       >
         {showProjectIdentity && projectIcon ? (
-          <span className="grid size-4 shrink-0 place-items-center">{projectIcon}</span>
+          <span className="me-0.5 grid size-4 shrink-0 place-items-center">{projectIcon}</span>
         ) : null}
         {showProjectIdentity ? (
-          <MiddleTruncate mode="text" className="min-w-0">
+          <MiddleTruncate
+            mode="text"
+            tail={shortProject ? 0 : 3}
+            className={shortProject ? "shrink-0" : "min-w-[6ch] shrink"}
+          >
             {project}
           </MiddleTruncate>
         ) : null}
         {copyName ? (
           <>
-            {showProjectIdentity ? (
+            {focus || !hasAll ? (
+              <GitBranch
+                aria-hidden
+                data-workspace-copy-decoration
+                className="icon-xs shrink-0"
+                tone="secondary"
+              />
+            ) : showProjectIdentity ? (
               <ChevronRight
                 aria-hidden
                 data-workspace-copy-decoration
@@ -247,15 +265,14 @@ export function SidebarWorktreeSwitcher({
                 tone="secondary"
               />
             ) : null}
-            {focus || !hasAll ? (
-              <GitBranch
-                aria-hidden
-                data-workspace-copy-decoration
-                className="icon-xs -ms-1 shrink-0"
-                tone="secondary"
-              />
-            ) : null}
-            <MiddleTruncate mode="text" tone="muted" className="min-w-0" data-workspace-copy-name>
+            <MiddleTruncate
+              mode="text"
+              tail={shortCopyName ? 0 : 3}
+              tone="muted"
+              // Grow from the branch floor so it uses spare width after the project is laid out.
+              className={shortCopyName ? "shrink-0" : "min-w-[6ch] grow basis-[6ch] shrink-[4]"}
+              data-workspace-copy-name
+            >
               {copyName}
             </MiddleTruncate>
           </>

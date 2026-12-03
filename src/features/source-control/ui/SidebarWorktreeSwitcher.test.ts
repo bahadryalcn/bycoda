@@ -38,7 +38,7 @@ const refresh = vi.fn<() => Promise<boolean>>();
 let root: Root;
 let container: HTMLDivElement;
 const select = vi.fn<(focus?: WorktreeFocus) => void>();
-const render = async (pending = false, switchError?: string) => {
+const render = async (pending = false, switchError?: string, showProjectIdentity = true) => {
   await act(async () =>
     root.render(
       createElement(SidebarWorktreeSwitcher, {
@@ -46,6 +46,7 @@ const render = async (pending = false, switchError?: string) => {
         onSelect: select,
         pending,
         switchError,
+        showProjectIdentity,
       }),
     ),
   );
@@ -137,7 +138,8 @@ it("shows a switch failure in the reopened picker", async () => {
 it("names the project and the focused working copy in the trigger", async () => {
   setWorktreeFocus("/picker", { path: "/picker-a", branch: "feature-a" });
   await render();
-  expect(trigger().textContent).toBe("pickerfeature-a");
+  expect(trigger().firstElementChild?.textContent).toBe("picker");
+  expect(copyName()).toBe("feature-a");
 });
 
 it("requests fallback from a deleted worktree once and does not retry while pending or failed", async () => {
@@ -427,14 +429,13 @@ const mixedTrees = () => [
   { ...tree("/picker-worktrees/ahead-one", "feat/ahead-one"), unpushed: 2 },
 ];
 
-it("reads as a breadcrumb: project, separator, branch icon and branch, then the picker chevron", async () => {
+it("uses only the branch icon between the project and branch names", async () => {
   setWorktreeFocus("/picker", { path: "/picker-a", branch: "feature-a" });
   await render();
-  expect(trigger().textContent).toBe("pickerfeature-a");
   const icons = [...trigger().querySelectorAll("svg")].map((svg) =>
     [...svg.classList].find((name) => name.startsWith("lucide-")),
   );
-  expect(icons).toEqual(["lucide-chevron-right", "lucide-git-branch", "lucide-chevron-down"]);
+  expect(icons).toEqual(["lucide-git-branch", "lucide-chevron-down"]);
   // No path in the trigger text.
   expect(trigger().textContent).not.toContain("/picker-a");
 });
@@ -443,6 +444,15 @@ it("names the project and All repositories without a branch icon when none is se
   await render();
   expect(copyName()).toBe("All repositories");
   expect(trigger().querySelector("svg.lucide-git-branch")).toBeNull();
+  expect(trigger().querySelector("svg.lucide-chevron-right")).not.toBeNull();
+});
+
+it("shows only the branch identity when the header already names the project", async () => {
+  setWorktreeFocus("/picker", { path: "/picker-a", branch: "feature-a" });
+  await render(false, undefined, false);
+  expect(trigger().firstElementChild?.classList.contains("lucide-git-branch")).toBe(true);
+  expect(copyName()).toBe("feature-a");
+  expect(trigger().querySelector("svg.lucide-chevron-right")).toBeNull();
 });
 
 it("lists the picker as the repository list: changes, project folder, other, agent worktrees", async () => {
