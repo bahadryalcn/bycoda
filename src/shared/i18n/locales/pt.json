@@ -15768,5 +15768,10 @@
   "No provider file declares this server any more. bycoda keeps the saved connection until you remove it.": "Nenhum arquivo de provedor declara mais este servidor. O bycoda mantém a conexão salva até você removê-la.",
   "Update from source": "Atualizar da origem",
   "Open a server to update or remove it.": "Abra um servidor para atualizá-lo ou removê-lo.",
-  "More tools": "Mais ferramentas"
+  "More tools": "Mais ferramentas",
+  "Collapse to rail": "Recolher para o trilho de ícone",
+  "Hide panel": "Ocultar painel",
+  "Show sidebar": "Mostrar barra lateral",
+  "Hide sidebar": "Ocultar barra lateral",
+  "Show panel": "Mostrar painel"
 }
