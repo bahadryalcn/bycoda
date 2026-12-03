@@ -2037,9 +2037,10 @@ describe("collapsed rail Inbox actions", () => {
     expect(workspace().getAttribute("aria-pressed")).toBe("true");
     act(() => workspace().click());
     expect(rail().querySelector('button[aria-label="Workspace"]')).not.toBeNull();
+    // Crews now shares the tool definition with the open sidebar, so its hint adds the shortcut.
     expect(
       await tooltipText(rail().querySelector<HTMLElement>('button[aria-label="Crews"]')!),
-    ).toBe("Crews");
+    ).toMatch(/^Crews.+E$/);
     const projects = rail().querySelector<HTMLElement>('button[aria-label="Projects and groups"]')!;
     expect(projects.getAttribute("aria-haspopup")).toBe("dialog");
     expect(await tooltipText(projects)).toBe("Projects and groups");

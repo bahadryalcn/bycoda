@@ -250,7 +250,7 @@ for (const theme of ["dark", "light"])
       const title = header.getByRole("heading", { name: "No project", exact: true, level: 2 });
       const split = header.getByRole("group", { name: "New session", exact: true });
       const create = split.getByRole("button", { name: "New session", exact: true });
-      const choose = split.getByRole("button", { name: "Session actions", exact: true });
+      const choose = split.getByRole("button", { name: "Choose project", exact: true });
       const more = header.getByRole("button", { name: "More actions", exact: true });
       await expect(title).toBeVisible();
       await expect(choose).toBeVisible();
@@ -277,7 +277,6 @@ for (const theme of ["dark", "light"])
       await expect(menu.getByRole("menuitem", { name: "Choose project" })).toHaveCount(0);
       await page.keyboard.press("Escape");
       await choose.click();
-      await page.getByRole("menuitem", { name: "Choose project", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "New session in" });
       await expect(dialog).toBeVisible();
       await page.keyboard.press("Escape");
@@ -1048,12 +1047,11 @@ for (const light of [false, true]) {
       );
       const header = page.locator("[data-workspace-header]");
       const create = header.getByRole("button", { name: "New session", exact: true });
-      // The split button's arrow opens the Session actions menu; Choose project is its item.
-      const choose = header.getByRole("button", { name: "Session actions", exact: true });
-      const chooseItem = page.getByRole("menuitem", { name: "Choose project", exact: true });
+      // The split button's arrow opens the project chooser directly: its only action.
+      const choose = header.getByRole("button", { name: "Choose project", exact: true });
       const dialog = page.getByRole("dialog", { name: "New session in" });
+      await expect(choose).toHaveAttribute("aria-haspopup", "dialog");
       await choose.click();
-      await chooseItem.click();
       await expect(dialog).toBeVisible();
       await expect(page.getByRole("menu", { name: "Session actions" })).toHaveCount(0);
       const search = dialog.getByRole("combobox", { name: "Search projects" });
