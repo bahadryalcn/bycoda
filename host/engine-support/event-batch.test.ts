@@ -12,6 +12,8 @@ import {
   type PendingEvent,
 } from "./event-batch";
 import type { LiveBatch } from "../sessions/live-batch-recovery";
+import { previewFromTool as claudePreviewFromTool } from "../../src/integrations/harness/providers/claude/claudeProtocol";
+import { eventsFromAcpUpdate } from "../../src/integrations/harness/providers/antigravity/antigravityProtocol";
 
 const session = {
   id: "s",
@@ -155,4 +157,84 @@ it("classifies only output updates of a running call as live output", () => {
   trackToolBaseline(live, output("done", { status: "failed" }));
   expect(live.toolBaselines?.size).toBe(0);
   expect(isLiveToolOutput(live, output("late"))).toBe(false);
+});
+
+// As Claude's background command watcher polls its output file: no detail, and a new
+// preview object on every poll whose only changing field is `output`.
+const bashInput = { command: "tail -f logs/build.log", description: "Follow the build" };
+const polled = (text: string, patch: Partial<NonNullable<ToolUpdate["preview"]>> = {}) =>
+  ({
+    type: "tool.updated",
+    callId: "bg",
+    preview: {
+      ...claudePreviewFromTool("Bash", bashInput)!,
+      kind: "shell",
+      output: text,
+      ...patch,
+    },
+  }) as ToolUpdate;
+
+it("classifies a polled command's output carried in its preview as live output", () => {
+  const live = { value: {}, events: [] } as unknown as LiveBatch;
+  const started = { ...claudePreviewFromTool("Bash", bashInput)!, kind: "shell" as const };
+  // A real command preview: more than the output to compare.
+  expect(started).toMatchObject({ path: "logs/build.log", inspection: expect.anything() });
+  trackToolBaseline(live, {
+    type: "tool.started",
+    callId: "bg",
+    title: "tail -f logs/build.log",
+    kind: "execute",
+    status: "in_progress",
+    background: true,
+    preview: started,
+  });
+  expect(isLiveToolOutput(live, polled("line 1"))).toBe(true);
+  expect(isLiveToolOutput(live, polled("line 1\nline 2"))).toBe(true);
+  // A persisted preview change becomes the baseline, without its output.
+  trackToolBaseline(live, polled("line 1", { path: "logs/other.log" }));
+  expect(live.toolBaselines?.get("bg")?.preview).not.toHaveProperty("output");
+  expect(isLiveToolOutput(live, polled("line 2", { path: "logs/other.log" }))).toBe(true);
+  // Any other preview change is persisted, alone or together with new output.
+  expect(isLiveToolOutput(live, polled("line 2"))).toBe(false);
+  expect(isLiveToolOutput(live, polled("line 2", { path: "logs/other.log", fileName: "x" }))).toBe(
+    false,
+  );
+  expect(isLiveToolOutput(live, polled("line 2", { path: "logs/other.log", kind: "read" }))).toBe(
+    false,
+  );
+  expect(
+    isLiveToolOutput(live, {
+      ...polled("line 2", { path: "logs/other.log" }),
+      status: "waiting",
+    }),
+  ).toBe(false);
+  // An update without output is not live output either.
+  expect(isLiveToolOutput(live, polled("", { path: "logs/other.log" }))).toBe(false);
+});
+
+it("classifies output in detail beside a rebuilt, equal preview as live output", () => {
+  // As an ACP provider (Antigravity) reports a running command: each update rebuilds the
+  // preview from the tool call and carries the output so far in its content.
+  const update = (text: string, command = "tail -f logs/build.log") =>
+    eventsFromAcpUpdate({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "acp",
+      kind: "execute",
+      status: "in_progress",
+      title: command,
+      rawInput: { command },
+      content: [{ type: "content", content: { type: "text", text } }],
+    })[0];
+  const live = { value: {}, events: [] } as unknown as LiveBatch;
+  const first = update("a");
+  trackToolBaseline(live, first);
+  const second = update("ab");
+  expect(second.type === "tool.updated" && second.detail).toBe("ab");
+  const previews = [first, second].map((event) =>
+    event.type === "tool.updated" ? event.preview : undefined,
+  );
+  expect(previews[1]).toMatchObject({ kind: "shell", path: "logs/build.log" });
+  expect(previews[1]).not.toBe(previews[0]);
+  expect(isLiveToolOutput(live, second)).toBe(true);
+  expect(isLiveToolOutput(live, update("abc", "tail -f logs/other.log"))).toBe(false);
 });

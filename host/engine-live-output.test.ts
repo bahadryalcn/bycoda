@@ -3,6 +3,8 @@ import { copyFileSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HarnessEvent } from "../src/integrations/harness/core/types";
+import type { ToolPreview } from "../src/features/sessions/model/session";
+import { previewFromTool as claudePreviewFromTool } from "../src/integrations/harness/providers/claude/claudeProtocol";
 import { cleanups, setup } from "./engine-support/engine.test-support";
 import { RECOVERY_REVISION_GAP, UNWRITTEN_REVISION_LIMIT } from "./storage/session-revision";
 import { HostEngine } from "./engine";
@@ -73,7 +75,17 @@ const commandBlock = async (store: HostStore, id: string) =>
 const liveOf = (engine: HostEngine, id: string) =>
   (engine as unknown as { live: Map<string, LiveBatch> }).live.get(id);
 
-async function startCommand(fixture: Fixture) {
+async function startCommand(
+  fixture: Fixture,
+  // As Codex starts a command: the status its output chunks repeat.
+  started: HarnessEvent = {
+    type: "tool.started",
+    callId: "cmd",
+    title: "pnpm test",
+    kind: "execute",
+    status: "in_progress",
+  },
+) {
   const { engine, id, turns, waitForTurnStart } = fixture;
   const receipt = await engine.command({
     type: "send",
@@ -83,14 +95,7 @@ async function startCommand(fixture: Fixture) {
   });
   await waitForTurnStart();
   const emit = turns[0].input.onEvent;
-  // As Codex starts a command: the status its output chunks repeat.
-  emit({
-    type: "tool.started",
-    callId: "cmd",
-    title: "pnpm test",
-    kind: "execute",
-    status: "in_progress",
-  });
+  emit(started);
   await vi.waitFor(async () => expect(await commandBlock(fixture.store, id)).toBeDefined());
   // The start reaches SQLite before counting begins.
   await fixture.store.flushAll();
@@ -192,6 +197,100 @@ it("persists another event at once and in order, carrying the latest output with
   );
   turns[0].finish();
   await engine.waitForRun(id, receipt.runId);
+});
+
+it("keeps a polled command's output in its preview out of SQLite until it completes", async () => {
+  const fixture = await setup();
+  const { engine, store, id, turns } = fixture;
+  // As Claude's background command watcher reports a Bash command: the row starts with the
+  // command's preview, and each poll sends a rebuilt preview with the output so far.
+  const input = { command: "tail -f logs/build.log" };
+  const preview = (extra: Partial<ToolPreview> = {}): ToolPreview => ({
+    ...claudePreviewFromTool("Bash", input)!,
+    kind: "shell",
+    ...extra,
+  });
+  const poll = (text: string, extra: Partial<ToolPreview> = {}): HarnessEvent => ({
+    type: "tool.updated",
+    callId: "cmd",
+    preview: preview({ ...extra, output: text }),
+  });
+  const { receipt, emit } = await startCommand(fixture, {
+    type: "tool.started",
+    callId: "cmd",
+    title: "tail -f logs/build.log",
+    kind: "execute",
+    status: "in_progress",
+    background: true,
+    preview: preview(),
+  });
+  const writes = watchWrites(store);
+  const before = (await storedEvents(store, id)).length;
+  const newRows = async () =>
+    (await storedEvents(store, id))
+      .slice(before)
+      .filter((event) => "callId" in event && event.callId === "cmd");
+  let cursor = (await store.sessionSync(id)).current.revision;
+  let text = "";
+  // Readers follow every poll's output from memory.
+  for (let round = 0; round < 3; round++) {
+    for (let index = round * 10; index < (round + 1) * 10; index++) {
+      text += line(index);
+      emit(poll(text));
+    }
+    await vi.waitFor(async () =>
+      expect((await commandBlock(store, id))?.tool?.preview?.output).toBe(text),
+    );
+    const { sync } = await store.sessionSync(id, cursor);
+    expect(sync.kind).toBe("delta");
+    if (sync.kind !== "delta") return;
+    expect(sync.blocks.find((block) => block.tool?.callId === "cmd")?.tool?.preview?.output).toBe(
+      text,
+    );
+    cursor = sync.value.revision;
+  }
+  // Past the flush window and the store checkpoint.
+  await new Promise((resolve) => setTimeout(resolve, 1300));
+  expect(await newRows()).toEqual([]);
+  expect(writes.counts.commandBlocks).toBe(0);
+  expect(writes.counts.checkpoints).toBe(0);
+  expect(writes.snapshots()).toBe(0);
+
+  // A preview change besides the output is persisted at once, and so is one alone.
+  const moved = poll(`${text}\nmoved`, { path: "logs/other.log" });
+  emit(moved);
+  await vi.waitFor(async () => expect(await newRows()).toEqual([moved]), { timeout: 4000 });
+  const renamed: HarnessEvent = {
+    type: "tool.updated",
+    callId: "cmd",
+    preview: preview({ path: "logs/other.log", fileName: "other.log" }),
+  };
+  emit(renamed);
+  await vi.waitFor(async () => expect(await newRows()).toEqual([moved, renamed]), {
+    timeout: 4000,
+  });
+  // Output after it is live again.
+  emit(poll(`${text}\nagain`, { path: "logs/other.log", fileName: "other.log" }));
+  await vi.waitFor(async () =>
+    expect((await commandBlock(store, id))?.tool?.preview?.output).toBe(`${text}\nagain`),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 1300));
+  expect(await newRows()).toEqual([moved, renamed]);
+
+  // The task notification settles the row, then the watcher's last read reports the output.
+  const final = `${text}\ndone`;
+  const settled: HarnessEvent = { type: "tool.updated", callId: "cmd", status: "completed" };
+  const last = poll(final, { path: "logs/other.log", fileName: "other.log" });
+  emit(settled);
+  emit(last);
+  turns[0].finish();
+  await engine.waitForRun(id, receipt.runId);
+  expect(await newRows()).toEqual([moved, renamed, settled, last]);
+  const reopened = new HostStore(join(fixture.directory, "host.db"));
+  cleanups.push(() => reopened.close());
+  expect(
+    (await reopened.session(id)).session.blocks.find((block) => block.tool?.callId === "cmd")?.tool,
+  ).toMatchObject({ status: "completed", preview: { output: final, path: "logs/other.log" } });
 });
 
 it("lets a session reader follow live output through deltas without a store write", async () => {
