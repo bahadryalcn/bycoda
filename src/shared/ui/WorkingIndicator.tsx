@@ -1,31 +1,9 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { Text, type TextRoles } from "./Text";
 import styles from "./WorkingIndicator.module.css";
 
 /** Bar centers on the original 24-unit grid. */
 const BARS = [4.5, 9.5, 14.5, 19.5];
-
-const OFFSCREEN_ATTRIBUTE = "data-offscreen";
-let sharedObserver: IntersectionObserver | null | undefined;
-
-/**
- * One observer for every indicator. It only toggles an attribute that the CSS
- * module uses to pause the loop, so scrolling never re-renders React. Elements in
- * display:none report as not intersecting, which also pauses them.
- */
-function offscreenObserver(): IntersectionObserver | null {
-  if (sharedObserver !== undefined) return sharedObserver;
-  sharedObserver =
-    typeof IntersectionObserver === "undefined"
-      ? null
-      : new IntersectionObserver((entries) => {
-          for (const entry of entries) {
-            if (entry.isIntersecting) entry.target.removeAttribute(OFFSCREEN_ATTRIBUTE);
-            else entry.target.setAttribute(OFFSCREEN_ATTRIBUTE, "true");
-          }
-        });
-  return sharedObserver;
-}
 
 export type WorkingIndicatorSize = "xs" | "sm" | "md";
 
@@ -44,7 +22,7 @@ export type WorkingIndicatorSize = "xs" | "sm" | "md";
  * it (compositor-only transforms, stepped), and a glyph beside it holds still.
  * The sweep follows Appearance > Working animation and stops with reduced or
  * decorative motion off; the secondary label stays readable either way.
- * The signal pauses while it is outside the viewport (shared observer).
+ * The signal pauses while it cannot be seen (`pauseHiddenAnimations`).
  * @group feedback
  * @use Compact "agent is working" signal beside a session, row or status line.
  * @avoid Generic loading or a pending button: Spinner. Measurable progress: Progress. Unknown pane load: SurfaceLoading.
@@ -78,22 +56,9 @@ export function WorkingIndicator({
   /** A 6px dot for dense session status slots; bars retain the shared icon size. */
   variant?: "bars" | "dot";
 }) {
-  const root = useRef<HTMLSpanElement>(null);
   const labeled = children !== undefined;
-  // Pause the shared working animation while its signal is outside the viewport.
-  useEffect(() => {
-    const element = root.current;
-    const observer = offscreenObserver();
-    if (!element || !observer) return;
-    observer.observe(element);
-    return () => {
-      observer.unobserve(element);
-      element.removeAttribute(OFFSCREEN_ATTRIBUTE);
-    };
-  }, [labeled]);
   const signal = (
     <span
-      ref={labeled ? undefined : root}
       aria-hidden={label ? undefined : "true"}
       role={label ? "status" : undefined}
       data-size={size}
@@ -119,7 +84,6 @@ export function WorkingIndicator({
   if (!labeled) return signal;
   return (
     <span
-      ref={root}
       role={live ? "status" : undefined}
       className={[styles.labeled, className].filter(Boolean).join(" ")}
     >

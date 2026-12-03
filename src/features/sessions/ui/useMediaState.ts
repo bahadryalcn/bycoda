@@ -1,4 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
+import { observeVisible } from "../../../shared/lib/observeVisible";
 import { claimPlayback, releasePlayback } from "./mediaPlayback";
 
 export type MediaState = {
@@ -53,14 +54,19 @@ export function useMediaState(
       );
       paint();
     };
+    // Whether the bar can be seen; unseen, the media events still keep it current.
+    let shown = true;
     const loop = () => {
       sync();
-      frame = element.paused ? 0 : requestAnimationFrame(loop);
+      frame = element.paused || !shown ? 0 : requestAnimationFrame(loop);
+    };
+    const run = () => {
+      cancelAnimationFrame(frame);
+      frame = shown ? requestAnimationFrame(loop) : 0;
     };
     const onPlay = () => {
       claimPlayback(element);
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(loop);
+      run();
       sync();
     };
     const onStop = () => {
@@ -74,7 +80,16 @@ export function useMediaState(
     element.addEventListener("pause", onStop);
     element.addEventListener("ended", onStop);
     sync();
+    const stopWatching =
+      progress.current &&
+      observeVisible(progress.current, (visible) => {
+        shown = visible;
+        if (element.paused) return;
+        run();
+        if (visible) sync();
+      });
     return () => {
+      stopWatching?.();
       cancelAnimationFrame(frame);
       for (const name of events) element.removeEventListener(name, sync);
       element.removeEventListener("play", onPlay);
