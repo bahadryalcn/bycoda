@@ -490,9 +490,13 @@ it("shows the sent message when the reader was at a page of older messages", asy
   await mount(session(blocks), { onSubmit });
   const scroller = container.querySelector<HTMLElement>(".agent-transcript")!;
   // Scrolling up loads older turns until the newest ones are outside the window.
+  // Each earlier page mounts after the loading state paints, two frames later.
+  const nextFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   for (let page = 0; page < 4; page++)
     await act(async () => {
       scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true }));
+      await nextFrame();
+      await nextFrame();
     });
   expect(text()).toContain("Load newer messages");
   const input = field();
