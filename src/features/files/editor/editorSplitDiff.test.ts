@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 import { openSearchPanel, getSearchQuery } from "@codemirror/search";
 import type { MergeView } from "@codemirror/merge";
+import type { ViewUpdate } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vitest";
 import { editorThemeFor } from "./editorChrome";
 import {
   createSplitDiff,
   setSplitOriginal,
   splitLineStats,
+  splitNavigationData,
+  splitNavUpdateRelevant,
   splitNavigablePositions,
 } from "./editorSplitDiff";
 
@@ -81,6 +84,36 @@ describe("split diff", () => {
     expect(splitNavigablePositions(view)).toHaveLength(1);
   });
 
+  it("reuses navigation data across pane updates and refreshes it when either document changes", () => {
+    const view = create("a\nb\nc", "a\nB\nc");
+    const initial = splitNavigationData(view);
+    expect(initial).toMatchObject({ positions: [2], additions: 1, deletions: 1 });
+    view.b.dispatch({ selection: { anchor: 2 } });
+    expect(splitNavigationData(view)).toBe(initial);
+
+    view.b.dispatch({ changes: { from: 2, to: 3, insert: "B\nadded" } });
+    const edited = splitNavigationData(view);
+    expect(edited).toMatchObject({ positions: [2], additions: 2, deletions: 1 });
+    expect(edited).not.toBe(initial);
+
+    setSplitOriginal(view, "a\nB\nadded\nc");
+    expect(splitNavigationData(view)).toMatchObject({ positions: [], additions: 0, deletions: 0 });
+  });
+
+  it("does not use scroll geometry to invalidate the list of hunks", () => {
+    const view = create("a\nb\nc", "a\nB\nc");
+    const startState = view.b.state;
+    const update = {
+      startState,
+      state: startState,
+      docChanged: false,
+      geometryChanged: true,
+    } as ViewUpdate;
+    expect(splitNavUpdateRelevant(update)).toBe(false);
+    setSplitOriginal(view, "a\nB\nc");
+    expect(splitNavUpdateRelevant({ ...update, state: view.b.state })).toBe(true);
+  });
+
   it("treats an empty before as an all-added file", () => {
     const view = create("", "x\ny\n");
     expect(splitLineStats(view)).toEqual({ additions: 2, deletions: 0 });
@@ -92,62 +125,34 @@ describe("split diff", () => {
     expect(splitNavigablePositions(view)).toEqual([]);
   });
 
-  it("lets vertical gestures over either code pane reach the shared scroller", () => {
+  it("lets vertical and diagonal gestures over either code pane chain to the shared scroller", () => {
     const view = create("before", "after");
     for (const pane of [view.a, view.b]) {
-      expect(getComputedStyle(pane.scrollDOM).overscrollBehaviorY).toBe("auto");
+      // Either axis locked latches a diagonal touchpad gesture to the pane.
+      const style = getComputedStyle(pane.scrollDOM);
+      expect(style.overscrollBehaviorX).toBe("auto");
+      expect(style.overscrollBehaviorY).toBe("auto");
     }
     expect(view.dom.style.overscrollBehavior).toBe("none");
   });
 
-  it("routes wheel and diagonal touchpad deltas from both panes to the shared viewport", () => {
+  it("leaves wheel gestures to the browser so the shared viewport scrolls off the main thread", () => {
     const view = create("before", "after");
     Object.defineProperties(view.dom, {
       scrollHeight: { configurable: true, value: 2000 },
       clientHeight: { configurable: true, value: 400 },
     });
     for (const pane of [view.a, view.b]) {
-      for (const target of [pane.contentDOM, pane.contentDOM.firstElementChild!]) {
-        const top = view.dom.scrollTop;
-        const wheel = new WheelEvent("wheel", {
-          deltaY: 50,
-          deltaX: 12,
-          bubbles: true,
-          cancelable: true,
-        });
-        target.dispatchEvent(wheel);
-        expect(wheel.defaultPrevented).toBe(true);
-        expect(view.dom.scrollTop).toBe(top + 50);
-      }
-      expect(pane.scrollDOM.scrollLeft).toBe(24);
-      const zoom = new WheelEvent("wheel", {
+      const wheel = new WheelEvent("wheel", {
         deltaY: 50,
+        deltaX: 12,
         bubbles: true,
         cancelable: true,
       });
-      Object.defineProperty(zoom, "ctrlKey", { value: true });
-      const top = view.dom.scrollTop;
-      pane.contentDOM.dispatchEvent(zoom);
-      expect(zoom.defaultPrevented).toBe(false);
-      expect(view.dom.scrollTop).toBe(top);
+      pane.contentDOM.dispatchEvent(wheel);
+      expect(wheel.defaultPrevented).toBe(false);
+      expect(view.dom.scrollTop).toBe(0);
     }
-    view.a.contentDOM.dispatchEvent(
-      new WheelEvent("wheel", {
-        deltaY: 1,
-        deltaMode: 2,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    expect(view.dom.scrollTop).toBe(600);
-    view.b.contentDOM.dispatchEvent(
-      new WheelEvent("wheel", {
-        deltaY: -1000,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    expect(view.dom.scrollTop).toBe(0);
   });
 
   it("re-diffs when the before text changes and reports whether it did", () => {
@@ -157,5 +162,16 @@ describe("split diff", () => {
     expect(setSplitOriginal(view, "a\nB\nc")).toBe(true);
     expect(view.a.state.doc.toString()).toBe("a\nB\nc");
     expect(splitNavigablePositions(view)).toEqual([]);
+  });
+
+  it("sizes both panes' line numbers for the longer document as either side changes", () => {
+    const lines = (count: number) => Array.from({ length: count }, (_, i) => `l${i}`).join("\n");
+    const view = create(lines(98), lines(120));
+    const digits = () => view.dom.style.getPropertyValue("--cm-line-number-digits");
+    expect(digits()).toBe("3");
+    view.b.dispatch({ changes: { from: 0, to: view.b.state.doc.length, insert: lines(20) } });
+    expect(digits()).toBe("2");
+    setSplitOriginal(view, lines(1200));
+    expect(digits()).toBe("4");
   });
 });

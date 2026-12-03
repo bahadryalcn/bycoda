@@ -4,7 +4,6 @@ import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { t } from "../../../shared/i18n";
 import { editorSearch } from "./editorSearch";
 import { editorDocChanges } from "./editorDoc";
-import { editorSurfaceActive } from "./editorSurfaceVisibility";
 import {
   DIFF_CONFIG,
   diffLineStats,
@@ -20,49 +19,16 @@ import {
 const REMOVED = "var(--color-diff-del)";
 const ADDED = "var(--color-diff-add)";
 
-const splitScroll = EditorView.domEventHandlers({
-  wheel(event, view) {
-    if (
-      !editorSurfaceActive(view.dom) ||
-      event.defaultPrevented ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.altKey ||
-      event.shiftKey ||
-      !event.deltaY
-    )
-      return false;
-    const scroller = view.dom.closest<HTMLElement>(".cm-mergeView");
-    if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return false;
-    const lineHeight = parseFloat(getComputedStyle(view.scrollDOM).lineHeight) || 20;
-    const scale =
-      event.deltaMode === 1 ? lineHeight : event.deltaMode === 2 ? scroller.clientHeight : 1;
-    // A pane is a horizontal scroll container even when its lines wrap. Route
-    // vertical gestures explicitly so browsers cannot latch them to that pane.
-    scroller.scrollTop = Math.max(
-      0,
-      Math.min(
-        scroller.scrollHeight - scroller.clientHeight,
-        scroller.scrollTop + event.deltaY * scale,
-      ),
-    );
-    if (event.deltaX) {
-      view.scrollDOM.scrollLeft +=
-        event.deltaX * (event.deltaMode === 2 ? view.scrollDOM.clientWidth : scale);
-    }
-    event.preventDefault();
-    return true;
-  },
-});
-
 /**
  * Before/after panes with the same red and green as the inline layout. The
  * merge package's own colors are faint and tuned for a light page.
  */
 const splitTheme = EditorView.theme({
   "&.cm-merge-a .cm-scroller, &.cm-merge-b .cm-scroller": {
-    // The shared merge container owns vertical scrolling. The regular editor
-    // theme's overscroll lock would trap wheel/touchpad gestures in each pane.
+    // The shared merge container owns scrolling, natively on the compositor.
+    // A pane stays a scroll container, and the regular editor theme's overscroll
+    // lock on either axis would latch a whole diagonal touchpad gesture to it.
+    overscrollBehaviorX: "auto",
     overscrollBehaviorY: "auto",
   },
   "&.cm-merge-a .cm-changedLine": {
@@ -109,7 +75,10 @@ export function createSplitDiff(options: {
    */
   stage?: () => GitStageHandler | undefined;
 }): MergeView {
-  // `renderRevertControl` runs after construction, so `split` is set by then.
+  const lineNumberWidth = EditorView.updateListener.of((update) => {
+    if (update.docChanged) syncLineNumberDigits(split);
+  });
+  // `renderRevertControl` and the listeners run after construction, so `split` is set by then.
   const split: MergeView = new MergeView({
     a: {
       doc: options.original,
@@ -120,7 +89,7 @@ export function createSplitDiff(options: {
         EditorView.editable.of(false),
         EditorView.contentAttributes.of({ "aria-label": "Before (read-only)", tabindex: "0" }),
         splitTheme,
-        splitScroll,
+        lineNumberWidth,
       ],
     },
     b: {
@@ -130,7 +99,7 @@ export function createSplitDiff(options: {
         editorSearch,
         EditorView.contentAttributes.of({ "aria-label": "After" }),
         splitTheme,
-        splitScroll,
+        lineNumberWidth,
       ],
     },
     diffConfig: DIFF_CONFIG,
@@ -147,6 +116,7 @@ export function createSplitDiff(options: {
       }),
   });
   setSplitCanStage(split, options.stage?.() !== undefined);
+  syncLineNumberDigits(split);
   split.dom.style.height = "100%";
   split.dom.style.overscrollBehavior = "none";
   const afterPane = split.b.dom.parentElement;
@@ -154,6 +124,18 @@ export function createSplitDiff(options: {
     afterPane.style.borderLeft = "1px solid var(--ui-pane-border)";
   }
   return split;
+}
+
+/**
+ * Each pane sizes its line numbers for its own document, so 978 lines before and 1,027 after
+ * gave the panes different text widths: the same unchanged line wrapped differently on each
+ * side and the merge view re-aligned them with spacers on every scroll. Both panes reserve
+ * the longer document's digits instead.
+ */
+function syncLineNumberDigits(split: MergeView) {
+  const digits = String(Math.max(split.a.state.doc.lines, split.b.state.doc.lines)).length;
+  if (split.dom.style.getPropertyValue("--cm-line-number-digits") !== String(digits))
+    split.dom.style.setProperty("--cm-line-number-digits", String(digits));
 }
 
 const HUNK_CONTROL_CLASS = "cm-split-hunk";
@@ -234,12 +216,37 @@ export function splitLineStats(split: MergeView): {
   return diffLineStats(split.b.state.doc, split.chunks, split.a.state.doc);
 }
 
-/** Whether an update to the right pane can change the change counter. */
+function readSplitNavigation(split: MergeView) {
+  return {
+    chunks: split.chunks,
+    before: split.a.state.doc,
+    after: split.b.state.doc,
+    positions: splitNavigablePositions(split),
+    ...splitLineStats(split),
+  };
+}
+
+const navigationBySplit = new WeakMap<MergeView, ReturnType<typeof readSplitNavigation>>();
+
+/** Document-based navigation data stays valid across viewport and spacer updates. */
+export function splitNavigationData(split: MergeView) {
+  let data = navigationBySplit.get(split);
+  if (
+    !data ||
+    data.chunks !== split.chunks ||
+    data.before !== split.a.state.doc ||
+    data.after !== split.b.state.doc
+  ) {
+    data = readSplitNavigation(split);
+    navigationBySplit.set(split, data);
+  }
+  return data;
+}
+
+/** Whether an update to the right pane can change the navigable hunks. */
 export function splitNavUpdateRelevant(update: ViewUpdate): boolean {
   return (
-    update.docChanged ||
-    update.geometryChanged ||
-    getChunks(update.state)?.chunks !== getChunks(update.startState)?.chunks
+    update.docChanged || getChunks(update.state)?.chunks !== getChunks(update.startState)?.chunks
   );
 }
 

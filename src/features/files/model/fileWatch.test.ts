@@ -81,6 +81,34 @@ describe("file watch", () => {
     warn.mockRestore();
   });
 
+  it("passes each sample's time so a listener can tell it from the text it holds", async () => {
+    statFiles
+      .mockResolvedValueOnce([{ path: "/repo/a.ts", mtimeMs: 2 }])
+      .mockResolvedValueOnce([{ path: "/repo/a.ts", mtimeMs: 5 }]);
+    const changed = vi.fn();
+    stops.push(watchFile("/repo/a.ts", changed, 2));
+    await vi.waitFor(() => expect(changed).toHaveBeenCalledWith(2));
+    nudgeWatchedFiles(["/repo/a.ts"]);
+    await vi.waitFor(() => expect(changed).toHaveBeenLastCalledWith(5));
+    invalidateWatchedFiles(["/repo/a.ts"]);
+    expect(changed).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it("tells a late watcher at once when the path was sampled at another time than its text", async () => {
+    statFiles.mockResolvedValue([{ path: "/repo/a.ts", mtimeMs: 7 }]);
+    const first = vi.fn();
+    stops.push(watchFile("/repo/a.ts", first));
+    await vi.waitFor(() => expect(first).toHaveBeenCalledWith(7));
+    const current = vi.fn();
+    const stale = vi.fn();
+    stops.push(watchFile("/repo/a.ts", current, 7));
+    stops.push(watchFile("/repo/a.ts", stale, 6));
+    await vi.waitFor(() => expect(stale).toHaveBeenCalledWith(7));
+    await vi.waitFor(() => expect(statFiles).toHaveBeenCalledTimes(3));
+    expect(current).not.toHaveBeenCalled();
+    expect(stale).toHaveBeenCalledOnce();
+  });
+
   it("does not duplicate an invalidation while resetting its baseline", async () => {
     statFiles.mockResolvedValue([{ path: "/repo/README.md", mtimeMs: 2 }]);
     const changed = vi.fn();

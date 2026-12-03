@@ -1275,6 +1275,12 @@ pub struct GitChangedFile {
     pub deletions: i64,
     pub staged: bool,
     pub unstaged: bool,
+    /// Blob ids of the file in HEAD and in the index, when the listing knows them. An open
+    /// diff compares them with the base it holds instead of reading the blob again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub head_oid: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub index_oid: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -1325,6 +1331,13 @@ pub struct GitFileDiff {
     pub current: String,
     pub binary: bool,
     pub too_large: bool,
+    /// Blob id of the "before" side (HEAD for staged, the index otherwise); none when absent.
+    pub original_oid: Option<String>,
+    /// Blob id of a staged diff's index side; unstaged diffs read the working tree instead.
+    pub current_oid: Option<String>,
+    /// Unstaged only: modification time of the working-tree bytes read (as `stat_files`
+    /// reports it); none when the file is missing or kept changing during the read.
+    pub worktree_mtime_ms: Option<u64>,
 }
 
 /// Contents for one changed file. Staged diffs compare HEAD to the index;
@@ -2692,6 +2705,9 @@ struct StatusEntry {
     y: char,
     /// Relative to the repository root, as git prints it.
     path: String,
+    /// Blob ids in HEAD and in the index (`hH`, `hI`); none for untracked or absent sides.
+    head_oid: Option<String>,
+    index_oid: Option<String>,
 }
 
 /// `git status --porcelain=v2 --branch -z`: what the Changes panel needs to
@@ -2749,27 +2765,37 @@ fn parse_status_v2(text: &str) -> StatusSnapshot {
             // A rename carries its old path as a record of its own.
             records.next();
         }
-        let mut parts = rest.splitn(fields + 1, ' ');
+        let parts: Vec<&str> = rest.splitn(fields + 1, ' ').collect();
         let mut xy = if fields == 0 {
             "??"
         } else {
-            parts.next().unwrap_or("")
+            parts.first().copied().unwrap_or("")
         }
         .chars();
         let (Some(x), Some(y)) = (xy.next(), xy.next()) else {
             continue;
         };
         let Some(path) = parts
-            .nth(fields.saturating_sub(1))
+            .get(if fields == 0 { 0 } else { fields })
             .filter(|path| !path.is_empty())
         else {
             continue;
+        };
+        // `1` and `2` records: `XY sub mH mI mW hH hI ...`; an all-zero id is an absent side.
+        let oid = |index: usize| {
+            parts
+                .get(index)
+                .filter(|_| kind == StatusKind::Changed)
+                .filter(|oid| !oid.is_empty() && !oid.bytes().all(|byte| byte == b'0'))
+                .map(|oid| oid.to_string())
         };
         snapshot.entries.push(StatusEntry {
             kind,
             x,
             y,
             path: path.to_string(),
+            head_oid: oid(5),
+            index_oid: oid(6),
         });
     }
     snapshot
@@ -3103,11 +3129,19 @@ fn git_changes_with(root: &Path, retry: bool) -> Option<GitChanges> {
         git_numstat_cached(root, numstat_stamp(root, &prefix, &text, &status))
     };
 
+    #[derive(Default)]
     struct Acc {
         x: char,
         y: char,
         untracked: bool,
+        head_oid: Option<String>,
+        index_oid: Option<String>,
     }
+    let unchanged = || Acc {
+        x: '.',
+        y: '.',
+        ..Acc::default()
+    };
     let mut tracked: std::collections::BTreeMap<String, Acc> = std::collections::BTreeMap::new();
     let mut conflicts = Vec::new();
     for entry in &status.entries {
@@ -3133,24 +3167,15 @@ fn git_changes_with(root: &Path, retry: bool) -> Option<GitChanges> {
                 kind: unmerged_kind(entry.x, entry.y),
             }),
             StatusKind::Changed => {
-                let acc = tracked.entry(relative).or_insert(Acc {
-                    x: '.',
-                    y: '.',
-                    untracked: false,
-                });
+                let acc = tracked.entry(relative).or_insert_with(unchanged);
                 acc.x = entry.x;
                 acc.y = entry.y;
+                acc.head_oid.clone_from(&entry.head_oid);
+                acc.index_oid.clone_from(&entry.index_oid);
             }
             // A path removed from the index but still on disk is listed twice.
             StatusKind::Untracked => {
-                tracked
-                    .entry(relative)
-                    .or_insert(Acc {
-                        x: '.',
-                        y: '.',
-                        untracked: false,
-                    })
-                    .untracked = true;
+                tracked.entry(relative).or_insert_with(unchanged).untracked = true;
             }
         }
     }
@@ -3187,6 +3212,8 @@ fn git_changes_with(root: &Path, retry: bool) -> Option<GitChanges> {
             deletions: count.deletions,
             staged: acc.x != '.',
             unstaged: acc.untracked || acc.y != '.',
+            head_oid: acc.head_oid,
+            index_oid: acc.index_oid,
         });
     }
     store_untracked_lines(root, seen_lines);
@@ -3436,41 +3463,106 @@ impl DiffSide {
         Self::small(std::fs::read(path).unwrap_or_default())
     }
 
+    /// The blob and its object id from one `cat-file --batch` process, so the editor can tell
+    /// later whether the diff base it holds is still the one git has. `None` when the batch
+    /// could not run; the caller then reads the blob alone, without an id.
+    fn from_blob_with_oid(root: &Path, spec: &str) -> Option<(Self, Option<String>)> {
+        if spec.contains('\n') {
+            return None;
+        }
+        let deadline = Instant::now() + GIT_LOCAL_TIMEOUT;
+        let mut command = git_cmd();
+        command
+            .arg("--no-pager")
+            .arg("-C")
+            .arg(root)
+            .args(["cat-file", "--batch"])
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let turn = GIT_SPAWN_GATE.enter_until(None, deadline)?;
+        let mut child = command.spawn().ok()?;
+        drop(turn);
+        // One short line: it fits the pipe, so writing before reading cannot block.
+        if let Some(mut stdin) = child.stdin.take() {
+            if stdin.write_all(format!("{spec}\n").as_bytes()).is_err() {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+        // Header (`<oid> <type> <size>`), content, and the trailing newline.
+        let limit = MAX_TEXT_FILE_BYTES as usize + 256;
+        let (bytes, truncated) =
+            git_bounded_output::collect(child, &["cat-file"], limit, None, deadline)?;
+        Some(parse_cat_file_batch(&bytes, truncated))
+    }
+
+    /// One git process per blob: opening a diff waited for a separate size query
+    /// first, and each spawn costs tens of milliseconds on Windows. A blob over the
+    /// limit stops git after the limit and keeps only the binary probe.
     fn from_blob(root: &Path, spec: &str) -> Self {
-        let Some(size) =
-            git_stdout(root, &["cat-file", "-s", spec]).and_then(|text| text.parse::<u64>().ok())
-        else {
+        let Some((bytes, over_limit)) = git_output_capped(
+            root,
+            &["cat-file", "-p", spec],
+            MAX_TEXT_FILE_BYTES as usize,
+            None,
+        ) else {
             return Self::missing();
         };
-        if size > MAX_TEXT_FILE_BYTES {
-            return Self::large(&git_blob_prefix(root, spec, DIFF_BINARY_PROBE_BYTES));
+        if over_limit {
+            return Self::large(&bytes[..bytes.len().min(DIFF_BINARY_PROBE_BYTES)]);
         }
-        git_blob(root, spec).map_or_else(Self::missing, Self::small)
+        Self::small(bytes)
     }
 }
 
-/// The first `limit` bytes of a blob; the git process is stopped once they are read.
-fn git_blob_prefix(root: &Path, spec: &str, limit: usize) -> Vec<u8> {
-    let mut probe = Vec::new();
-    let spawned = git_cmd()
-        .arg("--no-pager")
-        .arg("-C")
-        .arg(root)
-        .args(["cat-file", "-p", spec])
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
-    if let Ok(mut child) = spawned {
-        if let Some(stdout) = child.stdout.take() {
-            let _ = stdout.take(limit as u64).read_to_end(&mut probe);
-        }
-        let _ = child.kill();
-        let _ = child.wait();
+/// `cat-file --batch` output for one object: `<oid> <type> <size>\n<content>\n`, or
+/// `<spec> missing\n` when the path has no blob there.
+fn parse_cat_file_batch(bytes: &[u8], truncated: bool) -> (DiffSide, Option<String>) {
+    let Some(end) = bytes.iter().position(|byte| *byte == b'\n') else {
+        return (DiffSide::missing(), None);
+    };
+    let header = String::from_utf8_lossy(&bytes[..end]);
+    let mut fields = header.split(' ');
+    let (Some(oid), Some(_kind), Some(size)) = (fields.next(), fields.next(), fields.next()) else {
+        return (DiffSide::missing(), None);
+    };
+    let Ok(size) = size.trim().parse::<usize>() else {
+        return (DiffSide::missing(), None);
+    };
+    let body = &bytes[end + 1..];
+    if size > MAX_TEXT_FILE_BYTES as usize || (truncated && body.len() < size) {
+        let probe = &body[..body.len().min(DIFF_BINARY_PROBE_BYTES)];
+        return (DiffSide::large(probe), Some(oid.to_string()));
     }
-    probe
+    (
+        DiffSide::small(body[..size.min(body.len())].to_vec()),
+        Some(oid.to_string()),
+    )
+}
+
+/// A working-tree file and the modification time of exactly those bytes (as `stat_files`
+/// reports it), or no time when the file kept changing while it was read.
+fn diff_side_from_file_stamped(path: &Path) -> (DiffSide, Option<u64>) {
+    for _ in 0..3 {
+        let Ok(before) = std::fs::metadata(path) else {
+            return (DiffSide::missing(), None);
+        };
+        let side = DiffSide::from_file(path);
+        let stamp = |meta: &std::fs::Metadata| (meta.len(), file_mtime_ms(meta));
+        if std::fs::metadata(path).is_ok_and(|after| stamp(&after) == stamp(&before)) {
+            return (side, file_mtime_ms(&before));
+        }
+    }
+    (DiffSide::from_file(path), None)
+}
+
+/// A blob with its id, or (when the batch process cannot run) the blob alone.
+fn diff_side_from_blob(root: &Path, spec: &str) -> (DiffSide, Option<String>) {
+    DiffSide::from_blob_with_oid(root, spec)
+        .unwrap_or_else(|| (DiffSide::from_blob(root, spec), None))
 }
 
 fn git_file_diff_for(root: &Path, relative: &str, staged: bool) -> Result<GitFileDiff, String> {
@@ -3481,19 +3573,24 @@ fn git_file_diff_for(root: &Path, relative: &str, staged: bool) -> Result<GitFil
     }
     let prefix = git_prefix_for(root).ok_or_else(|| "Not a git repository".to_string())?;
     let index_spec = format!(":{prefix}{relative}");
-    let (original, current) = if staged {
+    let ((original, original_oid), (current, current_oid), worktree_mtime_ms) = if staged {
         let head_spec = format!("HEAD:{prefix}{relative}");
         (
-            DiffSide::from_blob(root, &head_spec),
-            DiffSide::from_blob(root, &index_spec),
+            diff_side_from_blob(root, &head_spec),
+            diff_side_from_blob(root, &index_spec),
+            None,
         )
     } else {
-        let current = if abs.is_file() {
-            DiffSide::from_file(&abs)
+        let (current, stamp) = if abs.is_file() {
+            diff_side_from_file_stamped(&abs)
         } else {
-            DiffSide::missing()
+            (DiffSide::missing(), None)
         };
-        (DiffSide::from_blob(root, &index_spec), current)
+        (
+            diff_side_from_blob(root, &index_spec),
+            (current, None),
+            stamp,
+        )
     };
     let had_original = original.exists;
     let had_current = current.exists;
@@ -3526,6 +3623,9 @@ fn git_file_diff_for(root: &Path, relative: &str, staged: bool) -> Result<GitFil
         current: current_text,
         binary,
         too_large,
+        original_oid,
+        current_oid,
+        worktree_mtime_ms,
     })
 }
 
@@ -3772,6 +3872,8 @@ fn git_commit_files_for(root: &Path, sha: &str) -> Result<Vec<GitChangedFile>, S
             deletions: acc.deletions,
             staged: false,
             unstaged: false,
+            head_oid: None,
+            index_oid: None,
         });
     }
     for (relative, status) in statuses {
@@ -3786,6 +3888,8 @@ fn git_commit_files_for(root: &Path, sha: &str) -> Result<Vec<GitChangedFile>, S
             deletions: 0,
             staged: false,
             unstaged: false,
+            head_oid: None,
+            index_oid: None,
         });
     }
     out.sort_by(|a, b| a.relative.cmp(&b.relative));
@@ -3829,6 +3933,9 @@ fn git_commit_file_diff_for(root: &Path, sha: &str, relative: &str) -> Result<Gi
         current,
         binary,
         too_large,
+        original_oid: None,
+        current_oid: None,
+        worktree_mtime_ms: None,
     })
 }
 
@@ -6284,6 +6391,7 @@ fn direct_git() -> Option<&'static DirectGit> {
 fn git_launcher_cmd() -> Command {
     let mut cmd = Command::new("git");
     cmd.env("LC_ALL", GIT_MESSAGE_LOCALE);
+    cmd.env("GIT_OPTIONAL_LOCKS", "0");
     crate::hide_window_console(&mut cmd);
     cmd
 }
@@ -6292,6 +6400,9 @@ fn git_launcher_cmd() -> Command {
 /// language even with no locale variable set. UTF-8 stays on for hooks and helpers.
 const GIT_MESSAGE_LOCALE: &str = "C.UTF-8";
 
+/// Every git process starts with optional locks off: a read such as `git status` would
+/// otherwise refresh and rewrite `.git/index` and wake every index watcher. Commands that
+/// write the index or refs take their required locks regardless.
 pub(crate) fn git_cmd() -> Command {
     let Some(direct) = direct_git() else {
         let mut cmd = git_launcher_cmd();
@@ -6300,6 +6411,7 @@ pub(crate) fn git_cmd() -> Command {
     };
     let mut cmd = Command::new(&direct.exe);
     cmd.env("LC_ALL", GIT_MESSAGE_LOCALE);
+    cmd.env("GIT_OPTIONAL_LOCKS", "0");
     cmd.env("PATH", &direct.path);
     if std::env::var_os("MSYSTEM").is_none() {
         cmd.env("MSYSTEM", direct.msystem);
@@ -6601,10 +6713,6 @@ fn git_checked_once(root: &Path, args: &[&str]) -> Result<(), String> {
         return Err(msg.to_string());
     }
     Err(format!("git {} failed", args.join(" ")))
-}
-
-fn git_blob(root: &Path, spec: &str) -> Option<Vec<u8>> {
-    git_output(root, &["cat-file", "-p", spec])
 }
 
 pub(crate) fn git_run(root: &Path, args: &[&str]) -> Option<String> {
@@ -11158,6 +11266,29 @@ mod tests {
     }
 
     #[test]
+    fn git_file_diff_oversized_blob_is_large_and_probed() {
+        let dir = tmp("git-file-diff-large-blob");
+        let mut big = "a".repeat(MAX_TEXT_FILE_BYTES as usize + 1);
+        big.replace_range(10..11, "\0");
+        if !init_git_commit(&dir.0, &[("big.txt", &big)]) {
+            return;
+        }
+        std::fs::write(dir.0.join("big.txt"), "small\n").unwrap();
+
+        let diff = git_file_diff_for(&dir.0, "big.txt", false).unwrap();
+        assert!(diff.too_large);
+        assert!(diff.binary, "the probe of the oversized blob is kept");
+        assert_eq!(diff.status, "modified");
+
+        let untracked = "new.txt";
+        std::fs::write(dir.0.join(untracked), "new\n").unwrap();
+        let added = git_file_diff_for(&dir.0, untracked, false).unwrap();
+        assert_eq!(added.status, "untracked");
+        assert_eq!(added.original, "");
+        assert!(!added.too_large);
+    }
+
+    #[test]
     fn git_file_diff_staged_reads_head_and_index() {
         let dir = tmp("git-file-diff-staged");
         if !init_git_commit(&dir.0, &[("a.txt", "alpha\n")]) {
@@ -11170,6 +11301,72 @@ mod tests {
         assert_eq!(diff.status, "modified");
         assert_eq!(diff.original, "alpha\n");
         assert_eq!(diff.current, "beta\n");
+    }
+
+    /// The editor keeps a diff while its inputs are unchanged, so the diff names them exactly:
+    /// the blob ids git has and the time of the working-tree bytes it read.
+    #[test]
+    fn git_file_diff_names_its_blobs_and_working_file_and_the_listing_agrees() {
+        let dir = tmp("git-file-diff-identity");
+        if !init_git_commit(&dir.0, &[("a.txt", "alpha\n")]) {
+            return;
+        }
+        let blob = |spec: &str| git_stdout(&dir.0, &["rev-parse", spec]);
+        std::fs::write(dir.0.join("a.txt"), "beta\n").unwrap();
+        let unstaged = git_file_diff_for(&dir.0, "a.txt", false).unwrap();
+        assert_eq!(unstaged.original, "alpha\n");
+        assert_eq!(unstaged.original_oid, blob(":a.txt"));
+        assert!(unstaged.original_oid.is_some());
+        assert_eq!(unstaged.current_oid, None);
+        let meta = std::fs::metadata(dir.0.join("a.txt")).unwrap();
+        assert_eq!(unstaged.worktree_mtime_ms, file_mtime_ms(&meta));
+
+        git_stage_file_for(&dir.0, "a.txt").unwrap();
+        let staged = git_file_diff_for(&dir.0, "a.txt", true).unwrap();
+        assert_eq!(staged.original_oid, blob("HEAD:a.txt"));
+        assert_eq!(staged.current_oid, blob(":a.txt"));
+        assert_ne!(staged.original_oid, staged.current_oid);
+        assert_eq!(staged.worktree_mtime_ms, None);
+
+        let listing = git_diff_files_for(&dir.0);
+        let file = listing
+            .files
+            .iter()
+            .find(|file| file.relative == "a.txt")
+            .unwrap();
+        assert_eq!(file.head_oid, staged.original_oid);
+        assert_eq!(file.index_oid, staged.current_oid);
+
+        std::fs::write(dir.0.join("new.txt"), "new\n").unwrap();
+        let untracked = git_file_diff_for(&dir.0, "new.txt", false).unwrap();
+        assert_eq!(untracked.status, "untracked");
+        assert_eq!(untracked.original_oid, None);
+        let listing = git_diff_files_for(&dir.0);
+        let file = listing
+            .files
+            .iter()
+            .find(|file| file.relative == "new.txt")
+            .unwrap();
+        assert_eq!(
+            (file.head_oid.as_deref(), file.index_oid.as_deref()),
+            (None, None)
+        );
+    }
+
+    #[test]
+    fn cat_file_batch_output_is_parsed_with_its_id_and_limits() {
+        let (side, oid) = parse_cat_file_batch(b"abc123 blob 6\nhello\n\n", false);
+        assert_eq!(
+            (side.bytes, oid.as_deref()),
+            (b"hello\n".to_vec(), Some("abc123"))
+        );
+        let (side, oid) = parse_cat_file_batch(b":a.txt missing\n", false);
+        assert!(!side.exists);
+        assert_eq!(oid, None);
+        let big = MAX_TEXT_FILE_BYTES + 1;
+        let (side, oid) = parse_cat_file_batch(format!("f00 blob {big}\nab").as_bytes(), true);
+        assert!(side.large && side.bytes.is_empty());
+        assert_eq!(oid.as_deref(), Some("f00"));
     }
 
     #[test]
@@ -13300,6 +13497,24 @@ mod tests {
         let dirs: Vec<_> = std::env::split_paths(path).collect();
         assert!(dirs.contains(&PathBuf::from("/opt/homebrew/bin")));
         assert!(dirs.contains(&PathBuf::from("/usr/local/bin")));
+    }
+
+    #[test]
+    fn every_git_command_turns_optional_locks_off() {
+        let locks = |cmd: Command| {
+            cmd.get_envs()
+                .find(|(key, _)| *key == std::ffi::OsStr::new("GIT_OPTIONAL_LOCKS"))
+                .and_then(|(_, value)| value.map(|value| value.to_owned()))
+        };
+        let off = Some(std::ffi::OsString::from("0"));
+        assert_eq!(locks(git_cmd()), off);
+        assert_eq!(locks(git_launcher_cmd()), off);
+        for action in ["status", "commit", "fetch"] {
+            assert_eq!(
+                locks(git_cmd_for_args_with_path(&[action], String::new)),
+                off
+            );
+        }
     }
 
     #[test]

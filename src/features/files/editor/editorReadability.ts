@@ -318,7 +318,8 @@ function buildDecorations(
   return Decoration.set(ranges, true);
 }
 
-const readabilityTheme = EditorView.baseTheme({
+/** Exported for the test that keeps viewport marks paint-only. */
+export const readabilityStyles = {
   "&.cm-readableCodeEditor .cm-content": {
     backgroundImage:
       "var(--ui-code-ruler-line), var(--ui-code-ruler-line), var(--ui-code-ruler-line)",
@@ -326,9 +327,12 @@ const readabilityTheme = EditorView.baseTheme({
     backgroundPosition: "calc(6px + 80ch) 0, calc(6px + 100ch) 0, calc(6px + 120ch) 0",
     backgroundRepeat: "no-repeat",
   },
+  // Paint only: the bands appear per viewport, so anything that adds width (a border, inline
+  // padding or margin) would change where a deeply indented line wraps after CodeMirror has
+  // measured it, and the split view would re-measure and re-align both panes on every scroll.
+  // Block padding on an inline box only extends its painted background, never the line box.
   ".cm-indentBand": {
-    borderInlineStart: "1px solid var(--ui-code-indent-border)",
-    boxSizing: "border-box",
+    boxShadow: "inset 1px 0 0 var(--ui-code-indent-border)",
     paddingBlock: "0.2em",
   },
   ...Object.fromEntries(
@@ -370,4 +374,6 @@ const readabilityTheme = EditorView.baseTheme({
       { backgroundColor: `var(--ui-code-log-${tone})` },
     ]),
   ),
-});
+};
+
+const readabilityTheme = EditorView.baseTheme(readabilityStyles);
