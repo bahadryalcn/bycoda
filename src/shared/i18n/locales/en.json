@@ -15767,5 +15767,6 @@
   "A provider file now declares different settings. bycoda keeps the saved ones until you update.": "A provider file now declares different settings. bycoda keeps the saved ones until you update.",
   "No provider file declares this server any more. bycoda keeps the saved connection until you remove it.": "No provider file declares this server any more. bycoda keeps the saved connection until you remove it.",
   "Update from source": "Update from source",
-  "Open a server to update or remove it.": "Open a server to update or remove it."
+  "Open a server to update or remove it.": "Open a server to update or remove it.",
+  "More tools": "More tools"
 }

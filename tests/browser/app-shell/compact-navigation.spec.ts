@@ -593,14 +593,26 @@ test("expanded tool row and compact rail share tool order, including overflow", 
   await page.goto(`${fixture}?expandedRail`, { waitUntil: "domcontentloaded" });
   const rail = page.locator('[data-side-pane="rail"]');
   const tools = rail.locator("[data-sidebar-tool-row]");
-  const toolButtons = tools.locator("[data-rail-tool-group] > button");
-  const overflow = tools.getByRole("button", { name: "More actions", exact: true });
-  await expect(overflow).toBeVisible();
+  const toolButtons = tools.locator("[data-rail-tool-group] > button:not([aria-haspopup])");
+  const overflow = tools.getByRole("button", { name: "More tools", exact: true });
+  await expect(toolButtons).toHaveCount(canonical.length);
+  expect(await labels(toolButtons)).toEqual(canonical);
+  await expect(overflow).toHaveCount(0);
+  await expect(tools.locator('[data-usage-guide="rail-tasks"]')).toBeVisible();
 
-  const inlineAtMinimum = await labels(toolButtons);
+  const rows = new Set<number>();
   for (const button of await toolButtons.all()) {
-    expect((await button.boundingBox())?.width).toBeGreaterThanOrEqual(28);
+    const bounds = (await button.boundingBox())!;
+    expect(bounds.width).toBeGreaterThanOrEqual(28);
+    rows.add(bounds.y);
   }
+  expect(rows.size).toBe(2);
+  await rail.evaluate((node) => {
+    node.style.width = "84px";
+  });
+  await expect(overflow).toBeVisible();
+  await expect(overflow).toHaveAttribute("data-usage-guide-overflow", /rail-tasks/);
+  const inlineAtMinimum = await labels(toolButtons);
   await overflow.press("Enter");
   const menu = page.getByRole("menu", { name: "Workspace tools" });
   await expect(menu).toBeVisible();
@@ -617,6 +629,55 @@ test("expanded tool row and compact rail share tool order, including overflow", 
   await expect(toolButtons).toHaveCount(canonical.length);
   await expect(overflow).toHaveCount(0);
   expect(await labels(toolButtons)).toEqual(canonical);
+});
+
+test("standalone sidebar keeps project picker space and single-row tool overflow", async ({
+  page,
+}) => {
+  await installNavigationFixture(page);
+  await page.goto("/tests/browser/app-shell/compact-navigation.html?standalonePicker", {
+    waitUntil: "domcontentloaded",
+  });
+  const sidebar = page.locator('[data-side-pane="workspace"]');
+  const tools = sidebar.locator("[data-sidebar-tool-row]");
+  const header = tools.locator("xpath=../..");
+  const picker = header.locator("[data-pane-header-body]");
+  const inline = tools.locator("[data-rail-tool-group] > button:not([aria-haspopup])");
+  const overflow = tools.getByRole("button", { name: "More tools", exact: true });
+  await expect(overflow).toBeVisible();
+  await expect(inline).toHaveCount(1);
+  expect((await picker.boundingBox())!.width).toBeGreaterThanOrEqual(48);
+  await picker.getByRole("button", { name: /^Switch project/ }).click();
+  await expect(page.getByRole("dialog", { name: "Project picker" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await sidebar.evaluate((node) => {
+    node.style.width = "180px";
+  });
+  await expect(overflow).toBeVisible();
+  const project = await picker.getByRole("button", { name: /^Switch project/ }).boundingBox();
+  const worktree = await picker.getByRole("button", { name: "Switch worktree" }).boundingBox();
+  const toolRow = await tools.boundingBox();
+  expect(project!.x + project!.width).toBeLessThanOrEqual(worktree!.x);
+  expect(worktree!.x + worktree!.width).toBeLessThanOrEqual(toolRow!.x);
+  await overflow.click();
+  await expect(
+    page.getByRole("menu", { name: "Workspace tools" }).getByRole("menuitem", { name: "Work" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await sidebar.evaluate((node) => {
+    node.style.width = "480px";
+  });
+  await expect(inline).toHaveCount(7);
+  await expect(overflow).toHaveCount(0);
+  expect(
+    new Set(
+      await Promise.all(
+        (await inline.all()).map(async (button) => (await button.boundingBox())!.y),
+      ),
+    ).size,
+  ).toBe(1);
 });
 
 test("compact navigation keeps workspace tabs in place and stacks app tool shortcuts", async ({

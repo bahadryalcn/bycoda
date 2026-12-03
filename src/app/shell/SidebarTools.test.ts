@@ -33,7 +33,7 @@ function renderTools(options: Partial<Parameters<typeof useSidebarTools>[0]> = {
   const expandedOrder = Array.from(
     html.matchAll(/<button[^>]+aria-label="([^"]+)"/g),
     (match) => match[1],
-  ).filter((label) => label !== "More actions");
+  ).filter((label) => label !== "More tools");
   return { expandedOrder, compactOrder };
 }
 

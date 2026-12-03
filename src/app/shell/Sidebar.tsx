@@ -5264,7 +5264,7 @@ function SidebarProjectPicker({
   return (
     <PaneHeader
       dragRegion
-      shrinkActions
+      className="sidebar-project-picker"
       data-workspace-header={remoteStatus ? true : undefined}
       trailing={
         onNew ? (

@@ -31,9 +31,37 @@
   align-items: center;
   gap: 4px;
 }
+.sidebar-project-picker {
+  container: picker pane-header-compact / inline-size;
+}
 .sidebar-tool-row {
   position: relative;
-  display: flex;
-  inline-size: calc(var(--sidebar-tool-count) * var(--ui-control-height-sm));
-  min-inline-size: min(100%, calc(2 * var(--ui-control-height-sm)));
+  inline-size: calc(
+    min(var(--sidebar-tool-count), var(--sidebar-tool-header-slots, 7)) *
+      var(--ui-control-height-sm)
+  );
+  min-inline-size: var(--ui-control-height-sm);
+}
+.sidebar-tool-row[data-sidebar-tool-fill] {
+  inline-size: 100%;
+}
+.sidebar-tool-row[data-sidebar-tool-fill] > [data-rail-tool-group] {
+  display: grid;
+  grid-template-columns: repeat(var(--sidebar-tool-columns), minmax(28px, 1fr));
+}
+/* Leave the project picker room beside the New session action. */
+@container picker (width <= 380px) {
+  .sidebar-tool-row {
+    --sidebar-tool-header-slots: 4;
+  }
+}
+@container picker (width <= 290px) {
+  .sidebar-tool-row {
+    --sidebar-tool-header-slots: 2;
+  }
+}
+@container picker (width <= 210px) {
+  .sidebar-tool-row {
+    --sidebar-tool-header-slots: 1;
+  }
 }

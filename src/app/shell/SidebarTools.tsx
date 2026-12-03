@@ -28,7 +28,6 @@ type SidebarTool = Omit<RailTool, "id" | "icon"> & {
   id: ToolId;
   icon: typeof Inbox;
   command?: string;
-  disabledReason?: string;
   available: boolean;
 };
 
@@ -163,16 +162,24 @@ export function countVisibleSidebarTools(toolCount: number, slots: number): numb
   return slots >= toolCount ? toolCount : Math.max(0, slots - 1);
 }
 
+export function sidebarToolColumns(width: number, cellWidth: number): number {
+  // Layout and button bounds can round independently under fractional scaling.
+  return Math.floor((width + 0.04) / cellWidth);
+}
+
 export function SidebarToolRow({ tools, fill = false }: { tools: SidebarTool[]; fill?: boolean }) {
   const t = useT();
   const rowRef = useRef<HTMLDivElement>(null);
   const overflowRef = useRef<HTMLButtonElement>(null);
-  const [slots, setSlots] = useState(tools.length);
+  const [columns, setColumns] = useState(tools.length);
   const [open, setOpen] = useState(false);
-  const visibleCount = countVisibleSidebarTools(tools.length, slots);
+  const rows = fill ? 2 : 1;
+  const visibleCount = countVisibleSidebarTools(tools.length, columns * rows);
   const visible = tools.slice(0, visibleCount);
   const overflow = tools.slice(visibleCount);
   const label = t("Workspace tools");
+  const actionCount = visibleCount + Number(overflow.length > 0);
+  const layoutColumns = actionCount > columns ? Math.ceil(actionCount / rows) : actionCount;
 
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- measure the row and button as their DOM sizes change
   useLayoutEffect(() => {
@@ -183,9 +190,9 @@ export function SidebarToolRow({ tools, fill = false }: { tools: SidebarTool[]; 
       const width = row.getBoundingClientRect().width;
       const buttonWidth = trigger.getBoundingClientRect().width;
       if (!buttonWidth) return;
-      const capacity = Math.floor(width / buttonWidth);
-      setSlots(capacity);
-      if (capacity >= tools.length) setOpen(false);
+      const nextColumns = sidebarToolColumns(width, fill ? 28 : buttonWidth);
+      setColumns(nextColumns);
+      if (nextColumns * rows >= tools.length) setOpen(false);
     };
     measure();
     const stopRow = observeResize(row, measure);
@@ -194,7 +201,7 @@ export function SidebarToolRow({ tools, fill = false }: { tools: SidebarTool[]; 
       stopRow();
       stopTrigger();
     };
-  }, [tools.length]);
+  }, [fill, rows, tools.length]);
 
   const items: DropdownMenuItem[] = overflow.map(({ icon: Icon, ...tool }) => ({
     kind: "item",
@@ -211,37 +218,47 @@ export function SidebarToolRow({ tools, fill = false }: { tools: SidebarTool[]; 
   return (
     <div
       ref={rowRef}
-      className={fill ? "relative flex w-full min-w-0" : "sidebar-tool-row"}
-      style={{ "--sidebar-tool-count": tools.length } as CSSProperties}
+      className="sidebar-tool-row"
+      style={
+        {
+          "--sidebar-tool-count": tools.length,
+          "--sidebar-tool-columns": Math.max(1, layoutColumns),
+        } as CSSProperties
+      }
       data-sidebar-tool-row
+      data-sidebar-tool-fill={fill || undefined}
     >
-      {visible.length ? (
-        <div className="min-w-0 flex-1">
-          <RailToolGroup
-            label={label}
-            tools={visible.map(({ icon: Icon, ...tool }) => ({
-              ...tool,
-              icon: <Icon className="icon-sm" strokeWidth={1.75} />,
-            }))}
-          />
-        </div>
-      ) : null}
-      <Button
-        ref={overflowRef}
-        variant="ghost"
-        size="sm"
-        motion="none"
-        iconOnly
-        label={t("More actions")}
-        aria-haspopup="menu"
-        aria-expanded={Boolean(open && overflow.length)}
-        selected={overflow.some((tool) => tool.active)}
-        className={overflow.length ? "shrink-0" : "invisible absolute"}
-        inert={!overflow.length}
-        onClick={() => setOpen(!open)}
-      >
-        <MoreHorizontal className="icon-sm" />
-      </Button>
+      <RailToolGroup
+        label={label}
+        tools={visible.map(({ icon: Icon, ...tool }) => ({
+          ...tool,
+          icon: <Icon className="icon-sm" strokeWidth={1.75} />,
+        }))}
+        overflow={
+          <Button
+            ref={overflowRef}
+            variant="ghost"
+            size="sm"
+            motion="none"
+            iconOnly
+            label={t("More tools")}
+            aria-haspopup="menu"
+            aria-expanded={Boolean(open && overflow.length)}
+            selected={overflow.some((tool) => tool.active)}
+            className={overflow.length ? "max-w-full justify-self-center" : "invisible absolute"}
+            inert={!overflow.length}
+            data-usage-guide-overflow={
+              overflow
+                .map((tool) => tool.guide)
+                .filter(Boolean)
+                .join(" ") || undefined
+            }
+            onClick={() => setOpen(!open)}
+          >
+            <MoreHorizontal className="icon-sm" />
+          </Button>
+        }
+      />
       {open && overflow.length ? (
         <DropdownMenu
           anchor={overflowRef}

@@ -349,8 +349,8 @@ directly. Choosing another project opens its **Sessions** list with the new
 conversation selected. The separate **More actions** menu contains conversation
 search, selection and filters in **No project** and in narrow panes. Inbox, Crews, Servers,
 Notes, Social Media, Work and the Assistant Room appear in the same order in the expanded
-sidebar and compact rail. In the expanded sidebar, **More actions** shows the tools that
-do not fit in the row.
+sidebar and compact rail. The expanded project rail uses up to two rows. The project
+picker header uses one row. **More tools** shows the tools that do not fit.
 Hover or focus an icon for its name and shortcut. The rail scrolls in short windows
 while Account and Settings remain at the bottom. A **Recovered work** icon appears
 beside Settings when there is work to review or a recovery error to retry. Its

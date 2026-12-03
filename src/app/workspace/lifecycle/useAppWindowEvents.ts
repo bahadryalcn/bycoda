@@ -1,5 +1,5 @@
 import { startTransition, useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import { SOCIAL_PANEL_EVENT } from "../../../features/social/ui/SocialShortcut";
+import { SOCIAL_PANEL_EVENT } from "../../../features/social/model/socialNavigation";
 import {
   OPEN_REMOTE_PROJECT_EVENT,
   REMOTE_HISTORY_UPDATED,
