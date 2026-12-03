@@ -13,6 +13,7 @@ import re
 import shlex
 import shutil
 import sqlite3
+import stat
 import subprocess
 import sys
 import tarfile
@@ -73,11 +74,60 @@ def build_env(values):
     return dict(sorted(result.items()))
 
 
+def unlock_macos_signing_keychain(env):
+    """Unlock an opt-in, machine-local keychain without logging its password."""
+    keychain = env.get('BYCODA_MACOS_SIGNING_KEYCHAIN')
+    password_path = env.get('BYCODA_MACOS_SIGNING_PASSWORD_FILE')
+    if not keychain and not password_path:
+        return
+    if not keychain or not password_path:
+        raise ValueError('Configure both the macOS signing keychain and its password file')
+    password_file = pathlib.Path(password_path).expanduser()
+    try:
+        mode = password_file.lstat().st_mode
+        if not stat.S_ISREG(mode) or mode & 0o077:
+            raise RuntimeError('The macOS signing password must be stored in a private regular file')
+        password = password_file.read_text(encoding='utf-8').rstrip('\r\n')
+        if not password:
+            raise RuntimeError('The macOS signing password file is empty')
+        result = subprocess.run(
+            ['/usr/bin/security', 'unlock-keychain', '-p', password, os.path.expanduser(keychain)],
+            check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20,
+        )
+    except (OSError, subprocess.TimeoutExpired, UnicodeError):
+        raise RuntimeError('Could not unlock the configured macOS signing keychain') from None
+    if result.returncode:
+        raise RuntimeError('Could not unlock the configured macOS signing keychain')
+
+
 def fingerprint(files):
     value = hashlib.sha256()
     for name, content in sorted(files.items()):
         value.update(name.encode() + b'\0' + hashlib.sha256(content).digest())
     return value.hexdigest()
+
+def macos_host_signing_identity(env):
+    return ((env.get('BYCODA_MACOS_SIGNING_IDENTITY') or '').strip()
+            or (env.get('APPLE_SIGNING_IDENTITY') or '').strip())
+
+
+def host_package_key(files, compile_key, target, env):
+    package_inputs = {name: content for name, content in files.items()
+                      if name in ('LICENSE', 'host/package.mjs', 'host/package-archive.mjs',
+                                  'scripts/build/build-info.mjs', 'Cargo.toml', 'Cargo.lock',
+                                  'scripts/build/host-service-launcher.mjs', 'scripts/build/host-pty.mjs',
+                                  'scripts/setup/agent-desktop.mjs',
+                                  'scripts/release/sign-desktop-helper.ps1',
+                                  'scripts/release/sign-desktop-helper.mjs')
+                      or name.startswith('packages/host-service-launcher/')}
+    key = compile_key + ':package-v2:' + fingerprint(package_inputs) + target
+    if target.startswith('win32-'):
+        key += ':authenticode:' + (env.get('BYCODA_WINDOWS_SIGNING_CERT_SHA1') or '')
+        key += ':' + (env.get('BYCODA_WINDOWS_SIGNING_STORE') or 'CurrentUser')
+    if target.startswith('darwin-'):
+        key += ':codesign:' + macos_host_signing_identity(env)
+    return key
+
 
 def git_identity(root):
     """Only source metadata; never read authentication or runtime files."""
@@ -710,15 +760,7 @@ def worker(request):
         # Host executable bytes have no embedded frozen-source stamp. Package-adjacent
         # version/build-info is finalized separately, only after graph equivalence and
         # output hashes prove that the reused code belongs to these compile inputs.
-        package_inputs = {n: b for n, b in files.items()
-                          if n in ('LICENSE', 'host/package.mjs', 'host/package-archive.mjs',
-                                   'scripts/build/build-info.mjs', 'Cargo.toml', 'Cargo.lock',
-                                   'scripts/build/host-service-launcher.mjs', 'scripts/build/host-pty.mjs',
-                                   'scripts/release/sign-desktop-helper.ps1')
-                          or n.startswith('packages/host-service-launcher/')}
-        keys['host'] = keys['hostCompile'] + ':package-v2:' + fingerprint(package_inputs) + target
-        if windows:
-            keys['host'] += ':authenticode:' + (env.get('BYCODA_WINDOWS_SIGNING_CERT_SHA1') or '') + ':' + (env.get('BYCODA_WINDOWS_SIGNING_STORE') or 'CurrentUser')
+        keys['host'] = host_package_key(files, keys['hostCompile'], target, env)
         if build_manifest:
             keys['host'] += ':identity-v1:' + digest(build_manifest)
         host = workspace / 'build/host-packages' / target
@@ -732,7 +774,13 @@ def worker(request):
                             cache.get('hostArchiveHash') == digest(archive) and
                             cache.get('hostChecksumHash') == digest(pathlib.Path(f'{archive}.sha256')))
         if needed('host', host_matches):
-            stage('host-package', ['node', 'host/package.mjs'], workspace, env, release, timings)
+            command = ['node', 'host/package.mjs']
+            if sys.platform == 'darwin' and macos_host_signing_identity(env):
+                stage('host-desktop-helper', ['node', 'scripts/setup/agent-desktop.mjs', '--prepare'],
+                      workspace, env, release, timings)
+                unlock_macos_signing_keychain(env)
+                command.append('--desktop-helper')
+            stage('host-package', command, workspace, env, release, timings)
             cache.update(host=keys['host'], hostPayloadHashes=tree_hashes(host),
                          hostArchiveHash=digest(archive), hostChecksumHash=digest(pathlib.Path(f'{archive}.sha256')))
             write_json(cache_file, cache)
@@ -784,6 +832,7 @@ def worker(request):
                        '--config', override.name]
             if not windows:
                 command += ['--target', 'aarch64-apple-darwin']
+                unlock_macos_signing_keychain(env)
             stage('native', command, workspace, env, release, timings)
             cache['native'] = keys['native']
         if build_app:

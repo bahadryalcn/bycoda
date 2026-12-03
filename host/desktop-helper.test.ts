@@ -1,6 +1,16 @@
 import { expect, it, vi } from "vitest";
 import { HostDesktopHelper } from "./desktop-helper";
-import type { PreparedDesktopHelper } from "../scripts/setup/agent-desktop.mjs";
+import {
+  readDesktopHelper,
+  readDesktopHelperBundle,
+  type PreparedDesktopHelper,
+} from "../scripts/setup/agent-desktop.mjs";
+
+vi.mock("../scripts/setup/agent-desktop.mjs", async (original) => ({
+  ...(await original<typeof import("../scripts/setup/agent-desktop.mjs")>()),
+  readDesktopHelper: vi.fn(),
+  readDesktopHelperBundle: vi.fn(),
+}));
 
 const prepared = {
   binaryPath: "/private/helper.exe",
@@ -11,6 +21,29 @@ const prepared = {
   manifestPath: "/private/manifest.json",
 } as PreparedDesktopHelper;
 const allowed = async () => true;
+it("prefers the bundled macOS helper and falls back to the prepared helper", async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, "platform")!;
+  Object.defineProperty(process, "platform", { ...platform, value: "darwin" });
+  const bundled = { ...prepared, binaryPath: "/package/agent-desktop" };
+  vi.mocked(readDesktopHelperBundle).mockResolvedValueOnce(bundled);
+  vi.mocked(readDesktopHelper).mockResolvedValue(prepared);
+  const helper = new HostDesktopHelper();
+  try {
+    expect((await helper.request({ op: "status" }, allowed)).helper?.binaryPath).toBe(
+      bundled.binaryPath,
+    );
+    expect(readDesktopHelper).not.toHaveBeenCalled();
+    expect((await helper.request({ op: "status" }, allowed)).helper?.binaryPath).toBe(
+      prepared.binaryPath,
+    );
+  } finally {
+    Object.defineProperty(process, "platform", platform);
+    vi.mocked(readDesktopHelper).mockReset();
+    vi.mocked(readDesktopHelperBundle).mockReset();
+    await helper.close();
+  }
+});
+
 it("never builds during discovery and refuses missing owner authority", async () => {
   const prepare = vi.fn(),
     read = vi.fn(async () => undefined),

@@ -9,6 +9,15 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## Releases
 
+### A macOS update resets privacy grants
+
+- **What happened:** The app and Host helpers were built with different
+  signing identities. The Host cache could reuse the previous helper package
+  after the signing configuration changed.
+- **Rule:** Use one Developer ID identity for the app and helpers. Include the
+  identity and signing script in the Host package cache key. Unlock a dedicated
+  signing keychain on the worker with its private password file before packaging.
+
 ### A tag on a source whose package cannot start
 
 - **What happened:** CI was green and the tag was pushed, but the packaged smoke
