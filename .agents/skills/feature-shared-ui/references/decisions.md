@@ -272,3 +272,16 @@ Owner feedback, 2026-12-03, translated from Turkish:
 > The notification count is never readable. The “1” here isn't visible either. Badges need to be managed better.
 
 Use `CountBadge` in the icon-only `Button` badge slot. The pill sits above the icon box's top edge and never overlaps the glyph. A solid accent, warning or danger fill carries the count, with an opaque ring separating it from the backdrop. Use `Badge variant="count"` beside text.
+
+## Rendering cost is part of UI hardening
+
+Owner suggestion after the renderer profile, 2026-12-04, translated from Turkish:
+
+> Should we add these to our UI hardening rules too?
+
+Recorded decision:
+
+- An endless animation animates only `transform` and `opacity` of an HTML box, never the transform of an SVG element (UI drift `endless-animation-cost`; browser contract `expectCompositorMotion`).
+- No `:has()` is anchored on `html`, `:root` or `body`; the owning component sets a state attribute on the root (UI drift `root-has-selector`).
+
+Rule text: docs/reference/DESIGN.md, "Keep motion cheap"

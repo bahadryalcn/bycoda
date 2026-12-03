@@ -402,6 +402,23 @@ activity figure optional; it must not be required to understand whether work is
 running, stopped or failed. Avoid stacking shimmer, pulses and decorative motion
 around the same status.
 
+### Keep motion cheap
+
+An endless animation must run on the compositor: animate only `transform` and
+`opacity`, on an HTML box. An SVG element's transform leaves the compositor
+whenever the interface size is not 100%, so put the animation on an HTML wrapper
+around the `<svg>`. Any other property (`background-position`, `color`,
+`stroke-dashoffset`) restyles on every display refresh whatever its `steps()`:
+240 style passes a second on a 240 Hz display for one small element.
+
+Do not anchor `:has()` on `html`, `:root` or `body`. Each inserted element that a
+`:has()` argument names then restyles the whole document (50 to 130 ms with
+10,000 elements). The component that owns the state sets an attribute on the
+root instead, as `SettingsView` does with `data-app-settings-open`.
+
+Enforced by the UI drift rules `endless-animation-cost` and `root-has-selector`,
+and in browser suites by `expectCompositorMotion`.
+
 ## Do's and Don'ts
 
 - Preserve functions, drafts, persistence, validation, permission gates,

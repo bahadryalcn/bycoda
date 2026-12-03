@@ -72,6 +72,8 @@ export const ruleScopes = {
   typography: "CSS in src/shared/ui/arc",
   "transcript-assistant-surface": "TSX in src/features/sessions/ui (excluding tests)",
   "transcript-reply-fill": "TSX in src/features/sessions/ui (excluding tests)",
+  "endless-animation-cost": "every CSS file in src (excluding tests)",
+  "root-has-selector": "every CSS file in src (excluding tests)",
 };
 
 export const rules = {
@@ -190,6 +192,11 @@ export const rules = {
     "message()/ask()/confirm() from @tauri-apps/plugin-dialog or window.alert() in feature/app code (use ConfirmDialog, Alert or Toast; allowlist: updater install/restart failures, app lifecycle, editor close)",
   "hand-rolled-disclosure":
     "element with aria-expanded wrapping a Chevron icon (use Disclosure from src/shared/ui)",
+  // Rendering cost, measured in the installed app (docs/reference/DESIGN.md, "Keep motion cheap").
+  "endless-animation-cost":
+    "endless (infinite) animation whose keyframes animate a property other than transform or opacity; the compositor cannot run it, so it restyles on every display refresh whatever its steps() (animate transform or opacity of an HTML box, or drive the change from a timer)",
+  "root-has-selector":
+    ":has() anchored on html, :root or body; each insertion a :has() argument names then restyles the whole document (set a state attribute on the root from the component that owns the state)",
   // Appearance ownership: feature code places things, shared components decide how they look.
   ...appearanceRules,
 };
@@ -282,6 +289,8 @@ export function scopeOf(file) {
   // Arc CSS modules answer the px and motion literal rules only.
   if (/^src\/shared\/ui\/arc\/.*\.css$/.test(file)) return "arc-css";
   if (file === "src/styles/index.css" || file === "src/styles/bycoda.css") return "styles";
+  // Every other stylesheet answers the rendering cost rules only.
+  if (file.startsWith("src/") && file.endsWith(".css")) return "css";
   if (file.startsWith("src/") && file !== "src/shared/ui/icons.tsx" && /\.tsx?$/.test(file))
     return "imports";
   return null;
@@ -511,6 +520,48 @@ function sharedIconNames(text) {
 
 /* ---------- definitions (shared by every file) ---------- */
 
+/** The properties each `@keyframes` block of a stylesheet animates, by keyframes name. */
+export function keyframeProperties(text, found = new Map()) {
+  for (const { property, selectors } of cssDeclarations(text)) {
+    const name = selectors
+      .map((selector) => /^@keyframes\s+([\w-]+)/.exec(selector)?.[1])
+      .find(Boolean);
+    // A per-keyframe easing shapes the animation; it is not an animated property.
+    if (!name || property === "animation-timing-function") continue;
+    if (!found.has(name)) found.set(name, new Set());
+    found.get(name).add(property);
+  }
+  return found;
+}
+
+const rootHas = /(?:^|[\s,>+~(])(?:html|:root|body)(?![\w-])[^\s,>+~{]*:has\(/;
+
+/**
+ * Rendering cost rules, for every stylesheet. An endless animation the compositor cannot run
+ * restyles on every display refresh; a `:has()` on the document root restyles the whole document
+ * when an element one of its arguments names is inserted.
+ */
+function renderingCostFindings(text, definitions) {
+  const found = [];
+  for (const { selector, offset } of cssSelectorPreludes(text))
+    if (rootHas.test(selector)) found.push({ rule: "root-has-selector", offset });
+  const local = keyframeProperties(text);
+  for (const { property, value, valueOffset } of cssDeclarations(text)) {
+    if (property !== "animation") continue;
+    for (const part of value.split(/,(?![^(]*\))/)) {
+      if (!/(?<![\w-])infinite(?![\w-])/.test(part)) continue;
+      const animated = part
+        .trim()
+        .split(/\s+/)
+        .map((word) => local.get(word) ?? definitions.keyframes?.get(word))
+        .find(Boolean);
+      if ([...(animated ?? [])].some((name) => name !== "transform" && name !== "opacity"))
+        found.push({ rule: "endless-animation-cost", offset: valueOffset });
+    }
+  }
+  return found;
+}
+
 const cssVarDefinition = /(?<![\w-])(--[\w-]+)\s*:/g;
 const tsVarDefinitions = [
   /["'`](--[\w-]+)["'`]/g,
@@ -525,6 +576,7 @@ export function collectDefinitions(sources, tailwindTheme = "", catalog = []) {
   const arcBlock = new Set();
   const sharedSlots = new Map();
   const modulesByImporter = new Map();
+  const keyframes = new Map();
   const catalogNames = new Set(catalog.map((entry) => entry?.name).filter(Boolean));
   for (const match of tailwindTheme.matchAll(cssVarDefinition)) {
     defined.add(match[1]);
@@ -550,6 +602,7 @@ export function collectDefinitions(sources, tailwindTheme = "", catalog = []) {
           nonArc.add(declaration.property);
       }
       for (const match of text.matchAll(/@property\s+(--[\w-]+)/g)) defined.add(match[1]);
+      if (!isTestPath(file)) keyframeProperties(text, keyframes);
     } else if (!isTestPath(file)) {
       if (/^src\/(?:app|features)\//.test(file))
         sharedModuleSlots(file, text, catalogNames, (module, member, component) => {
@@ -573,6 +626,7 @@ export function collectDefinitions(sources, tailwindTheme = "", catalog = []) {
     arcOnly,
     sharedSlots,
     modulesByImporter,
+    keyframes,
     catalog: catalogRules(catalog),
   };
 }
@@ -748,6 +802,8 @@ export function scanFile(file, text, definitions) {
   };
 
   if (isCss) {
+    for (const { rule, offset } of renderingCostFindings(text, definitions)) add(rule, offset);
+    if (scope === "css") return findings;
     if (scope === "app")
       for (const { selector, offset } of cssSelectorPreludes(text))
         for (const rule of cssSelectorRules(selector)) add(rule, offset);
