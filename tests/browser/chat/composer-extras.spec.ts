@@ -840,8 +840,10 @@ test("custom context signal exposes completed TPS and compact and respects reduc
   }
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.getByRole("button", { name: "Toggle busy", exact: true }).click();
-  const packet = trigger.locator(".context-speed-bolt");
+  const packet = trigger.locator(".context-speed-pulse");
   await expect(packet).toHaveCSS("animation-name", "context-speed-charge");
+  // An animated SVG element leaves the compositor when the interface is scaled.
+  await expect(trigger.locator(".context-speed-bolt")).toHaveCSS("animation-name", "none");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(packet).toHaveCSS("animation-name", "none");
   await page.getByRole("button", { name: "Toggle busy", exact: true }).click();

@@ -13,7 +13,7 @@ import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { t, useLocale } from "../../../shared/i18n";
 import { ConnectionsSettings } from "../../connections/public/ConnectionsSettings";
 import { ArrowLeft, Maximize2, Minimize2, RotateCcw } from "../../../shared/ui/icons";
-import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import "./BycodaSettings.css";
 import { AccountScreen } from "../../account";
 import { SignedInAccountNotifications } from "../../account/ui/AccountNotifications";
@@ -84,6 +84,9 @@ import { SHOW_EXCLUDED_FILES_DEFAULT } from "../model/appearance";
  * `SETTINGS_INDEX`. Integrations pass their provider id.
  */
 export type SettingsAnchor = string;
+
+/** Settings pages mounted in this document; the root carries `data-app-settings-open` while > 0. */
+let mountedSettingsViews = 0;
 
 type Props = {
   section: SettingsSectionId;
@@ -216,6 +219,20 @@ export function SettingsView({
     section === "appearance" ? { run: appearance.restoreDefaults } : registeredReset;
   const { confirm: confirmPageReset, dialog: pageResetDialog } = useConfirm();
   const leave = useLeaveGuard();
+
+  // Marks the document while a settings page is mounted, so other features (the floating voice
+  // launcher) can hide on a root attribute. That restyles only them; a `:root:has()` rule made
+  // the whole document restyle on unrelated insertions. Layout effect: no frame with both shown.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the document root's data-app-settings-open attribute in step with this page being mounted
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    mountedSettingsViews++;
+    root.toggleAttribute("data-app-settings-open", true);
+    return () => {
+      mountedSettingsViews--;
+      root.toggleAttribute("data-app-settings-open", mountedSettingsViews > 0);
+    };
+  }, []);
 
   useEffect(() => {
     if (!notificationHighlightActive) return;

@@ -832,6 +832,16 @@ describe("settings pages", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 
+  // Other features hide on this root attribute instead of a `:root:has()` rule.
+  it("marks the document while a settings page is mounted", async () => {
+    const root2 = document.documentElement;
+    expect(root2.hasAttribute("data-app-settings-open")).toBe(false);
+    await render("general");
+    expect(root2.hasAttribute("data-app-settings-open")).toBe(true);
+    await act(async () => root.render(null));
+    expect(root2.hasAttribute("data-app-settings-open")).toBe(false);
+  });
+
   it("restyles instead of remounting when the overlay is maximized", async () => {
     await render("general", { embedded: true, onToggleMaximize: vi.fn() });
     const search = container.querySelector<HTMLElement>(".settings-page-title")!;

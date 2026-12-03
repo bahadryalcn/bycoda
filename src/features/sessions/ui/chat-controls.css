@@ -167,21 +167,22 @@
 .context-speed-bolt {
   position: absolute;
   inset: 0;
-  transform-origin: center;
 }
 
-/* Positions the bolt. The pulse stays on the bolt's root <svg>: measured in the
-   WebView2 build, root-<svg> transform animations stay on the compositor, while
-   animated HTML spans (the former WorkingIndicator bars) and SVG children did not. */
+/* Positions the bolt and carries its pulse. The pulse must sit on this HTML box, not on
+   the <svg>: at any interface size other than 100% Chromium refuses to run a transform
+   animation of an SVG element on the compositor, and an animation left on the main thread
+   restyles on every display refresh whatever its steps() say (measured in the installed
+   WebView2 app at 110% and 240 Hz: 240 style passes a second for the <svg>, about 10 here). */
 .context-speed-pulse {
   position: absolute;
   inset: 0;
+  transform-origin: center;
 }
 
-/* Stepped so the compositor swaps a frame per step. index.css pauses it
-   when motion is off or the window is hidden. */
+/* index.css pauses it when motion is off or the window is hidden. */
 @media (prefers-reduced-motion: no-preference) {
-  .context-signal-frame[data-working="true"] .context-speed-bolt {
+  .context-signal-frame[data-working="true"] .context-speed-pulse {
     animation: context-speed-charge calc(var(--motion-feedback-duration) * 12) steps(6, jump-none)
       infinite;
   }

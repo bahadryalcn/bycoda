@@ -169,6 +169,7 @@ export function ContextMeter({
           <Text as="div" size="inherit" tone="inherit" weight="medium">
             {t("Subagents")} · {agents.size}
           </Text>
+          {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the capped subagent list must stay keyboard-scrollable */}
           <ul className="context-meter-agent-list" tabIndex={0} aria-label={t("Subagents")}>
             {[...agents].map(([id, agent]) => {
               const agentRatio = contextRatio(agent.usage);
@@ -274,8 +275,8 @@ function ContextSignal({
 }) {
   const clipId = useId();
   const fill = responseSpeedFill(tps);
-  // The bolt is its own root <svg> so its working pulse animates on the
-  // compositor; an animated element inside an SVG repaints every frame.
+  // The working pulse animates the HTML span around the bolt, never the <svg>: an SVG
+  // element's transform animation leaves the compositor at any interface size but 100%.
   return (
     <span className="context-signal-frame" data-working={working ? "true" : undefined}>
       <Meter

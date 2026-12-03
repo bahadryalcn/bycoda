@@ -4961,12 +4961,12 @@ html:is([data-decorative-motion="off"], [data-window-visible="off"]) .working-do
 }
 /* The other decorative loops stop their clock on the same conditions. */
 html:is([data-decorative-motion="off"], [data-window-visible="off"])
-  :is(.bycoda-sigil-active, .context-speed-bolt) {
+  :is(.bycoda-sigil-active, .context-speed-pulse) {
   animation-play-state: paused !important;
 }
 /* Inactive session panes keep their DOM (only the pane root's visibility flag
    changes), so pause their decorative loops there without per-frame JS. */
-[data-session-visible="false"] .context-speed-bolt {
+[data-session-visible="false"] .context-speed-pulse {
   animation-play-state: paused !important;
 }
 @media (prefers-reduced-motion: reduce) {
