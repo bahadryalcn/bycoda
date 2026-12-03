@@ -67,6 +67,12 @@ const lifecycleLog = createLogger("host.lifecycle");
  * Running work for the private lifecycle endpoint (update, quit and idle-stop checks).
  * Reads beside the writer queue: callers give up after a few seconds, and a busy queue
  * made a healthy Host look unverifiable. Undefined means unknown, never idle.
+ *
+ * Reads `session_state`, never `sessions`: checkpoint writes keep status and shell state
+ * current only there, and `sessions` stores those columns after the full snapshot, so every
+ * row's snapshot overflow pages had to be read. Desktop status probes ran this about once a
+ * second, which kept one reader thread at 10–15% of a core (mostly kernel file reads) on a
+ * 700 MB database. Both statements here use `session_state_running` or scan the small table.
  */
 export async function readLifecycleActivity(
   db: StoreDatabase,
@@ -79,8 +85,8 @@ export async function readLifecycleActivity(
         const activity = await db
           .prepare(
             `SELECT
-              (SELECT count(*) FROM sessions WHERE status='running') AS sessions,
-              (SELECT count(*) FROM sessions WHERE shell_running=1) AS shells,
+              (SELECT count(*) FROM session_state WHERE status='running') AS sessions,
+              (SELECT count(*) FROM session_state WHERE shell_running=1) AS shells,
               (SELECT count(*) FROM automation_runs WHERE json_extract(value, '$.status')='running') AS automations`,
           )
           .get();
@@ -89,7 +95,7 @@ export async function readLifecycleActivity(
         const runningSessions = await db
           .prepare(
             `SELECT id, CASE WHEN json_valid(summary) THEN substr(json_extract(summary, '$.title'), 1, 160) END AS title
-              FROM sessions WHERE status='running' ORDER BY updated_at DESC LIMIT 25`,
+              FROM session_state WHERE status='running' ORDER BY updated_at DESC LIMIT 25`,
           )
           .all()
           .catch(() => undefined);
