@@ -6,7 +6,12 @@ import { NotificationAlerts } from "./NotificationsSettings";
 import { NOTIFICATION_EVENT_SETTINGS } from "../../notifications/model/notificationEvents";
 import { saveNotificationsEnabled } from "../../notifications/model/notifications";
 
-const permission = vi.hoisted(() => ({ value: "denied", windows: true }));
+const permission = vi.hoisted(() => ({
+  value: "denied",
+  deliveryCache: "denied",
+  probe: vi.fn(),
+  windows: true,
+}));
 vi.mock("../../../platform/tauri/systemPermissions", () => ({
   systemPermissionsStatus: async () => {
     if (permission.value === "unavailable") throw new Error("Unavailable");
@@ -35,11 +40,11 @@ vi.mock("../../../platform/tauri/platform", async (importOriginal) => ({
 }));
 vi.mock("../../notifications/model/notifications", () => ({
   NOTIFICATIONS_DEFAULT: false,
-  cachedNotificationPermission: () => permission.value,
+  cachedNotificationPermission: () => permission.deliveryCache,
   loadNotificationsEnabled: () => false,
   saveNotificationsEnabled: vi.fn(),
   subscribeNotificationsEnabled: () => () => {},
-  probeNotificationPermission: async () => permission.value,
+  probeNotificationPermission: permission.probe,
   requestNotificationPermission: async () => permission.value,
   openNotificationSettings: async () => {
     throw new Error("Unavailable");
@@ -56,6 +61,11 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   localStorage.clear();
   permission.value = "denied";
+  permission.deliveryCache = "denied";
+  permission.probe.mockReset().mockImplementation(async () => {
+    permission.deliveryCache = permission.value;
+    return permission.value;
+  });
   permission.windows = true;
   vi.mocked(saveNotificationsEnabled).mockReset().mockReturnValue(true);
   container = document.createElement("div");
@@ -64,6 +74,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  window.dispatchEvent(new Event("focus"));
   container.remove();
   vi.unstubAllGlobals();
 });
@@ -102,6 +113,20 @@ it("refreshes platform availability without enabling notifications", async () =>
   expect(
     container.querySelector('[aria-label="Desktop notifications"]')?.getAttribute("aria-checked"),
   ).toBe("false");
+});
+
+it("refreshes delivery on an OS change and skips the delivery probe on re-entry", async () => {
+  await act(async () => root.render(createElement(NotificationAlerts)));
+  permission.probe.mockClear();
+  permission.value = "granted";
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect(permission.probe).toHaveBeenCalledOnce();
+  act(() => root.render(null));
+  await act(async () => root.render(createElement(NotificationAlerts)));
+  expect(
+    container.querySelector('[data-setting-id="permission-notifications"]')?.textContent,
+  ).toContain("Allowed");
+  expect(permission.probe).toHaveBeenCalledOnce();
 });
 
 it("preserves event choices when desktop delivery is paused and resumed", async () => {

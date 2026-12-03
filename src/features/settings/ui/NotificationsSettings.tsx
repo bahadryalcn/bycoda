@@ -1,6 +1,6 @@
-import { PermissionRow } from "../../permissions";
+import { PermissionRow, usePermissionStatus } from "../../permissions";
 import { useStoredPreferenceState } from "../../../shared/hooks/useStoredPreferenceState";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IS_WIN } from "../../../platform/tauri/platform";
 import { t, useLocale } from "../../../shared/i18n";
 import { PRODUCT_IDENTITY } from "../../../shared/lib/productIdentity";
@@ -27,7 +27,6 @@ import {
   probeNotificationPermission,
   requestNotificationPermission,
   saveNotificationsEnabled,
-  type NotificationPermission,
 } from "../../notifications/model/notifications";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import {
@@ -94,45 +93,43 @@ export function NotificationAlerts() {
     loadDailySummaryTime,
     subscribeDailySummary,
   );
-  const [permissionPending, setPermissionPending] = useState<"probe" | "request" | null>(null);
-  const [, setPermissionError] = useState(false);
+  const [permissionPending, setPermissionPending] = useState(false);
   const [failedSaves, setFailedSaves] = useState<Record<string, () => void>>({});
   const permissionInFlight = useRef(false);
-  const active = useRef(false);
-  const [, setNotificationPermission] = useState<NotificationPermission>(
-    cachedNotificationPermission,
-  );
-  const checkPermission = useCallback(async (request = false) => {
+  const {
+    entries: [permission],
+    refresh,
+  } = usePermissionStatus(["notifications"]);
+  const osPermission =
+    permission.state === "granted" || permission.state === "denied"
+      ? permission.state
+      : permission.state === "not-determined"
+        ? "prompt"
+        : permission.state === "not-required"
+          ? "unsupported"
+          : undefined;
+  async function requestPermission() {
     if (permissionInFlight.current) return;
     permissionInFlight.current = true;
-    setPermissionPending(request ? "request" : "probe");
-    setPermissionError(false);
+    setPermissionPending(true);
     try {
-      const permission = await (request
-        ? requestNotificationPermission()
-        : probeNotificationPermission());
-      if (active.current) {
-        setNotificationPermission(permission);
-        setPermissionError(permission === "unavailable");
-      }
-    } catch {
-      if (active.current) setPermissionError(true);
+      await requestNotificationPermission();
     } finally {
+      await refresh();
       permissionInFlight.current = false;
-      if (active.current) setPermissionPending(null);
+      setPermissionPending(false);
     }
-  }, []);
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps notification permission facts in sync with window focus while this page is mounted
+  }
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reconciles the desktop delivery cache when the shared OS report detects a change.
   useEffect(() => {
-    active.current = true;
-    const refresh = () => void checkPermission();
-    refresh();
-    window.addEventListener("focus", refresh);
-    return () => {
-      active.current = false;
-      window.removeEventListener("focus", refresh);
-    };
-  }, [checkPermission]);
+    if (
+      osPermission &&
+      !permissionInFlight.current &&
+      osPermission !== cachedNotificationPermission()
+    ) {
+      void probeNotificationPermission();
+    }
+  }, [osPermission]);
   const commitPreference = (
     id: string,
     write: () => boolean | void,
@@ -175,7 +172,7 @@ export function NotificationAlerts() {
       () => saveNotificationsEnabled(next),
       () => {
         setNotificationsEnabled(next);
-        if (next) void checkPermission(true);
+        if (next) void requestPermission();
       },
     );
   };
@@ -219,14 +216,14 @@ export function NotificationAlerts() {
             p0: PRODUCT_IDENTITY.displayName,
           })}
           feedback={saveFeedback("notifications")}
-          modified={notificationsEnabled !== NOTIFICATIONS_DEFAULT && permissionPending === null}
+          modified={notificationsEnabled !== NOTIFICATIONS_DEFAULT && !permissionPending}
           onReset={() => onNotificationsEnabled(NOTIFICATIONS_DEFAULT)}
         >
           <Toggle
             label={t("Desktop notifications")}
             on={notificationsEnabled}
             onChange={onNotificationsEnabled}
-            disabled={permissionPending !== null}
+            disabled={permissionPending}
           />
         </Row>
         <PermissionRow id="notifications" />

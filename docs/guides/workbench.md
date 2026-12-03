@@ -960,6 +960,9 @@ custom mute form keeps its date and time draft through that pause.
 Changing the selected projects closes an open mute menu or custom date form, so a
 date chosen for one selection cannot mute a different selection.
 
+The Notifications permission row keeps the last OS result when you return to Settings.
+It checks again when the app regains focus or you review access.
+
 In **Settings > Keybindings**, click a binding to record keys. Tab and Shift+Tab
 cancel capture and move focus in their usual direction. Escape cancels capture;
 switching away from the window also cancels it. Conflicts keep the previous
