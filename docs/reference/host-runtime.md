@@ -638,6 +638,27 @@ bounded step above and the rewrite stays rare. A second WAL truncation then
 shrinks the file, and one log line reports the sizes. The pass result reports
 `vacuum`. If the idle condition never holds the file stays as is.
 
+### Superseded command output compaction
+
+Hosts before 0.7.46 logged one `tool.updated` event per output chunk. An owner can
+remove the superseded ones once, with the Host stopped:
+
+```
+node host.mjs compact-events --data-dir <directory>          # report only
+node host.mjs compact-events --data-dir <directory> --apply  # rewrite
+```
+
+Nothing runs it automatically (`host/storage/event-compaction.ts`). An event is
+removed when `isSupersededToolUpdate` holds for the event right after it and
+replaying both ways gives the same session. Rows are rewritten, never deleted, so
+revisions and `events.read` cursors stay valid. Sessions that are running or whose
+authority is fenced are skipped. The command takes the Host owner lease, so it
+refuses to run beside a Host, and it can be repeated after an interruption.
+
+It does not shrink the file: freed pages are reused. With
+`auto_vacuum=INCREMENTAL` only a later maintenance pass that deletes rows, or the
+`VACUUM` gate above, returns space to the disk.
+
 ### Native buffer cleanup
 
 The Host stores no desktop editor buffers. A one-time cleanup drops the old
