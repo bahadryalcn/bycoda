@@ -17,7 +17,7 @@ import { SectionLabel } from "../../../shared/ui/SectionLabel";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { SkeletonBar } from "../../../shared/ui/Skeleton";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Tab } from "../../../shared/ui/Tabs";
 import { useTooltip, Tooltip } from "../../../shared/ui/Tooltip";
@@ -840,9 +840,9 @@ export function InboxPrChecks({
       ) : null}
       {rows.length > 0 ? (
         <div className="flex flex-wrap items-center gap-2 py-1">
-          <SegmentedControl
+          <Select
+            hideLabel
             label={t("Filter checks")}
-            selectionRole="pressed"
             value={activeFilter}
             onValueChange={(value) => {
               if (value !== "attention" && value !== "all") return;
@@ -854,13 +854,11 @@ export function InboxPrChecks({
             options={[
               {
                 value: "attention",
-                label: t("Needs attention"),
-                accessory: <span className="tabular-nums">{attention}</span>,
+                label: t("{p0} ({p1})", { p0: t("Needs attention"), p1: attention }),
               },
               {
                 value: "all",
-                label: t("All checks"),
-                accessory: <span className="tabular-nums">{rows.length}</span>,
+                label: t("{p0} ({p1})", { p0: t("All checks"), p1: rows.length }),
               },
             ]}
           />

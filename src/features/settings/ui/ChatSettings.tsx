@@ -24,13 +24,7 @@ import {
 } from "../model/settings";
 import { DEFAULT_AGENT_DEFAULTS, type UsageLimitFailover } from "../../tasks/public/agentDefaults";
 import { saveAgentDefaultConfirmed } from "../model/agentDefaults";
-import {
-  Group,
-  Row,
-  Segmented,
-  Toggle,
-  useConfirmedPreferences,
-} from "../../../shared/ui/settings";
+import { Group, Row, Select, Toggle, useConfirmedPreferences } from "../../../shared/ui/settings";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
 import { Button } from "../../../shared/ui/Button";
 import { OPEN_SESSION_IMPORT_EVENT } from "../../sessions/public/importModel";
@@ -212,7 +206,8 @@ export function ChatPage() {
             </InfoPopover>
           }
         >
-          <Segmented
+          <Select
+            hideLabel
             label={t("At usage limit, continue on")}
             value={usageLimitFailover}
             options={[
@@ -235,7 +230,7 @@ export function ChatPage() {
                 },
               },
             ]}
-            onChange={onUsageLimitFailover}
+            onChange={(value) => onUsageLimitFailover(value as UsageLimitFailover)}
             disabled={pending("usage-limit-failover")}
           />
         </Row>
@@ -274,7 +269,8 @@ export function ChatPage() {
           onReset={() => onModelControls(MODEL_CONTROLS_DEFAULT)}
           description={t("Choose whether Extras also shows your active options.")}
         >
-          <Segmented
+          <Select
+            hideLabel
             label={t("Extras summary")}
             value={modelControls}
             options={[
@@ -291,7 +287,7 @@ export function ChatPage() {
                 },
               },
             ]}
-            onChange={onModelControls}
+            onChange={(value) => onModelControls(value as ModelControls)}
             disabled={pending("model-controls")}
           />
         </Row>

@@ -6,7 +6,6 @@ import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
 import { Divider } from "../../../../../shared/ui/Divider";
 import { InlineError, InlineMessage } from "../../../../../shared/ui/InlineError";
 import { SectionLabel } from "../../../../../shared/ui/SectionLabel";
-import { SegmentedControl } from "../../../../../shared/ui/SegmentedControl";
 import { Select } from "../../../../../shared/ui/Select";
 import { SubTabs } from "../../../../../shared/ui/SubTabs";
 import { Text } from "../../../../../shared/ui/Text";
@@ -322,7 +321,8 @@ export function YouTubeManage({
   const drilled = view === "playlists" && typeof draft.playlistId === "string" && draft.playlistId;
   const lead =
     sectionViews.length > 1 ? (
-      <SegmentedControl
+      <Select
+        hideLabel
         label={t("YouTube management")}
         value={view ?? ""}
         options={sectionViews}
@@ -403,29 +403,17 @@ export function YouTubeManage({
             </SectionLabel>
           </div>
           {taskForms.length > 1 ? (
-            taskForms.length <= 4 ? (
-              <SegmentedControl
-                label={t("Actions")}
-                value={form.action}
-                options={taskForms.map(({ action, label }) => ({
-                  value: action,
-                  label,
-                }))}
-                onValueChange={chooseTask}
-              />
-            ) : (
-              <Select
-                label={t("Actions")}
-                hideLabel
-                value={form.action}
-                disabled={busy || blocked}
-                options={taskForms.map(({ action, label }) => ({
-                  value: action,
-                  label,
-                }))}
-                onValueChange={chooseTask}
-              />
-            )
+            <Select
+              label={t("Actions")}
+              hideLabel
+              value={form.action}
+              disabled={taskForms.length > 4 && (busy || blocked)}
+              options={taskForms.map(({ action, label }) => ({
+                value: action,
+                label,
+              }))}
+              onValueChange={chooseTask}
+            />
           ) : null}
           {selected && selected.keys.some((key) => taskFields?.some((f) => f.key === key)) ? (
             <div className="youtube-selected">

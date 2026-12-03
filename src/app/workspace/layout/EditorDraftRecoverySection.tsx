@@ -2,7 +2,7 @@ import { Text } from "../../../shared/ui/Text";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../shared/ui/Button";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import { SearchInput, SearchInputGroup } from "../../../shared/ui/SearchInput";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { LiveText } from "../../../shared/ui/LiveText";
@@ -81,13 +81,20 @@ export function EditorDraftRecoverySection({ recovery, records }: EditorDraftRec
     <section className="recovery-pane" aria-label={t("File recovery copies")}>
       <div className="recovery-toolbar">
         {canFilter ? (
-          <SegmentedControl
+          <Select
+            hideLabel
             label={t("File recovery filters")}
             value={mode}
             onValueChange={(value) => setMode(value as "unsaved" | "all")}
             options={[
-              { value: "unsaved", label: t("Unsaved drafts"), accessory: unsaved.length },
-              { value: "all", label: t("All copies"), accessory: candidates.length },
+              {
+                value: "unsaved",
+                label: t("{p0} ({p1})", { p0: t("Unsaved drafts"), p1: unsaved.length }),
+              },
+              {
+                value: "all",
+                label: t("{p0} ({p1})", { p0: t("All copies"), p1: candidates.length }),
+              },
             ]}
           />
         ) : null}

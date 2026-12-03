@@ -123,7 +123,7 @@ import { Surface, surfaceAttributes } from "../../../shared/ui/Surface";
 import { Button } from "../../../shared/ui/Button";
 import { Text } from "../../../shared/ui/Text";
 import { UserDraftFooter } from "./UserDraftFooter";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import type {
@@ -757,8 +757,9 @@ function AgentTranscriptComponent({
               )}
             >
               <span className="px-1">{t("After applying: ↑ original, ↓ translation.")}</span>
-              <SegmentedControl
-                size="sm"
+              <Select
+                hideLabel
+                fieldSize="sm"
                 label={t("Translation view")}
                 value={activeVersion.translatedVisible ? "translation" : "original"}
                 onValueChange={(next) => showTranslation(next === "translation")}

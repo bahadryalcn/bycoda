@@ -16,6 +16,26 @@ import { appearanceRules } from "./ui-drift-appearance.mjs";
 // The appearance ownership rules have their own tests (ui-drift-appearance.test.mjs).
 const notAppearance = (rule) => !(rule in appearanceRules);
 
+test("the component family rule directs long and data-driven segments to Select", () => {
+  const count = (options, setup = "") =>
+    rulesOf(
+      "src/features/demo/View.tsx",
+      `import { SegmentedControl as Segments } from "../../shared/ui/SegmentedControl";
+       function View() {
+         ${setup}
+         return <Segments options={${options}} />;
+       }`,
+    ).filter((rule) => rule === "component-family-choice").length;
+  const option = '{ value: "short", label: t("Short") }';
+  assert.equal(count(`[${Array(4).fill(option).join(",")}]`), 0);
+  assert.equal(count(`[${Array(5).fill(option).join(",")}]`), 1);
+  assert.equal(count("items.map(toOption)"), 1);
+  assert.equal(count("items.map(toOption).filter(Boolean)"), 1);
+  assert.equal(count("options", "const options = [first, ...items];"), 1);
+  assert.equal(count("flag ? options : [other]", "const options = items.map(toOption);"), 1);
+  assert.equal(count("options", `const options = [${option}, second];`), 0);
+});
+
 test("primary actions are no longer counted lexically across independent groups", () => {
   assert.deepEqual(
     rulesOf(

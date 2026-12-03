@@ -247,7 +247,8 @@ for (const theme of ["light", "dark"])
       // The provider check gates Next; nothing opens the microphone yet.
       await expect(dialog.getByRole("button", { name: "Next", exact: true })).toBeDisabled();
       expect(await page.evaluate(() => (window as any).setupVoice.microphoneStarts)).toBe(0);
-      await dialog.getByRole("radio", { name: "Local", exact: true }).click();
+      await dialog.getByRole("button", { name: /^Voice provider:/ }).click();
+      await page.getByRole("option", { name: "Local", exact: true }).click();
       await dialog.getByRole("button", { name: "Check Local", exact: true }).click();
       await expect(dialog.getByRole("status").filter({ hasText: "Ready" }).first()).toBeVisible();
       await capture("Voice provider");

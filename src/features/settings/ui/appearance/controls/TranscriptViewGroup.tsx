@@ -9,12 +9,8 @@ import { Row, Segmented, Select } from "../../../../../shared/ui/settings";
 import { FILE_KIND_LABELS } from "../../../model/appearanceSettingsIndex";
 import {
   APPEARANCE_DEFAULTS,
-  FILE_REF_STYLES,
   FILE_TONE_FIELDS,
   fileRefToneColor,
-  TRANSCRIPT_ACTIONS,
-  TRANSCRIPT_CARDS,
-  TRANSCRIPT_SURFACES,
   type AppearancePreferences,
 } from "../../../model/appearancePreferences";
 import { APPEARANCE_RANGES } from "../../../model/themeRanges";
@@ -30,25 +26,6 @@ export type SliderField =
 
 const SLIDER_RANGES: Record<SliderField, { min: number; max: number }> = APPEARANCE_RANGES;
 
-const SURFACE_LABELS: Record<(typeof TRANSCRIPT_SURFACES)[number], () => string> = {
-  reply: () => t("Reply"),
-  column: () => t("Column"),
-  off: () => t("Off"),
-};
-const CARD_LABELS: Record<(typeof TRANSCRIPT_CARDS)[number], () => string> = {
-  inset: () => t("Inset"),
-  outline: () => t("Outline"),
-  solid: () => t("Solid"),
-};
-const ACTION_LABELS: Record<(typeof TRANSCRIPT_ACTIONS)[number], () => string> = {
-  always: () => t("Always"),
-  hover: () => t("On hover"),
-};
-
-const FILE_REF_STYLE_LABELS: Record<(typeof FILE_REF_STYLES)[number], () => string> = {
-  colored: () => t("Colored"),
-  plain: () => t("Plain"),
-};
 const FILE_TONE_LABELS: Record<FileRefTone, () => string> = {
   info: () => t("Blue"),
   success: () => t("Green"),
@@ -188,10 +165,11 @@ export function TranscriptViewGroup({
         <Segmented
           label={t("Reading surface")}
           value={preferences.transcriptSurface}
-          options={TRANSCRIPT_SURFACES.map((value) => ({
-            value,
-            label: SURFACE_LABELS[value](),
-          }))}
+          options={[
+            { value: "reply", label: t("Reply") },
+            { value: "column", label: t("Column") },
+            { value: "off", label: t("Off") },
+          ]}
           disabled={preferencesUnavailable}
           onChange={(transcriptSurface) => set({ transcriptSurface })}
         />
@@ -269,7 +247,11 @@ export function TranscriptViewGroup({
         <Segmented
           label={t("Cards and code")}
           value={preferences.transcriptCards}
-          options={TRANSCRIPT_CARDS.map((value) => ({ value, label: CARD_LABELS[value]() }))}
+          options={[
+            { value: "inset", label: t("Inset") },
+            { value: "outline", label: t("Outline") },
+            { value: "solid", label: t("Solid") },
+          ]}
           disabled={preferencesUnavailable}
           onChange={(transcriptCards) => set({ transcriptCards })}
         />
@@ -284,7 +266,10 @@ export function TranscriptViewGroup({
         <Segmented
           label={t("Message actions")}
           value={preferences.transcriptActions}
-          options={TRANSCRIPT_ACTIONS.map((value) => ({ value, label: ACTION_LABELS[value]() }))}
+          options={[
+            { value: "always", label: t("Always") },
+            { value: "hover", label: t("On hover") },
+          ]}
           disabled={preferencesUnavailable}
           onChange={(transcriptActions) => set({ transcriptActions })}
         />
@@ -299,10 +284,10 @@ export function TranscriptViewGroup({
         <Segmented
           label={t("File references")}
           value={preferences.transcriptFileRefs}
-          options={FILE_REF_STYLES.map((value) => ({
-            value,
-            label: FILE_REF_STYLE_LABELS[value](),
-          }))}
+          options={[
+            { value: "colored", label: t("Colored") },
+            { value: "plain", label: t("Plain") },
+          ]}
           disabled={preferencesUnavailable}
           onChange={(transcriptFileRefs) => set({ transcriptFileRefs })}
         />

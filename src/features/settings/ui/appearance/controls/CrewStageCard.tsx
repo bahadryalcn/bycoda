@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { CrewScene } from "../../../../sessions/public/CrewScene";
 import { useStoredPreferenceState } from "../../../../../shared/hooks/useStoredPreferenceState";
 import { t, useLocale } from "../../../../../shared/i18n";
-import { SegmentedControl } from "../../../../../shared/ui/SegmentedControl";
+import { Select } from "../../../../../shared/ui/Select";
 import {
   CREW_GROWTH_ENABLED_DEFAULT,
   CREW_SCENE_ENABLED_DEFAULT,
@@ -108,7 +108,8 @@ export function CrewStageCard() {
             ) : undefined
           }
         >
-          <SegmentedControl
+          <Select
+            hideLabel
             label={t("Crew theme")}
             value={theme}
             options={[

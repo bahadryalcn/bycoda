@@ -87,33 +87,6 @@ import { useProjectFileSearch } from "../model/useProjectFileSearch";
 import { hasActiveOverlay } from "../../../shared/ui/overlay";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 
-const SCOPES: { id: SearchScope; label: string }[] = [
-  {
-    id: "all",
-    get label() {
-      return t("All");
-    },
-  },
-  {
-    id: "conversations",
-    get label() {
-      return t("Sessions");
-    },
-  },
-  {
-    id: "files",
-    get label() {
-      return t("Files");
-    },
-  },
-  {
-    id: "projects",
-    get label() {
-      return t("Projects");
-    },
-  },
-];
-
 type Props = {
   open: boolean;
   presentation?: "dialog" | "page";
@@ -631,10 +604,12 @@ export function SearchView({
             label={t("Search in")}
             value={scope}
             onValueChange={(value) => setScope(value as SearchScope)}
-            options={SCOPES.map((item) => ({
-              value: item.id,
-              label: item.label,
-            }))}
+            options={[
+              { value: "all", label: t("All") },
+              { value: "conversations", label: t("Sessions") },
+              { value: "files", label: t("Files") },
+              { value: "projects", label: t("Projects") },
+            ]}
           />
           {scope === "files" ? (
             <Text size="caption" tone="secondary" truncate className="min-w-0 flex-1">

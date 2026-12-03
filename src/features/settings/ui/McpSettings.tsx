@@ -21,7 +21,14 @@ import { StatusDot } from "../../../shared/ui/StatusDot";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
-import { Globe, MonitorSmartphone, Plus, RefreshCw, Server } from "../../../shared/ui/icons";
+import {
+  Globe,
+  LayoutGrid,
+  MonitorSmartphone,
+  Plus,
+  RefreshCw,
+  Server,
+} from "../../../shared/ui/icons";
 import { useRemoteMachines } from "../../connections/public/connections";
 import { isLocalSyncMachine } from "../../connections/public/localSync";
 import { parseRemotePath, remoteProjectFor } from "../../connections/public/remoteProjects";
@@ -57,6 +64,7 @@ import {
 import { invokeMcpConfig, type RemoteMcpConfigTarget } from "../model/mcpConfigTarget";
 import {
   AddServerModal,
+  ProviderIcon,
   PROVIDERS,
   scopeDescription,
   type AddedMcpServer,
@@ -570,20 +578,35 @@ function McpConnections({
         >
           <div className={styles.filterPanel}>
             <SectionLabel as="h3">{t("Source")}</SectionLabel>
-            <SegmentedControl
-              label={t("Filter MCP servers by source")}
-              selectionRole="pressed"
-              value={providerFilter}
-              onValueChange={(value) => setProviderFilter(value as ProviderFilter)}
-              options={[
-                { value: "all", label: t("All") },
-                ...providerOptions.map((provider) => ({
-                  value: provider,
-                  label: MCP_PROVIDER_LABELS[provider],
-                })),
-                ...(hasHostOnly ? [{ value: "host", label: t("Plugins and accounts") }] : []),
-              ]}
-            />
+            <div className={styles.sourceFilter}>
+              <SharedSelect
+                hideLabel
+                label={t("Filter MCP servers by source")}
+                value={providerFilter}
+                onValueChange={(value) => setProviderFilter(value as ProviderFilter)}
+                options={[
+                  {
+                    value: "all",
+                    label: t("All"),
+                    icon: <LayoutGrid aria-hidden className="icon-sm" tone="secondary" />,
+                  },
+                  ...providerOptions.map((provider) => ({
+                    value: provider,
+                    label: MCP_PROVIDER_LABELS[provider],
+                    icon: <ProviderIcon provider={provider} />,
+                  })),
+                  ...(hasHostOnly
+                    ? [
+                        {
+                          value: "host",
+                          label: t("Plugins and accounts"),
+                          icon: <Server aria-hidden className="icon-sm" tone="secondary" />,
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            </div>
             <SectionLabel as="h3">{t("Status")}</SectionLabel>
             <SegmentedControl
               label={t("Filter MCP servers by status")}
@@ -756,7 +779,11 @@ function McpConnections({
                     ]
                       .filter(Boolean)
                       .join(" · ")}
-                    trailing={status === "configured" ? undefined : statusLabel(status)}
+                    trailing={
+                      status === "configured" || (status === "sign-in" && (signIn || signingIn))
+                        ? undefined
+                        : statusLabel(status)
+                    }
                     action={
                       signingIn && hub.cancelSignIn ? (
                         <InlineTextAction reveal="always" onClick={hub.cancelSignIn}>

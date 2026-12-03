@@ -140,7 +140,7 @@ export const rules = {
   "component-metadata":
     "shared component needs @group and @use JSDoc (select its owner in the shared catalog)",
   "component-family-choice":
-    "@avoid or @replaces must name a sibling in @group (use the named shared owner)",
+    "@avoid and @replaces must name a sibling in @group. SegmentedControl takes up to four fixed options; use Select for longer or data-driven lists.",
   "component-orphan":
     "no product importer (remove component or add a reasoned runtime-entry exception in orphanAllowlist)",
   "popover-menu": "Popover with role=menu/listbox (use DropdownMenu/picker)",

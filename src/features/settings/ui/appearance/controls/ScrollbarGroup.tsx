@@ -17,7 +17,7 @@ import {
   type ScrollbarSize,
   type ScrollbarVisibility,
 } from "../../../model/scrollbarStyle";
-import { Group, Row, Segmented, Slider } from "../../../../../shared/ui/settings";
+import { Group, Row, Segmented, Select, Slider } from "../../../../../shared/ui/settings";
 import "./ThemeControls.css";
 
 const snapshot = () => JSON.stringify(loadScrollbarStyle());
@@ -46,7 +46,8 @@ export function ScrollbarGroup() {
       {IS_MAC ? null : (
         <>
           <Row id="scrollbar-size" label={t("Scrollbar size")} stacked>
-            <Segmented<ScrollbarSize>
+            <Select
+              hideLabel
               label={t("Scrollbar size")}
               value={value.size}
               options={[
@@ -56,7 +57,7 @@ export function ScrollbarGroup() {
                 { value: "large", label: t("Large") },
                 { value: "xlarge", label: t("XLarge") },
               ]}
-              onChange={(size) => update({ size })}
+              onChange={(size) => update({ size: size as ScrollbarSize })}
             />
           </Row>
           <Row

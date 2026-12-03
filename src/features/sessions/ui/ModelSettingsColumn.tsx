@@ -14,7 +14,7 @@ import { Button } from "../../../shared/ui/Button";
 import { ClampText } from "../../../shared/ui/ClampText";
 import { InfoPopover, InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import { Switch } from "../../../shared/ui/Switch";
 import { Tab, TabList, Tabs } from "../../../shared/ui/Tabs";
 import { Tooltip } from "../../../shared/ui/Tooltip";
@@ -451,7 +451,8 @@ function SettingRow({
     settingControlKind({ ...setting, id: "" }, labels) === "segmented";
   if (kind === "segmented" || shortChoice) {
     const control = (
-      <SegmentedControl
+      <Select
+        hideLabel
         label={label}
         value={value}
         onValueChange={onChoose}

@@ -1,5 +1,5 @@
 import { t, useLocale } from "../../../shared/i18n";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import type { ComposerPlan, ComposerShape } from "../model/workComposerDraft";
 import { EpicConcurrencyOption } from "./EpicFormParts";
 import { TaskFormRow, TaskFormSwitch } from "./TaskFormFields";
@@ -30,7 +30,8 @@ export function WorkComposerShape({
   return (
     <>
       <TaskFormRow label={t("How")}>
-        <SegmentedControl
+        <Select
+          hideLabel
           label={t("How")}
           value={shape}
           options={[

@@ -28,7 +28,7 @@ import {
   type ArchivedProject,
 } from "../../projects/public/recents";
 
-import { Group, RevealedSetting, Segmented, SettingsFeedback } from "../../../shared/ui/settings";
+import { Group, RevealedSetting, Select, SettingsFeedback } from "../../../shared/ui/settings";
 import { CollectionToolbar } from "./SettingsCollection";
 import "./ArchiveSettings.css";
 
@@ -161,14 +161,15 @@ export function ArchivePage({
 
   return (
     <div className="archive-settings settings-topics">
-      <Segmented
+      <Select
+        hideLabel
         label={t("Archive")}
         value={selection.view}
         options={[
           { value: "projects", label: t("Projects") },
           { value: "conversations", label: t("Conversations") },
         ]}
-        onChange={(view) => setSelection({ view, revealed })}
+        onChange={(view) => setSelection({ view: view as "projects" | "conversations", revealed })}
       />
       <div hidden={selection.view !== "projects"}>
         <Group id="archived-projects" title={null}>

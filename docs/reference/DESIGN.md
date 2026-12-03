@@ -260,6 +260,13 @@ matters, searchable selection for growing named collections, and explicit free
 entry where custom values are supported. Preserve capabilities rather than old
 button counts or element tags.
 
+Use SegmentedControl for two to four fixed choices with English labels of at most
+12 characters. Use Select for longer labels, more choices or data-driven options,
+and SearchableSelect for more than 12 choices or growing lists. DropdownMenu runs
+commands. SegmentedControl switches to Select when labels exceed the available
+width and returns to segments once there is at least 8 px of spare space.
+Compact equal-column controls keep their compact layout.
+
 Reuse the shared platform adapters, extend an existing owner for a reusable gap,
 and add a shared component only for a concrete unmet need. Keep domain data,
 validation, permissions and operation state in their feature owners. Desktop
