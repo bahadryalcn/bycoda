@@ -17,7 +17,7 @@ up to 224 px before scrolling inside the writing area. Sent messages
 display Markdown. Click a long message to read it in the chat, or use **Expand** to open it in a
 dialog with the same formatting. **Copy message** and **Save as note** use the original Markdown.
 
-Click a bold italic inline value in the transcript to copy it exactly as displayed. In tables,
+Click an inline code chip in the transcript to copy its value. In tables,
 you can also use the copy icon to the right of the value. A tooltip confirms the clipboard write.
 If the write fails, click again to retry. A complete HTTP,
 HTTPS, or `mailto:` address written as inline code opens like a Markdown link. Right-click it
