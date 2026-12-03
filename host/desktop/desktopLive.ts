@@ -37,9 +37,18 @@ const EDITORS_REFUSED =
  */
 type RemovalLeaseResult = { granted: boolean; reason?: string };
 
+// A project directory read normalizes every registered and projected folder. The key is a
+// pure function of the spelling (no file system), so it is computed once per spelling.
+const directoryPathKeys = new Map<string, string>();
 function directoryPathKey(path: string): string {
-  const key = canonicalHostPath(path);
-  return key.startsWith("//") ? key.toLowerCase() : key;
+  let result = directoryPathKeys.get(path);
+  if (result === undefined) {
+    const key = canonicalHostPath(path);
+    result = key.startsWith("//") ? key.toLowerCase() : key;
+    if (directoryPathKeys.size >= 8192) directoryPathKeys.clear();
+    directoryPathKeys.set(path, result);
+  }
+  return result;
 }
 
 /** Invalid privacy metadata cannot make previously protected folders visible. */

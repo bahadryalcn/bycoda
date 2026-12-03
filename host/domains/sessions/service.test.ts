@@ -86,6 +86,28 @@ describe("session read domain", () => {
     expect(ports.repository.sessionSync).toHaveBeenCalledOnce();
   });
 
+  it("answers an unchanged revision from metadata without loading the transcript", async () => {
+    const { ports, auth, value } = setup();
+    const sourceEpoch = vi.fn(async () => "epoch");
+    const service = createSessionReadService({ ...ports, sourceEpoch });
+    const known = { sessionId: "s", revision: 8, sourceEpoch: "epoch" };
+    const unchanged = { kind: "unchanged", revision: 8, sourceEpoch: "epoch" };
+    expect(await service.sync(known, auth)).toEqual(unchanged);
+    expect(await service.stream(known, auth)).toEqual(unchanged);
+    expect(ports.repository.sessionSync).not.toHaveBeenCalled();
+    expect(ports.repository.session).not.toHaveBeenCalled();
+
+    // A moved revision, an unknown source or an owner change during the read is not "unchanged".
+    value.revision = 9;
+    await service.sync(known, auth);
+    expect(ports.repository.sessionSync).toHaveBeenCalledOnce();
+    value.revision = 8;
+    await service.sync({ ...known, sourceEpoch: "older" }, auth);
+    expect(ports.repository.sessionSync).toHaveBeenCalledTimes(2);
+    sourceEpoch.mockResolvedValueOnce("epoch").mockResolvedValueOnce("next");
+    await expect(service.sync(known, auth)).rejects.toThrow(SessionReadError);
+  });
+
   it("reads a stored visual only from its conversation and rechecks authorization before disclosure", async () => {
     const { service, ports, auth, value } = setup();
     const id = "a".repeat(64);
