@@ -4,6 +4,7 @@
 @import "./arc.css";
 @import "./theme-transition.css";
 @import "./surface-motion.css";
+@import "./stepped-motion.css";
 @import "./surface-roles.css";
 @import "./transcript-surface.css";
 @import "./working-row.css";
