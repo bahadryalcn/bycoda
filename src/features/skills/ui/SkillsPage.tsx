@@ -1113,12 +1113,19 @@ export function SkillsPage({
                   <Segmented
                     label={t("Markdown view")}
                     value={split ? "split" : editingSource ? "edit" : previewMode}
-                    options={[
-                      { value: "preview", label: t("Preview") },
-                      ...(editable ? [{ value: "edit", label: t("Edit") }] : []),
-                      ...(!editable ? [{ value: "source", label: t("Source") }] : []),
-                      { value: "split", label: t("Split") },
-                    ]}
+                    options={
+                      editable
+                        ? [
+                            { value: "preview", label: t("Preview") },
+                            { value: "edit", label: t("Edit") },
+                            { value: "split", label: t("Split") },
+                          ]
+                        : [
+                            { value: "preview", label: t("Preview") },
+                            { value: "source", label: t("Source") },
+                            { value: "split", label: t("Split") },
+                          ]
+                    }
                     onChange={(mode) => {
                       setEditing(mode === "edit");
                       setSplit(mode === "split");
