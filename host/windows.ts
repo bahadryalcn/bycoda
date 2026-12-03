@@ -40,7 +40,14 @@ export function powershellErrorText(stderr: string): string {
     .trim();
 }
 
-export async function runPowerShell(script: string): Promise<string> {
+/** PowerShell ended without writing an error: it missed its deadline or never started. */
+export class PowerShellExitError extends Error {}
+
+export async function runPowerShell(
+  script: string,
+  options: { timeoutMs?: number } = {},
+): Promise<string> {
+  const timeoutMs = options.timeoutMs ?? 30_000;
   // Send script contents through stdin, avoiding Windows' command-line limit
   // when the user's PATH or profile directory is long.
   return new Promise((resolve, reject) => {
@@ -56,12 +63,25 @@ export async function runPowerShell(script: string): Promise<string> {
       {
         env: powershellEnvironment(),
         windowsHide: true,
-        timeout: 30_000,
+        timeout: timeoutMs,
         maxBuffer: 128 * 1024,
       },
       (error, stdout, stderr) => {
-        if (error) reject(new Error(powershellErrorText(stderr) || error.message));
-        else resolve(stdout);
+        if (!error) resolve(stdout);
+        else {
+          const text = powershellErrorText(stderr);
+          // Without error text, execFile's message is only the whole command line; name the
+          // outcome instead, so a log says whether the deadline or the process start failed.
+          if (text) reject(new Error(text));
+          else
+            reject(
+              new PowerShellExitError(
+                error.killed
+                  ? `PowerShell did not finish within ${Math.round(timeoutMs / 1000)} s.`
+                  : `PowerShell exited without an error message (code ${String(error.code ?? "none")}${error.signal ? `, signal ${error.signal}` : ""}).`,
+              ),
+            );
+        }
       },
     );
     child.stdin!.on("error", () => {
@@ -80,10 +100,27 @@ export async function runPowerShell(script: string): Promise<string> {
 export const windowsCoreModulesImport =
   'Import-Module -Name "$PSHOME\\Modules\\Microsoft.PowerShell.Management", "$PSHOME\\Modules\\Microsoft.PowerShell.Utility", "$PSHOME\\Modules\\Microsoft.PowerShell.Security"';
 
-export async function protectWindowsDirectory(directory: string): Promise<void> {
-  await runPowerShell(
-    `${windowsCoreModulesImport}\n${aclScript}\nProtect-BycodaDirectory ${psQuote(directory)}`,
-  );
+/**
+ * Every Host start runs this before serving. Right after a Windows restart, PowerShell can miss
+ * its 30 s deadline or fail to start without a message; the Host then exited with code 1 and
+ * the launcher restarted it (three such starts since 2026-11-26, each after a reboot or
+ * sign-in). One later attempt with a longer deadline succeeds; a real PowerShell error is
+ * never retried.
+ */
+export async function protectWindowsDirectory(
+  directory: string,
+  run: typeof runPowerShell = runPowerShell,
+  retryDelayMs = 2_000,
+): Promise<void> {
+  const script = `${windowsCoreModulesImport}\n${aclScript}\nProtect-BycodaDirectory ${psQuote(directory)}`;
+  try {
+    await run(script);
+  } catch (error) {
+    if (!(error instanceof PowerShellExitError)) throw error;
+    console.warn(`Protecting the Host directory failed once; retrying: ${error.message}`);
+    await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+    await run(script, { timeoutMs: 120_000 });
+  }
 }
 
 export function windowsUninstallPreflightScript(): string {
