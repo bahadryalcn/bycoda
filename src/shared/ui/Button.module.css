@@ -294,8 +294,10 @@
   align-items: center;
 }
 
-/* pane-header-compact: a header that folds its other tools first, so the label stays longer. */
-@container pane-header-compact (inline-size <= 18rem) {
+/* pane-header-compact: a header that folds its other tools first, so the label stays longer.
+   At 26rem the label yields before the workspace switcher's names truncate (the projectless
+   header folds at the same width). */
+@container pane-header-compact (inline-size <= 26rem) {
   .control[data-button-collapse-label] {
     padding-inline: var(--ui-space-2);
   }
