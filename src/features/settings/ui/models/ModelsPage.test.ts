@@ -568,6 +568,8 @@ describe("model defaults scope inheritance", () => {
     });
     await render();
     await openDefaults("Claude Code");
+    // The Host's helper layer arrives after the page renders.
+    await vi.waitFor(() => expect(container.textContent).toContain("Applies to"));
     const scope = selectTrigger(container, "Applies to");
     expect(scope.textContent).toBe("Claude Code");
     await chooseSelect(scope, "All providers");
