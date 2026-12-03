@@ -75,7 +75,10 @@ export function createSplitDiff(options: {
    */
   stage?: () => GitStageHandler | undefined;
 }): MergeView {
-  // `renderRevertControl` runs after construction, so `split` is set by then.
+  const lineNumberWidth = EditorView.updateListener.of((update) => {
+    if (update.docChanged) syncLineNumberDigits(split);
+  });
+  // `renderRevertControl` and the listeners run after construction, so `split` is set by then.
   const split: MergeView = new MergeView({
     a: {
       doc: options.original,
@@ -86,6 +89,7 @@ export function createSplitDiff(options: {
         EditorView.editable.of(false),
         EditorView.contentAttributes.of({ "aria-label": "Before (read-only)", tabindex: "0" }),
         splitTheme,
+        lineNumberWidth,
       ],
     },
     b: {
@@ -95,6 +99,7 @@ export function createSplitDiff(options: {
         editorSearch,
         EditorView.contentAttributes.of({ "aria-label": "After" }),
         splitTheme,
+        lineNumberWidth,
       ],
     },
     diffConfig: DIFF_CONFIG,
@@ -111,6 +116,7 @@ export function createSplitDiff(options: {
       }),
   });
   setSplitCanStage(split, options.stage?.() !== undefined);
+  syncLineNumberDigits(split);
   split.dom.style.height = "100%";
   split.dom.style.overscrollBehavior = "none";
   const afterPane = split.b.dom.parentElement;
@@ -118,6 +124,18 @@ export function createSplitDiff(options: {
     afterPane.style.borderLeft = "1px solid var(--ui-pane-border)";
   }
   return split;
+}
+
+/**
+ * Each pane sizes its line numbers for its own document, so 978 lines before and 1,027 after
+ * gave the panes different text widths: the same unchanged line wrapped differently on each
+ * side and the merge view re-aligned them with spacers on every scroll. Both panes reserve
+ * the longer document's digits instead.
+ */
+function syncLineNumberDigits(split: MergeView) {
+  const digits = String(Math.max(split.a.state.doc.lines, split.b.state.doc.lines)).length;
+  if (split.dom.style.getPropertyValue("--cm-line-number-digits") !== String(digits))
+    split.dom.style.setProperty("--cm-line-number-digits", String(digits));
 }
 
 const HUNK_CONTROL_CLASS = "cm-split-hunk";

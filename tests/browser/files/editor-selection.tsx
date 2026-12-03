@@ -28,7 +28,13 @@ const readabilityDoc =
               (_, i) =>
                 `function block${i}() {\n  // TODO: block${i}\n  return [{ value: (${i}) }];\n}\n`,
             ).join("\n")
-          : 'function render() {\n  // ! Keep the error visible\n  // TODO: add a loading state\n  const text = "[not a bracket]";\n  return (\n    <section>\n      <span>{text}</span>\n    </section>\n  );\n}\n';
+          : readability === "deep"
+            ? Array.from(
+                { length: 1010 },
+                (_, i) =>
+                  `${" ".repeat((i % 13) * 4)}call${i}(${"argument, ".repeat(6 + (i % 7))}); // TODO: ${i}`,
+              ).join("\n")
+            : 'function render() {\n  // ! Keep the error visible\n  // TODO: add a loading state\n  const text = "[not a bracket]";\n  return (\n    <section>\n      <span>{text}</span>\n    </section>\n  );\n}\n';
 if (searchMode)
   localStorage.setItem("bycoda.diffLayout", searchMode === "split" ? "split" : "inline");
 const searchDoc = Array.from({ length: 300 }, (_, index) => `const value${index} = ${index};`).join(
@@ -82,9 +88,12 @@ function Fixture() {
           showDiff={searchMode === "split" || searchMode === "inline"}
           gitOriginal={
             searchMode
-              ? readability
-                ? readabilityDoc.replace("loading state", "pending state")
-                : searchDoc.replaceAll(" = ", " = 1 + ")
+              ? readability === "deep"
+                ? // Fewer lines before: the panes' own line numbers would need 3 and 4 digits.
+                  readabilityDoc.split("\n").slice(25).join("\n")
+                : readability
+                  ? readabilityDoc.replace("loading state", "pending state")
+                  : searchDoc.replaceAll(" = ", " = 1 + ")
               : null
           }
           active

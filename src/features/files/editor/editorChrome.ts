@@ -45,7 +45,9 @@ function editorThemeStyles(dark: boolean) {
         paddingLeft: "4px",
       },
       ".cm-lineNumbers .cm-gutterElement": {
-        minWidth: "36px",
+        // `--cm-line-number-digits` lets the split review give both panes the width of the longer
+        // document's numbers, so the same text has the same width (and wraps alike) on each side.
+        minWidth: "max(36px, calc(var(--cm-line-number-digits, 0) * 1ch + 12px))",
         padding: "0 8px 0 4px",
       },
       ".cm-foldGutter": {

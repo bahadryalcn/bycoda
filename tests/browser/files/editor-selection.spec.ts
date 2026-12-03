@@ -242,6 +242,53 @@ for (const mode of ["file", "inline", "split"]) {
   });
 }
 
+// Readability marks appear per viewport. If one added width, a deeply indented line would
+// wrap differently after CodeMirror measured it and the split review would re-align both
+// panes on every scroll.
+for (const mode of ["file", "split"]) {
+  test(`readability marks leave line heights and wrap points unchanged in ${mode}`, async ({
+    page,
+  }) => {
+    await page.goto(`/tests/browser/files/editor-selection.html?readability=deep&search=${mode}`);
+    const editors = page.locator(".cm-editor");
+    await expect(editors).toHaveCount(mode === "split" ? 2 : 1);
+    await expect(editors.last().locator(".cm-indentBand-3").first()).toBeVisible();
+    await expect(editors.last().locator(".cm-commentAnnotation").first()).toBeVisible();
+    const geometry = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll(".cm-line")].map((line) => {
+          // Text rectangles only: a mark's own box may extend its painted background.
+          const rows: DOMRect[] = [];
+          const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            rows.push(...range.getClientRects());
+          }
+          return {
+            height: line.getBoundingClientRect().height,
+            rows: new Set(rows.map((rect) => Math.round(rect.bottom))).size,
+            end: Math.round(rows.at(-1)?.right ?? 0),
+          };
+        }),
+      );
+    const decorated = await geometry();
+    expect(decorated.some((line) => line.rows > 1)).toBe(true);
+    await page.addStyleTag({
+      content:
+        '.cm-indentBand, .cm-commentAnnotation, [class*="cm-rainbowBracket-"], [class*="cm-readability-"] { all: unset !important; }',
+    });
+    expect(await geometry()).toEqual(decorated);
+    if (mode === "split") {
+      const widths = await page
+        .locator(".cm-lineNumbers")
+        .evaluateAll((gutters) => gutters.map((gutter) => gutter.getBoundingClientRect().width));
+      expect(widths).toHaveLength(2);
+      expect(Math.abs(widths[0] - widths[1])).toBeLessThan(0.1);
+    }
+  });
+}
+
 test("CSS color previews and variable completion work with unsaved declarations", async ({
   page,
 }) => {
