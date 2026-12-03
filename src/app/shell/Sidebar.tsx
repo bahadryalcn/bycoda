@@ -110,6 +110,7 @@ import { PRODUCT_IDENTITY } from "../../shared/lib/productIdentity";
 import { prefetchGithubWorkItem } from "../../features/inbox/model/githubTasks";
 import { confirmSessionDelete } from "../../features/sessions/model/confirmSessionDelete";
 import { SessionDeletionNotice } from "../../features/sessions/ui/SessionDeletionNotice";
+import { SessionShortActivityDate } from "../../features/sessions/ui/SessionShortActivityDate";
 import {
   type WorktreeFocus,
   useWorktreeFocus,
@@ -6141,27 +6142,16 @@ const SessionCard = memo(function SessionCard({
     timeStyle: "short",
   });
   const worked = session.workedMs;
-  // Detailed "All sessions" rows carry the date beside the branch, which needs the room: the
-  // time of day says enough for today and the day for an earlier one. The row's details keep
-  // the full date.
-  const activityDate = new Date(activityAt);
-  const today = new Date();
-  const activityThisYear = activityDate.getFullYear() === today.getFullYear();
-  const activityToday =
-    activityThisYear &&
-    activityDate.getMonth() === today.getMonth() &&
-    activityDate.getDate() === today.getDate();
+  // Detailed "All sessions" rows carry the date beside the branch, which needs the room, so
+  // they show its short form. The row's details keep the full date.
   const activityText =
-    worked !== undefined
-      ? t("{p0} worked", { p0: format.formatDuration(worked) })
-      : projectNamed
-        ? format.formatDate(
-            activityAt,
-            activityToday
-              ? { hour: "numeric", minute: "2-digit" }
-              : { month: "short", day: "numeric", year: activityThisYear ? undefined : "numeric" },
-          )
-        : lastActivity;
+    worked !== undefined ? (
+      t("{p0} worked", { p0: format.formatDuration(worked) })
+    ) : projectNamed ? (
+      <SessionShortActivityDate at={activityAt} />
+    ) : (
+      lastActivity
+    );
   const worktree = !!session.worktreeCwd && !session.worktreeRemoved;
   // Standard rows name the branch only; detailed rows add the repository only when it
   // differs from the project already named above the title (owner 2026-11-04: the
