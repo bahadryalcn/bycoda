@@ -730,22 +730,8 @@ fn run_installer(
     };
     std::fs::write(&script, body)
         .map_err(|error| format!("Could not prepare the host installer: {error}"))?;
-    let mut command = if windows {
-        let mut command = Command::new("powershell.exe");
-        command.args([
-            "-NoLogo",
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-        ]);
-        command
-    } else {
-        Command::new("/bin/sh")
-    };
+    let mut command = installer_command(&script);
     command
-        .arg(&script)
         .env("BYCODA_HOST_ARCHIVE", archive)
         .env("BYCODA_HOST_FORCE_UPGRADE", if upgrade { "1" } else { "0" })
         .env("BYCODA_HOST_REPAIR", if repair { "1" } else { "0" })
@@ -759,12 +745,40 @@ fn run_installer(
     if let Some(port) = port {
         command.env("BYCODA_HOST_PORT", port.to_string());
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
     run_with_timeout(command, SCRIPT_TIMEOUT, lock, script)
+}
+
+#[cfg(windows)]
+fn installer_command(script: &Path) -> Command {
+    use std::os::windows::process::CommandExt;
+    let mut command = Command::new("powershell.exe");
+    command
+        .args([
+            "-NoLogo",
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+            // An uncaught error record wraps its message at the console width,
+            // so the reported last line was a fragment ("...ogram. Check the
+            // spelling..."). Write the message on one line instead.
+            "try { & $env:BYCODA_HOST_INSTALLER; exit 0 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }",
+        ])
+        .env("BYCODA_HOST_INSTALLER", script)
+        // A desktop started from PowerShell 7 passes module paths whose
+        // Microsoft.PowerShell.Utility 5.1 cannot load: Get-FileHash then is
+        // "not recognized" and every upgrade fails.
+        .env_remove("PSModulePath")
+        .creation_flags(0x08000000);
+    command
+}
+
+#[cfg(not(windows))]
+fn installer_command(script: &Path) -> Command {
+    let mut command = Command::new("/bin/sh");
+    command.arg(script);
+    command
 }
 
 /// The installer's own message from its stderr. An uncaught PowerShell error
@@ -1249,6 +1263,32 @@ mod tests {
         );
         assert_eq!(installer_error("plain failure\n"), Some("plain failure"));
         assert_eq!(installer_error("  \n"), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn installer_runs_without_inherited_module_paths_and_reports_whole_errors() {
+        // A desktop started from PowerShell 7 failed every upgrade with
+        // "ogram. Check the spelling of the name...": Get-FileHash was not
+        // recognized, and the wrapped message lost its first line.
+        let script =
+            std::env::temp_dir().join(format!("bycoda-installer-{}.ps1", uuid::Uuid::new_v4()));
+        std::fs::write(
+            &script,
+            "$ErrorActionPreference = 'Stop'\r\nGet-FileHash -LiteralPath $PSCommandPath | Out-Null\r\nGet-BycodaMissingCommand\r\n",
+        )
+        .unwrap();
+        let mut command = installer_command(&script);
+        assert!(command
+            .get_envs()
+            .any(|(key, value)| key == "PSModulePath" && value.is_none()));
+        let output = command.output().unwrap();
+        let _ = std::fs::remove_file(&script);
+        assert!(!output.status.success());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let error = installer_error(&stderr).unwrap();
+        // The wrapped record's last line never named the command.
+        assert!(error.contains("'Get-BycodaMissingCommand'"), "{error}");
     }
 
     #[test]

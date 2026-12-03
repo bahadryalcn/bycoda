@@ -152,6 +152,37 @@ test.describe("F6 resolved colors", () => {
 });
 
 test.describe("lightbox", () => {
+  for (const theme of THEMES) {
+    test(`Left/Right step through sibling media without leaving the dialog (${theme})`, async ({
+      page,
+    }) => {
+      await setup(page, theme);
+      const trigger = page.getByTestId("open-lightbox-steps");
+      await trigger.focus();
+      await trigger.press("Enter");
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toContainText("1 of 3");
+      await page.keyboard.press("ArrowRight");
+      await expect(dialog).toContainText("2 of 3");
+      await expect(page.getByRole("group", { name: "Image preview: dark photo" })).toBeFocused();
+      await shot(page, "lightbox-steps", theme, "1280");
+      await page.setViewportSize({ width: 800, height: 600 });
+      await shot(page, "lightbox-steps", theme, "800");
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowLeft");
+      await expect(dialog).toContainText("3 of 3");
+      // Zoomed in, arrows pan the image instead of stepping.
+      await page.keyboard.press("+");
+      await page.keyboard.press("ArrowRight");
+      await expect(dialog).toContainText("3 of 3");
+      await dialog.getByRole("button", { name: "Next" }).click();
+      await expect(dialog).toContainText("1 of 3");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+    });
+  }
+
   test("Escape closes the preview and returns focus to the trigger", async ({ page }) => {
     await setup(page, "dark");
     const trigger = page.getByTestId("open-lightbox-bright");

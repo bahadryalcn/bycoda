@@ -186,9 +186,11 @@ function Annotator({ src, id }: { src: string; id: string }) {
 }
 
 type Scene = null | "bright" | "dark" | "broken";
+const STEPS = ["bright", "dark", "mixed"] as const;
 
 function App() {
   const [scene, setScene] = useState<Scene>(null);
+  const [step, setStep] = useState<number | null>(null);
   const [lastClosed, setLastClosed] = useState("");
   return (
     <div className="bg-(--ui-surface-base) text-(--ui-text) flex h-screen flex-col overflow-auto p-3">
@@ -213,6 +215,9 @@ function App() {
           onClick={() => setScene("broken")}
         >
           Preview broken image
+        </Button>
+        <Button variant="secondary" data-testid="open-lightbox-steps" onClick={() => setStep(0)}>
+          Step through photos
         </Button>
         <span data-testid="last-closed" className="text-ui-caption text-(--ui-text-muted)">
           {lastClosed}
@@ -257,6 +262,14 @@ function App() {
             setLastClosed(`closed ${scene}`);
             setScene(null);
           }}
+        />
+      ) : null}
+      {step !== null ? (
+        <ImageLightbox
+          src={IMAGES[STEPS[step]!]}
+          alt={`${STEPS[step]} photo`}
+          navigation={{ index: step, count: STEPS.length, onNavigate: setStep }}
+          onClose={() => setStep(null)}
         />
       ) : null}
     </div>

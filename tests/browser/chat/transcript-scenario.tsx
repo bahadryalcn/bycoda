@@ -36,7 +36,9 @@ import type { OriginPlace } from "../../../src/features/sessions/model/originPla
 import { newSession, type Block, type Session } from "../../../src/features/sessions/model/session";
 import { registerRemoteSessionActions } from "../../../src/features/connections/model/remoteSessionActions";
 import { useBranchSession } from "../../../src/app/workspace/sessions/useBranchSession";
-import { ToastRegion } from "../../../src/shared/ui/ToastRegion";
+import { Toast, ToastRegion } from "../../../src/shared/ui/ToastRegion";
+import { Badge } from "../../../src/shared/ui/Badge";
+import { BrandMark } from "../../../src/shared/ui/BrandMark";
 import {
   modelsFor,
   resolveModel,
@@ -989,6 +991,34 @@ function Fixture() {
       <ModelSourceContext.Provider value={modelSource}>
         <SessionPane {...props} />
       </ModelSourceContext.Provider>
+      {q.get("announcement") === "1" ? (
+        <>
+          <ToastRegion />
+          <Toast
+            tone="info"
+            icon={
+              <Badge shape="icon" tone="info">
+                <BrandMark variant="smallMark" className="icon-sm" />
+              </Badge>
+            }
+            source={
+              <>
+                <span>bycoda</span>
+                <Badge size="xs" tone="info">
+                  Duyuru
+                </Badge>
+              </>
+            }
+            title="Yeni sürüm yayında"
+            message="Performans iyileştirmeleri ve yeni transcript medya düzeni artık aktif."
+            durationMs={null}
+            width="lg"
+            actionsPlacement="footer"
+            actions={[{ label: "Daha fazla", onClick: noop }]}
+            onDismiss={noop}
+          />
+        </>
+      ) : null}
     </main>
   );
 }

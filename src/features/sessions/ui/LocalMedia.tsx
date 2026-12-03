@@ -1,4 +1,6 @@
 import { Button } from "../../../shared/ui/Button";
+import { Tooltip } from "../../../shared/ui/Tooltip";
+import { useT } from "../../../shared/i18n";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   useContext,
@@ -68,6 +70,7 @@ export function LocalMedia({
   onContextMenu?: (event: MouseEvent) => void;
   fallback: ReactNode;
 }) {
+  const t = useT();
   // Source and failure are keyed by the path they belong to, so a late reply or an old
   // failure for a previous path is never shown for the current one.
   const [source, setSource] = useState<{ path: string; localPath: string; url: string }>();
@@ -212,20 +215,22 @@ export function LocalMedia({
             onMetadata={(size) => setMeasured({ path, ...size })}
           />
         ) : onOpen && image ? (
-          <Button
-            variant="item"
-            layout="media"
-            controlHeight="fill"
-            motion="none"
-            fullWidth
-            type="button"
-            aria-label={label}
-            onClick={onOpen}
-            onContextMenu={onContextMenu}
-            className="min-w-0"
-          >
-            {image}
-          </Button>
+          <Tooltip label={t("Open {p0}", { p0: label })}>
+            <Button
+              variant="item"
+              layout="media"
+              controlHeight="fill"
+              motion="none"
+              fullWidth
+              type="button"
+              aria-label={label}
+              onClick={onOpen}
+              onContextMenu={onContextMenu}
+              className="min-w-0"
+            >
+              {image}
+            </Button>
+          </Tooltip>
         ) : (
           image
         )}

@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { saveRemoteMediaMode } from "../../settings/model/remoteMediaMode";
-import { useTranscriptImageOpen } from "./TranscriptImagePreview";
+import { messageMediaList, useTranscriptImageOpen } from "./TranscriptImagePreview";
 
 const mocks = vi.hoisted(() => ({
   prepare: vi.fn(),
@@ -71,7 +71,9 @@ it("opens a video in a dialog with the existing player, and pauses on close", as
   expect(video.hasAttribute("controls")).toBe(true);
   expect(video.hasAttribute("autoplay")).toBe(false);
   expect(mocks.open).not.toHaveBeenCalled();
-  const close = dialog.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!;
+  const close = dialog.querySelector<HTMLButtonElement>(
+    'button[aria-label="Close image preview"]',
+  )!;
   await act(async () => close.click());
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(HTMLMediaElement.prototype.pause).toHaveBeenCalled();
@@ -142,10 +144,68 @@ it("does not prepare a video after its pending dialog has closed", async () => {
   await act(async () => actions.open?.("/repo/demo.mp4"));
   await act(async () =>
     document
-      .querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close"]')!
+      .querySelector<HTMLButtonElement>('[role="dialog"] button[aria-label="Close image preview"]')!
       .click(),
   );
   await act(async () => finish("/repo/demo.mp4"));
   expect(mocks.prepare).not.toHaveBeenCalled();
   expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+function message(id: string, paths: string[]) {
+  const element = document.createElement("div");
+  element.setAttribute("data-selectable-agent-response", id);
+  for (const path of paths) {
+    const media = document.createElement("span");
+    media.setAttribute("data-local-media", path);
+    element.append(media);
+  }
+  container.append(element);
+  return element;
+}
+
+it("lists only the clicked message's media, in order, with the opened path in place", () => {
+  message("other", ["other.png"]);
+  const own = message("own", ["a.png", "clip.mp4", "notes.md", "a.png", "voice.wav"]);
+  const clicked = own.querySelectorAll("[data-local-media]")[1]!;
+  expect(messageMediaList(clicked, "/repo/clip.mp4")).toEqual({
+    items: ["a.png", "/repo/clip.mp4", "voice.wav"],
+    index: 1,
+  });
+  expect(messageMediaList(clicked, "/repo/elsewhere.png")).toEqual({
+    items: ["/repo/elsewhere.png"],
+    index: 0,
+  });
+  expect(messageMediaList(null, "/repo/a.png")).toEqual({ items: ["/repo/a.png"], index: 0 });
+});
+
+it("steps through one message's images, video and audio with the arrow keys, wrapping", async () => {
+  const own = message("own", ["/repo/a.png", "/repo/clip.mp4", "/repo/voice.wav"]);
+  await act(async () => root.render(createElement(Harness)));
+  await act(async () => {
+    actions.noteClick({ ctrlKey: false, metaKey: false, target: own.firstElementChild });
+    actions.open?.("/repo/a.png");
+  });
+  const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]')!;
+  expect(dialog().textContent).toContain("1 of 3");
+  expect(document.querySelector('img[src="blob:test-image"]')).not.toBeNull();
+  const press = async (key: string) =>
+    act(async () => {
+      dialog().dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+      await vi.dynamicImportSettled();
+    });
+  await press("ArrowRight");
+  await act(async () => {
+    await vi.dynamicImportSettled();
+  });
+  expect(dialog().textContent).toContain("2 of 3");
+  expect(dialog().querySelector("video")?.getAttribute("src")).toBe("asset:/repo/clip.mp4");
+  await press("ArrowRight");
+  expect(dialog().textContent).toContain("3 of 3");
+  await press("ArrowRight");
+  expect(dialog().textContent).toContain("1 of 3");
+  await press("ArrowLeft");
+  expect(dialog().textContent).toContain("3 of 3");
+  expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+  expect(mocks.open).not.toHaveBeenCalled();
 });

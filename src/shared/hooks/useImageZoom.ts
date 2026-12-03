@@ -158,7 +158,10 @@ export function useImageZoom(ref: RefObject<HTMLElement | null>, source: string,
         "ArrowUp",
         "ArrowDown",
       ].includes(event.key);
-      if (!handled || event.altKey) return;
+      // Like dragging, arrows pan only an enlarged image; otherwise they stay with the
+      // container (the viewer steps through media).
+      const pannable = current.current.scale > 1;
+      if (!handled || event.altKey || (!pannable && event.key.startsWith("Arrow"))) return;
       event.preventDefault();
       event.stopPropagation();
       if (event.key === "0") reset();

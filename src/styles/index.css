@@ -3807,9 +3807,15 @@ html:not(.theme-light) .markdown-code-token {
 
 .agent-markdown .mermaid-block svg {
   display: block;
+  width: auto;
   max-width: 100%;
+  max-height: min(28rem, 55dvh);
   height: auto;
   margin-inline: auto;
+}
+
+.agent-markdown p:empty {
+  display: none;
 }
 
 .agent-markdown .inbox-media {
