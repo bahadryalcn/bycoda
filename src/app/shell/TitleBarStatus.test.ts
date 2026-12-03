@@ -111,33 +111,48 @@ it.each(["/project", ""])(
     );
 
     expect(container.querySelector('button[aria-label^="Toggle Session Sidebar"]')).toBeNull();
-    expect(container.querySelector('button[aria-label^="Toggle sidebar"]')).toBeNull();
+    expect(
+      container.querySelector(
+        'button[aria-label^="Collapse to rail"], button[aria-label^="Hide panel"], button[aria-label^="Show sidebar"]',
+      ),
+    ).toBeNull();
   },
 );
 
-it("reaches the rail and session sidebar through one toggle in the main window", () => {
-  act(() =>
-    root.render(
-      createElement(TitleBar, {
-        tabs: [tab("active")],
-        activeId: "active",
-        cwd: "/project",
-        spansWindow: true,
-        projectRailOpen: false,
-        sessionSidebarOpen: false,
-        onToggleSidebar: vi.fn(),
-        onNew: vi.fn(),
-        onSelect: vi.fn(),
-        onClose: vi.fn(),
-        onCloseMany: vi.fn(),
-        onReorder: vi.fn(),
-      }),
-    ),
-  );
+it.each([
+  [false, false, "Show sidebar", null],
+  [true, false, "Show sidebar", "path"],
+  [false, true, "Hide panel", "rect"],
+  [true, true, "Collapse to rail", "path"],
+] as const)(
+  "names the sidebar action for rail=%s, panel=%s",
+  (projectRailOpen, sessionSidebarOpen, label, fill) => {
+    act(() =>
+      root.render(
+        createElement(TitleBar, {
+          tabs: [tab("active")],
+          activeId: "active",
+          cwd: "/project",
+          spansWindow: true,
+          projectRailOpen,
+          sessionSidebarOpen,
+          onToggleSidebar: vi.fn(),
+          onNew: vi.fn(),
+          onSelect: vi.fn(),
+          onClose: vi.fn(),
+          onCloseMany: vi.fn(),
+          onReorder: vi.fn(),
+        }),
+      ),
+    );
 
-  expect(container.querySelector('button[aria-label^="Toggle Session Sidebar"]')).toBeNull();
-  expect(container.querySelector('button[aria-label^="Toggle sidebar"]')).not.toBeNull();
-});
+    expect(container.querySelector('button[aria-label^="Toggle Session Sidebar"]')).toBeNull();
+    const toggle = container.querySelector(`[data-title-lead] button[aria-label^="${label}"]`);
+    expect(toggle).not.toBeNull();
+    expect(toggle?.hasAttribute("aria-pressed")).toBe(false);
+    expect(toggle?.querySelector('svg [fill="currentColor"]')?.localName ?? null).toBe(fill);
+  },
+);
 
 it.each([true, false])(
   "keeps search/new fallback only while session sidebar is closed (open: %s)",
