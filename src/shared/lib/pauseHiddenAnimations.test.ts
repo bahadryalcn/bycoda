@@ -48,9 +48,16 @@ it("pauses an endless animation while unseen and resumes it", () => {
   expect(spinner.hasAttribute("data-animation-hidden")).toBe(false);
 });
 
-it("leaves a finite animation alone", () => {
+it("leaves a single play alone", () => {
   start(element(), "1");
   expect(shown.size).toBe(0);
+});
+
+it("pauses a repeated wait such as the twelve-sweep progress loop", () => {
+  const bar = element();
+  start(bar, "12");
+  shown.get(bar)!(false);
+  expect(bar.hasAttribute("data-animation-hidden")).toBe(true);
 });
 
 it("watches the still box around a sweep or a box with no size", () => {

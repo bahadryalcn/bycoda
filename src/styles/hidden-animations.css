@@ -1,5 +1,5 @@
 /*
- * An endless animation the user cannot see holds its frame. `pauseHiddenAnimations` sets the
+ * A looping animation the user cannot see holds its frame. `pauseHiddenAnimations` sets the
  * attribute; this is the only rule that reads it, so no screen writes its own.
  */
 [data-animation-hidden],
