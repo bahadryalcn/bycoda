@@ -705,7 +705,17 @@ for (const theme of ["light", "dark"])
       const filters = connections.getByRole("button", { name: "Filters", exact: true });
       await filters.click();
       const filterDialog = page.getByRole("dialog", { name: "Filter MCP servers", exact: true });
-      await filterDialog.getByRole("button", { name: /^Codex/ }).click();
+      const source = filterDialog.getByRole("button", {
+        name: "Filter MCP servers by source: All",
+      });
+      await source.click();
+      await page
+        .getByRole("listbox", { name: "Filter MCP servers by source", exact: true })
+        .getByRole("option", { name: "Codex", exact: true })
+        .click();
+      await expect(
+        filterDialog.getByRole("button", { name: "Filter MCP servers by source: Codex" }),
+      ).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(filters).toBeFocused();
       await expect(details).toHaveCount(12);

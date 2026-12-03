@@ -1,13 +1,12 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { t } from "../../../shared/i18n";
-import type { BadgeTone } from "../../../shared/ui/Badge";
+import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
 import { Sheet } from "../../../shared/ui/Sheet";
 import { Select } from "../../../shared/ui/Select";
-import { Text } from "../../../shared/ui/Text";
 import { Group, Row, Toggle, useLeaveGuard } from "../../../shared/ui/settings";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { FolderOpen, Server } from "../../../shared/ui/icons";
@@ -178,7 +177,10 @@ export function McpServerDetail({
     !credentialConfigured &&
     !hubEntry.credentialsConfigured;
   const repeatsSignIn =
-    status === "sign-in" && (showHubSignIn || (!remote && entry.configs.some(canSignInMcp)));
+    status === "sign-in" &&
+    (showHubSignIn ||
+      (!remote &&
+        entry.configs.some((config) => canSignInMcp(config) && config.auth !== "signed_in")));
   const profileName =
     !stale &&
     !credentialConfigured &&
@@ -201,11 +203,7 @@ export function McpServerDetail({
       : undefined,
     hubEntry?.oauth === "signed-in" && hubEntry.oauthInherited
       ? t("Uses global sign-in")
-      : hubEntry?.oauth === "expired"
-        ? t("Expired")
-        : hubEntry?.oauth === "error"
-          ? t("Sign-in failed")
-          : undefined,
+      : undefined,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -319,14 +317,12 @@ export function McpServerDetail({
             <Group title={t("Use in bycoda")}>
               {hubEntry.connectionScope ? (
                 <Row label={t("Connection")}>
-                  <Text size="secondary" tone="secondary">
-                    {[
-                      scopeLabel(hubEntry.connectionScope),
-                      hubEntry.overridesGlobal ? t("Overrides global connection") : undefined,
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </Text>
+                  {[
+                    scopeLabel(hubEntry.connectionScope),
+                    hubEntry.overridesGlobal ? t("Overrides global connection") : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </Row>
               ) : null}
               {credentialRequest && (!globalOnly || managed?.scope === "user") ? (
@@ -362,6 +358,12 @@ export function McpServerDetail({
                   description={oauthDescription}
                 >
                   <div className="flex flex-wrap items-center justify-end gap-2">
+                    {hubEntry.oauth === "expired" || hubEntry.oauth === "error" ? (
+                      // ui-drift-ignore: row-text-badge -- distinguishes expired credentials from a failed sign-in beside their recovery actions
+                      <Badge size="sm" tone={hubEntry.oauth === "expired" ? "warning" : "danger"}>
+                        {hubEntry.oauth === "expired" ? t("Expired") : t("Sign-in failed")}
+                      </Badge>
+                    ) : null}
                     {hubEntry.oauth === "signed-in" || hubEntry.oauth === "expired" ? (
                       <Button
                         size="sm"
@@ -405,9 +407,7 @@ export function McpServerDetail({
                     "bycoda has no sign-in or credentials for this server, so each provider connects with its own. Sign in here to use it from every provider.",
                   )}
                 >
-                  <Text size="secondary" tone="secondary">
-                    {t("Provider connection")}
-                  </Text>
+                  {t("Provider connection")}
                 </Row>
               ) : policy ? (
                 <Row
@@ -516,7 +516,7 @@ export function McpServerDetail({
                 {server.configPath ? (
                   <Row label={t("File")}>
                     <span className="flex min-w-0 items-center gap-1">
-                      <MiddleTruncate size="caption" tone="secondary">
+                      <MiddleTruncate size="secondary" tone="secondary">
                         {server.configPath}
                       </MiddleTruncate>
                       {!remote ? (

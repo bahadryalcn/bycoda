@@ -1,11 +1,11 @@
 import { t } from "../../../../shared/i18n";
-import { runtimeModeHint, runtimeModeLabel } from "../../model/runtimeModeText";
+import { runtimeModeLabel } from "../../model/runtimeModeText";
 import { Select } from "../../../../shared/ui/Select";
 import { RUNTIME_MODES, type RuntimeMode } from "../../../sessions/public/session";
 import { RUNTIME_MODE_ICONS } from "../../../sessions/public/runtimeModeOptions";
 import { ProfileRow } from "./SettingsProfileRow";
 
-/** Composer access modes and the selected mode's guidance. */
+/** Composer access modes for assistant execution. */
 export function ExecutionPermissionPicker({
   value,
   onChange,
@@ -14,10 +14,7 @@ export function ExecutionPermissionPicker({
   onChange: (mode: RuntimeMode) => void;
 }) {
   return (
-    <ProfileRow
-      label={t("Execution permissions")}
-      description={`${runtimeModeLabel(value)}: ${runtimeModeHint(value)}`}
-    >
+    <ProfileRow label={t("Execution permissions")}>
       {() => (
         <Select
           hideLabel

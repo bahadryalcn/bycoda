@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -32,10 +33,7 @@ afterEach(() => {
 });
 
 const recents = [{ path: "C:/work/alpha", openedAt: 1 }];
-const segment = (label: string) =>
-  [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
-    (node) => node.textContent === label,
-  )!;
+const scopeTrigger = () => selectTrigger(host, "Where these settings apply");
 const dialog = () =>
   document.querySelector('[role="dialog"][aria-label="Choose groups or projects"]');
 const option = (text: string) =>
@@ -97,7 +95,7 @@ it("shows a workspace under its group and a project under its workspace", () => 
 
 it("adds a group and a project to the selection without closing the list", async () => {
   const onTargetsChange = await render([{ kind: "global" }]);
-  await act(async () => segment("Groups and projects").click());
+  await chooseSelect(scopeTrigger(), "Groups and projects");
   expect(dialog()).not.toBeNull();
   await act(async () => option("Wallet").click());
   expect(onTargetsChange).toHaveBeenLastCalledWith([{ kind: "group", id: "wallet" }]);
@@ -126,7 +124,7 @@ it("never names or counts locked and hidden targets, and keeps the ones already 
   ];
   const onTargetsChange = await render(concealed);
   // The choice still applies, so the row must not claim All projects.
-  expect(segment("Groups and projects").getAttribute("aria-checked")).toBe("true");
+  expect(scopeTrigger().textContent).toBe("Groups and projects");
   const trigger = [...host.querySelectorAll("button")].find(
     (node) => node.textContent === "Choose groups or projects",
   )!;
@@ -141,18 +139,18 @@ it("never names or counts locked and hidden targets, and keeps the ones already 
     visibleDefaultsTargetsLabel([{ kind: "group", id: "wallet" }, ...concealed], locks.current),
   ).toBe("Wallet");
   expect(visibleDefaultsTargetsLabel(concealed, locks.current)).toBe("Groups and projects");
-  await act(async () => segment("All projects").click());
+  await chooseSelect(scopeTrigger(), "All projects");
   expect(onTargetsChange).toHaveBeenLastCalledWith([{ kind: "global" }]);
 });
 
 it("returns to All projects when the list closes without a pick", async () => {
   const onTargetsChange = await render([{ kind: "global" }]);
-  await act(async () => segment("Groups and projects").click());
+  await chooseSelect(scopeTrigger(), "Groups and projects");
   await act(async () => {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   });
   expect(dialog()).toBeNull();
-  expect(segment("All projects").getAttribute("aria-checked")).toBe("true");
+  expect(scopeTrigger().textContent).toBe("All projects");
   expect(onTargetsChange).not.toHaveBeenCalled();
 });
 
@@ -161,8 +159,8 @@ it("summarizes several targets and switches back to All projects", async () => {
     { kind: "group", id: "wallet" },
     { kind: "project", path: "C:/work/alpha" },
   ]);
-  expect(segment("Groups and projects").getAttribute("aria-checked")).toBe("true");
+  expect(scopeTrigger().textContent).toBe("Groups and projects");
   expect(host.textContent).toContain("1 group, 1 project");
-  await act(async () => segment("All projects").click());
+  await chooseSelect(scopeTrigger(), "All projects");
   expect(onTargetsChange).toHaveBeenLastCalledWith([{ kind: "global" }]);
 });

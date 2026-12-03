@@ -4,7 +4,7 @@ import { FailureState } from "../../../shared/ui/FailureState";
 import { useConnectionErrorShownCentrally } from "../../../shared/ui/connectionErrorGate";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { useEffect, useMemo, useState } from "react";
 import { gitConflictStages, type GitConflictStages } from "../../../platform/tauri/fs";
@@ -77,7 +77,7 @@ export function GitConflictCompare({ cwd, relative, onClose }: Props) {
     value: entry.id,
     label: entry.label,
     disabled: !!entry.unavailable,
-    tooltip: entry.unavailable,
+    disabledReason: entry.unavailable,
   });
   const model = useMemo<UnifiedDiffFileModel[]>(() => {
     if (load.status !== "ready" || !selected) return [];
@@ -116,19 +116,16 @@ export function GitConflictCompare({ cwd, relative, onClose }: Props) {
       onClose={onClose}
       toolbar={
         // The three pairs are fixed; they appear once the versions have loaded.
-        comparisons ? (
-          <SegmentedControl
-            size="sm"
-            label={t("Versions to compare")}
-            value={pair}
-            onValueChange={(value) => setPair(value as CompareId)}
-            options={[
-              compareOption(comparisons[0]),
-              compareOption(comparisons[1]),
-              compareOption(comparisons[2]),
-            ]}
-          />
-        ) : null
+        <Select
+          hideLabel
+          fieldSize="sm"
+          label={t("Versions to compare")}
+          value={comparisons ? pair : ""}
+          placeholder={load.status === "error" ? t("Unavailable") : t("Loading…")}
+          disabled={load.status !== "ready"}
+          onValueChange={(value) => setPair(value as CompareId)}
+          options={comparisons?.map(compareOption) ?? []}
+        />
       }
     >
       {load.status === "loading" ? (

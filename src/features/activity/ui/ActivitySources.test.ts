@@ -34,7 +34,7 @@ it("names the direct machine scope without excluding its connected Hosts", () =>
     ],
   };
   const html = renderToStaticMarkup(createElement(ActivitySources, { overview }));
-  expect(html).toContain('data-value="machines">Machines');
+  expect(html).toContain('aria-label="Active time source: Machines"');
   expect(html).not.toContain("connected machine");
   expect(activitySourceNote(overview)).toBe("This machine + 1 connected machine");
   expect(html).toContain("Unavailable");

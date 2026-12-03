@@ -1,5 +1,5 @@
 import { useT, type t as Translate } from "../i18n";
-import { Select } from "./Select";
+import { SegmentedControl } from "./SegmentedControl";
 import type { SearchableSelectOption } from "./SearchableSelect";
 
 export const ALL_GROUPS = "";
@@ -50,14 +50,16 @@ export function SearchableSelectGroupFilter({
       className="shrink-0 px-1 pt-1"
       onMouseDown={(event) => event.preventDefault()}
     >
-      <Select
-        hideLabel
+      {/* ui-drift-ignore: segmented-options -- inline group choices keep pointer focus in the enclosing search field */}
+      <SegmentedControl
         label={t("Filter")}
+        selectionRole="pressed"
         value={segments.some((segment) => segment.value === value) ? value : ALL_GROUPS}
         onValueChange={onChange}
         options={segments.map((segment) => ({
           value: segment.value,
-          label: t("{p0} ({p1})", { p0: segment.label, p1: segment.count }),
+          label: segment.label,
+          accessory: <span className="tabular-nums">{segment.count}</span>,
         }))}
       />
     </div>

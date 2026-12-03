@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider, notifyManager } from "@tanstack/react-query";
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
@@ -88,9 +89,10 @@ it.each([
       expect(stickyRow.className).toContain("h-0");
       expect(toolbar.className).not.toContain("bg-(--ui-surface)");
       expect(toolbar.className).toContain("absolute");
-      expect(toolbar.querySelector('[role="radiogroup"]')?.getAttribute("aria-label")).toBe(
-        "Translation view",
-      );
+      expect(selectTrigger(toolbar, "Translation view").textContent).toBe("Translation");
+      await chooseSelect(selectTrigger(toolbar, "Translation view"), "Original text");
+      expect(selectTrigger(toolbar, "Translation view").textContent).toBe("Original text");
+      await chooseSelect(selectTrigger(toolbar, "Translation view"), "Translation");
       expect(toolbar.textContent).toContain("After applying: ↑ original, ↓ translation.");
       for (const [key, expected] of [
         ["ArrowUp", block.text],

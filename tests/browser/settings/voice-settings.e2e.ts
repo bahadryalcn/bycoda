@@ -349,17 +349,17 @@ for (const theme of ["light", "dark"]) {
       const saved = await page.evaluate(() => localStorage.getItem("bycoda.voice"));
       await expect(group.getByRole("button", { name: /^Wait before replying:/ })).toBeVisible();
       await expect(group.getByRole("switch", { name: "Memory", exact: true })).toBeVisible();
-      await expect(
-        group.getByRole("radiogroup", { name: "Visual style", exact: true }),
-      ).toBeVisible();
+      const visualStyle =
+        width === 390
+          ? group.getByRole("button", { name: /^Visual style:/ })
+          : group.getByRole("radiogroup", { name: "Visual style", exact: true });
+      await expect(visualStyle).toBeVisible();
       await expect(
         group.getByRole("radiogroup", { name: "Processing", exact: true }),
       ).toBeVisible();
       // Settings owns an inner scroller: viewport captures at both ends show every row.
       await page.screenshot({ path: testInfo.outputPath(`voice-top-${theme}-${width}.png`) });
-      await group
-        .getByRole("radiogroup", { name: "Visual style", exact: true })
-        .scrollIntoViewIfNeeded();
+      await visualStyle.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath(`voice-bottom-${theme}-${width}.png`) });
       expect(await page.evaluate(() => localStorage.getItem("bycoda.voice"))).toBe(saved);
       expect(

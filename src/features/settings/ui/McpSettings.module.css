@@ -41,6 +41,3 @@
   display: grid;
   gap: 12px;
 }
-.sourceFilter > div {
-  max-inline-size: none;
-}

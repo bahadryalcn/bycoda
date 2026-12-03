@@ -81,33 +81,48 @@ vi.mock("../../../../shared/ui/SegmentedControl", () => ({
     </div>
   ),
 }));
-vi.mock("../../../../shared/ui/Select", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../../../shared/ui/Select")>()),
-  Select: ({
-    options,
-    value,
-    onValueChange,
-    disabled,
-  }: {
-    options: { value: string; label: string; disabled?: boolean }[];
-    value: string;
-    onValueChange: (value: string) => void;
-    disabled?: boolean;
-  }) => (
-    <NativeSelect
-      aria-label="Model pool"
-      disabled={disabled}
-      value={value}
-      onChange={(event) => onValueChange(event.currentTarget.value)}
-    >
-      {options.map((option) => (
-        <option key={option.value} value={option.value} disabled={option.disabled}>
-          {option.label}
-        </option>
-      ))}
-    </NativeSelect>
-  ),
-}));
+vi.mock("../../../../shared/ui/Select", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../shared/ui/Select")>();
+  return {
+    ...actual,
+    Select: ({
+      label,
+      options,
+      value,
+      onValueChange,
+      disabled,
+    }: {
+      label: string;
+      options: { value: string; label: string; disabled?: boolean }[];
+      value: string;
+      onValueChange: (value: string) => void;
+      disabled?: boolean;
+    }) =>
+      label === "Model choice" ? (
+        <actual.Select
+          label={label}
+          hideLabel
+          options={options}
+          value={value}
+          onValueChange={onValueChange}
+          disabled={disabled}
+        />
+      ) : (
+        <NativeSelect
+          aria-label="Model pool"
+          disabled={disabled}
+          value={value}
+          onChange={(event) => onValueChange(event.currentTarget.value)}
+        >
+          {options.map((option) => (
+            <option key={option.value} value={option.value} disabled={option.disabled}>
+              {option.label}
+            </option>
+          ))}
+        </NativeSelect>
+      ),
+  };
+});
 vi.mock("../../../sessions/public/models", () => ({
   defaultModelId: () => "gpt-test",
   resolveModel: () => ({}),
@@ -182,6 +197,8 @@ async function render(node: ReactNode) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   });
 }
+import { chooseSelect, selectTrigger } from "../../../../shared/ui/Select.test-support";
+
 async function click(text: string, scope: ParentNode = container) {
   const button = Array.from(scope.querySelectorAll("button")).find(
     (item) => item.textContent === text,
@@ -223,14 +240,14 @@ it("renders only the fixed slot without capability or machine, and undefined use
   await render(field({ machineId: undefined }));
   expect(container.textContent).toBe("Own picker");
   await render(field());
-  expect(container.querySelector('[aria-pressed="true"]')?.textContent).toBe("Fixed");
+  expect(selectTrigger(container, "Model choice").textContent).toBe("Fixed");
   await render(field({ allowDefault: false }));
   expect(container.textContent).not.toContain("Default");
 });
 it("maps Any model to the main order, lists named groups, and preserves missing groups", async () => {
   const onChange = vi.fn();
   await render(field({ onChange }));
-  await click("Any model");
+  await chooseSelect(selectTrigger(container, "Model choice"), "Any model");
   expect(onChange).toHaveBeenLastCalledWith({ kind: "order" });
   await render(field({ value: { kind: "pool", poolId: "gone" }, onChange }));
   expect(container.textContent).toContain("Deleted group");

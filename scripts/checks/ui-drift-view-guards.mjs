@@ -1093,7 +1093,7 @@ export function scanViewGuards(file, source, add) {
         !resolve(opening.tagName) &&
         invalidSegmentOptions(options.initializer, resolve)
       )
-        add("component-family-choice", opening.getStart(tree));
+        add("segmented-options", opening.getStart(tree));
       inlineHelpGuard(node, opening, name, imports, resolve, add);
       if (/^src\/(?:app|features)\//.test(file)) {
         const semantic = semanticName(opening, imports, resolve);

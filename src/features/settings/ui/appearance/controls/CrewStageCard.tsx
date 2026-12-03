@@ -112,11 +112,12 @@ export function CrewStageCard() {
             hideLabel
             label={t("Crew theme")}
             value={theme}
+            disabled={!visible}
             options={[
-              { value: "classic", label: t("Classic crew"), disabled: !visible },
-              { value: "star-wars", label: t("Star Wars"), disabled: !visible },
-              { value: "lotr", label: t("The Lord of the Rings"), disabled: !visible },
-              { value: "matrix", label: t("The Matrix"), disabled: !visible },
+              { value: "classic", label: t("Classic crew") },
+              { value: "star-wars", label: t("Star Wars") },
+              { value: "lotr", label: t("The Lord of the Rings") },
+              { value: "matrix", label: t("The Matrix") },
             ]}
             onValueChange={(value) => saveCrewTheme(value as CrewTheme)}
           />

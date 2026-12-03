@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useT } from "../i18n";
 import { observeResize } from "../lib/observeResize";
 import { Select } from "./Select";
@@ -47,7 +47,7 @@ export function SegmentedControl({
 }
 
 function FittingSegments({ className, disabled, ...props }: SegmentedControlProps) {
-  const { label, optionIdPrefix, options, size, value, onValueChange } = props;
+  const { label, optionIdPrefix, options, value, onValueChange } = props;
   const t = useT();
   const [useSelect, setUseSelect] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -66,52 +66,56 @@ function FittingSegments({ className, disabled, ...props }: SegmentedControlProp
     next?.focus({ preventScroll: true });
   }, [useSelect]);
 
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- reads committed DOM widths before paint and subscribes to subsequent resizes
-  useLayoutEffect(() => {
+  const measure = useEffectEvent(() => {
     const container = root.current;
     const tray = probe.current?.firstElementChild as HTMLElement | null;
     const track = tray?.firstElementChild as HTMLElement | null;
     if (!container || !tray || !track) return;
-    const measure = () => {
-      const available = container.clientWidth;
-      if (!available) return;
-      const borders = tray.offsetWidth - tray.clientWidth;
-      const natural = track.scrollWidth + borders;
-      const next = useSelect ? available < natural + 8 : natural > available;
-      if (next === useSelect) return;
-      if (
-        import.meta.env.DEV &&
-        next &&
-        !warned.current &&
-        options.some((option) => option.accessory != null)
-      ) {
-        warned.current = true;
-        console.warn("SegmentedControl accessories are hidden in its Select fallback.", label);
-      }
-      const active = container.ownerDocument.activeElement;
-      const listId = trigger.current?.getAttribute("aria-controls");
-      restoreFocus.current =
-        container.contains(active) ||
-        Boolean(listId && container.ownerDocument.getElementById(listId)?.contains(active));
-      setUseSelect(next);
-    };
+    const available = container.clientWidth;
+    if (!available) return;
+    const borders = tray.offsetWidth - tray.clientWidth;
+    const natural = track.scrollWidth + borders;
+    const next = useSelect ? available < natural + 8 : natural > available;
+    if (next === useSelect) return;
+    if (
+      import.meta.env.DEV &&
+      next &&
+      !warned.current &&
+      options.some((option) => option.accessory != null)
+    ) {
+      warned.current = true;
+      console.warn("SegmentedControl accessories are hidden in its Select fallback.", label);
+    }
+    const active = container.ownerDocument.activeElement;
+    const listId = trigger.current?.getAttribute("aria-controls");
+    restoreFocus.current =
+      container.contains(active) ||
+      Boolean(listId && container.ownerDocument.getElementById(listId)?.contains(active));
+    setUseSelect(next);
+  });
+
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- reads committed DOM widths before paint and subscribes to subsequent resizes
+  useLayoutEffect(() => {
+    const container = root.current;
+    const track = probe.current?.firstElementChild?.firstElementChild;
+    if (!container || !track) return;
     measure();
-    const stopContainer = observeResize(container, measure);
-    const stopTrack = observeResize(track, measure);
+    const stopContainer = observeResize(container, () => measure());
+    const stopTrack = observeResize(track, () => measure());
     return () => {
       stopContainer();
       stopTrack();
     };
-  }, [label, options, size, useSelect]);
+  }, [useSelect]);
 
   return (
     <div
       ref={root}
-      className={`inline-grid min-w-0 max-w-full grid-cols-[minmax(0,max-content)] ${useSelect ? "overflow-clip" : ""} ${className ?? ""}`}
+      className={`inline-grid min-w-0 max-w-full grid-cols-[minmax(0,max-content)] overflow-clip ${className ?? ""}`}
     >
       <div
         ref={probe}
-        className={`col-start-1 row-start-1 ${useSelect ? "invisible h-0 pe-[8px]" : ""}`}
+        className={`col-start-1 row-start-1 ${useSelect ? "invisible h-0 min-w-0 overflow-clip pe-[8px]" : ""}`}
         inert={useSelect}
         aria-hidden={useSelect || undefined}
       >
@@ -125,12 +129,14 @@ function FittingSegments({ className, disabled, ...props }: SegmentedControlProp
             hideLabel
             label={label ?? t("Options")}
             disabled={disabled || options.every((option) => option.disabled)}
-            fieldSize={size}
-            options={options.map(({ value, label, icon, disabled }) => ({
+            controlWidth="fill"
+            fieldSize={props.size}
+            options={options.map(({ value, label, icon, disabled, tooltip }) => ({
               value,
               label,
               icon,
               disabled,
+              disabledReason: tooltip,
             }))}
             value={value}
             onValueChange={onValueChange}
