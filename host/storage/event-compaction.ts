@@ -238,7 +238,8 @@ const REPLACED_BY_OUTPUT = new Set(["type", "callId", "detail", "detailTruncated
  * the same value of every other field `earlier` carries, `preview` included. A finishing update
  * can derive more than output (an inline visual, an app reference) and file changes merge, so
  * those are never replaced; a finishing successor replaces a running update like any other.
- * Stored-data rule; the live path keeps its own narrower `isSupersededToolUpdate`.
+ * Stored-data rule; the live path keeps its own `isSupersededToolUpdate`, which also counts
+ * output carried in `preview.output`. This rule keeps such an update (`emptyOutput`).
  */
 export function supersededBy(earlier: ToolUpdate, later: ToolUpdate): KeptReason | undefined {
   if (TERMINAL.has(earlier.status ?? "")) return "terminal";
