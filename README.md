@@ -23,7 +23,7 @@
 
 ## Overview
 
-bycoda runs the agent CLIs you already use (Claude Code, Codex, Gemini CLI, Grok, OpenCode and others) and keeps
+bycoda runs the agent CLIs you already use (Claude Code, Codex, Antigravity, Grok, OpenCode and others) and keeps
 their sessions next to the project they work on. You read the conversation, open the files it touched, run
 commands and review the diff in the same window. Sign-in and model access come from your own provider accounts;
 bycoda does not proxy or resell AI access.
@@ -119,7 +119,7 @@ in [SECURITY.md](SECURITY.md).
 
 ## Credits
 
-bycoda is developed by [Bahadır Halil Yalçın](https://github.com/bahadryalcn). Third-party code, artwork and
+bycoda is developed by [Bahadır Halil Yalçın](https://www.bahadrhllyalcn.com) ([GitHub](https://github.com/bahadryalcn)). Third-party code, artwork and
 sounds keep their authors and licenses; see [CREDITS.md](CREDITS.md) and [NOTICE](NOTICE).
 
 ## License

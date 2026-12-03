@@ -8,7 +8,7 @@ community pull requests, keep their authors. The original copyright notice and t
 
 ## bycoda
 
-[bahadryalcn](https://github.com/bahadryalcn) develops and maintains bycoda at
+[Bahadır Halil Yalçın](https://www.bahadrhllyalcn.com) ([bahadryalcn](https://github.com/bahadryalcn)) develops and maintains bycoda at
 [bahadryalcn/bycoda](https://github.com/bahadryalcn/bycoda). The repository starts from a consolidated source
 snapshot, so earlier development history is not included.
 
