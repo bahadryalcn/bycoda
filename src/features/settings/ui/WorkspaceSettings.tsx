@@ -45,6 +45,8 @@ export function ExactGitRewindSetting() {
       })
       .catch((cause: unknown) => {
         if (!cancelled) {
+          // A failed read must not keep showing the last value as if it were current.
+          setEnabled(undefined);
           setLoaded(false);
           setError(errorText(cause));
         }

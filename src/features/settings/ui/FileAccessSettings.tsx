@@ -130,7 +130,8 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
           "Selected folders may be read-only. Agent approval rules still apply. Remote hosts manage their own file access.",
         )}
         feedback={
-          recoveries.length > 0 || error || pending ? (
+          // A background re-read with a known mode renders no feedback, so it must not open the slot.
+          recoveries.length > 0 || error || (pending === "read" && mode === null) ? (
             <>
               {recoveries.map((recovery) => (
                 <SettingsFeedback
