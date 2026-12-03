@@ -17,6 +17,50 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
   invoke: async () => [],
 }));
 
+it("opens a wide automatic review without constructing a temporary inline editor", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("localStorage", new Storage());
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const getRect = HTMLElement.prototype.getBoundingClientRect;
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      return this.dataset.editorShown !== undefined
+        ? new DOMRect(0, 0, 1280, 900)
+        : getRect.call(this);
+    });
+  const destroy = vi.spyOn(EditorView.prototype, "destroy");
+  try {
+    await act(async () =>
+      root.render(
+        createElement(CodeMirrorEditor, {
+          path: "/repo/changed.txt",
+          cwd: "/repo",
+          commentPath: "changed.txt",
+          value: "after",
+          gitOriginal: "before",
+          showDiff: true,
+          active: false,
+          onDirtyChange: vi.fn(),
+          onErrorCountChange: vi.fn(),
+          onSave: vi.fn(),
+          canAutosave: () => false,
+          formatOnSave: false,
+        }),
+      ),
+    );
+    expect(host.querySelectorAll(".cm-mergeView .cm-editor")).toHaveLength(2);
+    expect(destroy).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    destroy.mockRestore();
+    rect.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps the current document across actual child replacement instead of replaying an old recovery value", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const storage = new Storage();

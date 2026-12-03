@@ -180,7 +180,7 @@ export function UnifiedDiffView({
   }
 
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const diffLayout = useResponsiveDiffLayout(rootRef, files.length > 0);
+  const diffLayout = useResponsiveDiffLayout(rootRef, files.length > 0) ?? "inline";
   const hasFiles = files.length > 0;
   const { rowMetrics, zoomStyle } = useDiffZoom(rootRef, scrollerRef, hasFiles);
   const { releaseFocus, bindContent } = useFocusFollow({

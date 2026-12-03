@@ -1,12 +1,15 @@
 // @vitest-environment happy-dom
 import { openSearchPanel, getSearchQuery } from "@codemirror/search";
 import type { MergeView } from "@codemirror/merge";
+import type { ViewUpdate } from "@codemirror/view";
 import { afterEach, describe, expect, it } from "vitest";
 import { editorThemeFor } from "./editorChrome";
 import {
   createSplitDiff,
   setSplitOriginal,
   splitLineStats,
+  splitNavigationData,
+  splitNavUpdateRelevant,
   splitNavigablePositions,
 } from "./editorSplitDiff";
 
@@ -79,6 +82,36 @@ describe("split diff", () => {
     const view = create("a\nb\nc\nd", "a\nd");
     expect(splitLineStats(view)).toEqual({ additions: 0, deletions: 2 });
     expect(splitNavigablePositions(view)).toHaveLength(1);
+  });
+
+  it("reuses navigation data across pane updates and refreshes it when either document changes", () => {
+    const view = create("a\nb\nc", "a\nB\nc");
+    const initial = splitNavigationData(view);
+    expect(initial).toMatchObject({ positions: [2], additions: 1, deletions: 1 });
+    view.b.dispatch({ selection: { anchor: 2 } });
+    expect(splitNavigationData(view)).toBe(initial);
+
+    view.b.dispatch({ changes: { from: 2, to: 3, insert: "B\nadded" } });
+    const edited = splitNavigationData(view);
+    expect(edited).toMatchObject({ positions: [2], additions: 2, deletions: 1 });
+    expect(edited).not.toBe(initial);
+
+    setSplitOriginal(view, "a\nB\nadded\nc");
+    expect(splitNavigationData(view)).toMatchObject({ positions: [], additions: 0, deletions: 0 });
+  });
+
+  it("does not use scroll geometry to invalidate the list of hunks", () => {
+    const view = create("a\nb\nc", "a\nB\nc");
+    const startState = view.b.state;
+    const update = {
+      startState,
+      state: startState,
+      docChanged: false,
+      geometryChanged: true,
+    } as ViewUpdate;
+    expect(splitNavUpdateRelevant(update)).toBe(false);
+    setSplitOriginal(view, "a\nB\nc");
+    expect(splitNavUpdateRelevant({ ...update, state: view.b.state })).toBe(true);
   });
 
   it("treats an empty before as an all-added file", () => {
