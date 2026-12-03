@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
   client: vi.fn(),
   invoke: vi.fn(),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke, isTauri: () => false }));
 vi.mock("../../connections/public/settingsHosts", async (importActual) => ({
   ...(await importActual<typeof import("../../connections/public/settingsHosts")>()),
   useSettingsHostScope: () => ({

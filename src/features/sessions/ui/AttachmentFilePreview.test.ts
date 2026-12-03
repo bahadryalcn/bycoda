@@ -35,7 +35,10 @@ vi.mock("../../../platform/tauri/fs", () => ({
   saveGeneratedImage: vi.fn(),
   deleteGeneratedImages: vi.fn(),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (path: string) => `asset:${path}` }));
+vi.mock("@tauri-apps/api/core", () => ({
+  convertFileSrc: (path: string) => `asset:${path}`,
+  isTauri: () => false,
+}));
 vi.mock("../../files/model/fileWatch", () => ({ watchFile: () => () => {} }));
 // Exercise the real routing, modal and asynchronous readers; stub only heavyweight parsers.
 vi.mock("../../files/ui/PdfViewer", () => ({

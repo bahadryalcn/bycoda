@@ -7,6 +7,7 @@ import type { Attachment } from "../model/session";
 
 vi.mock("@tauri-apps/api/core", () => ({
   convertFileSrc: (path: string) => `asset:${path}`,
+  isTauri: () => false,
 }));
 vi.mock("../../../platform/tauri/fs", () => ({
   basename: (path: string) => path.split(/[\\/]/).pop() ?? "",

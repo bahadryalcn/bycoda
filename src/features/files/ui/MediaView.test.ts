@@ -9,7 +9,10 @@ const mocks = vi.hoisted(() => ({
   open: vi.fn(),
   info: vi.fn(async () => ({ size: 4, cachedPath: null as string | null })),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (path: string) => `asset:${path}` }));
+vi.mock("@tauri-apps/api/core", () => ({
+  convertFileSrc: (path: string) => `asset:${path}`,
+  isTauri: () => false,
+}));
 vi.mock("../../../platform/tauri/fs", () => ({
   basename: (path: string) => path.split("/").at(-1),
   prepareLocalFile: mocks.prepare,
