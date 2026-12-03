@@ -3821,6 +3821,10 @@ html:not(.theme-light) .markdown-code-token {
   vertical-align: middle;
 }
 
+.agent-markdown [data-inline-media-shelf] > [data-local-media] {
+  margin-block: 0;
+}
+
 @keyframes linked-activity-notice-in {
   from {
     transform: translateY(-8px);

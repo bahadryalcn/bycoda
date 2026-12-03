@@ -12,6 +12,7 @@ import { delegatedChildIdOf } from "./delegatedBlockId";
 import {
   lastTurn,
   isAdvisorBlock,
+  isSupersededUnansweredAdvisor,
   isHiddenTool,
   isNoticeBlock,
   isStoppedBlock,
@@ -221,7 +222,12 @@ export function deriveActivityDock({
             agent.startedAt === undefined ||
             agent.startedAt >= executionStartedAt,
         );
-  const agents = [...turn.flatMap((block) => dockAgent(block, busy)), ...currentDelegated];
+  const agents = [
+    ...turn.flatMap((block, index) =>
+      isSupersededUnansweredAdvisor(turn, index) ? [] : dockAgent(block, busy),
+    ),
+    ...currentDelegated,
+  ];
   // An advisor call is part of the main agent's own answer: listed, never counted.
   const counted = agents.filter((agent) => agent.kind !== "advisor");
   const running = counted.filter((agent) => agent.status === "running").length;

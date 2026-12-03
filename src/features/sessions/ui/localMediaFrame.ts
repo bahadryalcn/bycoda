@@ -1,9 +1,9 @@
 import type { CSSProperties } from "react";
 
-/** Widest a transcript media frame grows, so wide diagrams use wide panes without filling them. */
-const MAX_FRAME_WIDTH = "40rem";
+/** Widest a transcript media frame grows, so wide diagrams stay readable without filling the pane. */
+const MAX_FRAME_WIDTH = "26rem";
 /** Tallest a transcript media frame grows; tall captures scale down to this height. */
-const MAX_FRAME_HEIGHT = "32rem";
+const MAX_FRAME_HEIGHT = "16rem";
 
 /**
  * Frame sizing from the media's intrinsic dimensions. Returns undefined while the

@@ -42,7 +42,7 @@ it.each([
       await act(async () => media.dispatchEvent(new Event(event)));
 
       expect(frame.style.aspectRatio).toBe(`${width} / ${height}`);
-      expect(frame.style.width).toContain("40rem");
+      expect(frame.style.width).toContain("26rem");
       expect(frame.classList.contains("w-80")).toBe(false);
       expect(frame.classList.contains("aspect-video")).toBe(false);
     } finally {

@@ -150,7 +150,7 @@ export function LocalMedia({
   }, [near, path, kind, resolvePath]);
 
   if (failed && failure.missing) {
-    return <FileReferenceStatus missing>{fallback}</FileReferenceStatus>;
+    return fallback ? <FileReferenceStatus missing>{fallback}</FileReferenceStatus> : null;
   }
   if (failed || !isLocalMediaPath(path)) return <>{fallback}</>;
   const image = url ? (
@@ -200,7 +200,7 @@ export function LocalMedia({
         ref={box}
         data-local-media={path}
         style={frame}
-        className={`[margin-block:0.5rem] grid max-w-full grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip rounded-xl border border-(--ui-tone-neutral-border) bg-(--ui-surface-raised)${frame ? "" : " aspect-video w-80"}`}
+        className={`[margin-block:0.5rem] inline-grid max-w-full align-top grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] overflow-clip rounded-xl border border-(--ui-tone-neutral-border) bg-(--ui-surface-raised)${frame ? "" : " aspect-video w-80"}`}
       >
         {url && video ? (
           <InlineVideo

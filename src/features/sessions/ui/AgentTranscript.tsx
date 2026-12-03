@@ -2862,16 +2862,17 @@ function UserMessageBlock({
               </div>
             ) : null}
             {overflows && !compactText ? (
-              <Button
-                motion="none"
-                variant="ghost"
-                type="button"
-                aria-expanded={expanded}
-                className="mt-1"
-                onClick={toggle}
-              >
-                {expanded ? t("Show less") : t("Show more")}
-              </Button>
+              <div className="mt-1 flex justify-end">
+                <Button
+                  motion="none"
+                  variant="ghost"
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={toggle}
+                >
+                  {expanded ? t("Show less") : t("Show more")}
+                </Button>
+              </div>
             ) : null}
             {block.ciContext ? (
               <Disclosure

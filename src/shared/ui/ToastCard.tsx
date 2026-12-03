@@ -155,6 +155,10 @@ export type ToastAction = NoticeAction;
 export type ToastContentProps = {
   /** Primary text. With `title`, it is the body under the heading. */
   message?: ReactNode;
+  /** Optional custom leading icon replacing the default tone glyph (e.g. a brand badge). */
+  icon?: ReactNode;
+  /** Optional source/origin eyebrow shown above the title (e.g. platform name and severity badge). */
+  source?: ReactNode;
   title?: string;
   /** Tone drives the glyph, role and default duration (danger announces assertively); never colour alone. Required: choose it from the event, an error path is `danger`. */
   tone: ToastTone;
@@ -243,6 +247,8 @@ function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
  */
 export function ToastCard({
   message,
+  icon,
+  source,
   title,
   tone,
   count,
@@ -353,6 +359,8 @@ export function ToastCard({
       count={count}
       // The dismiss control stays visible on any notice that does not expire by itself.
       closeAlways={durationMs === null}
+      icon={icon}
+      source={source}
       title={title}
       description={message}
       detail={

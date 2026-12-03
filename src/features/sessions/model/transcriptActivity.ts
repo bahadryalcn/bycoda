@@ -539,6 +539,7 @@ export function groupTurnItems(blocks: Block[], options?: { settled?: boolean })
       (block, index) =>
         !isIgnoredTurnBlock(block) &&
         !isHiddenTool(block) &&
+        !isSupersededUnansweredAdvisor(blocks, index) &&
         !(index < lastAnswer && block.role === "tool" && isQuestionTool(block)),
     ),
   );
@@ -693,6 +694,26 @@ export function hasRunningSubagent(blocks: Block[]): boolean {
 /** A call to the provider's own advisor (Claude Code's server-side advisor tool). */
 export function isAdvisorBlock(block: Block): boolean {
   return isToolBlock(block) && block.tool?.kind === "advisor";
+}
+
+/**
+ * A built-in advisor call Claude went on without is dead noise once a later advisor
+ * call runs in the same turn; keep it only when it is the turn's last advisor call.
+ */
+export function isSupersededUnansweredAdvisor(blocks: readonly Block[], index: number): boolean {
+  const block = blocks[index];
+  if (
+    !block ||
+    !isAdvisorBlock(block) ||
+    block.tool?.status?.toLowerCase() !== "interrupted" ||
+    block.tool?.detail?.trim()
+  ) {
+    return false;
+  }
+  for (let i = index + 1; i < blocks.length; i += 1) {
+    if (isAdvisorBlock(blocks[i])) return true;
+  }
+  return false;
 }
 
 export function isSubagentBlock(block: Block): boolean {

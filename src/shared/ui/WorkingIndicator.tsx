@@ -90,13 +90,9 @@ export function WorkingIndicator({
       {glyph ? signal : null}
       <Text size="inherit" tone="secondary" {...text} truncate={truncate} className={styles.label}>
         {children}
-        {/* The sweep: a brighter copy of the label seen through a moving band. */}
+        {/* The sweep: a full-ink copy of the label whose opacity breathes on the compositor. */}
         <span aria-hidden="true" data-tooltip-ignore="" className={styles.sweepClip}>
-          <span className={styles.sweep}>
-            <span className={styles.sweepCounter}>
-              <span className={styles.sweepText}>{children}</span>
-            </span>
-          </span>
+          <span className={styles.sweepText}>{children}</span>
         </span>
       </Text>
     </span>

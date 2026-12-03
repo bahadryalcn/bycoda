@@ -282,6 +282,8 @@ function DockBody({
   const open = expanded && hasAgents;
   const listId = `activity-dock-agents-${sessionId}`;
   const counts = useDockCountParts(dock);
+  const providers = dockProviders(listed, harness);
+  const hasToggle = counts.length > 0 || providers.length > 0;
   const clock = (dock.state === "working" || dock.state === "waiting") && !clockInTranscript;
   const stopAllWhenWired = useStopAllControl(dock, stop.perItem);
   const stopAll = stop.onAll ? stopAllWhenWired : null;
@@ -340,7 +342,7 @@ function DockBody({
         {/* The provider marks name who runs the work; the counts say how it stands.
         "Background work" stays in the accessible label only. */}
         <span className="flex min-w-0 items-center gap-2">
-          <ProviderStack agents={listed} fallback={harness} />
+          <ProviderStack providers={providers} />
           <span className="flex min-w-0 flex-wrap items-center gap-x-1">
             {counts.map(({ text, tone }, index) => (
               <Text key={text} size="inherit" tone={tone ?? "inherit"}>
@@ -352,8 +354,9 @@ function DockBody({
       </span>
     </Button>
   );
-  // The arrow closes the header row, after Stop all, like the arrow ending each list row. The
-  // counts button above is the keyboard trigger; the arrow is the same toggle for the pointer.
+  // The arrow closes the header row, after Stop all, like the arrow ending each list row. When
+  // the counts button above is shown, it is the keyboard trigger and the arrow is the pointer
+  // duplicate; otherwise the arrow itself is the sole trigger and stays focusable.
   const chevron = (
     // oxlint-disable-next-line bycoda/transcript-row-trigger -- the dock header is composer chrome, not a transcript row
     <Button
@@ -362,7 +365,7 @@ function DockBody({
       type="button"
       expanded={open}
       opens="up"
-      tabIndex={-1}
+      tabIndex={hasToggle ? -1 : undefined}
       aria-controls={listId}
       data-dock-chevron=""
       label={open ? t("Hide background work") : t("Show background work")}
@@ -395,7 +398,7 @@ function DockBody({
           {summary}
           {dock.state === "needs-input" ? <DockApprovalActions blocks={blocks} /> : null}
           {/* Right side: counts, then Stop all, then the arrow flush right, the same order as a list row. */}
-          {hasAgents ? toggle : null}
+          {hasToggle ? toggle : null}
           {stopAll ? (
             // Keyed so a confirmation armed in one session cannot carry into another.
             <DockStopAll
@@ -500,20 +503,17 @@ const STATUS_TONE = {
 } as const satisfies Record<DockAgent["status"], TextTone>;
 
 /** Each provider running the listed work, once. */
-function ProviderStack({
-  agents,
-  fallback,
-}: {
-  agents: readonly DockAgent[];
-  fallback?: HarnessId;
-}) {
-  const providers = [
+function dockProviders(agents: readonly DockAgent[], fallback?: HarnessId): HarnessId[] {
+  return [
     ...new Set(
       agents.flatMap((agent) =>
         agent.kind === "agent" && (agent.harness ?? fallback) ? [agent.harness ?? fallback!] : [],
       ),
     ),
   ].slice(0, 4);
+}
+
+function ProviderStack({ providers }: { providers: readonly HarnessId[] }) {
   if (!providers.length) return null;
   return (
     <span className="flex shrink-0 items-center gap-0.5" aria-hidden="true" data-dock-providers>
@@ -551,7 +551,7 @@ function DockAgentRow({
     failed: t("Failed"),
     stopped: t("Stopped by you"),
     interrupted: t("Interrupted"),
-    unanswered: t("No answer"),
+    unanswered: t("Skipped"),
   }[agent.status];
   const provider = agent.harness ?? harness;
   // The account list lives in storage; a string snapshot keeps the subscription value-stable.

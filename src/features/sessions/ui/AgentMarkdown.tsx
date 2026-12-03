@@ -1,4 +1,5 @@
 import { Tooltip } from "../../../shared/ui/Tooltip";
+import { Portal } from "../../../shared/ui/Portal";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { Skeleton } from "../../../shared/ui/Skeleton";
 import { MarkdownSource as IncrementalMarkdownSource } from "./markdownSource";
@@ -284,6 +285,7 @@ const FileOpenContext = createContext<{
 
 const RemoteMediaContext = createContext<{ enabled: boolean; base?: string }>({ enabled: false });
 const LocalMediaContext = createContext(false);
+const InlineMediaShelfContext = createContext<HTMLSpanElement | null | undefined>(undefined);
 const MarkdownLinkLabelContext = createContext(false);
 const MarkdownTableCopyContext = createContext(false);
 
@@ -347,6 +349,7 @@ function MarkdownLink({
   useLocale();
   const { enabled: allowRemoteMedia, base: remoteBase } = useContext(RemoteMediaContext);
   const localMedia = useContext(LocalMediaContext);
+  const mediaShelf = useContext(InlineMediaShelfContext);
   const { cwd, resolveInMessage, onOpenFile, onFileContextMenu } = useContext(FileOpenContext);
   const machine = useDevelopmentLinkMachine(cwd, href);
   const sessionId = useContext(TranscriptSessionId);
@@ -495,7 +498,7 @@ function MarkdownLink({
     </>
   );
   if (inlineMedia) {
-    return (
+    const preview = (
       <LocalMedia
         key={inlineMedia.path}
         path={inlineMedia.path}
@@ -507,9 +510,21 @@ function MarkdownLink({
           if (!event.defaultPrevented)
             onFileContextMenu?.(event, inlineMedia.path, inlineMedia.navigation);
         }}
-        fallback={link}
+        fallback={mediaShelf !== undefined ? null : link}
       />
     );
+    if (mediaShelf !== undefined) {
+      return (
+        <>
+          <ChatFileReference path={inlineMedia.path}>{titledLink}</ChatFileReference>
+          {linkError ? (
+            <FileActionError details={linkError} onDismiss={() => setLinkError(undefined)} />
+          ) : null}
+          {mediaShelf ? <Portal target={mediaShelf}>{preview}</Portal> : null}
+        </>
+      );
+    }
+    return preview;
   }
   return link;
 }
@@ -552,6 +567,7 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
   const block = Object.prototype.hasOwnProperty.call(props, "data-block");
   const { cwd, resolveInMessage, onOpenFile, onFileContextMenu } = useContext(FileOpenContext);
   const localMedia = useContext(LocalMediaContext);
+  const mediaShelf = useContext(InlineMediaShelfContext);
   const inLinkLabel = useContext(MarkdownLinkLabelContext);
   const showCopyIcon = useContext(MarkdownTableCopyContext);
   const copyInlineCode = useContext(MarkdownInlineCopyContext);
@@ -689,7 +705,7 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
     if (!isLocalMediaPath(file.path))
       return <ChatFileReference path={file.path}>{code}</ChatFileReference>;
     // Use the same local preview for a media path written as code or as a link.
-    return (
+    const preview = (
       <LocalMedia
         key={file.path}
         path={file.path}
@@ -697,9 +713,18 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
         label={fileName || text}
         onOpen={open}
         onContextMenu={(event) => onFileContextMenu?.(event, file.path, file.navigation)}
-        fallback={code}
+        fallback={mediaShelf !== undefined ? null : code}
       />
     );
+    if (mediaShelf !== undefined) {
+      return (
+        <>
+          <ChatFileReference path={file.path}>{code}</ChatFileReference>
+          {mediaShelf ? <Portal target={mediaShelf}>{preview}</Portal> : null}
+        </>
+      );
+    }
+    return preview;
   }
 
   const meta = codeMeta(node);
@@ -973,7 +998,17 @@ function MarkdownImage({ src, alt, node: _node, ...props }: MarkdownImageProps) 
     );
   }
   if (url.startsWith("data:image/")) {
-    return <img {...props} src={url} alt={alt ?? ""} />;
+    return (
+      <img
+        {...props}
+        src={url}
+        alt={alt ?? ""}
+        className={
+          props.className ??
+          "my-2 inline-block max-h-64 max-w-full align-top rounded-xl border border-(--ui-tone-neutral-border) object-contain"
+        }
+      />
+    );
   }
   if (isNoteImagePath(url)) {
     return <NoteAssetImage key={url} {...props} asset={url} alt={alt} />;
@@ -1146,7 +1181,72 @@ function MarkdownProseSpan({
   return <span {...props}>{children}</span>;
 }
 
+const DefaultParagraph = defaultComponents.p;
+const DefaultListItem = defaultComponents.li;
+
+function MarkdownParagraph({
+  children,
+  ...props
+}: ComponentProps<"p"> & { node?: HastElement }) {
+  const localMedia = useContext(LocalMediaContext);
+  const [shelf, setShelf] = useState<HTMLSpanElement | null>(null);
+  if (!localMedia) {
+    return DefaultParagraph ? (
+      <DefaultParagraph {...props}>{children}</DefaultParagraph>
+    ) : (
+      <p {...props}>{children}</p>
+    );
+  }
+  const content = (
+    <InlineMediaShelfContext.Provider value={shelf}>
+      {children}
+      <span
+        ref={setShelf}
+        data-inline-media-shelf
+        className="mt-2 flex flex-wrap items-start gap-2 empty:hidden"
+      />
+    </InlineMediaShelfContext.Provider>
+  );
+  return DefaultParagraph ? (
+    <DefaultParagraph {...props}>{content}</DefaultParagraph>
+  ) : (
+    <p {...props}>{content}</p>
+  );
+}
+
+function MarkdownListItem({
+  children,
+  ...props
+}: ComponentProps<"li"> & { node?: HastElement }) {
+  const localMedia = useContext(LocalMediaContext);
+  const [shelf, setShelf] = useState<HTMLSpanElement | null>(null);
+  if (!localMedia) {
+    return DefaultListItem ? (
+      <DefaultListItem {...props}>{children}</DefaultListItem>
+    ) : (
+      <li {...props}>{children}</li>
+    );
+  }
+  const content = (
+    <InlineMediaShelfContext.Provider value={shelf}>
+      {children}
+      <span
+        ref={setShelf}
+        data-inline-media-shelf
+        className="mt-2 flex flex-wrap items-start gap-2 empty:hidden"
+      />
+    </InlineMediaShelfContext.Provider>
+  );
+  return DefaultListItem ? (
+    <DefaultListItem {...props}>{content}</DefaultListItem>
+  ) : (
+    <li {...props}>{content}</li>
+  );
+}
+
 const MARKDOWN_COMPONENTS = {
+  p: MarkdownParagraph,
+  li: MarkdownListItem,
   input: MarkdownInput,
   a: MarkdownLink,
   code: MarkdownCode,

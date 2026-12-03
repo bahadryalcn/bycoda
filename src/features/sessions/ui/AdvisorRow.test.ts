@@ -159,13 +159,30 @@ it("shows a failure, and an unanswered call once the session is idle", () => {
   expect(container.querySelector('[data-working-variant], [class*="sweep"]')).toBeNull();
 });
 
-it("says a call Claude went on without got no answer, not that it was interrupted", () => {
+it("says a call Claude went on without was skipped, without repeating Advisor or Claude", () => {
+  setHarnessModels("claude", [
+    {
+      id: "claude:fable-5-2",
+      nativeId: "fable-5-2",
+      harness: "claude",
+      name: "Claude Fable 5.2",
+    } as AgentModel,
+  ]);
   act(() => root.render(row({ block: advisor("interrupted"), modelSettings: fable })));
-  expect(container.textContent).toContain("Advisor: Fable 5.2");
-  expect(container.textContent).toContain("No answer");
+  expect(container.textContent).toContain("Fable 5.2");
+  expect(container.textContent).not.toContain("Claude Fable 5.2");
+  expect(container.textContent).not.toContain("Advisor: ");
+  expect(container.querySelector("[data-subagent-advisor]")?.textContent).toBe("Advisor");
+  expect(container.textContent).toContain("Skipped");
+  expect(container.textContent).not.toContain("No answer");
   expect(container.textContent).not.toContain("Interrupted");
   expect(container.textContent).not.toContain("Consulted");
   expect(container.querySelector("button")).toBeNull();
+
+  // Without a named model, the row says "Advisor" once instead of doubling the badge.
+  act(() => root.render(row({ block: advisor("interrupted") })));
+  expect(container.textContent).toContain("Advisor");
+  expect(container.querySelector("[data-subagent-advisor]")).toBeNull();
 });
 
 it("lets the session's sheet open an advisor call, and the panel shows its advice", () => {

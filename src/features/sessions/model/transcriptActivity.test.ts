@@ -1589,6 +1589,37 @@ it("keeps Claude's built-in advisor on its own row, live and settled", () => {
   }
 });
 
+it("hides an unanswered advisor call once a later advisor call runs in the same turn", () => {
+  const skipped = {
+    id: "adv-1",
+    role: "tool",
+    text: "advisor",
+    tool: { callId: "adv-1", kind: "advisor", title: "advisor", status: "interrupted" },
+  } as Block;
+  const answered = {
+    id: "adv-2",
+    role: "tool",
+    text: "advisor",
+    tool: {
+      callId: "adv-2",
+      kind: "advisor",
+      title: "advisor",
+      status: "completed",
+      detail: "Looks good.",
+    },
+  } as Block;
+  expect(groupTurnItems([skipped, answered], { settled: true }).map((item) => item.type)).toEqual([
+    "block",
+  ]);
+  expect(
+    groupTurnItems([skipped, answered], { settled: true })[0],
+  ).toMatchObject({ type: "block", block: { id: "adv-2" } });
+  // A lone unanswered advisor call still stays visible.
+  expect(groupTurnItems([skipped], { settled: true })).toMatchObject([
+    { type: "block", block: { id: "adv-1" } },
+  ]);
+});
+
 it("splits an MCP tool id into readable tool and server words", () => {
   expect(mcpToolDisplay("mcp__bycoda-conversation__conversation_agents_delegate")).toEqual({
     tool: "conversation agents delegate",

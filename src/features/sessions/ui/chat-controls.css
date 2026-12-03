@@ -296,6 +296,9 @@
   display: flex;
   flex-direction: column;
   flex-shrink: 1;
+  min-block-size: 0;
+}
+[data-composer-notices] > .activity-dock-root:has([data-activity-dock]) {
   min-block-size: 2rem;
 }
 [data-composer-notices] .activity-dock {

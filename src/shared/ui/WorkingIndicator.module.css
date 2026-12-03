@@ -152,56 +152,19 @@
 }
 
 /*
- * The sweep overlays a copy of the activity label in full ink, visible through
- * a soft mask. The mask moves right
- * while the copy inside moves left by the same amount, so the letters stay put
- * and only the light travels. Both are plain transforms, so the compositor runs
- * them, and `steps(30)` swaps about 14 frames a second instead of one per vsync.
+ * The sweep overlays a full-ink copy of the activity label and breathes its
+ * opacity on the compositor: zero main-thread style/paint passes per refresh,
+ * stepped so a 240 Hz GPU process idles between frames, with no mask-image
+ * render surface (which caused Windows WebView2 scanline artifacts) and no
+ * counter-transform subpixel drift.
  */
-.sweep {
-  --sweep-band: 4.5rem;
-  --sweep-ink: var(--palette-hex000);
-  position: absolute;
-  inset-block: 0;
-  inset-inline-start: calc(-1 * var(--sweep-band));
-  inline-size: calc(100% + 2 * var(--sweep-band));
-  -webkit-mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    color-mix(in srgb, var(--sweep-ink) 12%, transparent) 0.675rem,
-    color-mix(in srgb, var(--sweep-ink) 55%, transparent) 1.575rem,
-    var(--sweep-ink) 2.25rem,
-    color-mix(in srgb, var(--sweep-ink) 55%, transparent) 2.925rem,
-    color-mix(in srgb, var(--sweep-ink) 12%, transparent) 3.825rem,
-    transparent var(--sweep-band)
-  );
-  mask-image: linear-gradient(
-    to right,
-    transparent 0,
-    color-mix(in srgb, var(--sweep-ink) 12%, transparent) 0.675rem,
-    color-mix(in srgb, var(--sweep-ink) 55%, transparent) 1.575rem,
-    var(--sweep-ink) 2.25rem,
-    color-mix(in srgb, var(--sweep-ink) 55%, transparent) 2.925rem,
-    color-mix(in srgb, var(--sweep-ink) 12%, transparent) 3.825rem,
-    transparent var(--sweep-band)
-  );
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-}
-
-.sweepCounter {
-  display: block;
-  inline-size: 100%;
-}
-
-/* Exactly the label's box, so it wraps and truncates the same way. */
 .sweepText {
   display: block;
-  inline-size: calc(100% - 2 * var(--sweep-band));
-  margin-inline-start: var(--sweep-band);
+  inline-size: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--color-content);
+  opacity: 0;
 }
 
 /* Toned parts of a label (a command beside its verb) light up with the rest. */
@@ -214,36 +177,24 @@
     display: block;
   }
 
-  .sweep {
-    animation: working-sweep 2.2s steps(30) infinite;
-  }
-
-  .sweepCounter {
-    animation: working-sweep-counter 2.2s steps(30) infinite;
+  .sweepText {
+    animation: working-sweep 2.2s steps(16, jump-none) infinite;
   }
 }
 
 @keyframes working-sweep {
-  from {
-    transform: translateX(0);
+  0%,
+  100% {
+    opacity: 0;
   }
-  to {
-    transform: translateX(100%);
-  }
-}
-
-@keyframes working-sweep-counter {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-100%);
+  50% {
+    opacity: 1;
   }
 }
 
 /* Hidden or minimized, or in a hidden session pane, the band holds its frame. */
-:global(html[data-window-visible="off"]) :is(.sweep, .sweepCounter),
-:global([data-session-visible="false"]) :is(.sweep, .sweepCounter) {
+:global(html[data-window-visible="off"]) .sweepText,
+:global([data-session-visible="false"]) .sweepText {
   animation-play-state: paused;
 }
 

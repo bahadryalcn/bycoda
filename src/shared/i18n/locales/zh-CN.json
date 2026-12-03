@@ -15778,5 +15778,7 @@
   "started a new chat": "已开始新对话",
   "Sending a message…": "正在发送消息…",
   "Starting a chat…": "正在开始对话…",
-  "Started by another session": "由另一个会话启动"
+  "Started by another session": "由另一个会话启动",
+  "Announcement": "公告",
+  "Critical": "严重"
 }

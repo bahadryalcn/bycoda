@@ -15778,5 +15778,7 @@
   "started a new chat": "started a new chat",
   "Sending a message…": "Sending a message…",
   "Starting a chat…": "Starting a chat…",
-  "Started by another session": "Started by another session"
+  "Started by another session": "Started by another session",
+  "Announcement": "Announcement",
+  "Critical": "Critical"
 }
