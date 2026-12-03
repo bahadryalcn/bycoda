@@ -1330,7 +1330,11 @@ test("access is set once for every member, model rules open on demand, and edits
     });
   });
   // The default model choice offers the link to the shared model order.
-  await dialog.getByRole("radio", { name: "Use settings", exact: true }).check();
+  await dialog.getByRole("button", { name: /^Model choice: /u }).click();
+  await page
+    .getByRole("listbox", { name: "Model choice", exact: true })
+    .getByRole("option", { name: "Use settings", exact: true })
+    .click();
   await dialog.getByRole("button", { name: "Manage models", exact: true }).click();
   await expect
     .poll(() =>

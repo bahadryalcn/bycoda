@@ -1039,7 +1039,8 @@ test("missing managed folder is warned in storage, flagged in its row, and filte
   await page.getByRole("option", { name: "Needs attention", exact: true }).click();
   await expect(row).toBeVisible();
   await expect(list.getByRole("listitem")).toHaveCount(2);
-  await surface.getByRole("radio", { name: "Active", exact: true }).click();
+  await surface.getByRole("button", { name: /^Filter worktrees:/ }).click();
+  await page.getByRole("option", { name: "Active", exact: true }).click();
   await expect(row).toHaveCount(0);
 });
 
