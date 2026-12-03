@@ -79,8 +79,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .indicator[data-working-variant="dot"] {
-    animation: working-dot-pulse var(--motion-pulse-duration)
-      var(--motion-step-pulse, var(--motion-ease-standard)) infinite;
+    animation: working-dot-pulse var(--motion-pulse-duration) var(--motion-ease-standard) infinite;
   }
 }
 @keyframes working-dot-pulse {

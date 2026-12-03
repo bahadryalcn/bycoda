@@ -3862,19 +3862,6 @@ html:not(.theme-light) .markdown-code-token {
   }
 }
 
-/* Calmer than the working pulse: the agent is idle, only its tasks are not. */
-@keyframes activity-dock-waiting {
-  0%,
-  100% {
-    opacity: 0.3;
-    transform: scale(0.8);
-  }
-  50% {
-    opacity: 0.9;
-    transform: scale(1);
-  }
-}
-
 .activity-dock-done {
   animation: activity-dock-done var(--motion-duration-celebrate) var(--motion-ease-standard);
 }
@@ -3883,14 +3870,9 @@ html:not(.theme-light) .markdown-code-token {
   animation: activity-dock-check var(--motion-duration-reveal) var(--motion-ease-overshoot) both;
 }
 
-.activity-dock-waiting {
-  animation: activity-dock-waiting 3.2s ease-in-out infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .activity-dock-done,
-  .activity-dock-check,
-  .activity-dock-waiting {
+  .activity-dock-check {
     animation: none;
   }
 }
@@ -4967,40 +4949,20 @@ html[data-performance-no-blur] .modal-backdrop {
 html:is([data-decorative-motion="off"], [data-window-visible="off"]) .working-dot {
   animation-play-state: paused !important;
 }
-/* Decorative pulses step instead of easing: one compositor frame per step, not per vsync. */
-.working-dot {
-  animation-timing-function: steps(6, jump-none);
-}
 /* The other decorative loops stop their clock on the same conditions. */
 html:is([data-decorative-motion="off"], [data-window-visible="off"])
-  :is(.activity-dock-waiting, .terminal-live-bar, .bycoda-sigil-active, .context-speed-bolt) {
+  :is(.bycoda-sigil-active, .context-speed-bolt) {
   animation-play-state: paused !important;
 }
 /* Inactive session panes keep their DOM (only the pane root's visibility flag
    changes), so pause their decorative loops there without per-frame JS. */
-[data-session-visible="false"]
-  :is(.activity-dock-waiting, .terminal-live-bar, .context-speed-bolt) {
+[data-session-visible="false"] .context-speed-bolt {
   animation-play-state: paused !important;
 }
 @media (prefers-reduced-motion: reduce) {
-  :is(.activity-dock-waiting, .terminal-live-bar, .bycoda-sigil-active) {
+  .bycoda-sigil-active {
     animation-play-state: paused !important;
   }
-  /* Tailwind spinners and pulses: no rotation; the pending state stays visible as the same slow
-     opacity pulse Spinner.module.css uses. Elements that chose their own motion-reduce: variant
-     (motion-reduce:animate-none) keep it. Unlayered, so it outranks the utility itself. */
-  :is(.animate-spin, .animate-pulse):not([class*="motion-reduce:"]) {
-    animation: ui-reduced-pending 1.6s ease-in-out infinite;
-  }
-}
-@keyframes ui-reduced-pending {
-  50% {
-    opacity: 0.35;
-  }
-}
-/* A terminal mark is live only inside its existing active terminal control. */
-.terminal-live:not(button[aria-pressed] .terminal-live, [data-active="true"]) .terminal-live-bar {
-  animation: none;
 }
 html.is-reordering
   :is(input, textarea, [contenteditable], .select-text, .cm-content, .xterm-screen) {

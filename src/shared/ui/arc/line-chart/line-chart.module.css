@@ -353,8 +353,10 @@
     animation: none;
   }
 }
-:global(html[data-decorative-motion="off"]) .chart[data-loading] .series,
-:global(html[data-decorative-motion="off"]) .skeleton {
+:global(html[data-decorative-motion="off"]:not([data-refresh-limited="on"]))
+  .chart[data-loading]
+  .series,
+:global(html[data-decorative-motion="off"]:not([data-refresh-limited="on"])) .skeleton {
   animation: none;
 }
 /* Loading breath pauses hidden or minimized; the band and series stay at their current opacity. */

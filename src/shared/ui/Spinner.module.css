@@ -38,8 +38,9 @@
   }
 }
 /* When the window is hidden or decorative motion is off, the glyph holds its frame and stays
-   on screen, so the state still reads as pending, but no compositor clock keeps running. */
-:global(html[data-decorative-motion="off"]) .spinner,
+   on screen, so the state still reads as pending, but no compositor clock keeps running. The
+   high-refresh default alone does not freeze it: there it keeps turning in steps. */
+:global(html[data-decorative-motion="off"]:not([data-refresh-limited="on"])) .spinner,
 :global(html[data-window-visible="off"]) .spinner {
   animation-play-state: paused;
 }
