@@ -245,6 +245,39 @@ describe("high refresh displays", () => {
     expect(backgroundPlaybackEnabled()).toBe(false);
   });
 
+  it("publishes the refresh limit only while the refresh rate alone stops motion", () => {
+    // Runs first among the choices: a saved value from an earlier test must not count.
+    localStorage.clear();
+    window.dispatchEvent(new StorageEvent("storage", { key: null }));
+    subscribe();
+    const root = document.documentElement.dataset;
+    noteDisplayRefreshRate(60);
+    expect(root.refreshLimited).toBe("off");
+    noteDisplayRefreshRate(240);
+    expect(root.decorativeMotion).toBe("off");
+    expect(root.refreshLimited).toBe("on");
+
+    reduced = true;
+    for (const notify of mediaListeners) notify();
+    expect(root.refreshLimited).toBe("off");
+    reduced = false;
+    for (const notify of mediaListeners) notify();
+    expect(root.refreshLimited).toBe("on");
+
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(root.refreshLimited).toBe("off");
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+
+    saveDecorativeMotionEnabled(false);
+    expect(root.decorativeMotion).toBe("off");
+    expect(root.refreshLimited).toBe("off");
+    saveDecorativeMotionEnabled(true);
+    expect(root.decorativeMotion).toBe("on");
+    expect(root.refreshLimited).toBe("off");
+  });
+
   it("turns decorative motion off by default at 120 Hz and above unless the user chose it", () => {
     const { listener } = subscribe();
     expect(loadDecorativeMotionEnabled()).toBe(true);

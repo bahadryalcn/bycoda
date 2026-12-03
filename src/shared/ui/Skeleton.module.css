@@ -13,6 +13,12 @@
 .held {
   visibility: hidden;
 }
+/* Nothing is painted while held, so the shimmer clock waits for the reveal. The inline
+   placeholder animates itself; the block one animates its shapes. */
+.held.held,
+.held.held * {
+  animation-play-state: paused;
+}
 
 /* Layout-shaped placeholder piece (SkeletonBar). Same tone and finite shimmer; one sweep lights
    every piece so a composed skeleton reads as one surface. */

@@ -170,6 +170,8 @@ function syncDecorativeMotionAttribute(snapshot?: ReturnType<typeof exposedState
   const state = snapshot ?? exposedState();
   const root = document.documentElement.dataset;
   root.decorativeMotion = state.decorative ? "on" : "off";
+  // Functional feedback loops keep running, stepped; see styles/stepped-motion.css.
+  root.refreshLimited = state.refreshLimited ? "on" : "off";
   // Working rows use stepped effects, so they can follow the capped playback policy.
   root.workingRowMotion = state.capped ? "on" : "off";
   root.windowVisible = state.visible ? "on" : "off";
@@ -183,6 +185,8 @@ function exposedState() {
   const reduced = followSystem && ((media ?? reducedMotionMedia())?.matches ?? false);
   const visible = motionWindowVisible();
   const pauseUnfocused = loadPauseBackgroundsUnfocused();
+  const decorative = preference && !reduced && visible;
+  const capped = (saved ?? DECORATIVE_MOTION_DEFAULT) && !reduced && visible;
   return {
     preference,
     followSystem,
@@ -190,8 +194,10 @@ function exposedState() {
     visible,
     pauseUnfocused,
     backgrounds: visible && !(pauseUnfocused && getWindowState()?.focused === false),
-    decorative: preference && !reduced && visible,
-    capped: (saved ?? DECORATIVE_MOTION_DEFAULT) && !reduced && visible,
+    decorative,
+    capped,
+    // Only the high-refresh default stops decoration: no explicit off, reduced motion or hiding.
+    refreshLimited: capped && !decorative,
   };
 }
 
