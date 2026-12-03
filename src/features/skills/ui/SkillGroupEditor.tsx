@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { t, useLocale } from "../../../shared/i18n";
+import { HARNESS_TITLE } from "../../../shared/model/harnessIdentity";
 import { Alert } from "../../../shared/ui/Alert";
+import { BrandMark } from "../../../shared/ui/BrandMark";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { Button } from "../../../shared/ui/Button";
 import { Checkbox } from "../../../shared/ui/Checkbox";
@@ -11,9 +13,12 @@ import { EmptyState } from "../../../shared/ui/EmptyState";
 import { Heading } from "../../../shared/ui/Heading";
 import { ScrollArea } from "../../../shared/ui/ScrollArea";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { TextField } from "../../../shared/ui/TextField";
-import { MoreHorizontal, Pencil, Trash2, X } from "../../../shared/ui/icons";
+import { OverflowTooltip, Tooltip } from "../../../shared/ui/Tooltip";
+import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
+import { Folder, MoreHorizontal, Pencil, Trash2, X } from "../../../shared/ui/icons";
 import { skillGroupInvocation, type SkillGroup } from "../index";
 import { setSkillGroupMembers } from "../model/skillGroups";
 import type { SkillEntry } from "../model/skillLibrary";
@@ -21,6 +26,28 @@ import type { GroupEdit } from "./SkillGroupDialogs";
 import styles from "./SkillsPage.module.css";
 
 type MemberFilter = "all" | "members" | "ungrouped";
+
+function SkillGroupMemberSource({
+  source,
+  label,
+}: {
+  source: SkillEntry["primary"]["skill"]["source"];
+  label: string;
+}) {
+  return (
+    <Tooltip label={label} asChild>
+      <span className="inline-flex shrink-0" aria-hidden="true">
+        {source === "agents" ? (
+          <Folder className="icon-sm" aria-hidden />
+        ) : source === "bycoda" ? (
+          <BrandMark variant="smallMark" className="icon-sm" />
+        ) : (
+          <HarnessIcon harness={source} size="sm" />
+        )}
+      </span>
+    </Tooltip>
+  );
+}
 
 /**
  * Membership editor for one group: search every installed skill and check or uncheck many at
@@ -213,25 +240,67 @@ export function SkillGroupEditor({
             aria-label={t("Skills")}
           >
             <div className={styles.groupEditorContent}>
-              {shown.map((entry) => (
-                <Checkbox
-                  key={entry.key}
-                  appearance="row"
-                  size="secondary"
-                  label={entry.name}
-                  description={
-                    entry.primary.skill.description ? (
-                      <ClampText as="span" lines={1} expandable={false} size="inherit">
-                        {entry.primary.skill.description}
-                      </ClampText>
-                    ) : undefined
-                  }
-                  checked={members.has(entry.name)}
-                  onChange={(event) =>
-                    event.currentTarget.checked ? apply([entry.name], []) : apply([], [entry.name])
-                  }
-                />
-              ))}
+              <Surface as="ul" dividers="pane" padding="none" className="m-0 list-none">
+                {shown.map((entry) => {
+                  const { description, source } = entry.primary.skill;
+                  const sourceLabel =
+                    source === "agents"
+                      ? ".agents/skills"
+                      : source === "bycoda"
+                        ? "bycoda"
+                        : HARNESS_TITLE[source];
+                  return (
+                    <li key={entry.key}>
+                      <Checkbox
+                        appearance="row"
+                        padding={{ block: "xs" }}
+                        size="secondary"
+                        aria-label={t("{p0}, {p1}", { p0: entry.name, p1: sourceLabel })}
+                        label={
+                          <span className="flex min-w-0 items-center gap-2">
+                            <OverflowTooltip label={entry.name}>
+                              <ClampText
+                                as="span"
+                                lines={1}
+                                expandable={false}
+                                size="secondary"
+                                tone="primary"
+                                weight="medium"
+                                wrap="anywhere"
+                              >
+                                {entry.name}
+                              </ClampText>
+                            </OverflowTooltip>
+                            <SkillGroupMemberSource source={source} label={sourceLabel} />
+                          </span>
+                        }
+                        description={
+                          description ? (
+                            <OverflowTooltip label={description}>
+                              <ClampText
+                                as="span"
+                                lines={1}
+                                expandable={false}
+                                size="caption"
+                                tone="secondary"
+                                wrap="anywhere"
+                              >
+                                {description}
+                              </ClampText>
+                            </OverflowTooltip>
+                          ) : undefined
+                        }
+                        checked={members.has(entry.name)}
+                        onChange={(event) =>
+                          event.currentTarget.checked
+                            ? apply([entry.name], [])
+                            : apply([], [entry.name])
+                        }
+                      />
+                    </li>
+                  );
+                })}
+              </Surface>
             </div>
           </ScrollArea>
         </>
