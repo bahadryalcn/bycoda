@@ -12,7 +12,8 @@ import { FFMPEG_UNAVAILABLE } from "./browser-recording-encode";
 const directories: string[] = [];
 afterEach(async () => {
   for (const directory of directories.splice(0))
-    await rm(directory, { recursive: true, force: true });
+    // Windows refuses rmdir while the finished recording still closes its frame files.
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
 });
 
 const scope = { projectId: "project-1", sessionId: "session-1" };
