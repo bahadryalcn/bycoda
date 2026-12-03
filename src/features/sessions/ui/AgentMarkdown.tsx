@@ -1189,10 +1189,7 @@ function MarkdownProseSpan({
 const DefaultParagraph = defaultComponents.p;
 const DefaultListItem = defaultComponents.li;
 
-function MarkdownParagraph({
-  children,
-  ...props
-}: ComponentProps<"p"> & { node?: HastElement }) {
+function MarkdownParagraph({ children, ...props }: ComponentProps<"p"> & { node?: HastElement }) {
   const localMedia = useContext(LocalMediaContext);
   const [shelf, setShelf] = useState<HTMLDivElement | null>(null);
   if (!localMedia) {
@@ -1218,10 +1215,7 @@ function MarkdownParagraph({
   );
 }
 
-function MarkdownListItem({
-  children,
-  ...props
-}: ComponentProps<"li"> & { node?: HastElement }) {
+function MarkdownListItem({ children, ...props }: ComponentProps<"li"> & { node?: HastElement }) {
   const localMedia = useContext(LocalMediaContext);
   const [shelf, setShelf] = useState<HTMLDivElement | null>(null);
   if (!localMedia) {

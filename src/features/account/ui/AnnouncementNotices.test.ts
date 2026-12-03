@@ -71,7 +71,9 @@ describe("announcement notices", () => {
     try {
       mocks.state = signedIn;
       mocks.listAnnouncements.mockResolvedValue({
-        items: [{ ...news, id: "ann_dup", severity: "info", title: "test", body: "test", url: null }],
+        items: [
+          { ...news, id: "ann_dup", severity: "info", title: "test", body: "test", url: null },
+        ],
       });
       await act(async () => root.render(createElement(AnnouncementNotices)));
       expect(text()).toContain("bycoda");
@@ -80,7 +82,9 @@ describe("announcement notices", () => {
 
       await act(async () => vi.advanceTimersByTimeAsync(10_000));
       expect(text()).not.toContain("test");
-      expect(localStorage.getItem("bycoda.account.announcements.dismissed.v1")).toContain("ann_dup");
+      expect(localStorage.getItem("bycoda.account.announcements.dismissed.v1")).toContain(
+        "ann_dup",
+      );
     } finally {
       hasFocus.mockRestore();
       vi.useRealTimers();

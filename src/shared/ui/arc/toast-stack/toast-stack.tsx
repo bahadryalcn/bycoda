@@ -362,7 +362,11 @@ export function ToastStackCard({
         className={styles.content}
         style={item ? { opacity: item.contentOpacity } : undefined}
       >
-        {icon ? <span className={styles.iconSlot}>{icon}</span> : <NoticeGlyph tone={tone} size="box" />}
+        {icon ? (
+          <span className={styles.iconSlot}>{icon}</span>
+        ) : (
+          <NoticeGlyph tone={tone} size="box" />
+        )}
         <div className={styles.copy}>
           {source ? <div className={styles.source}>{source}</div> : null}
           {title ? (

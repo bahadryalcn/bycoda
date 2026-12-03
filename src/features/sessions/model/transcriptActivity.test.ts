@@ -1611,9 +1611,10 @@ it("hides an unanswered advisor call once a later advisor call runs in the same 
   expect(groupTurnItems([skipped, answered], { settled: true }).map((item) => item.type)).toEqual([
     "block",
   ]);
-  expect(
-    groupTurnItems([skipped, answered], { settled: true })[0],
-  ).toMatchObject({ type: "block", block: { id: "adv-2" } });
+  expect(groupTurnItems([skipped, answered], { settled: true })[0]).toMatchObject({
+    type: "block",
+    block: { id: "adv-2" },
+  });
   // A lone unanswered advisor call still stays visible.
   expect(groupTurnItems([skipped], { settled: true })).toMatchObject([
     { type: "block", block: { id: "adv-1" } },
