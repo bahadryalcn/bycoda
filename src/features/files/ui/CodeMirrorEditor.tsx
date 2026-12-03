@@ -93,8 +93,7 @@ import {
   createSplitDiff,
   setSplitCanStage,
   setSplitOriginal,
-  splitLineStats,
-  splitNavigablePositions,
+  splitNavigationData,
   splitNavUpdateRelevant,
 } from "../editor/editorSplitDiff";
 import { editorLint } from "../editor/editorLint";
@@ -338,8 +337,9 @@ function StandardCodeMirrorEditor({
       if (!conflictSources) setConflictSources(conflictSourcesFromMarkers(value));
     }
   }
-  // Without a "before" there is nothing to put on the left.
-  const splitDiff = showDiff && diffLayout === "split" && gitOriginal !== null && !conflictInline;
+  const canSplit = showDiff && gitOriginal !== null && !conflictInline;
+  const layoutPending = canSplit && diffLayout === null;
+  const splitDiff = canSplit && diffLayout === "split";
   const [conflictCount, setConflictCount] = useState(0);
   // Set once a block was seen, so "Mark resolved" is only offered after a
   // resolution here and not on every file that was merged before.
@@ -378,6 +378,8 @@ function StandardCodeMirrorEditor({
     additions: number;
     deletions: number;
   } | null>(null);
+  const splitChunkNavRef = useRef<typeof chunkNav>(null);
+  const splitChunkNavFrameRef = useRef(0);
   const [commentTarget, setCommentTarget] = useState<DiffCommentComposerTarget | null>(null);
   // One host for the in-code comment row; the editor places it, React fills it.
   const [commentHost] = useState(() => document.createElement("div"));
@@ -401,8 +403,25 @@ function StandardCodeMirrorEditor({
 
   const syncChunkNav = useCallback((view: EditorView, fromScroll = true) => {
     const split = splitRef.current;
-    const positions = split ? splitNavigablePositions(split) : diffNavigablePositions(view);
-    const { additions, deletions } = split ? splitLineStats(split) : diffLineStatsForView(view);
+    if (split) {
+      // One plain read per frame. A CodeMirror measure request here started a whole
+      // measure cycle of the right pane on scroll frames that needed none.
+      if (splitChunkNavFrameRef.current) return;
+      splitChunkNavFrameRef.current = window.requestAnimationFrame(() => {
+        splitChunkNavFrameRef.current = 0;
+        if (splitRef.current !== split) return;
+        const { positions, additions, deletions } = splitNavigationData(split);
+        const index = positions.length ? diffActiveChunkIndex(view, positions, split.dom) : 0;
+        const last = splitChunkNavRef.current;
+        if (last?.positions === positions && last.index === index) return;
+        const next = { positions, index, additions, deletions };
+        splitChunkNavRef.current = next;
+        setChunkNav(next);
+      });
+      return;
+    }
+    const positions = diffNavigablePositions(view);
+    const { additions, deletions } = diffLineStatsForView(view);
     if (positions.length === 0) {
       setChunkNav((current) =>
         current && current.positions.length === 0
@@ -445,12 +464,9 @@ function StandardCodeMirrorEditor({
       if (next === chunkNav.index) return;
       chunkNavPinnedRef.current = next;
       diffScrollToChunk(view, chunkNav.positions[next]);
-      setChunkNav({
-        positions: chunkNav.positions,
-        index: next,
-        additions: chunkNav.additions,
-        deletions: chunkNav.deletions,
-      });
+      const nextNav = { ...chunkNav, index: next };
+      if (splitRef.current) splitChunkNavRef.current = nextNav;
+      setChunkNav(nextNav);
     },
     [chunkNav],
   );
@@ -465,9 +481,10 @@ function StandardCodeMirrorEditor({
     onDirtyChangeRef.current(nextDirty);
   };
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Own the mounted CodeMirror view after its review layout is known.
   useEffect(() => {
     const host = hostRef.current;
-    if (!host) return;
+    if (!host || layoutPending) return;
 
     const language = new Compartment();
     let disposed = false;
@@ -848,11 +865,15 @@ function StandardCodeMirrorEditor({
       }),
       EditorView.updateListener.of((update) => {
         if (!showDiffRef.current || disposed || chunkNavFrame) return;
-        const relevant = splitDiff ? splitNavUpdateRelevant(update) : diffNavUpdateRelevant(update);
-        if (!relevant) return;
+        if (splitDiff) {
+          // Scrolling schedules its own sample. Recheck non-scroll geometry, such as zoom.
+          if (splitNavUpdateRelevant(update) || (update.geometryChanged && !update.viewportChanged))
+            syncChunkNav(update.view);
+          return;
+        }
+        if (!diffNavUpdateRelevant(update)) return;
         chunkNavPinnedRef.current = null;
-        // The geometry read can flush a pending CodeMirror measurement.
-        // MergeView also dispatches spacer updates during that measurement.
+        // The inline geometry read can flush a pending CodeMirror measurement.
         chunkNavFrame = window.requestAnimationFrame(() => {
           try {
             if (showDiffRef.current) syncChunkNav(update.view);
@@ -984,6 +1005,8 @@ function StandardCodeMirrorEditor({
     return () => {
       disposed = true;
       window.cancelAnimationFrame(chunkNavFrame);
+      window.cancelAnimationFrame(splitChunkNavFrameRef.current);
+      splitChunkNavFrameRef.current = 0;
       setContextTarget(null);
       captureObserverRef.current?.attach(null);
       inputGate.release();
@@ -1009,6 +1032,7 @@ function StandardCodeMirrorEditor({
       setBlameView(null);
       leftViewRef.current = null;
       splitRef.current = null;
+      splitChunkNavRef.current = null;
       scrollerRef.current = null;
       savedDocumentRef.current = null;
       setChunkNav(null);
@@ -1024,6 +1048,7 @@ function StandardCodeMirrorEditor({
     // Switching between one editor and MergeView changes the DOM ownership.
     // Inline diff visibility and format-on-save reconfigure the existing editor.
     splitDiff,
+    layoutPending,
     conflictLayoutActive,
     carryRef,
     syncChunkNav,
@@ -1172,6 +1197,7 @@ function StandardCodeMirrorEditor({
     syncChunkNav(view);
   }, [gitOriginal, showDiff, splitDiff, syncChunkNav]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Track the active hunk of the mounted editor's scroll container.
   useEffect(() => {
     const view = viewRef.current;
     const scroller = scrollerRef.current;
@@ -1182,7 +1208,7 @@ function StandardCodeMirrorEditor({
     };
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => scroller.removeEventListener("scroll", onScroll);
-  }, [showDiff, splitDiff, syncChunkNav, path]);
+  }, [showDiff, splitDiff, layoutPending, syncChunkNav, path]);
 
   // The text is only copied out while someone wants it. When the listener is
   // attached (the preview comes into view), catch up on what was typed before.
@@ -1214,6 +1240,7 @@ function StandardCodeMirrorEditor({
     else apply();
   }, [showDiff, syncChunkNav, value]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reveal the requested location once the editor is mounted.
   useEffect(() => {
     if (!navigation) {
       pendingNavigationRef.current = null;
@@ -1243,7 +1270,7 @@ function StandardCodeMirrorEditor({
     return () => {
       cancelled = true;
     };
-  }, [navigation, value]);
+  }, [navigation, value, layoutPending]);
 
   useEffect(() => {
     if (!active) return;
@@ -1381,7 +1408,7 @@ function StandardCodeMirrorEditor({
         <ConflictLayoutFrame path={path} sources={conflictSources}>
           <div
             ref={hostRef}
-            data-diff-layout={diffLayout}
+            data-diff-layout={diffLayout ?? "inline"}
             data-editor-shown={shown}
             className="relative min-h-0 min-w-0 flex-1"
           />

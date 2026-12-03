@@ -14,17 +14,37 @@ use crate::native_window_lifecycle::{admit_window_buffers, run_admitted_blocking
 /// Bytes read per page; small enough for a plain text view to stay responsive.
 const SLICE_BYTES: u64 = 1024 * 1024;
 
+/// The text, and with `withStamp` also the modification time (as `stat_files` reports it) of
+/// exactly these bytes, so a later stat can tell whether the editor still holds the file.
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum TextRead {
+    Plain(String),
+    #[serde(rename_all = "camelCase")]
+    Stamped {
+        text: String,
+        /// `None` when the file kept changing during the read; never a guess.
+        mtime_ms: Option<u64>,
+    },
+}
+
 /// Read a reasonably sized UTF-8 file for the editor.
 #[tauri::command]
 pub async fn read_text_file(
     app: AppHandle,
     window: tauri::Window,
     path: String,
-) -> Result<String, String> {
+    with_stamp: Option<bool>,
+) -> Result<TextRead, String> {
     let admission = admit_window_buffers(&window)?;
     text_admission::run(admission, move || {
         crate::file_access::require(&app, &expand_home(&path), false)?;
-        read_text_file_sync(&path)
+        if with_stamp == Some(true) {
+            let (text, mtime_ms) = read_text_file_stamped_sync(&path)?;
+            Ok(TextRead::Stamped { text, mtime_ms })
+        } else {
+            read_text_file_sync(&path).map(TextRead::Plain)
+        }
     })
     .await
 }
@@ -32,23 +52,41 @@ pub async fn read_text_file(
 /// The "too large" message is matched by the UI (`isTooLargeToEdit`), which
 /// then opens the file with `read_text_file_slice` instead.
 pub(super) fn read_text_file_sync(path: &str) -> Result<String, String> {
-    let path = expand_home(path);
-    let meta = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if !meta.is_file() {
-        return Err("Not a file".into());
-    }
-    if meta.len() > MAX_TEXT_FILE_BYTES {
-        return Err(format!(
-            "File is too large to edit (maximum {} MB).",
-            MAX_TEXT_FILE_BYTES / 1024 / 1024
-        ));
-    }
+    read_text_file_stamped_sync(path).map(|(text, _)| text)
+}
 
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    if bytes.contains(&0) {
-        return Err("Binary files cannot be edited.".into());
+/// The stamp describes the bytes read: a file whose size or time moved during the read is
+/// read again, and after three moving reads the text comes back without a stamp.
+pub(super) fn read_text_file_stamped_sync(path: &str) -> Result<(String, Option<u64>), String> {
+    let path = expand_home(path);
+    let mut attempt = 0;
+    loop {
+        let meta = std::fs::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if !meta.is_file() {
+            return Err("Not a file".into());
+        }
+        if meta.len() > MAX_TEXT_FILE_BYTES {
+            return Err(format!(
+                "File is too large to edit (maximum {} MB).",
+                MAX_TEXT_FILE_BYTES / 1024 / 1024
+            ));
+        }
+        let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if bytes.contains(&0) {
+            return Err("Binary files cannot be edited.".into());
+        }
+        let text = String::from_utf8(bytes).map_err(|_| "File is not valid UTF-8.".to_string())?;
+        let stamp = |meta: &std::fs::Metadata| (meta.len(), super::file_mtime_ms(meta));
+        let after = std::fs::metadata(&path).ok();
+        attempt += 1;
+        match after {
+            Some(after) if stamp(&after) == stamp(&meta) && text.len() as u64 == meta.len() => {
+                return Ok((text, super::file_mtime_ms(&meta)));
+            }
+            _ if attempt >= 3 => return Ok((text, None)),
+            _ => {}
+        }
     }
-    String::from_utf8(bytes).map_err(|_| "File is not valid UTF-8.".into())
 }
 
 /// Identity of the file a paged view opened. The first page reports it and every
@@ -323,6 +361,29 @@ mod tests {
         assert_eq!(
             read_slice(&path, first.end, 12, Some(stamp)).unwrap_err(),
             FILE_CHANGED
+        );
+    }
+
+    #[test]
+    fn a_stamped_read_reports_the_mtime_stat_files_reports() {
+        let (_dir, path) = write(b"fn main() {}\n");
+        let path_string = path.to_string_lossy().into_owned();
+        let (text, stamp) = read_text_file_stamped_sync(&path_string).unwrap();
+        assert_eq!(text, "fn main() {}\n");
+        let meta = std::fs::metadata(&path).unwrap();
+        assert_eq!(stamp, super::super::file_mtime_ms(&meta));
+        assert!(stamp.is_some());
+        assert_eq!(
+            serde_json::to_value(TextRead::Stamped {
+                text,
+                mtime_ms: stamp
+            })
+            .unwrap(),
+            serde_json::json!({ "text": "fn main() {}\n", "mtimeMs": stamp })
+        );
+        assert_eq!(
+            serde_json::to_value(TextRead::Plain("a".into())).unwrap(),
+            serde_json::json!("a")
         );
     }
 

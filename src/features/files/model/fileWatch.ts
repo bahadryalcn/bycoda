@@ -11,7 +11,12 @@ function reportUnavailable(path: string, reason: unknown) {
   console.warn("File change check unavailable", path, reason);
 }
 
-type Listener = () => void;
+/**
+ * Called with the sampled modification time (`null`: missing) when a sample differs from the
+ * last one or is the first, and with `undefined` when the file was invalidated without a
+ * sample. A listener that knows the time of the text it holds can skip a reload when they match.
+ */
+type Listener = (mtimeMs?: number | null) => void;
 
 const listeners = new Map<string, Set<Listener>>();
 const mtimes = new Map<string, number | null | undefined>();
@@ -19,8 +24,16 @@ const unobserved = new Set<string>();
 let inFlight = false;
 let queued: string[] | "all" | null = null;
 
-/** Watch a currently open file and reconcile it after the first mtime sample. */
-export function watchFile(path: string, onChange: Listener): () => void {
+/**
+ * Watch a currently open file and reconcile it after the first mtime sample. `heldMtimeMs` is
+ * the time of the text the caller already holds: when the path is already sampled at another
+ * time, this listener hears about it at once instead of waiting for a change.
+ */
+export function watchFile(
+  path: string,
+  onChange: Listener,
+  heldMtimeMs?: number | null,
+): () => void {
   let set = listeners.get(path);
   if (!set) {
     set = new Set();
@@ -29,6 +42,12 @@ export function watchFile(path: string, onChange: Listener): () => void {
     unobserved.add(path);
   }
   set.add(onChange);
+  const sampled = mtimes.get(path);
+  if (heldMtimeMs !== undefined && !unobserved.has(path) && sampled !== heldMtimeMs) {
+    queueMicrotask(() => {
+      if (listeners.get(path)?.has(onChange)) onChange(sampled);
+    });
+  }
   if (typeof document === "undefined" || !document.hidden) {
     void poll([path]);
   }
@@ -62,7 +81,7 @@ export function invalidateWatchedFiles(paths?: string[]) {
     // The direct notification below already reconciles the editor. The poll
     // only needs to establish its new baseline, not notify a second time.
     unobserved.delete(path);
-    listeners.get(path)?.forEach((listener) => listener());
+    listeners.get(path)?.forEach((listener) => listener(undefined));
   }
   if (watched.length > 0 && (typeof document === "undefined" || !document.hidden)) {
     void poll(paths ? watched : "all");
@@ -82,18 +101,23 @@ function watchedPaths(paths?: string[]): string[] {
   return watched;
 }
 
-/** Update the mtime baseline after our own save so we do not reload it. */
-export async function syncWatchedMtime(path: string): Promise<void> {
-  if (!listeners.has(path)) return;
+/**
+ * Update the mtime baseline after our own save so we do not reload it. Resolves the new time
+ * when it was sampled, so the saving editor can hold it as the time of its text.
+ */
+export async function syncWatchedMtime(path: string): Promise<number | null | undefined> {
+  if (!listeners.has(path)) return undefined;
   try {
     const [stat] = await statFiles([path]);
     if (stat && listeners.has(path)) {
       mtimes.set(path, stat.mtimeMs);
       unobserved.delete(path);
+      return stat.mtimeMs;
     }
   } catch {
     /* next nudge will retry */
   }
+  return undefined;
 }
 
 async function poll(paths: string[] | "all") {
@@ -132,7 +156,7 @@ async function poll(paths: string[] | "all") {
         // watcher established this baseline. Reconcile on the first sample so
         // that race cannot leave an open editor permanently stale.
         if (!firstObservation && (previous === undefined || previous === stat.mtimeMs)) continue;
-        listeners.get(stat.path)?.forEach((listener) => listener());
+        listeners.get(stat.path)?.forEach((listener) => listener(stat.mtimeMs));
       }
     }
   } catch {

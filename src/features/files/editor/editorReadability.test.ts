@@ -7,7 +7,7 @@ import { Compartment, EditorSelection, EditorState, type Extension } from "@code
 import { html } from "@codemirror/lang-html";
 import { EditorView } from "@codemirror/view";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { editorReadability } from "./editorReadability";
+import { editorReadability, readabilityStyles } from "./editorReadability";
 import { cssVariableCompletions } from "./editorAutocomplete";
 import { languageForPath } from "./editorLanguage";
 
@@ -191,6 +191,24 @@ describe("editor readability", () => {
   it("keeps oversized documents usable without visual scanning", () => {
     const view = mount("// TODO\n" + " ".repeat(512 * 1024));
     expect(view.dom.querySelector(".cm-commentAnnotation")).toBeNull();
+  });
+
+  // Marks are rebuilt per viewport. A mark that adds width or height would make a line wrap
+  // differently after CodeMirror measured it, and the split review re-aligns on every scroll.
+  it("styles its viewport marks with paint-only properties", () => {
+    const markSelector = /\.cm-(indentBand|rainbowBracket|readability|commentAnnotation|logLine)/;
+    const layoutProperty =
+      /^(border(?!Radius)|margin|padding(?!Block)|(min|max)?(width|height|inlineSize|blockSize)|font(Size|Family)|letterSpacing|wordSpacing|lineHeight|display|position|float|whiteSpace)/i;
+    const offending: string[] = [];
+    let marks = 0;
+    for (const [selector, style] of Object.entries(readabilityStyles)) {
+      if (!markSelector.test(selector)) continue;
+      marks++;
+      for (const property of Object.keys(style))
+        if (layoutProperty.test(property)) offending.push(`${selector} { ${property} }`);
+    }
+    expect(marks).toBeGreaterThan(10);
+    expect(offending).toEqual([]);
   });
 });
 
