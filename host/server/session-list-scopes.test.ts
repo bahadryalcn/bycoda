@@ -59,14 +59,13 @@ async function setup(projects: number) {
   return { store, runtime, ids, counter };
 }
 
-it("serves a warm round of 100 projects with one verification read each", async () => {
+it("serves a warm round of 100 projects without database reads", async () => {
   const { store, runtime, ids, counter } = await setup(100);
   for (const id of ids) await runtime.projectSessionList(id);
   const projects = vi.spyOn(store, "projects");
   counter.reads = counter.writer = 0;
   for (const id of ids) await runtime.projectSessionList(id);
-  // Cache hits read nothing but the final project-identity check, and never queue a writer.
-  expect(counter.reads).toBe(ids.length);
+  expect(counter.reads).toBe(0);
   expect(counter.writer).toBe(0);
   expect(projects).not.toHaveBeenCalled();
 });
@@ -82,18 +81,38 @@ it("rebuilds a project's list on read connections without entering the writer qu
   expect(summaries).toHaveBeenCalled();
 });
 
-it("reloads the registry rows after the folder changed under a poll", async () => {
+it("reloads the registry rows when the folder changed before a poll", async () => {
   const { store, runtime, ids } = await setup(1);
   await runtime.projectSessionList(ids[0]!);
   await store.db.prepare("UPDATE projects SET cwd=? WHERE id=?").run("/scopes-moved", ids[0]!);
-  await expect(runtime.projectSessionList(ids[0]!)).rejects.toThrow(/Project changed/);
   await expect(runtime.projectSessionList(ids[0]!)).resolves.toBeDefined();
 });
 
-it("reloads the registry rows after a rename under a poll", async () => {
+it("reloads the registry rows when a project was renamed before a poll", async () => {
   const { store, runtime, ids } = await setup(1);
   await runtime.projectSessionList(ids[0]!);
   await store.db.prepare("UPDATE projects SET name=? WHERE id=?").run("Renamed", ids[0]!);
-  await expect(runtime.projectSessionList(ids[0]!)).rejects.toThrow(/Project changed/);
   await expect(runtime.projectSessionList(ids[0]!)).resolves.toBeDefined();
+});
+
+it("rejects a list built across a project identity change", async () => {
+  const { store, runtime, ids } = await setup(1);
+  const id = ids[0]!;
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const summaries = store.summaries.bind(store);
+  vi.spyOn(store, "summaries").mockImplementationOnce(async (...args) => {
+    entered.resolve();
+    await release.promise;
+    return summaries(...args);
+  });
+  const listing = expect(runtime.projectSessionList(id)).rejects.toThrow(/Project changed/);
+  await entered.promise;
+  try {
+    await store.db.prepare("UPDATE projects SET name=? WHERE id=?").run("Renamed during poll", id);
+  } finally {
+    release.resolve();
+  }
+  await listing;
+  await expect(runtime.projectSessionList(id)).resolves.toBeDefined();
 });

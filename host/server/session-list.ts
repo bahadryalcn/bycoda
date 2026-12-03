@@ -200,8 +200,7 @@ export async function createSessionListRuntime(
     }
   };
   /** Other registered ids of the same folder (legacy path spellings), in a stable order. */
-  // The registry changes only in addProject, which moves projectRegistryVersion; reuse the
-  // loaded rows until then instead of scanning every registered project on each poll.
+  // Reuse the loaded rows until a project identity write commits.
   let registeredProjects:
     | { version: number; rows: { id: string; cwd: string; name: string }[] }
     | undefined;
@@ -343,15 +342,16 @@ export async function createSessionListRuntime(
     // The row comes from the registry rows loaded once per registry version, not a scope
     // per poll; an id missing there falls back to the store, which rejects it.
     const projectless = isProjectlessScope(projectId);
+    const store = dependencies.engine.store;
+    const registry = projectless ? undefined : await loadRegistry();
     const project = projectless
       ? PROJECTLESS_SCOPE
-      : ((await loadRegistry()).rows.find((row) => row.id === projectId) ??
-        (await dependencies.engine.store.project(projectId)));
+      : (registry?.rows.find((row) => row.id === projectId) ?? (await store.project(projectId)));
     const currentProject = async () => {
-      if (projectless) return;
-      // The one read of a poll: only the database can say whether the folder moved while
-      // the list was built (the registry version moves on addProject alone).
-      const stored = await dependencies.engine.store.project(projectId);
+      if (projectless || registry?.version === store.projectRegistryVersion) return;
+      // The version changed while the list was being built. A different project
+      // might have changed, so revalidate this identity before returning it.
+      const stored = await store.project(projectId);
       if (stored.cwd !== project.cwd || stored.name !== project.name) {
         // The cached rows are what disagrees; reload them on the next poll.
         registeredProjects = undefined;
