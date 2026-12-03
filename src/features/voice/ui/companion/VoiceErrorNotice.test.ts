@@ -14,6 +14,11 @@ vi.mock("../../../../platform/tauri/platform", async (importOriginal) =>
 );
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => platform.native }));
 vi.mock("../../../../platform/tauri/privacySettings", () => ({ openPrivacySettings }));
+// The permission store follows native window focus; this test has no Tauri window to read.
+vi.mock("../../../../platform/tauri/windowState", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  subscribeWindowFocus: () => () => {},
+}));
 
 import {
   VoiceErrorNotice,

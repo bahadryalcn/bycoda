@@ -74,6 +74,8 @@ export const presentedOmitted = {
   covered: [
     "ButtonGroup",
     "CheckboxMark",
+    // A count pinned to an icon button; a presented count reads as Badge.
+    "CountBadge",
     "DataTableRow",
     "DateTimePanel",
     "Field",
