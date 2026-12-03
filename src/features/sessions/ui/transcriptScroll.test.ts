@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { syncTranscriptViewport } from "./transcriptScroll";
 
 function transcript(height: number) {
@@ -12,9 +12,17 @@ function transcript(height: number) {
   scroller.append(inner);
   document.body.append(scroller);
   let current = height;
-  Object.defineProperty(scroller, "clientHeight", { get: () => current });
+  Object.defineProperty(scroller, "clientHeight", { configurable: true, get: () => current });
   return { scroller, earlier, anchored, resize: (next: number) => (current = next) };
 }
+
+it("skips layout measurement when no turn reserves viewport space", () => {
+  const { scroller, anchored } = transcript(600);
+  anchored.classList.remove("transcript-turn-anchor");
+  const height = vi.spyOn(scroller, "clientHeight", "get");
+  syncTranscriptViewport(scroller, true);
+  expect(height).not.toHaveBeenCalled();
+});
 
 it("sizes the anchored turn without restyling the whole transcript", () => {
   const { scroller, earlier, anchored, resize } = transcript(600);
