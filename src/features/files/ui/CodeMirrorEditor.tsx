@@ -962,7 +962,8 @@ function StandardCodeMirrorEditor({
       if (dirtyRef.current) scheduleAutosave();
     }
     if (showDiffRef.current) {
-      if (!splitDiff && gitOriginalRef.current) {
+      // An empty original is a file with no index baseline: every line is an addition.
+      if (!splitDiff && gitOriginalRef.current !== null) {
         setGitOriginal(view, gitOriginalRef.current);
       }
       syncChunkNav(view);
