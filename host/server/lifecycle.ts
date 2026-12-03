@@ -1,6 +1,7 @@
 import { installAssistantObservationProducers } from "../assistant/observations/assistant-observation-producers";
 import { failureFields } from "../diagnostics/failure-fields";
 import { createLogger } from "../diagnostics/logger";
+import { inflightRpcSummary } from "../diagnostics/loop-stall";
 import { perfMetrics } from "../diagnostics/perf-metrics";
 import { startRuntimeSampler, stopRuntimeSampler } from "../diagnostics/request-trace";
 import type { ServerBindings } from "./bindings";
@@ -394,7 +395,12 @@ export async function createLifecycleRuntime(
         throw new AggregateError(errors, "Host resources did not all close cleanly.");
     });
     resourceClose = Object.assign(closing, {
-      pendingDrains: () => [...pendingDrainLabels],
+      // The 0.7.46 update's forced exit said only "requests"; name the calls still open.
+      pendingDrains: () =>
+        [...pendingDrainLabels].map((label) => {
+          const open = label === "requests" ? inflightRpcSummary() : "";
+          return open ? `requests (${open})` : label;
+        }),
     });
     return resourceClose;
   };
