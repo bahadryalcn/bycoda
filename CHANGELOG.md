@@ -9,7 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The Host removes the repeated command output that older versions saved for every update, once, in the background while nothing runs, and returns the freed space to the disk.
+- A running command's output is no longer written to disk on every update; it is saved with the command's next step and when it finishes.
+- A finished command's long output keeps both its start and its end, with a note of how much was left out in between.
+- The Host compacts old command output once, in the background while nothing runs, and the database file shrinks.
+- An idle Host uses less CPU.
+- Animations stop while the window is hidden or minimized, or while they are out of view.
+- The voice visuals draw with less work.
 
 ## [0.7.46]
 
