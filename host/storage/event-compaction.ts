@@ -13,8 +13,9 @@ import { withShortBusyTimeout } from "./short-busy-timeout";
  * and report-only path. Rows are never deleted: only superseded events leave a row's batch, so
  * revisions stay contiguous and every `events()` cursor keeps resolving. */
 export const EVENT_COMPACTION_BATCH_ROWS = 50;
-/** Rewritten payload bytes per write transaction, so one step stays a few tens of milliseconds. */
+/** Original and replacement payload bytes sent to SQLite per write transaction. */
 export const EVENT_COMPACTION_BATCH_BYTES = 256 * 1024;
+const EVENT_COMPACTION_BUSY_TIMEOUT_MS = 25;
 const READ_ROWS = 32;
 /** Rows this large get a WAL checkpoint step of their own before they are rewritten. */
 const LARGE_ROW_CHARS = 512 * 1024;
@@ -500,15 +501,20 @@ async function writeBatch(
           const generation = (await store.sessionStateMetadata(id))?.authorityGeneration;
           return store.withAuthorityGeneration(id, generation, async () => {
             if (await isRunning(store, id)) return undefined;
-            const update = store.db.prepare(
-              "UPDATE events SET payload=? WHERE session_id=? AND revision=? AND payload=?",
-            );
-            const done: Rewrite[] = [];
             // A row that retention trimmed since it was read no longer matches and is left alone.
-            for (const row of batch)
-              if (Number((await update.run(row.after, id, row.revision, row.before)).changes))
-                done.push(row);
-            return done;
+            const updated = await store.db
+              .prepare(
+                `WITH rewrites(revision, original, replacement) AS (VALUES ${batch
+                  .map(() => "(?, ?, ?)")
+                  .join(", ")})
+                 UPDATE events SET payload=rewrites.replacement FROM rewrites
+                 WHERE events.session_id=? AND events.revision=rewrites.revision
+                   AND events.payload=rewrites.original
+                 RETURNING revision`,
+              )
+              .all(...batch.flatMap((row) => [row.revision, row.before, row.after]), id);
+            const revisions = new Set(updated.map((row) => Number(row.revision)));
+            return batch.filter((row) => revisions.has(row.revision));
           });
         },
         busyTimeoutMs,
@@ -522,7 +528,7 @@ function bounded(rewrites: Rewrite[], rows: number, bytes: number): Rewrite[][] 
   let current: Rewrite[] = [];
   let size = 0;
   for (const rewrite of rewrites) {
-    const next = Buffer.byteLength(rewrite.after);
+    const next = Buffer.byteLength(rewrite.before) + Buffer.byteLength(rewrite.after);
     if (current.length && (current.length >= rows || size + next > bytes)) {
       batches.push(current);
       current = [];
@@ -612,7 +618,11 @@ export async function compactSessionEvents(
       if (await options.shouldPause?.()) return "paused";
       // A multi-megabyte row fills most of the WAL by itself; checkpoint first, in its own
       // step, so the automatic checkpoint does not land inside the write.
-      if (batch.some((row) => row.after.length > LARGE_ROW_CHARS)) {
+      if (
+        batch.some(
+          (row) => row.before.length > LARGE_ROW_CHARS || row.after.length > LARGE_ROW_CHARS,
+        )
+      ) {
         await compactionStep(
           store,
           stats,
@@ -624,7 +634,13 @@ export async function compactSessionEvents(
         );
         await yieldToEventLoop();
       }
-      const done = await writeBatch(store, id, batch, stats, options.busyTimeoutMs ?? 200);
+      const done = await writeBatch(
+        store,
+        id,
+        batch,
+        stats,
+        options.busyTimeoutMs ?? EVENT_COMPACTION_BUSY_TIMEOUT_MS,
+      );
       if (!done) {
         stats.skippedRunning.push(id);
         return "running";
