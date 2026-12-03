@@ -73,7 +73,7 @@ test("shell counts stay compact and follow custom accents in both rail presentat
         `/tests/browser/app-shell/compact-navigation.html?badgeCount=${count}${expanded ? "&expandedRail" : ""}`,
       );
       // The Sessions tab shows the compact accent count in both presentations; the compact
-      // rail's always-present Workspace action adds a solid xs badge (the expanded sidebar
+      // rail's always-present Workspace action adds a CountBadge (the expanded sidebar
       // has no such action), so each count is checked against its own owner.
       const sessionsTab = page.getByRole("tab", { name: /^Sessions, \d+ working sessions?$/ });
       const working = sessionsTab.locator("[data-workspace-working-count]");
@@ -90,7 +90,8 @@ test("shell counts stay compact and follow custom accents in both rail presentat
         const railWorking = railAction.locator("[data-workspace-working-count]");
         await expect(railWorking).toHaveText(String(workingCount));
         await expect(railWorking).toHaveAttribute("aria-hidden", "true");
-        await expect(railWorking).toHaveAttribute("data-size", "xs");
+        await expect(railWorking).toHaveAttribute("data-count-badge", "");
+        await expect(railAction).toHaveAccessibleDescription(workingLabel);
         await expect(railAction.getByText(/^\d+ working sessions?$/)).toHaveText(workingLabel);
       }
       for (const light of [false, true]) {
