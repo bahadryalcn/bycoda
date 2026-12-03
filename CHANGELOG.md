@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An idle Host uses less CPU.
 - Animations stop while the window is hidden or minimized, or while they are out of view.
 - The voice visuals draw with less work.
+- Spinners and progress bars keep moving on fast displays instead of freezing.
+- The Host no longer reads every conversation once a second to answer a status check.
+- Search indexing and attachment cleanup no longer block other requests.
 
 ## [0.7.46]
 
