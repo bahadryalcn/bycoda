@@ -308,6 +308,19 @@ comparing bounding boxes.
   existing rows after a partial refresh and wake only the recovered Host's
   views. A lifecycle probe cannot verify the authenticated transport or data.
 
+### An idle Host kept a database thread busy
+
+- **What happened:** The desktop's lifecycle status probe, about once a second,
+  counted running sessions in `sessions`. Its status columns sit after the full
+  snapshot, so every probe read every snapshot's overflow pages: one reader thread
+  at 10–20% of a core while nobody used the app. A session-search index of one long
+  conversation also held the writer queue for 2.5 s after start.
+- **Rule:** Frequent or periodic reads use `session_state` (or another narrow table)
+  and an index, never columns of `sessions` beside its snapshot. One queued writer
+  operation stays near 50 ms: split bulk index or cleanup work into short
+  transactions and keep the visible state consistent between them. To find such a
+  read, sample per-thread CPU of the Host and trace the store workers' statements.
+
 ### Existing conversation lost its account marker
 
 - **What happened:** A conversation on the Host's original CLI profile had no

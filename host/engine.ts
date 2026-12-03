@@ -49,11 +49,13 @@ import { HostAuthorityFenceError } from "./storage/authority-fence";
 import {
   isStorageConstraintFailure,
   persistenceRetryDelay,
+  RECOVERY_REVISION_GAP,
   reportPersistenceFailure,
   SessionRevisionConflictError,
 } from "./storage/session-revision";
 import {
   preserveLiveBatch,
+  rebaseLiveBatch,
   resolveRevisionConflict,
   type LiveBatch,
 } from "./sessions/live-batch-recovery";
@@ -180,8 +182,10 @@ import {
   BATCHED,
   drainPendingEvents,
   FLUSH_MS,
+  isLiveToolOutput,
+  markUnsaved,
   PendingEvents,
-  recordLiveEvent,
+  trackToolBaseline,
 } from "./engine-support/event-batch";
 import { parseRemoteAttachments, resolveAttachments } from "./attachments/attachments";
 import { runHostShell } from "./execution/shell";
@@ -1722,14 +1726,25 @@ export class HostEngine {
               });
           }
         }
-        await this.save(
-          this.settled(
-            value,
-            "interrupted",
-            "Host restarted. This turn was interrupted; inspect its work before continuing.",
-            value.updatedAt,
-          ),
+        const settled = this.settled(
+          value,
+          "interrupted",
+          "Host restarted. This turn was interrupted; inspect its work before continuing.",
+          value.updatedAt,
+        );
+        // Live output and streamed text reached readers at revisions the crash lost. Skip past
+        // every revision a reader may hold and restamp each block, so any such reader reloads.
+        await this.store.save(
+          {
+            ...settled,
+            revision: value.revision + RECOVERY_REVISION_GAP,
+            updatedAt: Date.now(),
+          },
           { type: "interrupted" },
+          {
+            revisionGap: RECOVERY_REVISION_GAP,
+            blockChanges: new Map(settled.session.blocks.map((block) => [block.id, block])),
+          },
         );
         this.recoveredInterrupted.push(value.session.id);
       }
@@ -1996,13 +2011,14 @@ export class HostEngine {
     deferred = false,
     blockChanges?: BlockChanges,
     journal = false,
+    volatile = false,
   ): Promise<HostSession> {
     // HostStore owns the durability boundary. A second outer transaction would
     // prevent a storage adapter's legitimate hard-save fallback from selecting FULL.
     return this.store.save(
       { ...value, revision: value.revision + 1, updatedAt: Date.now() },
       event,
-      { deferred, blockChanges, journal },
+      { deferred, blockChanges, journal, volatile },
     );
   }
 
@@ -2348,7 +2364,10 @@ export class HostEngine {
         if (!live) return;
         clearTimeout(live.timer);
         live.timer = undefined;
-        if (!live.events.length) return;
+        if (!live.events.length) {
+          if (live.volatile) await this.publishLiveOutput(id, live);
+          return;
+        }
         const events = live.events;
         const deferred = events.every((event) => BATCHED.has(event.type));
         // Only batched streaming deltas may wait for the store checkpoint; a batch
@@ -2378,8 +2397,40 @@ export class HostEngine {
         }
         live.events = [];
         live.blockChanges = new Map();
+        live.volatile = false;
       }),
     );
+  }
+
+  /**
+   * Hands live tool output to readers and subscribers through the store's memory: a new
+   * revision without an event row, a block write or a checkpoint. A refused revision rebases
+   * onto the newer head, or drops the output; the provider's next chunk carries it again.
+   */
+  private async publishLiveOutput(id: string, live: LiveBatch): Promise<void> {
+    const event = { type: "events", events: [] };
+    // The store writes after all once memory runs `UNWRITTEN_REVISION_LIMIT` revisions ahead,
+    // bounding what a crash can lose to what `RECOVERY_REVISION_GAP` skips.
+    const save = (value: HostSession) =>
+      this.save(value, event, false, live.blockChanges, false, true);
+    try {
+      live.value = await save(live.value);
+    } catch (error) {
+      if (!(error instanceof SessionRevisionConflictError)) throw error;
+      const head = await this.store.session(id);
+      const rebased = rebaseLiveBatch(live, head);
+      live.value = head;
+      if (rebased)
+        try {
+          live.value = await save(rebased);
+        } catch (retry) {
+          if (!(retry instanceof SessionRevisionConflictError)) throw retry;
+          live.value = await this.store.session(id);
+        }
+    }
+    live.base = undefined;
+    live.blockChanges = new Map();
+    live.volatile = false;
   }
 
   private async scheduledFlush(id: string, original: ActiveHostTurn): Promise<void> {
@@ -6183,12 +6234,13 @@ export class HostEngine {
     if (event.type === "question.resolved") this.questionReplyAuthors.delete(id);
     const activity = isSessionRunActivity(event, session !== live.value.session);
     if (session === live.value.session && !activity) return;
+    const liveOutput = !automaticApproval && isLiveToolOutput(live, event);
     if (live.blockChanges) {
       const changed = changedBlocks(live.value.session.blocks, session.blocks);
       if (changed === undefined) live.blockChanges = undefined;
       else for (const [blockId, block] of changed) live.blockChanges.set(blockId, block);
     }
-    if (!live.events.length) live.base = live.value;
+    markUnsaved(live);
     live.value = {
       ...live.value,
       session,
@@ -6206,7 +6258,14 @@ export class HostEngine {
           }
         : {}),
     };
-    recordLiveEvent(live.events, event);
+    if (liveOutput) {
+      // Live output: subscribers see it at the next flush window; nothing is written for it.
+      live.volatile = true;
+      this.scheduleFlush(id, runId);
+      return;
+    }
+    trackToolBaseline(live, event);
+    live.events.push(event);
     if (automaticApproval) live.events.push(automaticApproval);
     if (!BATCHED.has(event.type)) await this.flush(id);
     else this.scheduleFlush(id, runId);

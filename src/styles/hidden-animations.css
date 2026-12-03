@@ -1,0 +1,9 @@
+/*
+ * A looping animation the user cannot see holds its frame. `pauseHiddenAnimations` sets the
+ * attribute; this is the only rule that reads it, so no screen writes its own.
+ */
+[data-animation-hidden],
+[data-animation-hidden]::before,
+[data-animation-hidden]::after {
+  animation-play-state: paused !important;
+}

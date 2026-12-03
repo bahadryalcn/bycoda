@@ -2,7 +2,6 @@ import { createServer, request as httpRequest, type IncomingMessage } from "node
 import { DEVICE_PROOF_HEADER, DEVICE_PROOF_MAX_BYTES } from "../../src/integrations/device-proof";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { hostname } from "node:os";
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   isLanAddress,
@@ -21,6 +20,7 @@ import { createMobileWssGateway } from "../security/mobile-wss";
 import { GATEWAY_ADMISSION, OVER_CAPACITY_HTTP_RESPONSE } from "../security/gateway-admission";
 import type { MobileTlsAuthority, MobileTlsMaterial } from "../security/mobile-tls";
 import {
+  currentHostname,
   currentNetworkInterfaces,
   type NetworkInterfaces,
   defaultRouteAddress,
@@ -480,7 +480,7 @@ export class MobileLanAccess {
       addressInterfaces,
       ...(networkHint ? { networkHint } : {}),
       ...(this.notice ? { reason: this.notice } : {}),
-      machineName: hostname().slice(0, 120),
+      machineName: currentHostname().slice(0, 120),
       ...(ready
         ? { endpoint: `http://${active.address}:${active.port}`, lanKey: this.identity!.publicKey }
         : {}),

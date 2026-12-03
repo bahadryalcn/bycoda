@@ -14,6 +14,13 @@ export interface LiveBatch {
   base?: HostSession;
   events: HarnessEvent[];
   blockChanges?: Map<string, Block | null>;
+  /**
+   * `value` holds live tool output that no save carried yet. That output is never written
+   * on its own: memory and subscribers get it, SQLite only with the next persisted event.
+   */
+  volatile?: boolean;
+  /** Per running tool call, the tool fields an output-only update leaves alone (no output). */
+  toolBaselines?: Map<string, Extract<HarnessEvent, { type: "tool.updated" }>>;
 }
 
 /** Fields every save assigns itself; neither side of a rebase owns them. */
@@ -133,5 +140,6 @@ export async function resolveRevisionConflict(
   live.base = undefined;
   live.events = [];
   live.blockChanges = new Map();
+  live.volatile = false;
   return rebased !== undefined;
 }

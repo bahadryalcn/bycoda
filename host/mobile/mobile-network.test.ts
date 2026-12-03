@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { EventEmitter } from "node:events";
 
-const { execFile, createSocket, networkInterfaces } = vi.hoisted(() => ({
+const { execFile, createSocket, networkInterfaces, hostname } = vi.hoisted(() => ({
   execFile: vi.fn(),
   createSocket: vi.fn(),
   networkInterfaces: vi.fn(),
+  hostname: vi.fn(),
 }));
 // The probe runs through the Host process worker (execFileAsync), not child_process.
 vi.mock("../../src/shared/lib/processExecution.node", () => ({ execFileAsync: execFile }));
@@ -12,6 +13,7 @@ vi.mock("node:dgram", () => ({ createSocket }));
 vi.mock("node:os", async (original) => ({
   ...(await original<typeof import("node:os")>()),
   networkInterfaces,
+  hostname,
 }));
 const wifi = (address: string) => ({
   "Wi-Fi": [{ address, family: "IPv4", internal: false }],
@@ -69,6 +71,18 @@ it("shares one adapter snapshot and fingerprints only external IPv4 addresses", 
   for (let index = 0; index < 20; index++) currentNetworkInterfaces();
   expect(networkInterfaces).toHaveBeenCalledTimes(1);
   expect(networkFingerprint()).toBe("Wi-Fi=192.168.1.5");
+});
+
+it("asks the system for the machine name once per cache period", async () => {
+  vi.useFakeTimers();
+  hostname.mockReturnValue("desk");
+  const { currentHostname } = await import("./mobile-network");
+  for (let index = 0; index < 20; index++) expect(currentHostname()).toBe("desk");
+  expect(hostname).toHaveBeenCalledTimes(1);
+  hostname.mockReturnValue("renamed");
+  await vi.advanceTimersByTimeAsync(31_000);
+  expect(currentHostname()).toBe("renamed");
+  expect(hostname).toHaveBeenCalledTimes(2);
 });
 
 it("asks Windows for network profiles again only when the adapters change", async () => {

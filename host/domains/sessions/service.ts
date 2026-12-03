@@ -161,6 +161,13 @@ export function createSessionReadService<
         await assertSessionAuthority(context);
       }
       context.signal?.throwIfAborted();
+      // A client that already holds the current revision needs no transcript: loading and
+      // weighing a cold one only to answer "unchanged" repeated on every idle poll and stream
+      // refresh. The source epoch (which also checks authority) brackets the metadata read.
+      if (epoch && revision !== undefined && (await ports.repository.revision(id)) === revision) {
+        if (epoch !== (await ports.sourceEpoch?.(id))) throw new SessionReadError("source-changed");
+        return { kind: "unchanged" as const, revision, sourceEpoch: epoch };
+      }
       const stored = await (context.signal
         ? ports.repository.sessionSync(id, revision, context.signal)
         : ports.repository.sessionSync(id, revision));

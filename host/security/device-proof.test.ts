@@ -2,12 +2,14 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { randomBytes } from "node:crypto";
+import { createPrivateKey, randomBytes, sign as signBytes } from "node:crypto";
 import type { Duplex } from "node:stream";
+import { ed25519 } from "@noble/curves/ed25519.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   deviceProofKeyFromSeed,
   signDeviceProof,
+  verifyDeviceProof,
   type DeviceProofKey,
 } from "../../src/integrations/device-proof";
 import { WS_SUBPROTOCOL } from "../../src/shared/model/host-contracts/policy";
@@ -19,9 +21,22 @@ import {
   DeviceProofReplayCache,
   checkDeviceProof,
   createDeviceProofGate,
+  nativeEd25519Verify,
   requireDeviceProof,
 } from "./device-proof";
 import { MOBILE_INGRESS_HEADER } from "./ingress";
+
+const cryptoCalls = vi.hoisted(() => ({ verify: 0 }));
+vi.mock("node:crypto", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:crypto")>();
+  return {
+    ...actual,
+    verify: (...args: Parameters<typeof actual.verify>) => {
+      cryptoCalls.verify++;
+      return actual.verify(...args);
+    },
+  };
+});
 
 const ENVIRONMENT = "00000000-0000-4000-8000-000000000001";
 const TOKEN = "t".repeat(43);
@@ -41,6 +56,97 @@ function fake(method: string, url: string, proof?: string | string[]): IncomingM
   ]);
   return { method, url, rawHeaders } as unknown as IncomingMessage;
 }
+
+describe("native Ed25519 fast path", () => {
+  const L = 2n ** 252n + 27742317777372353535851937790883648493n;
+  const le = (value: bigint) =>
+    new Uint8Array(32).map((_, index) => Number((value >> BigInt(index * 8)) & 255n));
+  const number = (bytes: Uint8Array) =>
+    bytes.reduceRight((sum, byte) => (sum << 8n) | BigInt(byte), 0n);
+
+  /** The Host accepts `native || shared`, so native must never accept what shared refuses. */
+  it("agrees on honest bytes and never accepts more than the shared verification", () => {
+    const identity = le(1n);
+    const cases: { signature: Uint8Array; message: Uint8Array; publicKey: Uint8Array }[] = [];
+    for (let index = 0; index < 16; index++) {
+      const seed = seedOf(index + 1);
+      const message = randomBytes(1 + index * 9);
+      const publicKey = ed25519.getPublicKey(seed);
+      const signature = ed25519.sign(message, seed);
+      expect(nativeEd25519Verify(signature, message, publicKey)).toBe(true);
+      // Node signs the same bytes (RFC 8032 is deterministic).
+      const privateKey = createPrivateKey({
+        key: {
+          kty: "OKP",
+          crv: "Ed25519",
+          d: Buffer.from(seed).toString("base64url"),
+          x: Buffer.from(publicKey).toString("base64url"),
+        },
+        format: "jwk",
+      });
+      expect(new Uint8Array(signBytes(null, message, privateKey))).toEqual(signature);
+      const flipped = signature.slice();
+      flipped[index * 3] ^= 1;
+      const unreducedS = signature.slice();
+      unreducedS.set(le(number(signature.subarray(32)) + L), 32);
+      cases.push(
+        { signature, message, publicKey },
+        { signature: flipped, message, publicKey },
+        { signature: unreducedS, message, publicKey },
+        { signature, message: randomBytes(8), publicKey },
+        { signature, message, publicKey: identity },
+      );
+    }
+    // Small-order key and R: the edge where the two verification equations can differ.
+    for (const publicKey of [identity, le(2n ** 255n - 20n), le(2n ** 255n - 18n)])
+      for (const r of [identity, le(2n ** 255n - 20n), le(2n ** 255n - 18n)]) {
+        const signature = new Uint8Array(64);
+        signature.set(r);
+        cases.push({ signature, message: randomBytes(4), publicKey });
+      }
+    for (const { signature, message, publicKey } of cases)
+      if (nativeEd25519Verify(signature, message, publicKey))
+        expect(ed25519.verify(signature, message, publicKey)).toBe(true);
+  });
+
+  it("verifies an honest request proof natively and leaves a refusal to the shared check", () => {
+    const seed = seedOf(9);
+    const binding = bindingOf(seed);
+    const proof = signDeviceProof({
+      seed,
+      token: TOKEN,
+      method: "POST",
+      path: "/rpc",
+      environmentId: ENVIRONMENT,
+    });
+    const input = {
+      proof,
+      token: TOKEN,
+      method: "POST",
+      path: "/rpc",
+      environmentId: ENVIRONMENT,
+      expectedJkt: binding.jkt,
+    };
+    const shared = vi.fn(() => false);
+    // A fast verifier that refuses does not decide; the shared check still accepts.
+    expect(verifyDeviceProof({ ...input, fastVerify: shared }).ok).toBe(true);
+    expect(shared).toHaveBeenCalledOnce();
+    const native = vi.fn(nativeEd25519Verify);
+    expect(verifyDeviceProof({ ...input, fastVerify: native }).ok).toBe(true);
+    expect(native).toHaveReturnedWith(true);
+    cryptoCalls.verify = 0;
+    expect(
+      requireDeviceProof({
+        request: fake("POST", "/rpc", proof),
+        token: TOKEN,
+        environmentId: ENVIRONMENT,
+        binding,
+        cache: new DeviceProofReplayCache(),
+      }),
+    ).toEqual({ ok: true });
+    expect(cryptoCalls.verify).toBe(1);
+  });
+});
 
 describe("requireDeviceProof", () => {
   const seed = seedOf(7);

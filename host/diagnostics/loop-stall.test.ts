@@ -2,7 +2,12 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
-import { setStallProfilesEnabled, trackRpc, watchLoopStalls } from "./loop-stall";
+import {
+  inflightRpcSummary,
+  setStallProfilesEnabled,
+  trackRpc,
+  watchLoopStalls,
+} from "./loop-stall";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -229,4 +234,19 @@ it("reports uncertainty when both clocks advance during a 90 s gap", async () =>
     }),
   );
   watch.stop();
+});
+
+it("names the RPCs still open, oldest first, for a stuck shutdown", () => {
+  let clock = 1_000;
+  const now = () => clock;
+  const older = trackRpc("host.settings.save", now);
+  clock += 400;
+  const newer = trackRpc("notes.list", now);
+  const held = trackRpc("machine.changes", now, true);
+  clock += 100;
+  expect(inflightRpcSummary(now)).toBe("host.settings.save 500ms, notes.list 100ms");
+  older();
+  newer();
+  held();
+  expect(inflightRpcSummary(now)).toBe("");
 });

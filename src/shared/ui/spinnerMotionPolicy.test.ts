@@ -19,7 +19,7 @@ it.each(SPINNER_SHEETS)(
   (path) => {
     const css = readFileSync(path, "utf8");
     const pauseRule = css.match(
-      /:global\(html\[data-decorative-motion="off"\]\) \.spinner,\s*:global\(html\[data-window-visible="off"\]\) \.spinner\s*\{([^}]*)\}/,
+      /:global\(html\[data-decorative-motion="off"\]:not\(\[data-refresh-limited="on"\]\)\) \.spinner,\s*:global\(html\[data-window-visible="off"\]\) \.spinner\s*\{([^}]*)\}/,
     );
     expect(pauseRule?.[1]).toContain("animation-play-state: paused");
     // Paused, not removed: the glyph must stay visible as the pending signal.
