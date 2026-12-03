@@ -842,6 +842,21 @@ const agentStateBlocks: Block[] = [
   previewRun("preview-report", "Kurulum notunu kaydet", "completed"),
 ];
 
+const inlineCodeMarkdown = [
+  "Önce`pnpm test`sonra normal paragraf.",
+  "**`pnpm audit` ve `pnpm audit --prod` bilinen açık bildirmedi.**",
+  "*Önce `pnpm lint` sonra italik metin.*",
+  "### Önce `pnpm build` sonra başlık",
+  "- Önce `pnpm run` sonra liste",
+  "[Önce `pnpm link` sonra bağlantı](https://example.com)",
+  "> Önce `pnpm why` sonra alıntı",
+  "| İşlem |\n| --- |\n| Önce `pnpm list` sonra tablo |",
+].join("\n\n");
+const inlineCodeBlocks: Block[] = [
+  { id: "inline-code-user", role: "user", text: inlineCodeMarkdown },
+  { id: "inline-code-assistant", role: "assistant", text: inlineCodeMarkdown },
+];
+
 const sceneBlocks = (
   scene === "interleaved"
     ? interleavedBlocks
@@ -853,7 +868,9 @@ const sceneBlocks = (
           ? filesScene
             ? [...linkActionBlocks, ...fileBlocks, ...(showAgentStates ? agentStateBlocks : [])]
             : linkActionBlocks
-          : blocks
+          : scene === "inline-code"
+            ? inlineCodeBlocks
+            : blocks
 ).map((block, index, all) =>
   streaming && index === all.length - 1 ? { ...block, streaming: true } : block,
 );
