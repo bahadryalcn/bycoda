@@ -7,14 +7,7 @@ import { Button } from "../../../shared/ui/Button";
 import { Code } from "../../../shared/ui/Code";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { Heading } from "../../../shared/ui/Heading";
-import {
-  ArrowDownCircle,
-  RefreshCw,
-  Check,
-  CircleX,
-  CircleHelp,
-  Minus,
-} from "../../../shared/ui/icons";
+import { RefreshCw, Check, CircleX, CircleHelp } from "../../../shared/ui/icons";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
 import { SettingsFeedback } from "../../../shared/ui/settings";
@@ -173,27 +166,19 @@ export function ProviderStatusGroup({
             : t("Not checked")
           : busy
             ? t("Checking…")
-            : notFound
-              ? t("Not installed")
-              : check?.status === "behind"
-                ? t("Update available")
-                : check?.status === "current"
-                  ? t("Up to date")
-                  : !canCheck
-                    ? t("Unavailable")
-                    : t("Unknown");
+            : check?.status === "current"
+              ? t("Up to date")
+              : !canCheck
+                ? t("Unavailable")
+                : t("Unknown");
   const StatusIcon =
     run.status === "failed"
       ? CircleX
       : busy || run.status === "updating"
         ? RefreshCw
-        : notFound
-          ? Minus
-          : check?.status === "behind"
-            ? ArrowDownCircle
-            : check?.status === "current"
-              ? Check
-              : CircleHelp;
+        : check?.status === "current"
+          ? Check
+          : CircleHelp;
   // The Update button already says an update is waiting, so the mark would say it twice.
   const updateOffered = !notFound && check?.status === "behind";
   const hint =
@@ -211,22 +196,21 @@ export function ProviderStatusGroup({
           </Code>
         ) : null}
         {/* While work runs, its own control shows the progress; the mark would say it twice. */}
-        {run.status === "updating" || busy || updateOffered ? null : (
+        {run.status === "updating" ||
+        busy ||
+        updateOffered ||
+        (notFound && run.status !== "failed") ? null : (
           <Tooltip label={hint ?? status}>
             {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- passive status details must remain reachable by keyboard to open their tooltip */}
             <span tabIndex={0} role="img" aria-label={status}>
               <StatusIcon
                 className="icon-sm shrink-0"
                 tone={
-                  busy || notFound
-                    ? "secondary"
-                    : run.status === "failed"
-                      ? "danger"
-                      : check?.status === "behind"
-                        ? "accent"
-                        : check?.status === "current"
-                          ? "success"
-                          : "secondary"
+                  run.status === "failed"
+                    ? "danger"
+                    : check?.status === "current"
+                      ? "success"
+                      : "secondary"
                 }
                 aria-hidden
               />

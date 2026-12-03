@@ -138,7 +138,7 @@ test("finds existing accounts, links another profile and lets the user choose a 
   await expect(
     claude.getByRole("button", { name: "Sign in to Claude Code", exact: true }),
   ).toHaveCount(0);
-  await expect(codex.locator(".onboarding-agent-status")).toHaveText("Not signed in");
+  await expect(codex.getByText("Not signed in", { exact: true })).toHaveCount(0);
   await expect(codex.getByRole("button", { name: "Sign in to Codex", exact: true })).toBeEnabled();
   await claude.getByRole("button", { name: "More options for Claude Code", exact: true }).click();
   await page.getByRole("button", { name: "Add existing account", exact: true }).click();

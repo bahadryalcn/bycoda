@@ -30,7 +30,7 @@ const STATUS: Record<StatusTextTone, BadgeStatus> = {
  * the tone fixes colour and icon so "Failed" reads the same everywhere.
  * @group feedback
  * @use The state of a run, job, epic, delivery or permission in a row, card or header.
- * @avoid A count, tag or filled label: Badge. Run/job/check status that needs a pill: StatusBadge. A bare dot: StatusDot.
+ * @avoid A status already apparent from the adjacent action: show the action alone. A count, tag or filled label: Badge. Run/job/check status that needs a pill: StatusBadge. A bare dot: StatusDot.
  * @example
  * <StatusText tone="needs-you">{t("Plan ready")}</StatusText>
  */

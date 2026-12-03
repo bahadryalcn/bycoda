@@ -412,7 +412,7 @@ describe("onboarding workflow", () => {
     const claude = rows.find((row) => row.textContent?.includes("Claude"))!;
     expect(codex.textContent).toContain("Signed in");
     expect(codex.textContent).not.toContain("Sign in");
-    expect(claude.textContent).toContain("Not signed in");
+    expect(claude.textContent).not.toContain("Not signed in");
     expect(
       [...claude.querySelectorAll("button")].some((node) => node.textContent === "Sign in"),
     ).toBe(true);
