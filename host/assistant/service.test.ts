@@ -875,6 +875,51 @@ describe("durable assistant ownership and supervision", () => {
       important: false,
     });
   });
+  it("records automatic presence and absence within a bounded database transaction", async () => {
+    let now = Date.parse("2026-11-02T01:00:00Z");
+    const f = await setup({ now: () => now });
+    const service = f.service as unknown as {
+      syncPresence(observation: {
+        supported: boolean;
+        locked: boolean;
+        idleMs: number;
+      }): Promise<void>;
+    };
+    const db = f.store.db as unknown as { request: (...args: unknown[]) => Promise<unknown> };
+    const request = vi.spyOn(db, "request");
+    const transaction = f.store.transaction.bind(f.store);
+    const samples: number[] = [];
+    vi.spyOn(f.store, "transaction").mockImplementation((work, options) =>
+      transaction(async () => {
+        const before = request.mock.calls.length;
+        const result = await work();
+        samples.push(request.mock.calls.length - before);
+        return result;
+      }, options),
+    );
+
+    await service.syncPresence({ supported: true, locked: true, idleMs: 0 });
+    const absenceStarted = now;
+    now += 20_000;
+    await service.syncPresence({ supported: true, locked: true, idleMs: 0 });
+    expect(
+      await f.store.db
+        .prepare(
+          "SELECT json_extract(value,'$.value') AS since FROM assistant_runtime WHERE id='presenceAbsenceSince'",
+        )
+        .get(),
+    ).toEqual({ since: absenceStarted });
+    now += 20_000;
+    await service.syncPresence({ supported: true, locked: false, idleMs: 0 });
+    expect(
+      await f.store.db
+        .prepare(
+          "SELECT json_extract(value,'$.value') AS since FROM assistant_runtime WHERE id='presenceAbsenceSince'",
+        )
+        .get(),
+    ).toEqual({ since: null });
+    expect(samples).toEqual([5, 3, 5]);
+  });
   it("uses the budget at 80% to prevent new dispatch and counts worker deltas once", async () => {
     let launches = 0;
     const f = await setup({
