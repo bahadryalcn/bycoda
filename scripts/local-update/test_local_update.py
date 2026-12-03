@@ -25,6 +25,7 @@ from local_install import app_install, windows_app_process_filter, desktop_db, m
 from local_install import windows_app_snapshot
 from local_install import verify_desktop_backup, wait_broker_launch
 from local_update import install_job_status, git_identity, stamp_build_identity, inputs, verify_interrupted_resume, status, write_package_manifest, archive_host_package, main, package_run
+from local_update import host_package_key, unlock_macos_signing_keychain
 from local_update_lib import package_components
 from local_install import installed_identity, main as install_main
 from local_update_lib import spawn_windows_updater, tree_hashes, UpdaterLaunchRefused, windows_installer_idle
@@ -47,6 +48,46 @@ class BuildEnvTests(unittest.TestCase):
                     {'BYCODA_ACCOUNT_API_URL': 1}, ['BYCODA_ACCOUNT_ENV']):
             with self.assertRaises(ValueError):
                 build_env(bad)
+
+
+class MacSigningTests(unittest.TestCase):
+    def test_host_package_cache_tracks_signing_identity_and_signing_script(self):
+        files = {'host/package.mjs': b'packager', 'scripts/release/sign-desktop-helper.mjs': b'old signer'}
+        unsigned = host_package_key(files, 'code', 'darwin-arm64', {})
+        env = {'BYCODA_MACOS_SIGNING_IDENTITY': 'Developer ID Application: Test'}
+        signed = host_package_key(files, 'code', 'darwin-arm64', env)
+        self.assertNotEqual(unsigned, signed)
+        self.assertEqual(signed, host_package_key(files, 'code', 'darwin-arm64', {
+            'APPLE_SIGNING_IDENTITY': env['BYCODA_MACOS_SIGNING_IDENTITY']}))
+        files['scripts/release/sign-desktop-helper.mjs'] = b'new signer'
+        self.assertNotEqual(signed, host_package_key(files, 'code', 'darwin-arm64', env))
+
+    def test_configured_keychain_unlock_keeps_subprocess_failures_private(self):
+        env = {'BYCODA_MACOS_SIGNING_KEYCHAIN': '/private/release.keychain-db',
+               'BYCODA_MACOS_SIGNING_PASSWORD_FILE': '/private/password'}
+        with patch.object(pathlib.Path, 'lstat', return_value=SimpleNamespace(st_mode=0o100600)), \
+             patch.object(pathlib.Path, 'read_text', return_value='test-keychain-password\n'), \
+             patch('local_update.subprocess.run', return_value=SimpleNamespace(returncode=0)) as run:
+            unlock_macos_signing_keychain(env)
+            self.assertEqual(run.call_args.args[0], [
+                '/usr/bin/security', 'unlock-keychain', '-p', 'test-keychain-password',
+                '/private/release.keychain-db'])
+            self.assertFalse(run.call_args.kwargs['check'])
+            run.side_effect = subprocess.TimeoutExpired(run.call_args.args[0], 20)
+            with self.assertRaisesRegex(RuntimeError, '^Could not unlock the configured macOS signing keychain$'):
+                unlock_macos_signing_keychain(env)
+
+    def test_rejects_incomplete_or_nonprivate_unlock_configuration(self):
+        with patch('local_update.subprocess.run') as run:
+            unlock_macos_signing_keychain({})
+            with self.assertRaisesRegex(ValueError, 'Configure both'):
+                unlock_macos_signing_keychain({'BYCODA_MACOS_SIGNING_KEYCHAIN': '/private/keychain'})
+            with patch.object(pathlib.Path, 'lstat', return_value=SimpleNamespace(st_mode=0o100644)):
+                with self.assertRaisesRegex(RuntimeError, 'private regular file'):
+                    unlock_macos_signing_keychain({
+                        'BYCODA_MACOS_SIGNING_KEYCHAIN': '/private/keychain',
+                        'BYCODA_MACOS_SIGNING_PASSWORD_FILE': '/private/password'})
+            run.assert_not_called()
 
 
 class LocalUpdateTests(unittest.TestCase):

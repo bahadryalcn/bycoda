@@ -30,6 +30,11 @@ type Ports = {
   outsideScope?: <T>(work: () => Promise<T>) => Promise<T>;
 };
 const packaged = (name: string) => join(dirname(fileURLToPath(import.meta.url)), name);
+const bundledAgentDesktop = () => readDesktopHelperBundle(packaged("agent-desktop"));
+const readAgentDesktop = async () =>
+  process.platform === "darwin"
+    ? ((await bundledAgentDesktop()) ?? readDesktopHelper())
+    : ((await readDesktopHelper()) ?? bundledAgentDesktop());
 const cuaPorts: Ports = {
   read: async () => (await readCuaDriver()) ?? (await readCuaDriverBundle(packaged("cua-driver"))),
   prepare: (options) =>
@@ -74,11 +79,7 @@ class HelperSlot {
     };
   }
   private async refresh() {
-    const prepared = await (
-      this.ports.read ??
-      (async () =>
-        (await readDesktopHelper()) ?? (await readDesktopHelperBundle(packaged("agent-desktop"))))
-    )();
+    const prepared = await (this.ports.read ?? readAgentDesktop)();
     if (prepared) this.state = this.prepared(prepared);
     else if (this.state.phase === "ready")
       this.state = {

@@ -52,6 +52,14 @@ SignTool and private-key access are required only when signing is configured.
 Without that identity, local packages remain unsigned. The coordinator invalidates
 the relevant package caches when launcher source or signing identity changes.
 
+On macOS, use one stable `BYCODA_MACOS_SIGNING_IDENTITY` for the app and
+the Host desktop helpers. Signed Host builds prepare and include the pinned
+desktop helpers. The Host package cache includes the signing identity.
+For a separate signing keychain, configure `BYCODA_MACOS_SIGNING_KEYCHAIN`
+and `BYCODA_MACOS_SIGNING_PASSWORD_FILE` on the Mac worker. Keep the
+password in a private regular file on that machine. The worker unlocks it
+before signing each rebuilt component.
+
 On Windows, if the global pnpm executable differs from the pinned version, the
 worker can select an already provisioned exact-version executable from pnpm's
 package-manager store. It validates package metadata and the executable, changes
