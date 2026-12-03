@@ -126,7 +126,8 @@
   .unknown {
     /* A loading loop, not a state change: one sweep per pulse period (the 160ms transition
        duration made the segment flicker across the track). */
-    animation: progress-wait var(--motion-pulse-duration, 1.8s) ease-in-out 12;
+    animation: progress-wait var(--motion-pulse-duration, 1.8s)
+      var(--motion-step-progress, ease-in-out) 12;
   }
   :global(html[data-decorative-motion="off"]) .unknown {
     animation: none;

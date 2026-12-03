@@ -1,0 +1,23 @@
+/*
+ * Stepped looping motion, opt-in and off by default.
+ *
+ * A smooth loop repaints once per display frame; steps() repaints a fixed number of times per
+ * cycle at any refresh rate. Each looping rule reads its role below with today's easing as the
+ * fallback, so nothing changes while the switch is off. Counts are per keyframe segment.
+ *
+ * Switches on the root element (see decorativeMotion.ts for the second one):
+ *   data-motion-stepped="on"               step the loops
+ *   data-motion-stepped-high-refresh="on"  with stepping on, keep CSS decorations running on
+ *                                          120 Hz and faster displays
+ */
+:root[data-motion-stepped="on"] {
+  --motion-step-spin: steps(21); /* 700 ms turn, 30 a second */
+  --motion-step-pulse: steps(22); /* 0.9 s segments, 24 a second */
+  --motion-step-ping: steps(40); /* 1.68 s growth, 24 a second */
+  --motion-step-blink: steps(4); /* 0.14 s lid segments, 30 a second */
+  --motion-step-progress: steps(54); /* 1.8 s travel, 30 a second */
+  --motion-step-shimmer: steps(40); /* 1.35 s travel, 30 a second */
+  --motion-step-breathe: steps(24); /* 1.4 s segments, 17 a second */
+  --motion-step-record: steps(17); /* 0.7 s segments, 24 a second */
+  --motion-step-pending: steps(12); /* 0.5 s segments, 24 a second */
+}
