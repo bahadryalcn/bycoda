@@ -14,7 +14,10 @@ const mocks = vi.hoisted(() => ({
   release: vi.fn(async (_lease: string) => undefined),
   mapped: vi.fn((_path: string): string | undefined => undefined),
 }));
-vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (path: string) => `asset:${path}` }));
+vi.mock("@tauri-apps/api/core", () => ({
+  convertFileSrc: (path: string) => `asset:${path}`,
+  isTauri: () => false,
+}));
 vi.mock("../../../shared/lib/remoteExplorerPaths", () => ({ localExplorerPath: mocks.mapped }));
 vi.mock("../../../platform/tauri/fs", () => ({
   basename: (path: string) => path.split("/").at(-1),

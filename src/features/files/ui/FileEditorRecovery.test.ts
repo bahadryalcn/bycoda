@@ -23,6 +23,19 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
   isTauri: () => true,
   invoke: (command: string, args?: unknown) => ports.invoke(command, args),
 }));
+// Visibility watchers (a state illustration) read and follow the native window state.
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({
+    label: "main",
+    onResized: async () => () => {},
+    onFocusChanged: async () => () => {},
+    isMaximized: async () => false,
+    isFullscreen: async () => false,
+    isVisible: async () => true,
+    isMinimized: async () => false,
+    isFocused: async () => true,
+  }),
+}));
 vi.mock("../data/editorDraftRecovery", () => ({
   readEditorDraftRecovery: (...args: unknown[]) => ports.readRecovery(...args),
 }));

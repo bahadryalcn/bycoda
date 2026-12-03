@@ -5,7 +5,10 @@ import { expect, it, vi } from "vitest";
 import { LocalMedia } from "./LocalMedia";
 import { MediaVisibilityContext } from "../../files/model/mediaVisibility";
 
-vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (path: string) => `asset:${path}` }));
+vi.mock("@tauri-apps/api/core", () => ({
+  convertFileSrc: (path: string) => `asset:${path}`,
+  isTauri: () => false,
+}));
 vi.mock("../../../platform/tauri/fs", () => ({
   basename: (path: string) => path.split(/[\\/]/).pop() ?? "",
   prepareLocalFile: vi.fn(async (path: string) => path),

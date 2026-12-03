@@ -69,10 +69,11 @@ beforeEach(() => {
     class {
       constructor(
         private callback: IntersectionObserverCallback,
-        private options: IntersectionObserverInit,
+        // Visibility watchers (a state illustration) observe without options.
+        private options?: IntersectionObserverInit,
       ) {}
       observe(target: Element) {
-        if (this.options.rootMargin !== "100% 0px") return;
+        if (this.options?.rootMargin !== "100% 0px") return;
         const notify = (visible: boolean) =>
           this.callback([{ isIntersecting: visible } as IntersectionObserverEntry], this as never);
         observers.push({ target, notify });

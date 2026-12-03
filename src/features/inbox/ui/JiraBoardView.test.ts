@@ -8,7 +8,7 @@ import type { JiraBoardIssue } from "../model/jiraBoard";
 import { setLanguagePreference } from "../../../shared/i18n";
 import { saveAllowedJiraBoardIds, saveHiddenJiraProjectIds } from "../model/jira";
 const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
-vi.mock("@tauri-apps/api/core", () => ({ invoke }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke, isTauri: () => false }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 const issue: JiraBoardIssue = {
   provider: "jira",

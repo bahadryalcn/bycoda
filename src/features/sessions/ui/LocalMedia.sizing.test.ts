@@ -4,7 +4,10 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { LocalMedia } from "./LocalMedia";
 
-vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (path: string) => `asset:${path}` }));
+vi.mock("@tauri-apps/api/core", () => ({
+  convertFileSrc: (path: string) => `asset:${path}`,
+  isTauri: () => false,
+}));
 vi.mock("../../../platform/tauri/fs", () => ({
   basename: (path: string) => path.split("/").pop() ?? "",
   prepareLocalFile: async (path: string) => path,

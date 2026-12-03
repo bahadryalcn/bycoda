@@ -20,7 +20,7 @@ const { invoke, convertFileSrc, urlFormat } = vi.hoisted(() => {
     }),
   };
 });
-vi.mock("@tauri-apps/api/core", () => ({ invoke, convertFileSrc }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke, convertFileSrc, isTauri: () => false }));
 
 it("closes the original attempt token when creation reply is lost", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
