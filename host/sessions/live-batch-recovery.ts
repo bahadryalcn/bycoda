@@ -19,8 +19,6 @@ export interface LiveBatch {
    * on its own: memory and subscribers get it, SQLite only with the next persisted event.
    */
   volatile?: boolean;
-  /** Live output saves since the last save that was written. */
-  liveRevisions?: number;
   /** Per running tool call, the tool fields an output-only update leaves alone (no output). */
   toolBaselines?: Map<string, Extract<HarnessEvent, { type: "tool.updated" }>>;
 }

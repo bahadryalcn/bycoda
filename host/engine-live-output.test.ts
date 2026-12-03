@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { HarnessEvent } from "../src/integrations/harness/core/types";
 import { cleanups, setup } from "./engine-support/engine.test-support";
-import { RECOVERY_REVISION_GAP } from "./engine-support/event-batch";
+import { RECOVERY_REVISION_GAP, UNWRITTEN_REVISION_LIMIT } from "./storage/session-revision";
 import { HostEngine } from "./engine";
 import { HostStore } from "./store";
 import type { LiveBatch } from "./sessions/live-batch-recovery";
@@ -282,6 +282,44 @@ it("releases a tool's live state when the tool and the turn end", async () => {
   await engine.waitForRun(id, receipt.runId);
   expect(liveOf(engine, id)).toBeUndefined();
   expect(turns).toHaveLength(1);
+});
+
+it("never lets a session run more revisions ahead of SQLite than crash recovery skips", async () => {
+  const { store, id } = await setup();
+  const stored = async () =>
+    Number(
+      (
+        await store.db.scope(() =>
+          store.db.prepare("SELECT revision FROM session_state WHERE id=?").get(id),
+        )
+      )?.revision,
+    );
+  let value = await store.session(id);
+  const save = async (options: { volatile?: boolean; deferred?: boolean }) => {
+    value = await store.save(
+      { ...value, revision: value.revision + 1, updatedAt: Date.now() },
+      { type: "events", events: [] },
+      options,
+    );
+  };
+  // Healthy storage: the save past the limit writes what memory holds, whatever kind of
+  // unwritten save (live output or a streamed delta waiting for its checkpoint) came before.
+  for (let index = 0; index < UNWRITTEN_REVISION_LIMIT + 10; index++) {
+    await save(index % 7 ? { volatile: true } : { deferred: true });
+    expect(value.revision - (await stored())).toBeLessThanOrEqual(UNWRITTEN_REVISION_LIMIT);
+  }
+  // Failing storage: memory stops at the limit instead of running on past what recovery skips.
+  const db = store.db as unknown as { batchWrites(...args: unknown[]): Promise<unknown> };
+  vi.spyOn(db, "batchWrites").mockRejectedValue(new Error("disk I/O error"));
+  let refused = 0;
+  for (let index = 0; index < UNWRITTEN_REVISION_LIMIT + 10; index++)
+    await save({ volatile: true }).catch(() => refused++);
+  expect(refused).toBeGreaterThan(0);
+  expect((await store.session(id)).revision - (await stored())).toBeLessThanOrEqual(
+    UNWRITTEN_REVISION_LIMIT,
+  );
+  expect(RECOVERY_REVISION_GAP).toBeGreaterThan(UNWRITTEN_REVISION_LIMIT);
+  vi.restoreAllMocks();
 });
 
 it("reloads a session left mid-command by a crash consistently", async () => {
