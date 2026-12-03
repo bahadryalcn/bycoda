@@ -1177,3 +1177,20 @@ for (const theme of ["light", "dark"])
         .toMatch(/^(rgba\(0, 0, 0, 0\)|oklab\(0 0 0 \/ 0\))$/);
     });
   }
+test("service actions carry the connection state and keep account and failure details", async ({
+  page,
+}) => {
+  const settings = "/tests/browser/settings/settings.html?section=integrations&lang=en";
+  await page.goto(settings);
+  const jira = page.locator('[data-service="jira"]');
+  await expect(jira.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
+  await expect(jira.getByText("Not connected", { exact: true })).toHaveCount(0);
+  const email = page.locator('[data-service="email"]');
+  await expect(email.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  await expect(email.getByText("Check failed", { exact: true })).toBeVisible();
+
+  await page.goto(`${settings}&collectionMessaging=1`);
+  await expect(email.getByRole("button", { name: "Manage", exact: true })).toBeVisible();
+  await expect(email.getByText("Work email", { exact: true })).toBeVisible();
+  await expect(email.getByText("Connected", { exact: true })).toHaveCount(0);
+});

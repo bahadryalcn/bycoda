@@ -3,7 +3,7 @@ import { formatDate, t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { Heading } from "../../../shared/ui/Heading";
-import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
+import { InlineError } from "../../../shared/ui/InlineError";
 import { MoreHorizontal } from "../../../shared/ui/icons";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
@@ -180,13 +180,9 @@ export function UsageAccountRow({
         color={color}
       />
       {onSignIn ? (
-        <InlineMessage
-          tone="warning"
-          className="usage-account-error"
-          action={{ label: t("Sign in to {p0}", { p0: providerName }), onClick: onSignIn }}
-        >
-          {t("Signed out")}
-        </InlineMessage>
+        <div className="flex">
+          <Button onClick={onSignIn}>{t("Sign in to {p0}", { p0: providerName })}</Button>
+        </div>
       ) : usageRenewalPending(limits) ? (
         <Text as="p" size="caption" tone="secondary">
           {t("Usage updates the next time this account is used.")}
