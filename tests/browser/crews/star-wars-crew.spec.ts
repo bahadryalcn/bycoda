@@ -505,7 +505,14 @@ test("settings switch crew themes and color fills track context through compacti
   const scene = page.locator("[data-live-scene] .crew-scene");
   await expect(scene).toHaveAttribute("data-theme", "classic");
   await page.getByText("Crew settings", { exact: true }).click();
-  await page.getByRole("radio", { name: "Star Wars", exact: true }).click();
+  const chooseTheme = async (name: string) => {
+    await page.getByRole("button", { name: /^Crew theme: /u }).click();
+    await page
+      .getByRole("listbox", { name: "Crew theme", exact: true })
+      .getByRole("option", { name, exact: true })
+      .click();
+  };
+  await chooseTheme("Star Wars");
   await expect(scene).toHaveAttribute("data-theme", "star-wars");
   await expect(scene).toHaveAttribute("data-art-status", "ready");
   await expect(
@@ -569,7 +576,7 @@ test("settings switch crew themes and color fills track context through compacti
   await expect(scene).toHaveAttribute("data-art-status", "ready");
   await expect(page.locator("[data-live-scene] .crew-scene__meter")).toHaveCount(0);
   await page.getByText("Crew settings", { exact: true }).click();
-  await page.getByRole("radio", { name: "Classic crew", exact: true }).click();
+  await chooseTheme("Classic crew");
   await expect(scene).toHaveAttribute("data-theme", "classic");
   await expect(page.locator('[data-live-scene] .crew-scene__label[data-age="3"]')).toHaveCount(6);
   // The same stored setting event updates existing panes without a remount.

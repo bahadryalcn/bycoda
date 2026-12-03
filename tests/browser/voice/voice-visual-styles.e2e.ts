@@ -515,7 +515,8 @@ for (const [theme, width] of workViewports)
     const thinking = await check("thinking", true);
     expect(thinking[1]).not.toBe(listening[1]);
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.playback(true));
-    await expect(orb).toHaveAttribute("data-state", "thinking");
+    // A realtime reply streams audio while its response is still open: audible speech wins.
+    await expect(orb).toHaveAttribute("data-state", "assistant");
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.state("listening"));
     const reply = await check("assistant", true);
     expect(reply[1]).not.toBe(thinking[1]);
@@ -1436,10 +1437,11 @@ for (const [theme, width] of workViewports) {
     await expect(read).toBeEnabled();
     await panel.screenshot({ path: join(directory, `${theme}-${width}-composed.png`) });
 
-    // Choose in a Select, switch a segmented control and type, then press the button.
+    // Choose in two Selects (a presented segmented field renders as one) and type, then press the button.
     await results.getByRole("button", { name: /Period/ }).click();
     await page.getByRole("option", { name: "Last 30 days" }).click();
-    await results.getByRole("radio", { name: "Tokens" }).click();
+    await results.getByRole("button", { name: /Metric/ }).click();
+    await page.getByRole("option", { name: "Tokens" }).click();
     await results.getByLabel("Note").fill("typed note");
     const originalWidth = (await results.boundingBox())!.width;
     await results.getByRole("button", { name: "Maximize panel" }).click();

@@ -2190,9 +2190,21 @@ test("chat edits model settings from one panel at narrow and wide sizes", async 
     await settingsColumn
       .locator('[data-setting-id] [role="radiogroup"]')
       .evaluateAll((groups) => groups.map((group) => group.getAttribute("aria-label"))),
-  ).toEqual(["Reasoning", "Service tier"]);
+  ).toEqual(["Reasoning"]);
+  // Service tier is a short fixed list shown as a Select in the panel.
+  const tier = (value: string) =>
+    settingsColumn.getByRole("button", { name: `Service tier: ${value}`, exact: true });
+  const chooseTier = async (from: string, to: string) => {
+    await tier(from).click();
+    await page
+      .getByRole("listbox", { name: "Service tier", exact: true })
+      .getByRole("option", { name: to, exact: true })
+      .click();
+    await expect(panel).toBeVisible();
+    await expect(tier(to)).toBeVisible();
+  };
   await expect(option("Reasoning", "Medium")).toHaveAttribute("aria-checked", "true");
-  await expect(option("Service tier", "Standard")).toHaveAttribute("aria-checked", "true");
+  await expect(tier("Standard")).toBeVisible();
   // Claude-only rows stay off Codex; the cross-provider delegation rows live on the Agents tab.
   await expect(setting("Subagent model policy")).toHaveCount(0);
   await expect(setting("Advisor")).toHaveCount(0);
@@ -2205,15 +2217,15 @@ test("chat edits model settings from one panel at narrow and wide sizes", async 
   await expect(setting("Subagent model policy")).toHaveCount(0);
   await panel.getByRole("tab", { name: "Settings", exact: true }).click();
   await choose("Reasoning", "High");
-  await choose("Service tier", "Fast");
+  await openPanel();
+  await chooseTier("Standard", "Fast");
   await page.keyboard.press("Escape");
   await expect(main).toContainText("High");
   await expect(page.getByTestId("choice")).toContainText('"serviceTier":"fast"');
   await page.setViewportSize({ width: 1280, height: 800 });
   await openPanel();
-  await choose("Service tier", "Ultrafast");
+  await chooseTier("Fast", "Ultrafast");
   await expect(page.getByTestId("choice")).toContainText('"serviceTier":"ultrafast"');
-  await expect(option("Service tier", "Ultrafast")).toHaveAttribute("aria-checked", "true");
   await page.screenshot({
     path: testInfo.outputPath("chat-codex-ultrafast-dark.png"),
     animations: "disabled",
