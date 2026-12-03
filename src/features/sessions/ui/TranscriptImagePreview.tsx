@@ -6,8 +6,7 @@ import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { Check, Copy, ExternalLink, FolderOpen } from "../../../shared/ui/icons";
 import { ImageLightbox } from "../../../shared/ui/ImageLightbox";
 import { MediaToolbarButton } from "../../../shared/ui/MediaToolbar";
-import { Modal } from "../../../shared/ui/Modal";
-import { InlineError } from "../../../shared/ui/InlineError";
+import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
 import { lazySurface } from "../../../shared/ui/lazySurface";
 import { copyText } from "../../../platform/tauri/clipboard";
@@ -33,144 +32,127 @@ export function isTranscriptImagePath(path: string): boolean {
   return PREVIEW_IMAGE.test(path.trim());
 }
 
+function isTranscriptMediaPath(path: string): boolean {
+  return isTranscriptImagePath(path) || mediaKind(path) !== null;
+}
+
+function comparablePath(path: string): string {
+  return path.trim().replace(/\\/g, "/").replace(/^\.\//, "");
+}
+
+/** A message's inline path (often relative) names the file the click opened (often resolved). */
+function namesSameFile(inline: string, opened: string): boolean {
+  const a = comparablePath(inline);
+  const b = comparablePath(opened);
+  return a === b || b.endsWith(`/${a}`);
+}
+
+export type TranscriptMediaList = { items: string[]; index: number };
+
 /**
- * Images and videos that a transcript opens go to their media dialog first. Other files
- * follow the caller's file routing. Ctrl/Cmd+click skips the dialog. The transcript root reports each click's modifiers
- * through `noteClick` (capture phase, before the row's own handler runs), because the file
- * handlers receive only a path.
+ * The previewable media (images, videos, audio) of the one message holding `from`, in
+ * reading order, with the opened `target` at its place. Media outside that message never
+ * joins the list; a target the message does not show inline opens alone.
+ */
+export function messageMediaList(from: Element | null, target: string): TranscriptMediaList {
+  const message = from?.closest("[data-selectable-agent-response]");
+  const inline = message
+    ? [
+        ...new Set(
+          [...message.querySelectorAll("[data-local-media]")].map(
+            (element) => element.getAttribute("data-local-media") ?? "",
+          ),
+        ),
+      ].filter(isTranscriptMediaPath)
+    : [];
+  const index = inline.findIndex((path) => namesSameFile(path, target));
+  if (index < 0) return { items: [target], index: 0 };
+  inline[index] = target;
+  return { items: inline, index };
+}
+
+/**
+ * Images, videos and audio that a transcript opens go to the media dialog first, where
+ * Left/Right step through the other media of the same message. Other files follow the
+ * caller's file routing. Ctrl/Cmd+click skips the dialog. The transcript root reports each
+ * click's modifiers and target through `noteClick` (capture phase, before the row's own
+ * handler runs), because the file handlers receive only a path.
  */
 export function useTranscriptImageOpen(
   cwd: string | undefined,
   onOpenFile: ((path: string) => void) | undefined,
 ) {
-  const [path, setPath] = useState<string | null>(null);
+  const [list, setList] = useState<TranscriptMediaList | null>(null);
   const directUntil = useRef(0);
+  const clicked = useRef<Element | null>(null);
   const openTarget = useStableCallback((target: string, ...rest: unknown[]) => {
-    if (
-      (!isTranscriptImagePath(target) && mediaKind(target) !== "video") ||
-      performance.now() < directUntil.current
-    ) {
+    if (!isTranscriptMediaPath(target) || performance.now() < directUntil.current) {
       // Markdown links also pass editor navigation: forward everything unchanged.
       (onOpenFile as (...args: unknown[]) => void)(target, ...rest);
       return;
     }
-    setPath(target);
+    setList(messageMediaList(clicked.current, target));
   });
   const open = onOpenFile ? openTarget : undefined;
-  const noteClick = useStableCallback((event: { ctrlKey: boolean; metaKey: boolean }) => {
-    // Markdown links resolve their path asynchronously, so the modifier stays valid for a moment.
-    directUntil.current = event.ctrlKey || event.metaKey ? performance.now() + 1000 : 0;
-  });
+  const noteClick = useStableCallback(
+    (event: { ctrlKey: boolean; metaKey: boolean; target?: EventTarget | null }) => {
+      // Markdown links resolve their path asynchronously, so the modifier stays valid for a moment.
+      directUntil.current = event.ctrlKey || event.metaKey ? performance.now() + 1000 : 0;
+      clicked.current = event.target instanceof Element ? event.target : null;
+    },
+  );
+  const path = list?.items[list.index];
   const preview: ReactNode =
-    path !== null && onOpenFile ? (
-      <TranscriptMediaPreview
-        key={path}
+    list && path !== undefined && onOpenFile ? (
+      <TranscriptImagePreview
         path={path}
         cwd={cwd}
-        onClose={() => setPath(null)}
+        navigation={
+          list.items.length > 1
+            ? {
+                index: list.index,
+                count: list.items.length,
+                onNavigate: (index) => setList({ ...list, index }),
+              }
+            : undefined
+        }
+        onClose={() => setList(null)}
         onOpenTab={() => onOpenFile(path)}
       />
     ) : null;
   return { open, noteClick, preview };
 }
 
-function TranscriptMediaPreview(props: Parameters<typeof TranscriptImagePreview>[0]) {
-  return mediaKind(props.path) === "video" ? (
-    <TranscriptVideoPreview key={`${props.cwd ?? ""}:${props.path}`} {...props} />
-  ) : (
-    <TranscriptImagePreview {...props} />
-  );
-}
-
-/** Uses the existing player and native file grants; closing unmounts and pauses playback. */
-function TranscriptVideoPreview({
-  path,
-  cwd,
-  onClose,
-  onOpenTab,
-}: Parameters<typeof TranscriptImagePreview>[0]) {
-  const t = useT();
-  const [attempt, setAttempt] = useState(0);
-  const [source, setSource] = useState<{ path: string } | { error: string }>();
-  useEffect(() => {
-    let cancelled = false;
-    void (cwd ? resolveFileOpenRequest(cwd, path) : Promise.resolve(path)).then(
-      (resolved) => {
-        if (!cancelled) setSource({ path: resolved });
-      },
-      (reason: unknown) => {
-        if (!cancelled) setSource({ error: errorText(reason) });
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [cwd, path, attempt]);
-  return (
-    <Modal
-      padding="none"
-      title={basename(path)}
-      onClose={onClose}
-      size="xl"
-      fitViewport
-      expandable
-      height="tall"
-      toolbar={
-        <MediaToolbarButton
-          label={t("Open in new tab")}
-          onClick={() => {
-            onClose();
-            window.setTimeout(onOpenTab, 0);
-          }}
-        >
-          <ExternalLink className="icon-sm" aria-hidden />
-        </MediaToolbarButton>
-      }
-    >
-      <div className="h-full min-h-0">
-        {!source ? (
-          <SurfaceLoading />
-        ) : "path" in source ? (
-          <MediaView path={source.path} />
-        ) : (
-          <div className="p-3">
-            <InlineError
-              retry={{
-                label: t("Retry"),
-                onRetry: () => {
-                  setSource(undefined);
-                  setAttempt((value) => value + 1);
-                },
-              }}
-            >
-              {t("Could not read {p0}: {p1}", { p0: basename(path), p1: source.error })}
-            </InlineError>
-          </div>
-        )}
-      </div>
-    </Modal>
-  );
-}
-
 type LoadState =
   | { status: "loading" }
+  /** `url` is the image's blob URL, or a player's resolved file path. */
   | { status: "ready"; url: string }
   | { status: "error"; detail?: string; file: string };
 
 type ImageLoad = { cancelled: boolean; created?: string };
 
-/** Reads and decodes the image; lives outside the component so its `try` stays out of render code. */
+/**
+ * Resolves the file and, for an image, reads and decodes it; a video or audio file is
+ * streamed by its player instead. Lives outside the component so its `try` stays out of
+ * render code.
+ */
 async function loadTranscriptImage(
   load: ImageLoad,
   path: string,
   cwd: string | undefined,
+  player: boolean,
   setResolved: (file: string) => void,
   setState: (state: LoadState) => void,
 ): Promise<void> {
   let file = path;
   try {
     file = cwd ? await resolveFileOpenRequest(cwd, path) : path;
-    if (!load.cancelled) setResolved(file);
+    if (load.cancelled) return;
+    setResolved(file);
+    if (player) {
+      setState({ status: "ready", url: file });
+      return;
+    }
     const bytes = await readBinaryFile(file);
     if (load.cancelled) return;
     const mime = sniffDocumentImageMime(file, bytes);
@@ -188,17 +170,20 @@ async function loadTranscriptImage(
 }
 
 /**
- * The shared image dialog for one transcript file: zoom and pan come from `ImageLightbox`;
- * this adds the file actions (reveal, open in a tab, copy path) and the honest unreadable state.
+ * The shared media dialog for one transcript file: zoom and pan come from `ImageLightbox`,
+ * videos and audio play in the existing player (closing unmounts and pauses it); this adds
+ * the file actions (reveal, open in a tab, copy path) and the honest unreadable state.
  */
 export function TranscriptImagePreview({
   path,
   cwd,
+  navigation,
   onClose,
   onOpenTab,
 }: {
   path: string;
   cwd: string | undefined;
+  navigation?: { index: number; count: number; onNavigate: (index: number) => void };
   onClose: () => void;
   onOpenTab: () => void;
 }) {
@@ -206,17 +191,26 @@ export function TranscriptImagePreview({
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [resolved, setResolved] = useState(path);
+  // Stepping to another file starts from its own loading state, never the previous file's.
+  const [shown, setShown] = useState(path);
+  if (shown !== path) {
+    setShown(path);
+    setState({ status: "loading" });
+    setResolved(path);
+  }
+  const player = mediaKind(path) !== null;
   const reveal = useCopyFeedback({ resetKeys: [path] });
   const copied = useCopyFeedback({ resetKeys: [path] });
 
   useEffect(() => {
+    // Loads the shown file; the cleanup drops a late reply and the image's blob.
     const load: ImageLoad = { cancelled: false };
-    void loadTranscriptImage(load, path, cwd, setResolved, setState);
+    void loadTranscriptImage(load, path, cwd, player, setResolved, setState);
     return () => {
       load.cancelled = true;
       if (load.created) URL.revokeObjectURL(load.created);
     };
-  }, [cwd, path, attempt]);
+  }, [cwd, path, player, attempt]);
 
   const remote = resolved.startsWith(REMOTE_PATH_PREFIX) || !!cwd?.startsWith(REMOTE_PATH_PREFIX);
   const localRevealPath = useLocalExplorerPath(resolved);
@@ -277,9 +271,22 @@ export function TranscriptImagePreview({
 
   return (
     <ImageLightbox
-      src={state.status === "ready" ? state.url : ""}
+      src={state.status === "ready" && !player ? state.url : ""}
       resetKey={path}
       alt={name}
+      navigation={navigation}
+      stage={
+        player && state.status === "ready" ? (
+          <div
+            {...surfaceAttributes(
+              { frame: "card", radius: "card" },
+              "h-full w-full max-w-[80rem] overflow-hidden",
+            )}
+          >
+            <MediaView key={state.url} path={state.url} />
+          </div>
+        ) : undefined
+      }
       loading={state.status === "loading"}
       error={
         state.status !== "error"

@@ -209,7 +209,7 @@ export function GeneratedImage({
                   className={
                     generation || gallery
                       ? "block size-full object-contain"
-                      : "mx-auto block h-auto w-auto max-h-[min(50dvh,480px)] max-w-full object-contain"
+                      : "mx-auto block h-auto w-auto max-h-[min(45dvh,22rem)] max-w-full object-contain"
                   }
                 />
               </Button>

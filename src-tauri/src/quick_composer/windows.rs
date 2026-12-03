@@ -51,6 +51,8 @@ pub(super) fn capture_screenshot() -> Result<Option<String>, String> {
                 &encoded,
             ])
             .env("BYCODA_CAPTURE_PATH", &path)
+            // PowerShell 7's inherited module paths leave Add-Type unrecognized in 5.1.
+            .env_remove("PSModulePath")
             .creation_flags(0x08000000),
         Duration::from_secs(120),
     );

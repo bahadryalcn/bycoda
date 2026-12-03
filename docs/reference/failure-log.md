@@ -28,6 +28,17 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
   `releases.md`, "Local frozen-package acceptance") before tagging. CI does not
   run the packaged application.
 
+### Host upgrade fails with "...ogram. Check the spelling of the name"
+
+- **What happened:** A desktop started from PowerShell 7 passed its
+  `PSModulePath` to the Windows PowerShell 5.1 Host installer, which then could
+  not load `Microsoft.PowerShell.Utility`: `Get-FileHash` was "not recognized".
+  The error record wrapped at the console width, so only its last fragment was
+  shown.
+- **Rule:** Start every `powershell.exe` with `PSModulePath` removed from its
+  environment, and report a script's failure through a `try/catch` that writes
+  `$_.Exception.Message` on one line instead of parsing the wrapped record.
+
 ### A stale candidate receipt
 
 - **What happened:** `gh run download` into a folder that already held an older

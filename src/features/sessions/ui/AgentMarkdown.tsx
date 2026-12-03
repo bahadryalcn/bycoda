@@ -285,7 +285,7 @@ const FileOpenContext = createContext<{
 
 const RemoteMediaContext = createContext<{ enabled: boolean; base?: string }>({ enabled: false });
 const LocalMediaContext = createContext(false);
-const InlineMediaShelfContext = createContext<HTMLSpanElement | null | undefined>(undefined);
+const InlineMediaShelfContext = createContext<HTMLDivElement | null | undefined>(undefined);
 const MarkdownLinkLabelContext = createContext(false);
 const MarkdownTableCopyContext = createContext(false);
 
@@ -1104,7 +1104,12 @@ function MarkdownFrameTag({ src, srcDoc, title }: ComponentProps<"iframe"> & { n
 
 /** A raw `<video>` or `<audio>` tag plays through the same local-file allowlist as an image. */
 function MarkdownMediaTag({ src, title, node }: { src?: string; title?: string; node?: unknown }) {
-  return <MarkdownImage src={src} alt={title} node={node} />;
+  const mediaShelf = useContext(InlineMediaShelfContext);
+  const media = <MarkdownImage src={src} alt={title} node={node} />;
+  if (mediaShelf !== undefined) {
+    return mediaShelf ? <Portal target={mediaShelf}>{media}</Portal> : null;
+  }
+  return media;
 }
 
 function MarkdownTable(props: ComponentProps<typeof defaultComponents.table>) {
@@ -1189,7 +1194,7 @@ function MarkdownParagraph({
   ...props
 }: ComponentProps<"p"> & { node?: HastElement }) {
   const localMedia = useContext(LocalMediaContext);
-  const [shelf, setShelf] = useState<HTMLSpanElement | null>(null);
+  const [shelf, setShelf] = useState<HTMLDivElement | null>(null);
   if (!localMedia) {
     return DefaultParagraph ? (
       <DefaultParagraph {...props}>{children}</DefaultParagraph>
@@ -1197,20 +1202,19 @@ function MarkdownParagraph({
       <p {...props}>{children}</p>
     );
   }
-  const content = (
+  return (
     <InlineMediaShelfContext.Provider value={shelf}>
-      {children}
-      <span
+      {DefaultParagraph ? (
+        <DefaultParagraph {...props}>{children}</DefaultParagraph>
+      ) : (
+        <p {...props}>{children}</p>
+      )}
+      <div
         ref={setShelf}
         data-inline-media-shelf
         className="mt-2 flex flex-wrap items-start gap-2 empty:hidden"
       />
     </InlineMediaShelfContext.Provider>
-  );
-  return DefaultParagraph ? (
-    <DefaultParagraph {...props}>{content}</DefaultParagraph>
-  ) : (
-    <p {...props}>{content}</p>
   );
 }
 
@@ -1219,7 +1223,7 @@ function MarkdownListItem({
   ...props
 }: ComponentProps<"li"> & { node?: HastElement }) {
   const localMedia = useContext(LocalMediaContext);
-  const [shelf, setShelf] = useState<HTMLSpanElement | null>(null);
+  const [shelf, setShelf] = useState<HTMLDivElement | null>(null);
   if (!localMedia) {
     return DefaultListItem ? (
       <DefaultListItem {...props}>{children}</DefaultListItem>
@@ -1230,7 +1234,7 @@ function MarkdownListItem({
   const content = (
     <InlineMediaShelfContext.Provider value={shelf}>
       {children}
-      <span
+      <div
         ref={setShelf}
         data-inline-media-shelf
         className="mt-2 flex flex-wrap items-start gap-2 empty:hidden"
