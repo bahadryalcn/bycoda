@@ -12,7 +12,6 @@ import { observeResize } from "../../shared/lib/observeResize";
 import { Button } from "../../shared/ui/Button";
 import { DropdownMenu, type DropdownMenuItem } from "../../shared/ui/DropdownMenu";
 import {
-  Bot,
   DashboardSquare,
   Globe,
   Inbox,
@@ -41,7 +40,6 @@ type SidebarToolOptions = {
   socialActive?: boolean;
   assistantActive?: boolean;
   onOpenInbox?: () => void;
-  onOpenCrews?: () => void;
   onOpenServers?: () => void;
   onOpenNotes?: () => void;
   onOpenTasks?: () => void;
@@ -49,7 +47,6 @@ type SidebarToolOptions = {
 };
 
 const inboxCommand = "App: Open Inbox";
-const crewsCommand = "App: Open Crews";
 const notesCommand = "App: Open Notes";
 const workCommand = "App: Open Tasks";
 
@@ -63,7 +60,6 @@ export function useSidebarTools({
   socialActive = false,
   assistantActive = false,
   onOpenInbox,
-  onOpenCrews,
   onOpenServers,
   onOpenNotes,
   onOpenTasks,
@@ -74,11 +70,19 @@ export function useSidebarTools({
   const socialBusy = useContext(SocialBusyContext);
   const assistantLabel = useAssistantRoomLabel();
   const inboxShortcut = useKeybindingShortcut(inboxCommand);
-  const crewsShortcut = useKeybindingShortcut(crewsCommand);
   const notesShortcut = useKeybindingShortcut(notesCommand);
   const workShortcut = useKeybindingShortcut(workCommand);
-  // Expanded and compact navigation follow the compact rail's original order.
+  // The owner's set and order, the same in the expanded sidebar, its header and the compact rail.
+  // Crews opens from its shortcut and the command palette, not from here.
   const tools: SidebarTool[] = [
+    {
+      id: "servers",
+      label: t("Servers"),
+      icon: Server,
+      active: serversActive,
+      available: Boolean(onOpenServers),
+      onSelect: onOpenServers,
+    },
     {
       id: "inbox",
       label: t("Inbox"),
@@ -91,24 +95,6 @@ export function useSidebarTools({
       guide: "rail-inbox",
       onSelect: onOpenInbox,
       onOpenContextMenu: onOpenInboxMenu,
-    },
-    {
-      id: "crews",
-      label: t("Crews"),
-      icon: Bot,
-      active: false,
-      available: Boolean(onOpenCrews),
-      command: crewsCommand,
-      shortcut: crewsShortcut,
-      onSelect: onOpenCrews,
-    },
-    {
-      id: "servers",
-      label: t("Servers"),
-      icon: Server,
-      active: serversActive,
-      available: Boolean(onOpenServers),
-      onSelect: onOpenServers,
     },
     {
       id: "notes",

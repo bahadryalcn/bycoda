@@ -19,7 +19,6 @@ function renderTools(options: Partial<Parameters<typeof useSidebarTools>[0]> = {
     const tools = useSidebarTools({
       cwd: "project",
       onOpenInbox: open,
-      onOpenCrews: open,
       onOpenServers: open,
       onOpenNotes: open,
       onOpenTasks: open,
@@ -40,9 +39,8 @@ function renderTools(options: Partial<Parameters<typeof useSidebarTools>[0]> = {
 it("uses the same tool membership and order in the expanded row and the compact rail", () => {
   const { expandedOrder, compactOrder } = renderTools();
   expect(compactOrder).toEqual([
-    "Inbox",
-    "Crews",
     "Servers",
+    "Inbox",
     "Notes",
     "Social Media",
     "Work",
@@ -57,7 +55,6 @@ it("omits gated tools and missing optional actions, keeping a gated active tool 
   features.tasks = false;
   try {
     const { expandedOrder, compactOrder } = renderTools({
-      onOpenCrews: undefined,
       onOpenServers: undefined,
       onOpenNotes: undefined,
       tasksActive: true,

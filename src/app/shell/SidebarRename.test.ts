@@ -9,7 +9,6 @@ import { formatReminderTime } from "../../features/sessions/model/sessionReminde
 import { HOVER_CARD_CLOSE_MS, TOOLTIP_DELAY_MS } from "../../shared/ui/Tooltip";
 import { Sidebar } from "./Sidebar";
 import { setSessionDeletionStatus } from "../../features/sessions/model/sessionDeletionStatus";
-import { OPEN_CREWS_PAGE_EVENT } from "../../features/crews/model/crewsPage";
 import { loadSessionFolders } from "../../features/sessions/model/sessionFolders";
 import {
   useProjectDiffStats,
@@ -2037,10 +2036,9 @@ describe("collapsed rail Inbox actions", () => {
     expect(workspace().getAttribute("aria-pressed")).toBe("true");
     act(() => workspace().click());
     expect(rail().querySelector('button[aria-label="Workspace"]')).not.toBeNull();
-    // Crews now shares the tool definition with the open sidebar, so its hint adds the shortcut.
     expect(
-      await tooltipText(rail().querySelector<HTMLElement>('button[aria-label="Crews"]')!),
-    ).toMatch(/^Crews.+E$/);
+      await tooltipText(rail().querySelector<HTMLElement>('button[aria-label="Social Media"]')!),
+    ).toBe("Social Media");
     const projects = rail().querySelector<HTMLElement>('button[aria-label="Projects and groups"]')!;
     expect(projects.getAttribute("aria-haspopup")).toBe("dialog");
     expect(await tooltipText(projects)).toBe("Projects and groups");
@@ -2049,20 +2047,14 @@ describe("collapsed rail Inbox actions", () => {
     expect(workspace().getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("opens the Crews page directly from the compact rail", async () => {
-    const openCrewsPage = vi.fn();
-    window.addEventListener(OPEN_CREWS_PAGE_EVENT, openCrewsPage, { once: true });
+  it("keeps Crews off the compact rail", async () => {
     props.projectRailOpen = false;
     props.onSelectProject = vi.fn();
     props.onOpenProject = vi.fn();
     await act(async () => render());
-    act(() =>
-      document
-        .querySelector<HTMLButtonElement>('[data-compact-project-rail] button[aria-label="Crews"]')!
-        .click(),
-    );
-    expect(openCrewsPage).toHaveBeenCalledOnce();
-    expect(document.querySelector("[data-compact-tools-flyout]")).toBeNull();
+    expect(
+      document.querySelector('[data-compact-project-rail] button[aria-label="Crews"]'),
+    ).toBeNull();
   });
 
   it("filters the session list inline and hands the query to shared search on demand", async () => {
@@ -2211,7 +2203,6 @@ describe("collapsed rail Inbox actions", () => {
       ),
     ).toEqual([
       "Inbox",
-      "Crews",
       "Notes",
       "Social Media",
       "Work",
@@ -2242,7 +2233,7 @@ describe("collapsed rail Inbox actions", () => {
 
     expect(rail.querySelector('button[aria-label="Tools"]')).toBeNull();
     expect(rail.querySelector('button[aria-label="Notes"]')).not.toBeNull();
-    for (const label of ["Crews", "Notes", "Social Media", "Work", "Assistant"]) {
+    for (const label of ["Notes", "Social Media", "Work", "Assistant"]) {
       expect(rail.querySelector(`button[aria-label="${label}"]`)?.textContent).toBe("");
     }
     // The Projects flyout searches its own list; it never opens a second project picker.
