@@ -62,6 +62,7 @@ import { sessionProviderHistory } from "../../features/sessions/model/sessionPro
 import { AssistantManagedBadge } from "../../features/sessions/ui/AssistantManagedBadge";
 import { BackgroundSessionMark } from "../../features/sessions/ui/BackgroundSessionMark";
 import { Badge } from "../../shared/ui/Badge";
+import { CountBadge } from "../../shared/ui/CountBadge";
 import { StatusDot } from "../../shared/ui/StatusDot";
 import { localReferenceForSession } from "../../features/sessions/model/localSessionNavigation";
 import { localSessionLinkFields } from "../../features/sessions/model/localSessionReference";
@@ -1097,31 +1098,17 @@ function SidebarComponent({
         />
       </>
     ) : null;
-  // The collapsed rail overlays the count on an icon, so it drops the spinner and uses the
-  // solid accent pill to stay legible and clear of the glyph.
-  const workingSessionsRailBadge =
-    workingSessionCount > 0 ? (
-      <>
-        <Badge
-          variant="count"
-          size="xs"
-          tone="accent"
-          solid
-          aria-hidden="true"
-          data-workspace-working-count
-        >
-          {workingSessionCount}
-        </Badge>
-        <LiveText
-          className="sr-only"
-          text={
+  // The collapsed rail overlays the shared icon count; its label describes the Workspace action.
+  const workingSessionsRail =
+    workingSessionCount > 0
+      ? {
+          badge: <CountBadge count={workingSessionCount} data-workspace-working-count="" />,
+          label:
             workingSessionCount === 1
               ? t("{p0} working session", { p0: workingSessionCount })
-              : t("{p0} working sessions", { p0: workingSessionCount })
-          }
-        />
-      </>
-    ) : null;
+              : t("{p0} working sessions", { p0: workingSessionCount }),
+        }
+      : undefined;
   const remoteExecutionCwd =
     remote.sessions.find((session) => session.id === activeRemoteId)?.cwd ??
     (activeSessionId ? remoteBindings.pendingWorktree(activeSessionId) : undefined) ??
@@ -4883,7 +4870,7 @@ function SidebarComponent({
           onPreviewSession={onPreviewSession}
           recoveryControl={recoveryControl}
           cwd={cwd}
-          workingSessionsBadge={workingSessionsRailBadge}
+          workingSessions={workingSessionsRail}
           recents={visibleRecents}
           tabShown={open}
           inboxUnseen={inboxUnseen}
@@ -5312,7 +5299,7 @@ function CompactProjectRail({
   lastSessionsOpen,
   recoveryControl,
   cwd,
-  workingSessionsBadge,
+  workingSessions,
   recents,
   tabShown,
   inboxUnseen,
@@ -5339,7 +5326,8 @@ function CompactProjectRail({
   onOpenLastSessions?: () => void;
   lastSessionsOpen?: boolean;
   cwd: string;
-  workingSessionsBadge?: ReactNode;
+  /** The working count on the Workspace action, and the localized total it stands for. */
+  workingSessions?: { badge: ReactNode; label: string };
   recoveryControl?: ReactNode;
   notificationTriggerRef?: (element: HTMLSpanElement | null) => void;
   recents: RecentProject[];
@@ -5458,7 +5446,8 @@ function CompactProjectRail({
           label={t("Workspace")}
           icon={Chatting}
           active={tabShown && workspaceActive && !lastSessionsOpen}
-          badge={workingSessionsBadge}
+          badge={workingSessions?.badge}
+          badgeLabel={workingSessions?.label}
           onClick={onOpenWorkspace}
         />
       </div>
@@ -5493,6 +5482,7 @@ function CompactRailAction({
   active = false,
   dot = false,
   badge,
+  badgeLabel,
   popup = false,
   onClick,
   onOpenContextMenu,
@@ -5504,7 +5494,10 @@ function CompactRailAction({
   icon: typeof PanelLeft;
   active?: boolean;
   dot?: boolean;
+  /** A CountBadge pinned to the icon corner; it is hidden from assistive technology. */
   badge?: ReactNode;
+  /** What the badge counts, announced live and read as the button's description. */
+  badgeLabel?: string;
   /** Opens a dialog anchored to the button: `active` means open, not pressed. */
   popup?: boolean;
   onClick?: (anchor: HTMLButtonElement) => void;
@@ -5513,12 +5506,14 @@ function CompactRailAction({
 }) {
   useLocale();
   const shortcut = useKeybindingShortcut(command ?? "");
+  const badgeLabelId = useId();
   const sharedProps = {
     variant: "ghost" as const,
     motion: "none" as const,
     ref,
     type: "button" as const,
     "aria-label": label,
+    "aria-describedby": badgeLabel ? badgeLabelId : undefined,
     ...(popup
       ? { "aria-haspopup": "dialog" as const, "aria-expanded": active, selected: active }
       : { "aria-pressed": active }),
@@ -5548,9 +5543,9 @@ function CompactRailAction({
   const marks = (
     <>
       {dot ? <StatusDot label={label} aria-hidden className="absolute right-1 top-1" /> : null}
-      {badge ? (
-        <span className="pointer-events-none absolute -right-1.5 -top-1.5 [&>span]:ml-0">
-          {badge}
+      {badgeLabel ? (
+        <span id={badgeLabelId} className="sr-only">
+          <LiveText text={badgeLabel} />
         </span>
       ) : null}
     </>
@@ -5565,6 +5560,7 @@ function CompactRailAction({
       disabledReason={disabledReason}
       shortcut={shortcut || undefined}
       tooltipSide="right"
+      badge={badge ?? undefined}
       className="relative shrink-0"
     >
       <Icon
