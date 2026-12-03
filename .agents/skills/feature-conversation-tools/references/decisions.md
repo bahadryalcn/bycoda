@@ -190,3 +190,16 @@ examples in the startup payload and discover the current inventory as needed.
 Implementation interpretation. Publish one search, describe and call contract
 across providers. Rank matches in the authenticated catalog, include usable
 schemas when they fit, and keep startup text to decisions that precede discovery.
+
+## Live tool output (2026-12-03)
+
+> Live tool output is not persisted; the final output is written once.
+
+Implementation interpretation. An output-only update of a running tool call
+(`isToolOutputOnlyUpdate`) updates the Host's in-memory session and its readers and
+wakes session streams once per flush window, but writes no event row, no block and
+no checkpoint. The next persisted event of the session, the tool's final update or
+shutdown carries the latest output. After uninterrupted live output one save is
+written per `LIVE_REVISION_LIMIT` revisions, and crash recovery skips
+`RECOVERY_REVISION_GAP` revisions and restamps every block, so a reader that saw
+lost revisions reloads. A crash mid-command may lose unwritten live output.
