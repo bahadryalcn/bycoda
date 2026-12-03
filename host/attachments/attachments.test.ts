@@ -623,3 +623,50 @@ it("ends a reference pass without reading tables once every candidate is in use"
   expect(resume).toEqual({ pending: false, scan: undefined });
   for (const id of ids) expect(readFileSync(attachmentPath(store, id), "utf8")).toBe("abc");
 });
+
+it("pages large rows in small queries and skips the derived search index", async () => {
+  // 25 session snapshots per query took 1 s in one worker request on a 700 MB database.
+  const directory = mkdtempSync(join(tmpdir(), "attachment-gc-large-"));
+  const store = new HostStore(join(directory, "host.db"));
+  cleanups.push(async () => {
+    await store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  await writeAttachmentChunk(store, {
+    id,
+    offset: 0,
+    size: 6,
+    data: Buffer.from("abc").toString("base64"),
+  });
+  await store.db.scope(async () => {
+    await store.db.exec(
+      `CREATE TABLE big_rows (value TEXT);
+       CREATE VIRTUAL TABLE IF NOT EXISTS session_search_fts USING fts5(text, session_id UNINDEXED, block_id UNINDEXED, role UNINDEXED, tokenize='trigram')`,
+    );
+    await store.db
+      .prepare("INSERT INTO big_rows VALUES (?)")
+      .runMany(Array.from({ length: 30 }, () => ["x".repeat(2 * 1024 * 1024)]));
+  });
+  const prepare = vi.spyOn(store.db, "prepare");
+  const future = Date.now() + 8 * 24 * 60 * 60 * 1000;
+  const resume: Parameters<typeof collectAttachmentGarbage>[7] = {};
+  do
+    await collectAttachmentGarbage(
+      store,
+      () => new Set<string>(),
+      future,
+      undefined,
+      new Set([id]),
+      undefined,
+      undefined,
+      resume,
+    );
+  while (resume.pending);
+  const paged = prepare.mock.calls.map(([sql]) => String(sql));
+  const limits = paged
+    .filter((sql) => sql.includes('FROM "big_rows"'))
+    .map((sql) => Number(/LIMIT (\d+)/.exec(sql)?.[1]));
+  expect(Math.min(...limits)).toBeLessThan(25);
+  expect(paged.some((sql) => sql.includes("session_search_fts"))).toBe(false);
+});
