@@ -143,6 +143,8 @@ function environmentRuntime() {
     unattributedChangeVersion: 0,
     db: {
       outsideScope: async (run: () => unknown) => await run(),
+      // The environment snapshot reads the provider defaults revision in a read scope.
+      readScope: async (run: () => unknown) => await run(),
       prepare: () => ({
         get: async (id: string) => {
           const projectId = state.sessionProjects.get(id);
@@ -224,6 +226,7 @@ it("publishes the whole project directory on the environment stream and keeps th
     expect(events).toHaveLength(1);
     expect(events[0]!.kind).toBe("snapshot");
     expect(events[0]!.data.projects).toEqual([{ id: "a", cwd: "/a", name: "A" }]);
+    expect(events[0]!.data.providerDefaultsVersion).toBe(0);
     expect(events[0]!.data.directory).toEqual({
       version: 1,
       privacyReady: true,
