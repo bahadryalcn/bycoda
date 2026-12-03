@@ -9,7 +9,7 @@ export function SidebarWorkspaceSwitcher({
 }: Omit<ComponentProps<typeof SidebarWorktreeSwitcher>, "projectLabel" | "projectIcon"> & {
   leading?: ReactNode;
 }) {
-  const project = useSessionProjectAppearance(props.cwd);
+  const project = useSessionProjectAppearance(props.cwd, "md");
   const picker = (
     <SidebarWorktreeSwitcher {...props} projectLabel={project.name} projectIcon={project.icon} />
   );
