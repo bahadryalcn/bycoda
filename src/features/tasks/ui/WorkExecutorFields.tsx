@@ -17,6 +17,7 @@ import type {
 import type { WorkExecutor, WorkHelpers } from "../../../shared/model/host-contracts/work-executor";
 import { InlineMessage } from "../../../shared/ui/InlineError";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import { Text } from "../../../shared/ui/Text";
 import { CrewTaskPicker, useProjectCrews } from "../../crews/public/CrewTaskPicker";
 import { DelegationLayerRows } from "../../model-routing/public/delegation";
@@ -109,7 +110,8 @@ export function WorkExecutorFields(props: WorkExecutorFieldsProps) {
           <Text size="caption" tone="secondary">
             {t("Run with")}
           </Text>
-          <SegmentedControl
+          <Select
+            hideLabel
             label={t("Run with")}
             value={executorKind}
             options={[

@@ -13,7 +13,7 @@ import {
 } from "../../../shared/ui/picker";
 import { Popover } from "../../../shared/ui/Popover";
 import { InfoPopover } from "../../../shared/ui/InfoPopover";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import { Text } from "../../../shared/ui/Text";
 import { useRemoteMachines } from "../../connections/public/connections";
 import { parseRemotePath } from "../../connections/public/remoteProjects";
@@ -217,7 +217,8 @@ export function ProviderDefaultsScope({
   };
   return (
     <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
-      <SegmentedControl
+      <Select
+        hideLabel
         label={t("Where these settings apply")}
         value={scoped ? "scoped" : "global"}
         options={[

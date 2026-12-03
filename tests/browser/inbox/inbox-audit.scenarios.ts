@@ -84,8 +84,8 @@ test.describe("Inbox audit", () => {
         await page.goto(
           `/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=githubCollection&theme=${theme}`,
         );
-        const issues = page.getByRole("radio", { name: "Issues", exact: true });
-        const pulls = page.getByRole("radio", { name: "Pull requests", exact: true });
+        const issues = page.getByRole("button", { name: "GitHub: Issues", exact: true });
+        const pulls = page.getByRole("button", { name: "GitHub: Pull requests", exact: true });
         const issueRow = page.getByRole("button", { name: /issue #42: Keep payment form drafts/ });
         const prRow = page.getByRole("button", {
           name: /pull request #58: Preserve payment drafts/,
@@ -93,15 +93,17 @@ test.describe("Inbox audit", () => {
         const detail = page.locator(".inbox-detail-pane");
         const output = `temp/verification/github-inbox-layout/${theme}-${width}`;
 
-        await expect(issues).toBeChecked();
+        await expect(issues).toBeVisible();
         await expect(issueRow).toBeVisible();
         await expect(prRow).toHaveCount(0);
         await expect(detail.getByRole("heading", { name: "Payment validation" })).toBeVisible();
         await page.screenshot({ path: `${output}-issues.png`, animations: "disabled" });
 
         await issues.focus();
-        await page.keyboard.press("ArrowRight");
-        await expect(pulls).toBeChecked();
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("ArrowDown");
+        await page.keyboard.press("Enter");
+        await expect(pulls).toBeVisible();
         await expect(prRow).toBeVisible();
         await expect(issueRow).toHaveCount(0);
         const layout = page.getByRole("button", { name: "List view", exact: true });
@@ -138,7 +140,7 @@ test.describe("Inbox audit", () => {
           await prRow.click();
           await expect(pulls).toBeHidden();
           await back.click();
-          await expect(pulls).toBeChecked();
+          await expect(pulls).toBeVisible();
           await expect(prRow).toHaveAttribute("aria-current", "true");
         }
       });

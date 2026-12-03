@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../../../shared/ui/Button";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Select } from "../../../shared/ui/settings";
 import { t } from "../../../shared/i18n";
 import { voiceProviderLabel, voiceProviderOptions } from "../model/voiceProviders";
@@ -118,9 +117,10 @@ export function VoiceSetupSteps({
     <div className={styles.step}>
       {step === "provider" ? (
         <>
-          <SegmentedControl
+          <Select
+            hideLabel
             value={settings.mode}
-            onValueChange={(mode) =>
+            onChange={(mode) =>
               saveVoiceSettings({ ...loadVoiceSettings(), mode: mode as typeof settings.mode })
             }
             options={voiceProviderOptions()}

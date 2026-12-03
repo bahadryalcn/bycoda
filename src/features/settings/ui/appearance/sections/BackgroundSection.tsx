@@ -35,6 +35,7 @@ import {
   NEW_THREAD_BACKGROUND_EFFECTS,
   NEW_THREAD_BACKGROUND_EFFECT_LABELS,
   NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTIONS,
+  type NewThreadBackgroundEffect,
 } from "../../../model/appearance";
 import {
   LIVE_BACKGROUND_DEFAULT,
@@ -52,6 +53,7 @@ import {
   Group,
   Row,
   Segmented,
+  Select,
   SettingsFeedback,
   Slider,
   Toggle,
@@ -343,15 +345,18 @@ export function ChatBackgroundCard({ appearance }: { appearance: AppearanceSetti
               label={t("Background effect")}
               info={NEW_THREAD_BACKGROUND_EFFECT_DESCRIPTIONS[appearance.newThreadBackgroundEffect]}
             >
-              <Segmented
+              <Select
+                hideLabel
                 label={t("Background effect")}
                 value={appearance.newThreadBackgroundEffect}
                 options={NEW_THREAD_BACKGROUND_EFFECTS.map((effect) => ({
                   value: effect,
                   label: NEW_THREAD_BACKGROUND_EFFECT_LABELS[effect],
                 }))}
-                onChange={appearance.onNewThreadBackgroundEffect}
-                optionIdPrefix="new-thread-background-effect"
+                onChange={(value) =>
+                  appearance.onNewThreadBackgroundEffect(value as NewThreadBackgroundEffect)
+                }
+                id="new-thread-background-effect"
               />
             </Row>
           ) : null}

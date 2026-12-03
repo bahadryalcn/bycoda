@@ -4,7 +4,7 @@ import { errorText } from "../../../../../shared/lib/errors";
 import { useConfirm } from "../../../../../shared/ui/ConfirmDialog";
 import { EmptyState } from "../../../../../shared/ui/EmptyState";
 import { ErrorDetails } from "../../../../../shared/ui/ErrorDetails";
-import { SegmentedControl } from "../../../../../shared/ui/SegmentedControl";
+import { Select } from "../../../../../shared/ui/Select";
 import { SettingsFeedback } from "../../../../../shared/ui/settings";
 import { surfaceAttributes } from "../../../../../shared/ui/Surface";
 import { Modal } from "../../../../../shared/ui/Modal";
@@ -159,7 +159,8 @@ export function DesignStudio({
           <TabPanel value="create">
             <div className="studio-tab-panel studio-inputs">
               <div className="studio-kind">
-                <SegmentedControl
+                <Select
+                  hideLabel
                   label={t("What to create")}
                   value={kind}
                   options={[

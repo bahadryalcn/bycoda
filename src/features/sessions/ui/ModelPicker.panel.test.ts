@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { openSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement, useState, type CSSProperties, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -37,6 +38,7 @@ vi.mock("../../../shared/ui/Popover", async () => ({
     maxHeight?: number;
     style?: CSSProperties;
     side?: string;
+    id?: string;
     "aria-label"?: string;
     "data-model-panel"?: boolean;
   }) =>
@@ -45,6 +47,7 @@ vi.mock("../../../shared/ui/Popover", async () => ({
       {
         role: kind === "dialog" ? "dialog" : role,
         className,
+        id: props.id,
         tabIndex,
         onKeyDown,
         style: props.style,
@@ -366,7 +369,10 @@ describe("model panel", () => {
         onSettingsChange,
       });
       await openPanel();
-      const locked = optionByText(await settingBlock(child), "radio", "Custom");
+      const lockedField = selectTrigger(await settingBlock(child));
+      const locked = (await openSelect(lockedField)).find(
+        (option) => option.textContent === "Custom",
+      )!;
       expect(locked.disabled).toBe(true);
       await click(locked);
       expect(onSettingsChange).not.toHaveBeenCalled();
@@ -377,7 +383,16 @@ describe("model panel", () => {
         values: { [parent]: "enabled" },
         onSettingsChange,
       });
-      const custom = optionByText(await settingBlock(child), "radio", "Custom");
+      const field = selectTrigger(await settingBlock(child));
+      const choices =
+        field.getAttribute("aria-expanded") === "true"
+          ? [
+              ...document
+                .getElementById(field.getAttribute("aria-controls")!)!
+                .querySelectorAll<HTMLButtonElement>('[role="option"]'),
+            ]
+          : await openSelect(field);
+      const custom = choices.find((option) => option.textContent === "Custom")!;
       expect(custom.disabled).toBe(false);
       await click(custom);
       expect(onSettingsChange).toHaveBeenCalledWith({
@@ -867,12 +882,12 @@ describe("model panel settings column", () => {
   it("chooses Standard or Fast and shows Fast in the trigger", async () => {
     const onSettingsChange = vi.fn();
     await openOrdered({}, onSettingsChange);
-    const choices = [
-      ...container.querySelectorAll<HTMLButtonElement>('[data-setting-id="fast"] [role="radio"]'),
-    ];
+    const field = selectTrigger(await settingBlock("fast"));
+    expect(field.textContent).toBe("Standard");
+    const choices = await openSelect(field);
     expect(choices.map((node) => node.textContent)).toEqual(["Standard", "Fast"]);
     const [standard, fast] = choices;
-    expect(standard!.getAttribute("aria-checked")).toBe("true");
+    expect(standard!.getAttribute("aria-selected")).toBe("true");
     await click(fast!);
     expect(onSettingsChange).toHaveBeenCalledWith({ fast: "true" });
     expect(panel()).not.toBeNull();
@@ -959,17 +974,15 @@ describe("model panel settings column", () => {
         }),
       ),
     );
-    const radios = [
-      ...container.querySelectorAll<HTMLButtonElement>(
-        '[data-setting-id="autoCompact"] [role="radio"]',
-      ),
-    ];
-    expect(radios.map((node) => node.textContent)).toEqual(["On (Default)", "Off"]);
-    expect(radios.find((node) => node.getAttribute("aria-checked") === "true")!.textContent).toBe(
+    const field = selectTrigger(await settingBlock("autoCompact"));
+    expect(field.textContent).toBe(selected);
+    const choices = await openSelect(field);
+    expect(choices.map((node) => node.textContent)).toEqual(["On (Default)", "Off"]);
+    expect(choices.find((node) => node.getAttribute("aria-selected") === "true")!.textContent).toBe(
       selected,
     );
     expect(change).not.toHaveBeenCalled();
-    await click(radios.find((node) => node.textContent !== selected)!);
+    await click(choices.find((node) => node.textContent !== selected)!);
     expect(change).toHaveBeenLastCalledWith(selected === "Off" ? "default" : "off");
   });
 
@@ -1052,7 +1065,7 @@ describe("model panel settings column", () => {
     expect(help()).not.toContain("Help");
     await act(async () => {
       container
-        .querySelector('[data-setting-id="fast"] [role="radio"]')!
+        .querySelector('[data-setting-id="fast"] button[aria-haspopup="listbox"]')!
         .dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
     });
     expect(help()).toContain("Same model, faster output");

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { openSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -65,8 +66,11 @@ describe("file recovery pane summaries", () => {
     expect(container.querySelector(".recovery-status")).toBeNull();
     expect(container.querySelector('[role="status"]')).toBeNull();
     expect(container.textContent).not.toMatch(/unsaved drafts · /);
-    expect(container.textContent).toContain("Unsaved drafts");
-    expect(container.textContent).toContain("All copies");
+    const trigger = selectTrigger(container, "File recovery filters");
+    expect(trigger.textContent).toContain("Unsaved drafts");
+    expect((await openSelect(trigger)).map((option) => option.textContent).join(" ")).toContain(
+      "All copies",
+    );
   });
 
   it("uses one label per landmark and a placeholder that adds information", async () => {

@@ -182,13 +182,8 @@ for (const theme of ["light", "dark"])
           .getByRole("tab", { name: "Accounts and defaults", exact: true }),
       ).toHaveCount(1);
       // The scope row sits above the defaults it governs: all projects, or one project.
-      const scope = page.getByRole("radiogroup", {
-        name: "Where these settings apply",
-        exact: true,
-      });
-      const allProjects = scope.getByRole("radio", { name: "All projects", exact: true });
-      const oneProject = scope.getByRole("radio", { name: "Groups and projects", exact: true });
-      await expect(allProjects).toBeChecked();
+      const scope = page.getByRole("button", { name: /^Where these settings apply:/ });
+      await expect(scope).toHaveAccessibleName("Where these settings apply: All projects");
       await expect(scope).toBeInViewport();
       const capture = async (state: string) => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
@@ -199,7 +194,8 @@ for (const theme of ["light", "dark"])
         });
       };
       await capture("defaults");
-      await oneProject.click();
+      await scope.click();
+      await page.getByRole("option", { name: "Groups and projects", exact: true }).click();
       // Choosing Groups and projects opens the multi-select picker, which stays open until Done.
       const projects = page.getByRole("option");
       await expect(projects.first()).toBeVisible();
@@ -207,18 +203,19 @@ for (const theme of ["light", "dark"])
       await projects.first().click();
       await expect(projects.first()).toHaveAttribute("aria-selected", "true");
       await page.getByRole("button", { name: "Done", exact: true }).click();
-      await expect(oneProject).toBeChecked();
+      await expect(scope).toHaveAccessibleName("Where these settings apply: Groups and projects");
       // The trigger now names the chosen target and reopens the picker.
       await expect(
-        scope.locator("xpath=..").locator('button[aria-haspopup="dialog"]'),
+        scope.locator("xpath=../..").locator('button[aria-haspopup="dialog"]'),
       ).toBeVisible();
       await capture("project-scope");
-      await allProjects.click();
-      await expect(allProjects).toBeChecked();
+      await scope.click();
+      await page.getByRole("option", { name: "All projects", exact: true }).click();
+      await expect(scope).toHaveAccessibleName("Where these settings apply: All projects");
       await tabs.getByRole("tab", { name: "Providers", exact: true }).click();
       await expect(scope).toHaveCount(0);
       await tabs.getByRole("tab", { name: "Defaults", exact: true }).click();
-      await expect(allProjects).toBeChecked();
+      await expect(scope).toHaveAccessibleName("Where these settings apply: All projects");
     });
 
 for (const theme of ["light", "dark"])
@@ -708,7 +705,17 @@ for (const theme of ["light", "dark"])
       const filters = connections.getByRole("button", { name: "Filters", exact: true });
       await filters.click();
       const filterDialog = page.getByRole("dialog", { name: "Filter MCP servers", exact: true });
-      await filterDialog.getByRole("button", { name: /^Codex/ }).click();
+      const source = filterDialog.getByRole("button", {
+        name: "Filter MCP servers by source: All",
+      });
+      await source.click();
+      await page
+        .getByRole("listbox", { name: "Filter MCP servers by source", exact: true })
+        .getByRole("option", { name: "Codex", exact: true })
+        .click();
+      await expect(
+        filterDialog.getByRole("button", { name: "Filter MCP servers by source: Codex" }),
+      ).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(filters).toBeFocused();
       await expect(details).toHaveCount(12);

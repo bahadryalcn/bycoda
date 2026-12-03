@@ -3,7 +3,7 @@ import "./ProviderDefaults.css";
 import type { DefaultsDraft, DefaultsTarget } from "../model/providerDefaultsDraft";
 import { prepareDefaultsDraft } from "../model/providerDefaultsSupport";
 import { HARNESS_TITLE, type HarnessId } from "../../../shared/model/harnessIdentity";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import { LayoutGrid } from "../../../shared/ui/icons";
 import { HarnessIcon } from "../../sessions/public/HarnessIcon";
 import { Text } from "../../../shared/ui/Text";
@@ -69,7 +69,8 @@ export function ProviderDefaultsSaveBar({
               <Text size="caption" tone="muted" className="whitespace-nowrap">
                 {t("Apply to")}
               </Text>
-              <SegmentedControl
+              <Select
+                hideLabel
                 label={t("Apply to")}
                 value={draft.providerScope ?? "this"}
                 options={[

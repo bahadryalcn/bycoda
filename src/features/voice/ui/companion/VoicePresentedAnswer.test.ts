@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../../shared/ui/Select.test-support";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -110,7 +111,7 @@ it("runs a composed form: input, choice, number and checkbox values reach the ac
   expect(button("Open Usage")!.getAttribute("aria-disabled")).toBe("true");
   await type(textbox("Project path"), "/work/a");
   expect(button("Open Usage")!.disabled).toBe(false);
-  await act(async () => button("Tokens")!.click());
+  await chooseSelect(selectTrigger(host, "Metric"), "Tokens");
   await type(textbox("Months"), "8");
   await act(async () => host.querySelector<HTMLInputElement>("input[type='checkbox']")!.click());
   await act(async () => button("Open Usage")!.click());
@@ -153,14 +154,11 @@ it("shows a refusal, then drops it once an input it used changes", async () => {
 it("keeps what the owner typed when the same fields are shown again", async () => {
   await render(usageForm);
   await type(textbox("Project path"), "/work/a");
-  await act(async () => button("Tokens")!.click());
+  await chooseSelect(selectTrigger(host, "Metric"), "Tokens");
   await render({ ...usageForm, title: "Updated" }, { version: 2 });
   expect(host.querySelector("[data-voice-presented-version='2']")).not.toBeNull();
   expect(textbox("Project path").value).toBe("/work/a");
-  expect(
-    button("Tokens")?.getAttribute("aria-pressed") ??
-      button("Tokens")?.getAttribute("aria-checked"),
-  ).toBe("true");
+  expect(selectTrigger(host, "Metric").textContent).toBe("Tokens");
 });
 
 it("keeps the newer action pending when a press from an older presentation finishes", async () => {

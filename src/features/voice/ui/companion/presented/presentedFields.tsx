@@ -14,7 +14,6 @@ import { NumberField } from "../../../../../shared/ui/NumberField";
 import { RadioGroup } from "../../../../../shared/ui/RadioGroup";
 import { SearchInput } from "../../../../../shared/ui/SearchInput";
 import { SearchableSelect } from "../../../../../shared/ui/SearchableSelect";
-import { SegmentedControl } from "../../../../../shared/ui/SegmentedControl";
 import { Select } from "../../../../../shared/ui/Select";
 import { Slider } from "../../../../../shared/ui/Slider";
 import { Switch } from "../../../../../shared/ui/Switch";
@@ -167,19 +166,23 @@ export const presentedFieldViews: Record<string, PresentedView> = {
       onValueChange={text(field).set}
     />
   )),
-  SegmentedControl: presentedView<Base & { options: Option[] }>(({ label, options, field }) => (
-    <div className="grid min-w-0 gap-1.5">
-      <Text as="span" size="caption" tone="muted">
-        {label}
-      </Text>
-      <SegmentedControl
+  SegmentedControl: presentedView<Base & { options: Option[] }>(({ label, options, field }) =>
+    options.length > 12 ? (
+      <SearchableSelect
+        label={label}
+        options={options}
+        value={text(field).value}
+        onChange={text(field).set}
+      />
+    ) : (
+      <Select
         label={label}
         options={options}
         value={text(field).value}
         onValueChange={text(field).set}
       />
-    </div>
-  )),
+    ),
+  ),
   RadioGroup: presentedView<Base & { options: Option[] }>(({ label, options, field }) => (
     <RadioGroup
       label={label}

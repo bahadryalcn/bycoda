@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { QueryClient, QueryClientProvider, notifyManager } from "@tanstack/react-query";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -110,11 +111,13 @@ const render = (draft: WorkComposerDraft, onSubmit = vi.fn()) =>
     ),
   );
 const choose = (label: string) =>
-  act(async () =>
-    Array.from(container.querySelectorAll<HTMLElement>('[role="radio"]'))
-      .find((node) => node.textContent?.trim() === label)!
-      .click(),
-  );
+  label === "Plan first"
+    ? chooseSelect(selectTrigger(container, "How"), label)
+    : act(async () =>
+        Array.from(container.querySelectorAll<HTMLElement>('[role="radio"]'))
+          .find((node) => node.textContent?.trim() === label)!
+          .click(),
+      );
 const primary = () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!;
 
 it("names the one action for each choice and submits the choice", async () => {
@@ -177,6 +180,7 @@ it("edits an epic's settings only, and holds the run limit while it plans", asyn
   const form = container.querySelector('form[aria-label="Edit epic settings"]')!;
   expect(form).not.toBeNull();
   expect(form.querySelector("textarea")).toBeNull();
+  expect(form.querySelector('[aria-label^="How:"]')).toBeNull();
   expect(form.querySelector('[role="radio"]')).toBeNull();
   expect(form.textContent).toContain("Sign-in");
   expect(form.textContent).toContain("Wait for planning to finish before changing the run limit.");
@@ -188,6 +192,7 @@ it("edits an epic's settings only, and holds the run limit while it plans", asyn
 it("keeps a repeat edit on its kind, with only the trigger editable", async () => {
   await render(seed({ id: "nightly", title: "Nightly", when: "repeat", shape: "plan" }));
   expect(container.querySelector('form[aria-label="Edit repeat"]')).not.toBeNull();
+  expect(container.querySelector('[aria-label^="How:"]')).toBeNull();
   expect(container.querySelector('[role="radio"]')).toBeNull();
   expect(primary().textContent).toBe("Save");
 });

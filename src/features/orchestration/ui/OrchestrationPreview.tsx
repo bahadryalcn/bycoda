@@ -515,10 +515,12 @@ export function OrchestrationPreview({ block, busy }: { block: Block; busy?: boo
                 <SegmentedControl
                   label={t("Parallel workers")}
                   selectionRole="radio"
-                  options={[1, 2, 3, 4].map((number) => ({
-                    value: String(number),
-                    label: String(number),
-                  }))}
+                  options={[
+                    { value: "1", label: "1" },
+                    { value: "2", label: "2" },
+                    { value: "3", label: "3" },
+                    { value: "4", label: "4" },
+                  ]}
                   value={String(proposal.settings.maxWorkers)}
                   onValueChange={(value) =>
                     actions?.update(proposal.leadId, block.id, {

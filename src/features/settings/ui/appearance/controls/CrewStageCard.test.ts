@@ -1,4 +1,9 @@
 // @vitest-environment happy-dom
+import {
+  chooseSelect,
+  openSelect,
+  selectTrigger,
+} from "../../../../../shared/ui/Select.test-support";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -86,11 +91,7 @@ it("saves the selected theme and keeps the real scene still under reduced motion
   const root = createRoot(host);
   try {
     await act(async () => root.render(createElement(CrewStageCard)));
-    const theme = [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find((button) =>
-      button.textContent?.includes("Star Wars"),
-    );
-    expect(theme).toBeDefined();
-    await act(async () => theme!.click());
+    await chooseSelect(selectTrigger(host, "Crew theme"), "Star Wars");
     expect(loadCrewTheme()).toBe("star-wars");
     expect(host.querySelector(".crew-scene")?.getAttribute("data-theme")).toBe("star-wars");
     expect(host.querySelector(".crew-scene")?.getAttribute("data-motion")).toBe("still");
@@ -106,12 +107,11 @@ it("offers The Matrix as a selectable theme", async () => {
   const root = createRoot(host);
   try {
     await act(async () => root.render(createElement(CrewStageCard)));
-    const options = [...host.querySelectorAll<HTMLButtonElement>('[role="radio"]')].map((button) =>
-      button.textContent?.trim(),
-    );
+    const choices = await openSelect(selectTrigger(host, "Crew theme"));
+    const options = choices.map((button) => button.textContent?.trim());
     expect(options).toEqual(["Classic crew", "Star Wars", "The Lord of the Rings", "The Matrix"]);
-    const matrix = host.querySelector<HTMLButtonElement>('[role="radio"][data-value="matrix"]');
-    expect(matrix).not.toBeNull();
+    const matrix = choices.find((button) => button.textContent === "The Matrix");
+    expect(matrix).toBeDefined();
     await act(async () => matrix!.click());
     expect(loadCrewTheme()).toBe("matrix");
   } finally {
@@ -134,11 +134,7 @@ it("collapses the stage and disables the theme row while the crew is off", async
     const row = host.querySelector("#setting-crew-theme");
     expect(row?.getAttribute("data-disabled")).toBe("true");
     expect(row?.querySelector(".crew-scene")).toBeNull();
-    expect(
-      [...row!.querySelectorAll<HTMLButtonElement>('[role="radio"]')].every(
-        (button) => button.disabled,
-      ),
-    ).toBe(true);
+    expect(selectTrigger(row!, "Crew theme").disabled).toBe(true);
   } finally {
     await act(async () => root.unmount());
     host.remove();

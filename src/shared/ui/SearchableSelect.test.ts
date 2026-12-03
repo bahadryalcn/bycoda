@@ -764,6 +764,7 @@ it("filters by group, keeps focus and arrows on the filtered list, and resets on
   projects.dispatchEvent(press);
   expect(press.defaultPrevented).toBe(true);
   await act(async () => projects.click());
+  expect(document.activeElement).toBe(input);
   expect(optionLabels()).toEqual(["Alpha", "Beta"]);
   expect(activeOption()?.textContent).toContain("Alpha");
   expect(document.body.querySelector('[role="listbox"]')).not.toBeNull();

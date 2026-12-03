@@ -1035,11 +1035,36 @@ function duplicateFeedbackGuard(tree, imports, resolve, add) {
 }
 
 /** Narrow JSX-only guards, routed through scanFile's existing suppression and ratchet. */
+function invalidSegmentOptions(node, resolve, seen = new Set()) {
+  node = expressionOf(node);
+  if (!node || seen.has(node)) return false;
+  seen.add(node);
+  if (ts.isArrayLiteralExpression(node))
+    return node.elements.length > 4 || node.elements.some(ts.isSpreadElement);
+  if (ts.isIdentifier(node)) {
+    const declaration = resolve(node);
+    return declaration && ts.isVariableDeclaration(declaration)
+      ? invalidSegmentOptions(declaration.initializer, resolve, seen)
+      : false;
+  }
+  if (ts.isConditionalExpression(node))
+    return [node.whenTrue, node.whenFalse].some((branch) =>
+      invalidSegmentOptions(branch, resolve, seen),
+    );
+  if (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isNonNullExpression(node))
+    return invalidSegmentOptions(node.expression, resolve, seen);
+  if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return false;
+  return (
+    ["map", "flatMap"].includes(node.expression.name.text) ||
+    invalidSegmentOptions(node.expression.expression, resolve, seen)
+  );
+}
+
 export function scanViewGuards(file, source, add) {
   if (!file.endsWith(".tsx") || !/^src\/(?:app|features|shared)\//.test(file)) return;
   // Avoid parsing most source files; comments and string examples are rejected by the AST.
   if (
-    !/card|opacity-0|invisible|Group|(?:t|T)ooltip|description|muted|secondary|className|aria-label|role|disabled|Badge|caption|title|ModalActions|InlineMessage|InlineError|Alert|FailureState|Toast|loading|(?:focus|outline)[-:]/.test(
+    !/card|opacity-0|invisible|Group|(?:t|T)ooltip|description|muted|secondary|className|aria-label|role|disabled|Badge|caption|title|ModalActions|InlineMessage|InlineError|Alert|FailureState|Toast|Segmented|loading|(?:focus|outline)[-:]/.test(
       source,
     )
   )
@@ -1061,6 +1086,14 @@ export function scanViewGuards(file, source, add) {
       if (card) cards++;
       if (group) groups++;
       const name = sharedName(imports, opening.tagName.getText());
+      const options =
+        (name === "SegmentedControl" || name === "Segmented") && attribute(opening, "options");
+      if (
+        options &&
+        !resolve(opening.tagName) &&
+        invalidSegmentOptions(options.initializer, resolve)
+      )
+        add("segmented-options", opening.getStart(tree));
       inlineHelpGuard(node, opening, name, imports, resolve, add);
       if (/^src\/(?:app|features)\//.test(file)) {
         const semantic = semanticName(opening, imports, resolve);

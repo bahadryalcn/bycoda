@@ -9,7 +9,7 @@ import { InlineMessage } from "../../../shared/ui/InlineError";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { PasswordField } from "../../../shared/ui/PasswordField";
 import { RadioGroup } from "../../../shared/ui/RadioGroup";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import { TextField } from "../../../shared/ui/TextField";
 import { RefreshCw } from "../../../shared/ui/icons";
 import type { TunnelProvider, TunnelTarget } from "../../../integrations/external-tunnels";
@@ -130,7 +130,8 @@ export function TunnelStartForm({
         ]}
       />
       <Field label={t("Provider")}>
-        <SegmentedControl
+        <Select
+          hideLabel
           label={t("Tunnel provider")}
           value={provider}
           onValueChange={(value) => {

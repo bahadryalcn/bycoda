@@ -124,7 +124,9 @@ for (const [theme, width] of [
     expect(popup.x + popup.width).toBeLessThanOrEqual(width + 1);
     await capture("voice-picker");
     await page.keyboard.press("Escape");
-    await region.getByRole("radio", { name: "Grok Voice", exact: true }).click();
+    const provider = region.getByRole("button", { name: /^Voice provider:/ });
+    await provider.click();
+    await page.getByRole("option", { name: "Grok Voice", exact: true }).click();
     await assertVoiceRows(region);
     await region.locator('[data-setting-id="voice-mode"]').scrollIntoViewIfNeeded();
     await capture("grok");
@@ -132,7 +134,8 @@ for (const [theme, width] of [
     await expect(page.getByRole("listbox")).toBeVisible();
     await capture("grok-speaker-picker");
     await page.keyboard.press("Escape");
-    await region.getByRole("radio", { name: "OpenAI Realtime", exact: true }).click();
+    await provider.click();
+    await page.getByRole("option", { name: "OpenAI Realtime", exact: true }).click();
     // The turn-detection consent stays visible without a nested disclosure.
     await assertVoiceRows(region);
     await region.locator('[data-setting-id="voice-semantic-vad"]').scrollIntoViewIfNeeded();
@@ -346,17 +349,17 @@ for (const theme of ["light", "dark"]) {
       const saved = await page.evaluate(() => localStorage.getItem("bycoda.voice"));
       await expect(group.getByRole("button", { name: /^Wait before replying:/ })).toBeVisible();
       await expect(group.getByRole("switch", { name: "Memory", exact: true })).toBeVisible();
-      await expect(
-        group.getByRole("radiogroup", { name: "Visual style", exact: true }),
-      ).toBeVisible();
+      const visualStyle =
+        width === 390
+          ? group.getByRole("button", { name: /^Visual style:/ })
+          : group.getByRole("radiogroup", { name: "Visual style", exact: true });
+      await expect(visualStyle).toBeVisible();
       await expect(
         group.getByRole("radiogroup", { name: "Processing", exact: true }),
       ).toBeVisible();
       // Settings owns an inner scroller: viewport captures at both ends show every row.
       await page.screenshot({ path: testInfo.outputPath(`voice-top-${theme}-${width}.png`) });
-      await group
-        .getByRole("radiogroup", { name: "Visual style", exact: true })
-        .scrollIntoViewIfNeeded();
+      await visualStyle.scrollIntoViewIfNeeded();
       await page.screenshot({ path: testInfo.outputPath(`voice-bottom-${theme}-${width}.png`) });
       expect(await page.evaluate(() => localStorage.getItem("bycoda.voice"))).toBe(saved);
       expect(

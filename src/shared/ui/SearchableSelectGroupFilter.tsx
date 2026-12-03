@@ -30,7 +30,7 @@ export function filterByGroup(options: readonly SearchableSelectOption[], group:
  * Internal to SearchableSelect (enable with its `groupFilter` prop); pointer presses keep focus in the search field.
  * @group choice
  * @use Only through SearchableSelect `groupFilter`.
- * @avoid Standalone filtering: SegmentedControl.
+ * @avoid Standalone filtering: Select.
  */
 export function SearchableSelectGroupFilter({
   options,
@@ -50,6 +50,7 @@ export function SearchableSelectGroupFilter({
       className="shrink-0 px-1 pt-1"
       onMouseDown={(event) => event.preventDefault()}
     >
+      {/* ui-drift-ignore: segmented-options -- inline group choices keep pointer focus in the enclosing search field */}
       <SegmentedControl
         label={t("Filter")}
         selectionRole="pressed"

@@ -124,10 +124,12 @@ export function TerminalFontGroup({ appearance: a }: { appearance: AppearanceSet
         <Segmented
           label={t("Terminal line spacing")}
           value={String(p.terminalLineHeight)}
-          options={[1, 1.15, 1.35, 1.5].map((value) => ({
-            value: String(value),
-            label: `${value}×`,
-          }))}
+          options={[
+            { value: "1", label: "1×" },
+            { value: "1.15", label: "1.15×" },
+            { value: "1.35", label: "1.35×" },
+            { value: "1.5", label: "1.5×" },
+          ]}
           onChange={(value) => a.onPreferences({ ...p, terminalLineHeight: Number(value) })}
         />
       </Row>

@@ -1,8 +1,9 @@
 # MCP connections
 
 The connection list scrolls continuously, retaining search and provider/scope
-filters during refresh. Refresh failures appear after the last loaded row and
-keep that result available with Retry.
+filters during refresh. Open **Filters** and choose a provider or **Plugins and
+accounts** under **Source**. Refresh failures appear after the last loaded row
+and keep that result available with Retry.
 
 Each connection shows permission, verified readiness and activity separately.
 Configured or signed in does not mean verified ready. Current successful connection

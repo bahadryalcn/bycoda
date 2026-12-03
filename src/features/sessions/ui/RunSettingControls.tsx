@@ -1,7 +1,7 @@
 import { useFormat, useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { RotateCcw, Zap } from "../../../shared/ui/icons";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import { Slider } from "../../../shared/ui/Slider";
 import { catalogText } from "../model/catalogText";
 import type { ModelSetting } from "../model/models";
@@ -29,7 +29,8 @@ export function RunChoiceControl({
 }) {
   const t = useT();
   return (
-    <SegmentedControl
+    <Select
+      hideLabel
       label={label}
       value={runSettingValue(setting, value)}
       options={runSetting(setting).options.map((option) => ({

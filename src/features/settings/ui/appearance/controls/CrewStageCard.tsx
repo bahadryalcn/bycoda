@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 import { CrewScene } from "../../../../sessions/public/CrewScene";
 import { useStoredPreferenceState } from "../../../../../shared/hooks/useStoredPreferenceState";
 import { t, useLocale } from "../../../../../shared/i18n";
-import { SegmentedControl } from "../../../../../shared/ui/SegmentedControl";
+import { Select } from "../../../../../shared/ui/Select";
 import {
   CREW_GROWTH_ENABLED_DEFAULT,
   CREW_SCENE_ENABLED_DEFAULT,
@@ -108,14 +108,16 @@ export function CrewStageCard() {
             ) : undefined
           }
         >
-          <SegmentedControl
+          <Select
+            hideLabel
             label={t("Crew theme")}
             value={theme}
+            disabled={!visible}
             options={[
-              { value: "classic", label: t("Classic crew"), disabled: !visible },
-              { value: "star-wars", label: t("Star Wars"), disabled: !visible },
-              { value: "lotr", label: t("The Lord of the Rings"), disabled: !visible },
-              { value: "matrix", label: t("The Matrix"), disabled: !visible },
+              { value: "classic", label: t("Classic crew") },
+              { value: "star-wars", label: t("Star Wars") },
+              { value: "lotr", label: t("The Lord of the Rings") },
+              { value: "matrix", label: t("The Matrix") },
             ]}
             onValueChange={(value) => saveCrewTheme(value as CrewTheme)}
           />
