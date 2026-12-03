@@ -4,7 +4,6 @@ import { EditorView, type ViewUpdate } from "@codemirror/view";
 import { t } from "../../../shared/i18n";
 import { editorSearch } from "./editorSearch";
 import { editorDocChanges } from "./editorDoc";
-import { editorSurfaceActive } from "./editorSurfaceVisibility";
 import {
   DIFF_CONFIG,
   diffLineStats,
@@ -20,49 +19,16 @@ import {
 const REMOVED = "var(--color-diff-del)";
 const ADDED = "var(--color-diff-add)";
 
-const splitScroll = EditorView.domEventHandlers({
-  wheel(event, view) {
-    if (
-      !editorSurfaceActive(view.dom) ||
-      event.defaultPrevented ||
-      event.ctrlKey ||
-      event.metaKey ||
-      event.altKey ||
-      event.shiftKey ||
-      !event.deltaY
-    )
-      return false;
-    const scroller = view.dom.closest<HTMLElement>(".cm-mergeView");
-    if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return false;
-    const lineHeight = parseFloat(getComputedStyle(view.scrollDOM).lineHeight) || 20;
-    const scale =
-      event.deltaMode === 1 ? lineHeight : event.deltaMode === 2 ? scroller.clientHeight : 1;
-    // A pane is a horizontal scroll container even when its lines wrap. Route
-    // vertical gestures explicitly so browsers cannot latch them to that pane.
-    scroller.scrollTop = Math.max(
-      0,
-      Math.min(
-        scroller.scrollHeight - scroller.clientHeight,
-        scroller.scrollTop + event.deltaY * scale,
-      ),
-    );
-    if (event.deltaX) {
-      view.scrollDOM.scrollLeft +=
-        event.deltaX * (event.deltaMode === 2 ? view.scrollDOM.clientWidth : scale);
-    }
-    event.preventDefault();
-    return true;
-  },
-});
-
 /**
  * Before/after panes with the same red and green as the inline layout. The
  * merge package's own colors are faint and tuned for a light page.
  */
 const splitTheme = EditorView.theme({
   "&.cm-merge-a .cm-scroller, &.cm-merge-b .cm-scroller": {
-    // The shared merge container owns vertical scrolling. The regular editor
-    // theme's overscroll lock would trap wheel/touchpad gestures in each pane.
+    // The shared merge container owns scrolling, natively on the compositor.
+    // A pane stays a scroll container, and the regular editor theme's overscroll
+    // lock on either axis would latch a whole diagonal touchpad gesture to it.
+    overscrollBehaviorX: "auto",
     overscrollBehaviorY: "auto",
   },
   "&.cm-merge-a .cm-changedLine": {
@@ -120,7 +86,6 @@ export function createSplitDiff(options: {
         EditorView.editable.of(false),
         EditorView.contentAttributes.of({ "aria-label": "Before (read-only)", tabindex: "0" }),
         splitTheme,
-        splitScroll,
       ],
     },
     b: {
@@ -130,7 +95,6 @@ export function createSplitDiff(options: {
         editorSearch,
         EditorView.contentAttributes.of({ "aria-label": "After" }),
         splitTheme,
-        splitScroll,
       ],
     },
     diffConfig: DIFF_CONFIG,

@@ -379,6 +379,7 @@ function StandardCodeMirrorEditor({
     deletions: number;
   } | null>(null);
   const splitChunkNavRef = useRef<typeof chunkNav>(null);
+  const splitChunkNavFrameRef = useRef(0);
   const [commentTarget, setCommentTarget] = useState<DiffCommentComposerTarget | null>(null);
   // One host for the in-code comment row; the editor places it, React fills it.
   const [commentHost] = useState(() => document.createElement("div"));
@@ -403,21 +404,19 @@ function StandardCodeMirrorEditor({
   const syncChunkNav = useCallback((view: EditorView, fromScroll = true) => {
     const split = splitRef.current;
     if (split) {
-      // Read inside CodeMirror's measurement so scrolling cannot flush another layout.
-      view.requestMeasure({
-        key: splitChunkNavRef,
-        read: () => {
-          const { positions, additions, deletions } = splitNavigationData(split);
-          const index = positions.length ? diffActiveChunkIndex(view, positions, split.dom) : 0;
-          return { positions, index, additions, deletions };
-        },
-        write: (next) => {
-          if (splitRef.current !== split) return;
-          const last = splitChunkNavRef.current;
-          if (last?.positions === next.positions && last.index === next.index) return;
-          splitChunkNavRef.current = next;
-          setChunkNav(next);
-        },
+      // One plain read per frame. A CodeMirror measure request here started a whole
+      // measure cycle of the right pane on scroll frames that needed none.
+      if (splitChunkNavFrameRef.current) return;
+      splitChunkNavFrameRef.current = window.requestAnimationFrame(() => {
+        splitChunkNavFrameRef.current = 0;
+        if (splitRef.current !== split) return;
+        const { positions, additions, deletions } = splitNavigationData(split);
+        const index = positions.length ? diffActiveChunkIndex(view, positions, split.dom) : 0;
+        const last = splitChunkNavRef.current;
+        if (last?.positions === positions && last.index === index) return;
+        const next = { positions, index, additions, deletions };
+        splitChunkNavRef.current = next;
+        setChunkNav(next);
       });
       return;
     }
@@ -1006,6 +1005,8 @@ function StandardCodeMirrorEditor({
     return () => {
       disposed = true;
       window.cancelAnimationFrame(chunkNavFrame);
+      window.cancelAnimationFrame(splitChunkNavFrameRef.current);
+      splitChunkNavFrameRef.current = 0;
       setContextTarget(null);
       captureObserverRef.current?.attach(null);
       inputGate.release();

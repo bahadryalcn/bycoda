@@ -125,62 +125,34 @@ describe("split diff", () => {
     expect(splitNavigablePositions(view)).toEqual([]);
   });
 
-  it("lets vertical gestures over either code pane reach the shared scroller", () => {
+  it("lets vertical and diagonal gestures over either code pane chain to the shared scroller", () => {
     const view = create("before", "after");
     for (const pane of [view.a, view.b]) {
-      expect(getComputedStyle(pane.scrollDOM).overscrollBehaviorY).toBe("auto");
+      // Either axis locked latches a diagonal touchpad gesture to the pane.
+      const style = getComputedStyle(pane.scrollDOM);
+      expect(style.overscrollBehaviorX).toBe("auto");
+      expect(style.overscrollBehaviorY).toBe("auto");
     }
     expect(view.dom.style.overscrollBehavior).toBe("none");
   });
 
-  it("routes wheel and diagonal touchpad deltas from both panes to the shared viewport", () => {
+  it("leaves wheel gestures to the browser so the shared viewport scrolls off the main thread", () => {
     const view = create("before", "after");
     Object.defineProperties(view.dom, {
       scrollHeight: { configurable: true, value: 2000 },
       clientHeight: { configurable: true, value: 400 },
     });
     for (const pane of [view.a, view.b]) {
-      for (const target of [pane.contentDOM, pane.contentDOM.firstElementChild!]) {
-        const top = view.dom.scrollTop;
-        const wheel = new WheelEvent("wheel", {
-          deltaY: 50,
-          deltaX: 12,
-          bubbles: true,
-          cancelable: true,
-        });
-        target.dispatchEvent(wheel);
-        expect(wheel.defaultPrevented).toBe(true);
-        expect(view.dom.scrollTop).toBe(top + 50);
-      }
-      expect(pane.scrollDOM.scrollLeft).toBe(24);
-      const zoom = new WheelEvent("wheel", {
+      const wheel = new WheelEvent("wheel", {
         deltaY: 50,
+        deltaX: 12,
         bubbles: true,
         cancelable: true,
       });
-      Object.defineProperty(zoom, "ctrlKey", { value: true });
-      const top = view.dom.scrollTop;
-      pane.contentDOM.dispatchEvent(zoom);
-      expect(zoom.defaultPrevented).toBe(false);
-      expect(view.dom.scrollTop).toBe(top);
+      pane.contentDOM.dispatchEvent(wheel);
+      expect(wheel.defaultPrevented).toBe(false);
+      expect(view.dom.scrollTop).toBe(0);
     }
-    view.a.contentDOM.dispatchEvent(
-      new WheelEvent("wheel", {
-        deltaY: 1,
-        deltaMode: 2,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    expect(view.dom.scrollTop).toBe(600);
-    view.b.contentDOM.dispatchEvent(
-      new WheelEvent("wheel", {
-        deltaY: -1000,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
-    expect(view.dom.scrollTop).toBe(0);
   });
 
   it("re-diffs when the before text changes and reports whether it did", () => {
