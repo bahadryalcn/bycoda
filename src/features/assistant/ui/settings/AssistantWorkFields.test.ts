@@ -112,7 +112,11 @@ it("renders the daily token budget and the permission picker as their own parts"
   container.remove();
   await setup({ execution }, "permissions");
   // The picker is icon-only: its label is the accessible name, not visible text.
-  expect(container.querySelector('[aria-label="Execution permissions"]')).toBeTruthy();
+  expect(
+    container.querySelector(
+      'button[aria-haspopup="listbox"][aria-label^="Execution permissions:"]',
+    ),
+  ).toBeTruthy();
   expect(container.textContent).not.toContain("Autonomy");
 });
 

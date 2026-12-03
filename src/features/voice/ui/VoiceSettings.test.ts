@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -547,18 +548,15 @@ it("keeps a failed manual-turn save visible on its row", async () => {
 it("chooses the conversation mode; cloud modes hide the local reply voice and processing", async () => {
   await setup();
   await advance();
-  const radio = (name: string) =>
-    [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find(
-      (option) => option.textContent?.trim() === name,
-    )!;
-  expect(radio("Local").getAttribute("aria-checked")).toBe("true");
+  expect(selectTrigger(container, "Voice provider").textContent).toBe("Local");
   expect(document.querySelector('[data-setting-id="voice-engine"]')).not.toBeNull();
-  await act(async () => radio("Grok Voice").click());
+  await chooseSelect(selectTrigger(container, "Voice provider"), "Grok Voice");
   expect(loadVoiceSettings().mode).toBe("grok");
   expect(container.textContent).toContain("Voice runs on Grok Voice.");
   expect(document.querySelector('[data-setting-id="voice-engine"]')).toBeNull();
   expect(document.querySelector('[data-setting-id="voice-device"]')).toBeNull();
-  await act(async () => radio("OpenAI Realtime").click());
+  await chooseSelect(selectTrigger(container, "Voice provider"), "OpenAI Realtime");
+  expect(selectTrigger(container, "Voice provider").textContent).toBe("OpenAI Realtime");
   expect(loadVoiceSettings().mode).toBe("openai");
 });
 

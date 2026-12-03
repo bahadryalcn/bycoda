@@ -25,6 +25,7 @@ it("translates native reveal actions and empty-cell accessible names", async () 
     "ResizeObserver",
     class {
       observe() {}
+      unobserve() {}
       disconnect() {}
     },
   );

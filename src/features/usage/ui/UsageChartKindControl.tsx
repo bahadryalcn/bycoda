@@ -1,5 +1,5 @@
 import { t } from "../../../shared/i18n";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import {
   USAGE_CHART_KINDS,
   type UsageChartKind,
@@ -37,8 +37,9 @@ export function UsageChartKindControl<P extends UsageChartPanel>({
 }) {
   const kinds: readonly string[] = USAGE_CHART_KINDS[panel];
   return (
-    <SegmentedControl
-      size="sm"
+    <Select
+      hideLabel
+      fieldSize="sm"
       label={t("Chart type")}
       value={kind}
       onValueChange={(next) => {

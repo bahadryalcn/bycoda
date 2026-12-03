@@ -432,7 +432,8 @@ for (const width of [1280, 800]) {
         page.getByRole("button", { name: "Close translation", exact: true }),
       ).toBeVisible();
       await page.screenshot({ path: `${captures}/${theme}-${width}-translation.png` });
-      await page.getByRole("radio", { name: "Original text", exact: true }).click();
+      await page.getByRole("button", { name: /^Translation view:/ }).click();
+      await page.getByRole("option", { name: "Original text", exact: true }).click();
       await expect(source).toContainText(quote);
       await page.getByRole("button", { name: "Close translation", exact: true }).click();
       await expect(

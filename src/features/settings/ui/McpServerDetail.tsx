@@ -171,6 +171,16 @@ export function McpServerDetail({
   const manageServer = hub.manageServer;
   const credentialRequest = hub.projectCredentials;
   const credentialConfigured = hubEntry?.projectCredentialsConfigured === true;
+  const showHubSignIn =
+    hubEntry?.kind === "http" &&
+    !hubEntry.gatewayClient &&
+    !credentialConfigured &&
+    !hubEntry.credentialsConfigured;
+  const repeatsSignIn =
+    status === "sign-in" &&
+    (showHubSignIn ||
+      (!remote &&
+        entry.configs.some((config) => canSignInMcp(config) && config.auth !== "signed_in")));
   const profileName =
     !stale &&
     !credentialConfigured &&
@@ -187,6 +197,16 @@ export function McpServerDetail({
     hubEntry?.oauthInherited,
   ]);
   const [profile, setProfile] = useState<{ scope: string; label?: string }>();
+  const oauthDescription = [
+    profileName && profile?.scope === profileScope
+      ? (profile.label ?? t("Account information unavailable"))
+      : undefined,
+    hubEntry?.oauth === "signed-in" && hubEntry.oauthInherited
+      ? t("Uses global sign-in")
+      : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const readProfile = useEffectEvent((name: string) => hub.accountProfile?.(name));
   // Reason: fetch the selected OAuth account only while its details are open.
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- loads the visible account and discards replies after scope changes
@@ -258,7 +278,7 @@ export function McpServerDetail({
           machineName,
           globalOnly ? t("Global") : projectName(cwd),
           transport.toUpperCase(),
-          stale ? t("Unavailable") : statusLabel(status),
+          stale ? t("Unavailable") : repeatsSignIn ? undefined : statusLabel(status),
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -330,42 +350,20 @@ export function McpServerDetail({
                   </Button>
                 </Row>
               ) : null}
-              {hubEntry.kind === "http" &&
-              !credentialConfigured &&
-              !hubEntry.credentialsConfigured ? (
+              {showHubSignIn ? (
                 <Row
                   label={t("bycoda sign-in")}
                   info={t("bycoda keeps this login so every session can use the server.")}
                   descriptionVisible
-                  description={
-                    profileName && profile?.scope === profileScope
-                      ? (profile.label ?? t("Account information unavailable"))
-                      : undefined
-                  }
+                  description={oauthDescription}
                 >
                   <div className="flex flex-wrap items-center justify-end gap-2">
-                    <Badge
-                      size="sm"
-                      tone={
-                        hubEntry.oauth === "signed-in"
-                          ? "success"
-                          : hubEntry.oauth === "error"
-                            ? "danger"
-                            : hubEntry.oauth === "expired"
-                              ? "warning"
-                              : "neutral"
-                      }
-                    >
-                      {hubEntry.oauth === "signed-in"
-                        ? hubEntry.oauthInherited
-                          ? t("Uses global sign-in")
-                          : t("Signed in")
-                        : hubEntry.oauth === "expired"
-                          ? t("Expired")
-                          : hubEntry.oauth === "error"
-                            ? t("Sign-in failed")
-                            : t("Not signed in")}
-                    </Badge>
+                    {hubEntry.oauth === "expired" || hubEntry.oauth === "error" ? (
+                      // ui-drift-ignore: row-text-badge -- distinguishes expired credentials from a failed sign-in beside their recovery actions
+                      <Badge size="sm" tone={hubEntry.oauth === "expired" ? "warning" : "danger"}>
+                        {hubEntry.oauth === "expired" ? t("Expired") : t("Sign-in failed")}
+                      </Badge>
+                    ) : null}
                     {hubEntry.oauth === "signed-in" || hubEntry.oauth === "expired" ? (
                       <Button
                         size="sm"
@@ -518,7 +516,7 @@ export function McpServerDetail({
                 {server.configPath ? (
                   <Row label={t("File")}>
                     <span className="flex min-w-0 items-center gap-1">
-                      <MiddleTruncate size="caption" tone="secondary">
+                      <MiddleTruncate size="secondary" tone="secondary">
                         {server.configPath}
                       </MiddleTruncate>
                       {!remote ? (

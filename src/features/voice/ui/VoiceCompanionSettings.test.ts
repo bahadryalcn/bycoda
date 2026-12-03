@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
@@ -49,7 +50,7 @@ it("links to the Room's memory notes, toggles local memory and chooses the visua
     expect(loadVoiceMemory()).toEqual({ ...memory, enabled: false });
     await act(async () => button("Orb").click());
     expect(change).toHaveBeenCalledExactlyOnceWith({ visual: "orb" });
-    await act(async () => button("ASCII silhouette").click());
+    await chooseSelect(selectTrigger(host, "Speaking appearance"), "ASCII silhouette");
     expect(change).toHaveBeenLastCalledWith({ speakingFace: "silhouette" });
   } finally {
     window.removeEventListener("bycoda:open-assistant", open);

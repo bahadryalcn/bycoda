@@ -47,6 +47,7 @@ export const baselineFile = "scripts/checks/ui-drift-baseline.json";
 const productScope = "CSS and TSX in src/app and src/features (excluding tests)";
 const viewScope = "TSX in src/app, src/features, src/shared (excluding tests)";
 export const ruleScopes = {
+  "segmented-options": viewScope,
   "inline-help-text": viewScope,
   "disabled-without-reason": "TSX in src/app and src/features (excluding tests)",
   "row-text-badge": "TSX in src/app and src/features (excluding tests)",
@@ -141,6 +142,8 @@ export const rules = {
     "shared component needs @group and @use JSDoc (select its owner in the shared catalog)",
   "component-family-choice":
     "@avoid or @replaces must name a sibling in @group (use the named shared owner)",
+  "segmented-options":
+    "SegmentedControl takes up to four fixed options; use Select for longer or data-driven lists.",
   "component-orphan":
     "no product importer (remove component or add a reasoned runtime-entry exception in orphanAllowlist)",
   "popover-menu": "Popover with role=menu/listbox (use DropdownMenu/picker)",

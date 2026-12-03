@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -353,8 +354,8 @@ describe("settings pages", () => {
       key: "bycoda.modelControls",
       initial: "menu",
       next: "beside",
-      selector: '[data-setting-id="model-controls"] [role="radio"]',
-      index: 1,
+      selector: '[data-setting-id="model-controls"] [aria-haspopup="listbox"]',
+      attribute: "aria-label",
     },
     {
       section: "worktrees",
@@ -422,7 +423,16 @@ describe("settings pages", () => {
     },
   ])(
     "refreshes mounted $section controls after sibling storage changes to $key",
-    async ({ section, key, initial, next, selector, index = 0, tab }) => {
+    async ({
+      section,
+      key,
+      initial,
+      next,
+      selector,
+      index = 0,
+      tab,
+      attribute = "aria-checked",
+    }) => {
       platform.isWindows = true;
       localStorage.setItem(
         "bycoda.lastModel",
@@ -434,13 +444,13 @@ describe("settings pages", () => {
       if (tab) await openAppearanceTab(tab);
       const control = () => container.querySelectorAll(selector)[index];
       expect(control(), key).toBeDefined();
-      const before = control()!.getAttribute("aria-checked");
+      const before = control()!.getAttribute(attribute);
       expect(before, key).not.toBeNull();
       await act(async () => {
         localStorage.setItem(key, next);
         window.dispatchEvent(new StorageEvent("storage", { key }));
       });
-      expect(control()!.getAttribute("aria-checked"), key).not.toBe(before);
+      expect(control()!.getAttribute(attribute), key).not.toBe(before);
       expect(localStorage.getItem(key)).toBe(next);
     },
   );
@@ -1118,8 +1128,7 @@ describe("settings pages", () => {
     await render("appearance", { anchor: "new-thread-background-effect" });
     await openAppearanceTab("Background");
 
-    const effect = container.querySelector("#new-thread-background-effect-dither")!;
-    expect(effect).not.toBeNull();
+    const effect = selectTrigger(container, "Background effect");
     const effectRow = effect.closest(".settings-row")!;
     const scopeRow = container
       .querySelector('[aria-label="Show background on"]')!
@@ -1132,9 +1141,9 @@ describe("settings pages", () => {
       "fetch",
       vi.fn(async () => ({ ok: false })),
     );
-    await act(async () => (effect as HTMLButtonElement).click());
+    await chooseSelect(effect, "Dither");
     expect(localStorage.getItem("bycoda.newThreadBackgroundEffect")).toBe("dither");
-    expect(effect.getAttribute("aria-checked")).toBe("true");
+    expect(effect.textContent).toBe("Dither");
   });
 
   it("previews and restores Haze with the existing empty-chat visibility", async () => {
@@ -1154,17 +1163,14 @@ describe("settings pages", () => {
       await render("appearance", { anchor: "new-thread-background-effect" });
       await openAppearanceTab("Background");
 
-      const option = container.querySelector<HTMLButtonElement>(
-        "#new-thread-background-effect-gradient-blur",
-      )!;
-      expect(option.textContent).toBe("Haze");
-      await act(async () => option.click());
+      const effect = selectTrigger(container, "Background effect");
+      await chooseSelect(effect, "Haze");
 
       const preview = container.querySelector<HTMLElement>(
         '.chat-pane-background[data-session-empty="true"] > .gradient-blur-background',
       )!;
       expect(preview).not.toBeNull();
-      expect(option.getAttribute("aria-checked")).toBe("true");
+      expect(effect.textContent).toBe("Haze");
       // The preview follows the document's --chat-background-empty-opacity (CSS) instead of carrying its own copy,
       // and choosing Haze leaves the saved empty-chat visibility untouched.
       expect(preview.style.opacity).toBe("");
@@ -1174,11 +1180,7 @@ describe("settings pages", () => {
 
       await render("providers");
       await render("appearance", { anchor: "new-thread-background-effect" });
-      expect(
-        container
-          .querySelector("#new-thread-background-effect-gradient-blur")
-          ?.getAttribute("aria-checked"),
-      ).toBe("true");
+      expect(selectTrigger(container, "Background effect").textContent).toBe("Haze");
       await vi.waitFor(() =>
         expect(container.querySelector(".gradient-blur-background")).not.toBeNull(),
       );

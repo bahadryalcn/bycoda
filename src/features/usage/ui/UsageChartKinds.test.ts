@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -48,13 +49,10 @@ afterEach(() => {
 });
 
 const render = (node: unknown) => act(async () => (host as any).root.render(node));
-const choose = (name: string) =>
-  act(async () => {
-    const option = [...host.querySelectorAll<HTMLElement>('[role="radio"]')].find(
-      (node) => node.textContent?.trim() === name,
-    );
-    option!.click();
-  });
+const choose = async (name: string) => {
+  await chooseSelect(selectTrigger(host, "Chart type"), name);
+  expect(selectTrigger(host, "Chart type").textContent).toBe(name);
+};
 
 const start = new Date(2026, 10, 4).getTime();
 const usage = (cost: number) => ({ ...zeroUsage(), cost });

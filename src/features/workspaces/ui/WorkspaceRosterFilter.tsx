@@ -1,5 +1,5 @@
 import { t } from "../../../shared/i18n";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import type { RosterFilter } from "../model/workspacePresentation";
 
 /** Exclusive roster view; combines with the text search in the toolbar. */
@@ -11,7 +11,8 @@ export function WorkspaceRosterFilter({
   onValueChange: (value: RosterFilter) => void;
 }) {
   return (
-    <SegmentedControl
+    <Select
+      hideLabel
       label={t("Filter worktrees")}
       value={value}
       onValueChange={(next) => onValueChange(next as RosterFilter)}

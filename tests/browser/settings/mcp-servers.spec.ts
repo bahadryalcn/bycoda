@@ -82,6 +82,26 @@ test("MCP Hub setup opens the new connection details", async ({ page }) => {
   ).toBeVisible();
 });
 
+test("MCP Source offers logo choices and filters the server list", async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.goto("/tests/browser/settings/mcp-servers.html");
+  await page.getByRole("button", { name: "Filters", exact: true }).click();
+  const filters = page.getByRole("dialog", { name: "Filter MCP servers" });
+  const source = filters.getByRole("button", { name: "Filter MCP servers by source: All" });
+  await source.click();
+  const listbox = page.getByRole("listbox", { name: "Filter MCP servers by source" });
+  for (const option of await listbox.getByRole("option").all())
+    await expect(option.locator(':scope > span[aria-hidden="true"] > *').first()).toBeVisible();
+  await listbox.getByRole("option", { name: "Plugins and accounts" }).click();
+  await expect(
+    filters.getByRole("button", { name: "Filter MCP servers by source: Plugins and accounts" }),
+  ).toBeVisible();
+  const servers = page.getByRole("region", { name: "MCP servers" });
+  await expect(servers.getByRole("button", { name: "Open notion" })).toBeVisible();
+  await expect(servers.getByRole("button", { name: "Open blender" })).toHaveCount(0);
+  await expect(filters.getByRole("button", { name: "Off", exact: true })).toBeVisible();
+});
+
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`MCP Hub picker ${theme} ${width}`, async ({ page }) => {
@@ -113,7 +133,8 @@ for (const theme of ["light", "dark"])
       await page.screenshot({ path: `${profileOut}/account-${theme}-${width}.png` });
       await detail.getByRole("button", { name: "Sign out", exact: true }).click();
       await expect(profile).toHaveCount(0);
-      await expect(detail.getByText("Not signed in", { exact: true })).toBeVisible();
+      await expect(detail.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+      await expect(detail.getByText("Not signed in", { exact: true })).toHaveCount(0);
     });
 
 for (const width of [1280, 800, 480])
@@ -134,11 +155,12 @@ for (const width of [1280, 800, 480])
     await expect(page.getByRole("option", { name: "With every session" })).toBeVisible();
   });
 
-test("MCP without a profile keeps the signed-in state", async ({ page }) => {
+test("MCP without a profile shows the sign-out action", async ({ page }) => {
   await page.goto("/tests/browser/settings/mcp-servers.html?noProfile");
   await page.getByRole("button", { name: "Open linear" }).click();
   const detail = page.getByRole("dialog", { name: "linear" });
-  await expect(detail.getByText("Signed in", { exact: true })).toBeVisible();
+  await expect(detail.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await expect(detail.getByText("Signed in", { exact: true })).toHaveCount(0);
   await expect(detail.getByText("Account information unavailable", { exact: true })).toHaveCount(2);
 });
 
@@ -151,6 +173,28 @@ test("MCP connection failure shows an account recovery step", async ({ page }) =
     detail.getByText("Check whether the connected account has access to this server."),
   ).toBeVisible();
   await expect(detail.getByRole("button", { name: "Test connection" })).toBeEnabled();
+});
+
+test("MCP expiration keeps a warning badge beside the sign-in action", async ({ page }) => {
+  await page.goto("/tests/browser/settings/mcp-servers.html");
+  await page.getByRole("button", { name: "Open stripe" }).click();
+  const detail = page.getByRole("dialog", { name: "stripe" });
+  const badge = detail
+    .locator('[data-variant="label"][data-tone]')
+    .filter({ hasText: /^Expired$/ });
+  await expect(badge).toHaveAttribute("data-tone", "warning");
+  await expect(detail.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+});
+
+test("MCP sign-in failure keeps a danger badge beside the retry action", async ({ page }) => {
+  await page.goto("/tests/browser/settings/mcp-servers.html?oauthError");
+  await page.getByRole("button", { name: "Open stripe" }).click();
+  const detail = page.getByRole("dialog", { name: "stripe" });
+  const badge = detail
+    .locator('[data-variant="label"][data-tone]')
+    .filter({ hasText: /^Sign-in failed$/ });
+  await expect(badge).toHaveAttribute("data-tone", "danger");
+  await expect(detail.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
 });
 
 for (const theme of ["light", "dark"])
@@ -217,6 +261,7 @@ for (const theme of ["light", "dark"])
       await notion.click();
       const notionSheet = page.getByRole("dialog", { name: "notion" });
       const signIn = notionSheet.getByRole("button", { name: "Sign in", exact: true });
+      await expect(notionSheet.getByText("Not signed in", { exact: true })).toHaveCount(0);
       await signIn.click();
       const detailCancel = notionSheet.getByRole("button", { name: "Cancel", exact: true });
       await expect(detailCancel).toBeVisible();

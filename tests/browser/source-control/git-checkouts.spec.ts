@@ -326,9 +326,7 @@ for (const theme of ["light", "dark"] as const)
       await page.screenshot({ path: `${folder}/graph-inspector-${theme}-${width}.png` });
       await page.goto("/tests/browser/source-control/git-workspace.html?conflict&visual-conflict");
       await applyTheme();
-      await expect(
-        page.getByRole("radiogroup", { name: "Versions to compare", exact: true }),
-      ).toBeVisible();
+      await expect(page.getByRole("button", { name: /^Versions to compare:/ })).toBeVisible();
       await expect(
         page.getByText("const theme = 'light';", { exact: false }).first(),
       ).toBeVisible();

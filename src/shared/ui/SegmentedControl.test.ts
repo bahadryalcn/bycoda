@@ -6,6 +6,110 @@ import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 import { SegmentedControl } from "./SegmentedControl";
 
+it("switches to a Select before clipping and restores segments with resize hysteresis", async () => {
+  let available = 200;
+  let natural = 180;
+  const observers = new Map<Element, ResizeObserverCallback>();
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        observers.set(target, this.callback);
+      }
+      unobserve(target: Element) {
+        observers.delete(target);
+      }
+      disconnect() {
+        for (const [target, callback] of observers)
+          if (callback === this.callback) observers.delete(target);
+      }
+    },
+  );
+  const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return this.classList.contains("bycoda-arc-segmented") ? available : 180;
+  });
+  const offset = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(180);
+  const scroll = vi
+    .spyOn(HTMLElement.prototype, "scrollWidth", "get")
+    .mockImplementation(() => natural);
+  const node = document.createElement("div");
+  document.body.append(node);
+  const root = createRoot(node);
+  const options = [
+    { value: "one", label: "One" },
+    { value: "two", label: "Two", disabled: true, tooltip: "Unavailable in this view" },
+    { value: "three", label: "Three" },
+  ];
+  const onValueChange = vi.fn();
+  const render = (compact = false, choices = options) =>
+    act(async () =>
+      root.render(
+        createElement(SegmentedControl, {
+          label: "View",
+          value: "one",
+          options: choices,
+          onValueChange,
+          optionIdPrefix: "view",
+          size: "sm",
+          compact,
+        }),
+      ),
+    );
+  const trigger = () => node.querySelector<HTMLButtonElement>('[aria-haspopup="listbox"]');
+  const notify = () =>
+    act(async () => {
+      const target = node.firstElementChild!;
+      const resize = observers.get(target);
+      if (!resize) throw new Error("No resize observer on the control");
+      resize([{ target } as ResizeObserverEntry], {} as ResizeObserver);
+    });
+  try {
+    await render();
+    expect(trigger()).toBeNull();
+    node.querySelector<HTMLButtonElement>('[data-value="one"]')?.focus();
+    available = 179;
+    await notify();
+    expect(trigger()?.id).toBe("view");
+    expect(trigger()?.dataset.fieldSize).toBe("sm");
+    expect(trigger()?.getAttribute("aria-label")).toBe("View: One");
+    expect(document.activeElement).toBe(trigger());
+    await act(async () => trigger()?.click());
+    const choices = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
+    const unavailable = choices.find((choice) => choice.textContent === "Two");
+    expect(unavailable?.getAttribute("aria-disabled")).toBe("true");
+    await act(async () =>
+      unavailable?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true })),
+    );
+    await act(async () => unavailable?.click());
+    expect(onValueChange).not.toHaveBeenCalled();
+    await act(async () => choices.find((choice) => choice.textContent === "Three")?.click());
+    expect(onValueChange).toHaveBeenCalledWith("three");
+    available = 187;
+    await notify();
+    expect(trigger()).not.toBeNull();
+    available = 188;
+    await notify();
+    expect(trigger()).toBeNull();
+    expect(document.activeElement).toBe(node.querySelector('[data-value="one"]'));
+    natural = 210;
+    await render(false, [{ value: "one", label: "A translated label" }, ...options.slice(1)]);
+    await notify();
+    expect(trigger()?.getAttribute("aria-label")).toBe("View: A translated label");
+    await render(true);
+    expect(trigger()).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    node.remove();
+    width.mockRestore();
+    offset.mockRestore();
+    scroll.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps option names when a tooltip adds a different keyboard hint", () => {
   const markup = renderToStaticMarkup(
     createElement(SegmentedControl, {

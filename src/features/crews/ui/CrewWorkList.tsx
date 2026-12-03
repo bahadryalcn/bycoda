@@ -7,7 +7,7 @@ import { Button } from "../../../shared/ui/Button";
 import { CollectionFooter } from "../../../shared/ui/ContinuousList";
 import { Search } from "../../../shared/ui/icons";
 import { SearchInput, SearchInputGroup } from "../../../shared/ui/SearchInput";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import type { CrewRunView } from "../model/crewClient";
 import { crewRunTitle } from "../model/crewRoster";
 import { CrewWorkStatusText, CrewWorkUpdated, crewQuietProgress } from "./CrewWorkState";
@@ -57,7 +57,7 @@ export function CrewWorkList({
 }) {
   useLocale();
   const listRef = useRef<HTMLDivElement>(null);
-  // Opening a work that sits below the fold keeps it visible in the list.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- scrolls the newly selected DOM row into view
   useEffect(() => {
     if (!selectedId) return;
     listRef.current
@@ -67,7 +67,8 @@ export function CrewWorkList({
   return (
     <div {...surfaceAttributes({ variant: "page" }, "flex min-w-0 flex-col")}>
       <div className="flex flex-col gap-2 px-3 pb-2 pt-3">
-        <SegmentedControl
+        <Select
+          hideLabel
           label={t("Crew work view")}
           value={view}
           options={[

@@ -112,6 +112,8 @@
 
 /* Label block flexes; the control column holds 12-18rem, right aligned, and wraps below it. */
 .settings-row-control {
+  font-size: var(--ui-font-secondary);
+  color: var(--ui-text-secondary);
   display: flex;
   flex-wrap: wrap;
   align-items: center;

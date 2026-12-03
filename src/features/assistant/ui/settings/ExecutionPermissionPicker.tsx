@@ -1,11 +1,11 @@
 import { t } from "../../../../shared/i18n";
-import { runtimeModeHint, runtimeModeLabel } from "../../model/runtimeModeText";
-import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
+import { runtimeModeLabel } from "../../model/runtimeModeText";
+import { Select } from "../../../../shared/ui/Select";
 import { RUNTIME_MODES, type RuntimeMode } from "../../../sessions/public/session";
 import { RUNTIME_MODE_ICONS } from "../../../sessions/public/runtimeModeOptions";
 import { ProfileRow } from "./SettingsProfileRow";
 
-/** The composer's access modes as icon segments; the selected mode's name and hint sit behind the row's info. */
+/** Composer access modes for assistant execution. */
 export function ExecutionPermissionPicker({
   value,
   onChange,
@@ -14,12 +14,10 @@ export function ExecutionPermissionPicker({
   onChange: (mode: RuntimeMode) => void;
 }) {
   return (
-    <ProfileRow
-      label={t("Execution permissions")}
-      description={`${runtimeModeLabel(value)}: ${runtimeModeHint(value)}`}
-    >
+    <ProfileRow label={t("Execution permissions")}>
       {() => (
-        <SegmentedControl
+        <Select
+          hideLabel
           label={t("Execution permissions")}
           value={value}
           options={RUNTIME_MODES.map((mode) => {
@@ -34,7 +32,6 @@ export function ExecutionPermissionPicker({
                   strokeWidth={1.75}
                 />
               ),
-              iconOnly: true,
             };
           })}
           onValueChange={(next) => onChange(next as RuntimeMode)}

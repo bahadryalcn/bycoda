@@ -6,7 +6,7 @@ import { Popover } from "../../../../shared/ui/Popover";
 import { SearchableSelect } from "../../../../shared/ui/SearchableSelect";
 import { ChevronDown, Sparkles } from "../../../../shared/ui/icons";
 import { LoadingText } from "../../../../shared/ui/LoadingText";
-import { SegmentedControl } from "../../../../shared/ui/SegmentedControl";
+import { Select } from "../../../../shared/ui/Select";
 import { Text } from "../../../../shared/ui/Text";
 import { useModelRouting } from "../../model/modelRoutingClient";
 import { modelRoutingPreviewOptions } from "../../model/useModelRoutingPreview";
@@ -211,7 +211,8 @@ function RoutingChoice({
           : "flex min-w-0 flex-col gap-2"
       }
     >
-      <SegmentedControl
+      <Select
+        hideLabel
         label={t("Model choice")}
         value={segment}
         options={[

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useT } from "../../../../../shared/i18n";
 import { Disclosure } from "../../../../../shared/ui/Disclosure";
-import { SegmentedControl } from "../../../../../shared/ui/SegmentedControl";
+import { Select } from "../../../../../shared/ui/Select";
 import { SubTabs } from "../../../../../shared/ui/SubTabs";
 import type { HostProject } from "../../../../connections/public/protocol";
 import type { SocialAccount } from "../../../model/social";
@@ -125,7 +125,8 @@ export function TikTokAccountTools({
           items={groups.map(({ value, label }) => ({ value, label }))}
         />
         {group.views.length > 1 ? (
-          <SegmentedControl
+          <Select
+            hideLabel
             label={t("TikTok view")}
             value={section}
             options={group.views}

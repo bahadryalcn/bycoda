@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -148,10 +149,10 @@ it("shows saved favorites across provider tabs", () => {
   expect(container.querySelector('[role="listbox"]')?.textContent).toContain("No favorite models");
 });
 
-it("turns fast mode on from the Standard / Fast choice", () => {
-  const fast = container.querySelector<HTMLButtonElement>('[role="radio"][aria-label="Fast"]')!;
-  expect(fast.getAttribute("aria-checked")).toBe("false");
-  act(() => fast.click());
+it("turns fast mode on from the Standard / Fast choice", async () => {
+  const fast = selectTrigger(container, "Fast");
+  expect(fast.textContent).toBe("Standard");
+  await chooseSelect(fast, "Fast");
   expect(onSettingsChange).toHaveBeenCalledWith({
     ...defaultModelSettings(resolveModel("claude", claude.id)),
     effort: "low",
@@ -173,8 +174,7 @@ it("resets reasoning and fast mode to saved user defaults", () => {
       }),
     ),
   );
-  const fast = container.querySelector<HTMLButtonElement>('[role="radio"][aria-label="Fast"]')!;
-  expect(fast.getAttribute("aria-checked")).toBe("true");
+  expect(selectTrigger(container, "Fast").textContent).toBe("Fast");
   act(() =>
     [...container.querySelectorAll<HTMLButtonElement>("button")]
       .find((button) => button.textContent === "Reset to saved defaults")!

@@ -29,20 +29,26 @@ for (const theme of ["dark", "light"])
       const studio = page.getByRole("dialog", { name: "Generate with AI", exact: true });
       await studio.locator("[data-model-picker-presentation]").click();
       const picker = page.locator("[data-model-panel]");
-      await expect(picker.getByText("Ultrafast", { exact: true })).toBeVisible();
+      const tier = picker.getByRole("button", { name: /^Service tier:/ });
+      await tier.click();
+      const ultrafast = page.getByRole("option", { name: "Ultrafast", exact: true });
+      await expect(ultrafast).toBeVisible();
       await page.screenshot({
         path: info.outputPath(`appearance-model-speed-${theme}-${width}.png`),
         animations: "disabled",
       });
       await expect(picker.locator("[data-setting-id]")).toHaveCount(1);
       await expect(picker.getByRole("tab", { name: "Agents" })).toHaveCount(0);
-      await picker.getByText("Ultrafast", { exact: true }).click();
+      await ultrafast.click();
+      await expect(tier).toHaveText("Ultrafast");
       await expect(studio.locator("[data-model-picker-presentation]")).toContainText("Ultrafast");
 
       await picker.getByRole("option", { name: /GPT-6\.2-Astra/i }).click();
       await expect(picker.locator('[data-setting-id="serviceTier"]')).toBeVisible();
-      await expect(picker.getByText("Fast", { exact: true })).toBeVisible();
-      await expect(picker.getByText("Ultrafast", { exact: true })).toHaveCount(0);
+      await tier.click();
+      await expect(page.getByRole("option", { name: "Fast", exact: true })).toBeVisible();
+      await expect(ultrafast).toHaveCount(0);
+      await page.keyboard.press("Escape");
       await picker.getByRole("option", { name: /without speed/i }).click();
       await expect(picker.locator("[data-model-settings]")).toHaveCount(0);
     });
@@ -185,7 +191,7 @@ for (const theme of ["light", "dark"])
       await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
       const generator = page.getByRole("dialog", { name: "Generate with AI", exact: true });
       await expect(generator.getByRole("button", { name: /Composer 2\.5/ }).first()).toBeVisible();
-      await expect(generator.getByRole("radio", { name: "Theme", exact: true })).toBeChecked();
+      await expect(generator.getByRole("button", { name: "What to create: Theme" })).toBeVisible();
       await page.screenshot({ path: `${output}/generator-${theme}-${width}.png` });
       await generator.getByRole("button", { name: "Close", exact: true }).click();
       await expect(generator).toHaveCount(0);
@@ -200,7 +206,9 @@ for (const theme of ["light", "dark"])
       // One screen for every kind: never a second surface stacked on the first.
       const studio = generator;
       await expect(studio).toHaveCount(1);
-      await expect(studio.getByRole("radio", { name: "Live scene", exact: true })).toBeChecked();
+      await expect(
+        studio.getByRole("button", { name: "What to create: Live scene" }),
+      ).toBeVisible();
       await expect(studio.getByLabel("Describe the result")).toBeVisible();
       await studio.getByRole("button", { name: "Try Lantern Relay", exact: true }).click();
       await expect(studio.locator("iframe")).toHaveCount(1);
@@ -247,7 +255,9 @@ for (const theme of ["light", "dark"])
       await page.getByRole("tab", { name: "Motion", exact: true }).click();
       await page.screenshot({ path: `${output}/motion-${theme}-${width}.png` });
       await page.getByRole("button", { name: "Create motion preset", exact: true }).click();
-      await expect(studio.getByRole("radio", { name: "Motion preset", exact: true })).toBeChecked();
+      await expect(
+        studio.getByRole("button", { name: "What to create: Motion preset" }),
+      ).toBeVisible();
       // Each kind keeps its own draft, so the scene is not shown as a motion preset.
       await expect(studio.getByLabel("Design name", { exact: true })).toHaveCount(0);
       await studio.getByRole("tab", { name: "Saved designs", exact: true }).click();
@@ -300,7 +310,8 @@ for (const theme of ["dark", "light"])
       );
       await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
       const studio = page.getByRole("dialog", { name: "Generate with AI", exact: true });
-      await studio.getByRole("radio", { name: "Motion preset", exact: true }).click();
+      await studio.getByRole("button", { name: /^What to create:/ }).click();
+      await page.getByRole("option", { name: "Motion preset", exact: true }).click();
       await studio.getByLabel("Describe the result").fill("A strong sweep for working projects");
       await studio.getByRole("button", { name: "Create motion preset", exact: true }).click();
       const sample = studio.locator('[data-working-preview="sweep"]');
@@ -317,18 +328,22 @@ for (const theme of ["dark", "light"])
         path: `temp/verification/appearance-motion-game/preset-${theme}-${width}.png`,
       });
       await studio.getByRole("tab", { name: "Saved designs", exact: true }).click();
-      await studio.getByRole("radio", { name: "Theme", exact: true }).click();
+      const savedType = studio.getByRole("button", { name: /^Type:/ });
+      await savedType.click();
+      await page.getByRole("option", { name: "Theme", exact: true }).click();
       const saved = studio.getByRole("button", { name: "Save theme only", exact: true });
       await saved.click();
       const saveTheme = page.getByRole("dialog", { name: "Save theme only", exact: true });
       await saveTheme.getByRole("textbox").fill("Standalone palette");
       await saveTheme.getByRole("button", { name: "Save", exact: true }).click();
       await expect(saveTheme).toHaveCount(0);
-      await studio.getByRole("radio", { name: "Motion preset", exact: true }).click();
+      await savedType.click();
+      await page.getByRole("option", { name: "Motion preset", exact: true }).click();
       const motion = studio.getByRole("listitem").filter({ hasText: "Amber Sweep" });
       await motion.getByRole("button", { name: "Apply", exact: true }).click();
       await expect(page.locator("html")).toHaveAttribute("data-working-indicator", "sweep");
-      await studio.getByRole("radio", { name: "Theme", exact: true }).click();
+      await savedType.click();
+      await page.getByRole("option", { name: "Theme", exact: true }).click();
       await studio.getByRole("button", { name: /Standalone palette/ }).click();
       await expect(page.locator("html")).toHaveAttribute("data-working-indicator", "sweep");
     });
@@ -908,7 +923,7 @@ for (const theme of ["dark", "light"])
           await expect(activity.getByText(/could not save this result/)).toBeVisible();
         if (state === "done") {
           await activity.getByRole("button", { name: "Open Pine forest at dawn" }).click();
-          await expect(studio.getByRole("radio", { name: "Image", exact: true })).toBeChecked();
+          await expect(studio.getByRole("button", { name: "What to create: Image" })).toBeVisible();
           await expect(studio.getByText("Unsaved draft", { exact: true })).toBeVisible();
         }
         expect(await studio.evaluate((node) => node.scrollWidth <= node.clientWidth + 2)).toBe(
@@ -933,7 +948,8 @@ for (const theme of ["dark", "light"])
       await page.getByRole("button", { name: "Generate with AI", exact: true }).click();
       const studio = page.getByRole("dialog", { name: "Generate with AI", exact: true });
       await expect(studio.getByRole("tab", { name: "Saved designs", exact: true })).toBeVisible();
-      await studio.getByText("Image", { exact: true }).click();
+      await studio.getByRole("button", { name: /^What to create:/ }).click();
+      await page.getByRole("option", { name: "Image", exact: true }).click();
       await studio.getByLabel("Describe the result").fill("Pine forest at dawn");
       await studio.getByLabel("Describe the result").press("Control+Enter");
       await studio.getByRole("tab", { name: /^Recent activity/ }).click();

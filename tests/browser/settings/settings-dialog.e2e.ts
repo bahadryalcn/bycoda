@@ -220,7 +220,7 @@ test("settings dialog Archive reports unavailable history and retries", async ({
   );
   await page.getByTestId("open-settings").click();
   const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
-  await dialog.getByRole("radio", { name: "Conversations", exact: true }).click();
+  await dialog.getByRole("tab", { name: "Conversations", exact: true }).click();
   await expect(dialog.getByRole("button", { name: /retry/i })).toBeVisible();
   await dialog.getByRole("button", { name: /retry/i }).click();
   await expect(page.locator("main")).toHaveAttribute("data-fixture-retries", "1");

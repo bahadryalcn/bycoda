@@ -4,7 +4,7 @@ import type { RemoteMachine } from "../../connections";
 import { Button } from "../../../shared/ui/Button";
 import { ChevronRight } from "../../../shared/ui/icons";
 import { SectionLabel } from "../../../shared/ui/SectionLabel";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import { Surface } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { sprintStateLabel } from "../model/statusLabels";
@@ -47,7 +47,8 @@ export function SprintList({
   return (
     <>
       {filtering ? (
-        <SegmentedControl
+        <Select
+          hideLabel
           className="sprint-state-filter"
           label={t("Sprint status")}
           value={stateFilter}

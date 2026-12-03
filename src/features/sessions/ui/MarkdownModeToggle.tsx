@@ -9,7 +9,6 @@ import {
   type ReactNode,
 } from "react";
 import { TabStrip } from "../../../shared/ui/Tabs";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { CodeBlock, Eye, Minus, Plus } from "../../../shared/ui/icons";
@@ -251,11 +250,11 @@ export function FenceViewToggle({
   onChange: (value: string) => void;
 }) {
   return (
-    <SegmentedControl
+    <TabStrip
       size="sm"
       label={label}
       className={styles.fenceToggle}
-      options={[...options]}
+      items={[...options]}
       value={value}
       onValueChange={onChange}
     />

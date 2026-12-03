@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, openSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -18,8 +19,8 @@ vi.mock("../../../shared/ui/Popover", async () => ({
   ...(await vi.importActual<typeof import("../../../shared/ui/Popover")>(
     "../../../shared/ui/Popover",
   )),
-  Popover: ({ children }: { children: ReactNode }) =>
-    createElement("div", { role: "dialog" }, children),
+  Popover: ({ children, id, role }: { children: ReactNode; id?: string; role?: string }) =>
+    createElement("div", { id, role: role ?? "dialog" }, children),
 }));
 import { encodeAdvisor, encodeSubagents } from "../../../shared/model/host-contracts/delegation";
 import { ModelExtras } from "./ModelExtras";
@@ -84,7 +85,7 @@ it("leaves Claude Code's subagent policy to the Subagents row and resets extras 
     autoCompactWindow: "default",
   });
 });
-it("shows Claude auto-compact controls and disables the window while auto-compact is off", () => {
+it("shows Claude auto-compact controls and disables the window while auto-compact is off", async () => {
   const onChange = vi.fn();
   const render = (values: Record<string, string>) =>
     act(() =>
@@ -104,14 +105,11 @@ it("shows Claude auto-compact controls and disables the window while auto-compac
   expect(window().getAttribute("aria-valuetext")).toBe("Default");
   expect(container.querySelector('button[aria-label="Use default"]')).toBeNull();
   expect(window().getAttribute("aria-disabled")).not.toBe("true");
-  const mode = [
-    ...container.querySelectorAll<HTMLButtonElement>(
-      '[role="radiogroup"][aria-label="Auto-compact"] [role="radio"]',
-    ),
-  ];
+  const trigger = selectTrigger(container, "Auto-compact");
+  const mode = await openSelect(trigger);
   expect(mode.map((node) => node.textContent)).toEqual(["On (Default)", "Off"]);
-  expect(mode[0]!.getAttribute("aria-checked")).toBe("true");
-  act(() => mode[1]!.click());
+  expect(mode[0]!.getAttribute("aria-selected")).toBe("true");
+  await act(async () => mode[1]!.click());
   expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ autoCompact: "off" }));
   render({ autoCompact: "off", autoCompactWindow: "500000" });
   expect(window().getAttribute("aria-disabled")).toBe("true");
@@ -335,7 +333,7 @@ it("writes no Claude advisor setting into another provider's conversation", () =
   expect(written.crossAdvisor).toBe("null");
   expect(written).not.toHaveProperty("advisor");
 });
-it("never writes on render and keeps a saved advisor when another row changes", () => {
+it("never writes on render and keeps a saved advisor when another row changes", async () => {
   const onChange = vi.fn();
   const advisor = encodeAdvisor({
     harness: "claude",
@@ -354,10 +352,7 @@ it("never writes on render and keeps a saved advisor when another row changes", 
   );
   act(() => container.querySelector<HTMLButtonElement>('[aria-label="Extras"]')!.click());
   expect(onChange).not.toHaveBeenCalled();
-  const off = container.querySelector<HTMLButtonElement>(
-    '[role="radiogroup"][aria-label="Auto-compact"] [role="radio"][aria-label="Off"]',
-  )!;
-  act(() => off.click());
+  await chooseSelect(selectTrigger(container, "Auto-compact"), "Off");
   expect(onChange).toHaveBeenLastCalledWith(
     expect.objectContaining({ autoCompact: "off", crossAdvisor: advisor }),
   );

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -481,13 +482,12 @@ it("switches GitHub lists by kind and retains the chosen row layout when Inbox r
     labels: [{ name: "design", color: "" }],
   };
   read.mockResolvedValue({ items: [...issues, pr], errors: {} });
-  const kind = (label: string) =>
-    container.querySelector<HTMLButtonElement>(`[role="radio"][aria-label="${label}"]`)!;
+  const kind = () => selectTrigger(container, "GitHub");
 
   await show();
-  expect(kind("Issues").getAttribute("aria-checked")).toBe("true");
+  expect(kind().textContent).toBe("Issues");
   expect(inboxRow(container, pr.title)).toBeNull();
-  await act(async () => kind("Pull requests").click());
+  await chooseSelect(kind(), "Pull requests");
   expect(inboxRow(container, issues[0].title)).toBeNull();
   expect(inboxRow(container, pr.title)?.getAttribute("aria-current")).toBe("true");
   expect(inboxRow(container, pr.title)?.textContent).not.toContain("design");
@@ -506,7 +506,7 @@ it("switches GitHub lists by kind and retains the chosen row layout when Inbox r
   await act(async () => root.unmount());
   root = createRoot(container);
   await show();
-  expect(kind("Pull requests").getAttribute("aria-checked")).toBe("true");
+  expect(kind().textContent).toBe("Pull requests");
   expect(inboxRow(container, pr.title)?.parentElement?.textContent).toContain("design");
 });
 
@@ -530,6 +530,5 @@ it("reveals a linked GitHub pull request when Issues was the active list", async
 it("opens Pull requests for a saved legacy filter that hid issues", async () => {
   saveInboxFilters({ ...DEFAULT_INBOX_FILTERS, hiddenKinds: ["issue"] });
   await show();
-  const pulls = container.querySelector('[role="radio"][aria-label="Pull requests"]');
-  expect(pulls?.getAttribute("aria-checked")).toBe("true");
+  expect(selectTrigger(container, "GitHub").textContent).toBe("Pull requests");
 });

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { LOADING_DELAY_MS } from "../../../shared/hooks/useDelayedVisible";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -119,7 +120,7 @@ it("keeps expanded details on the same check when checks share a URL", async () 
   expect(rowOpen("lint")).toBe(false);
 });
 
-it("filters attention checks without hiding cancelled or unknown outcomes", () => {
+it("filters attention checks without hiding cancelled or unknown outcomes", async () => {
   render(
     createElement(InboxPrChecks, {
       view: view({
@@ -138,16 +139,15 @@ it("filters attention checks without hiding cancelled or unknown outcomes", () =
       onRefresh: () => {},
     }),
   );
-  const attention = container.querySelector<HTMLButtonElement>('button[data-value="attention"]');
-  expect(attention?.getAttribute("aria-pressed")).toBe("true");
+  expect(selectTrigger(container, "Filter checks").textContent).toMatch(/^Needs attention/);
   const visibleNames = () =>
     Array.from(container.querySelectorAll("li:not([hidden]) [data-check-name]"))
       .filter((el) => !el.closest("[hidden], details:not([open])"))
       .map((el) => el.textContent);
   expect(visibleNames()).toEqual(["Tests", "Build", "Deploy", "External scan"]);
-  act(() => container.querySelector<HTMLButtonElement>('button[data-value="all"]')?.click());
+  await chooseSelect(selectTrigger(container, "Filter checks"), /^All checks/);
   expect(visibleNames()).toEqual(["Tests", "Build", "Deploy", "External scan", "Lint", "Publish"]);
-  act(() => attention?.click());
+  await chooseSelect(selectTrigger(container, "Filter checks"), /^Needs attention/);
   expect(visibleNames()).toEqual(["Tests", "Build", "Deploy", "External scan"]);
 });
 

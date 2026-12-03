@@ -882,7 +882,7 @@ function ChoicesMatrix() {
             { value: "d", label: t("Delta") },
           ]}
         />
-        <div className="w-72 max-w-full">
+        <div className="col-span-full w-96 max-w-full">
           <SegmentedControl
             label={t("Disabled pressed segment")}
             selectionRole="pressed"

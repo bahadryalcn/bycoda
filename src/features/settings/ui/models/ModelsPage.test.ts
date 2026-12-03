@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, openSelect, selectTrigger } from "../../../../shared/ui/Select.test-support";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -289,24 +290,20 @@ describe("model defaults scope inheritance", () => {
   async function openDefaults(provider: string) {
     await pick("Provider defaults", provider);
   }
-  const checkedScope = () =>
-    container.querySelector(
-      '[role="radiogroup"][aria-label="Where these settings apply"] [aria-checked="true"]',
-    )?.textContent;
+  const scopeTrigger = () => selectTrigger(container, "Where these settings apply");
+  const checkedScope = () => scopeTrigger().textContent;
   async function selectScope(label: string, decision?: "Keep editing" | "Discard and leave") {
-    const projectSegment = () =>
-      [
-        ...container.querySelectorAll<HTMLButtonElement>(
-          '[role="radiogroup"][aria-label="Where these settings apply"] [role="radio"]',
-        ),
-      ].find((node) => node.textContent === "Groups and projects")!;
-    // A chosen target is already on "Groups and projects"; reopen its list from the trigger.
-    if (projectSegment().getAttribute("aria-checked") === "true") {
+    // Reopen the target chooser when the scoped view is already selected.
+    if (checkedScope() === "Groups and projects") {
       await act(async () =>
-        container.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!.click(),
+        scopeTrigger()
+          .parentElement?.parentElement?.querySelector<HTMLButtonElement>(
+            'button[aria-haspopup="dialog"]',
+          )!
+          .click(),
       );
     } else {
-      await act(async () => projectSegment().click());
+      await chooseSelect(scopeTrigger(), "Groups and projects");
     }
     const option = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find(
       (node) => node.textContent?.includes(label),
@@ -445,15 +442,11 @@ describe("model defaults scope inheritance", () => {
     saveLastModelChoice("codex", "codex:gpt-6.1-sol");
     savePickerProviderVisible("cursor", false);
     await render();
-    const offered = () =>
-      [
-        ...container.querySelectorAll(
-          '[role="radiogroup"][aria-label="Provider defaults"] [role="radio"]',
-        ),
-      ].map((node) => node.textContent);
+    const provider = selectTrigger(container, "Provider defaults");
+    const offered = await openSelect(provider);
     // The default provider leads; Cursor is off and the rest is not installed.
-    expect(offered()).toEqual(["Codex", "Claude Code"]);
-    await openDefaults("Claude Code");
+    expect(offered.map((node) => node.textContent)).toEqual(["Codex", "Claude Code"]);
+    await act(async () => offered[1].click());
     const permissions = (name: string) =>
       container.querySelector(`[aria-label^="${name} default permissions"]`);
     expect(permissions("Claude Code")).not.toBeNull();
@@ -575,15 +568,9 @@ describe("model defaults scope inheritance", () => {
     });
     await render();
     await openDefaults("Claude Code");
-    const scope = () =>
-      container.querySelector('[role="radiogroup"][aria-label="Applies to"]') as HTMLElement;
-    await vi.waitFor(() => expect(scope()).not.toBeNull());
-    expect(scope().querySelector('[aria-checked="true"]')?.textContent).toBe("Claude Code");
-    await act(async () =>
-      [...scope().querySelectorAll<HTMLButtonElement>('[role="radio"]')]
-        .find((node) => node.textContent === "All providers")!
-        .click(),
-    );
+    const scope = selectTrigger(container, "Applies to");
+    expect(scope.textContent).toBe("Claude Code");
+    await chooseSelect(scope, "All providers");
     await clickButton("Save");
     expect(hostState.delegation.providers.claude).toBeUndefined();
     expect(hostState.delegation.global).toEqual({ crossSubagents: "auto" });

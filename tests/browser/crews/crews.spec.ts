@@ -1,5 +1,10 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 const shots = "temp/verification/2026-10-25-crew-management-v2";
+
+async function chooseCrewWorkView(page: Page, scope: Locator, name: string | RegExp) {
+  await scope.getByRole("button", { name: /^Crew work view:/ }).click();
+  await page.getByRole("option", { name, exact: true }).click();
+}
 
 for (const theme of ["light", "dark"] as const) {
   for (const width of [800, 1280]) {
@@ -458,11 +463,12 @@ test("work stays selected when a poll moves it to finished history", async ({ pa
   );
   // The view is the owner's choice: the finished work stays open and the Ongoing view is not
   // switched, so the other ongoing work stays out of the detail.
-  await expect(management.getByRole("radio", { name: /^Ongoing/ })).toBeChecked({
-    timeout: 12000,
-  });
-  await expect(management.getByRole("radio", { name: /^Ongoing/ })).toContainText("(1)");
-  await expect(management.getByRole("radio", { name: "Finished", exact: true })).not.toBeChecked();
+  await expect(management.getByRole("button", { name: /^Crew work view:/ })).toHaveAccessibleName(
+    "Crew work view: Ongoing (1)",
+    {
+      timeout: 12000,
+    },
+  );
   await expect(management.locator('[data-crew-run="run"]')).toBeVisible();
   await expect(management.locator('[data-crew-run="second-run"]')).toHaveCount(0);
 });
@@ -1046,13 +1052,13 @@ test("one manager selects ongoing and finished work without mixing conversations
       .getByRole("list", { name: "Sessions", exact: true })
       .getByRole("button", { name: /Reviewer/ }),
   ).toHaveCount(0);
-  await management.getByRole("radio", { name: "Finished", exact: true }).click();
+  await chooseCrewWorkView(page, management, "Finished");
   await management.getByRole("button", { name: /^Audit landing page/ }).click();
   await expect(management.locator('[data-crew-run="old-run"]')).toContainText("Audit landing page");
   await page.screenshot({
     path: `${shots}/finished-${testInfo.project.name}.png`,
   });
-  await management.getByRole("radio", { name: /Ongoing/ }).click();
+  await chooseCrewWorkView(page, management, /^Ongoing/);
   await management.getByRole("button", { name: /^Improve mobile navigation/ }).click();
   await management
     .locator('[data-crew-run="second-run"]')
@@ -1213,7 +1219,7 @@ test("deleted crew definitions retain accessible work history", async ({ page })
   await page.goto("/tests/browser/crews/crews.html?deletedDefinition");
   const management = await openWork(page);
   await expect(management.locator('[data-crew-run="run"]')).toContainText("Build settings page");
-  await management.getByRole("radio", { name: "Finished", exact: true }).click();
+  await chooseCrewWorkView(page, management, "Finished");
   await expect(management.locator('[data-crew-run="old-run"]')).toContainText("Audit landing page");
   await management
     .locator('[data-crew-run="old-run"]')
@@ -1598,7 +1604,7 @@ for (const theme of ["light", "dark"] as const) {
       await page.keyboard.press("Escape");
       await noOverflow();
       const work = await openCrewWork(page);
-      await work.getByRole("radio", { name: "Finished", exact: true }).click();
+      await chooseCrewWorkView(page, work, "Finished");
       await work.getByRole("button", { name: /^Audit landing page/ }).click();
       const run = work.locator('[data-crew-run="old-run"]');
       await expect(run.getByRole("region", { name: "Work summary" })).toBeVisible();
@@ -1657,9 +1663,7 @@ for (const theme of ["light", "dark"] as const) {
       const profile = page.getByRole("dialog", { name: "Triage engineer", exact: true });
       await expect(profile).toBeVisible();
       await shot("profile-top");
-      await expect(
-        profile.getByRole("radiogroup", { name: "Model choice", exact: true }),
-      ).toHaveCount(0);
+      await expect(profile.getByRole("button", { name: /^Model choice:/ })).toHaveCount(0);
       // The saved model is not in the loaded catalog, so the picker shows the catalog default.
       const fallback = profile.getByRole("button", { name: "Codex Codex fixture", exact: true });
       await expect(fallback).toBeVisible();
@@ -1785,7 +1789,7 @@ for (const theme of ["light", "dark"] as const) {
       await shot("owner-actions");
       await page.goto(`/tests/browser/crews/crews.html?rich&multiple&theme=${theme}`);
       const content = await openCrewWork(page);
-      await content.getByRole("radio", { name: "Finished", exact: true }).click();
+      await chooseCrewWorkView(page, content, "Finished");
       await content.getByRole("button", { name: /^Audit landing page/ }).click();
       const summary = content.getByRole("region", { name: "Work summary", exact: true });
       await expect(summary).toBeVisible();

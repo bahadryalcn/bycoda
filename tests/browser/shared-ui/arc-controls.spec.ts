@@ -2254,25 +2254,30 @@ test.describe("shared control state matrix", () => {
     await expect(pressed.getByRole("button", { name: "Beta" })).toBeDisabled();
   });
 
-  test("a narrow segmented control keeps its selected segment scrolled into view", async ({
+  test("a narrow segmented control falls back to Select and restores segments on resize", async ({
     page,
   }) => {
     for (const theme of ["dark", "light"] as const) {
       await openMatrix(page, { theme });
       const group = page.getByRole("radiogroup", { name: "Narrow segments", exact: true });
-      const selected = group.getByRole("radio", { checked: true });
-      await expect(selected).toBeVisible();
-      const inside = await selected.evaluate((node) => {
-        const track = node.parentElement!;
-        const box = node.getBoundingClientRect();
-        const frame = track.getBoundingClientRect();
-        return {
-          overflows: track.scrollWidth > track.clientWidth,
-          inside: box.left >= frame.left - 1 && box.right <= frame.right + 1,
-        };
+      const trigger = page.getByRole("button", { name: /^Narrow segments:/ });
+      await expect(trigger).toBeVisible();
+      await expect(group).toHaveCount(0);
+      expect(
+        await trigger.evaluate((node) => {
+          const control = node.closest(".bycoda-arc-segmented")!;
+          return control.scrollWidth <= control.clientWidth;
+        }),
+      ).toBe(true);
+      await trigger.click();
+      await page.getByRole("option", { name: "Short", exact: true }).click();
+      await expect(trigger).toHaveAccessibleName("Narrow segments: Short");
+      await trigger.evaluate((node) => {
+        const cell = node.closest(".w-56");
+        if (cell instanceof HTMLElement) cell.style.width = "40rem";
       });
-      expect(inside.overflows, `${theme}: the narrow track scrolls`).toBe(true);
-      expect(inside.inside, `${theme}: selected segment is fully inside the track`).toBe(true);
+      await expect(group.getByRole("radio", { name: "Short" })).toBeChecked();
+      await expect(group.getByRole("radio", { name: "Short" })).toBeFocused();
     }
   });
 
@@ -2683,9 +2688,11 @@ test.describe("inline actions and caller placement (H1, written 2026-10-28, not 
       Math.round((await page.getByTestId("matrix-placement-button").boundingBox())!.width),
     ).toBe(192);
     const segments = page.getByRole("radiogroup", { name: "Placed segments", exact: true });
-    expect(await segments.evaluate((node) => getComputedStyle(node).marginInlineStart)).toBe(
-      "24px",
-    );
+    expect(
+      await segments.evaluate(
+        (node) => getComputedStyle(node.closest(".bycoda-arc-segmented")!).marginInlineStart,
+      ),
+    ).toBe("24px");
   });
 
   test("a text button without an icon reserves no empty slot and keeps its width while busy", async ({

@@ -244,9 +244,13 @@ mockIPC(
     if (method === "mcp.oauth.status")
       return {
         servers: oauth.map((entry) =>
-          entry.state === "signed-in" && entry.name === body.profileFor && !search.has("noProfile")
-            ? { ...entry, profile: "workspace-owner@example.test" }
-            : entry,
+          entry.name === "stripe" && search.has("oauthError")
+            ? { ...entry, state: "error" }
+            : entry.state === "signed-in" &&
+                entry.name === body.profileFor &&
+                !search.has("noProfile")
+              ? { ...entry, profile: "workspace-owner@example.test" }
+              : entry,
         ),
       };
     if (method === "mcp.oauth.start")

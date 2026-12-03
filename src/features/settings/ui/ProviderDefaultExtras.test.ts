@@ -2,11 +2,12 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { chooseSelect, openSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { ProviderDefaultExtras } from "./ProviderDefaultExtras";
 import { CLAUDE_COMPACT_SETTINGS } from "../../sessions/model/claudeCompact";
 import { encodeAdvisor } from "../../../shared/model/host-contracts/delegation";
 
-it("hides the window while inherited auto-compaction is off and keeps its saved value", () => {
+it("hides the window while inherited auto-compaction is off and keeps its saved value", async () => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -33,13 +34,7 @@ it("hides the window while inherited auto-compaction is off and keeps its saved 
   expect(threshold()!.getAttribute("aria-valuetext")).toBe("500K");
   // One row holds both: the window sits beside the mode, not in a row of its own.
   expect(container.querySelectorAll('[data-settings-part="row"]')).toHaveLength(1);
-  const off =
-    container.querySelector<HTMLButtonElement>('[role="radio"][aria-label="Off"]') ??
-    Array.from(container.querySelectorAll<HTMLButtonElement>('[role="radio"]')).find(
-      (button) => button.textContent === "Off",
-    );
-  expect(off).toBeTruthy();
-  act(() => off!.click());
+  await chooseSelect(selectTrigger(container, "Auto-compact"), "Off");
   expect(change).toHaveBeenCalledWith({
     extras: { autoCompactWindow: "500000", autoCompact: "off" },
   });
@@ -169,7 +164,7 @@ it("persists advisor Off and removes legacy advisor when the switch turns off", 
   vi.unstubAllGlobals();
 });
 
-it("shows Fast as keyboard accessible scale and keeps explicit Off", () => {
+it("shows Fast as a keyboard-accessible choice and keeps explicit Off", () => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -197,9 +192,9 @@ it("shows Fast as keyboard accessible scale and keeps explicit Off", () => {
       }),
     ),
   );
-  expect(container.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toContain(
-    "Standard",
-  );
+  const speed = selectTrigger(container, "Fast");
+  expect(speed.textContent).toContain("Standard");
+  expect(speed.tabIndex).toBe(0);
   expect(change).not.toHaveBeenCalled();
   act(() => root.unmount());
   container.remove();
@@ -503,7 +498,7 @@ it("turns Automatic off when a ceiling bar is chosen", () => {
   vi.unstubAllGlobals();
 });
 
-it("offers auto-compact as On (Default) or Off with no separate inherited choice", () => {
+it("offers auto-compact as On (Default) or Off with no separate inherited choice", async () => {
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);
@@ -520,9 +515,8 @@ it("offers auto-compact as On (Default) or Off with no separate inherited choice
       }),
     ),
   );
-  const labels = Array.from(container.querySelectorAll('[role="radio"]')).map(
-    (button) => button.textContent,
-  );
+  const choices = await openSelect(selectTrigger(container, "Auto-compact"));
+  const labels = choices.map((button) => button.textContent);
   expect(labels).toEqual(["On (Default)", "Off"]);
   act(() => root.unmount());
   container.remove();
@@ -612,21 +606,17 @@ const tiers = (...values: [string, string][]) => [
   },
 ];
 
-it("offers every service tier with its own name, as segments while they fit", () => {
+it("offers every service tier with its own name", async () => {
   const view = mount({
     extras: tiers(["default", "Standard"], ["priority", "Fast"], ["ultrafast", "Ultrafast"]),
   });
   try {
     expect(view.container.textContent).toContain("Service tier");
-    expect(view.radios()).toEqual(["Standard", "Fast", "Ultrafast"]);
-    expect(view.container.querySelector('[role="radio"][aria-checked="true"]')!.textContent).toBe(
-      "Standard",
-    );
-    act(() =>
-      [...view.container.querySelectorAll<HTMLButtonElement>('[role="radio"]')]
-        .find((node) => node.textContent === "Ultrafast")!
-        .click(),
-    );
+    const trigger = selectTrigger(view.container, "Service tier");
+    expect(trigger.textContent).toBe("Standard");
+    const choices = await openSelect(trigger);
+    expect(choices.map((choice) => choice.textContent)).toEqual(["Standard", "Fast", "Ultrafast"]);
+    await act(async () => choices[2]!.click());
     expect(view.change).toHaveBeenLastCalledWith({ extras: { serviceTier: "ultrafast" } });
   } finally {
     view.done();
@@ -656,15 +646,6 @@ it("uses a select when the tiers do not fit one segmented row", () => {
   }
 });
 
-const chooseSegment = (view: ReturnType<typeof mount>, label: string) =>
-  act(() =>
-    view.container
-      .querySelector<HTMLButtonElement>(`[role="radio"][aria-label="${label}"]`)!
-      .click(),
-  );
-const selectedSegment = (view: ReturnType<typeof mount>) =>
-  view.container.querySelector('[role="radio"][aria-checked="true"]')?.textContent;
-
 it.each(["default", "on"])("reads a saved auto-compact %s as On (Default)", (autoCompact) => {
   const view = mount({
     extras: CLAUDE_COMPACT_SETTINGS,
@@ -672,7 +653,7 @@ it.each(["default", "on"])("reads a saved auto-compact %s as On (Default)", (aut
     scopeDefaults: { extras: { autoCompact, autoCompactWindow: "300000" } },
   });
   try {
-    expect(selectedSegment(view)).toBe("On (Default)");
+    expect(selectTrigger(view.container, "Auto-compact").textContent).toBe("On (Default)");
     expect(view.container.querySelector('[role="slider"]')).not.toBeNull();
     expect(view.change).not.toHaveBeenCalled();
     act(() => view.container.querySelector<HTMLButtonElement>('[aria-label="Reset"]')!.click());
@@ -682,25 +663,26 @@ it.each(["default", "on"])("reads a saved auto-compact %s as On (Default)", (aut
   }
 });
 
-it("saves auto-compact only where it differs from the scope above", () => {
+it("saves auto-compact only where it differs from the scope above", async () => {
   const view = mount({ extras: CLAUDE_COMPACT_SETTINGS, harness: "claude" });
   try {
-    expect(selectedSegment(view)).toBe("On (Default)");
-    chooseSegment(view, "Off");
+    const compact = () => selectTrigger(view.container, "Auto-compact");
+    expect(compact().textContent).toBe("On (Default)");
+    await chooseSelect(compact(), "Off");
     expect(view.change).toHaveBeenLastCalledWith({ extras: { autoCompact: "off" } });
     view.render({ scopeDefaults: { extras: { autoCompact: "off" } } });
-    chooseSegment(view, "On (Default)");
+    await chooseSelect(compact(), "On (Default)");
     expect(view.change).toHaveBeenLastCalledWith({ extras: {} });
     view.render({ inheritedDefaults: { extras: { autoCompact: "off" } } });
-    expect(selectedSegment(view)).toBe("Off");
-    chooseSegment(view, "On (Default)");
+    expect(compact().textContent).toBe("Off");
+    await chooseSelect(compact(), "On (Default)");
     expect(view.change).toHaveBeenLastCalledWith({ extras: { autoCompact: "default" } });
   } finally {
     view.done();
   }
 });
 
-it("starts Fast on Standard and stores Standard only over an inherited Fast", () => {
+it("starts Fast on Standard and stores Standard only over an inherited Fast", async () => {
   const view = mount({
     harness: "claude",
     extras: [
@@ -717,16 +699,18 @@ it("starts Fast on Standard and stores Standard only over an inherited Fast", ()
     ],
   });
   try {
-    expect(view.radios()).toEqual(["Standard", "Fast"]);
-    expect(selectedSegment(view)).toBe("Standard");
-    chooseSegment(view, "Fast");
+    const speed = () => selectTrigger(view.container, "Fast");
+    expect(speed().textContent).toBe("Standard");
+    const choices = await openSelect(speed());
+    expect(choices.map((choice) => choice.textContent)).toEqual(["Standard", "Fast"]);
+    await act(async () => choices[1]!.click());
     expect(view.change).toHaveBeenLastCalledWith({ extras: { fast: "true" } });
     view.render({ scopeDefaults: { extras: { fast: "true" } } });
-    chooseSegment(view, "Standard");
+    await chooseSelect(speed(), "Standard");
     expect(view.change).toHaveBeenLastCalledWith({ extras: {} });
     view.render({ inheritedDefaults: { extras: { fast: "true" } } });
-    expect(selectedSegment(view)).toBe("Fast");
-    chooseSegment(view, "Standard");
+    expect(speed().textContent).toBe("Fast");
+    await chooseSelect(speed(), "Standard");
     expect(view.change).toHaveBeenLastCalledWith({ extras: { fast: "false" } });
   } finally {
     view.done();

@@ -88,6 +88,7 @@ function StateMatrix({ layout }: { layout: ControlMatrixLayout }) {
   const [picked, setPicked] = useState("compact");
   const [many, setMany] = useState<string[]>(["compact"]);
   const [title, setTitle] = useState(t("Control preview"));
+  const [selectedLayout, setSelectedLayout] = useState("compact");
   const choices = [
     { value: "compact", label: t("Compact") },
     { value: "long", label: LONG },
@@ -255,9 +256,12 @@ function StateMatrix({ layout }: { layout: ControlMatrixLayout }) {
         <Cell state="segmented">
           <SegmentedControl
             label={t("Layout")}
-            value={value}
-            options={choices}
-            onValueChange={setValue}
+            value={selectedLayout}
+            options={[
+              { value: "compact", label: t("Compact") },
+              { value: "comfortable", label: t("Comfortable") },
+            ]}
+            onValueChange={setSelectedLayout}
           />
         </Cell>
         <Cell state="radio selected / disabled">

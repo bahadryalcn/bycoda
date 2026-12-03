@@ -309,6 +309,8 @@ fall. Suppress one line only, always with a reason.
   - text tag in a list row (use an accessible icon and disclose optional details on demand)
 - `scrollbar-style` (`src/app, src/features, shared stylesheets`)
   - scrollbar styled in feature code: scrollbar-* properties, ::-webkit-scrollbar or scrollbar-* classes (use ScrollArea)
+- `segmented-options` (`TSX in src/app, src/features, src/shared (excluding tests)`)
+  - SegmentedControl takes up to four fixed options; use Select for longer or data-driven lists.
 - `shared-internal-selector` (`CSS in src/app and src/features, including CSS-module and locally imported global classes applied to shared UI slots (excluding tests)`)
   - feature CSS selects shared UI internals or restyles a shared control through a locally imported stylesheet (use a public prop or variant, or change the shared owner)
 - `spacing-step` (`CSS and TSX in src/app and src/features (excluding tests)`)

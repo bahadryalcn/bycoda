@@ -299,6 +299,15 @@ async function press(label: string) {
   await act(async () => button!.click());
 }
 
+function accessPresets() {
+  return document.querySelector<HTMLButtonElement>('button[aria-label^="Access presets:"]')!;
+}
+
+async function chooseAccessPreset(label: string) {
+  await act(async () => accessPresets().click());
+  await press(label);
+}
+
 function accessDetails() {
   return [...page("access").querySelectorAll("details")].find((element) =>
     element.querySelector("summary")?.textContent?.startsWith("Customize access"),
@@ -502,12 +511,11 @@ it("keeps preset grants selected while customizing and preserves the mounted own
   mock.grant = { revision: 4, active: true, permissionLevel: "everything", criticalExclusions: [] };
   await render();
   await press("Access");
-  const full = control("Full access")!;
-  expect(full.getAttribute("aria-checked")).toBe("true");
+  expect(accessPresets().getAttribute("aria-label")).toBe("Access presets: Full access");
   expect(accessDetails().open).toBe(false);
   expect(sections("access")).toEqual(["jobs", "permissions"]);
   await setAccessDetails(true);
-  expect(full.getAttribute("aria-checked")).toBe("true");
+  expect(accessPresets().getAttribute("aria-label")).toBe("Access presets: Full access");
   expect(accessDetails().open).toBe(true);
   expect(control("Save")!.disabled).toBe(true);
   await press("Add folder");
@@ -568,9 +576,9 @@ it("Full access grants everything with no exclusions only when the owner picks i
   await press("Access");
   // Rendering alone never grants or writes anything.
   expect(mock.consentSets).toEqual([]);
-  expect(control("Full access")!.getAttribute("aria-checked")).toBe("false");
-  await press("Full access");
-  expect(control("Full access")!.getAttribute("aria-checked")).toBe("true");
+  expect(accessPresets().getAttribute("aria-label")).not.toBe("Access presets: Full access");
+  await chooseAccessPreset("Full access");
+  expect(accessPresets().getAttribute("aria-label")).toBe("Access presets: Full access");
   expect(control("Save")!.disabled).toBe(false);
   expect(mock.consentSets).toEqual([]);
   await press("Save");
@@ -591,8 +599,8 @@ it("Work and ask replaces a broad native grant with ask", async () => {
   mock.grant = { revision: 4, active: true, permissionLevel: "everything", criticalExclusions: [] };
   await render();
   await press("Access");
-  expect(control("Full access")!.getAttribute("aria-checked")).toBe("true");
-  await press("Work and ask");
+  expect(accessPresets().getAttribute("aria-label")).toBe("Access presets: Full access");
+  await chooseAccessPreset("Work and ask");
   await press("Save");
   expect(mock.consentSets).toMatchObject([
     {
@@ -616,7 +624,7 @@ it("Full autonomy grants everything without spend only on Save, and Work and ask
   mock.grant = { revision: 9, active: true, permissionLevel: "ask", criticalExclusions: [] };
   await render(withExecution());
   await press("Access");
-  await press("Full autonomy");
+  await chooseAccessPreset("Full autonomy");
   await press("Save");
   expect(mock.consentSets).toEqual([
     {
@@ -633,7 +641,7 @@ it("Full autonomy grants everything without spend only on Save, and Work and ask
       ],
     },
   ]);
-  await press("Work and ask");
+  await chooseAccessPreset("Work and ask");
   await press("Save");
   expect(mock.consentSets[1]).toMatchObject({
     permissionLevel: "ask",
@@ -657,7 +665,7 @@ it("a Host mirror of everything never shows Full access without an active native
     mock.grant = grant;
     await render();
     await press("Access");
-    expect(control("Full access")!.getAttribute("aria-checked")).toBe("false");
+    expect(accessPresets().getAttribute("aria-label")).not.toBe("Access presets: Full access");
     expect(page("access").textContent).toContain(
       grant
         ? "belongs to other Host credentials"
@@ -680,21 +688,20 @@ it("blocks presets and says so when the native grant cannot be read", async () =
   expect(page("access").textContent).toContain(
     "The permission saved on this device could not be read. Reopen settings.",
   );
-  expect(control("Full access")!.disabled).toBe(true);
-  expect(control("Work and ask")!.disabled).toBe(true);
+  expect(accessPresets().disabled).toBe(true);
 });
 
 it("keeps owner-selected critical exclusions when Full access is chosen first", async () => {
   mock.grant = null;
   await render(withExecution());
   await press("Access");
-  await press("Full access");
+  await chooseAccessPreset("Full access");
   await setAccessDetails(true);
   const spend = [...document.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find(
     (input) => input.closest("label")?.textContent === "Spend money",
   )!;
   await act(async () => spend.click());
-  expect(control("Full access")!.getAttribute("aria-checked")).toBe("false");
+  expect(accessPresets().getAttribute("aria-label")).not.toBe("Access presets: Full access");
   await press("Save");
   expect(mock.consentSets).toMatchObject([
     { permissionLevel: "everything", criticalExclusions: ["spend"] },

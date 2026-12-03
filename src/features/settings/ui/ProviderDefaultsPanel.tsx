@@ -36,7 +36,7 @@ import {
 import { globalModelFor, storedProjectModel } from "../model/providerDefaultsSave";
 import * as defaultsScope from "./providerDefaultsScope";
 import { ProviderDefaultsForm } from "./ProviderDefaultsForm";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
 import { StatusDot } from "../../../shared/ui/StatusDot";
 import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
@@ -49,9 +49,6 @@ import {
   pendingHelperEdits,
   withHelperEdits,
 } from "../model/helpersScope";
-
-/** Past this many providers a segmented control stops fitting its row; a Select takes over. */
-const MAX_SEGMENTED_PROVIDERS = 4;
 
 const isKey = (key: string | undefined): key is string => !!key;
 
@@ -200,7 +197,8 @@ export function ProviderDefaultsPanel({
                     : t("Only {p0} uses these values.", { p0: HARNESS_TITLE[harness] })
                 }
               >
-                <SegmentedControl
+                <Select
+                  hideLabel
                   label={t("Applies to")}
                   value={helperScope}
                   options={[
@@ -211,7 +209,7 @@ export function ProviderDefaultsPanel({
                       icon: <HarnessIcon harness={harness} className="icon-sm" />,
                     },
                   ]}
-                  onValueChange={(next) => {
+                  onChange={(next) => {
                     setHelperChoice((current) => ({
                       ...current,
                       [harness]: next as "all" | "provider",
@@ -286,38 +284,22 @@ export function ProviderDefaultsPanel({
                   : undefined
               }
             >
-              {providerControl.options.length > MAX_SEGMENTED_PROVIDERS ? (
-                <Select
-                  hideLabel
-                  label={t("Provider defaults")}
-                  value={harness}
-                  options={providerControl.options.map((option) => ({
-                    value: option.value,
-                    label: option.label,
-                    icon: (
-                      <span className="provider-icon-marked">
-                        <HarnessIcon harness={option.value as HarnessId} className="icon-sm" />
-                        {option.edited ? <StatusDot tone="accent" label={t("Unsaved")} /> : null}
-                      </span>
-                    ),
-                  }))}
-                  onChange={(value) => providerControl.onChange(value as HarnessId)}
-                />
-              ) : (
-                <SegmentedControl
-                  label={t("Provider defaults")}
-                  value={harness}
-                  options={providerControl.options.map((option) => ({
-                    value: option.value,
-                    label: option.label,
-                    icon: <HarnessIcon harness={option.value as HarnessId} className="icon-sm" />,
-                    accessory: option.edited ? (
-                      <StatusDot tone="accent" label={t("Unsaved")} />
-                    ) : undefined,
-                  }))}
-                  onValueChange={(value) => providerControl.onChange(value as HarnessId)}
-                />
-              )}
+              <SearchableSelect
+                hideLabel
+                label={t("Provider defaults")}
+                value={harness}
+                options={providerControl.options.map((option) => ({
+                  value: option.value,
+                  label: option.label,
+                  icon: (
+                    <span className="provider-icon-marked">
+                      <HarnessIcon harness={option.value as HarnessId} className="icon-sm" />
+                      {option.edited ? <StatusDot tone="accent" label={t("Unsaved")} /> : null}
+                    </span>
+                  ),
+                }))}
+                onChange={(value) => providerControl.onChange(value as HarnessId)}
+              />
               {target.kind === "global" ? (
                 <defaultsScope.AccountDefaultsScope
                   harness={harness}

@@ -320,8 +320,8 @@ it.each([1, 0.8])(
     expect(shell.scrollTop).toBe(0);
     expect(document.documentElement.scrollTop).toBe(0);
     expect(linuxRow.closest("details:not([open])")).toBeNull();
-    expect(host.querySelector('button[data-value="all"]')?.getAttribute("aria-pressed")).toBe(
-      "true",
+    expect(host.querySelector('button[aria-label^="Filter checks:"]')?.textContent).toMatch(
+      /^All checks/,
     );
     expect(document.activeElement).toBe(linuxRow);
     const detailsToggle = rowToggle("Linux")!;
