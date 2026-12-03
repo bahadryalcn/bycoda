@@ -1003,6 +1003,9 @@ it("refuses a versioned save over a file changed since it was read and chains sa
   const first = await read();
   const second = await read();
   expect(second).toEqual(first);
+  // The read's time is the one `stat_files` reports, so watcher samples match it.
+  const [sample] = (await commands.run("stat_files", { paths: [path] })) as { mtimeMs: number }[];
+  expect((first as { mtimeMs?: number }).mtimeMs).toBe(sample.mtimeMs);
   // Two editors on one version: the first save wins, the second is refused and writes nothing.
   const saved = await save("first", first.version);
   await expect(save("second", second.version)).rejects.toMatchObject({ code: "FILE_CHANGED" });

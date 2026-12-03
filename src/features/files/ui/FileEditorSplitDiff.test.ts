@@ -218,6 +218,79 @@ describe("split diff layout in the file editor", () => {
     expect(after().state.doc.toString()).toBe("one\ntwo\n");
   });
 
+  it("reads and diffs once while its inputs stay the same, and again when either changes", async () => {
+    base = "one\n";
+    disk = "one\ntwo\n";
+    let mtime = 100;
+    let indexOid = "i1";
+    const calls: string[] = [];
+    const answer = bridge.invoke;
+    bridge.invoke = (command, args) => {
+      calls.push(command);
+      if (command === "read_text_file") return { text: disk, mtimeMs: mtime };
+      if (command === "stat_files") return [{ path: PATH, mtimeMs: mtime, isDir: false }];
+      if (command === "git_diff_files")
+        return { files: [{ relative: "notes.txt", staged: false, unstaged: true, indexOid }] };
+      if (command === "git_file_diff")
+        return {
+          original: base,
+          current: disk,
+          binary: false,
+          tooLarge: false,
+          ...{
+            originalOid: indexOid,
+            worktreeMtimeMs: mtime,
+          },
+        };
+      return answer(command, args);
+    };
+    const count = (command: string) => calls.filter((name) => name === command).length;
+    await act(async () =>
+      root.render(
+        createElement(FileEditor, {
+          path: PATH,
+          cwd: CWD,
+          active: true,
+          showDiff: true,
+          changeKind: "unstaged",
+          onDirtyChange: () => {},
+        }),
+      ),
+    );
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(container.querySelector(".cm-merge-b")).not.toBeNull();
+    });
+    // The watcher's first samples carry the time both reads reported.
+    await act(async () => vi.waitFor(() => expect(count("stat_files")).toBeGreaterThan(1)));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 120)));
+    expect([count("read_text_file"), count("git_file_diff")]).toEqual([1, 1]);
+
+    // A focus or Git event lists the file; the same blob and file time keep the diff.
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await act(async () => vi.waitFor(() => expect(count("git_diff_files")).toBe(1)));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect([count("read_text_file"), count("git_file_diff")]).toEqual([1, 1]);
+
+    // The index changed: the diff is read again.
+    indexOid = "i2";
+    base = "zero\n";
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await act(async () => vi.waitFor(() => expect(count("git_file_diff")).toBe(2)));
+    await act(async () => vi.waitFor(() => expect(before().state.doc.toString()).toBe("zero\n")));
+
+    // The file changed on disk: text and diff are read again.
+    disk = "one\ntwo\nthree\n";
+    mtime = 101;
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(after().state.doc.toString()).toBe(disk);
+    });
+    expect(count("read_text_file")).toBeGreaterThan(1);
+    expect(count("git_file_diff")).toBeGreaterThan(2);
+  });
+
   it("uses the clean listing until an unsaved edit needs the Git baseline", async () => {
     base = "one\n";
     disk = base;

@@ -405,10 +405,12 @@ export class GitExecPool {
           streaming: !!onOutput,
           // The Host reads git's messages, which follow the system language even with no locale
           // variable set. Last, because callers pass on the Host's own environment; only a caller
-          // that replaces the whole environment keeps its own.
+          // that replaces the whole environment keeps its own. Optional locks are off unless a
+          // caller asks: a read such as `git status` would otherwise rewrite `.git/index` and
+          // wake every index watcher (write commands take their required locks regardless).
           env:
             !options.replaceEnv && isGit(file)
-              ? { ...options.env, LC_ALL: "C.UTF-8" }
+              ? { GIT_OPTIONAL_LOCKS: "0", ...options.env, LC_ALL: "C.UTF-8" }
               : options.env && { ...options.env },
         },
         deadline: process.hrtime.bigint() + BigInt(queueTimeout) * 1_000_000n,

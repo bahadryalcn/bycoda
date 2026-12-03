@@ -56,6 +56,20 @@ it("asks git for English messages, also when the caller passes on the Host envir
   expect((await node("process.stdout.write(process.env.LC_ALL)")).stdout).toBe("tr_TR.UTF-8");
 });
 
+// A read-only status would otherwise refresh and rewrite `.git/index`, which wakes the
+// editor's and the Changes panel's index watchers for nothing.
+it("turns optional index locks off for git unless the caller sets them", async () => {
+  vi.stubEnv("GIT_OPTIONAL_LOCKS", undefined);
+  pool = new GitExecPool();
+  const locks = async (env?: Record<string, string>) => {
+    const args = ["-c", 'alias.show-locks=!printf %s "$GIT_OPTIONAL_LOCKS"', "show-locks"];
+    return (await pool!.exec("git", args, { timeout: 10_000, env })).stdout;
+  };
+  expect(await locks()).toBe("0");
+  expect(await locks({ ...process.env } as Record<string, string>)).toBe("0");
+  expect(await locks({ GIT_OPTIONAL_LOCKS: "1" })).toBe("1");
+});
+
 async function markerDirectory() {
   cwd = await mkdtemp(join(tmpdir(), "bycoda-git-pool-"));
   return cwd;
