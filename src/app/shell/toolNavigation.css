@@ -31,15 +31,9 @@
   align-items: center;
   gap: 4px;
 }
-.bycoda-rail-tools > [data-rail-tool-group]:not(:has(> :nth-child(7))) {
-  --rail-tool-columns: 3;
-}
-.bycoda-rail-tools > [data-rail-tool-group]:not(:has(> :nth-child(5))) {
-  --rail-tool-columns: 2;
-}
-.bycoda-rail-tools > [data-rail-tool-group]:not(:has(> :nth-child(3))) {
-  --rail-tool-columns: 1;
-}
-.bycoda-rail-tools > [data-rail-tool-group]:has(> :nth-child(9)) {
-  --rail-tool-columns: 5;
+.sidebar-tool-row {
+  position: relative;
+  display: flex;
+  inline-size: calc(var(--sidebar-tool-count) * var(--ui-control-height-sm));
+  min-inline-size: min(100%, calc(2 * var(--ui-control-height-sm)));
 }

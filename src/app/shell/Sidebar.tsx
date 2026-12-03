@@ -101,11 +101,9 @@ import { fuzzyIncludes, fuzzyMatch, prepareFuzzyQuery } from "../../shared/lib/f
 import { themePalette } from "../../shared/theme/palette";
 import { motion as layoutMotion } from "motion/react";
 import { sessionStatusOrder } from "../../features/sessions/model/sessionStatusOrder";
-import { WorkspaceFeatureGate } from "../../features/settings/ui/WorkspaceFeatureGate";
 import { t, useFormat, useLocale, useT } from "../../shared/i18n";
 import { DiffStat } from "../../shared/ui/DiffStat";
 import { formatGitLabel } from "./sessionGitLabel";
-import { SocialShortcut } from "../../features/social/ui/SocialShortcut";
 import { PRODUCT_IDENTITY } from "../../shared/lib/productIdentity";
 import { prefetchGithubWorkItem } from "../../features/inbox/model/githubTasks";
 import { confirmSessionDelete } from "../../features/sessions/model/confirmSessionDelete";
@@ -137,8 +135,6 @@ import {
   Chatting,
   MoreHorizontal,
   CheckList,
-  DashboardSquare,
-  Bot,
   CircleDot,
   FileScript,
   FolderTree,
@@ -155,19 +151,13 @@ import {
   Search,
   Share,
   SlidersHorizontal,
-  Sparkles,
   SplitSquare,
-  StickyNote,
   Laptop,
   Server,
   StandaloneChat,
   Trash2,
   Zap,
 } from "../../shared/ui/icons";
-import {
-  openAssistantRoom,
-  useAssistantRoomLabel,
-} from "../../features/assistant/model/assistantClient";
 import {
   memo,
   createContext,
@@ -394,7 +384,7 @@ import { Spinner } from "../../shared/ui/Spinner";
 import { LoadingText } from "../../shared/ui/LoadingText";
 import { PaneHeader } from "../../shared/ui/PaneHeader";
 import { Sash } from "../../shared/ui/Sash";
-import { IconButton } from "./TitleBar";
+import { SidebarToolRow, useSidebarTools } from "./SidebarTools";
 import { useKeybindingShortcut } from "../../features/settings/model/useKeybindingShortcut";
 import { Popover } from "../../shared/ui/Popover";
 import { useProjectMenu } from "./useProjectMenu";
@@ -5249,91 +5239,39 @@ function SidebarProjectPicker({
   assistantActive?: boolean;
   inboxUnseen?: boolean;
 }) {
-  const t = useT();
   const [inboxMenu, setInboxMenu] = useState<{ x: number; y: number } | null>(null);
   const inboxTrigger = useRef<HTMLElement | null>(null);
-  const assistantLabel = useAssistantRoomLabel();
+  const tools = useSidebarTools({
+    cwd,
+    inboxUnseen,
+    inboxActive,
+    notesActive,
+    serversActive,
+    tasksActive,
+    socialActive,
+    assistantActive,
+    onOpenInbox,
+    onOpenCrews: requestOpenCrewsPage,
+    onOpenNotes,
+    onOpenServers,
+    onOpenTasks,
+    onOpenInboxMenu: (x, y) => {
+      inboxTrigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setInboxMenu({ x, y });
+    },
+  });
   return (
     <PaneHeader
       dragRegion
-      className="@container/picker"
+      shrinkActions
       data-workspace-header={remoteStatus ? true : undefined}
       trailing={
         onNew ? (
           <WorkspaceNewSessionButton onNew={onNew} onChooseProject={onChooseNewSessionProject} />
         ) : null
       }
-      actions={
-        <>
-          {onOpenInbox ? (
-            <WorkspaceFeatureGate id="inbox" active={inboxActive}>
-              <IconButton
-                label={inboxUnseen ? t("Inbox, new items") : t("Inbox")}
-                command="App: Open Inbox"
-                active={inboxActive}
-                onClick={onOpenInbox}
-                onOpenContextMenu={(x, y) => {
-                  inboxTrigger.current =
-                    document.activeElement instanceof HTMLElement ? document.activeElement : null;
-                  setInboxMenu({ x, y });
-                }}
-              >
-                <span className="relative">
-                  <Inbox className="icon-sm" strokeWidth={1.75} />
-                  {inboxUnseen ? (
-                    <StatusDot
-                      label={t("Inbox, new items")}
-                      aria-hidden
-                      className="absolute -right-0.5 -top-0.5"
-                    />
-                  ) : null}
-                </span>
-              </IconButton>
-            </WorkspaceFeatureGate>
-          ) : null}
-          {onOpenServers ? (
-            <IconButton label={t("Servers")} active={serversActive} onClick={onOpenServers}>
-              <Server className="icon-sm" strokeWidth={1.75} />
-            </IconButton>
-          ) : null}
-          {onOpenNotes ? (
-            <span className="contents @max-[230px]/picker:hidden">
-              <IconButton
-                label={t("Notes")}
-                command="App: Open Notes"
-                active={notesActive}
-                onClick={onOpenNotes}
-              >
-                <StickyNote className="icon-sm" strokeWidth={1.75} />
-              </IconButton>
-            </span>
-          ) : null}
-          <SocialShortcut active={socialActive} cwd={cwd} compact />
-          {onOpenTasks ? (
-            <span className="contents @max-[290px]/picker:hidden">
-              <WorkspaceFeatureGate id="tasks" active={tasksActive}>
-                <IconButton
-                  label={t("Work")}
-                  command="App: Open Tasks"
-                  active={tasksActive}
-                  onClick={onOpenTasks}
-                >
-                  <DashboardSquare className="icon-sm" strokeWidth={1.75} />
-                </IconButton>
-              </WorkspaceFeatureGate>
-            </span>
-          ) : null}
-          <span className="contents @max-[320px]/picker:hidden">
-            <IconButton
-              label={assistantLabel}
-              active={assistantActive}
-              onClick={() => openAssistantRoom()}
-            >
-              <Sparkles className="icon-sm" strokeWidth={1.75} />
-            </IconButton>
-          </span>
-        </>
-      }
+      actions={<SidebarToolRow tools={tools} />}
     >
       {remoteStatus}
       <SearchableProjectPickerWithMenu
@@ -5445,7 +5383,26 @@ function CompactProjectRail({
     !tasksActive &&
     !socialActive &&
     !assistantActive;
-  const assistantLabel = useAssistantRoomLabel();
+  const tools = useSidebarTools({
+    cwd,
+    inboxUnseen,
+    inboxActive,
+    notesActive,
+    serversActive,
+    tasksActive,
+    socialActive,
+    assistantActive,
+    onOpenInbox,
+    onOpenCrews,
+    onOpenNotes,
+    onOpenServers,
+    onOpenTasks,
+    onOpenInboxMenu: (x, y) => {
+      inboxTrigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setInboxMenu({ x, y });
+    },
+  });
 
   return (
     <nav
@@ -5463,57 +5420,19 @@ function CompactProjectRail({
         data-compact-rail-actions
         className="flex min-h-0 w-full flex-col items-center gap-1.5 overflow-y-auto px-1 py-1.5"
       >
-        <WorkspaceFeatureGate id="inbox" active={inboxActive}>
+        {tools.map((tool) => (
           <CompactRailAction
-            label={inboxUnseen ? t("Inbox, new items") : t("Inbox")}
-            command="App: Open Inbox"
-            icon={Inbox}
-            active={inboxActive}
-            dot={inboxUnseen}
-            onClick={action(inboxActive, onOpenInbox)}
-            onOpenContextMenu={(x, y) => {
-              inboxTrigger.current =
-                document.activeElement instanceof HTMLElement ? document.activeElement : null;
-              setInboxMenu({ x, y });
-            }}
+            key={tool.id}
+            label={tool.dot ? t("Inbox, new items") : tool.label}
+            command={tool.command}
+            icon={tool.icon}
+            active={tool.active}
+            dot={Boolean(tool.dot)}
+            disabledReason={tool.disabledReason}
+            onClick={tool.id === "social" ? tool.onSelect : action(tool.active, tool.onSelect)}
+            onOpenContextMenu={tool.onOpenContextMenu}
           />
-        </WorkspaceFeatureGate>
-        {onOpenCrews ? (
-          <CompactRailAction label={t("Crews")} icon={Bot} onClick={onOpenCrews} />
-        ) : null}
-        {onOpenServers ? (
-          <CompactRailAction
-            label={t("Servers")}
-            icon={Server}
-            active={serversActive}
-            onClick={action(serversActive, onOpenServers)}
-          />
-        ) : null}
-        {onOpenNotes ? (
-          <CompactRailAction
-            label={t("Notes")}
-            command="App: Open Notes"
-            icon={StickyNote}
-            active={notesActive}
-            onClick={action(notesActive, onOpenNotes)}
-          />
-        ) : null}
-        <SocialShortcut active={socialActive} cwd={cwd} rail />
-        <WorkspaceFeatureGate id="tasks" active={tasksActive}>
-          <CompactRailAction
-            label={t("Work")}
-            command="App: Open Tasks"
-            icon={DashboardSquare}
-            active={tasksActive}
-            onClick={action(tasksActive, onOpenTasks)}
-          />
-        </WorkspaceFeatureGate>
-        <CompactRailAction
-          label={assistantLabel}
-          icon={Sparkles}
-          active={assistantActive}
-          onClick={action(assistantActive, () => openAssistantRoom())}
-        />
+        ))}
         {/* Match the full sidebar's order: tools, then work sections. */}
         <Divider decorative inset="sm" className="shrink-0" />
         {onOpenProjectNavigation ? (
@@ -5569,6 +5488,7 @@ function CompactProjectRail({
 function CompactRailAction({
   label,
   command,
+  disabledReason,
   icon: Icon,
   active = false,
   dot = false,
@@ -5580,6 +5500,7 @@ function CompactRailAction({
 }: {
   label: string;
   command?: string;
+  disabledReason?: string;
   icon: typeof PanelLeft;
   active?: boolean;
   dot?: boolean;
@@ -5641,6 +5562,7 @@ function CompactRailAction({
       iconOnly
       label={label}
       tooltip={label}
+      disabledReason={disabledReason}
       shortcut={shortcut || undefined}
       tooltipSide="right"
       className="relative shrink-0"

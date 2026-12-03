@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 test("notification bell lives beside Settings in both left rail modes", async ({ page }) => {
   await installNavigationFixture(page);
@@ -566,6 +566,57 @@ test("session detail closes on ancestor scroll and cancels a pending hover", asy
     // The next theme focuses the row again, so leave it unfocused.
     await select.blur();
   }
+});
+
+test("expanded tool row and compact rail share tool order, including overflow", async ({
+  page,
+}) => {
+  await installNavigationFixture(page);
+  const fixture = "/tests/browser/app-shell/compact-navigation.html";
+  const labels = (buttons: Locator) =>
+    buttons.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
+
+  await page.goto(fixture, { waitUntil: "domcontentloaded" });
+  const compact = page.locator("[data-compact-rail-actions]");
+  await expect(compact.getByRole("button", { name: "Crews", exact: true })).toBeVisible();
+  const canonical = (await labels(compact.getByRole("button"))).slice(0, 7);
+  expect(canonical).toEqual([
+    "Inbox",
+    "Crews",
+    "Servers",
+    "Notes",
+    "Social Media",
+    "Work",
+    "Assistant",
+  ]);
+
+  await page.goto(`${fixture}?expandedRail`, { waitUntil: "domcontentloaded" });
+  const rail = page.locator('[data-side-pane="rail"]');
+  const tools = rail.locator("[data-sidebar-tool-row]");
+  const toolButtons = tools.locator("[data-rail-tool-group] > button");
+  const overflow = tools.getByRole("button", { name: "More actions", exact: true });
+  await expect(overflow).toBeVisible();
+
+  const inlineAtMinimum = await labels(toolButtons);
+  for (const button of await toolButtons.all()) {
+    expect((await button.boundingBox())?.width).toBeGreaterThanOrEqual(28);
+  }
+  await overflow.press("Enter");
+  const menu = page.getByRole("menu", { name: "Workspace tools" });
+  await expect(menu).toBeVisible();
+  const hidden = await labels(menu.locator("[data-menu-id]"));
+  expect([...inlineAtMinimum, ...hidden]).toEqual(canonical);
+  await menu.locator('[data-menu-id="tasks"]').click();
+  await expect(page.getByLabel("Selected action")).toHaveText("Work");
+  await expect(menu).toHaveCount(0);
+  await expect(overflow).toBeFocused();
+
+  await rail.evaluate((node) => {
+    node.style.width = "360px";
+  });
+  await expect(toolButtons).toHaveCount(canonical.length);
+  await expect(overflow).toHaveCount(0);
+  expect(await labels(toolButtons)).toEqual(canonical);
 });
 
 test("compact navigation keeps workspace tabs in place and stacks app tool shortcuts", async ({
