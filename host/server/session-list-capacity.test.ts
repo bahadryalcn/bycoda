@@ -42,10 +42,11 @@ it("serves a second pass over many projects from cache without rereading the reg
   const summaries = vi.spyOn(store, "summaries");
   const project = vi.spyOn(store, "project");
   for (const id of ids) await runtime.projectSessionList(id);
-  // Warm pass: the registered rows serve the project, one read checks its identity.
+  // Warm pass: the registered rows serve the project. Its identity is read again only after
+  // the registry version moves, so an unchanged registry costs no store read at all.
   expect(summaries).not.toHaveBeenCalled();
   expect(projects).not.toHaveBeenCalled();
-  expect(project).toHaveBeenCalledTimes(ids.length);
+  expect(project).not.toHaveBeenCalled();
 }, 60_000);
 
 /** A phone polling many sessions must not take the SQLite write lock per unchanged session. */
