@@ -92,6 +92,11 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## Tests
 
+### Automatic review layout builds two editors on open
+
+- **What happened:** The automatic layout briefly selected an inline editor before measuring a wide review pane, then tore it down to construct the side-by-side editor.
+- **Rule:** Resolve the first automatic width before constructing a review editor that can switch to split. Test that opening a wide review builds the pair without destroying an inline editor.
+
 ### A chat fixture skipped workspace status discovery
 
 `paneHostFixture` renders the remote pane. To exercise workspace status for an

@@ -17,6 +17,109 @@ vi.mock("@tauri-apps/api/core", async (original) => ({
   invoke: async () => [],
 }));
 
+it("opens a wide automatic review without constructing a temporary inline editor", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("localStorage", new Storage());
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const getRect = HTMLElement.prototype.getBoundingClientRect;
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      return this.dataset.editorShown !== undefined
+        ? new DOMRect(0, 0, 1280, 900)
+        : getRect.call(this);
+    });
+  const destroy = vi.spyOn(EditorView.prototype, "destroy");
+  try {
+    await act(async () =>
+      root.render(
+        createElement(CodeMirrorEditor, {
+          path: "/repo/changed.txt",
+          cwd: "/repo",
+          commentPath: "changed.txt",
+          value: "after",
+          gitOriginal: "before",
+          showDiff: true,
+          active: false,
+          onDirtyChange: vi.fn(),
+          onErrorCountChange: vi.fn(),
+          onSave: vi.fn(),
+          canAutosave: () => false,
+          formatOnSave: false,
+        }),
+      ),
+    );
+    expect(host.querySelectorAll(".cm-mergeView .cm-editor")).toHaveLength(2);
+    expect(destroy).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    destroy.mockRestore();
+    rect.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("tracks the active split hunk on scroll without starting CodeMirror measure cycles", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("localStorage", new Storage());
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const getRect = HTMLElement.prototype.getBoundingClientRect;
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      return this.dataset.editorShown !== undefined
+        ? new DOMRect(0, 0, 1280, 900)
+        : getRect.call(this);
+    });
+  const frame = () =>
+    act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+  try {
+    await act(async () =>
+      root.render(
+        createElement(CodeMirrorEditor, {
+          path: "/repo/changed.txt",
+          cwd: "/repo",
+          commentPath: "changed.txt",
+          value: "a\nB\nc\nd\nE",
+          gitOriginal: "a\nb\nc\nd\ne",
+          showDiff: true,
+          active: false,
+          onDirtyChange: vi.fn(),
+          onErrorCountChange: vi.fn(),
+          onSave: vi.fn(),
+          canAutosave: () => false,
+          formatOnSave: false,
+        }),
+      ),
+    );
+    await frame();
+    await frame();
+    const scroller = host.querySelector<HTMLElement>(".cm-mergeView")!;
+    expect(scroller).not.toBeNull();
+    const requestMeasure = vi.spyOn(EditorView.prototype, "requestMeasure");
+    const counted = vi.spyOn(EditorView.prototype, "lineBlockAtHeight");
+    try {
+      scroller.dispatchEvent(new Event("scroll"));
+      scroller.dispatchEvent(new Event("scroll"));
+      expect(requestMeasure).not.toHaveBeenCalled();
+      await frame();
+      // Both scroll events share one read of the active hunk.
+      expect(counted).toHaveBeenCalledTimes(1);
+    } finally {
+      requestMeasure.mockRestore();
+      counted.mockRestore();
+    }
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    rect.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keeps the current document across actual child replacement instead of replaying an old recovery value", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const storage = new Storage();
