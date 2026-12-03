@@ -312,7 +312,7 @@ function Fixture() {
               triggerTarget={notificationTarget}
               notices={(extraNotification
                 ? [...history, { ...history[0], id: "extra-notification" }]
-                : notificationCount > history.length
+                : notificationCount > 0
                   ? Array.from({ length: notificationCount }, (_, index) => ({
                       ...history[index % history.length],
                       id: `notification-${index}`,

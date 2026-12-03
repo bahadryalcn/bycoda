@@ -247,7 +247,11 @@ for (const [theme, width] of [
     await page.getByRole("option", { name: "Codex", exact: true }).click();
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("button", { name: "Filters (1)", exact: true })).toBeVisible();
+    const activeFilter = page.getByRole("button", { name: "Filters (1)", exact: true });
+    await expect(activeFilter.locator("[data-count-badge]")).toHaveText("1");
+    await page.screenshot({
+      path: `temp/verification/2026-12-03-ui-batch/W-B/${process.env.BYCODA_BADGE_CAPTURE_PHASE ?? "after"}-usage-${theme}.png`,
+    });
     await page.getByRole("tab", { name: "Projects", exact: true }).click();
     await expect(page.locator('[data-usage-chart="trend"]')).toHaveCount(0);
     await expect(page.locator(".usage-metrics")).toHaveCount(0);

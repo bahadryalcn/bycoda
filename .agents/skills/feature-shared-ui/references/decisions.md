@@ -264,3 +264,11 @@ Recorded decision:
 
 - Every action in the collapsed left rail (`CompactRailAction` in `src/app/shell/Sidebar.tsx`) passes `tooltip={label}` (right side) in addition to the accessible name, with its shortcut when bound. This is the exception to "an icon-only action has an accessible name, not a tooltip" for icon-only rails whose icons carry no visible text; `tooltip-repeats-label` does not flag an `iconOnly` Button.
 - The rail has one button size, `icon-sm` glyphs at stroke 1.75, one gap and one divider. The Workspace action is always present and selected while the workspace is on screen.
+
+## Counts on icons use an opaque pill
+
+Owner feedback, 2026-12-03, translated from Turkish:
+
+> The notification count is never readable. The “1” here isn't visible either. Badges need to be managed better.
+
+Use `CountBadge` in the icon-only `Button` badge slot. The shared positioning keeps the glyph body clear. A solid accent, warning or danger fill carries the count, with an opaque ring separating it from the backdrop. Use `Badge variant="count"` beside text.

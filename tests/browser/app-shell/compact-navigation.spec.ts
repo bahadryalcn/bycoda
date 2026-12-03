@@ -1,5 +1,42 @@
 import { expect, test, type Page } from "@playwright/test";
 
+test("notification count fixture captures single, double and capped counts", async ({ page }) => {
+  await installNavigationFixture(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const theme of ["light", "dark"]) {
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const count of [1, 38, 120]) {
+        await page.goto(
+          `/tests/browser/app-shell/compact-navigation.html?notificationBell&notificationCount=${count}&badgeCount=${count}${width === 1280 ? "&expandedRail" : ""}`,
+        );
+        await page.evaluate((light) => {
+          document.documentElement.classList.toggle("theme-light", light);
+          const footer = document.querySelector<HTMLElement>("[data-sidebar-account-footer]");
+          if (footer && !light) {
+            footer.style.backgroundImage =
+              "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Cpath fill='%23203046' d='M0 0h64v64H0z'/%3E%3Cpath fill='%23525b74' d='M0 43l24-24 16 16 13-13 11 11v31H0z'/%3E%3C/svg%3E\")";
+          }
+        }, theme === "light");
+        const bell = page.getByRole("button", { name: "Notifications", exact: true });
+        const badge = bell.locator("[data-notification-badge]");
+        await expect(badge).toHaveText(count > 99 ? "99+" : String(count));
+        await expect(bell).toHaveAccessibleDescription(String(count));
+        await expect(badge).toHaveCSS("height", "14px");
+        await expect(badge).toHaveCSS("font-size", "11px");
+        if (count === 1) await expect(badge).toHaveCSS("width", "14px");
+        await expect(badge).not.toHaveCSS("box-shadow", "none");
+        const glyph = (await bell.locator("svg").boundingBox())!;
+        const pill = (await badge.boundingBox())!;
+        expect(pill.y + pill.height).toBeLessThanOrEqual(glyph.y + 2);
+        await page.screenshot({
+          path: `temp/verification/2026-12-03-ui-batch/W-B/${process.env.BYCODA_BADGE_CAPTURE_PHASE ?? "after"}-shell-${theme}-${width}-${count}.png`,
+        });
+      }
+    }
+  }
+});
+
 test("notification bell lives beside Settings in both left rail modes", async ({ page }) => {
   await installNavigationFixture(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -29,7 +66,7 @@ test("notification bell lives beside Settings in both left rail modes", async ({
       const bounds = (await bell.boundingBox())!;
       const glyph = (await bell.locator("svg").boundingBox())!;
       const badge = (await bell.locator("[data-notification-badge]").boundingBox())!;
-      expect(badge.x).toBeGreaterThan(glyph.x + glyph.width / 2);
+      expect(badge.x + badge.width).toBeGreaterThan(glyph.x + glyph.width);
       expect(badge.y + badge.height / 2).toBeLessThan(glyph.y);
       expect(bounds.x + bounds.width).toBeLessThan(width / 2);
       expect(bounds.y).toBeGreaterThan(650);

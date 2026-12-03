@@ -282,10 +282,9 @@ it("keeps active filters on an icon button and clears them through the menu", as
     'button[aria-label="Filter inbox (filters active)"]',
   )!;
   expect(trigger).not.toBeNull();
-  expect(trigger.textContent?.trim()).toBe("");
+  expect(trigger.getAttribute("aria-description")).toBe("1");
   expect(trigger.querySelector("svg")).not.toBeNull();
-  expect(trigger.parentElement?.querySelector('[data-variant="count"]')?.textContent).toBe("1");
-  expect(trigger.parentElement?.querySelectorAll("button")).toHaveLength(1);
+  expect(trigger.querySelector("[data-count-badge]")?.textContent).toBe("1");
   await act(async () => trigger.click());
   const clear = [...document.querySelectorAll<HTMLButtonElement>("button")].find(
     (button) => button.textContent?.trim() === "Clear filters",
@@ -293,7 +292,7 @@ it("keeps active filters on an icon button and clears them through the menu", as
   expect(clear).not.toBeUndefined();
   await act(async () => clear.click());
   expect(container.querySelector('button[aria-label="Filter inbox"]')).not.toBeNull();
-  expect(container.querySelector('[data-filter-trigger] [data-variant="count"]')).toBeNull();
+  expect(container.querySelector("[data-filter-trigger] [data-count-badge]")).toBeNull();
 });
 
 it.each([

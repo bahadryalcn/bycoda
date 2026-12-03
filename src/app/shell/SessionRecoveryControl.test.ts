@@ -68,7 +68,7 @@ it("hides an empty icon and keeps a failed dismissal retry reachable", async () 
     await act(async () => root.render(createElement(SessionRecoveryControl, { count: 0, onOpen })));
     expect(container.querySelector("button")).toBeNull();
     await act(async () => setRecoverySaveFailure({ owner: {}, retry }));
-    expect(container.querySelector('[data-variant="count"]')).toBeNull();
+    expect(container.querySelector("[data-count-badge]")).toBeNull();
     await act(async () => container.querySelector("button")!.click());
     expect(onOpen).not.toHaveBeenCalled();
     expect(document.querySelector('[role="alert"]')?.textContent).toContain(

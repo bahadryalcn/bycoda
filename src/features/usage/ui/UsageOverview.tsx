@@ -17,6 +17,7 @@ import { Alert } from "../../../shared/ui/Alert";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Button } from "../../../shared/ui/Button";
+import { CountBadge } from "../../../shared/ui/CountBadge";
 import { Popover } from "../../../shared/ui/Popover";
 import { TabStrip } from "../../../shared/ui/Tabs";
 import { Select } from "../../../shared/ui/Select";
@@ -213,7 +214,7 @@ export function UsageOverview({
   const [reload, setReload] = useState(0);
   const [version, setVersion] = useState(0);
   const [load, setLoad] = useState<Load>(() => recallUsageLoad(interval, initialLoad));
-  // Keep only complete interval snapshots for reopening the page.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the shared usage cache in sync with complete interval snapshots for reopening the page
   useEffect(() => {
     if (load.reportsKey === load.queryKey && load.turnsKey === load.queryKey)
       rememberUsageLoad(load);
@@ -222,6 +223,7 @@ export function UsageOverview({
   const [search, setSearch] = useState("");
   const [selectedSession, setSelectedSession] = useState<string | null>(null);
   const filterAnchor = useRef<HTMLButtonElement>(null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- listens to provider account changes while the usage dashboard is mounted
   useEffect(() => subscribeProviderAccounts(() => setVersion((v) => v + 1)), []);
   // A requested view (for example from a voice report) applies the report's exact window, filters and metric.
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- listens to the usage view request store while the dashboard is mounted
@@ -254,6 +256,7 @@ export function UsageOverview({
   const otherMachines = machineUsage.machines;
   const localReady = load.reportsKey === queryKey && load.turnsKey === queryKey;
   const refreshing = !limitsOnly && (!localReady || machineUsage.loading);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- synchronizes external account reports with the selected interval and ignores superseded results
   useEffect(() => {
     if (limitsOnly) return;
     let cancelled = false;
@@ -312,6 +315,7 @@ export function UsageOverview({
   }, [accounts, since, interval.end, queryKey, limitsOnly]);
   const lock = useLockSnapshot();
   const [groupRevision, setGroupRevision] = useState(0);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- listens for external project path changes to refresh usage grouping
   useEffect(() => subscribeProjectPathsChanged(() => setGroupRevision((value) => value + 1)), []);
   const groupFor = useMemo(() => railGroupLookup(), [load, lock, groupRevision]);
   const samples = useMemo(
@@ -743,7 +747,7 @@ export function UsageOverview({
             variant="ghost"
             iconOnly
             label={`${t("Filters")}${activeFilterCount ? ` (${activeFilterCount})` : ""}`}
-            badge={activeFilterCount ? activeFilterCount : undefined}
+            badge={activeFilterCount > 0 ? <CountBadge count={activeFilterCount} /> : undefined}
             selected={!!activeFilters.length}
             aria-haspopup="dialog"
             aria-expanded={openFilters}
@@ -770,8 +774,7 @@ export function UsageOverview({
                   })}
                 </p>
               ) : null}
-              {/* shortcut: the zone id is shown as the platform reports it; no i18n formatter returns only the zone. */}
-              <p>{Intl.DateTimeFormat().resolvedOptions().timeZone}</p>
+              <p>{dateTimeFormat().resolvedOptions().timeZone}</p>
               {view !== "limits" &&
                 localReady &&
                 load.refreshedAt > 0 &&

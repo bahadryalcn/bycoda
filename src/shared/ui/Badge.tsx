@@ -26,8 +26,6 @@ export type BadgeProps = Omit<ArcBadgeProps, "size" | "tone"> & {
   shape?: "icon";
   /** A count drawn as a solid accent pill, for a count overlaid on an icon (a collapsed rail). */
   solid?: boolean;
-  /** A count pinned to an icon corner: micro type so a capped `99+` stays inside the trigger. */
-  overlay?: boolean;
   minWidth?: CSSProperties["minInlineSize"];
   /** One-line text label: text that does not fit ends in an ellipsis and the badge shrinks
    *  inside its row (it needs a bounded width: a flex or grid item, or `max-w-*`). Applies to
@@ -55,7 +53,7 @@ export { BADGE_COUNT_MAX };
  * Domain-to-tone mapping stays with the caller.
  * @group feedback
  * @use Tags, counts and short labels beside content.
- * @avoid Run/job/check status: StatusBadge. A bare coloured dot: StatusDot. A list of names or tags: BadgeList. Clickable chip: Button.
+ * @avoid Count on an icon: CountBadge. Run/job/check status: StatusBadge. A bare coloured dot: StatusDot. A list of names or tags: BadgeList. Clickable chip: Button.
  * @arc badge
  */
 export function Badge({
@@ -65,7 +63,6 @@ export function Badge({
   size = "md",
   shape,
   solid = false,
-  overlay = false,
   max,
   variant,
   tone,
@@ -116,7 +113,6 @@ export function Badge({
         size === "xs" && styles.xs,
         shape === "icon" && styles.iconShape,
         solid && variant === "count" && styles.solid,
-        overlay && variant === "count" && styles.overlay,
         leading && styles.leading,
         identityColor && styles.identity,
         onRemove && styles.chip,
