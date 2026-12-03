@@ -294,8 +294,9 @@ Provenance: feature-shared-ui decisions.
 - Counts beside text use frameless `Badge variant="count"` at the surrounding
   caption height.
 - Counts on icons use `CountBadge` in the icon-only `Button` badge slot. The
-  solid semantic fill and opaque theme ring separate the number from the glyph
-  and backdrop. Counts above 99 display as `99+`. The button exposes the exact
+  pill sits above the icon box's top edge and never overlaps the glyph. Its
+  solid semantic fill and opaque theme ring separate it from the backdrop.
+  Counts above 99 display as `99+`. The button exposes the exact
   count to assistive technology.
 - A pending question or approval uses the warning tone, not the information tone;
   it is a request for the owner's attention, not a notice.

@@ -70,13 +70,12 @@ test.describe("Inbox audit", () => {
           `/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=githubCollection&theme=${theme}`,
         );
         const filter = page.getByRole("button", {
-          name: "Filter inbox (filters active)",
+          name: "Filter inbox (1)",
           exact: true,
         });
         await expect(filter.locator("[data-count-badge]")).toHaveText("1");
-        await expect(filter).toHaveAccessibleDescription("1");
         await page.screenshot({
-          path: `temp/verification/2026-12-03-ui-batch/W-B/${process.env.BYCODA_BADGE_CAPTURE_PHASE ?? "after"}-inbox-${theme}-${width}.png`,
+          path: `${process.env.BYCODA_BADGE_CAPTURE_DIR ?? "temp/verification/inbox-filter-count"}/${process.env.BYCODA_BADGE_CAPTURE_PHASE ?? "after"}-inbox-${theme}-${width}.png`,
         });
       });
 

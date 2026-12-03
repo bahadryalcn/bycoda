@@ -68,7 +68,7 @@ test("shell counts stay compact and follow custom accents in both rail presentat
   });
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const expanded of [false, true]) {
-    for (const count of [1, 8, 128]) {
+    for (const count of [1, 38, 120]) {
       await page.goto(
         `/tests/browser/app-shell/compact-navigation.html?badgeCount=${count}${expanded ? "&expandedRail" : ""}`,
       );
@@ -114,7 +114,18 @@ test("shell counts stay compact and follow custom accents in both rail presentat
           await expect(recoveryCount).toHaveCSS("height", "14px");
           await expect(recoveryCount).toHaveCSS("font-size", "11px");
           await expect(recoveryCount).toHaveAttribute("data-count-badge-tone", "accent");
-          await expect(recoveryCount).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+          const accent = await recoveryCount.evaluate((element) => {
+            const probe = document.createElement("span");
+            probe.style.backgroundColor = "var(--ui-tone-accent-solid)";
+            probe.style.color = "var(--ui-tone-accent-on-solid)";
+            element.append(probe);
+            const style = getComputedStyle(probe);
+            const colors = { background: style.backgroundColor, ink: style.color };
+            probe.remove();
+            return colors;
+          });
+          await expect(recoveryCount).toHaveCSS("background-color", accent.background);
+          await expect(recoveryCount).toHaveCSS("color", accent.ink);
           await owner.focus();
           await page.keyboard.press("Enter");
           await expect(page.getByLabel("Selected action", { exact: true })).toHaveText(
@@ -124,7 +135,7 @@ test("shell counts stay compact and follow custom accents in both rail presentat
           const icon = (await owner.boundingBox())!;
           const badge = (await recoveryCount.boundingBox())!;
           const glyph = (await owner.locator("svg").boundingBox())!;
-          expect(badge.y + badge.height).toBeLessThanOrEqual(glyph.y + 2);
+          expect(badge.y + badge.height).toBeLessThanOrEqual(glyph.y);
           // The shared button badge overlaps the corner; it must stay on screen, not be clipped.
           expect(badge.x + badge.width).toBeLessThanOrEqual(width);
           const settingsBox = (await settings.boundingBox())!;
@@ -144,7 +155,7 @@ test("shell counts stay compact and follow custom accents in both rail presentat
               .getByTestId("info-label")
               .evaluate((element) => getComputedStyle(element).color),
           ).not.toBe(await working.evaluate((element) => getComputedStyle(element).color));
-          if (count === 8) {
+          if (count === 38) {
             await page.screenshot({
               path: `temp/verification/recovery-footer-icon/${testInfo.project.name}/${expanded ? "expanded" : "compact"}-${light ? "light" : "dark"}-${width}.png`,
             });

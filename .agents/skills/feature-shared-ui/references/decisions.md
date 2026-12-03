@@ -271,4 +271,4 @@ Owner feedback, 2026-12-03, translated from Turkish:
 
 > The notification count is never readable. The “1” here isn't visible either. Badges need to be managed better.
 
-Use `CountBadge` in the icon-only `Button` badge slot. The shared positioning keeps the glyph body clear. A solid accent, warning or danger fill carries the count, with an opaque ring separating it from the backdrop. Use `Badge variant="count"` beside text.
+Use `CountBadge` in the icon-only `Button` badge slot. The pill sits above the icon box's top edge and never overlaps the glyph. A solid accent, warning or danger fill carries the count, with an opaque ring separating it from the backdrop. Use `Badge variant="count"` beside text.

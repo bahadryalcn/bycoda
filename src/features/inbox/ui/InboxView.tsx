@@ -648,7 +648,8 @@ export function InboxView({
     selectSource(next);
   };
 
-  const filterLabel = filtersActive ? t("Filter inbox (filters active)") : t("Filter inbox");
+  const filterName = t("Filter inbox");
+  const filterLabel = filtersActive ? t("Filter inbox (filters active)") : filterName;
   const toggleFilterMenu = (event: ReactMouseEvent<HTMLButtonElement>) =>
     setFilterMenu(filterMenu ? null : event.currentTarget);
   const filterTrigger =
@@ -669,9 +670,8 @@ export function InboxView({
         data-filter-active={filtersActive ? "" : undefined}
         iconOnly
         variant="ghost"
-        label={filterLabel}
+        label={filterCount > 0 ? `${filterName} (${filterCount})` : filterLabel}
         selected={filtersActive}
-        aria-description={filterCount > 0 ? String(filterCount) : undefined}
         aria-expanded={!!filterMenu}
         aria-haspopup="dialog"
         onClick={toggleFilterMenu}

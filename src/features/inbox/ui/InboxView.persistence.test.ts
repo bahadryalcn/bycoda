@@ -279,10 +279,9 @@ it("keeps active filters on an icon button and clears them through the menu", as
   saveInboxFilters({ ...DEFAULT_INBOX_FILTERS, assignedToMe: true });
   await show();
   const trigger = container.querySelector<HTMLButtonElement>(
-    'button[aria-label="Filter inbox (filters active)"]',
+    'button[aria-label="Filter inbox (1)"]',
   )!;
   expect(trigger).not.toBeNull();
-  expect(trigger.getAttribute("aria-description")).toBe("1");
   expect(trigger.querySelector("svg")).not.toBeNull();
   expect(trigger.querySelector("[data-count-badge]")?.textContent).toBe("1");
   await act(async () => trigger.click());

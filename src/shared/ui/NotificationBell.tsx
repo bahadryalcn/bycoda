@@ -1,4 +1,4 @@
-import type { ComponentProps, CSSProperties } from "react";
+import type { ComponentProps } from "react";
 import { Button } from "./Button";
 import { CountBadge } from "./CountBadge";
 import { Bell, BellOff } from "./icons";
@@ -40,7 +40,7 @@ export function NotificationBell({
       aria-describedby={count > 0 ? countId : undefined}
       variant="ghost"
       motion="none"
-      style={{ "--button-icon-size": `var(--ui-icon-${iconSize})` } as CSSProperties}
+      iconSize={iconSize}
       badge={
         count > 0 ? <CountBadge count={count} tone={tone} data-notification-badge="" /> : undefined
       }

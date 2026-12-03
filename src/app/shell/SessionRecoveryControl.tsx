@@ -1,4 +1,3 @@
-import type { CSSProperties } from "react";
 import { Button } from "../../shared/ui/Button";
 import { CountBadge } from "../../shared/ui/CountBadge";
 import { InlineError } from "../../shared/ui/InlineError";
@@ -84,7 +83,7 @@ export function SessionRecoveryControl({
         iconOnly
         label={`${label} (${count})`}
         badge={count > 0 ? <CountBadge count={count} /> : undefined}
-        style={{ "--button-icon-size": "var(--ui-icon-md)" } as CSSProperties}
+        iconSize="md"
         aria-haspopup="dialog"
         aria-expanded={canClear || problem ? showOptions : undefined}
         loading={pending}
