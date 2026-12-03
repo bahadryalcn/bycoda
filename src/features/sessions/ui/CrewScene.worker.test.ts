@@ -284,7 +284,7 @@ it.each(["constructor", "init-timeout", "paint-timeout", "crash"])(
     }
     advance(2_000);
     const fallback = state.painters.at(-1)!;
-    expect(fallback.canvas).not.toBe(state.painters[0].canvas);
+    expect(fallback.canvas).not.toBe(container.querySelector("canvas:not(.crew-scene__still)"));
     expect(fallback.draw).toHaveBeenCalled();
     expect(fallback.canvas.isConnected).toBe(true);
     expect(fallback.canvas.style.display).toBe("");

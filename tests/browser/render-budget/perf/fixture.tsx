@@ -34,6 +34,7 @@ import { useGlobalRecentSessions } from "../../../../src/features/sessions/hooks
 import type { HostSession } from "../../../../src/features/connections/model/protocol";
 import "../../../../src/styles/index.css";
 import backgroundUrl from "./perf-background.svg?no-inline";
+import { setCanvasWorkerEnabled } from "../../../../src/shared/lib/canvas-worker/host";
 import { MODEL_ID, PROJECT_CWD } from "./fake-host";
 import { Replay, precompute } from "./replay";
 import { HARNESS_VERSION, type FixtureConfig } from "./config";
@@ -383,6 +384,7 @@ function applyEffects() {
 
 applyThemePreference("dark");
 applyEffects();
+setCanvasWorkerEnabled("classic-crew", true);
 void languageReady.then(() => {
   marks.mount = performance.now();
   createRoot(document.getElementById("root")!).render(
