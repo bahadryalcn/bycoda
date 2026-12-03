@@ -126,17 +126,23 @@ type ToolUpdatedEvent = Extract<HarnessEvent, { type: "tool.updated" }>;
 /**
  * True when `following` repeats `event` for the same call and only replaces its
  * output, so applying `event` first changes nothing the second update would not.
+ * Output travels in `detail` or in the preview's `output` (a polled command); every
+ * other preview field must be equal by value, since providers rebuild the preview
+ * object on each update. An output `event` carries survives only when `following`
+ * replaces it: the reducer keeps an earlier output for an empty one.
  */
 export function isSupersededToolUpdate(event: ToolUpdatedEvent, following: HarnessEvent): boolean {
   return (
     following.type === "tool.updated" &&
     !!event.callId &&
     following.callId === event.callId &&
-    following.detail !== undefined &&
+    (following.detail !== undefined || !!following.preview?.output) &&
+    (!event.detail || !!following.detail) &&
+    (!event.preview?.output || !!following.preview?.output) &&
     following.title === event.title &&
     following.kind === event.kind &&
     following.status === event.status &&
-    following.preview === event.preview &&
+    samePreviewExceptOutput(following.preview, event.preview) &&
     following.agentModel === event.agentModel &&
     following.agentPrompt === event.agentPrompt &&
     following.workflow?.callId === event.workflow?.callId &&
@@ -152,10 +158,45 @@ export function isSupersededToolUpdate(event: ToolUpdatedEvent, following: Harne
   );
 }
 
+/** Equal by value in every field the reducer keeps, apart from the live `output`. */
+function samePreviewExceptOutput(a?: ToolPreview, b?: ToolPreview): boolean {
+  if (a === b) return true;
+  if (!a || !b) return false;
+  return (
+    a.actionTitle === b.actionTitle &&
+    samePreviewLines(a.lines, b.lines) &&
+    samePreview(
+      { ...a, output: undefined, lines: undefined },
+      { ...b, output: undefined, lines: undefined },
+    )
+  );
+}
+
+function samePreviewLines(a?: ToolPreview["lines"], b?: ToolPreview["lines"]): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every(
+    (line, index) =>
+      line.number === b[index].number && line.kind === b[index].kind && line.text === b[index].text,
+  );
+}
+
+/** `preview` after the reducer merged it into the call's earlier one, without its output. */
+function previewBaseline(
+  preview: ToolPreview | undefined,
+  earlier: ToolPreview | undefined,
+): ToolPreview | undefined {
+  const merged = preview ? mergeToolPreview(preview, earlier) : earlier;
+  if (merged?.output === undefined) return merged;
+  const { output: _output, ...rest } = merged;
+  return rest;
+}
+
 /**
  * True when `event` only replaces the output of the running call whose current tool fields
  * `baseline` holds: `isSupersededToolUpdate` against that state, where a field the update
- * leaves out keeps its earlier value. Live output of this kind is not persisted by the Host.
+ * leaves out keeps its earlier value and a preview merges into the earlier one, as the
+ * reducer applies them. Live output of this kind is not persisted by the Host.
  */
 export function isToolOutputOnlyUpdate(
   baseline: ToolUpdatedEvent | undefined,
@@ -169,7 +210,8 @@ export function isToolOutputOnlyUpdate(
       title: event.title ?? baseline.title,
       kind: event.kind ?? baseline.kind,
       status: event.status ?? baseline.status,
-      preview: event.preview ?? baseline.preview,
+      // The baseline holds no output, so the merge keeps exactly the update's own.
+      preview: event.preview ? mergeToolPreview(event.preview, baseline.preview) : baseline.preview,
       agentModel: event.agentModel ?? baseline.agentModel,
       agentPrompt: event.agentPrompt ?? baseline.agentPrompt,
       workflow: event.workflow ?? baseline.workflow,
@@ -200,7 +242,7 @@ export function nextToolBaseline(
     title: event.title ?? baseline?.title,
     kind: event.kind ?? baseline?.kind,
     status: event.status ?? baseline?.status,
-    preview: event.preview ?? baseline?.preview,
+    preview: previewBaseline(event.preview, baseline?.preview),
     agentModel: event.agentModel ?? baseline?.agentModel,
     agentPrompt: event.agentPrompt ?? baseline?.agentPrompt,
     workflow: event.workflow ?? baseline?.workflow,
