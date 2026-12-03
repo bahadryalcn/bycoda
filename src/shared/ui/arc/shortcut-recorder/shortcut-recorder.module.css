@@ -179,7 +179,7 @@
   margin: 0 var(--space-2) 0 var(--space-1);
   border-radius: 50%;
   background: var(--ui-tone-accent-fg);
-  animation: breathe 1.4s var(--ease-standard) infinite;
+  animation: breathe 1.4s var(--motion-step-record, var(--ease-standard)) infinite;
 }
 .dot[data-reduced],
 :global(html[data-decorative-motion="off"]) .dot {

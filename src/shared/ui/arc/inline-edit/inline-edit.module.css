@@ -258,7 +258,7 @@ textarea.control {
   border: 1.5px solid var(--text-muted);
   border-right-color: transparent;
   border-radius: var(--radius-pill);
-  animation: spin var(--motion-spin-duration) linear infinite;
+  animation: spin var(--motion-spin-duration) var(--motion-step-spin, linear) infinite;
 }
 /* Holds its frame (still visible, still pending) while the window is hidden or minimized or
    decorative motion is off. */
