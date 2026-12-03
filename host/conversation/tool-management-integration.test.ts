@@ -34,7 +34,7 @@ describe("managed discovery across real tool catalogs", () => {
     const callTool = hubCoreTools().find((tool) => tool.name === HUB_CALL);
     const outerRequestId = (
       callTool?.inputSchema.properties as Record<string, { description?: string }>
-    ).requestId;
+    )?.requestId;
     expect(outerRequestId?.description).toMatch(/external:\*/);
     expect(outerRequestId?.description).toMatch(/inside input/i);
     expect(() =>

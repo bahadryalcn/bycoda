@@ -44,7 +44,10 @@ function severityLabel(severity: Announcement["severity"]): string {
 }
 
 function normalizeCopy(text: string): string {
-  return text.trim().replace(/[\s.…:!]+$/u, "").toLocaleLowerCase();
+  return text
+    .trim()
+    .replace(/[\s.…:!]+$/u, "")
+    .toLocaleLowerCase();
 }
 
 /**
