@@ -179,9 +179,11 @@ describe("host boot recovery", () => {
       syscall: "open",
     });
     const server = new EventEmitter();
+    const cancelBrowserPrewarm = vi.fn();
     const runtime = await createLifecycleRuntime(
       dependenciesWith({
         server,
+        browserRuntime: { schedulePrewarm: () => cancelBrowserPrewarm },
         tunnels: {
           boot: async () => {
             throw error;
@@ -194,6 +196,8 @@ describe("host boot recovery", () => {
     try {
       server.emit("listening");
       await runtime.startup;
+      server.emit("close");
+      expect(cancelBrowserPrewarm).toHaveBeenCalledOnce();
       expect(warn).toHaveBeenCalledWith('Host background startup step "automatic-tunnel" failed.', {
         step: "automatic-tunnel",
         error: "Error",

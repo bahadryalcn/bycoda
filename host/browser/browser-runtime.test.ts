@@ -46,6 +46,21 @@ async function fixture() {
 }
 
 describe("optional shared browser runtime", () => {
+  it("prewarms an existing runtime without installing one or loading it twice", async () => {
+    const { directory, command, load, runtime } = await fixture();
+    await runtime.prewarm();
+    expect(command).not.toHaveBeenCalled();
+    expect(load).not.toHaveBeenCalled();
+
+    await runtime.setup();
+    load.mockClear();
+    const restarted = new BrowserRuntime(directory, { command, load });
+    await Promise.all([restarted.prewarm(), restarted.prewarm()]);
+    await expect(restarted.load()).resolves.toHaveProperty("chromium");
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(command).toHaveBeenCalledTimes(2);
+  });
+
   it("never downloads during status, and first use starts setup in the background", async () => {
     const { command, runtime } = await fixture();
     expect(await runtime.status()).toMatchObject({ installed: false, installing: false });

@@ -72,6 +72,11 @@ export function trackRpc(
     }
   };
 }
+/** Held polls are excluded so an expected idle poll does not count as active work. */
+export function hasActiveRpc(): boolean {
+  return inflight.size > 0;
+}
+
 /** The oldest RPCs still in flight, as "method 1234ms" (names only), for a stuck shutdown. */
 export function inflightRpcSummary(now: () => number = monotonicNow): string {
   const at = now();

@@ -1,10 +1,12 @@
 import { existsSync } from "node:fs";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { randomUUID } from "node:crypto";
+import { performance } from "node:perf_hooks";
 import { deviceCommand } from "../devices/device-process";
+import { writeFileAtomic } from "../storage/atomic-write";
 import type { PlaywrightLauncher } from "./browser-profile-import";
 import type { BrowserLoader } from "./shared-browser";
 
@@ -28,6 +30,7 @@ export type FfmpegRegistry = {
 };
 // Records the headless shell that setup verified; `executablePath()` names full Chromium.
 const BROWSER_PATH_FILE = ".browser-path";
+const PREWARM_IDLE_SAMPLE_MS = 5_000;
 
 /**
  * Loads the pinned runtime's own executable registry, the object Playwright's recorder asks for
@@ -49,6 +52,7 @@ export class BrowserRuntime {
   private pending?: Promise<void>;
   private ffmpegPending?: Promise<void>;
   private headedPending?: Promise<void>;
+  private installedModule?: Promise<RuntimeModule>;
   private headedInstallFailed = false;
   private lastError?: string;
   private readonly directory: string;
@@ -75,14 +79,43 @@ export class BrowserRuntime {
     return join(directory, "node_modules", "playwright", "index.mjs");
   }
 
-  private async module(directory = this.directory) {
+  private async importModule(directory: string) {
     const entry = this.entry(directory);
     return this.options.load
       ? this.options.load(entry)
       : ((await import(/* @vite-ignore */ pathToFileURL(entry).href)) as RuntimeModule);
   }
 
-  async status() {
+  private module(directory = this.directory) {
+    if (directory !== this.directory) return this.importModule(directory);
+    return (this.installedModule ??= this.importModule(directory).catch((error: unknown) => {
+      this.installedModule = undefined;
+      throw error;
+    }));
+  }
+
+  /** Load the installed runtime at most once, without starting setup or Chromium. */
+  async prewarm(isBusy: () => boolean = () => false) {
+    const status = await this.status(isBusy);
+    if (status.installed && !isBusy()) await this.module();
+  }
+
+  /** Keep the synchronous module initialization away from startup and active RPCs. */
+  schedulePrewarm(hasActiveRpc: () => boolean) {
+    let sample = performance.eventLoopUtilization();
+    const timer = setInterval(() => {
+      const current = performance.eventLoopUtilization();
+      const busy = performance.eventLoopUtilization(current, sample).utilization > 0.05;
+      sample = current;
+      if (busy || hasActiveRpc()) return;
+      clearInterval(timer);
+      void this.prewarm(hasActiveRpc).catch(() => undefined);
+    }, PREWARM_IDLE_SAMPLE_MS);
+    timer.unref();
+    return () => clearInterval(timer);
+  }
+
+  async status(isBusy: () => boolean = () => false) {
     let installed = false;
     try {
       if (
@@ -96,7 +129,7 @@ export class BrowserRuntime {
         // Older installs carried full Chromium and no recorded shell path.
         installed = verified
           ? existsSync(verified.trim())
-          : existsSync((await this.module()).chromium.executablePath());
+          : !isBusy() && existsSync((await this.module()).chromium.executablePath());
       }
     } catch {
       /* Missing or partial installs are never ready. */
@@ -253,7 +286,7 @@ export class BrowserRuntime {
     if (!npm) throw new Error("Browser setup requires npm beside Node.js or on this host's PATH.");
     const stage = `${this.directory}.stage-${randomUUID()}`;
     await mkdir(stage, { recursive: true, mode: 0o700 });
-    await writeFile(
+    await writeFileAtomic(
       join(stage, "package.json"),
       JSON.stringify({ private: true, dependencies: { playwright: BROWSER_RUNTIME_VERSION } }),
       { mode: 0o600 },
@@ -282,8 +315,10 @@ export class BrowserRuntime {
     await server.close();
     if (!executable || !existsSync(executable))
       throw new Error("Chromium installation is incomplete.");
-    await writeFile(join(stage, BROWSER_PATH_FILE), executable, { mode: 0o600 });
-    await writeFile(join(stage, ".install-complete"), BROWSER_RUNTIME_VERSION, { mode: 0o600 });
+    await writeFileAtomic(join(stage, BROWSER_PATH_FILE), executable, { mode: 0o600 });
+    await writeFileAtomic(join(stage, ".install-complete"), BROWSER_RUNTIME_VERSION, {
+      mode: 0o600,
+    });
     if (existsSync(this.directory))
       await rename(this.directory, `${this.directory}.previous-${randomUUID()}`);
     await rename(stage, this.directory);

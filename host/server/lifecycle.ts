@@ -1,7 +1,7 @@
 import { installAssistantObservationProducers } from "../assistant/observations/assistant-observation-producers";
 import { failureFields } from "../diagnostics/failure-fields";
 import { createLogger } from "../diagnostics/logger";
-import { inflightRpcSummary } from "../diagnostics/loop-stall";
+import { hasActiveRpc, inflightRpcSummary } from "../diagnostics/loop-stall";
 import { perfMetrics } from "../diagnostics/perf-metrics";
 import { startRuntimeSampler, stopRuntimeSampler } from "../diagnostics/request-trace";
 import type { ServerBindings } from "./bindings";
@@ -218,6 +218,8 @@ export async function createLifecycleRuntime(
   const startupLog = createLogger("host.startup");
   dependencies.server.on("listening", () => {
     if (dependencies.closing) return;
+    const cancelBrowserPrewarm = dependencies.browserRuntime.schedulePrewarm(hasActiveRpc);
+    dependencies.server.once("close", cancelBrowserPrewarm);
     startup = dependencies.engine.store.db.outsideScope(async () => {
       // Keep the actual startup promises owned through shutdown, even after a
       // deadline warning. Independent starts must not wait behind a hung peer.
