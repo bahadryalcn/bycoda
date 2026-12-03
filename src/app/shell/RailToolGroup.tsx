@@ -11,6 +11,7 @@ export type RailTool = {
   icon: ReactNode;
   active: boolean;
   onSelect?: () => void;
+  disabledReason?: string;
   shortcut?: string | null;
   /** Unseen items: a dot on the icon and an extra tooltip line. */
   dot?: string;
@@ -19,8 +20,16 @@ export type RailTool = {
   onOpenContextMenu?: (x: number, y: number) => void;
 };
 
-/** Workspace tools as one joined group of icon buttons that wraps into rows on a narrow rail (bycoda.css); each name lives in its tooltip. */
-export function RailToolGroup({ label, tools }: { label: string; tools: readonly RailTool[] }) {
+/** Joined workspace tool buttons with an optional final overflow action. */
+export function RailToolGroup({
+  label,
+  tools,
+  overflow,
+}: {
+  label: string;
+  tools: readonly RailTool[];
+  overflow: ReactNode;
+}) {
   const t = useT();
   return (
     <ButtonGroup
@@ -45,7 +54,9 @@ export function RailToolGroup({ label, tools }: { label: string; tools: readonly
           selected={tool.active}
           aria-current={tool.active ? "page" : undefined}
           disabled={!tool.onSelect}
-          disabledReason={!tool.onSelect ? t("Not available yet.") : undefined}
+          disabledReason={
+            !tool.onSelect ? (tool.disabledReason ?? t("Not available yet.")) : undefined
+          }
           onClick={tool.onSelect}
           data-usage-guide={tool.guide}
           className="min-w-0 flex-1"
@@ -81,6 +92,7 @@ export function RailToolGroup({ label, tools }: { label: string; tools: readonly
           </span>
         </Button>
       ))}
+      {overflow}
     </ButtonGroup>
   );
 }

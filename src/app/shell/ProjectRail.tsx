@@ -18,9 +18,7 @@ import { Tooltip } from "../../shared/ui/Tooltip";
 import { DescriptionItem, DescriptionList } from "../../shared/ui/DescriptionList";
 import { WorkingIndicator } from "../../shared/ui/WorkingIndicator";
 import { Sash } from "../../shared/ui/Sash";
-import { useWorkspaceFeatures } from "../../features/settings/model/workspaceFeatures";
 import { useFormat, useLocale, useT } from "../../shared/i18n";
-import { SOCIAL_PANEL_EVENT } from "../../features/social/ui/SocialShortcut";
 import { observeResize } from "../../shared/lib/observeResize";
 import {
   ProjectMultiSelect,
@@ -32,13 +30,11 @@ import {
 } from "../../features/projects/model/projectSelection";
 import {
   AlertCircle,
-  Globe,
   BellOff,
   Check,
   FolderPlus,
   FolderTree,
   GitBranch,
-  Inbox,
   Link as LinkIcon,
   Lock,
   LockOpen,
@@ -49,9 +45,6 @@ import {
   CircleAlert,
   Clock,
   FileDiff,
-  StickyNote,
-  Sparkles,
-  DashboardSquare,
   Server,
 } from "../../shared/ui/icons";
 import {
@@ -94,7 +87,6 @@ import {
   saveProjectRailWidth,
 } from "../../features/settings/model/appearance";
 import { basename } from "../../platform/tauri/fs";
-import { useKeybindingShortcut } from "../../features/settings/model/useKeybindingShortcut";
 import { DiffStat } from "../../shared/ui/DiffStat";
 import { pathKey, projectKey, projectName } from "../../shared/lib/paths";
 import {
@@ -139,7 +131,7 @@ import {
 import { TerminalSpinner } from "../../features/sessions/ui/TerminalSpinner";
 import { ProjectLogoIcon } from "../../features/projects/ui/ProjectLogoIcon";
 import { ProjectMascot } from "../../features/projects/ui/ProjectMascot";
-import { RailToolGroup } from "./RailToolGroup";
+import { SidebarToolRow, useSidebarTools } from "./SidebarTools";
 import {
   dismissRemoteProjects,
   type RemoteOnlyProject,
@@ -152,10 +144,7 @@ import {
   useRemoteOpenTargets,
 } from "../../features/sync/model/syncRemoteProjects";
 import { LastSessionsSection, type RecentSessionsSource } from "./LastSessionsSection";
-import {
-  openAssistantRoom,
-  useAssistantRoomLabel,
-} from "../../features/assistant/model/assistantClient";
+import { requestOpenCrewsPage } from "../../features/crews/model/crewsPage";
 import { SidebarUpdateFooter } from "./SidebarUpdate";
 import { SidebarAccountFooter } from "./SidebarAccountFooter";
 import type { InstalledUpdate } from "../model/updateNotice";
@@ -353,11 +342,6 @@ export function ProjectRail({
       : undefined;
   const t = useT();
   const navigator = presentation === "navigator";
-  const workspaceFeatures = useWorkspaceFeatures();
-  const inboxShortcut = useKeybindingShortcut("App: Open Inbox");
-  const notesShortcut = useKeybindingShortcut("App: Open Notes");
-  const tasksShortcut = useKeybindingShortcut("App: Open Tasks");
-  const assistantLabel = useAssistantRoomLabel();
   // Read once: the saved width is localStorage, which the compiler cannot see change.
   const [initialRailWidth] = useState(loadProjectRailWidth);
   const [compactFooter, setCompactFooter] = useState(false);
@@ -507,6 +491,27 @@ export function ProjectRail({
     sameProjectPath,
   );
   const menuTrigger = useRef<HTMLElement | null>(null);
+  const sidebarTools = useSidebarTools({
+    cwd: activeCwd,
+    inboxUnseen,
+    inboxActive,
+    notesActive,
+    serversActive,
+    tasksActive,
+    socialActive,
+    assistantActive,
+    onOpenInbox,
+    onOpenCrews: requestOpenCrewsPage,
+    onOpenServers,
+    onOpenNotes: notesEnabled ? onOpenNotes : undefined,
+    onOpenTasks,
+    onOpenInboxMenu: (x, y) => {
+      menuTrigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      projectMenu.close();
+      setInboxMenu({ x, y });
+    },
+  });
   const lockOverscroll = useLockOverscroll<HTMLDivElement>();
   const groupLogos = useTabGroupLogos();
   const muteStatuses = useMuteStatuses(notificationProjects.projects, notificationPreferences);
@@ -1142,91 +1147,7 @@ export function ProjectRail({
                   data-usage-guide="rail-tools"
                   className="bycoda-rail-tools shrink-0"
                 >
-                  <RailToolGroup
-                    label={t("Workspace tools")}
-                    tools={[
-                      {
-                        id: "servers",
-                        label: t("Servers"),
-                        icon: <Server className="icon-sm" />,
-                        active: serversActive,
-                        onSelect: onOpenServers,
-                      },
-                      ...(workspaceFeatures.inbox || inboxActive
-                        ? [
-                            {
-                              id: "inbox",
-                              label: t("Inbox"),
-                              icon: <Inbox className="icon-sm" />,
-                              active: inboxActive,
-                              shortcut: inboxShortcut,
-                              dot: inboxUnseen ? t("New items") : undefined,
-                              guide: "rail-inbox",
-                              onSelect: onOpenInbox,
-                              onOpenContextMenu: (x: number, y: number) => {
-                                menuTrigger.current =
-                                  document.activeElement instanceof HTMLElement
-                                    ? document.activeElement
-                                    : null;
-                                projectMenu.close();
-                                setInboxMenu({ x, y });
-                              },
-                            },
-                          ]
-                        : []),
-                      ...(notesEnabled
-                        ? [
-                            {
-                              id: "notes",
-                              label: t("Notes"),
-                              icon: <StickyNote className="icon-sm" />,
-                              active: notesActive,
-                              shortcut: notesShortcut,
-                              guide: "rail-notes",
-                              onSelect: onOpenNotes,
-                            },
-                          ]
-                        : []),
-                      ...(workspaceFeatures.social || socialActive
-                        ? [
-                            {
-                              id: "social",
-                              label: t("Social Media"),
-                              icon: <Globe className="icon-sm" />,
-                              active: socialActive,
-                              onSelect: () => {
-                                window.dispatchEvent(
-                                  new CustomEvent(SOCIAL_PANEL_EVENT, {
-                                    detail: { cwd: activeCwd },
-                                  }),
-                                );
-                              },
-                            },
-                          ]
-                        : []),
-                      ...(workspaceFeatures.tasks || tasksActive
-                        ? [
-                            {
-                              id: "tasks",
-                              label: t("Work"),
-                              icon: <DashboardSquare className="icon-sm" />,
-                              active: tasksActive,
-                              shortcut: tasksShortcut,
-                              guide: "rail-tasks",
-                              onSelect: onOpenTasks,
-                            },
-                          ]
-                        : []),
-                      {
-                        id: "assistant",
-                        label: assistantLabel,
-                        icon: <Sparkles className="icon-sm" />,
-                        active: assistantActive,
-                        guide: "rail-assistant",
-                        onSelect: () => openAssistantRoom(),
-                      },
-                    ]}
-                  />
+                  <SidebarToolRow tools={sidebarTools} fill />
                 </nav>
               </>
             ) : null}
