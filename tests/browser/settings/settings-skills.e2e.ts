@@ -16,7 +16,7 @@ for (const theme of ["dark", "light"]) {
       await page.getByRole("button", { name: "Save", exact: true }).click();
 
       const editor = page.getByRole("region", { name: "Edit Skills and agent setup" });
-      await expect(editor.getByRole("checkbox")).toHaveCount(5);
+      await expect(editor.getByRole("checkbox")).toHaveCount(6);
       const dir = "temp/verification/2026-12-03-ui-batch/W-E10";
       mkdirSync(dir, { recursive: true });
       await editor.screenshot({ path: `${dir}/after-${theme}-${width}.png` });
@@ -29,8 +29,18 @@ for (const theme of ["dark", "light"]) {
         name: "skill-creator, Claude Code",
         exact: true,
       });
+      // Same name and source in two scopes: the scope tells them apart.
       await expect(
-        editor.getByRole("checkbox", { name: "find-skills, .agents/skills", exact: true }),
+        editor.getByRole("checkbox", {
+          name: "find-skills, .agents/skills · All projects",
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(
+        editor.getByRole("checkbox", {
+          name: "find-skills, .agents/skills · Project",
+          exact: true,
+        }),
       ).toBeVisible();
       await expect(
         editor.getByRole("checkbox", { name: "find-skills, Claude Code", exact: true }),
