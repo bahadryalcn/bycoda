@@ -9,6 +9,15 @@ vi.mock("../../../settings/public/decorativeMotion", () => ({
   useMotionWindowVisible: () => true,
 }));
 vi.mock("../../../../shared/lib/observeResize", () => ({ observeResize: () => () => {} }));
+// These tests run their own display clock; the wait between paints has its own test.
+const dueTimes: number[] = [];
+vi.mock("../../../../shared/lib/pacedFrame", () => ({
+  requestPacedFrame: (callback: FrameRequestCallback, dueAt: number) => {
+    dueTimes.push(dueAt);
+    const frame = requestAnimationFrame(callback);
+    return () => cancelAnimationFrame(frame);
+  },
+}));
 
 import { VoiceCallScene } from "./VoiceCallScene";
 
@@ -113,6 +122,21 @@ it("paints the settled idle orb at 30 frames a second and a call at the full rat
   expect(play(1)).toBeLessThanOrEqual(31);
   show({ state: "listening" });
   expect(play(1)).toBeGreaterThan(100);
+});
+
+it("asks for each frame when its paint is due, so a fast display sends no empty ones", () => {
+  show({ state: "listening" });
+  play(0.5);
+  expect(dueTimes.at(-1)! - now).toBeLessThanOrEqual(7.5);
+  expect(dueTimes.at(-1)! - now).toBeGreaterThan(-10);
+  show({ state: "off" });
+  play(4);
+  const idle: number[] = [];
+  for (let index = 0; index < 8; index++) {
+    play(1 / 120);
+    idle.push(dueTimes.at(-1)! - now);
+  }
+  expect(Math.max(...idle)).toBeGreaterThan(15);
 });
 
 it("stops while a drawer or a narrow window hides the orb", () => {

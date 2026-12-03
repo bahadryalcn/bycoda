@@ -10,6 +10,7 @@ import { requestPacedFrame } from "../../../shared/lib/pacedFrame";
 import type { VoiceVisual } from "../model/voiceSettings";
 import type { VoiceVisualState } from "../model/voiceVisualState";
 import styles from "./VoiceVisualizer.module.css";
+import { setAttributeIfChanged, setDataIfChanged, setStyleIfChanged } from "./writeIfChanged";
 
 export type VoiceVisualizerProps = {
   visual: VoiceVisual;
@@ -71,16 +72,18 @@ export function VoiceVisualizer({
       const measured = level?.current ?? 0;
       const input = Number.isFinite(measured) ? Math.max(0, Math.min(1, measured)) : 0;
       if (!preview && pose === "listening" && input > 0.04) pose = "user";
-      element!.dataset.state = pose;
-      element!.dataset.hearing = String(
-        !preview && (pose === "user" || pose === "listening") && input > 0.04,
+      setDataIfChanged(element!, "state", pose);
+      setDataIfChanged(
+        element!,
+        "hearing",
+        String(!preview && (pose === "user" || pose === "listening") && input > 0.04),
       );
       const amplitude = pose === "user" && !preview ? input : still ? 0.62 : rhythm(time, 0);
       const active = pose === "user" || pose === "assistant";
       const pulse = still ? 0.6 : (1 + Math.sin(time / 520)) / 2;
       const turn = still ? 0 : (time / 4) % 360;
       const sequence = step ?? (still ? -1 : Math.floor(time / 220));
-      petals?.setAttribute("transform", `rotate(${pose === "thinking" ? turn : 0} 40 40)`);
+      setAttributeIfChanged(petals, "transform", `rotate(${pose === "thinking" ? turn : 0} 40 40)`);
       drops.forEach((drop, index) => {
         const wave = still ? (index + 1) / 6 : (1 + Math.sin(time / 520 - index * 1.05)) / 2;
         let scale = 1;
@@ -105,8 +108,8 @@ export function VoiceVisualizer({
                 ? [0.45, 0.9, 0.65, 0.35, 0.8, 0.5][index]
                 : rhythm(time, index)) *
               0.6;
-        drop.style.transform = `scale(${scale})`;
-        drop.style.opacity = String(opacity);
+        setStyleIfChanged(drop, "transform", `scale(${scale})`);
+        setStyleIfChanged(drop, "opacity", String(opacity));
       });
       bars.forEach((bar, index) => {
         const intensity = still ? [0.45, 0.9, 0.65, 0.35][index % 4] : rhythm(time, index);
@@ -123,9 +126,9 @@ export function VoiceVisualizer({
             : pose === "thinking" && visual === "dots" && !still
               ? -Math.max(0, Math.sin(time / 180 - index * 0.9)) * 6
               : 0;
-        bar.setAttribute("height", String(height));
-        bar.setAttribute("y", String(40 - height / 2 + lift));
-        bar.style.opacity =
+        setAttributeIfChanged(bar, "height", String(height));
+        setAttributeIfChanged(bar, "y", String(40 - height / 2 + lift));
+        const shade =
           pose === "connecting"
             ? sequence < 0 || index === sequence % 4
               ? "1"
@@ -135,6 +138,7 @@ export function VoiceVisualizer({
                 ? "1"
                 : "0.3"
               : "1";
+        setStyleIfChanged(bar, "opacity", shade);
       });
       waves.forEach((wave, layer) => {
         const amp =
@@ -155,11 +159,12 @@ export function VoiceVisualizer({
               Math.sin(Math.PI * u);
           points.push(`${x === 8 ? "M" : "L"}${x} ${y.toFixed(2)}`);
         }
-        wave.setAttribute("d", points.join(" "));
+        setAttributeIfChanged(wave, "d", points.join(" "));
       });
       // Connecting orb breathes; stepped without decorative motion.
       const breath = step !== undefined ? step % 2 : still ? 0.5 : (1 + Math.sin(time / 450)) / 2;
-      core?.setAttribute(
+      setAttributeIfChanged(
+        core,
         "r",
         String(
           pose === "connecting"
@@ -171,8 +176,8 @@ export function VoiceVisualizer({
                 : 25 + (pose === "listening" ? pulse : 0),
         ),
       );
-      if (core) core.style.opacity = pose === "connecting" ? String(0.45 + breath * 0.55) : "";
-      ring?.setAttribute("r", String(pose === "user" ? 32 + amplitude * 4 : 32));
+      setStyleIfChanged(core, "opacity", pose === "connecting" ? String(0.45 + breath * 0.55) : "");
+      setAttributeIfChanged(ring, "r", String(pose === "user" ? 32 + amplitude * 4 : 32));
       // Connecting wave: a sweep travels along the dashed line.
       const travel =
         step !== undefined
@@ -180,7 +185,7 @@ export function VoiceVisualizer({
           : still
             ? 0
             : Math.sin(time / 380);
-      sweep?.setAttribute("transform", `translate(${(travel * 40).toFixed(2)} 0)`);
+      setAttributeIfChanged(sweep, "transform", `translate(${(travel * 40).toFixed(2)} 0)`);
     }
 
     function tick(time: number) {
