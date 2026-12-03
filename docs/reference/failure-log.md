@@ -195,6 +195,8 @@ comparing bounding boxes.
   held the working directory when cleanup ran.
 - **Rule:** Drain Hub children in Host resource shutdown and release isolated
   probes in `finally`. Use bounded cleanup retries while Windows closes the child.
+  The same holds for any test temp folder a finished job may still hold open:
+  remove it with `rm(..., { maxRetries, retryDelay })`.
 
 ### A large commit on main without the integration gate
 
@@ -247,8 +249,9 @@ comparing bounding boxes.
 - **Rule:** Wait for the observable state the assertion depends on, for example
   with `vi.waitFor` on a status, row or pending count. Never assume that
   background work, such as a handshake follow-up, a queue drain or a timer, ended
-  with the call that started it. Do not fix these races with sleeps or longer
-  timeouts.
+  with the call that started it. A UI test also waits for a control that appears
+  only after a Host read resolves before it looks the control up. Do not fix
+  these races with sleeps or longer timeouts.
 
 ### Repeated full local runs
 
