@@ -115,7 +115,8 @@ test("social YouTube management confirms video edits and shows provider failures
       },
     ]);
   await expect(edit).toBeHidden();
-  await page.getByRole("radio", { name: "Videoyu sil", exact: true }).click();
+  await page.getByRole("button", { name: /^Eylemler:/ }).click();
+  await page.getByRole("option", { name: "Videoyu sil", exact: true }).click();
   await page.getByRole("button", { name: "Videoyu sil", exact: true }).click();
   await page
     .getByRole("dialog", { name: "Videoyu sil" })
@@ -146,7 +147,8 @@ for (const theme of ["light", "dark"])
           animations: "disabled",
         });
       const action = async (name: string) => {
-        await page.getByRole("radio", { name, exact: true }).click();
+        await page.getByRole("button", { name: /^Eylemler:/ }).click();
+        await page.getByRole("option", { name, exact: true }).click();
       };
       const studio = "youtube-browser";
       await sections(page).getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }).click();
@@ -1315,7 +1317,9 @@ for (const theme of ["light", "dark"])
       // Grouped tools: pick the group tab, then the view inside it when the group has several.
       const select = async (group: RegExp, view?: RegExp) => {
         await detail.getByRole("tab", { name: group }).click();
-        if (view) await detail.getByRole("radio", { name: view }).click();
+        if (!view) return;
+        await detail.getByRole("button", { name: /^(TikTok görünümü|TikTok view):/ }).click();
+        await page.getByRole("option", { name: view }).click();
       };
       const ACCOUNT = /^(Hesap|Account)$/;
       const INSIGHTS = /^(Analiz|Analizler|Analitik|Analytics)$/;

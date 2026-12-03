@@ -118,7 +118,8 @@ for (const [theme, width] of [
           .scrollIntoViewIfNeeded();
         await capture("avatar");
       } else if (tab === "Access") {
-        await dialog.getByRole("radio", { name: "Full access", exact: true }).click();
+        await dialog.getByRole("button", { name: /^Access presets:/ }).click();
+        await page.getByRole("option", { name: "Full access", exact: true }).click();
         await expect(
           dialog.getByRole("switch", { name: "Enable computer use", exact: true }),
         ).toBeChecked();

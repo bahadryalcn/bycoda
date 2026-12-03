@@ -25,12 +25,15 @@ for (const theme of ["light", "dark"]) {
       await expect(summary("Garage PC")).toContainText("Reconnecting", { timeout: 25_000 });
       await expect(summary("Studio Mac")).toContainText("Connected");
       await expect(summary("Studio Mac")).toContainText("3 routes");
-      await expect(summary("Office Linux")).toContainText("Offline");
-      await expect(summary("Lab Mac")).toContainText("Update required");
+      // A status an action already says is not repeated: Reconnect, Update Host and the off switch.
+      await expect(summary("Office Linux")).not.toContainText("Offline");
+      await expect(root.getByRole("button", { name: "Reconnect", exact: true })).not.toHaveCount(0);
+      await expect(summary("Lab Mac")).not.toContainText("Update required");
+      await expect(root.getByRole("button", { name: "Update Host", exact: true })).toHaveCount(1);
       await expect(summary("Lab Mac")).toContainText("0.7.8");
       await expect(summary("Studio Mac")).not.toContainText("0.7.9");
       await expect(summary("Pi Zero")).toContainText("Connecting");
-      await expect(summary("Old NAS")).toContainText("Disabled");
+      await expect(summary("Old NAS")).not.toContainText("Disabled");
       await expect(summary("Cloud box")).toContainText("Tunnel");
       mkdirSync(evidence, { recursive: true });
       await page.screenshot({ path: `${evidence}/${theme}-${width}-rows.png` });

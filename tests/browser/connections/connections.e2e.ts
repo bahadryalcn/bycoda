@@ -167,7 +167,8 @@ for (const theme of ["light", "dark"]) {
       await share.getByRole("button", { name: "Cancel", exact: true }).click();
       await createLink.click();
       await expect(restart).not.toBeChecked();
-      await share.getByText("ngrok", { exact: true }).click();
+      await share.getByRole("button", { name: /^Tunnel provider:/ }).click();
+      await page.getByRole("option", { name: "ngrok", exact: true }).click();
       await expect(share.getByRole("button", { name: "Share", exact: true })).toBeDisabled();
       await page.screenshot({ path: `${evidence}/${theme}-${width}-ngrok-share.png` });
       await share.getByRole("button", { name: "Cancel", exact: true }).click();
