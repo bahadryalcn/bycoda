@@ -244,6 +244,8 @@ const initial: SessionSummary[] = [
     providerHistory: {
       providers: ["codex", "claude"] as ("claude" | "codex")[],
       activeHarness: "claude" as const,
+      // The submitted turn's model; the saved session model above is older and must not show.
+      activeModel: "Claude Opus 5.5",
       handedOffFrom: "codex" as const,
       stages: params.has("handoff-gallery")
         ? (["claude", "codex", "cursor", "codex", "grok", "claude"] as const).slice()
