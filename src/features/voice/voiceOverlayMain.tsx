@@ -7,8 +7,10 @@ import { installNativeContextMenuGuard } from "../../shared/lib/nativeContextMen
 import { readVoiceOverlayOwner } from "./model/voiceOverlay";
 import { VoiceOverlayWindow } from "./ui/VoiceOverlayWindow";
 import "../../styles/index.css";
+import { pauseHiddenAnimations } from "../../shared/lib/pauseHiddenAnimations";
 
 installNativeContextMenuGuard();
+pauseHiddenAnimations();
 
 // Theme and control geometry only; the workspace backdrop stays in the app window.
 bootSecondaryWindowAppearance();

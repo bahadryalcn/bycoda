@@ -96,12 +96,6 @@
   animation: none;
 }
 
-/* Set by the shared observer in WorkingIndicator.tsx while off-viewport. Higher
-   specificity than the animation shorthand above, so it survives its reset. */
-.indicator[data-offscreen="true"] {
-  animation-play-state: paused;
-}
-
 /* Forced colors would repaint the bar backgrounds to Canvas and hide them. */
 @media (forced-colors: active) {
   .bar {
@@ -247,8 +241,7 @@
   }
 }
 
-/* Off-viewport, hidden or minimized or in a hidden session pane the band holds its frame. */
-.labeled[data-offscreen="true"] :is(.sweep, .sweepCounter),
+/* Hidden or minimized, or in a hidden session pane, the band holds its frame. */
 :global(html[data-window-visible="off"]) :is(.sweep, .sweepCounter),
 :global([data-session-visible="false"]) :is(.sweep, .sweepCounter) {
   animation-play-state: paused;
