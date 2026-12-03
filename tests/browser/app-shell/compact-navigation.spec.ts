@@ -224,6 +224,15 @@ async function installNavigationFixture(page: Page) {
   await page.addInitScript(() => {
     localStorage.clear();
     localStorage.setItem("bycoda.language", "en");
+    const fixture = new URLSearchParams(location.search);
+    const projectName = fixture.get("pickerProject");
+    const paneWidth = fixture.get("pickerPane");
+    if (projectName)
+      localStorage.setItem(
+        "bycoda:tab-group:labels",
+        JSON.stringify({ "/fixture/bycoda": projectName }),
+      );
+    if (paneWidth) localStorage.setItem("bycoda.sessionSidebarWidth", paneWidth);
     if (new URLSearchParams(location.search).has("railPolish"))
       localStorage.setItem("bycoda.projectRailWidth", "320");
     Object.assign(window, {
@@ -305,7 +314,7 @@ async function installNavigationFixture(page: Page) {
                 ? [
                     {
                       path: "/fixture/bycoda",
-                      branch: "main",
+                      branch: fixture.get("pickerBranch") ?? "main",
                       isMain: true,
                       head: "abcdef",
                       locked: false,
@@ -382,6 +391,143 @@ async function installNavigationFixture(page: Page) {
     });
   });
 }
+
+test("workspace picker keeps clinic and master in full and uses compact spacing", async ({
+  page,
+}, testInfo) => {
+  await installNavigationFixture(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const header = page.locator("[data-workspace-header]");
+  const pane = page.locator('[data-side-pane="workspace"]');
+  const picker = header.getByRole("button", { name: "Switch worktree", exact: true });
+  const geometries = [];
+  for (const [width, paneWidth] of [
+    [1000, 450],
+    [800, 400],
+    [1280, 337],
+  ]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(
+      `/tests/browser/app-shell/compact-navigation.html?pickerWidth&pickerProject=clinic&pickerBranch=master&pickerPane=${paneWidth}`,
+    );
+    await expect(pane).toHaveCSS("width", `${paneWidth}px`);
+    await expect(picker.getByText("master", { exact: true })).toBeVisible();
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      await header.screenshot({
+        path: testInfo.outputPath(`switcher-${theme}-${width}-pane-${paneWidth}.png`),
+      });
+    }
+    geometries.push(
+      await picker.evaluate((button) => ({
+        gap: getComputedStyle(button).columnGap,
+        decorations: button.querySelectorAll("[data-workspace-copy-decoration]").length,
+        names: [...button.querySelectorAll("span")]
+          .filter((span) => span.textContent === "clinic" || span.textContent === "master")
+          .map((span) => span.scrollWidth <= span.clientWidth),
+      })),
+    );
+  }
+  for (const geometry of geometries)
+    expect(geometry).toEqual({ gap: "4px", decorations: 1, names: [true, true] });
+});
+
+test("workspace picker contains its rendered children at narrow widths", async ({
+  page,
+}, testInfo) => {
+  await installNavigationFixture(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const pane = page.locator('[data-side-pane="workspace"]');
+  const cases = [];
+  for (const hiddenRail of [false, true]) {
+    for (const width of hiddenRail ? [244, 337, 416] : [180, 244, 337, 416]) {
+      const name = width === 180 ? "WWWWWW" : "clinic";
+      await page.goto(
+        `/tests/browser/app-shell/compact-navigation.html?pickerWidth&pickerProject=${name}&pickerBranch=master&pickerPane=${width}${hiddenRail ? "&hiddenRail" : ""}`,
+      );
+      await expect(pane).toHaveCSS("width", `${width}px`);
+      const header = pane.locator(
+        hiddenRail ? ".sidebar-project-picker" : "[data-workspace-header]",
+      );
+      const picker = header.getByRole("button", { name: "Switch worktree", exact: true });
+      await expect(picker.getByText("master", { exact: true })).toBeAttached();
+      const next = hiddenRail
+        ? header.locator("[data-sidebar-tool-row] button:visible").first()
+        : header.getByRole("button", { name: "More actions", exact: true });
+      await expect(next).toBeVisible();
+      if (hiddenRail)
+        await expect(header.getByRole("button", { name: /^Switch project/ })).toBeVisible();
+      for (const theme of ["dark", "light"]) {
+        await page.evaluate(
+          (light) => document.documentElement.classList.toggle("theme-light", light),
+          theme === "light",
+        );
+        await header.screenshot({
+          path: testInfo.outputPath(
+            `containment-${hiddenRail ? "hidden-rail" : "main"}-${theme}-${width}.png`,
+          ),
+        });
+      }
+      const child = (await picker.locator(":scope > :last-child").boundingBox())!;
+      const box = (await picker.boundingBox())!;
+      cases.push({
+        context: `${hiddenRail ? "hidden rail" : "main"} at ${width}px`,
+        childEnd: child.x + child.width,
+        pickerEnd: box.x + box.width,
+        nextStart: (await next.boundingBox())!.x,
+      });
+    }
+  }
+  for (const { context, childEnd, pickerEnd, nextStart } of cases) {
+    expect.soft(childEnd, context).toBeLessThanOrEqual(pickerEnd + 0.5);
+    expect.soft(childEnd, context).toBeLessThanOrEqual(nextStart + 0.5);
+  }
+});
+
+test("workspace picker shortens long names in the middle, branch first", async ({ page }) => {
+  await installNavigationFixture(page);
+  const header = page.locator("[data-workspace-header]");
+  const picker = header.getByRole("button", { name: "Switch worktree", exact: true });
+  const project = "clinic-platform-integration-dashboard";
+  const branch = "feature/rework-workspace-switcher-master";
+  const label = (name: string) => picker.getByText(name, { exact: true }).locator("xpath=..");
+  async function openPane(width: number) {
+    await page.goto(
+      `/tests/browser/app-shell/compact-navigation.html?pickerWidth&pickerProject=${project}&pickerBranch=${branch}&pickerPane=${width}`,
+    );
+    await expect(page.locator('[data-side-pane="workspace"]')).toHaveCSS("width", `${width}px`);
+    await expect(label(branch)).toBeAttached();
+    await page.evaluate(() => document.fonts.ready);
+  }
+
+  async function expectMiddleTruncation(name: string, clipped: boolean) {
+    const head = label(name).locator(":scope > [aria-hidden]").first();
+    const tail = label(name).locator(":scope > [aria-hidden]").last();
+    await expect(head).toHaveText(name.slice(0, -3));
+    await expect(tail).toHaveText(name.slice(-3));
+    await expect(head).toHaveCSS("text-overflow", "ellipsis");
+    expect(await head.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(
+      clipped,
+    );
+    expect(await tail.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  }
+
+  await openPane(420);
+  await expectMiddleTruncation(project, false);
+  await expectMiddleTruncation(branch, true);
+
+  await openPane(300);
+  await expectMiddleTruncation(project, true);
+  await expectMiddleTruncation(branch, true);
+
+  await openPane(279);
+  await expect(picker.locator("[data-workspace-copy-name]")).toBeHidden();
+  await expect(picker.locator("[data-workspace-copy-decoration]")).toBeHidden();
+});
 
 test("workspace picker uses spare header width before clipping names", async ({
   page,
@@ -1001,18 +1147,6 @@ test("workspace header keeps location before session tools and holds no window n
               (element.closest("[data-truncate]") ?? element).getBoundingClientRect().width,
           );
           expect(shownWidth).toBeLessThanOrEqual(frame.width);
-          if (project) {
-            const titleWidth = await title.evaluate((element) => ({
-              available: element.clientWidth,
-              content: element.scrollWidth,
-            }));
-            // A truncated project name must stay identifiable by its accessible name.
-            if (titleWidth.content > titleWidth.available)
-              await expect(header.getByRole("button", { name: /Switch worktree/ })).toContainText(
-                "bycoda",
-              );
-            else expect(titleWidth.content).toBeLessThanOrEqual(titleWidth.available);
-          }
           // The shared workspace-pane breakpoint (460px) folds the session tools into "More actions".
           const sessionTools = paneWidth < 460 ? "More actions" : "Search sessions";
           const toolsControl = header.getByRole("button", { name: sessionTools, exact: true });
@@ -1023,6 +1157,12 @@ test("workspace header keeps location before session tools and holds no window n
           );
           previousRight = toolsBounds.x + toolsBounds.width;
           if (project) {
+            const picker = header.getByRole("button", { name: "Switch worktree", exact: true });
+            const pickerBounds = (await picker.boundingBox())!;
+            const lastChild = (await picker.locator(":scope > :last-child").boundingBox())!;
+            expect(lastChild.x + lastChild.width).toBeLessThanOrEqual(
+              Math.min(pickerBounds.x + pickerBounds.width, toolsBounds.x) + 0.5,
+            );
             const label = newSession.getByText("New session", { exact: true });
             // The workspace header's own breakpoint: at 26rem or less the label folds to its icon.
             const showLabel = paneWidth > 26 * 16;
