@@ -1850,6 +1850,12 @@ export class HostStore {
       await this.db
         .prepare("INSERT OR IGNORE INTO projects VALUES (?, ?, ?)")
         .run(randomUUID(), cwd, name);
+      // The store's own writes do not pass through the external mutation hook, so the registry
+      // version moves here.
+      this.afterCommit(() => {
+        this.projectRegistryVersion++;
+        this.changes.notify();
+      });
       return (await this.db
         .prepare("SELECT * FROM projects WHERE cwd=?")
         .get(cwd)) as unknown as HostProject;
@@ -1883,13 +1889,12 @@ export class HostStore {
         if (!target) {
           target = sources[0]!;
           await this.db.prepare("UPDATE projects SET cwd=? WHERE id=?").run(toCwd, target.id);
-        } else {
-          this.afterCommit(() => {
-            this.projectRegistryVersion++;
-            this.changes.notify();
-          });
         }
         this.touchProject(target.id);
+        this.afterCommit(() => {
+          this.projectRegistryVersion++;
+          this.changes.notify();
+        });
       });
       const owner = target!;
       // The session snapshot carries its project id, so a move is a save, not a column update.
