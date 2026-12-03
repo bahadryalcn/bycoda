@@ -112,7 +112,7 @@ for (const light of [true, false])
       const transcript = page.locator(".agent-transcript");
       const firstRecent = transcript.locator('[data-transcript-turn="history-12"]');
       const firstOld = transcript.locator('[data-transcript-turn="history-0"]');
-      const loading = transcript.getByText("Loading earlier messages…");
+      const loading = transcript.getByRole("status", { name: "Loading earlier messages…" });
       const rail = page.getByRole("toolbar", { name: "Prompts", exact: true });
       const marker = rail.locator('[data-prompt-bar="history-12"]');
       const folder = "temp/verification/prompt-outline-prepend";
@@ -190,7 +190,9 @@ for (const light of [true, false])
     );
     // The motion starts from the end, far above the load threshold.
     expect(animatedFrom).toBeGreaterThan(600);
-    await expect(transcript.getByText("Loading earlier messages…")).toBeVisible();
+    await expect(
+      transcript.getByRole("status", { name: "Loading earlier messages…" }),
+    ).toBeVisible();
     expect(await page.evaluate(() => window.sessionUsability.events.historyPages)).toBe(1);
     await page.evaluate(() => window.sessionUsability.finishHistoryPage());
     await expect(transcript.locator('[data-transcript-turn="history-0"]')).toHaveCount(1);
@@ -235,7 +237,9 @@ for (const light of [true, false])
     expect(offsets[0]).toBeGreaterThan(600);
     expect(offsets[1]).toBeGreaterThan(320);
     expect(offsets[2]).toBe(0);
-    await expect(transcript.getByText("Loading earlier messages…")).toBeVisible();
+    await expect(
+      transcript.getByRole("status", { name: "Loading earlier messages…" }),
+    ).toBeVisible();
     expect(await page.evaluate(() => window.sessionUsability.events.historyPages)).toBe(1);
     await page.evaluate(() => window.sessionUsability.finishHistoryPage());
     await expect(transcript.locator('[data-transcript-turn="history-0"]')).toHaveCount(1);
