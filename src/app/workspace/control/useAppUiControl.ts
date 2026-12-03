@@ -1,5 +1,5 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
-import { SOCIAL_PANEL_EVENT } from "../../../features/social/ui/SocialShortcut";
+import { SOCIAL_PANEL_EVENT } from "../../../features/social/model/socialNavigation";
 import { getGroupLockView } from "../../../features/group-lock/model/groupLock";
 import { isProjectLockedIn } from "../../../features/group-lock/model/lockState";
 import { setCrewsPageOpen, useCrewsPageOpen } from "../../../features/crews/model/crewsPage";

@@ -208,6 +208,22 @@ it("offers one lead action per row and moves the rest into the overflow", async 
   const start = [...row.querySelectorAll("button")].find((b) => b.textContent === "Start")!;
   await act(async () => start.click());
   expect(onMove).toHaveBeenCalledWith("queued");
+
+  const crewReview = {
+    ...todo,
+    id: "crew-review",
+    status: "review",
+    crewRunId: "crew",
+  } as BoardTask;
+  await draw([crewReview], { actionsFor: () => handlers });
+  expect(container.querySelector('button[aria-label="Delete"]')).toBeNull();
+  const more = container.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!;
+  await act(async () => more.click());
+  const menuItems = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')];
+  expect(menuItems.map((item) => item.textContent)).toEqual(["Delete"]);
+  expect(handlers.onDelete).not.toHaveBeenCalled();
+  await act(async () => menuItems[0].click());
+  expect(handlers.onDelete).toHaveBeenCalledOnce();
 });
 
 it("offers Add to sprint, Make it repeat and Plan this in a row's menu", async () => {

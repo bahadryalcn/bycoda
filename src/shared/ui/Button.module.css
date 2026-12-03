@@ -288,15 +288,19 @@
   inset-inline-end: calc(-1 * var(--ui-space-1));
   pointer-events: none;
 }
+.iconOnly > .badge {
+  /* Pin the end edge to the icon corner. The inset starts inside the 1px button border. */
+  inset-block-start: auto;
+  inset-block-end: calc(50% + var(--button-icon-size) / 2);
+  inset-inline-end: max(-1px, calc(50% - var(--button-icon-size) / 2 - 0.75rem));
+}
 .trailing {
   display: inline-flex;
   flex: none;
   align-items: center;
 }
 
-/* pane-header-compact: a header that folds its other tools first, so the label stays longer.
-   At 26rem the label yields before the workspace switcher's names truncate (the projectless
-   header folds at the same width). */
+/* Compact workspace headers fold the New session label to its icon at 26rem. */
 @container pane-header-compact (inline-size <= 26rem) {
   .control[data-button-collapse-label] {
     padding-inline: var(--ui-space-2);

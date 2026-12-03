@@ -22,7 +22,7 @@ export type Comparison = {
  * (stage) compares as an empty file; a missing base disables its two pairs,
  * since there was no common file to start from.
  */
-export function comparisonsFor(stages: GitConflictStages): Comparison[] {
+export function comparisonsFor(stages: GitConflictStages): [Comparison, Comparison, Comparison] {
   const noBase = "There is no common base: the file was added on both sides";
   const base = stages.base ?? "";
   const ours = stages.ours ?? "";

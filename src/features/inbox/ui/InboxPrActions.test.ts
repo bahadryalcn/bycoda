@@ -177,6 +177,26 @@ it("demotes the merge button while blocked without adding a second status line",
   expect(button(container, "Merge pull request").className).not.toContain("primary");
 });
 
+it("opens the draft pull request close confirmation directly", async () => {
+  await act(async () =>
+    root.render(
+      createElement(GithubPrActions, {
+        item: { ...item, draft: true },
+        baseRef: "main",
+        headRef: "feature",
+      }),
+    ),
+  );
+  const close = container.querySelector<HTMLButtonElement>(
+    '[aria-label="Close pull request"][aria-haspopup="dialog"]',
+  )!;
+  expect(close.getAttribute("data-button-tone")).toBe("neutral");
+  await act(async () => close.click());
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Close pull request");
+  expect(githubPrAction).not.toHaveBeenCalled();
+});
+
 it("converts to draft at once without a confirmation popover", async () => {
   vi.mocked(githubPrAction).mockResolvedValue({ ...item, draft: true });
   await act(async () =>

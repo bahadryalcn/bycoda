@@ -6,7 +6,7 @@ import {
 import { useT } from "../../../shared/i18n";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openExternal } from "../../../platform/tauri/openExternal";
 import {
   listExternalEditors,
   openInExternalEditor,
@@ -118,6 +118,7 @@ function ProjectQuickActionsFor({
   const local = isLocalProject(cwd);
   const moreTrigger = useRef<HTMLButtonElement>(null);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- subscribes to project-action storage events and invalidates outstanding launches when the checkout changes.
   useEffect(() => {
     const reload = () => setActions(loadProjectActions(actionsCwd));
     reload();
@@ -130,6 +131,7 @@ function ProjectQuickActionsFor({
     };
   }, [cwd, actionsCwd]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- reads the native installed-editor inventory while its picker is open and retires the request when it closes.
   useEffect(() => {
     if (menu?.kind !== "open") return;
     let active = true;
@@ -190,9 +192,10 @@ function ProjectQuickActionsFor({
     }
     if (action.command.trim()) onRunLatest?.(action);
     if (action.url.trim() && action.openUrlOnRun !== false)
-      void openUrl(action.url.trim()).catch(fail);
+      void openExternal(action.url.trim()).catch(fail);
   });
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- registers a window keyboard listener for enabled project action shortcuts.
   useEffect(() => {
     if (!shortcutsEnabled) return;
     const onKey = (event: KeyboardEvent) => {
@@ -245,7 +248,7 @@ function ProjectQuickActionsFor({
           },
         ]
       : []),
-    { kind: "sep" },
+    ...(editors.length || loading ? [{ kind: "sep" as const }] : []),
     {
       kind: "item",
       id: "folder",
@@ -292,6 +295,17 @@ function ProjectQuickActionsFor({
   ];
   const selected = actions[0];
   const SelectedIcon = selected ? ICONS[selected.icon] : Play;
+  const actionsLabel = selected ? t("Project actions") : t("Add action…");
+  const actionsIcon = selected ? <CheckList className="icon-sm" /> : <Plus className="icon-sm" />;
+  const openActions = (anchor: HTMLElement) => {
+    if (selected) setMenu({ kind: "actions", anchor });
+    else {
+      setMenu(null);
+      setEditing(false);
+      setDraft(emptyAction());
+    }
+  };
+  const onlyActions = !local && overflowItems.length === 0;
   const items: readonly ExpandingButtonGroupItem[] = [
     ...(selected
       ? [
@@ -313,17 +327,20 @@ function ProjectQuickActionsFor({
     ...additionalItems,
     {
       id: "more-actions",
-      label: t("More actions"),
-      icon: <MoreHorizontal className="icon-sm" strokeWidth={1.75} />,
+      label: onlyActions ? actionsLabel : t("More actions"),
+      icon: onlyActions ? actionsIcon : <MoreHorizontal className="icon-sm" strokeWidth={1.75} />,
       render: (renderTrigger) =>
         renderTrigger({
           ref: moreTrigger,
-          "aria-haspopup": "menu",
-          "aria-expanded": menu != null,
+          "aria-haspopup": onlyActions && !selected ? "dialog" : "menu",
+          "aria-expanded": onlyActions && !selected ? undefined : menu != null,
           onSelect: () => {
             setError(null);
-            if (moreTrigger.current)
-              setMenu(menu ? null : { kind: "more", anchor: moreTrigger.current });
+            const anchor = moreTrigger.current;
+            if (!anchor) return;
+            if (menu) setMenu(null);
+            else if (onlyActions) openActions(anchor);
+            else setMenu({ kind: "more", anchor });
           },
         }),
     },
@@ -343,8 +360,8 @@ function ProjectQuickActionsFor({
     {
       kind: "item",
       id: "menu:actions",
-      label: t("Project actions"),
-      icon: <CheckList className="icon-sm" />,
+      label: actionsLabel,
+      icon: actionsIcon,
     },
     ...(local
       ? [
@@ -360,7 +377,8 @@ function ProjectQuickActionsFor({
   const pickMore = (id: string) => {
     const anchor = menu?.anchor;
     if (id === "menu:actions" || id === "menu:open") {
-      if (anchor) setMenu({ kind: id === "menu:open" ? "open" : "actions", anchor });
+      if (anchor && id === "menu:actions") openActions(anchor);
+      else if (anchor) setMenu({ kind: "open", anchor });
       return;
     }
     setMenu(null);

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const native = vi.hoisted(() => ({
   read: vi.fn(),
 }));
@@ -9,7 +9,11 @@ vi.mock("../../../platform/tauri/systemPermissions", () => ({
   systemPermissionsStatus: native.read,
 }));
 vi.mock("../../../shared/i18n", () => ({ t: (s: string) => s }));
-import { usePermissionStatus } from "./usePermissionStatus";
+let usePermissionStatus: typeof import("./usePermissionStatus").usePermissionStatus;
+beforeEach(async () => {
+  vi.resetModules();
+  ({ usePermissionStatus } = await import("./usePermissionStatus"));
+});
 const report = (state: string) => ({
   version: 1,
   platform: "macos",
@@ -23,7 +27,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("reads on mount and focus, clears stale grants on error and detaches on unmount", async () => {
+it("rechecks on focus, clears failed grants and skips reads while unsubscribed", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   native.read.mockResolvedValue(report("granted"));
   const root = createRoot(document.createElement("div"));
@@ -77,6 +81,58 @@ it("shares one report and one focus read across consumers", async () => {
   expect(seen.every((row) => row.failed && row.entries[0].state === "unknown")).toBe(true);
   act(() => root.unmount());
   listen.mockRestore();
+});
+
+it("renders the cached notification grant on re-entry without another native read", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const known = report("granted");
+  known.entries[0].id = "notifications";
+  native.read.mockResolvedValue(known);
+  const root = createRoot(document.createElement("div"));
+  const states: string[] = [];
+  function Probe() {
+    states.push(usePermissionStatus(["notifications"]).entries[0].state);
+    return null;
+  }
+  await act(async () => root.render(createElement(Probe)));
+  expect(states.at(-1)).toBe("granted");
+  act(() => root.render(null));
+  states.length = 0;
+  native.read.mockClear();
+  try {
+    await act(async () => root.render(createElement(Probe)));
+    expect(states).toEqual(["granted"]);
+    expect(native.read).not.toHaveBeenCalled();
+    act(() => root.render(null));
+    window.dispatchEvent(new Event("focus"));
+    expect(native.read).not.toHaveBeenCalled();
+    native.read.mockResolvedValue({
+      ...known,
+      entries: [{ ...known.entries[0], state: "denied" }],
+    });
+    states.length = 0;
+    await act(async () => root.render(createElement(Probe)));
+    expect(states[0]).toBe("granted");
+    expect(states).not.toContain("unknown");
+    expect(states.at(-1)).toBe("denied");
+    expect(native.read).toHaveBeenCalledTimes(1);
+
+    let finishOldRead!: (value: unknown) => void;
+    native.read.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishOldRead = resolve;
+      }),
+    );
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    act(() => root.render(null));
+    window.dispatchEvent(new Event("focus"));
+    native.read.mockResolvedValue(known);
+    await act(async () => root.render(createElement(Probe)));
+    await act(async () => finishOldRead({ ...known, entries: [] }));
+    expect(states.at(-1)).toBe("granted");
+  } finally {
+    act(() => root.unmount());
+  }
 });
 
 it("joins a current focus read but an explicit recheck always reads again", async () => {

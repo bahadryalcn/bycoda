@@ -45,16 +45,14 @@ export function VoiceSetupRow({
           ) : undefined
         }
       >
-        {/* A failed check says so once, in the feedback line; every other state is one status word. */}
+        {/* Setup actions cover the idle installation state. Keep readiness and progress visible. */}
         {setup.setupError ? null : ready ? (
           <StatusText tone="done">{t("Ready")}</StatusText>
         ) : installing ? (
           <StatusText tone="running">{message}</StatusText>
         ) : setup.working ? (
           <StatusText tone="running">{t("Checking…")}</StatusText>
-        ) : (
-          <StatusText tone="needs-you">{t("Setup needed")}</StatusText>
-        )}
+        ) : null}
         {detail ? (
           <InfoPopover label={t("Technical details")}>
             <Text as="p" size="caption" tone="secondary" leading="normal" className={styles.detail}>

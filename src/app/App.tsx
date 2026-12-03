@@ -2942,6 +2942,7 @@ function Workspace({
     sidebarCwd,
     projectRailOpen,
     sessionSidebarOpen,
+    compactProjectRail,
     spansWindow: titleBarAbove,
     searchActive: searchViewOpen,
     onSearch: onOpenSearch,

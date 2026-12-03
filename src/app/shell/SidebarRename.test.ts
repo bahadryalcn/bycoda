@@ -9,7 +9,6 @@ import { formatReminderTime } from "../../features/sessions/model/sessionReminde
 import { HOVER_CARD_CLOSE_MS, TOOLTIP_DELAY_MS } from "../../shared/ui/Tooltip";
 import { Sidebar } from "./Sidebar";
 import { setSessionDeletionStatus } from "../../features/sessions/model/sessionDeletionStatus";
-import { OPEN_CREWS_PAGE_EVENT } from "../../features/crews/model/crewsPage";
 import { loadSessionFolders } from "../../features/sessions/model/sessionFolders";
 import {
   useProjectDiffStats,
@@ -2038,8 +2037,8 @@ describe("collapsed rail Inbox actions", () => {
     act(() => workspace().click());
     expect(rail().querySelector('button[aria-label="Workspace"]')).not.toBeNull();
     expect(
-      await tooltipText(rail().querySelector<HTMLElement>('button[aria-label="Crews"]')!),
-    ).toBe("Crews");
+      await tooltipText(rail().querySelector<HTMLElement>('button[aria-label="Social Media"]')!),
+    ).toBe("Social Media");
     const projects = rail().querySelector<HTMLElement>('button[aria-label="Projects and groups"]')!;
     expect(projects.getAttribute("aria-haspopup")).toBe("dialog");
     expect(await tooltipText(projects)).toBe("Projects and groups");
@@ -2048,20 +2047,14 @@ describe("collapsed rail Inbox actions", () => {
     expect(workspace().getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("opens the Crews page directly from the compact rail", async () => {
-    const openCrewsPage = vi.fn();
-    window.addEventListener(OPEN_CREWS_PAGE_EVENT, openCrewsPage, { once: true });
+  it("keeps Crews off the compact rail", async () => {
     props.projectRailOpen = false;
     props.onSelectProject = vi.fn();
     props.onOpenProject = vi.fn();
     await act(async () => render());
-    act(() =>
-      document
-        .querySelector<HTMLButtonElement>('[data-compact-project-rail] button[aria-label="Crews"]')!
-        .click(),
-    );
-    expect(openCrewsPage).toHaveBeenCalledOnce();
-    expect(document.querySelector("[data-compact-tools-flyout]")).toBeNull();
+    expect(
+      document.querySelector('[data-compact-project-rail] button[aria-label="Crews"]'),
+    ).toBeNull();
   });
 
   it("filters the session list inline and hands the query to shared search on demand", async () => {
@@ -2210,7 +2203,6 @@ describe("collapsed rail Inbox actions", () => {
       ),
     ).toEqual([
       "Inbox",
-      "Crews",
       "Notes",
       "Social Media",
       "Work",
@@ -2241,7 +2233,7 @@ describe("collapsed rail Inbox actions", () => {
 
     expect(rail.querySelector('button[aria-label="Tools"]')).toBeNull();
     expect(rail.querySelector('button[aria-label="Notes"]')).not.toBeNull();
-    for (const label of ["Crews", "Notes", "Social Media", "Work", "Assistant"]) {
+    for (const label of ["Notes", "Social Media", "Work", "Assistant"]) {
       expect(rail.querySelector(`button[aria-label="${label}"]`)?.textContent).toBe("");
     }
     // The Projects flyout searches its own list; it never opens a second project picker.
@@ -3396,9 +3388,13 @@ it.each(["arrow", "right-click", "projectless overflow"] as const)(
     )!;
     expect(primary.querySelector('svg[stroke="currentColor"]')).not.toBeNull();
     const disclosure = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Session actions"]',
+      'button[data-split-part="menu"]',
     )!;
-    expect(disclosure?.getAttribute("aria-haspopup")).toBe("menu");
+    const direct = disclosure.getAttribute("aria-haspopup") === "dialog";
+    expect(disclosure.getAttribute("aria-haspopup")).toBe(direct ? "dialog" : "menu");
+    expect(disclosure.getAttribute("aria-label")).toBe(
+      direct ? "Choose project" : "Session actions",
+    );
     await act(async () => primary.click());
     expect(props.onNew).toHaveBeenCalledOnce();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -3408,13 +3404,14 @@ it.each(["arrow", "right-click", "projectless overflow"] as const)(
       if (trigger === "right-click") primary.dispatchEvent(rightClick);
       else disclosure.click();
     });
-    if (trigger !== "right-click") {
+    if (trigger !== "right-click" && !direct) {
       await act(async () =>
         [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
           .find((item) => item.textContent === "Choose project")!
           .click(),
       );
     }
+    expect(document.querySelector('[role="menu"]')).toBeNull();
     if (trigger === "right-click") expect(rightClick.defaultPrevented).toBe(true);
     expect(props.onNew).toHaveBeenCalledOnce();
     expect(props.onNewListedSession).not.toHaveBeenCalled();

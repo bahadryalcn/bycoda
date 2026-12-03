@@ -13,6 +13,9 @@ import type { BuildIdentity } from "../../workspaces/model/contracts";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { Disclosure } from "../../../shared/ui/Disclosure";
 
+// The native stamp belongs to the running process and stays fixed for the app session.
+let knownNativeIdentity: BuildIdentity | null | undefined;
+
 /** The build id, branch and head, or a translated note when the identity is unknown. */
 function identityLabel(identity: BuildIdentity | null): string {
   return identity ? buildIdentityLabel(identity) : t("source identity unknown");
@@ -21,15 +24,24 @@ function identityLabel(identity: BuildIdentity | null): string {
 /** The native and renderer stamps are separate evidence, including when either is unknown. */
 export function BuildIdentityDetails() {
   useLocale();
-  const [native, setNative] = useState<BuildIdentity | null>(null);
+  const [native, setNative] = useState(() => knownNativeIdentity ?? null);
   // "failed" is a read error; a successful read of nothing stays "ready" with null (honestly unknown).
-  const [readState, setReadState] = useState<"loading" | "ready" | "failed">("loading");
+  const [readState, setReadState] = useState<"loading" | "ready" | "failed">(() =>
+    knownNativeIdentity === undefined ? "loading" : "ready",
+  );
   const [attempt, setAttempt] = useState(0);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Reads the native process stamp on first use or retry.
   useEffect(() => {
+    if (knownNativeIdentity !== undefined) {
+      setNative(knownNativeIdentity);
+      setReadState("ready");
+      return;
+    }
     let active = true;
     setReadState("loading");
     void invoke<BuildIdentity | null>("build_identity").then(
       (value) => {
+        knownNativeIdentity = value;
         if (!active) return;
         setNative(value);
         setReadState("ready");

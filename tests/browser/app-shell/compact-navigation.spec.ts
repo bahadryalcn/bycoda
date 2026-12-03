@@ -1,4 +1,86 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+test("sidebar toggle shows all three fitted pane states", async ({ page }, testInfo) => {
+  await installNavigationFixture(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const theme of ["light", "dark"]) {
+    for (const [state, params, label, icon] of [
+      ["rail-only", "&closed", "Show sidebar", "SidebarRail"],
+      ["full", "&expandedRail", "Collapse to rail", "SidebarFull"],
+      ["rail-panel", "", "Hide panel", "SidebarRailPanel"],
+      ["expanded-rail-only", "&closed&expandedRail", "Show panel", "SidebarFull"],
+      ["full-with-hidden-rail-setting", "&expandedRail&hiddenRail", "Hide sidebar", "SidebarFull"],
+    ] as const) {
+      await page.goto(`/tests/browser/app-shell/compact-navigation.html?titleBar${params}`);
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      const toggle = page
+        .locator("[data-title-lead]")
+        .getByRole("button", { name: label, exact: true });
+      await expect(toggle).toBeVisible();
+      await expect(toggle).not.toHaveAttribute("aria-pressed");
+      const glyph = toggle.locator("svg");
+      await expect(glyph).toHaveCSS("width", "14px");
+      await expect(glyph).toHaveAttribute("data-icon", icon);
+      const screenshot = `sidebar-toggle-${state}-${theme}.png`;
+      const evidenceDir = process.env.BYCODA_SIDEBAR_TOGGLE_EVIDENCE;
+      await page.screenshot({
+        path: evidenceDir ? `${evidenceDir}/${screenshot}` : testInfo.outputPath(screenshot),
+        clip: { x: 0, y: 0, width: 360, height: 36 },
+      });
+    }
+  }
+});
+
+test("notification count fixture captures single, double and capped counts", async ({ page }) => {
+  await installNavigationFixture(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const theme of ["light", "dark"]) {
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const count of [1, 38, 120]) {
+        await page.goto(
+          `/tests/browser/app-shell/compact-navigation.html?notificationBell&notificationCount=${count}&badgeCount=${count}${width === 1280 ? "&expandedRail" : ""}`,
+        );
+        await page.evaluate((light) => {
+          document.documentElement.classList.toggle("theme-light", light);
+          const footer = document.querySelector<HTMLElement>("[data-sidebar-account-footer]");
+          if (footer && !light) {
+            footer.style.backgroundImage =
+              "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Cpath fill='%23203046' d='M0 0h64v64H0z'/%3E%3Cpath fill='%23525b74' d='M0 43l24-24 16 16 13-13 11 11v31H0z'/%3E%3C/svg%3E\")";
+          }
+        }, theme === "light");
+        const bell = page.getByRole("button", { name: "Notifications", exact: true });
+        const badge = bell.locator("[data-notification-badge]");
+        await expect(badge).toHaveText(count > 99 ? "99+" : String(count));
+        await expect(bell).toHaveAccessibleDescription(String(count));
+        await expect(badge).toHaveCSS("height", "14px");
+        await expect(badge).toHaveCSS("font-size", "11px");
+        if (count === 1) await expect(badge).toHaveCSS("width", "14px");
+        await expect(badge).not.toHaveCSS("box-shadow", "none");
+        const glyph = (await bell.locator("svg").boundingBox())!;
+        const pill = (await badge.boundingBox())!;
+        expect(pill.y + pill.height).toBeLessThanOrEqual(glyph.y);
+        if (width === 800) {
+          const dividerEnd = await bell.evaluate((element) => {
+            const personal = element.closest('[data-surface-edge="top"]')!;
+            return (
+              personal.getBoundingClientRect().top +
+              parseFloat(getComputedStyle(personal).borderTopWidth)
+            );
+          });
+          expect(pill.y - 1.5).toBeGreaterThanOrEqual(dividerEnd);
+        }
+        await page.screenshot({
+          path: `${process.env.BYCODA_BADGE_CAPTURE_DIR ?? "temp/verification/notification-bell"}/${process.env.BYCODA_BADGE_CAPTURE_PHASE ?? "after"}-shell-${theme}-${width}-${count}.png`,
+        });
+      }
+    }
+  }
+});
 
 test("notification bell lives beside Settings in both left rail modes", async ({ page }) => {
   await installNavigationFixture(page);
@@ -29,7 +111,7 @@ test("notification bell lives beside Settings in both left rail modes", async ({
       const bounds = (await bell.boundingBox())!;
       const glyph = (await bell.locator("svg").boundingBox())!;
       const badge = (await bell.locator("[data-notification-badge]").boundingBox())!;
-      expect(badge.x).toBeGreaterThan(glyph.x + glyph.width / 2);
+      expect(badge.x).toBeGreaterThanOrEqual(glyph.x + glyph.width / 2);
       expect(badge.y + badge.height / 2).toBeLessThan(glyph.y);
       expect(bounds.x + bounds.width).toBeLessThan(width / 2);
       expect(bounds.y).toBeGreaterThan(650);
@@ -189,6 +271,15 @@ async function installNavigationFixture(page: Page) {
   await page.addInitScript(() => {
     localStorage.clear();
     localStorage.setItem("bycoda.language", "en");
+    const fixture = new URLSearchParams(location.search);
+    const projectName = fixture.get("pickerProject");
+    const paneWidth = fixture.get("pickerPane");
+    if (projectName)
+      localStorage.setItem(
+        "bycoda:tab-group:labels",
+        JSON.stringify({ "/fixture/bycoda": projectName }),
+      );
+    if (paneWidth) localStorage.setItem("bycoda.sessionSidebarWidth", paneWidth);
     if (new URLSearchParams(location.search).has("railPolish"))
       localStorage.setItem("bycoda.projectRailWidth", "320");
     Object.assign(window, {
@@ -270,7 +361,7 @@ async function installNavigationFixture(page: Page) {
                 ? [
                     {
                       path: "/fixture/bycoda",
-                      branch: "main",
+                      branch: fixture.get("pickerBranch") ?? "main",
                       isMain: true,
                       head: "abcdef",
                       locked: false,
@@ -347,6 +438,143 @@ async function installNavigationFixture(page: Page) {
     });
   });
 }
+
+test("workspace picker keeps clinic and master in full and uses compact spacing", async ({
+  page,
+}, testInfo) => {
+  await installNavigationFixture(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const header = page.locator("[data-workspace-header]");
+  const pane = page.locator('[data-side-pane="workspace"]');
+  const picker = header.getByRole("button", { name: "Switch worktree", exact: true });
+  const geometries = [];
+  for (const [width, paneWidth] of [
+    [1000, 450],
+    [800, 400],
+    [1280, 337],
+  ]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(
+      `/tests/browser/app-shell/compact-navigation.html?pickerWidth&pickerProject=clinic&pickerBranch=master&pickerPane=${paneWidth}`,
+    );
+    await expect(pane).toHaveCSS("width", `${paneWidth}px`);
+    await expect(picker.getByText("master", { exact: true })).toBeVisible();
+    for (const theme of ["dark", "light"]) {
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      await header.screenshot({
+        path: testInfo.outputPath(`switcher-${theme}-${width}-pane-${paneWidth}.png`),
+      });
+    }
+    geometries.push(
+      await picker.evaluate((button) => ({
+        gap: getComputedStyle(button).columnGap,
+        decorations: button.querySelectorAll("[data-workspace-copy-decoration]").length,
+        names: [...button.querySelectorAll("span")]
+          .filter((span) => span.textContent === "clinic" || span.textContent === "master")
+          .map((span) => span.scrollWidth <= span.clientWidth),
+      })),
+    );
+  }
+  for (const geometry of geometries)
+    expect(geometry).toEqual({ gap: "4px", decorations: 1, names: [true, true] });
+});
+
+test("workspace picker contains its rendered children at narrow widths", async ({
+  page,
+}, testInfo) => {
+  await installNavigationFixture(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const pane = page.locator('[data-side-pane="workspace"]');
+  const cases = [];
+  for (const hiddenRail of [false, true]) {
+    for (const width of hiddenRail ? [244, 337, 416] : [180, 244, 337, 416]) {
+      const name = width === 180 ? "WWWWWW" : "clinic";
+      await page.goto(
+        `/tests/browser/app-shell/compact-navigation.html?pickerWidth&pickerProject=${name}&pickerBranch=master&pickerPane=${width}${hiddenRail ? "&hiddenRail" : ""}`,
+      );
+      await expect(pane).toHaveCSS("width", `${width}px`);
+      const header = pane.locator(
+        hiddenRail ? ".sidebar-project-picker" : "[data-workspace-header]",
+      );
+      const picker = header.getByRole("button", { name: "Switch worktree", exact: true });
+      await expect(picker.getByText("master", { exact: true })).toBeAttached();
+      const next = hiddenRail
+        ? header.locator("[data-sidebar-tool-row] button:visible").first()
+        : header.getByRole("button", { name: "More actions", exact: true });
+      await expect(next).toBeVisible();
+      if (hiddenRail)
+        await expect(header.getByRole("button", { name: /^Switch project/ })).toBeVisible();
+      for (const theme of ["dark", "light"]) {
+        await page.evaluate(
+          (light) => document.documentElement.classList.toggle("theme-light", light),
+          theme === "light",
+        );
+        await header.screenshot({
+          path: testInfo.outputPath(
+            `containment-${hiddenRail ? "hidden-rail" : "main"}-${theme}-${width}.png`,
+          ),
+        });
+      }
+      const child = (await picker.locator(":scope > :last-child").boundingBox())!;
+      const box = (await picker.boundingBox())!;
+      cases.push({
+        context: `${hiddenRail ? "hidden rail" : "main"} at ${width}px`,
+        childEnd: child.x + child.width,
+        pickerEnd: box.x + box.width,
+        nextStart: (await next.boundingBox())!.x,
+      });
+    }
+  }
+  for (const { context, childEnd, pickerEnd, nextStart } of cases) {
+    expect.soft(childEnd, context).toBeLessThanOrEqual(pickerEnd + 0.5);
+    expect.soft(childEnd, context).toBeLessThanOrEqual(nextStart + 0.5);
+  }
+});
+
+test("workspace picker shortens long names in the middle, branch first", async ({ page }) => {
+  await installNavigationFixture(page);
+  const header = page.locator("[data-workspace-header]");
+  const picker = header.getByRole("button", { name: "Switch worktree", exact: true });
+  const project = "clinic-platform-integration-dashboard";
+  const branch = "feature/rework-workspace-switcher-master";
+  const label = (name: string) => picker.getByText(name, { exact: true }).locator("xpath=..");
+  async function openPane(width: number) {
+    await page.goto(
+      `/tests/browser/app-shell/compact-navigation.html?pickerWidth&pickerProject=${project}&pickerBranch=${branch}&pickerPane=${width}`,
+    );
+    await expect(page.locator('[data-side-pane="workspace"]')).toHaveCSS("width", `${width}px`);
+    await expect(label(branch)).toBeAttached();
+    await page.evaluate(() => document.fonts.ready);
+  }
+
+  async function expectMiddleTruncation(name: string, clipped: boolean) {
+    const head = label(name).locator(":scope > [aria-hidden]").first();
+    const tail = label(name).locator(":scope > [aria-hidden]").last();
+    await expect(head).toHaveText(name.slice(0, -3));
+    await expect(tail).toHaveText(name.slice(-3));
+    await expect(head).toHaveCSS("text-overflow", "ellipsis");
+    expect(await head.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(
+      clipped,
+    );
+    expect(await tail.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  }
+
+  await openPane(420);
+  await expectMiddleTruncation(project, false);
+  await expectMiddleTruncation(branch, true);
+
+  await openPane(300);
+  await expectMiddleTruncation(project, true);
+  await expectMiddleTruncation(branch, true);
+
+  await openPane(279);
+  await expect(picker.locator("[data-workspace-copy-name]")).toBeHidden();
+  await expect(picker.locator("[data-workspace-copy-decoration]")).toBeHidden();
+});
 
 test("workspace picker uses spare header width before clipping names", async ({
   page,
@@ -568,6 +796,111 @@ test("session detail closes on ancestor scroll and cancels a pending hover", asy
   }
 });
 
+test("expanded tool row and compact rail share tool order, including overflow", async ({
+  page,
+}) => {
+  await installNavigationFixture(page);
+  const fixture = "/tests/browser/app-shell/compact-navigation.html";
+  const labels = (buttons: Locator) =>
+    buttons.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
+
+  await page.goto(fixture, { waitUntil: "domcontentloaded" });
+  const compact = page.locator("[data-compact-rail-actions]");
+  await expect(compact.getByRole("button", { name: "Servers", exact: true })).toBeVisible();
+  await expect(compact.getByRole("button", { name: "Crews", exact: true })).toHaveCount(0);
+  const canonical = (await labels(compact.getByRole("button"))).slice(0, 6);
+  expect(canonical).toEqual(["Servers", "Inbox", "Notes", "Social Media", "Work", "Assistant"]);
+
+  await page.goto(`${fixture}?expandedRail`, { waitUntil: "domcontentloaded" });
+  const rail = page.locator('[data-side-pane="rail"]');
+  const tools = rail.locator("[data-sidebar-tool-row]");
+  const toolButtons = tools.locator("[data-rail-tool-group] > button:not([aria-haspopup])");
+  const overflow = tools.getByRole("button", { name: "More tools", exact: true });
+  await expect(toolButtons).toHaveCount(canonical.length);
+  expect(await labels(toolButtons)).toEqual(canonical);
+  await expect(overflow).toHaveCount(0);
+  await expect(tools.locator('[data-usage-guide="rail-tasks"]')).toBeVisible();
+
+  const rows = new Set<number>();
+  for (const button of await toolButtons.all()) {
+    const bounds = (await button.boundingBox())!;
+    expect(bounds.width).toBeGreaterThanOrEqual(28);
+    rows.add(bounds.y);
+  }
+  expect(rows.size).toBe(2);
+  await rail.evaluate((node) => {
+    node.style.width = "84px";
+  });
+  await expect(overflow).toBeVisible();
+  await expect(overflow).toHaveAttribute("data-usage-guide-overflow", /rail-tasks/);
+  const inlineAtMinimum = await labels(toolButtons);
+  await overflow.press("Enter");
+  const menu = page.getByRole("menu", { name: "Workspace tools" });
+  await expect(menu).toBeVisible();
+  const hidden = await labels(menu.locator("[data-menu-id]"));
+  expect([...inlineAtMinimum, ...hidden]).toEqual(canonical);
+  await menu.locator('[data-menu-id="tasks"]').click();
+  await expect(page.getByLabel("Selected action")).toHaveText("Work");
+  await expect(menu).toHaveCount(0);
+  await expect(overflow).toBeFocused();
+
+  await rail.evaluate((node) => {
+    node.style.width = "360px";
+  });
+  await expect(toolButtons).toHaveCount(canonical.length);
+  await expect(overflow).toHaveCount(0);
+  expect(await labels(toolButtons)).toEqual(canonical);
+});
+
+test("standalone sidebar keeps project picker space and single-row tool overflow", async ({
+  page,
+}) => {
+  await installNavigationFixture(page);
+  await page.goto("/tests/browser/app-shell/compact-navigation.html?standalonePicker", {
+    waitUntil: "domcontentloaded",
+  });
+  const sidebar = page.locator('[data-side-pane="workspace"]');
+  const tools = sidebar.locator("[data-sidebar-tool-row]");
+  const header = tools.locator("xpath=../..");
+  const picker = header.locator("[data-pane-header-body]");
+  const inline = tools.locator("[data-rail-tool-group] > button:not([aria-haspopup])");
+  const overflow = tools.getByRole("button", { name: "More tools", exact: true });
+  await expect(overflow).toBeVisible();
+  await expect(inline).toHaveCount(1);
+  expect((await picker.boundingBox())!.width).toBeGreaterThanOrEqual(48);
+  await picker.getByRole("button", { name: /^Switch project/ }).click();
+  await expect(page.getByRole("dialog", { name: "Project picker" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await sidebar.evaluate((node) => {
+    node.style.width = "180px";
+  });
+  await expect(overflow).toBeVisible();
+  const project = await picker.getByRole("button", { name: /^Switch project/ }).boundingBox();
+  const worktree = await picker.getByRole("button", { name: "Switch worktree" }).boundingBox();
+  const toolRow = await tools.boundingBox();
+  expect(project!.x + project!.width).toBeLessThanOrEqual(worktree!.x);
+  expect(worktree!.x + worktree!.width).toBeLessThanOrEqual(toolRow!.x);
+  await overflow.click();
+  await expect(
+    page.getByRole("menu", { name: "Workspace tools" }).getByRole("menuitem", { name: "Work" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await sidebar.evaluate((node) => {
+    node.style.width = "480px";
+  });
+  await expect(inline).toHaveCount(7);
+  await expect(overflow).toHaveCount(0);
+  expect(
+    new Set(
+      await Promise.all(
+        (await inline.all()).map(async (button) => (await button.boundingBox())!.y),
+      ),
+    ).size,
+  ).toBe(1);
+});
+
 test("compact navigation keeps workspace tabs in place and stacks app tool shortcuts", async ({
   page,
 }, testInfo) => {
@@ -584,7 +917,7 @@ test("compact navigation keeps workspace tabs in place and stacks app tool short
     name: "Projects and groups",
     exact: true,
   });
-  const toolNames = ["Crews", "Servers", "Notes", "Social Media", "Work", "Assistant"];
+  const toolNames = ["Servers", "Notes", "Social Media", "Work", "Assistant"];
   const tabs = page.locator('aside [role="tablist"][aria-label="Workspace"]');
   // A tab keeps its caption first; Sessions appends its working count.
   const tabNamed = (label: string) =>
@@ -854,18 +1187,6 @@ test("workspace header keeps location before session tools and holds no window n
               (element.closest("[data-truncate]") ?? element).getBoundingClientRect().width,
           );
           expect(shownWidth).toBeLessThanOrEqual(frame.width);
-          if (project) {
-            const titleWidth = await title.evaluate((element) => ({
-              available: element.clientWidth,
-              content: element.scrollWidth,
-            }));
-            // A truncated project name must stay identifiable by its accessible name.
-            if (titleWidth.content > titleWidth.available)
-              await expect(header.getByRole("button", { name: /Switch worktree/ })).toContainText(
-                "bycoda",
-              );
-            else expect(titleWidth.content).toBeLessThanOrEqual(titleWidth.available);
-          }
           // The shared workspace-pane breakpoint (460px) folds the session tools into "More actions".
           const sessionTools = paneWidth < 460 ? "More actions" : "Search sessions";
           const toolsControl = header.getByRole("button", { name: sessionTools, exact: true });
@@ -876,6 +1197,12 @@ test("workspace header keeps location before session tools and holds no window n
           );
           previousRight = toolsBounds.x + toolsBounds.width;
           if (project) {
+            const picker = header.getByRole("button", { name: "Switch worktree", exact: true });
+            const pickerBounds = (await picker.boundingBox())!;
+            const lastChild = (await picker.locator(":scope > :last-child").boundingBox())!;
+            expect(lastChild.x + lastChild.width).toBeLessThanOrEqual(
+              Math.min(pickerBounds.x + pickerBounds.width, toolsBounds.x) + 0.5,
+            );
             const label = newSession.getByText("New session", { exact: true });
             // The workspace header's own breakpoint: at 26rem or less the label folds to its icon.
             const showLabel = paneWidth > 26 * 16;
@@ -1481,7 +1808,7 @@ for (const platform of ["MacIntel", "Win32"]) {
     }, platform);
     const mac = platform === "MacIntel";
     const lead = page.locator("[data-title-lead]");
-    const toggle = lead.locator('button[aria-label^="Toggle sidebar"]');
+    const toggle = lead.getByRole("button", { name: /^(Collapse to rail|Hide panel)$/ });
     const brand = lead.locator("[data-title-brand]");
     const wordmark = lead.locator(".bycoda-title-wordmark");
     const back = lead.locator('button[aria-label^="Back"]');
@@ -1513,7 +1840,8 @@ for (const platform of ["MacIntel", "Win32"]) {
           await open(expanded, theme);
           // The traffic lights get their space on macOS; elsewhere the bar starts at the edge.
           await expect(lead.locator("[data-window-chrome-inset]")).toHaveCount(mac ? 1 : 0);
-          await expect(toggle).toHaveAttribute("aria-pressed", String(expanded));
+          await expect(toggle).toHaveAccessibleName(expanded ? "Collapse to rail" : "Hide panel");
+          await expect(toggle).not.toHaveAttribute("aria-pressed");
           // The wordmark belongs to the expanded rail; a collapsed rail leaves the mark alone.
           await expect(wordmark).toHaveCount(expanded ? 1 : 0);
           if (expanded) await expect(wordmark).toBeVisible();

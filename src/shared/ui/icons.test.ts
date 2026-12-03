@@ -2,7 +2,7 @@
 import { act, createElement, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { ChatEdit, Search, Settings } from "./icons";
+import { ChatEdit, Search, Settings, SidebarFull, SidebarRail, SidebarRailPanel } from "./icons";
 
 it("forwards SVG refs and consumer sizing/stroke without losing the accessible title", () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -64,11 +64,14 @@ it("keeps the 24px grid and the 1.75 token stroke as attribute defaults so style
           createElement(ChevronsDownUp),
           createElement(Link2),
           createElement(ChatEdit),
+          createElement(SidebarRail),
+          createElement(SidebarRailPanel),
+          createElement(SidebarFull),
         ),
       ),
     );
     const glyphs = [...host.querySelectorAll("svg")];
-    expect(glyphs).toHaveLength(3);
+    expect(glyphs).toHaveLength(6);
     for (const svg of glyphs) {
       expect(svg.getAttribute("width")).toBe("24");
       expect(svg.getAttribute("height")).toBe("24");

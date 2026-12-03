@@ -12,6 +12,7 @@ import {
   useWorktreeFocus,
 } from "../../../src/features/source-control/model/worktreeFocus";
 import { GitChangesPanel } from "../../../src/features/source-control/ui/GitChangesPanel";
+import { BranchManagerDialog } from "../../../src/features/source-control/ui/BranchManagerDialog";
 import { GitConflictCompare } from "../../../src/features/source-control/ui/GitConflictCompare";
 import { AppConfirmHost } from "../../../src/app/shell/AppConfirmHost";
 import type { Worktree } from "../../../src/features/source-control/model/worktrees";
@@ -246,7 +247,7 @@ Object.assign(window, {
       if (command === "git_branches")
         return {
           current: branches.find((b) => b.current)?.name,
-          detached: false,
+          detached: new URLSearchParams(location.search).has("detached-branches"),
           branches,
         };
       if (command === "git_diff_index" || command === "git_diff_files") {
@@ -532,12 +533,14 @@ const renderFixture = () =>
           </div>
         ) : new URLSearchParams(location.search).has("visual-conflict") ? (
           <GitConflictCompare cwd="/fixture" relative="src/conflict.ts" onClose={() => {}} />
+        ) : new URLSearchParams(location.search).has("detached-branches") ? (
+          <BranchManagerDialog cwd="/fixture" onClose={() => {}} />
         ) : actionFeedback || commitTransition ? (
           <GitChangesPanel
             cwd="/fixture"
             enabled
             onOpenFile={() => {}}
-            onOpenAllChanges={() => {}}
+            onOpenAllChanges={(kind) => calls.push({ command: "fixture.open-all", args: { kind } })}
             onOpenCommit={() => {}}
           />
         ) : diffUsability ? (

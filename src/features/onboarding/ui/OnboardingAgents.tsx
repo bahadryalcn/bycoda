@@ -22,7 +22,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openExternal } from "../../../platform/tauri/openExternal";
 import { t, useLocale } from "../../../shared/i18n";
 import { Modal } from "../../../shared/ui/Modal";
 import { ExternalLink, MoreHorizontal, Plus, RefreshCw } from "../../../shared/ui/icons";
@@ -158,6 +158,7 @@ export function OnboardingAgents({
         setProbed(true);
       });
   }, []);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Refresh CLI sign-in checks while mounted and follow provider account changes.
   useEffect(() => {
     alive.current = true;
     refresh();
@@ -236,24 +237,23 @@ export function OnboardingAgents({
             const title = HARNESS_TITLE[provider];
             const guide = INSTALL_GUIDES[provider];
             let busy = reading.has(provider);
-            let status: string;
+            const canSignIn = available && supportsHarnessLogin(provider) && !connected;
+            let status: string | undefined;
             if (!probed) {
               busy = true;
               status = t("Checking…");
             } else if (restartRequired) {
               status = t("CLI path saved · restart required");
             } else if (provider === "acp") {
-              status = available ? t("ACP agents configured") : t("No ACP agents configured");
+              status = available ? t("ACP agents configured") : undefined;
             } else if (connected) {
               status = t("Signed in");
-            } else if (!available) {
-              status = t("Not installed");
-            } else if (auth[provider] === "signedOut") {
-              status = t("Not signed in");
-            } else if (auth[provider] === undefined) {
+            } else if (available && auth[provider] === undefined) {
               busy = true;
               status = t("Checking…");
-            } else {
+            } else if (available && auth[provider] === "signedOut") {
+              status = canSignIn ? undefined : t("Not signed in");
+            } else if (available) {
               status = t("Sign-in not checked");
             }
             // One primary action per row, in a fixed column. CLI path and account live in the overflow.
@@ -269,7 +269,7 @@ export function OnboardingAgents({
               primary = (
                 <Button
                   onClick={() =>
-                    void openUrl(guide).catch((reason) => {
+                    void openExternal(guide).catch((reason) => {
                       if (alive.current) setError({ kind: "guide", detail: String(reason) });
                     })
                   }
@@ -286,11 +286,12 @@ export function OnboardingAgents({
                 <ProviderBinaryControl
                   key={provider}
                   provider={provider}
+                  missing
                   showLabel
                   onPathSaved={refresh}
                 />
               );
-            } else if (probed && available && supportsHarnessLogin(provider) && !connected) {
+            } else if (probed && canSignIn) {
               primary = (
                 <Button
                   aria-label={t("Sign in to {p0}", { p0: title })}
@@ -330,18 +331,20 @@ export function OnboardingAgents({
                     >
                       {title}
                     </Text>
-                    <Text
-                      as="small"
-                      size="caption"
-                      tone="secondary"
-                      leading="normal"
-                      className="onboarding-agent-status"
-                    >
-                      {busy ? <Spinner size="xs" /> : null}
-                      <Text as="span" size="inherit" tone="inherit" wrap="anywhere">
-                        {status}
+                    {status ? (
+                      <Text
+                        as="small"
+                        size="caption"
+                        tone="secondary"
+                        leading="normal"
+                        className="onboarding-agent-status"
+                      >
+                        {busy ? <Spinner size="xs" /> : null}
+                        <Text as="span" size="inherit" tone="inherit" wrap="anywhere">
+                          {status}
+                        </Text>
                       </Text>
-                    </Text>
+                    ) : null}
                   </div>
                 </div>
                 <div className="onboarding-agent-controls">
@@ -459,7 +462,7 @@ export function OnboardingAgents({
                   <Button
                     variant="link"
                     onClick={() =>
-                      void openUrl(INSTALL_GUIDES[candidate]!).catch((reason) =>
+                      void openExternal(INSTALL_GUIDES[candidate]!).catch((reason) =>
                         setError({ kind: "guide", detail: String(reason) }),
                       )
                     }

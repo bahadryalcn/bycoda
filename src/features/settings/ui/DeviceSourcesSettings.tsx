@@ -6,7 +6,7 @@ import { Badge } from "../../../shared/ui/Badge";
 import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
-import { AndroidIcon, Apple, MoreHorizontal, Plus } from "../../../shared/ui/icons";
+import { AndroidIcon, Apple, MoreHorizontal, Plus, RefreshCw } from "../../../shared/ui/icons";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { toast } from "../../../shared/ui/ToastRegion";
 import { Group, Row, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
@@ -26,6 +26,9 @@ type SourceStatus =
   | { state: "error"; message: string };
 
 const LOCAL_SOURCE = "local";
+let lastAgentDevicesEnabled: boolean | undefined;
+let lastDeviceMachines: RemoteMachine[] | undefined;
+let lastDeviceStatuses: Record<string, SourceStatus> = {};
 
 function sourceStatus(source: string) {
   return hostToolRequest<DeviceHostStatus>(
@@ -40,7 +43,8 @@ function sourceStatus(source: string) {
 /** This computer's Host switch for agent device tools; the Host refuses them while off. */
 export function AgentDevicesRow({ description }: { description: string }) {
   useLocale();
-  const [enabled, setEnabled] = useState<boolean>();
+  const [enabled, setEnabled] = useState(() => lastAgentDevicesEnabled);
+  const [confirmed, setConfirmed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string>();
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sync the mounted switch with the local Host setting and discard late replies when it closes.
@@ -49,10 +53,18 @@ export function AgentDevicesRow({ description }: { description: string }) {
     let active = true;
     loadHostAgentDevices().then(
       (value) => {
-        if (active) setEnabled(value);
+        if (active) {
+          lastAgentDevicesEnabled = value;
+          setEnabled(value);
+          setConfirmed(true);
+        }
       },
       (reason: unknown) => {
-        if (active) setError(errorText(reason));
+        if (!active) return;
+        // A failed read must not keep showing the last value as if it were current.
+        lastAgentDevicesEnabled = undefined;
+        setEnabled(undefined);
+        setError(errorText(reason));
       },
     );
     return () => {
@@ -63,7 +75,13 @@ export function AgentDevicesRow({ description }: { description: string }) {
     setSaving(true);
     setError(undefined);
     saveHostAgentDevices(next)
-      .then(setEnabled, (reason: unknown) => setError(errorText(reason)))
+      .then(
+        (value) => {
+          lastAgentDevicesEnabled = value;
+          setEnabled(value);
+        },
+        (reason: unknown) => setError(errorText(reason)),
+      )
       .finally(() => setSaving(false));
   };
   return (
@@ -85,7 +103,7 @@ export function AgentDevicesRow({ description }: { description: string }) {
       <Toggle
         label={t("Agents can use devices")}
         on={enabled === true}
-        disabled={enabled === undefined || saving}
+        disabled={!confirmed || saving}
         onChange={onChange}
       />
     </Row>
@@ -123,32 +141,32 @@ function PlatformIcons({ status }: { status: SourceStatus }) {
 /** Where the Devices panel finds simulators: this computer and each saved bycoda machine. */
 export function DeviceSourcesGroup() {
   useLocale();
-  const [machines, setMachines] = useState<RemoteMachine[]>();
+  const [machines, setMachines] = useState(() => lastDeviceMachines);
   const [loadError, setLoadError] = useState("");
   const [reload, setReload] = useState(0);
-  const [statuses, setStatuses] = useState<Record<string, SourceStatus>>({});
+  const [statuses, setStatuses] = useState(() => lastDeviceStatuses);
   const [menu, setMenu] = useState<{ source: string; anchor: HTMLElement }>();
   const [hidden] = useStoredPreferenceState(
     toolPreferences.deviceHiddenMachines.load,
     toolPreferences.deviceHiddenMachines.subscribe,
   );
 
-  const check = (source: string, announce = false) => {
-    setStatuses((current) => ({ ...current, [source]: { state: "loading" } }));
+  const check = (source: string, announce = false, isCurrent = () => true) => {
+    if (announce || !lastDeviceStatuses[source])
+      setStatuses((current) => ({ ...current, [source]: { state: "loading" } }));
+    const publish = (status: SourceStatus) => {
+      if (!isCurrent()) return;
+      lastDeviceStatuses = { ...lastDeviceStatuses, [source]: status };
+      setStatuses((current) => ({ ...current, [source]: status }));
+    };
     return sourceStatus(source).then(
       (status) => {
-        setStatuses((current) => ({
-          ...current,
-          [source]: { state: "ready", status },
-        }));
+        publish({ state: "ready", status });
         if (announce) toast.show({ title: t("Connected"), tone: "success" });
       },
       (reason: unknown) => {
         const message = errorText(reason);
-        setStatuses((current) => ({
-          ...current,
-          [source]: { state: "error", message },
-        }));
+        publish({ state: "error", message });
         if (announce)
           toast.show({
             title: t("Connection failed"),
@@ -170,9 +188,13 @@ export function DeviceSourcesGroup() {
         const remote = values.filter(
           (machine) => !machine.localHost && !isLocalSyncMachine(machine),
         );
+        lastDeviceMachines = remote;
+        const sources = [LOCAL_SOURCE, ...remote.map((machine) => machine.id)];
+        lastDeviceStatuses = Object.fromEntries(
+          Object.entries(lastDeviceStatuses).filter(([source]) => sources.includes(source)),
+        );
         setMachines(remote);
-        for (const source of [LOCAL_SOURCE, ...remote.map((machine) => machine.id)])
-          void check(source);
+        for (const source of sources) void check(source, false, () => active);
       },
       (reason: unknown) => {
         if (active) setLoadError(errorText(reason));
@@ -245,22 +267,36 @@ export function DeviceSourcesGroup() {
               {t("Edit")}
             </Button>
           ) : null}
-          <Button
-            size="sm"
-            variant="ghost"
-            iconOnly
-            label={t("Actions for {p0}", { p0: name })}
-            tooltip={t("Source actions")}
-            aria-haspopup="menu"
-            aria-expanded={menu?.source === source}
-            loading={status.state === "loading" && statuses[source] !== undefined}
-            onClick={(event) => {
-              const anchor = event.currentTarget;
-              setMenu((current) => (current?.source === source ? undefined : { source, anchor }));
-            }}
-          >
-            <MoreHorizontal className="icon-md" strokeWidth={1.75} aria-hidden />
-          </Button>
+          {source === LOCAL_SOURCE ? (
+            // This computer has one action, so the button runs it instead of opening a one-entry menu.
+            <Button
+              size="sm"
+              variant="ghost"
+              iconOnly
+              label={t("Test connection")}
+              loading={status.state === "loading" && statuses[source] !== undefined}
+              onClick={() => void check(source, true)}
+            >
+              <RefreshCw className="icon-md" strokeWidth={1.75} aria-hidden />
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="ghost"
+              iconOnly
+              label={t("Actions for {p0}", { p0: name })}
+              tooltip={t("Source actions")}
+              aria-haspopup="menu"
+              aria-expanded={menu?.source === source}
+              loading={status.state === "loading" && statuses[source] !== undefined}
+              onClick={(event) => {
+                const anchor = event.currentTarget;
+                setMenu((current) => (current?.source === source ? undefined : { source, anchor }));
+              }}
+            >
+              <MoreHorizontal className="icon-md" strokeWidth={1.75} aria-hidden />
+            </Button>
+          )}
         </span>
       </Row>
     );
