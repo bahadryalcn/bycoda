@@ -152,6 +152,65 @@ export function isSupersededToolUpdate(event: ToolUpdatedEvent, following: Harne
   );
 }
 
+/**
+ * True when `event` only replaces the output of the running call whose current tool fields
+ * `baseline` holds: `isSupersededToolUpdate` against that state, where a field the update
+ * leaves out keeps its earlier value. Live output of this kind is not persisted by the Host.
+ */
+export function isToolOutputOnlyUpdate(
+  baseline: ToolUpdatedEvent | undefined,
+  event: HarnessEvent,
+): event is ToolUpdatedEvent {
+  return (
+    !!baseline &&
+    event.type === "tool.updated" &&
+    isSupersededToolUpdate(baseline, {
+      ...event,
+      title: event.title ?? baseline.title,
+      kind: event.kind ?? baseline.kind,
+      status: event.status ?? baseline.status,
+      preview: event.preview ?? baseline.preview,
+      agentModel: event.agentModel ?? baseline.agentModel,
+      agentPrompt: event.agentPrompt ?? baseline.agentPrompt,
+      workflow: event.workflow ?? baseline.workflow,
+    })
+  );
+}
+
+/**
+ * The tool fields of `event`'s call after it applied, for `isToolOutputOnlyUpdate`; undefined
+ * once the call ended or when `event` does not describe a call. Never holds output.
+ */
+export function nextToolBaseline(
+  baseline: ToolUpdatedEvent | undefined,
+  event: Extract<HarnessEvent, { type: "tool.started" | "tool.updated" }>,
+): ToolUpdatedEvent | undefined {
+  if (!event.callId) return undefined;
+  if (
+    event.type === "tool.updated" &&
+    (event.status === "completed" ||
+      event.status === "failed" ||
+      event.status === "stopped" ||
+      event.status === "interrupted")
+  )
+    return undefined;
+  return {
+    type: "tool.updated",
+    callId: event.callId,
+    title: event.title ?? baseline?.title,
+    kind: event.kind ?? baseline?.kind,
+    status: event.status ?? baseline?.status,
+    preview: event.preview ?? baseline?.preview,
+    agentModel: event.agentModel ?? baseline?.agentModel,
+    agentPrompt: event.agentPrompt ?? baseline?.agentPrompt,
+    workflow: event.workflow ?? baseline?.workflow,
+    ...(event.fileChanges || baseline?.fileChanges
+      ? { fileChanges: event.fileChanges ?? baseline?.fileChanges }
+      : {}),
+    ...(event.paths || baseline?.paths ? { paths: event.paths ?? baseline?.paths } : {}),
+  };
+}
+
 export type ApplyHarnessEventOptions = {
   /** The desktop's "Resume at reset" setting, for callers that cannot read it. */
   resumeAtReset?: boolean;
