@@ -181,7 +181,7 @@
 }
 /* Holds its frame (still visible, still pending) while the window is hidden or minimized or
    decorative motion is off. */
-:global(html[data-decorative-motion="off"]) .spinner,
+:global(html[data-decorative-motion="off"]:not([data-refresh-limited="on"])) .spinner,
 :global(html[data-window-visible="off"]) .spinner {
   animation-play-state: paused;
 }

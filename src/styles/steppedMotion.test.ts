@@ -2,42 +2,84 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const read = (path: string) => readFileSync(path, "utf8");
-const switchSheet = read("src/styles/stepped-motion.css");
+const flat = (path: string) => read(path).replace(/\s+/g, " ");
+const bare = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+const sheet = bare(read("src/styles/stepped-motion.css")).trim();
 
-/** Each smooth loop and the role it reads; the fallback is the easing used with the switch off. */
-const LOOPS = [
-  ["src/shared/ui/Spinner.module.css", "spin", "linear"],
-  ["src/shared/ui/Spinner.module.css", "pulse", "var(--motion-ease-standard)"],
-  ["src/shared/ui/WorkingIndicator.module.css", "pulse", "var(--motion-ease-standard)"],
-  ["src/shared/ui/StatusDot.module.css", "ping", "var(--motion-ease-enter)"],
-  ["src/features/crews/ui/MemberAvatar.css", "blink", "ease"],
-  ["src/shared/ui/arc/button/button.module.css", "spin", "linear"],
-  ["src/shared/ui/arc/inline-edit/inline-edit.module.css", "spin", "linear"],
-  ["src/shared/ui/arc/line-chart/line-chart.module.css", "breathe", "var(--ease-in-out)"],
-  [
-    "src/shared/ui/arc/shortcut-recorder/shortcut-recorder.module.css",
-    "record",
-    "var(--ease-standard)",
-  ],
-  [
-    "src/shared/ui/arc/expanding-button-group/expanding-button-group.module.css",
-    "pending",
-    "var(--ebg-ease)",
-  ],
-  ["src/shared/ui/arc/progress/progress.module.css", "progress", "ease-in-out"],
-  ["src/shared/ui/arc/skeleton/skeleton.module.css", "shimmer", "ease-in-out"],
+const ARC = "src/shared/ui/arc";
+const SPINNER = "src/shared/ui/Spinner.module.css";
+
+/** Each functional loop and its step; the fallback is the easing used everywhere else. */
+const FUNCTIONAL = [
+  [SPINNER, "spin", "linear"],
+  [SPINNER, "pulse", "var(--motion-ease-standard)"],
+  [`${ARC}/button/button.module.css`, "spin", "linear"],
+  [`${ARC}/inline-edit/inline-edit.module.css`, "spin", "linear"],
+  [`${ARC}/progress/progress.module.css`, "progress", "ease-in-out"],
+  [`${ARC}/line-chart/line-chart.module.css`, "breathe", "var(--ease-in-out)"],
+  [`${ARC}/shortcut-recorder/shortcut-recorder.module.css`, "record", "var(--ease-standard)"],
+  [`${ARC}/expanding-button-group/expanding-button-group.module.css`, "pending", "var(--ebg-ease)"],
 ] as const;
 
-describe("stepped looping motion", () => {
-  it.each(LOOPS)("%s reads the %s role and keeps its own easing as fallback", (file, role, off) => {
-    expect(read(file).replace(/\s+/g, " ")).toContain(`var(--motion-step-${role}, ${off})`);
-    expect(switchSheet).toMatch(new RegExp(`--motion-step-${role}: steps\\(\\d+\\)`));
+/** Decorative loops keep their own timing on every display. */
+const DECORATIVE = [
+  "src/shared/ui/WorkingIndicator.module.css",
+  "src/shared/ui/StatusDot.module.css",
+  "src/features/crews/ui/MemberAvatar.css",
+  "src/shared/ui/arc/skeleton/skeleton.module.css",
+  "src/shared/ui/Skeleton.module.css",
+  "src/styles/working-row.css",
+  "src/styles/bycoda.css",
+  "src/features/sessions/ui/chat-controls.css",
+];
+
+describe("stepped feedback loops", () => {
+  it.each(FUNCTIONAL)("%s steps %s and keeps %s as its ordinary easing", (file, role, easing) => {
+    expect(flat(file)).toContain(`var(--motion-step-${role}, ${easing})`);
+    expect(sheet).toMatch(new RegExp(`--motion-step-${role}: steps\\(\\d+\\)`));
   });
 
-  it("defines the roles only behind the opt-in root switch", () => {
-    const rules = switchSheet.replace(/\/\*[\s\S]*?\*\//g, "").trim();
-    expect(rules.match(/\{/g)).toHaveLength(1);
-    expect(rules.startsWith(':root[data-motion-stepped="on"] {')).toBe(true);
+  // Without the attribute every step is undefined, so each loop computes its fallback easing:
+  // below 120 Hz nothing changes.
+  it("defines the steps only under the refresh-rate state", () => {
+    expect(sheet.match(/\{/g)).toHaveLength(1);
+    expect(sheet.startsWith(':root[data-refresh-limited="on"] {')).toBe(true);
     expect(read("src/styles/index.css")).toContain('@import "./stepped-motion.css";');
+    expect(sheet).not.toContain("animation-play-state");
+  });
+
+  it.each([...new Set(FUNCTIONAL.map(([file]) => file))])(
+    "%s keeps running only when the refresh rate alone turned decoration off",
+    (file) => {
+      const css = bare(read(file));
+      const off = css.match(/data-decorative-motion="off"\][^{]*?\)/g) ?? [];
+      expect(off.length).toBeGreaterThan(0);
+      expect(css.match(/:not\(\[data-refresh-limited="on"\]\)/g)?.length).toBe(
+        css.match(/data-decorative-motion="off"/g)?.length,
+      );
+      // A hidden window still stops the loop on every display.
+      expect(css).not.toMatch(/data-window-visible="off"\]:not/);
+    },
+  );
+
+  it.each(DECORATIVE)("%s is not stepped and not exempt", (file) => {
+    expect(read(file)).not.toMatch(/--motion-step-|data-refresh-limited/);
+  });
+
+  it("has no manual switch left", () => {
+    expect(read("src/styles/stepped-motion.css")).not.toContain("data-motion-stepped");
+    expect(read("src/features/settings/model/decorativeMotion.ts")).not.toMatch(/motionStepped/);
+  });
+
+  it("keeps a held skeleton's shimmer paused without !important", () => {
+    expect(flat("src/shared/ui/Skeleton.module.css")).toContain(
+      ".held.held, .held.held * { animation-play-state: paused; }",
+    );
+  });
+
+  it("has no unused keyframes or overridden dot timing left", () => {
+    expect(read("src/styles/index.css")).not.toMatch(
+      /activity-dock-waiting|ui-reduced-pending|terminal-live|steps\(6, jump-none\)/,
+    );
   });
 });

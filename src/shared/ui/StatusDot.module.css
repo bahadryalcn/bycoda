@@ -71,7 +71,7 @@
     inset: 0;
     border-radius: inherit;
     background: inherit;
-    animation: attention-ping 2.4s var(--motion-step-ping, var(--motion-ease-enter)) infinite;
+    animation: attention-ping 2.4s var(--motion-ease-enter) infinite;
   }
   @keyframes attention-ping {
     0% {

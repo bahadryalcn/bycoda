@@ -182,7 +182,7 @@
   animation: breathe 1.4s var(--motion-step-record, var(--ease-standard)) infinite;
 }
 .dot[data-reduced],
-:global(html[data-decorative-motion="off"]) .dot {
+:global(html[data-decorative-motion="off"]:not([data-refresh-limited="on"])) .dot {
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {

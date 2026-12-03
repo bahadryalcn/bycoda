@@ -129,7 +129,7 @@
     animation: progress-wait var(--motion-pulse-duration, 1.8s)
       var(--motion-step-progress, ease-in-out) 12;
   }
-  :global(html[data-decorative-motion="off"]) .unknown {
+  :global(html[data-decorative-motion="off"]:not([data-refresh-limited="on"])) .unknown {
     animation: none;
   }
 }

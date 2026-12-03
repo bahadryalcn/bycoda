@@ -36,7 +36,8 @@ The language selector applies immediately. Reopen the flow from Settings → Gen
   the original uncles and the Star Wars, Lord of the Rings and Matrix crews. Users
   can hide the crew or disable
   decorative animations independently; on displays refreshing at 120 Hz or more,
-  decorative animations start off until the user turns them on. Live backgrounds
+  decorative animations start off until the user turns them on. Spinners, progress
+  bars and other pending indicators keep moving there, in small steps. Live backgrounds
   still play there, unless the user turned animations off or the system asks for
   reduced motion. Up to about 118 Hz, HTML scenes draw on every refresh. On
   faster displays they draw about 60 frames a second or more, in even steps. A
