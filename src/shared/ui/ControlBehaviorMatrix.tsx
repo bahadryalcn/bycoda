@@ -5,6 +5,7 @@ import { ActionHost, InlineAction } from "./ActionHost";
 import { Button } from "./Button";
 import { ButtonGroup } from "./ButtonGroup";
 import { SplitButton } from "./SplitButton";
+import { Modal } from "./Modal";
 import { TextField } from "./TextField";
 import { TextareaField } from "./TextareaField";
 import { Select } from "./Select";
@@ -49,6 +50,7 @@ function ActionsMatrix() {
   const t = useT();
   const [count, setCount] = useState(0);
   const [pressed, setPressed] = useState(false);
+  const [chooseProject, setChooseProject] = useState(false);
   const bump = () => setCount((value) => value + 1);
   const names: Record<string, string> = {
     primary: t("Primary"),
@@ -170,13 +172,35 @@ function ActionsMatrix() {
           menuLabel={t("Split blocked options")}
           disabled
           menuDisabled={false}
-          actions={[{ id: "one", label: t("Available option"), onSelect: bump }]}
+          actions={[
+            { id: "one", label: t("Available option"), onSelect: bump },
+            { id: "two", label: t("Second option"), onSelect: bump },
+          ]}
         />
+        <SplitButton
+          label={t("New session")}
+          actions={[
+            {
+              id: "project",
+              label: t("Choose project"),
+              popup: "dialog",
+              onSelect: () => setChooseProject(true),
+            },
+          ]}
+        />
+        {chooseProject ? (
+          <Modal title={t("Choose project")} onClose={() => setChooseProject(false)}>
+            <Button onClick={() => setChooseProject(false)}>{t("No project")}</Button>
+          </Modal>
+        ) : null}
         <SplitButton
           label={t("Split loading")}
           menuLabel={t("Split loading options")}
           loading
-          actions={[{ id: "one", label: t("Unavailable option"), onSelect: bump }]}
+          actions={[
+            { id: "one", label: t("Unavailable option"), onSelect: bump },
+            { id: "two", label: t("Second option"), onSelect: bump },
+          ]}
         />
         <ButtonGroup
           variant="expanding"
@@ -229,7 +253,10 @@ function ActionsMatrix() {
             variant="primary"
             label={t("Commit")}
             menuLabel={t("Commit options")}
-            actions={[{ id: "one", label: t("Commit and push"), onSelect: bump }]}
+            actions={[
+              { id: "one", label: t("Commit and push"), onSelect: bump },
+              { id: "two", label: t("Amend commit"), onSelect: bump },
+            ]}
           />
           <SplitButton
             variant="primary"
@@ -237,14 +264,20 @@ function ActionsMatrix() {
             menuLabel={t("Commit blocked options")}
             disabled
             menuDisabled={false}
-            actions={[{ id: "one", label: t("Amend commit"), onSelect: bump }]}
+            actions={[
+              { id: "one", label: t("Amend commit"), onSelect: bump },
+              { id: "two", label: t("Commit and push"), onSelect: bump },
+            ]}
           />
           <SplitButton
             variant="primary"
             label={t("Committing")}
             menuLabel={t("Committing options")}
             loading
-            actions={[{ id: "one", label: t("Cancel commit"), onSelect: bump }]}
+            actions={[
+              { id: "one", label: t("Cancel commit"), onSelect: bump },
+              { id: "two", label: t("Amend commit"), onSelect: bump },
+            ]}
           />
           <SplitButton
             variant="secondary"
@@ -252,13 +285,19 @@ function ActionsMatrix() {
             label={t("Merge pull request")}
             menuLabel={t("Merge options")}
             menuDisabled
-            actions={[{ id: "one", label: t("Squash and merge"), onSelect: bump }]}
+            actions={[
+              { id: "one", label: t("Squash and merge"), onSelect: bump },
+              { id: "two", label: t("Second option"), onSelect: bump },
+            ]}
           />
           <SplitButton
             variant="ghost"
             label={t("Shell")}
             menuLabel={t("Shell options")}
-            actions={[{ id: "one", label: t("New shell"), onSelect: bump }]}
+            actions={[
+              { id: "one", label: t("New shell"), onSelect: bump },
+              { id: "two", label: t("Second option"), onSelect: bump },
+            ]}
           />
         </div>
         <div className="w-64 max-w-full" data-testid="matrix-split-full">
@@ -267,7 +306,10 @@ function ActionsMatrix() {
             fullWidth
             label={t("Commit everything")}
             menuLabel={t("Commit everything options")}
-            actions={[{ id: "one", label: t("Commit all and push"), onSelect: bump }]}
+            actions={[
+              { id: "one", label: t("Commit all and push"), onSelect: bump },
+              { id: "two", label: t("Amend commit"), onSelect: bump },
+            ]}
           />
         </div>
         <div className="flex min-w-0">

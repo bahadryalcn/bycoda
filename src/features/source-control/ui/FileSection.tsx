@@ -75,7 +75,7 @@ export function FileSection({
           {headerExtra}
           {view && onToggleView ? (
             <Button
-              size="sm"
+              size="xs"
               variant="ghost"
               motion="none"
               iconOnly
@@ -105,7 +105,7 @@ export function FileSection({
               </Button>
             ) : (
               <Button
-                size="sm"
+                size="xs"
                 variant="ghost"
                 motion="none"
                 iconOnly
