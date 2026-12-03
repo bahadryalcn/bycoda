@@ -98,15 +98,12 @@ const start = () =>
 it("admits the owner-requested classic worker experiment behind its runtime switch", () => {
   expect(CLASSIC_CREW_WORKER_QUALIFIED).toBe(true);
 });
-it("replays every main argument in order, assets before draws; retains original until ACK", async () => {
+it("replays every frame in order without painting on the main thread before the worker ACK", async () => {
   const draw = start();
   draw(frame.actions, frame.activity, frame.width, frame.time);
   const next = { ...frame, time: 480 };
   draw(next.actions, next.activity, next.width, next.time);
-  expect(state.painters[0].draw.mock.calls).toEqual([
-    [frame.actions, frame.activity, 800, 240],
-    [next.actions, next.activity, 800, 480],
-  ]);
+  expect(state.painters).toHaveLength(0);
   await flush();
   worker.reply("capabilities");
   worker.reply("ready");
@@ -117,9 +114,28 @@ it("replays every main argument in order, assets before draws; retains original 
   expect(canvas.style.display).toBe("");
   worker.reply("drawn", { sequence: 1 });
   expect(canvas.style.display).toBe("none");
-  expect(state.painters[0].draw.dispose).toHaveBeenCalledOnce();
+  expect(state.painters).toHaveLength(0);
   draw.dispose?.();
   worker.reply("disposed");
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("paints the newest frame on the main thread if worker assets do not settle", () => {
+  const assetsPending = Promise.withResolvers<typeof assets>();
+  const factory = vi.fn(() => worker as unknown as Worker);
+  const draw = createCrewCanvasHost(canvas, factory, () => assetsPending.promise);
+  draw(frame.actions, frame.activity, frame.width, frame.time);
+  draw(frame.actions, frame.activity, frame.width, 480);
+  vi.advanceTimersByTime(2000);
+  expect(factory).not.toHaveBeenCalled();
+  expect(state.painters).toHaveLength(1);
+  expect(state.painters[0].draw).toHaveBeenCalledExactlyOnceWith(
+    frame.actions,
+    frame.activity,
+    frame.width,
+    480,
+  );
+  draw.dispose?.();
   expect(vi.getTimerCount()).toBe(0);
 });
 it.each([
@@ -359,7 +375,7 @@ it("submits animated loaded-sign frames without main-thread rasterization or bit
   expect(worker.postMessage.mock.calls.filter(([message]) => message.type === "draw")).toHaveLength(
     13,
   );
-  expect(state.painters[0].draw).toHaveBeenCalledTimes(1);
+  expect(state.painters).toHaveLength(0);
   draw.dispose?.();
   worker.reply("disposed");
 });

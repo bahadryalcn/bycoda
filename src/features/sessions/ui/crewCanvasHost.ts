@@ -24,8 +24,9 @@ export type CrewCanvasFrame = {
 export const createCrewWorker = () =>
   new Worker(new URL("./crewCanvas.worker.ts", import.meta.url), { type: "module" });
 const size = { width: CODE_WIDTH * 3, height: CODE_HEIGHT * 3, ratio: 1 };
+const FIRST_FRAME_DEADLINE_MS = 2_000;
 
-/** Main clock owns every sample. Startup retains pixels; only acknowledged pixels replace them. */
+/** The worker paints the first frame. The main-thread painter is created on failure. */
 export function createCrewCanvasHost(
   original: HTMLCanvasElement,
   createWorker = createCrewWorker,
@@ -33,13 +34,14 @@ export function createCrewCanvasHost(
 ): CodeArtPainter {
   const candidate = original.cloneNode(false) as HTMLCanvasElement;
   let active = original;
-  let main: CodeArtPainter | undefined = createCodeArtPainter(original);
+  let main: CodeArtPainter | undefined;
   let host: ReturnType<typeof createCanvasWorkerHost<CrewCanvasFrame>> | undefined;
   let assets: ClassicCrewAssets | undefined;
   let disposed = false;
   let failed = false;
   let ready = false;
   let latest: CrewCanvasFrame | undefined;
+  let firstFrameDeadline: ReturnType<typeof setTimeout> | undefined;
   const queue: CrewCanvasFrame[] = [];
   const show = (surface: HTMLCanvasElement) => {
     if (disposed || surface === active) return;
@@ -56,7 +58,7 @@ export function createCrewCanvasHost(
     failed = true;
     ready = false;
     queue.length = 0;
-    main?.dispose?.();
+    clearTimeout(firstFrameDeadline);
     const fresh = original.cloneNode(false) as HTMLCanvasElement;
     main = createCodeArtPainter(fresh);
     if (latest) paint(latest);
@@ -80,8 +82,7 @@ export function createCrewCanvasHost(
           for (const frame of queue.splice(0)) host!.draw(frame);
         },
         onDrawn: () => {
-          main?.dispose?.();
-          main = undefined;
+          clearTimeout(firstFrameDeadline);
           show(candidate);
         },
         onFailure: fallback,
@@ -92,8 +93,16 @@ export function createCrewCanvasHost(
   const draw: CodeArtPainter = (actions, activity, width, time) => {
     if (disposed) return;
     latest = { actions, activity, width, time };
-    if (main) paint(latest);
-    if (failed || disposed) return;
+    if (failed) {
+      paint(latest);
+      return;
+    }
+    // The worker's own deadline starts after assets arrive. Cover that wait
+    // as well so a failed asset load still reaches the normal painter.
+    firstFrameDeadline ??= setTimeout(() => {
+      host?.abort("Crew first frame did not arrive");
+      fallback();
+    }, FIRST_FRAME_DEADLINE_MS);
     if (ready) host!.draw(latest);
     else if (queue.length < 32) queue.push(latest);
     else {
@@ -104,6 +113,7 @@ export function createCrewCanvasHost(
   draw.dispose = () => {
     if (disposed) return;
     disposed = true;
+    clearTimeout(firstFrameDeadline);
     queue.length = 0;
     main?.dispose?.();
     main = undefined;
