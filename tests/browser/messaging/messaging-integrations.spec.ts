@@ -79,8 +79,10 @@ for (const theme of themes) {
       await expect(services.locator('[data-service="slack"]')).toBeVisible();
       await expect(services.locator('[data-service="discord"]')).toHaveCount(0);
       await expect(services.locator('[data-service="teams"]')).toHaveCount(0);
-      // Every service shows its connection state without opening anything.
-      await expect(services.getByText("Connected")).not.toHaveCount(0);
+      // Every service shows its connection state without opening anything: its action names it.
+      await expect(
+        services.locator('[data-service="email"]').getByRole("button", { name: "Manage" }),
+      ).toBeVisible();
       await capture(page, `h-services-${suffix}`);
     });
 

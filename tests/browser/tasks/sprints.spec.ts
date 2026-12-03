@@ -346,7 +346,8 @@ for (const width of [800, 1280])
         path: `${captures}/collection-${theme}-${width}.png`,
         animations: "disabled",
       });
-      await page.getByRole("radio", { name: "Active", exact: true }).check();
+      await page.getByRole("button", { name: /^Sprint status:/ }).click();
+      await page.getByRole("option", { name: "Active", exact: true }).click();
       await expect(completed).toHaveCount(0);
       await active.getByRole("button", { name: /^Sprint 43/ }).click();
       await expect(page.getByRole("button", { name: "Edit sprint", exact: true })).toBeVisible();

@@ -1805,7 +1805,13 @@ test("task details use the narrow panel and retain the desktop board", async ({
     const form = await start(page, "task");
     await fillTask(form);
     // One primary action: Later names it "Add to To do".
-    await form.getByRole("radio", { name: "Later", exact: true }).click();
+    // The choice folds into a Select when the panel is too narrow for joined buttons.
+    if (width < 400) {
+      await form.getByRole("button", { name: /^When:/ }).click();
+      await page.getByRole("option", { name: "Later", exact: true }).click();
+    } else {
+      await form.getByRole("radio", { name: "Later", exact: true }).click();
+    }
     await form.getByRole("button", { name: "Add to To do", exact: true }).click();
     await expect.poll(() => mutations(page)).toHaveLength(1);
     expect((await mutations(page))[0].args).toMatchObject({
