@@ -3436,41 +3436,23 @@ impl DiffSide {
         Self::small(std::fs::read(path).unwrap_or_default())
     }
 
+    /// One git process per blob: opening a diff waited for a separate size query
+    /// first, and each spawn costs tens of milliseconds on Windows. A blob over the
+    /// limit stops git after the limit and keeps only the binary probe.
     fn from_blob(root: &Path, spec: &str) -> Self {
-        let Some(size) =
-            git_stdout(root, &["cat-file", "-s", spec]).and_then(|text| text.parse::<u64>().ok())
-        else {
+        let Some((bytes, over_limit)) = git_output_capped(
+            root,
+            &["cat-file", "-p", spec],
+            MAX_TEXT_FILE_BYTES as usize,
+            None,
+        ) else {
             return Self::missing();
         };
-        if size > MAX_TEXT_FILE_BYTES {
-            return Self::large(&git_blob_prefix(root, spec, DIFF_BINARY_PROBE_BYTES));
+        if over_limit {
+            return Self::large(&bytes[..bytes.len().min(DIFF_BINARY_PROBE_BYTES)]);
         }
-        git_blob(root, spec).map_or_else(Self::missing, Self::small)
+        Self::small(bytes)
     }
-}
-
-/// The first `limit` bytes of a blob; the git process is stopped once they are read.
-fn git_blob_prefix(root: &Path, spec: &str, limit: usize) -> Vec<u8> {
-    let mut probe = Vec::new();
-    let spawned = git_cmd()
-        .arg("--no-pager")
-        .arg("-C")
-        .arg(root)
-        .args(["cat-file", "-p", spec])
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn();
-    if let Ok(mut child) = spawned {
-        if let Some(stdout) = child.stdout.take() {
-            let _ = stdout.take(limit as u64).read_to_end(&mut probe);
-        }
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-    probe
 }
 
 fn git_file_diff_for(root: &Path, relative: &str, staged: bool) -> Result<GitFileDiff, String> {
@@ -6601,10 +6583,6 @@ fn git_checked_once(root: &Path, args: &[&str]) -> Result<(), String> {
         return Err(msg.to_string());
     }
     Err(format!("git {} failed", args.join(" ")))
-}
-
-fn git_blob(root: &Path, spec: &str) -> Option<Vec<u8>> {
-    git_output(root, &["cat-file", "-p", spec])
 }
 
 pub(crate) fn git_run(root: &Path, args: &[&str]) -> Option<String> {
@@ -11155,6 +11133,29 @@ mod tests {
         assert!(diff.binary);
         assert!(diff.original.is_empty() && diff.current.is_empty());
         assert_eq!(diff.status, "modified");
+    }
+
+    #[test]
+    fn git_file_diff_oversized_blob_is_large_and_probed() {
+        let dir = tmp("git-file-diff-large-blob");
+        let mut big = "a".repeat(MAX_TEXT_FILE_BYTES as usize + 1);
+        big.replace_range(10..11, "\0");
+        if !init_git_commit(&dir.0, &[("big.txt", &big)]) {
+            return;
+        }
+        std::fs::write(dir.0.join("big.txt"), "small\n").unwrap();
+
+        let diff = git_file_diff_for(&dir.0, "big.txt", false).unwrap();
+        assert!(diff.too_large);
+        assert!(diff.binary, "the probe of the oversized blob is kept");
+        assert_eq!(diff.status, "modified");
+
+        let untracked = "new.txt";
+        std::fs::write(dir.0.join(untracked), "new\n").unwrap();
+        let added = git_file_diff_for(&dir.0, untracked, false).unwrap();
+        assert_eq!(added.status, "untracked");
+        assert_eq!(added.original, "");
+        assert!(!added.too_large);
     }
 
     #[test]
