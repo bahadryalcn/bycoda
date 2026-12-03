@@ -5,8 +5,10 @@
   z-index: var(--layer-pane-sheet);
 }
 /* The floating corner launcher would cover the first settings rows (a provider Segmented, a
-   speaker Select) while a settings page is open; the shortcut and the sidebar dock still start voice. */
-:global(:root:has([data-app-settings])) .launcher {
+   speaker Select) while a settings page is open; the shortcut and the sidebar dock still start voice.
+   SettingsView sets the root attribute. Not `:root:has()`: with the root as its anchor, every
+   insertion that might match restyles the whole document. */
+:global(html[data-app-settings-open]) .launcher {
   display: none;
 }
 /* Sidebar footer dock beside Settings (voiceLauncherSlot.tsx). Empty while the companion is

@@ -490,7 +490,7 @@ export const bespokeParts = [
   {
     file: "src/features/sessions/ui/chat-controls.css",
     rules: ["feature-motion"],
-    selector: /\.(?:context-speed-bolt|delivery-accepted|queue-departure)(?![\w-])/,
+    selector: /\.(?:context-speed-pulse|delivery-accepted|queue-departure)(?![\w-])/,
     reason: "Context charge, delivery accepted and queue departure are one-off keyframes.",
   },
   {
