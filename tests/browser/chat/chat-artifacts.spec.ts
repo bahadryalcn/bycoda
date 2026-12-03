@@ -248,6 +248,8 @@ for (const theme of ["light", "dark"])
         (light) => document.documentElement.classList.toggle("theme-light", light),
         theme === "light",
       );
+      // Running work stays folded behind its header until the reader opens it.
+      await page.locator('summary[aria-label^="Show the steps for"]').first().click();
       await page.locator('summary[aria-label^="Show output for"]').click();
       const wrap = page.getByRole("button", { name: "Wrap lines" });
       await expect(wrap).toBeVisible();
@@ -301,6 +303,8 @@ for (const theme of ["light", "dark"])
         (light) => document.documentElement.classList.toggle("theme-light", light),
         theme === "light",
       );
+      // Running work stays folded behind its header until the reader opens it.
+      await page.locator('summary[aria-label^="Show the steps for"]').first().click();
       await page.locator('summary[aria-label^="Show output for"]').click();
       const output = page.locator("[data-tool-inspection] pre[tabindex='0']").last();
       await expect(output).toContainText("output-marker");
@@ -827,7 +831,8 @@ test("a chat CSV opens an actual worker-backed table and returns focus after Esc
 test("a message being sent is a normal bubble without draft controls", async ({ page }, info) => {
   await page.goto("/tests/browser/chat/transcript.html?message-bubbles");
   const sending = page.locator('[data-prompt-anchor="sending-user"]');
-  await expect(sending.getByRole("status")).toContainText("Sending…");
+  // The message text carries its own empty copy announcement; this is the delivery status.
+  await expect(sending.getByRole("status").filter({ hasText: "Sending…" })).toBeVisible();
   await expect(sending.locator('[data-draft="true"]')).toHaveCount(0);
   await expect(sending.getByRole("button", { name: /draft/i })).toHaveCount(0);
   for (const width of [800, 1280])

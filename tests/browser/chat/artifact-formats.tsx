@@ -9,6 +9,7 @@ import { UserTextPreview } from "../../../src/features/sessions/ui/UserTextPrevi
 import { UserLinkPreview } from "../../../src/features/sessions/ui/UserLinkPreview";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { Attachment } from "../../../src/features/sessions/model/session";
+import { parseStandaloneHttpUrl } from "../../../src/features/sessions/model/userHttpLink";
 import "../../../src/styles/index.css";
 
 const reads: Record<string, number> = {};
@@ -484,12 +485,8 @@ function WorkItemAvatarFixture() {
       </p>
       <UserLinkPreview
         cwd="/fixture"
-        link={{
-          url: "https://github.com/acme/widgets/pull/73",
-          host: "github.com",
-          displayUrl: "github.com/acme/widgets/pull/73",
-          githubWorkItem: { kind: "pr", repo: "acme/widgets", number: 73 },
-        }}
+        // Parsed like a pasted link, so the fixture follows the link model's work item shape.
+        link={parseStandaloneHttpUrl("https://github.com/acme/widgets/pull/73")!}
       />
     </main>
   );

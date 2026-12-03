@@ -72,6 +72,14 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 - **Rule:** Fix a flaky test as soon as it fails once; do not rely on reruns.
   Rerun only failed jobs, never the full run.
 
+### Failures hidden behind the first failed suite
+
+- **What happened:** A browser partition runs several suites. Only the first
+  failed suite of a job log was read, so 17 failures in two later suites stayed
+  red for three more runs.
+- **Rule:** List every failure of a failed job before fixing: search the whole
+  log for numbered failures and for each "N failed" line, one per suite.
+
 ### Slow browser partitions
 
 - **What happened:** A full run took 55 minutes. Browser partitions were
@@ -125,6 +133,8 @@ Give separate runs their own `--output` directory when keeping both sets of resu
 
 The transcript mounts a small window before expanding earlier history. Give the
 expected turn count time to settle before asserting the reader's scroll position.
+A streamed reply also renders after its Markdown is parsed off the main thread:
+wait for the streamed text itself before taking a scroll position as the start.
 
 ### A popover alignment check measured during its entrance
 
