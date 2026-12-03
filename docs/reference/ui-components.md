@@ -215,7 +215,7 @@ Parts: DescriptionItem, TreeRowIcon, TreeRowLabel, TreeRowToggle, TreeRowTrailin
 | [GithubMark](../../src/shared/ui/GithubMark.tsx) | Show the GitHub brand in a labeled control or alongside identifying text. | Use BrandMark for bycoda identity. |  |
 | [ImageAnnotationCanvas](../../src/shared/ui/ImageAnnotationCanvas.tsx) | Marking up a captured frame or screenshot before sending it. | Viewing an image: ImageLightbox. Comparing two images: ImageLightbox compare mode. |  |
 | [ImageAnnotationToolbar](../../src/shared/ui/ImageAnnotationCanvas.tsx) | The tool, undo and clear controls beside an ImageAnnotationCanvas. | Other media controls: MediaToolbar. |  |
-| [ImageLightbox](../../src/shared/ui/ImageLightbox.tsx) | Enlarging an attachment or generated image, with zoom and pan, or comparing two local images. | Drawing on an image: ImageAnnotationCanvas. Non-image files or generic dialogs: Modal. |  |
+| [ImageLightbox](../../src/shared/ui/ImageLightbox.tsx) | Enlarging an attachment or generated image, with zoom and pan, or comparing two local images; stepping through one message's media with `navigation` and `stage`. | Drawing on an image: ImageAnnotationCanvas. Non-image files or generic dialogs: Modal. |  |
 | [MediaToolbar](../../src/shared/ui/MediaToolbar.tsx) | Zoom/rotate/compare/annotate controls over an image, video or device preview; fill with MediaToolbarButton. | Page or pane actions: PaneHeader actions. Grouped buttons outside media: ButtonGroup. The complete image viewer with built-in tools: ImageLightbox. |  |
 | [MediaToolbarButton](../../src/shared/ui/MediaToolbar.tsx) | Each action inside MediaToolbar. | Outside a media toolbar: Button iconOnly. A complete row of media actions: MediaToolbar. |  |
 

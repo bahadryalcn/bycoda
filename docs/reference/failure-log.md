@@ -224,6 +224,8 @@ comparing bounding boxes.
   model name in the row tooltip left the browser spec of that row red.
   A gate result printed through a pipe (`cmd | tail && git commit`) does not stop
   the commit; check the gate's own exit code.
+  When a shared component's public JSDoc changes, regenerate the UI component
+  catalog in that commit with `pnpm check:ui-catalog --write`.
 
 ### A new store read broke a hand-built fixture in a neighbouring test
 
