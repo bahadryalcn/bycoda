@@ -1137,11 +1137,16 @@ export class HostAssistant {
         "automaticPresence",
         null,
       );
-      // No current reading of this computer cannot certify the owner present, so it is away.
-      if (!automatic?.supported || this.now() - automatic.updatedAt > ASSISTANT_PRESENCE_FRESH_MS)
-        return "away";
-      return automatic.state === "locked" ? "away" : automatic.state;
+      return this.automaticEffectivePresence(automatic);
     });
+  }
+  private automaticEffectivePresence(
+    automatic: AssistantAutomaticPresence | null,
+  ): AssistantEffectivePresence {
+    // No current reading of this computer cannot certify the owner present, so it is away.
+    if (!automatic?.supported || this.now() - automatic.updatedAt > ASSISTANT_PRESENCE_FRESH_MS)
+      return "away";
+    return automatic.state === "locked" ? "away" : automatic.state;
   }
   /**
    * Reads this computer now instead of at the next minute tick when the owner shows activity
@@ -1189,13 +1194,24 @@ export class HostAssistant {
       supported: observation.supported,
     };
     const returnedSince = await this.store.transaction(async () => {
-      await this.setRuntime("automaticPresence", automatic);
-      const effective = await this.effectivePresence(),
-        absence = await this.runtime<number | null>("presenceAbsenceSince", null);
+      const runtime = await this.repository.getMany<Runtime>("runtime", [
+        "automaticPresence",
+        "presence",
+        "presenceAbsenceSince",
+      ]);
+      await this.putRuntime("automaticPresence", automatic, runtime.get("automaticPresence"));
+      const manual = runtime.get("presence")?.value as AssistantPresence | undefined;
+      const effective =
+        manual && manual.state !== "present"
+          ? manual.state
+          : this.automaticEffectivePresence(automatic);
+      const absenceRecord = runtime.get("presenceAbsenceSince");
+      const absence = (absenceRecord?.value as number | null) ?? null;
       if (effective !== "present") {
-        if (absence === null) await this.setRuntime("presenceAbsenceSince", this.now());
+        if (absence === null)
+          await this.putRuntime("presenceAbsenceSince", this.now(), absenceRecord);
       } else if (absence !== null) {
-        await this.setRuntime("presenceAbsenceSince", null);
+        await this.putRuntime("presenceAbsenceSince", null, absenceRecord);
         if (this.now() - absence >= 1800000) return absence;
       }
     });
@@ -2862,6 +2878,9 @@ export class HostAssistant {
   }
   private async setRuntime(id: string, value: unknown) {
     const old = await this.repository.get<Runtime>("runtime", id);
+    return this.putRuntime(id, value, old);
+  }
+  private putRuntime(id: string, value: unknown, old: Runtime | undefined) {
     return this.repository.put("runtime", {
       id,
       version: old?.version ?? 0,
