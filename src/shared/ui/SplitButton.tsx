@@ -14,6 +14,8 @@ export interface SplitButtonAction {
   checked?: boolean;
   selectionRole?: "radio" | "checkbox";
   danger?: boolean;
+  /** The popup opened by this action when it is shown as a direct button. */
+  popup?: "dialog";
   onSelect: () => void;
 }
 export type SplitButtonProps = Omit<ButtonProps, "children" | "iconOnly" | "label"> & {
@@ -34,11 +36,12 @@ export type SplitButtonProps = Omit<ButtonProps, "children" | "iconOnly" | "labe
 };
 
 /**
- * A primary action Button joined to a menu of explicit alternatives (`actions`, with checked/danger/description).
+ * A primary action Button joined to explicit alternatives (`actions`, with checked/danger/description).
+ * One alternative runs directly from the secondary button. Multiple alternatives open a menu.
  * `menuDisabled` keeps the menu reachable while the primary is disabled; loading blocks both. `menuSurface="native"` for small native windows.
  * Choosing a menu item runs its `onSelect`; it never changes the primary action.
  * @group actions
- * @use One default action plus a few related variants (Commit / Amend, Merge methods).
+ * @use One default action plus related variants (Commit / Amend, Merge methods). A lone variant is a direct action.
  * @avoid Commands with no default: DropdownMenu on a Button. Joined independent buttons: ButtonGroup.
  */
 export function SplitButton({
@@ -59,6 +62,9 @@ export function SplitButton({
   const [internalOpen, setInternalOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const open = menuOpen ?? internalOpen;
+  const singleAction = actions.length === 1 ? actions[0] : undefined;
+  const hasMenu = actions.length > 1;
+  if (!hasMenu && internalOpen) setInternalOpen(false);
   const blocked = Boolean(
     (menuDisabled ?? disabled) ||
     loading ||
@@ -70,17 +76,26 @@ export function SplitButton({
     onMenuOpenChange?.(next);
   };
   const latestMenu = useRef({ actions, blocked, changeOpen, onMenuError });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the callbacks and action availability read by the native popup in step with committed props.
   useLayoutEffect(() => {
     latestMenu.current = { actions, blocked, changeOpen, onMenuError };
   });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- opens the OS-owned popup when its DOM anchor is ready and retires the display request on close.
   useEffect(() => {
     const anchor = trigger.current;
-    if (!open || blocked || menuSurface !== "native" || !anchor) return;
+    if (!open || !hasMenu || blocked || menuSurface !== "native" || !anchor) return;
     let retired = false;
     void popupNativeActionMenu(anchor, actions, (id) => {
       const current = latestMenu.current;
       const action = current.actions.find((entry) => entry.id === id);
-      if (!anchor.isConnected || current.blocked || !action || action.disabled) return;
+      if (
+        !anchor.isConnected ||
+        current.actions.length < 2 ||
+        current.blocked ||
+        !action ||
+        action.disabled
+      )
+        return;
       action.onSelect();
     })
       .catch((cause) => {
@@ -94,7 +109,7 @@ export function SplitButton({
     return () => {
       retired = true;
     };
-  }, [open, blocked, menuSurface]);
+  }, [open, hasMenu, blocked, menuSurface]);
   // Solid actions separate with a gap, outlined ones share a border, quiet ones need no seam.
   const hierarchy = buttonProps.variant ?? "secondary";
   const seam =
@@ -125,22 +140,24 @@ export function SplitButton({
       {/* A disabled solid primary must not leave a bright solid chevron beside it. */}
       <Button
         variant={disabled && hierarchy === "primary" ? "secondary" : buttonProps.variant}
-        tone={buttonProps.tone}
+        tone={singleAction?.danger ? "danger" : buttonProps.tone}
         size={buttonProps.size}
         shape={buttonProps.shape}
         type="button"
         data-split-part="menu"
         ref={trigger}
         iconOnly
-        label={menuLabel}
-        disabled={blocked || !actions.length}
-        aria-haspopup="menu"
-        aria-expanded={menuSurface === "native" ? undefined : open}
-        onClick={() => changeOpen(!open)}
+        label={singleAction?.label ?? menuLabel}
+        tooltip={singleAction?.description}
+        disabled={blocked || !actions.length || singleAction?.disabled}
+        pressed={singleAction?.checked}
+        aria-haspopup={hasMenu ? "menu" : singleAction?.popup}
+        aria-expanded={hasMenu && menuSurface === "popover" ? open : undefined}
+        onClick={singleAction ? singleAction.onSelect : () => changeOpen(!open)}
       >
-        <ChevronDown className="size-3.5" />
+        {singleAction?.icon ?? <ChevronDown className="size-3.5" />}
       </Button>
-      {open && !blocked && menuSurface === "popover" ? (
+      {open && hasMenu && !blocked && menuSurface === "popover" ? (
         <DropdownMenu
           anchor={trigger}
           label={menuLabel}

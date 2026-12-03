@@ -129,10 +129,42 @@ it("blocks both halves while pending or aria-disabled", async () => {
   expect(next.menu.disabled).toBe(true);
   expect(choose).not.toHaveBeenCalled();
 });
+it.each(["popover", "native"] as const)(
+  "runs a lone %s alternative directly and only advertises an actual dialog",
+  async (menuSurface) => {
+    const onSelect = vi.fn();
+    const onPrimary = vi.fn();
+    const onMenuOpenChange = vi.fn();
+    const action = { id: "project", label: "Choose project", onSelect };
+    const props = { menuSurface, onClick: onPrimary, onMenuOpenChange };
+    const { menu } = await render({ ...props, actions: [action] });
+    await act(async () => menu.click());
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(menu.getAttribute("aria-label")).toBe("Choose project");
+    expect(menu.hasAttribute("aria-haspopup")).toBe(false);
+    expect(menu.hasAttribute("aria-expanded")).toBe(false);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(popupNativeActionMenu).not.toHaveBeenCalled();
+    expect(onPrimary).not.toHaveBeenCalled();
+    expect(onMenuOpenChange).not.toHaveBeenCalled();
+
+    await render({
+      ...props,
+      actions: [{ ...action, popup: "dialog", disabled: true }],
+    });
+    expect(menu.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(menu.disabled).toBe(true);
+    await act(async () => menu.click());
+    expect(onSelect).toHaveBeenCalledOnce();
+  },
+);
 it("allows keyboard choices while the primary is disabled, but keeps loading and group aria-disabled authoritative", async () => {
   const commit = vi.fn(),
     amend = vi.fn();
-  const choices = [{ id: "amend", label: "Amend last commit", checked: false, onSelect: amend }];
+  const choices = [
+    { id: "amend", label: "Amend last commit", checked: false, onSelect: amend },
+    { id: "push", label: "Commit and push", onSelect: vi.fn() },
+  ];
   let controls = await render({
     disabled: true,
     menuDisabled: false,
@@ -147,7 +179,7 @@ it("allows keyboard choices while the primary is disabled, but keeps loading and
   });
   const menu = document.querySelector<HTMLElement>('[role="menu"]')!;
   await act(async () =>
-    menu.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true })),
+    menu.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true })),
   );
   const option = document.querySelector<HTMLButtonElement>('[role="menuitemcheckbox"]')!;
   expect(document.activeElement).toBe(option);
@@ -186,14 +218,17 @@ it.each([
   expect(group.dataset.splitSeam).toBe(seam);
   expect(group.querySelector('[data-split-part="primary"]')?.textContent).toBe("Merge");
   expect(group.querySelector('[data-split-part="menu"]')?.getAttribute("aria-label")).toBe(
-    "Merge options",
+    "Squash",
   );
 });
 
 it("keeps the options trigger the same size family as the primary action", async () => {
   const { main, menu } = await render({
     size: "md",
-    actions: [{ id: "squash", label: "Squash", onSelect: vi.fn() }],
+    actions: [
+      { id: "squash", label: "Squash", onSelect: vi.fn() },
+      { id: "rebase", label: "Rebase", onSelect: vi.fn() },
+    ],
   });
   expect(main.dataset.buttonSize).toBe("md");
   expect(menu.dataset.buttonSize).toBe("md");
@@ -211,6 +246,7 @@ it("requests a native menu without a clipped DOM popup or treating display accep
       selectionRole: "radio" as const,
       onSelect: choose,
     },
+    { id: "automatic", label: "Automatic", onSelect: vi.fn() },
   ];
   const { menu } = await render({ menuSurface: "native", actions, onClick: main });
   await act(async () => menu.click());
@@ -232,7 +268,10 @@ it("requests a native menu without a clipped DOM popup or treating display accep
 
 it("rejects native callbacks after permission changes or removal of their source", async () => {
   const choose = vi.fn();
-  const actions = [{ id: "manual", label: "Manual", onSelect: choose }];
+  const actions = [
+    { id: "manual", label: "Manual", onSelect: choose },
+    { id: "automatic", label: "Automatic", onSelect: vi.fn() },
+  ];
   const { menu } = await render({ menuSurface: "native", actions });
   await act(async () => menu.click());
   const pick = vi.mocked(popupNativeActionMenu).mock.calls[0][2];
@@ -253,7 +292,10 @@ it("reports a failed native popup and allows retry without picking an action", a
   const { menu } = await render({
     menuSurface: "native",
     onMenuError: failed,
-    actions: [{ id: "manual", label: "Manual", onSelect: choose }],
+    actions: [
+      { id: "manual", label: "Manual", onSelect: choose },
+      { id: "automatic", label: "Automatic", onSelect: vi.fn() },
+    ],
   });
   await act(async () => menu.click());
   expect(failed).toHaveBeenCalledExactlyOnceWith(error);

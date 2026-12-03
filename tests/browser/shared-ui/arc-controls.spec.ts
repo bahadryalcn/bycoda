@@ -1785,16 +1785,15 @@ test.describe("shared control state matrix", () => {
     await expect(
       blocked.getByRole("button", { name: "Split blocked", exact: true }),
     ).toBeDisabled();
-    const menu = blocked.getByRole("button", { name: "Split blocked options", exact: true });
-    await expect(menu).toBeEnabled();
-    await menu.click();
-    await expect(page.getByRole("menuitem", { name: "Available option" })).toBeVisible();
-    await page.keyboard.press("Escape");
+    const alternate = blocked.getByRole("button", { name: "Available option", exact: true });
+    await expect(alternate).toBeEnabled();
+    await expect(alternate).not.toHaveAttribute("aria-haspopup");
+    await alternate.click();
     await expect(page.getByRole("menuitem", { name: "Available option" })).toHaveCount(0);
-    await expect(menu).toBeFocused();
+    await expect(alternate).toBeFocused();
     const loading = page.getByRole("group", { name: "Split loading", exact: true });
     await expect(
-      loading.getByRole("button", { name: "Split loading options", exact: true }),
+      loading.getByRole("button", { name: "Unavailable option", exact: true }),
     ).toBeDisabled();
     // A joined group keeps a disabled segment without disabling its siblings.
     const joined = page.getByRole("group", { name: "Joined actions", exact: true });
@@ -2524,13 +2523,13 @@ test.describe("shared control state matrix", () => {
       .evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().height)));
     expect(new Set(heights).size).toBe(1);
     await expect(page.getByRole("button", { name: "Commit blocked", exact: true })).toBeDisabled();
-    await expect(
-      page.getByRole("button", { name: "Commit blocked options", exact: true }),
-    ).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Amend commit", exact: true })).toBeEnabled();
     await expect(
       page.getByRole("button", { name: "Merge pull request", exact: true }),
     ).toBeEnabled();
-    await expect(page.getByRole("button", { name: "Merge options", exact: true })).toBeDisabled();
+    await expect(
+      page.getByRole("button", { name: "Squash and merge", exact: true }),
+    ).toBeDisabled();
     const full = (await page.getByTestId("matrix-split-full").boundingBox())!;
     const fullGroup = (await page
       .getByRole("group", { name: "Commit everything", exact: true })

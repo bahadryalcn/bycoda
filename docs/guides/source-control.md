@@ -133,7 +133,8 @@ in an editor remains unavailable. Commits opened from file history or blame keep
 the repository that was inspected, even when another checkout is active.
 Changing the Git language updates labels in already-open diffs.
 
-The **Changes** header has separate icons for **Open All Changes** and **Discard All Changes**,
+The **Staged Changes** and **Changes** headers both have an **Open All Changes** icon.
+The **Changes** header also has a **Discard All Changes** icon,
 alongside the filter, list/tree toggle and stage action. Bulk discard asks for confirmation.
 Unstaged rows offer **Discard Changes** directly beside **Stage Changes**, as well
 as in the file menu. Row actions appear on hover, keyboard focus or selection and

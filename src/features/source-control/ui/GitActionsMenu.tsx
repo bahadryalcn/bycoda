@@ -3,6 +3,7 @@ import { t, useLocale } from "../../../shared/i18n/git";
 import { useEffect, useMemo, useState, type RefObject } from "react";
 import {
   MoreHorizontal,
+  ArrowDown,
   ArrowDownCircle,
   CloudUpload,
   RefreshCw,
@@ -173,6 +174,7 @@ export function GitActionsMenu({
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const open = anchor !== null;
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs open menu availability with Git operation and ref state for the current checkout.
   useEffect(() => {
     if (!open || !actions) return;
     let cancelled = false;
@@ -724,6 +726,9 @@ export function GitActionsMenu({
     }
   };
 
+  const onlyPull =
+    items.length === 1 && items[0].kind === "item" && items[0].id === "pull" ? items[0] : null;
+
   return (
     <>
       {toolbar
@@ -761,24 +766,35 @@ export function GitActionsMenu({
         variant="ghost"
         size="sm"
         iconOnly
-        label={t("Branch actions")}
-        aria-haspopup="menu"
-        aria-label={t("Branch actions")}
-        aria-expanded={open}
-        disabled={busy !== null}
-        disabledReason={busy !== null ? t("Wait for the current operation to finish") : undefined}
+        label={onlyPull ? onlyPull.label : t("Branch actions")}
+        aria-haspopup={onlyPull ? undefined : "menu"}
+        aria-expanded={onlyPull ? undefined : open}
+        disabled={busy !== null || onlyPull?.disabled}
+        disabledReason={
+          onlyPull?.disabled && busy === null
+            ? t("{p0} is not available right now.", { p0: onlyPull.label })
+            : busy !== null
+              ? t("Wait for the current operation to finish")
+              : undefined
+        }
         onClick={(event) => {
+          if (onlyPull) {
+            void handle(onlyPull.id);
+            return;
+          }
           const button = event.currentTarget;
           setAnchor((current) => (current ? null : button));
         }}
       >
         {busy === GIT_MENU_BUSY ? (
           <Spinner />
+        ) : onlyPull ? (
+          <ArrowDown className="icon-md" />
         ) : (
           <MoreHorizontal className="icon-md" strokeWidth={2} />
         )}
       </Button>
-      {anchor ? (
+      {anchor && !onlyPull ? (
         <ExplorerMenu
           anchor={anchor}
           items={items}

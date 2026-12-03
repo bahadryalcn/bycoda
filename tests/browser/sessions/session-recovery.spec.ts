@@ -58,10 +58,12 @@ for (const theme of ["dark", "light"]) {
       remove,
       dialog.getByRole("button", { name: "Close", exact: true }),
       dialog.getByRole("button", { name: "Recovery list maintenance" }),
-      dialog.getByRole("button", { name: "More ways to open", exact: true }),
     ]) {
       await expect(button).not.toHaveAttribute("data-tooltip-owner");
     }
+    const restore = dialog.getByRole("button", { name: "Restore chat layout", exact: true });
+    await expect(restore).toBeVisible();
+    await expect(restore).not.toHaveAttribute("aria-haspopup");
 
     for (const [width, scrollbarSize] of [
       [1000, 6],
