@@ -176,8 +176,19 @@ comparing bounding boxes.
   removes or renames behavior on purpose, update its tests in the same commit,
   including the browser specs and fixtures of that screen (`pnpm check:plan`
   lists them). Updating only the unit tests left 11 browser suites red in CI.
+  A product fix made for a failing unit test is such a change too: restoring the
+  model name in the row tooltip left the browser spec of that row red.
   A gate result printed through a pipe (`cmd | tail && git commit`) does not stop
   the commit; check the gate's own exit code.
+
+### A new store read broke a hand-built fixture in a neighbouring test
+
+- **What happened:** The environment snapshot started reading the provider
+  defaults revision. Only the new test ran before the push. The subscriptions
+  test builds its own partial store without a read scope, so every snapshot load
+  failed in CI.
+- **Rule:** When a runtime gains a store call or a dependency, run the test file
+  next to each changed source file and give its hand-built fixtures the new call.
 
 ### Shared tool guidance changed without checking per-action contracts
 
