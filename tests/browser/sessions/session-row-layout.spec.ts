@@ -721,9 +721,10 @@ for (const [theme, width] of [
     await row.locator("[data-session-select]").focus();
     const tooltip = page.getByRole("tooltip").filter({ hasText: "Design System Clarity Review" });
     await expect(tooltip).toBeVisible();
-    // Only the current provider names its model, the one the submitted turn ran on.
+    // The current provider shows the model the submitted turn ran on in place of its name; its
+    // icon keeps the provider name for screen readers.
     await expect(tooltip.locator("ol li")).toHaveText([
-      "Claude Code · Claude Opus 5.5",
+      "Claude Opus 5.5",
       "Grok Build",
       "Codex",
       "Cursor",

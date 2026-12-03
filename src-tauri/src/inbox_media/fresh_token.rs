@@ -115,8 +115,24 @@ pub(crate) fn github_auth_token_fresh() -> TokenResult {
     fresh_token(&FRESH, &token_worker)
 }
 
+pub(crate) fn github_auth_token_fresh_until(deadline: Instant) -> TokenResult {
+    fresh_token_until(&FRESH, &token_worker, deadline)
+}
+
 fn fresh_token(lookups: &'static FreshLookups, lookup: Lookup) -> TokenResult {
-    let deadline = Instant::now() + FRESH_WAIT;
+    fresh_token_until(lookups, lookup, Instant::now() + FRESH_WAIT)
+}
+
+fn fresh_token_until(
+    lookups: &'static FreshLookups,
+    lookup: Lookup,
+    deadline: Instant,
+) -> TokenResult {
+    let now = Instant::now();
+    if deadline <= now {
+        return Err("GitHub account lookup deadline expired".into());
+    }
+    let deadline = deadline.min(now + FRESH_WAIT);
     let joined = lookups.join()?;
     if joined.start {
         launch(lookups, joined.flight.clone(), lookup);

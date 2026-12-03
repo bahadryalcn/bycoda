@@ -14,6 +14,8 @@ const ACTIONS = new Set([
   "skills.read",
   "devices.list",
   "logs.monitors.list",
+  "stewards.list",
+  "stewards.get",
 ]);
 export const isRoomAppRead = (action: string) => ACTIONS.has(action);
 
@@ -38,7 +40,12 @@ export async function callRoomAppRead(
   };
   await check();
   const result = await (async () => {
-    if (action === "models.list" || action === "usage.sessions.read")
+    if (
+      action === "models.list" ||
+      action === "usage.sessions.read" ||
+      action === "stewards.list" ||
+      action === "stewards.get"
+    )
       return ports.projects.call(action, input, principal, authorized);
     if (action === "skills.search")
       return searchHarnessSkills(projectCwd, input as { query?: string });

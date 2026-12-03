@@ -857,6 +857,7 @@ export function loadLastModelSettings(): Record<string, string> {
       "subagentModel",
       delegation.DELEGATION_PARENT_KEY,
       delegation.BACKGROUND_OWNER_KEY,
+      delegation.STARTED_BY_KEY,
     ])
       delete settings[key];
     return settings;
@@ -874,6 +875,7 @@ export function saveLastModelSettings(
   const {
     [delegation.DELEGATION_PARENT_KEY]: _parent,
     [delegation.BACKGROUND_OWNER_KEY]: _owner,
+    [delegation.STARTED_BY_KEY]: _starter,
     ...incoming
   } = parseStringRecord(settings);
   for (const key of [...delegation.CROSS_DELEGATION_KEYS, "advisor", "subagentModel"])

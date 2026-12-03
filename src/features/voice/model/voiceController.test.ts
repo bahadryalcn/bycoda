@@ -93,6 +93,31 @@ it("discovers and reads global Room tools without projects or a coding session",
   );
   expect(f.source).not.toHaveBeenCalled();
 });
+it.each([
+  { originalInput: { root: "folder-1", path: "note.txt" }, cwd: "" },
+  { originalInput: { path: "note.txt" }, cwd: "/a" },
+])("routes file status by original input $originalInput", async ({ originalInput, cwd }) => {
+  const f = setup();
+  if (!cwd) {
+    f.state.active = undefined;
+    f.state.projects = [];
+    f.state.sessions = [];
+    f.ports.getProjectPath = () => "";
+  }
+  f.ports.getThreadId = () => "room";
+  f.controller.captureTurn();
+  const input = { operationId: "delete-1", action: "files.delete", originalInput };
+  await f.controller.execute("app_tool_call", {
+    family: "conversation",
+    action: "files.operation.status",
+    requestId: "status-1",
+    input,
+  });
+  expect(mock.call).toHaveBeenCalledWith(
+    { cwd, threadId: "room" },
+    expect.objectContaining({ action: "files.operation.status", input }),
+  );
+});
 it("keeps explicit project and composer targets gated when global management has no project", async () => {
   const f = setup();
   f.state.active = undefined;

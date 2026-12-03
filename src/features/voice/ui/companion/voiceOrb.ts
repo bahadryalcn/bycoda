@@ -9,11 +9,9 @@ import type { VoiceCallArtworkState } from "./voiceCallArtwork";
 type Shape =
   | "rest"
   | "listen"
-  | "transcribe"
   | "think"
   | "connect"
   | "reconnect"
-  | "act"
   | "speak"
   | "face"
   | "muted"
@@ -59,12 +57,8 @@ function orbShape(state: VoiceCallArtworkState, face: boolean): Shape {
     case "listening":
     case "user":
       return "listen";
-    case "transcribing":
-      return "transcribe";
     case "thinking":
       return "think";
-    case "acting":
-      return "act";
     case "connecting":
       return "connect";
     case "reconnecting":
@@ -157,20 +151,6 @@ function placeShape(shape: Shape, index: number, time: number, level: number) {
       );
       return;
     }
-    // The heard words are read: a line of light passes over a flatter sphere.
-    case "transcribe": {
-      const angle = point.angle + time * 0.5;
-      const y = point.y * 0.62 + Math.sin(angle * 1.6 + time * 3.5) * 0.08;
-      const scan = Math.sin(time * 3.3) * 0.55;
-      place(
-        Math.cos(angle) * point.ring,
-        y,
-        Math.sin(angle) * point.ring,
-        0.31,
-        clamp(1 - Math.abs(y - scan) * 8) ** 2,
-      );
-      return;
-    }
     // Four crossing orbits, each with its own runner.
     case "think": {
       const orbit = index % 4;
@@ -206,18 +186,6 @@ function placeShape(shape: Shape, index: number, time: number, level: number) {
         back ? 1.15 : 0.95,
         clamp(1 - lag * 4),
       );
-      return;
-    }
-    // Work in progress: three rings turn against each other like gears.
-    case "act": {
-      const gear = index % 3;
-      const y = (gear - 1) * 0.5;
-      const progress = Math.floor(index / 3) / Math.ceil(DOTS / 3);
-      const spin = time * (gear === 1 ? -0.9 : 0.9);
-      const tooth = Math.floor(progress * 12) % 2 ? 0.06 : 0;
-      const size = Math.sqrt(1 - y * y) * 0.86 + tooth;
-      const angle = progress * TURN + spin;
-      place(Math.cos(angle) * size, y, Math.sin(angle) * size, 0.42, tooth ? 0.45 : 0);
       return;
     }
     // Speaking without a face: five bands swing as far as the voice is loud.
@@ -282,11 +250,9 @@ export function createVoiceOrb(): VoiceOrb {
   const weights: Record<Shape, number> = {
     rest: 1,
     listen: 0,
-    transcribe: 0,
     think: 0,
     connect: 0,
     reconnect: 0,
-    act: 0,
     speak: 0,
     face: 0,
     muted: 0,

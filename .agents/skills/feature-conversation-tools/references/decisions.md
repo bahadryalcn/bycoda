@@ -206,3 +206,31 @@ more than `UNWRITTEN_REVISION_LIMIT` revisions ahead of SQLite: the save past it
 writes first and is refused when that write fails. Crash recovery skips
 `RECOVERY_REVISION_GAP` revisions and restamps every block, so a reader that saw
 lost revisions reloads. A crash mid-command may lose unwritten live output.
+
+## Conversations message and start each other (2026-12-03)
+
+> tamam işte genelde model farkediyor. geri dönmesine gerek yok. Döngü sınırınada gerek kalmz böylece. chatte AI tarafından yazılan mesajlar ayrıca belli olması gerekiyor. Transacriptte anlayabilmemiz lazım yani.
+
+> tıklayınca yazan session a gidebilmemiz gerekiyor. bence onaya gerek yok. [...] benim istememe gerekte yok yeni bir sohbetde uygun görüyorsa açabilir bence sıfır bir session. işi dağıtabilmesi de gerekiyor çünkü.
+
+Implementation interpretation. A coding session sends `sessions.message` and starts a
+conversation with `sessions.start` without the owner's approval. The one authority
+rule is that the other conversation never runs with more access or folders than the
+sender; the Host saves that as the message's limit and checks it again wherever the
+message reaches a provider. No result returns to the sender and no loop or rate limit
+exists. The transcript names the writing conversation and opens it; the provider is
+told in one line that the owner did not write the text. The Assistant Room keeps its
+own approval for `sessions.message`, and Operator now covers session folder changes
+only.
+
+## Coding sessions reach other projects (2026-12-03)
+
+The owner extended the conversation tools to other visible projects on the same
+Host and kept the rule that “the other conversation never runs with more access
+or folders than the sender.”
+Coding sessions discover projects through the desktop's current privacy-filtered
+directory. The destination's project folder comes from that directory and the
+sender's limit still applies to runtime mode and extra folders. The Host checks
+desktop visibility again before queueing, steering or creating a conversation.
+An unavailable directory closes cross-project access. Existing owner review for
+messages above the sender's authority identifies the destination project.

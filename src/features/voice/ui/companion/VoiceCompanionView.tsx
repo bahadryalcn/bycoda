@@ -53,7 +53,7 @@ import { VoiceTargetChip } from "./VoiceTargetChip";
 import { VoiceTargetMenu } from "./VoiceTargetMenu";
 import type { VoiceChatTurn, VoiceCompanionStatus as Status } from "./voiceCompanionTypes";
 import parts from "./VoiceCompanionParts.module.css";
-import { callArtworkState, type VoiceCallPhase } from "./voiceCallArtwork";
+import { callArtworkState } from "./voiceCallArtwork";
 
 export type VoiceCompanionViewProps = {
   compact: boolean;
@@ -67,7 +67,6 @@ export type VoiceCompanionViewProps = {
   workPanelToggleRef?: RefObject<HTMLButtonElement | null>;
   onToggleFullScreen?: () => void;
   status: Status;
-  phase?: VoiceCallPhase;
   /** The drag handle: the orb in compact mode, the grip when expanded. */
   handle: ReactNode;
   /** Pointer handlers that let the whole header, not only the handle, move the panel. */
@@ -191,12 +190,7 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
   const detailsId = useId();
   const workPanelId = useId();
   const workPanelShown = p.showWorkPanel ?? Boolean(p.workPanel);
-  const artwork = callArtworkState(
-    p.status,
-    p.visualState,
-    p.phase,
-    p.toolActivities.some((entry) => entry.state === "running"),
-  );
+  const artwork = callArtworkState(p.status, p.visualState);
   const drawerMotion = motionAttributes(
     {
       enter: canShowDrawers && workPanelShown && !details ? "right" : undefined,

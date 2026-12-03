@@ -53,6 +53,10 @@ const features: Record<string, string[]> = {
     "caixa de entrada",
     "受信箱",
     "收件箱",
+    "jira",
+    "github",
+    "issue",
+    "issues",
   ],
   archive: [
     "archive",

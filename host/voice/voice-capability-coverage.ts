@@ -1,3 +1,5 @@
+import { PROJECT_VOICE_DEVICE_ACTIONS } from "../../src/shared/model/voiceToolScope";
+
 /** Audited boundaries, not permission grants or claims of installed acceptance. */
 export const VOICE_CAPABILITY_COVERAGE: Record<
   string,
@@ -81,10 +83,9 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "Exact native approval and the owner's per-app approval retained. Human input (key chords via press, scroll, hover, drag, window focus) uses the same gate; Alt+F4 and Win+L, free mouse coordinates, held keys, window resize/move/minimize, system surfaces and notifications are unavailable.",
   },
   devices: {
-    tools: ["devices.list"],
-    sessionOnly: ["devices.preview"],
+    tools: ["devices.list", ...PROJECT_VOICE_DEVICE_ACTIONS],
     remaining:
-      "Host simulator/emulator list only; a connected machine's devices, preview and control need a focused session and device control gates.",
+      "Device actions use the current project's Host and retain the owner switch and lease gates. Connected machines require a focused session.",
   },
   devServers: {
     tools: ["devServers.list", "devServers.start"],
@@ -148,13 +149,16 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "inbox.reviewContext",
       "inbox.result",
       "inbox.providers.connections",
+      "inbox.providers.status",
+      "inbox.providers.list",
       "inbox.jira.boards",
       "inbox.jira.board",
       "inbox.jira.transitions",
       "inbox.jira.transition",
       "inbox.jira.move",
     ],
-    remaining: "External writes retain native review and durable operation receipts.",
+    remaining:
+      "Global Inbox uses native visible-project discovery and saved Jira visibility. Follow-up calls use pinned records or Jira board snapshots. External writes retain native review and durable operation receipts.",
   },
   liveStream: {
     tools: [],
@@ -300,9 +304,9 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "Saved server identity, exact native confirmation and status recovery retained; Room inventory changes require current inventory revision.",
   },
   stewards: {
-    tools: [],
-    sessionOnly: ["stewards.list", "stewards.runNow"],
-    remaining: "Session-scoped scheduler authority retained.",
+    tools: ["stewards.list", "stewards.get", "stewards.runNow"],
+    remaining:
+      "Project threads read stewards and run one with native review of its stored settings, version and durable receipt; auto-start/auto-merge stewards and any steward change stay with the owner or a focused session.",
   },
   sync: {
     tools: ["sync.status"],
@@ -319,11 +323,13 @@ export const VOICE_CAPABILITY_COVERAGE: Record<
       "tasks.queue.pause",
       "tasks.review.recheck",
       "tasks.reorder",
+      "tasks.notes.read",
+      "tasks.notes.resolve",
       // The one create call for a task, an epic or a repeat (project threads only).
       "work.compose",
     ],
     remaining:
-      "No auto-merge or publication; exact reviewed global execution settings. work.compose stays in the thread's project with a pool model and native review of the exact draft; a scheduled Room run tracks the composed task, epic or repeat as its own child for Stop. Deletion, transfer, queue changes and review recheck use the same native review, task versions and durable receipts as other Room work writes.",
+      "No auto-merge or publication; exact reviewed global execution settings. work.compose stays in the thread's project with a pool model and native review of the exact draft; a scheduled Room run tracks the composed task, epic or repeat as its own child for Stop. Deletion, transfer, queue changes and review recheck use the same native review, task versions and durable receipts as other Room work writes. Resolving a review note is natively reviewed with the exact note and task version.",
   },
   terminals: {
     tools: ["terminals.list", "terminals.write"],

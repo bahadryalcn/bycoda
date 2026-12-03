@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { monotonicNow } from "../../src/shared/lib/time/timestamps";
-import { voiceGlobalToolAllowed } from "../../src/shared/model/voiceToolScope";
+import {
+  projectVoiceDeviceAction,
+  voiceExternalMcpAction,
+  voiceGlobalToolAllowed,
+  voiceRoomInboxAction,
+} from "../../src/shared/model/voiceToolScope";
+import { callThreadExternalMcp } from "../conversation/conversation-thread-mcp-tools";
 import { isAssistantObservationAction } from "../assistant/observations/assistant-observation-tools";
 import { isRoomNotebookAction } from "../assistant/room/assistant-room-notebook";
 import { isRoomFileAction } from "../assistant/room/assistant-room-files";
@@ -8,6 +14,9 @@ import { listHostDevices } from "../assistant/room/assistant-room-app-reads";
 import { isRoomFolderAction } from "../assistant/folders/assistant-folder-schemas";
 import { isGlobalFolderFileWrite } from "../assistant/folders/assistant-folder-tools";
 import { isGlobalRuntimeRead } from "../conversation/conversation-management-runtime";
+import { isHostWideRuntimeRead } from "../conversation/conversation-runtime-read-tools";
+import { assertAgentDevicesEnabled } from "../devices/device-agent-access";
+import { assistantThreadLeaseOwner } from "../devices/lease-holder";
 import {
   assistantModelPoolSource,
   callModelPoolTool,
@@ -41,6 +50,7 @@ async function dispatchVoiceTools(
     | "roomNotebook"
     | "roomFiles"
     | "deviceHost"
+    | "devicePreviews"
     | "conversationManagementRuntime"
     | "conversationDesktop"
     | "conversationDesktopControl"
@@ -49,6 +59,8 @@ async function dispatchVoiceTools(
     | "withRoomProjectScope"
     | "conversationAccess"
     | "runtimeLogAccess"
+    | "mcpHub"
+    | "conversationRuntimeReads"
   >,
   request: Pick<
     HttpToolRequest,
@@ -153,6 +165,8 @@ async function dispatchVoiceTools(
     });
   }
   log.stage = "dispatch";
+  if (call.family === "conversation" && projectVoiceDeviceAction(call.action) && !call.projectId)
+    throw new Error("Open the device operation in a project voice conversation.");
   if (
     !call.projectId &&
     (call.family === "social" ||
@@ -410,6 +424,49 @@ async function dispatchVoiceTools(
       family: call.family,
       action: call.action,
     });
+    if (call.family === "conversation" && voiceRoomInboxAction(call.action)) {
+      const admission = {
+        environmentId: dependencies.engine.store.environmentId,
+        deviceHash: request.tokenHash,
+        authorized: authorizeGlobal,
+      };
+      const requestId =
+        call.requestId ??
+        (call.action !== "inbox.result" && typeof call.input.requestId === "string"
+          ? call.input.requestId
+          : randomUUID());
+      const output = await dependencies.assistantPorts.roomManagement!(
+        {
+          threadId: call.threadId!,
+          family: "conversation",
+          action: call.action,
+          input: call.input,
+          requestId,
+        },
+        admission,
+      );
+      const send = () =>
+        request.endResult(output.value, async () => {
+          if (!(await authorizeGlobal())) throw new Error("Native owner authority revoked.");
+        });
+      const proofs = output.contributorProjects ?? [];
+      if (proofs.length) {
+        request.voiceDisclosure?.bindProjectProofs(proofs);
+        await dependencies.assistantPorts.withRoomProjectDisclosure!(
+          call.threadId!,
+          proofs.map((proof) => proof.projectId),
+          admission,
+          async (valid) => {
+            if (!valid()) throw new Error("Room project scope revoked.");
+            await send();
+          },
+          proofs,
+        );
+      } else {
+        await send();
+      }
+      return true;
+    }
     if (call.family === "social") {
       if (call.accountId)
         request.result = await dependencies.executeAccountSocial(
@@ -454,9 +511,11 @@ async function dispatchVoiceTools(
         },
         authorizeGlobal,
       );
-    else if (call.action === "devices.list")
+    else if (call.action === "devices.list") {
+      // The owner's "agents may use devices" switch gates voice like every other agent path.
+      await assertAgentDevicesEnabled(dependencies.engine.store);
       request.result = await listHostDevices(dependencies.deviceHost, call.input, authorizeGlobal);
-    else if (isDesktopControlConversationTool(call.action))
+    } else if (isDesktopControlConversationTool(call.action))
       request.result = await dependencies.conversationDesktopControl.call(
         call.action,
         call.input,
@@ -479,11 +538,30 @@ async function dispatchVoiceTools(
         },
         authorizeGlobal,
       );
+    else if (isHostWideRuntimeRead(call.action))
+      request.result = await dependencies.conversationRuntimeReads.hostRead(
+        call.action,
+        call.input,
+        authorizeGlobal,
+      );
     else if (isModelPoolConversationTool(call.action))
       request.result = await callModelPoolTool(
         call.action,
         call.input,
         assistantModelPoolSource(dependencies.assistant),
+      );
+    else if (voiceExternalMcpAction(call.action))
+      request.result = await callThreadExternalMcp(
+        dependencies,
+        call.action,
+        call.input,
+        {
+          kind: "assistant-thread",
+          threadId: call.threadId!,
+          environmentId: dependencies.engine.store.environmentId,
+        },
+        undefined,
+        authorizeGlobal,
       );
     else if (call.action === "tools.list")
       request.result = {
@@ -564,15 +642,22 @@ async function dispatchVoiceTools(
           ? call.input.operationId
           : undefined;
     const readOnly =
+      (projectVoiceDeviceAction(call.action) &&
+        ["devices.preflight", "devices.capture"].includes(call.action)) ||
       /(?:^|\.)(?:list|get|read|status|search|describe|inspect|runs|schema|sources)$/.test(
         call.action,
       );
     if (!call.requestId && !inputRequestId && !readOnly)
       throw new Error("A stable Room operation identity is required.");
     const requestId = call.requestId ?? inputRequestId ?? randomUUID();
+    const deviceSignal =
+      call.family === "conversation" && projectVoiceDeviceAction(call.action)
+        ? dependencies.assistant.roomActions.effectSignal()
+        : undefined;
     // Normal completion retires the socket too. Preserve authority
     // through final lease settlement while rejecting premature close.
     const authorized = async () =>
+      !deviceSignal?.aborted &&
       (!request.response.destroyed || request.response.writableFinished) &&
       !!(await dependencies.engine.store.authenticated(ownerToken));
     const qualifiedCall = {
@@ -614,6 +699,14 @@ async function dispatchVoiceTools(
         log.stage = "writing-result";
         await request.endResult(output.value, async () => {
           if (!(await authorized())) throw new Error("Native owner authority revoked.");
+          if (deviceSignal) await assertAgentDevicesEnabled(dependencies.engine.store);
+          if (call.action === "devices.preview" || call.action === "devices.preview.status") {
+            const original = dependencies.devicePreviews.resultAuthority(
+              (output.value as { id: string }).id,
+              assistantThreadLeaseOwner(call.threadId!),
+            );
+            if (!(await original())) throw new Error("Preview authority expired.");
+          }
         });
         if (!request.response.writableFinished)
           await new Promise<void>((resolve, reject) => {

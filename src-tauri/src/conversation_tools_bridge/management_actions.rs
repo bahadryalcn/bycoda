@@ -85,6 +85,8 @@ pub(crate) const MANAGEMENT_APPROVAL_ACTIONS: &[&str] = &[
     "tasks.queue.pause",
     "tasks.review.recheck",
     "tasks.reorder",
+    "tasks.notes.resolve",
+    "stewards.runNow",
     "work.compose",
     "epics.create",
     "epics.replan",

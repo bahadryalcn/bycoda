@@ -143,6 +143,8 @@ export const SessionSummarySchema = z.strictObject({
   id: IdentifierSchema,
   delegationParent: DelegationParentSchema.nullable().optional(),
   backgroundOwner: BackgroundOwnerSchema.optional(),
+  /** The conversation that started this one, by id. */
+  startedBy: IdentifierSchema.optional(),
   title: z.string(),
   harness: SessionProviderSchema,
   providerHistory: z

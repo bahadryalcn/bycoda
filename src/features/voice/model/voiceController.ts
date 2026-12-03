@@ -45,14 +45,17 @@ function text(value: unknown, name: string, optional = false): string | undefine
 }
 
 /** Tools are executed against captured identities, never a later selected tab. */
-/** File and run tools reach the owner's Assistant folders only with an explicit `root`;
- * without one they stay on the captured project like before folders existed. */
+/** File status uses the same root as the original operation. */
 function projectRooted(args: Record<string, unknown>, action: string) {
   if (args.family !== "conversation") return false;
   if (action !== "commands.run" && (!action.startsWith("files.") || action === "files.roots"))
     return false;
   const input = args.input as Record<string, unknown> | undefined;
-  return input?.root === undefined;
+  const operation =
+    action === "files.operation.status"
+      ? (input?.originalInput as Record<string, unknown> | undefined)
+      : input;
+  return operation?.root === undefined;
 }
 
 export function createVoiceController(read: () => VoiceControllerPorts) {

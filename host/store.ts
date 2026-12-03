@@ -12,6 +12,7 @@ import {
   decodeDelegationParent,
   sessionBackgroundOwner,
   DELEGATION_PARENT_KEY,
+  STARTED_BY_KEY,
 } from "../src/shared/model/host-contracts/delegation";
 import { checkpointWrites } from "./storage/checkpoint-writes";
 import { prefetchColdSession } from "./storage/cold-session-read";
@@ -3851,6 +3852,9 @@ export function summary(value: HostSession): HostSessionSummary {
     ...(sessionBackgroundOwner(value.session)
       ? { backgroundOwner: sessionBackgroundOwner(value.session) }
       : {}),
+    ...(value.session.modelSettings?.[STARTED_BY_KEY]
+      ? { startedBy: value.session.modelSettings[STARTED_BY_KEY] }
+      : {}),
     ...(value.session.orchestrationLeadId
       ? { orchestrationLeadId: value.session.orchestrationLeadId }
       : {}),
@@ -3914,6 +3918,9 @@ function summaryFromBlocks(value: HostSession): HostSessionSummary {
     ...sessionAttentionSummary(value),
     linkedWorkItem: value.session.linkedWorkItem,
     needsInput: sessionNeedsInput(value.session),
+    ...(value.session.modelSettings?.[STARTED_BY_KEY]
+      ? { startedBy: value.session.modelSettings[STARTED_BY_KEY] }
+      : {}),
     draft: value.session.blocks.some((block) => block.role === "user" && block.draft),
   };
 }

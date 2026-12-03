@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { beginOperatorRun } from "../operator/operator-grant";
 import { recordSessionCaller } from "../sessions/session-caller";
+import { HostStore } from "../store";
+import { assertOperatorLimit } from "../operator/operator-limit";
+import { newSession, type RuntimeMode } from "../../src/features/sessions/model/session";
 import { createManagementRuntime, sessionFullAccessCoversInbox } from "./management";
 
 type Dependencies = Parameters<typeof createManagementRuntime>[0];
@@ -182,6 +185,194 @@ describe("management approval in a coding session", () => {
       );
     }
   });
+
+  it("sends a message within the sender's own access without the prompt, and asks above it", async () => {
+    const store = new HostStore(":memory:");
+    vi.spyOn(store, "project").mockResolvedValue({ cwd: "/repo" } as never);
+    const call = vi.fn(async () => ({ approved: false, operationHash: "a".repeat(64) }));
+    const access: Record<string, string> = {
+      s: "auto",
+      lower: "supervised",
+      higher: "full-access",
+    };
+    const approve = createManagementRuntime({
+      crews: {},
+      assistant: { request: vi.fn(), profile: async () => ({ criticalExclusions: [] }) },
+      engine: { store },
+      featureSession: async (id: string) => ({
+        projectId: "p",
+        status: "idle",
+        session: { id, cwd: "/repo", runtimeMode: access[id], modelSettings: {}, blocks: [] },
+      }),
+      conversationDesktop: { call },
+    } as unknown as Dependencies).approveManagementOperation;
+    const message = (sessionId: string, requestId: string) =>
+      operation("sessions.message", { requestId, sessionId, text: "Please check" });
+    try {
+      await expect(approve(message("lower", "a"), session, async () => true)).resolves.toEqual({
+        ...autoApproved,
+        approvedBy: "sessionAccess",
+      });
+      await expect(approve(message("lower", "b"), session, async () => false)).rejects.toThrow(
+        "Conversation authority revoked.",
+      );
+      expect(call).not.toHaveBeenCalled();
+      // More access than the sender, and every other action: the owner decides.
+      for (const op of [
+        message("higher", "c"),
+        operation("sessions.cancel", { requestId: "d", sessionId: "lower", runId: "run" }),
+      ])
+        await expect(approve(op, session, async () => true)).resolves.toMatchObject({
+          approved: false,
+        });
+      expect(call).toHaveBeenCalledTimes(2);
+    } finally {
+      await store.close();
+    }
+  });
+});
+
+it.each([
+  "deliver",
+  "locked before approval",
+  "locked before queue",
+  "locked before steer",
+  "command",
+  "higher access",
+  "room",
+] as const)("handles a cross-project message when state is %s", async (state) => {
+  const store = new HostStore(":memory:");
+  const source = { id: "p", cwd: "/repo", name: "Source" };
+  const target = { id: "other", cwd: "/other", name: "Destination" };
+  vi.spyOn(store, "project").mockImplementation(async (id) => (id === "p" ? source : target));
+  let visibilityReads = 0;
+  const call = vi.fn(async (action: string) => {
+    if (action !== "organization.visibleProjects") return { approved: false };
+    visibilityReads++;
+    const visible =
+      state !== "locked before approval" &&
+      (!["locked before queue", "locked before steer"].includes(state) || visibilityReads === 1);
+    return {
+      coverage: "visible-desktop-projects",
+      environmentId: store.environmentId,
+      items: visible ? [{ cwd: target.cwd, name: target.name }] : [],
+      total: visible ? 1 : 0,
+      nextOffset: null,
+    };
+  });
+  const senderMode: RuntimeMode = state === "command" ? "full-access" : "auto";
+  const targetMode: RuntimeMode = state === "higher access" ? "full-access" : "supervised";
+  const targetSession = {
+    ...newSession("codex", target.cwd),
+    id: "target",
+    runtimeMode: targetMode,
+  };
+  const queue = { messages: [] };
+  const update = vi.fn(async () => queue);
+  const steer = vi.fn(async () => {
+    throw new Error("No steer expected");
+  });
+  const runtime = createManagementRuntime({
+    crews: {},
+    assistant: { request: vi.fn(), profile: async () => ({}) },
+    engine: {
+      store,
+      command: steer,
+      withMessageAuthor: (_author: unknown, work: () => unknown) => work(),
+    },
+    featureSession: async (id: string) =>
+      id === "target"
+        ? {
+            projectId: target.id,
+            status: state === "locked before steer" ? "running" : "idle",
+            runId: "run",
+            session: targetSession,
+          }
+        : {
+            projectId: source.id,
+            status: "running",
+            session: { ...newSession("codex", source.cwd), id, runtimeMode: senderMode },
+          },
+    sessionQueues: { get: async () => queue, update },
+    localSessionReference: async () => undefined,
+    conversationDesktop: { call },
+  } as unknown as Dependencies);
+  const input = {
+    requestId: "message",
+    sessionId: "target",
+    text: state === "command" ? "/review" : "Review results",
+    mode: state === "locked before steer" ? "steer" : "queue",
+  };
+  try {
+    if (state === "room") {
+      const room = {
+        kind: "assistant-thread",
+        threadId: "room",
+        projectId: source.id,
+        provider: "assistant",
+      } as const;
+      await expect(
+        runtime.approveManagementOperation(
+          operation("sessions.message", input),
+          room,
+          async () => true,
+        ),
+      ).resolves.toEqual({ approved: false });
+      expect(call).toHaveBeenCalledOnce();
+      expect(call.mock.calls[0]?.[0]).toBe("management.write.authorize");
+      return;
+    }
+    const result = await runtime.conversationManagement.call(
+      "sessions.message",
+      input,
+      session,
+      async () => true,
+    );
+    expect(steer).not.toHaveBeenCalled();
+    if (state === "deliver") {
+      expect(result).toMatchObject({
+        state: "completed",
+        approvedBy: "sessionAccess",
+        result: { delivery: "queued" },
+      });
+      expect(visibilityReads).toBe(2);
+      expect(update).toHaveBeenCalledOnce();
+      const author = {
+        kind: "conversation",
+        id: session.sessionId,
+        name: "Source",
+        reason: "message",
+        operationId: input.requestId,
+      } as const;
+      await expect(
+        assertOperatorLimit(
+          store,
+          { ...targetSession, runtimeMode: "full-access" },
+          input.text,
+          author,
+        ),
+      ).rejects.toThrow("more access");
+    } else {
+      expect(update).not.toHaveBeenCalled();
+      if (state === "command" || state === "higher access") {
+        expect(call).toHaveBeenCalledWith(
+          "management.write.authorize",
+          expect.anything(),
+          source.cwd,
+          { ...session, targetProjectCwd: target.cwd },
+          expect.any(Function),
+        );
+        expect(result).toMatchObject({ state: "failed", error: "Native owner approval required." });
+      } else {
+        expect(result).toMatchObject({
+          error: expect.stringContaining("Project is not reachable"),
+        });
+        expect(visibilityReads).toBe(state === "locked before approval" ? 1 : 2);
+      }
+    }
+  } finally {
+    await store.close();
+  }
 });
 
 describe("inbox writes in a Full access coding session", () => {

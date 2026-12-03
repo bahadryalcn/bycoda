@@ -228,7 +228,15 @@ comparing bounding boxes.
   `headless.close` without an untrusted-output warning.
 - **Rule:** Assert the current discovery commands on the runtime channel that
   carries them. When removing shared guidance, check affected action descriptions
-  for warnings that still apply.
+  for warnings that still apply. Keep new action descriptions specific enough to
+  pass the catalog's 100-character minimum, including the action name.
+
+### Coding-session inventory compared with the general catalog
+
+- **What happened:** The advisor discovery test used the general catalog as its
+  expected passive tool set. It omitted the new coding-session project list.
+- **Rule:** Build expected discovery from the caller's catalog and role. Cover
+  the coding-session and Room inventories separately when adding scoped tools.
 
 ### Asserting before background work finishes
 

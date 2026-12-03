@@ -33,9 +33,11 @@ fn digest(value: &Value) -> Result<String, String> {
     ))
 }
 fn key(environment: &str, thread: &str, project: &str, request_id: &str) -> Result<String, String> {
-    if [environment, thread, project, request_id]
+    if [environment, thread, request_id]
         .iter()
         .any(|v| v.is_empty() || v.len() > 300 || v.contains('\0'))
+        || project.len() > 300
+        || project.contains('\0')
     {
         return Err("Invalid workspace receipt identity".into());
     }

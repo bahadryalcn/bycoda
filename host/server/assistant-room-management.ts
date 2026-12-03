@@ -4,6 +4,12 @@ import {
   isModelPoolConversationTool,
 } from "../conversation/conversation-model-pool-source";
 import { createHash } from "node:crypto";
+import {
+  projectVoiceDeviceAction,
+  voiceExternalMcpAction,
+} from "../../src/shared/model/voiceToolScope";
+import { callRoomDevice, roomDeviceAuthority } from "../assistant/room/assistant-room-devices";
+import { callThreadExternalMcp } from "../conversation/conversation-thread-mcp-tools";
 import { sessionConversationPage } from "../../src/features/agent-app/model/sessionConversation";
 import { conversationSessionPage } from "../../src/shared/model/conversationSessionPage";
 import {
@@ -50,6 +56,7 @@ import {
   validateRoomWorkspaceAction,
 } from "../assistant/room/assistant-room-workspace";
 import { isGlobalRuntimeRead } from "../conversation/conversation-management-runtime";
+import { isHostWideRuntimeRead } from "../conversation/conversation-runtime-read-tools";
 import { isDesktopControlConversationTool } from "../conversation/conversation-desktop-control-tools";
 import {
   isManagementAction,
@@ -67,6 +74,9 @@ import {
   requestLiveStreamStreamApproval,
 } from "../live-stream/tools";
 import { hostInbox } from "../notes/host-inbox";
+import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
+import { remainingVoiceCallBudgetMs, runWithVoiceCallBudget } from "../voice/voice-call-budget";
+import { VoiceToolError } from "../voice/voice-tool-error";
 import { prepareVoiceToolDispatch } from "../voice/voice-tools";
 import type { createAssistantRoomRuntime } from "./assistant-room";
 import type { ServerBindings } from "./bindings";
@@ -116,6 +126,7 @@ export function registerRoomManagement(
     | "roomDevServers"
     | "conversationProject"
     | "deviceHost"
+    | "devicePreviews"
     | "logMonitors"
     | "roomSessions"
     | "assistantWorkspaceOwner"
@@ -132,6 +143,8 @@ export function registerRoomManagement(
     | "tasks"
     | "epics"
     | "automations"
+    | "mcpHub"
+    | "conversationRuntimeReads"
   >,
   ports: Ports,
 ) {
@@ -273,12 +286,103 @@ export function registerRoomManagement(
             delegated.release();
           }
         }
+        if (call.family === "conversation" && isHostWideRuntimeRead(call.action)) {
+          // A project thread only adds provenance; the read itself is Host-wide.
+          if (call.projectId)
+            return dependencies.withRoomProjectScope(call, authorized, () =>
+              dependencies.conversationRuntimeReads.hostRead(call.action, call.input, authorized),
+            );
+          return dependencies.conversationRuntimeReads.hostRead(
+            call.action,
+            call.input,
+            authorized,
+          );
+        }
         if (!call.projectId) {
           const principal: GlobalManagementPrincipal = {
             kind: "assistant-thread",
             threadId: call.threadId,
             environmentId: dependencies.engine.store.environmentId,
           };
+          if (isRoomInboxAction(call.action))
+            return ports.roomInbox.call(
+              call.action,
+              call.input,
+              {
+                environmentId: principal.environmentId,
+                threadId: call.threadId,
+                deviceHash: admission.deviceHash,
+              },
+              call.requestId,
+              authorized,
+            );
+          if (call.action === "inbox.providers.status") return roomInboxProviderStatus();
+          if (call.action === "inbox.list") {
+            const directory = (await dependencies.conversationDesktop.callAssistantThread(
+              "organization.read",
+              { offset: 0, limit: 100 },
+              principal,
+              authorized,
+              { signal: AbortSignal.timeout(15_000) },
+            )) as { items?: { cwd?: string }[]; nextOffset?: number | null };
+            if (!Array.isArray(directory.items))
+              throw new Error("Room Inbox project visibility is unavailable.");
+            const paths = new Set(directory.items.map((item) => item.cwd));
+            const projects = (await dependencies.engine.store.projects()).filter((project) =>
+              paths.has(project.cwd),
+            );
+            const [tasks, epics, automations] = await Promise.all([
+              dependencies.tasks.list(),
+              dependencies.epics.list(),
+              dependencies.automations.list(),
+            ]);
+            const items = [];
+            let scannedProjects = 0;
+            const budgetMs = Math.min(15_000, remainingVoiceCallBudgetMs() ?? 15_000);
+            const startedAt = monotonicNow();
+            for (const project of projects.slice(0, 8)) {
+              const remaining = budgetMs - elapsedSince(startedAt);
+              if (remaining <= 0) break;
+              try {
+                const projectItems = await runWithVoiceCallBudget(
+                  () =>
+                    dependencies.withRoomProjectScope(
+                      { ...call, projectId: project.id },
+                      authorized,
+                      async () =>
+                        hostInbox(
+                          {
+                            sessions: (await dependencies.projectSessionList(project.id)).list,
+                            tasks,
+                            epics,
+                            automations,
+                            threads: [],
+                          },
+                          project.id,
+                        ).items,
+                    ),
+                  remaining,
+                );
+                items.push(...projectItems);
+                scannedProjects++;
+              } catch (error) {
+                if (!(error instanceof VoiceToolError) || error.code !== "DESKTOP_RELAY_TIMEOUT")
+                  throw error;
+                break;
+              }
+            }
+            items.sort((a, b) => b.updatedAt - a.updatedAt);
+            return {
+              ...managementPage(items, call.input),
+              scope: "host-attention",
+              socialIncluded: false,
+              externalProviderInboxAvailable: false,
+              coverage: {
+                scannedProjects,
+                partial: scannedProjects < projects.length || directory.nextOffset != null,
+              },
+            };
+          }
           if (isLiveStreamConversationTool(call.action))
             return await callLiveStreamConversationTool(
               dependencies.liveStream,
@@ -328,6 +432,15 @@ export function registerRoomManagement(
               call.action,
               call.input,
               assistantModelPoolSource(dependencies.assistant),
+            );
+          if (voiceExternalMcpAction(call.action))
+            return callThreadExternalMcp(
+              dependencies,
+              call.action,
+              call.input,
+              principal,
+              undefined,
+              authorized,
             );
           if (call.action === "tools.selfCheck")
             return roomToolSelfCheck(call.input, undefined, {
@@ -426,6 +539,22 @@ export function registerRoomManagement(
               principal,
             );
           });
+        }
+        if (voiceExternalMcpAction(call.action)) {
+          // The capture is released before the call: an owner approval may stay open for minutes.
+          const cwd = await dependencies.withRoomProjectScope(
+            call,
+            authorized,
+            async (_valid, source) => source.projectCwd,
+          );
+          return callThreadExternalMcp(
+            dependencies,
+            call.action,
+            call.input,
+            principal,
+            cwd,
+            authorized,
+          );
         }
         if (isRoomBrowserAction(call.action))
           return dependencies.withRoomProjectScope(call, authorized, async (valid, captured) => {
@@ -528,7 +657,51 @@ export function registerRoomManagement(
               authorized,
             ),
           );
-        if (isRoomAppRead(call.action))
+        if (call.family === "conversation" && projectVoiceDeviceAction(call.action)) {
+          const action = call.action;
+          const signal = dependencies.assistant.roomActions.effectSignal();
+          const enabled = () => assertAgentDevicesEnabled(dependencies.engine.store);
+          await enabled();
+          return dependencies.withRoomProjectScope(call, authorized, async (valid, captured) => {
+            const source = {
+              threadId: call.threadId,
+              projectId: principal.projectId,
+              projectCwd: captured.projectCwd,
+              signal,
+            };
+            const durable = roomDeviceAuthority(source, {
+              outsideScope: (work) => dependencies.engine.store.db.outsideScope(work),
+              current: () => dependencies.visibilityAdmission.currentIdentity(captured),
+              thread: (id) => dependencies.assistant.threadBinding(id),
+              project: (id) => dependencies.engine.store.project(id),
+              visible: (check) =>
+                dependencies.roomVisibleProject(
+                  source.projectId,
+                  source.threadId,
+                  {
+                    environmentId: admission.environmentId,
+                    deviceHash: captured.deviceHash,
+                    authorized: check,
+                  },
+                  captured.deviceHash,
+                ),
+              enabled,
+              allowed: () => dependencies.assistant.roomActions.allowed(call),
+            });
+            return callRoomDevice(
+              dependencies.deviceHost,
+              dependencies.devicePreviews,
+              action,
+              call.input,
+              source,
+              async () => valid() && (await authorized()) && valid(),
+              durable,
+            );
+          });
+        }
+        if (isRoomAppRead(call.action)) {
+          if (call.action === "devices.list")
+            await assertAgentDevicesEnabled(dependencies.engine.store);
           return dependencies.withRoomProjectScope(call, authorized, (valid, captured) =>
             callRoomAppRead(
               {
@@ -543,6 +716,7 @@ export function registerRoomManagement(
               async () => valid() && (await authorized()) && valid(),
             ),
           );
+        }
         if (isRoomSessionAction(call.action)) {
           const input = validateRoomSessionAction(call.action, call.input, call.requestId);
           return dependencies.roomSessions.call(
@@ -817,15 +991,9 @@ export function registerRoomManagement(
             };
           });
         if (call.action === "inbox.providers.status")
-          return dependencies.withRoomProjectScope(call, authorized, async () => {
-            return {
-              state: "unknown",
-              supportedProviders: ["github", "jira"],
-              credentialsChecked: false,
-              reason:
-                "Call inbox.providers.connections for per-provider connection state. Provider discovery verifies the current Native account and saved visibility. Supply an explicit provider to inbox.providers.list; keep its accountProof for follow-up operations. Jira boards use inbox.jira.* without discovery.",
-            };
-          });
+          return dependencies.withRoomProjectScope(call, authorized, async () =>
+            roomInboxProviderStatus(),
+          );
         if (isRoomInboxAction(call.action))
           return dependencies.withRoomProjectScope(call, authorized, async (valid, source) =>
             ports.roomInbox.call(
@@ -880,6 +1048,17 @@ export function registerRoomManagement(
       call,
       dependencies.engine.store.environmentId,
       () => dispatch(call, ownedAdmission),
+      call.family === "conversation" && ["devices.start", "devices.boot"].includes(call.action),
     );
+  };
+}
+
+function roomInboxProviderStatus() {
+  return {
+    state: "unknown",
+    supportedProviders: ["github", "jira"],
+    credentialsChecked: false,
+    reason:
+      "Call inbox.providers.connections to check connections. Supply github or jira to inbox.providers.list and keep its accountProof for follow-up operations. Read a Jira board to obtain its snapshotId.",
   };
 }

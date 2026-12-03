@@ -26,6 +26,7 @@ import {
 } from "../sessions/session-authority";
 import type { HostDomainContext } from "../domains/context";
 import type { RealtimeSecret } from "./voice";
+import { VoiceToolError, voiceToolErrorDetails } from "./voice-tool-error";
 
 /** Long-poll bound of `voice.realtime.next`. */
 export const RELAY_NEXT_WAIT_MS = 1_000;
@@ -83,6 +84,33 @@ const VAD_FRAME_MS = (VAD_FRAME / VOICE_RELAY_IN_RATE) * 1000;
 const APPEND_SAMPLES = VOICE_RELAY_OUT_RATE * 5;
 const MAX_TOOL_OUTPUT = 16_000;
 const TRANSCRIPT_MAX = 16_000;
+
+function boundedToolOutput(
+  payload: { status: string; code?: string; requestId?: string; retry?: string },
+  field: "reply" | "error",
+  value: string,
+): string {
+  if (value.length <= MAX_TOOL_OUTPUT) {
+    const output = JSON.stringify({ ...payload, [field]: value });
+    if (output.length <= MAX_TOOL_OUTPUT) return output;
+  }
+  const truncated = (limit: number) =>
+    JSON.stringify({ ...payload, [field]: truncateGraphemes(value, limit, ""), truncated: true });
+  // JSON escaping can expand the text. Find a fitting grapheme prefix, then send a complete object.
+  let output = truncated(0);
+  let low = 1;
+  let high = MAX_TOOL_OUTPUT;
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const candidate = truncated(mid);
+    if (candidate.length > MAX_TOOL_OUTPUT) high = mid - 1;
+    else {
+      output = candidate;
+      low = mid + 1;
+    }
+  }
+  return output;
+}
 
 export type RelayEndReason = Extract<VoiceRelayEvent, { type: "ended" }>["reason"];
 
@@ -287,11 +315,9 @@ class RelaySession {
   }
 
   private instructions(recap = "") {
-    const base = voiceRelayInstructions(
-      this.language,
-      this.settings.persona,
-      this.settings.languageLock,
-    );
+    const base =
+      voiceRelayInstructions(this.language, this.settings.persona, this.settings.languageLock) +
+      "\nWhen a tool fails, explain its error and any recovery step in plain language. Never speak the diagnostic code.";
     return recap ? `${base}\n\n${recap}` : base;
   }
 
@@ -790,13 +816,14 @@ class RelaySession {
       const request = typeof args?.request === "string" ? args.request.trim() : "";
       if (!request || request.length > ASK_ASSISTANT_MAX_REQUEST)
         throw new Error("Say the request again.");
-      output = JSON.stringify({ status: "completed", reply: await this.ask(request) });
+      output = boundedToolOutput({ status: "completed" }, "reply", await this.ask(request));
     } catch (error) {
-      output = JSON.stringify({
-        status: "failed",
-        error:
-          error instanceof Error ? error.message.slice(0, 500) : "The assistant is unavailable.",
-      });
+      const { error: message, ...details } = voiceToolErrorDetails(error);
+      const outcome =
+        error instanceof VoiceToolError && !error.preEffect
+          ? { status: "uncertain", retry: "Read the operation status before retrying." }
+          : { status: "failed" };
+      output = boundedToolOutput({ ...outcome, ...details }, "error", message);
     }
     this.pendingCalls--;
     this.lastConversationAt = this.now();
@@ -806,7 +833,7 @@ class RelaySession {
       item: {
         type: "function_call_output",
         call_id: callId,
-        output: output.slice(0, MAX_TOOL_OUTPUT),
+        output,
       },
     });
     this.continueAfterTools = true;

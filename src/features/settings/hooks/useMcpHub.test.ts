@@ -225,6 +225,23 @@ it("opens the Host URL externally, polls until the state changes, then signs out
   await unmount();
 });
 
+it("leaves a sign-in open in the browser running when the view closes", async () => {
+  mock.remote.mockImplementation(async (_id: string, method: string) => {
+    if (method === "mcp.hub.loading.get")
+      return { policy: policy([]), corrupt: false, servers: [] };
+    if (method === "mcp.oauth.status") return { servers: [{ name: "alpha", state: "none" }] };
+    if (method === "mcp.oauth.start")
+      return { authorizationUrl: "https://auth.example/authorize?state=fixture-state-123456" };
+    return { cancelled: true };
+  });
+  const { unmount } = await mount();
+  await act(async () => hub.signIn("alpha"));
+  expect(hub.waiting).toBe("alpha");
+  // The owner is still signing in on the provider's page; closing the list must not end it.
+  await unmount();
+  expect(gets("mcp.oauth.cancel")).toHaveLength(0);
+});
+
 it("reports a failed start without exposing the cause", async () => {
   mock.remote.mockImplementation(async (_id: string, method: string) => {
     if (method === "mcp.hub.loading.get")

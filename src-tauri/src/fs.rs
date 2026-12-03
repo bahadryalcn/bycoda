@@ -4561,7 +4561,17 @@ fn git_github_work_items_for(
     search: &str,
     limit: u32,
 ) -> Result<Vec<GitHubWorkItem>, String> {
-    git_github_work_items_for_token(root, repo, kind, assigned_to_me, state, search, limit, None)
+    git_github_work_items_for_token(
+        root,
+        repo,
+        kind,
+        assigned_to_me,
+        state,
+        search,
+        limit,
+        None,
+        None,
+    )
 }
 
 pub(crate) fn git_github_work_items_for_token(
@@ -4573,6 +4583,7 @@ pub(crate) fn git_github_work_items_for_token(
     search: &str,
     limit: u32,
     token: Option<&str>,
+    deadline: Option<Instant>,
 ) -> Result<Vec<GitHubWorkItem>, String> {
     let kind = kind.trim();
     if kind != "issue" && kind != "pr" {
@@ -4614,7 +4625,7 @@ pub(crate) fn git_github_work_items_for_token(
     }
     let refs: Vec<&str> = args.iter().map(String::as_str).collect();
     let json = match token {
-        Some(token) => gh_checked_with_token(root, &refs, token)?,
+        Some(token) => gh_checked_with_token_until(root, &refs, token, deadline)?,
         None => gh_checked(root, &refs)?,
     };
     parse_github_work_items(&json, kind, &repo)
@@ -6213,7 +6224,23 @@ pub(crate) fn gh_checked_with_token(
     args: &[&str],
     token: &str,
 ) -> Result<String, String> {
-    gh_run_with_token(root, args, false, Some(token))
+    gh_checked_with_token_until(root, args, token, None)
+}
+
+pub(crate) fn gh_checked_with_token_until(
+    root: &Path,
+    args: &[&str],
+    token: &str,
+    deadline: Option<Instant>,
+) -> Result<String, String> {
+    let timeout = match deadline {
+        Some(deadline) => deadline
+            .checked_duration_since(Instant::now())
+            .ok_or("GitHub Inbox scan time limit reached")?
+            .min(GIT_NETWORK_TIMEOUT),
+        None => GIT_NETWORK_TIMEOUT,
+    };
+    gh_run_with_timeout(root, args, false, Some(token), timeout)
         .map_err(|error| error.replace(token, "[redacted]"))
 }
 
@@ -6250,9 +6277,19 @@ fn gh_run_with_token(
     allow_empty: bool,
     token: Option<&str>,
 ) -> Result<String, String> {
+    gh_run_with_timeout(root, args, allow_empty, token, GIT_NETWORK_TIMEOUT)
+}
+
+fn gh_run_with_timeout(
+    root: &Path,
+    args: &[&str],
+    allow_empty: bool,
+    token: Option<&str>,
+    timeout: Duration,
+) -> Result<String, String> {
     let program = crate::github_cli::gh_program()?;
     let mut cmd = gh_command(&program, root, args, token);
-    let output = output_with_timeout(&mut cmd, GIT_NETWORK_TIMEOUT).map_err(|error| {
+    let output = output_with_timeout(&mut cmd, timeout).map_err(|error| {
         if error.kind() == ErrorKind::NotFound {
             "GitHub CLI (`gh`) is not installed.".to_string()
         } else if error.kind() == ErrorKind::TimedOut {

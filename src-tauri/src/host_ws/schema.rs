@@ -193,11 +193,15 @@ mod tests {
     }
 
     #[test]
-    fn native_secret_and_ssh_authorization_match_the_generated_wire_contract() {
+    fn native_owner_authorization_matches_the_generated_wire_contract() {
         let contracts = Contracts::get().unwrap();
         let method = "native.services.conversation.desktop.authorize";
         let descriptor = &contracts.methods[method];
-        for action in ["secrets.input.authorize", "servers.ssh.execute.permission"] {
+        for action in [
+            "mcp.connection.authorize",
+            "secrets.input.authorize",
+            "servers.ssh.execute.permission",
+        ] {
             let params = json!({"id":"original-request", "action":action});
             assert!(descriptor.params.is_valid(&params), "{action}");
             assert!(contracts.request_valid(&json!({

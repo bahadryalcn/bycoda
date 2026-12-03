@@ -22,6 +22,7 @@ import { getNote, loadNotes, NOTES_CHANGED_EVENT, upsertNote } from "../../../fe
 import { orchestrator } from "../../../features/orchestration/model/orchestration";
 import { sameProjectPath } from "../../../features/projects/model/recents";
 import { isRemoteProjectPath } from "../../../shared/lib/paths";
+import { localHostIdentity } from "../../../features/connections/model/localHostState";
 import {
   remoteSessionActions,
   waitForRemoteSessionActions,
@@ -67,6 +68,42 @@ const READ_ACTIONS = new Set([
   "folders.list",
   "worktrees.list",
 ]);
+
+async function visibleDesktopProjectPage(
+  input: Record<string, unknown>,
+  environmentId: string,
+  sourceThreadId?: string,
+  sessionIsCurrent?: () => boolean,
+) {
+  const { buildMobileProjectDirectory } =
+    await import("../../../features/projects/model/mobileProjectDirectory");
+  if (sessionIsCurrent && !sessionIsCurrent())
+    throw new Error("Project visibility is unavailable for this conversation.");
+  const { offset = 0, limit = 30 } = input;
+  if (
+    Object.keys(input).some((key) => !["offset", "limit"].includes(key)) ||
+    !Number.isSafeInteger(offset) ||
+    Number(offset) < 0 ||
+    !Number.isSafeInteger(limit) ||
+    Number(limit) < 1 ||
+    Number(limit) > 100
+  )
+    throw new Error("Invalid project directory pagination.");
+  const directory = buildMobileProjectDirectory();
+  const lock = getGroupLockView().lock;
+  const projects = directory.projects.filter((project) => !isProjectLockedIn(lock, project.cwd));
+  const start = Number(offset),
+    count = Number(limit);
+  return {
+    environmentId,
+    ...(sourceThreadId !== undefined ? { sourceThreadId } : {}),
+    items: projects.slice(start, start + count).map(({ cwd, name }) => ({ cwd, name })),
+    total: projects.length,
+    nextOffset: start + count < projects.length ? start + count : null,
+    coverage: "visible-desktop-projects",
+  };
+}
+
 export interface AppControlRequestDeps {
   workspaceActions: ReturnType<typeof createVoiceWorkspaceActions>;
   launchQuickSessionRef: MutableRefObject<
@@ -293,11 +330,17 @@ export function useAppControlRequests({
             };
           }
           if (payload.action === "inbox.room.scope") {
+            const valid = () =>
+              targetContext?.valid() ??
+              (!payload.projectId &&
+                !payload.targetProjectCwd &&
+                !disposed &&
+                !getRoomPrivacyStatus().pending &&
+                !getRoomPrivacyStatus().error);
             if (
-              !targetContext ||
               Object.keys(payload.input).some((key) => key !== "revisionOnly") ||
               (payload.input.revisionOnly !== undefined && payload.input.revisionOnly !== true) ||
-              !targetContext.valid() ||
+              !valid() ||
               !(await context.authorize())
             )
               throw new Error("Room Inbox scope authority unavailable.");
@@ -306,7 +349,7 @@ export function useAppControlRequests({
               payload.input.revisionOnly === true
                 ? { revision: readRoomInboxRevision() }
                 : await readRoomInboxScope();
-            if (!targetContext.valid() || !(await context.authorize()))
+            if (!valid() || !(await context.authorize()))
               throw new Error("Room Inbox scope authority changed.");
             return scope;
           }
@@ -385,33 +428,11 @@ export function useAppControlRequests({
             );
           }
           if (payload.action === "organization.read") {
-            const { buildMobileProjectDirectory } =
-              await import("../../../features/projects/model/mobileProjectDirectory");
-            const { offset = 0, limit = 30 } = payload.input;
-            if (
-              Object.keys(payload.input).some((key) => !["offset", "limit"].includes(key)) ||
-              !Number.isSafeInteger(offset) ||
-              Number(offset) < 0 ||
-              !Number.isSafeInteger(limit) ||
-              Number(limit) < 1 ||
-              Number(limit) > 100
-            )
-              throw new Error("Invalid project directory pagination.");
-            const directory = buildMobileProjectDirectory();
-            const lock = getGroupLockView().lock;
-            const projects = directory.projects.filter(
-              (project) => !isProjectLockedIn(lock, project.cwd),
+            return visibleDesktopProjectPage(
+              payload.input,
+              context.environmentId,
+              context.sourceThreadId,
             );
-            const start = Number(offset),
-              count = Number(limit);
-            return {
-              environmentId: context.environmentId,
-              sourceThreadId: context.sourceThreadId,
-              items: projects.slice(start, start + count).map(({ cwd, name }) => ({ cwd, name })),
-              total: projects.length,
-              nextOffset: start + count < projects.length ? start + count : null,
-              coverage: "visible-desktop-projects",
-            };
           }
           throw new Error(
             "This Assistant Room operation is not available without an explicit supported source.",
@@ -432,6 +453,38 @@ export function useAppControlRequests({
           const source = sessionsRef.current.find((session) => session.id === payload.sessionId);
           if (!source) throw new Error("Conversation is not open in this window.");
           if (isChatLocked(source)) throw new Error("Conversation project is locked.");
+          if (payload.action === "organization.visibleProjects") {
+            const { environmentId, projectCwd, sessionId, ...page } = payload.input;
+            if (
+              typeof environmentId !== "string" ||
+              typeof projectCwd !== "string" ||
+              sessionId !== source.id ||
+              !sameProjectPath(source.cwd, projectCwd) ||
+              localHostIdentity()?.environmentId !== environmentId
+            )
+              throw new Error("Project directory source identity mismatch.");
+            if (
+              !(await invoke<boolean>("control_desktop_authorize_effect", {
+                id: payload.id,
+                action: payload.action,
+              }))
+            )
+              throw new Error("Project directory authority revoked.");
+            return visibleDesktopProjectPage(page, environmentId, undefined, () => {
+              const current = sessionsRef.current.find((session) => session.id === source.id);
+              const privacy = getRoomPrivacyStatus();
+              return (
+                !disposed &&
+                !privacy.pending &&
+                !privacy.error &&
+                localHostIdentity()?.environmentId === environmentId &&
+                !!current &&
+                !isRemoteProjectPath(current.cwd) &&
+                sameProjectPath(current.cwd, projectCwd) &&
+                !isChatLocked(current)
+              );
+            });
+          }
           if (
             ["ui.background.apply", "ui.background.read", "ui.background.save"].includes(
               payload.action,

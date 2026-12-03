@@ -67,6 +67,11 @@ function Harness({
 }
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // Pages mount after the loading frame paints; most tests mount them at once.
+  vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => {
+    run(0);
+    return 0;
+  });
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
   vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (
     this: HTMLElement,
@@ -185,6 +190,29 @@ it("mounts an earlier page in two commits and ends on the same window as one com
   expect(
     scroller.querySelector(`[data-transcript-turn="${id}"]`)!.getBoundingClientRect().top,
   ).toBe(0);
+});
+
+it("shows loading before an earlier page mounts and drops it after another navigation", async () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => frames.push(run));
+  const paint = () => act(() => frames.splice(0).forEach((run) => run(0)));
+  render(history(100));
+  const first = api.firstVisibleTurn;
+  await act(() => api.loadEarlier());
+  expect(api.pagingLoading).toBe(true);
+  expect(api.firstVisibleTurn).toBe(first);
+  paint();
+  paint();
+  expect(api.pagingLoading).toBe(false);
+  expect(api.firstVisibleTurn).toBe(first - 20);
+
+  await act(() => api.loadEarlier());
+  act(() => api.jumpLatest());
+  paint();
+  paint();
+  expect(api.pagingLoading).toBe(false);
+  expect(api.lastVisibleTurn).toBe(100);
+  expect(api.visibleTurns.length).toBe(20);
 });
 
 it("drops the rest of an earlier page when the reader navigates before it is mounted", async () => {

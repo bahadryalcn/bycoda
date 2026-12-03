@@ -84,6 +84,8 @@ export function useMcpHub(
   const [busy, setBusy] = useState("");
   const machine = useRef<RemoteMachine | undefined>(undefined);
   const activeSignIn = useRef<AbortController | undefined>(undefined);
+  /** The attempt whose provider page is open in the owner's browser. */
+  const browserSignIn = useRef<AbortController | undefined>(undefined);
   const epoch = useRef(0);
   const inFlight = useRef(false);
   const params = scope ? (remote ? { projectId: remote.projectId } : { cwd: scope }) : {};
@@ -148,7 +150,9 @@ export function useMcpHub(
     loadOnMount();
     return () => {
       replies.current++;
-      activeSignIn.current?.abort();
+      // A sign-in already open in the browser belongs to the owner and the Host's own deadline:
+      // leaving this view must not close the address the provider is about to send them back to.
+      if (activeSignIn.current !== browserSignIn.current) activeSignIn.current?.abort();
       activeSignIn.current = undefined;
     };
   }, [cacheKey]);
@@ -270,6 +274,7 @@ export function useMcpHub(
       }
       await openExternal(authorizationUrl);
       if (signal.aborted) return;
+      browserSignIn.current = attempt;
       setWaiting(name);
       if (!binding) {
         keepWaiting = true;

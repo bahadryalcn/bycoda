@@ -509,11 +509,14 @@ for (const [theme, width] of workViewports)
     });
     await check("user", true);
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.state("transcribing"));
-    await check("transcribing", true);
+    await expect(orb).toHaveAttribute("data-state", "thinking");
+    await expect(light).toHaveAttribute("data-state", "thinking");
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.state("replying"));
     const thinking = await check("thinking", true);
     expect(thinking[1]).not.toBe(listening[1]);
     await page.evaluate(() => (window as any).fixtureVoice.callbacks.playback(true));
+    await expect(orb).toHaveAttribute("data-state", "thinking");
+    await page.evaluate(() => (window as any).fixtureVoice.callbacks.state("listening"));
     const reply = await check("assistant", true);
     expect(reply[1]).not.toBe(thinking[1]);
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -921,7 +924,13 @@ for (const theme of ["light", "dark"])
           const panel = await open(page, visual, state, theme, width);
           // A muted microphone keeps the call connected; the mic button stays selected.
           const actualState =
-            state === "working" ? "listening" : state === "muted" ? "connected" : state;
+            state === "working"
+              ? "listening"
+              : state === "muted"
+                ? "connected"
+                : state === "transcribing"
+                  ? "thinking"
+                  : state;
           await expect(
             panel.locator(`canvas[data-call-art="orb"][data-state="${actualState}"]`),
           ).toBeVisible();
@@ -932,10 +941,7 @@ for (const theme of ["light", "dark"])
           });
           await panel.getByRole("button", { name: "Compact voice companion", exact: true }).click();
           await expect(panel.locator(`[data-visual="${visual}"]`)).toBeVisible();
-          await expect(panel).toHaveAttribute(
-            "data-voice-state",
-            actualState === "transcribing" ? "thinking" : actualState,
-          );
+          await expect(panel).toHaveAttribute("data-voice-state", actualState);
           await panel.getByRole("button", { name: "Expand voice companion", exact: true }).click();
         }
         await panelCompact(page, visual, theme, width);

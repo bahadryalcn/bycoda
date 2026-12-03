@@ -1251,9 +1251,9 @@ export class RealtimeVoice {
         this.readOnlyResponses.delete(id);
         for (const [callId, responseId] of this.calls)
           if (responseId === id) this.calls.delete(callId);
-        if (!this.pendingCalls && !this.speaking) this.callbacks.state("listening");
         this.commitCandidate();
         this.continueResponse();
+        this.settleReplyPhase();
         // Let function outputs schedule their continuation first.
         setTimeout(() => this.flushUpdates(), 100);
         break;
@@ -1318,8 +1318,8 @@ export class RealtimeVoice {
               false,
               lostCommit ? { ...details, speechLost: true } : details,
             );
-            if (!this.pendingCalls && !this.speaking) this.callbacks.state("listening");
             this.continueResponse();
+            this.settleReplyPhase();
           }
         }
         break;
@@ -1786,6 +1786,7 @@ export class RealtimeVoice {
     this.pendingAdmissionAt = performance.now();
     this.pendingTurn = true;
     this.continueAfterTools = false;
+    this.callbacks.state("replying");
     this.commitCandidate();
     this.continueResponse();
   }
@@ -1881,8 +1882,7 @@ export class RealtimeVoice {
         if (readOnly) this.continueReadOnly = true;
         this.commitCandidate();
         this.continueResponse();
-        if (!this.pendingCalls && !this.responding && !this.speaking)
-          this.callbacks.state("listening");
+        this.settleReplyPhase();
       })
       .catch(() =>
         this.fail("Voice tool result delivery failed. Read its status before retrying."),
@@ -1985,6 +1985,12 @@ export class RealtimeVoice {
       : { tools: true };
     this.continueReadOnly = false;
     this.send({ type: "response.create" });
+  }
+
+  /** A pending continuation belongs to the same reply, even before response.created. */
+  private settleReplyPhase() {
+    if (!this.responding && !this.pendingCalls && !this.pendingTurn && !this.continueAfterTools)
+      this.callbacks.state("listening");
   }
 
   private cancelResponse(responseId?: string) {

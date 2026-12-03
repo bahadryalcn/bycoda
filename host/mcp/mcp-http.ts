@@ -124,8 +124,8 @@ const PROJECT_CREDENTIAL_METHODS = new Set([
  * MCP tool deadline (300 s, conversationToolsBridge.ts). */
 const SESSION_RPC_TIMEOUT_MS = 120_000;
 const LOG_WAIT_RPC_TIMEOUT_MS = 245_000;
-/** secrets.request waits for the owner's 240 s dialog (relay, Rust and UI), so it needs the long deadline. */
-const OWNER_WAIT_ACTIONS = new Set(["logs.wait", "secrets.request"]);
+/** Owner approval actions can wait for the 240 s desktop relay deadline. */
+const OWNER_WAIT_ACTIONS = new Set(["logs.wait", "secrets.request", "mcp.apply", "mcp.setEnabled"]);
 export const sessionRpcTimeoutMs = (action: string): number =>
   OWNER_WAIT_ACTIONS.has(action) ? LOG_WAIT_RPC_TIMEOUT_MS : SESSION_RPC_TIMEOUT_MS;
 const LOADING_SET_INPUT = z.object({
@@ -133,8 +133,8 @@ const LOADING_SET_INPUT = z.object({
   direct: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/)).max(200),
   expectedRevision: z.number().int().nonnegative(),
 });
-export function mcpCatalog(group: McpGroup) {
-  if (group === "conversation") return conversationToolCatalog();
+export function mcpCatalog(group: McpGroup, codingSession = false) {
+  if (group === "conversation") return conversationToolCatalog(codingSession);
   if (group === "runtime-logs")
     return RUNTIME_LOG_TOOLS.map((action) => ({
       name: runtimeLogToolName(action),
@@ -147,9 +147,12 @@ export function mcpCatalog(group: McpGroup) {
 }
 
 /** Discovery metadata is not execution authority or live domain readiness. */
-export function managedMcpCatalog(grant?: McpGrant): ManagedTool[] {
+export function managedMcpCatalog(grant?: McpGrant, codingSession = false): ManagedTool[] {
   return MCP_GROUPS.flatMap((group) =>
-    createManagedToolCatalog(group, grant ? externalMcpCatalog(group, grant) : mcpCatalog(group)),
+    createManagedToolCatalog(
+      group,
+      grant ? externalMcpCatalog(group, grant) : mcpCatalog(group, codingSession),
+    ),
   );
 }
 
@@ -710,7 +713,7 @@ export class McpHttp {
       if (!identity) return [];
       const entries = identity.grant
         ? externalMcpCatalog(group, identity.grant)
-        : mcpCatalog(group);
+        : mcpCatalog(group, principal?.kind === "session");
       return createManagedToolCatalog(
         group,
         entries.filter((entry) => {

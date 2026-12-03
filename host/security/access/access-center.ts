@@ -68,7 +68,7 @@ export async function readHostAccess(
         const value = await dependencies.tunnels();
         if (
           value.environmentId !== environmentId ||
-          value.providers.length > 2 ||
+          value.providers.length > TUNNEL_PROVIDERS.length ||
           value.tunnels.length > 32
         )
           return null;

@@ -6,6 +6,7 @@ use crate::fs::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use std::time::Instant;
 
 /// Captured GitHub credential is native-only and passed only to a child environment.
 pub(crate) struct RoomGithubAccount {
@@ -13,14 +14,15 @@ pub(crate) struct RoomGithubAccount {
     login: String,
 }
 impl RoomGithubAccount {
-    pub(crate) fn capture(cwd: &str) -> Result<Self, String> {
-        let token = crate::inbox_media::github_auth_token_fresh()?
+    pub(crate) fn capture(cwd: &str, deadline: Option<Instant>) -> Result<Self, String> {
+        let token = room_token(deadline)?
             .filter(|value| !value.is_empty())
             .ok_or("GitHub account unavailable")?;
-        let result = crate::fs::gh_checked_with_token(
+        let result = crate::fs::gh_checked_with_token_until(
             &expand_home(cwd),
             &["api", "--hostname", "github.com", "user"],
             &token,
+            deadline,
         )?;
         let user: Value =
             serde_json::from_str(&result).map_err(|_| "Invalid GitHub account response")?;
@@ -41,6 +43,7 @@ impl RoomGithubAccount {
         assigned: bool,
         search: &str,
         kinds: &[String],
+        deadline: Option<Instant>,
         guard: impl Fn() -> Result<(), String>,
     ) -> Result<Vec<Value>, String> {
         if !matches!(state, "open" | "all") || search.len() > 500 || search.contains('\0') {
@@ -55,10 +58,11 @@ impl RoomGithubAccount {
         }
         let root = expand_home(cwd);
         guard()?;
-        let repo = crate::fs::gh_checked_with_token(
+        let repo = crate::fs::gh_checked_with_token_until(
             &root,
             &["repo", "view", "--json", "nameWithOwner"],
             &self.token,
+            deadline,
         )?;
         let repo: Value = serde_json::from_str(&repo).map_err(|_| "Invalid repository response")?;
         let name = repo["nameWithOwner"]
@@ -77,6 +81,7 @@ impl RoomGithubAccount {
                 search,
                 40,
                 Some(&self.token),
+                deadline,
             )?;
             guard()?;
             for item in items {
@@ -90,9 +95,14 @@ impl RoomGithubAccount {
         Ok(result)
     }
     pub(crate) fn current(&self, cwd: &str) -> Result<(), String> {
-        let _ = cwd;
-        let current =
-            crate::inbox_media::github_auth_token_fresh()?.ok_or("GitHub account unavailable")?;
+        self.current_until(cwd, None)
+    }
+    pub(crate) fn current_until(
+        &self,
+        _cwd: &str,
+        deadline: Option<Instant>,
+    ) -> Result<(), String> {
+        let current = room_token(deadline)?.ok_or("GitHub account unavailable")?;
         if self.token != current {
             return Err("GitHub account changed; review the operation again".into());
         }
@@ -208,6 +218,13 @@ impl RoomGithubAccount {
         guard: impl Fn() -> Result<(), String>,
     ) -> Result<String, String> {
         execute_review_guarded_with_token(cwd, repo, number, review, guard, Some(&self.token))
+    }
+}
+
+fn room_token(deadline: Option<Instant>) -> Result<Option<String>, String> {
+    match deadline {
+        Some(deadline) => crate::inbox_media::github_auth_token_fresh_until(deadline),
+        None => crate::inbox_media::github_auth_token_fresh(),
     }
 }
 

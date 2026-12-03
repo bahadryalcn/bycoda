@@ -10,35 +10,33 @@ const base = {
   realtime: true,
 } as const;
 
-it("keeps the existing lines when the new inputs are absent", () => {
-  expect(voiceStatusText(base)).toBe("Preparing a reply…");
-  expect(voiceStatusText({ ...base, phase: "listening" })).toBe("Listening");
+it("uses one status while recognition and reply processing are pending; audible speech wins", () => {
+  expect(voiceStatusText({ ...base, phase: "transcribing" })).toBe("Working…");
+  expect(voiceStatusText(base)).toBe("Working…");
   expect(voiceStatusText({ ...base, playback: true })).toBe("Assistant speaking");
-  expect(voiceStatusText({ ...base, status: "reconnecting" })).toBe("Reconnecting…");
+  expect(voiceStatusText({ ...base, playback: false })).toBe("Working…");
+  expect(voiceStatusText({ ...base, phase: "listening", playback: true })).toBe(
+    "Assistant speaking",
+  );
+  expect(voiceStatusText({ ...base, phase: "listening" })).toBe("Listening");
 });
 
-it("shows tool work instead of preparing a reply, with the target when known", () => {
-  expect(voiceStatusText({ ...base, tool: { name: "give_jobs" } })).toBe("Working: give_jobs");
-  expect(
-    voiceStatusText({ ...base, tool: { name: "Create session", target: "sample-project" } }),
-  ).toBe("Working: Create session · sample-project");
-});
-
-it("lets an owner wait win over a running tool and the reply line", () => {
-  const tool = { name: "give_jobs" };
-  expect(voiceStatusText({ ...base, waitingOwner: "question", tool })).toBe(
+it("shows owner waits immediately during processing and playback", () => {
+  expect(voiceStatusText({ ...base, waitingOwner: "question", playback: true })).toBe(
     "Waiting for your answer",
   );
-  expect(voiceStatusText({ ...base, waitingOwner: "review", tool })).toBe(
+  expect(voiceStatusText({ ...base, waitingOwner: "review", phase: "listening" })).toBe(
     "Waiting for your approval",
   );
 });
 
-it("does not override speaking, transcribing or non-live states", () => {
-  const extra = { waitingOwner: "question", tool: { name: "x" } } as const;
-  expect(voiceStatusText({ ...base, ...extra, playback: true })).toBe("Assistant speaking");
-  expect(voiceStatusText({ ...base, ...extra, phase: "transcribing" })).toBe(
-    "Transcribing locally…",
+it("reports sound only while listening and keeps connection transitions immediate", () => {
+  expect(voiceStatusText({ ...base, phase: "listening", hearingInput: true })).toBe(
+    "Microphone is receiving sound",
   );
-  expect(voiceStatusText({ ...base, ...extra, status: "ready" })).toBe("Ready. Microphone is off.");
+  expect(voiceStatusText({ ...base, hearingInput: true })).toBe("Working…");
+  expect(voiceStatusText({ ...base, status: "reconnecting", waitingOwner: "question" })).toBe(
+    "Reconnecting…",
+  );
+  expect(voiceStatusText({ ...base, status: "ready" })).toBe("Ready. Microphone is off.");
 });

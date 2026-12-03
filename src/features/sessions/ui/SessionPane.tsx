@@ -11,6 +11,8 @@ import { AssistantManagedBadge } from "./AssistantManagedBadge";
 import { SessionPanelTargetsContext, SessionPanelTargetHost } from "./SessionPanelTargets";
 import { sessionAppearanceKey } from "../model/sessionAppearance";
 import { AssistantSessionControl } from "./AssistantSessionControl";
+import { StartedByChip } from "./StartedByMarks";
+import { sessionStartedBy } from "../model/startedBy";
 import { useSessionLifecycleActions, type RemoteLifecycleTarget } from "./SessionLifecycleControl";
 import { OverflowTooltip } from "../../../shared/ui/Tooltip";
 import { useLocale, useT } from "../../../shared/i18n";
@@ -2057,6 +2059,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
 
   const headerActions = (
     <>
+      <StartedByChip
+        startedBy={sessionStartedBy(session)}
+        cwd={session.cwd}
+        sessionId={session.id}
+      />
       <AssistantManagedBadge management={session.managedBy} local={runsHere} />
       <AssistantSessionControl
         sessionId={session.id}

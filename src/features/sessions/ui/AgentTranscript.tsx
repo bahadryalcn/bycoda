@@ -6,7 +6,7 @@ import {
   type SearchSource,
 } from "../model/searchSources";
 import { innerScrollerTakes } from "../../../shared/hooks/useLockOverscroll";
-import { LoadingText } from "../../../shared/ui/LoadingText";
+import { Spinner } from "../../../shared/ui/Spinner";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
 import { JumpRelay } from "./transcriptJumpRelay";
 import { FrameMemory } from "./transcriptFrameMemory";
@@ -801,10 +801,13 @@ function AgentTranscriptComponent({
         !remoteHistoryError &&
         !pagingError &&
         blocks.length > 0 ? (
-          <div className="pointer-events-none sticky inset-bs-0 z-(--layer-pane-sheet) h-0">
-            <LoadingText inset="panel" className="mx-auto w-fit">
-              {t("Loading earlier messages…")}
-            </LoadingText>
+          <div className="pointer-events-none sticky inset-bs-0 z-(--layer-pane-sheet) flex h-0 justify-center">
+            <Spinner
+              size="md"
+              tone="muted"
+              label={t("Loading earlier messages…")}
+              className="mt-3"
+            />
           </div>
         ) : null}
         <div
@@ -2312,8 +2315,8 @@ const TranscriptBlock = memo(function TranscriptBlock({
                 aria-label={t("AI question")}
                 className="flex min-w-0 max-w-[min(100%,36rem)] items-start gap-2 text-(--transcript-ink-body)"
               >
-                <MessageSquare aria-hidden="true" className="mt-0.5 icon-sm shrink-0" />
-                <p className="min-w-0 whitespace-pre-wrap break-words text-ui-caption leading-relaxed">
+                <MessageSquare aria-hidden="true" className="mt-1 icon-sm shrink-0" />
+                <p className="min-w-0 whitespace-pre-wrap break-words text-ui-body leading-relaxed">
                   {prompt}
                 </p>
               </section>
@@ -2784,6 +2787,7 @@ function UserMessageBlock({
           <div
             data-draft={unsent ? "true" : undefined}
             data-chat-message-surface={unsent ? undefined : "user"}
+            data-agent-message={block.author?.kind === "conversation" ? "true" : undefined}
             data-follow-up-delivery={delivery}
             data-bycoda={bycoda ? "true" : undefined}
             className={`user-message-bubble relative min-w-0 font-sans text-(--transcript-ink-body) transition-[background-color] duration-200 ${pastedTextOnly ? "" : "px-(--message-bubble-inset-x) py-(--message-bubble-inset-y) [--message-bubble-inset-x:--spacing(3.5)] [--message-bubble-inset-y:--spacing(2.5)]"} ${editing ? "edit-last-turn-bubble" : ""} w-fit ${chat ? "max-w-[min(100%,36rem)]" : "max-w-full"} rounded-(--ui-radius-popup)`}

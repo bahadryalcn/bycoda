@@ -606,6 +606,7 @@ pub async fn jira_mobile_board_prepare(
         mutation,
         deadline,
         !permitted,
+        false,
     )
     .await
 }
@@ -622,6 +623,7 @@ pub(crate) async fn jira_board_prepare_reviewed(
     mutation: Mutation,
     deadline: u64,
     ask: bool,
+    global: bool,
 ) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move|| {
         let error_account=require_config(&app).ok();
@@ -654,7 +656,8 @@ pub(crate) async fn jira_board_prepare_reviewed(
             }
         };
         deadline_valid(deadline,now()?)?;
-        let approved=!ask || crate::control::owner_approval::ask_window_checked(&app, &window, crate::control::owner_approval::Prompt { title: "bycoda — Inbox operation approval", message: &(format!("Approve this exact Jira board operation?\n\nProject: {cwd}\nSite: {}\nAccount: {}\nBoard: {}\nIssue: {key}\n{description}",snapshot.account.site,snapshot.account.email,snapshot.board_id)), confirm: "Approve this operation", cancel: "Cancel" }, || { deadline_valid(deadline,now()?)?; checked_snapshot(&app,&window,&cwd,&filters,&snapshot_id).map(|_| ()) });
+        let source = if global { "\nSource: Global assistant" } else { "" };
+        let approved=!ask || crate::control::owner_approval::ask_window_checked(&app, &window, crate::control::owner_approval::Prompt { title: "bycoda — Inbox operation approval", message: &(format!("Approve this exact Jira board operation?\n\nProject: {cwd}{source}\nSite: {}\nAccount: {}\nBoard: {}\nIssue: {key}\n{description}",snapshot.account.site,snapshot.account.email,snapshot.board_id)), confirm: "Approve this operation", cancel: "Cancel" }, || { deadline_valid(deadline,now()?)?; checked_snapshot(&app,&window,&cwd,&filters,&snapshot_id).map(|_| ()) });
         if !approved { return Err("Native owner declined the Jira operation".into()); }
         deadline_valid(deadline,now()?)?;
         checked_snapshot(&app,&window,&cwd,&filters,&snapshot_id)?;

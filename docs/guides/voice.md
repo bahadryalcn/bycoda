@@ -360,6 +360,7 @@ even before you have spoken; rejected candidates must never start a reply.
 In spoken replies, the assistant uses project, folder and file names. Ask for the full path when you need it.
 
 Project scope is the default; **Global** switches to the cross-project thread.
+In a project conversation, ask voice to check, boot, capture, preview or control devices on that project's Host. Device control requires the owner's agent-device setting and a free lease.
 A selected session remains the captured focus for each accepted spoken turn.
 Transcript text is stored in Host threads; microphone recordings are not stored.
 When you start talking again ten minutes or more after the last message, the
@@ -465,16 +466,18 @@ off explicitly, or following the system's reduced-motion setting, still stops th
 animations. Visible voice visuals keep moving when another app takes focus.
 Minimized windows and hidden or offscreen visuals pause their frame work.
 
-The visual distinguishes disconnected, connecting, listening, your speech,
-preparing a reply, assistant playback, microphone paused and error states through
-shape as well as motion. Listening reacts to the actual microphone level on both
-local and cloud voice. **Sound detected** confirms incoming audio, not recognized
-words or delivery to a model. Reduced motion, or decorative motion turned off in
-Settings → Appearance → Motion, retains an input-sensitive still indicator. Assistant
-speech appears when reply audio actually starts playing, rather than while it is
-being prepared. A separate corner indicator means the target session's agent is
-working; it can appear alongside any voice state. The status text remains the
-accessible description. Reduced motion keeps recognizable still poses.
+The visual distinguishes disconnected, connecting, listening, your speech, working,
+assistant playback, microphone paused and error states through shape and motion.
+**Working…** stays visible during local transcription and reply processing, including
+the gaps between actions. Open **Voice actions** for tool details. Questions,
+approvals and errors appear immediately. **Assistant speaking** appears if audio is
+still playing when reply processing finishes.
+
+The listening visual reacts to the microphone level on both local and cloud voice.
+The **Sound detected** label reports sustained microphone input. Reduced motion,
+or decorative motion turned off in Settings → Appearance → Motion, keeps an
+input-sensitive still indicator. The separate corner indicator tracks whether the
+target session's agent is working. The status text provides the accessible description.
 
 Choose **Compact voice companion** in the panel header to keep a small pill with
 the visual, session title, the latest spoken line (reply, your words or an error),
@@ -1033,6 +1036,11 @@ folder. Creating the folder outside an approved location asks for file access
 first. The assistant can then start a session, task or crew for the new project.
 It can hand work to the new project in the same request; you do not need to ask again.
 
+It can read the Host's task limits and shell profiles in either mode, and in a
+project read task review notes and scheduled stewards, and resolve a note or run
+a steward after your approval. Changing a steward and controlling a device still
+need that project's session.
+
 To run a project locally ("start localhost", "ayağa kaldır"), the assistant reads
 the project's saved top-bar actions and the scripts in its `package.json` or
 `Cargo.toml`. A saved action wins over a detected script. It picks the action
@@ -1076,9 +1084,20 @@ aborted with the checkout restored. Force push, deleting remote branches, histor
 rewrite and sending anything other than the reviewed draft are never available by voice.
 Outside Full access, existing owner approvals still apply, including social sends and
 Inbox/PR writes.
-In a project, voice can ask which Inbox providers are connected, read GitHub and Jira
-items, and read the Jira boards enabled in Inbox settings. Moving or transitioning a
-Jira issue opens the native approval with the exact issue and change, except under Full access.
+Global and Project voice can check Inbox connections, read GitHub and Jira items, and open
+Jira boards enabled in Inbox settings. Global also lists bycoda attention items from visible
+projects. Global GitHub discovery scans up to eight visible projects and reports partial
+coverage when a project fails or the scan reaches its time or result limit. Global Jira
+discovery uses the saved Inbox project filters and anchors its records to a visible workspace
+project. Follow-up calls reuse the discovered record or Jira board snapshot and verify its
+project is still visible. Native approvals identify the Global assistant and show the exact
+operation. Existing Full access settings, receipts and uncertain outcomes still apply.
+
+Voice can also use your MCP connections, such as GitHub or Jira: list them, inspect their tools,
+call them, enable or disable them and open a sign-in. Without a project it sees user-level
+connections only. Tool calls and connection changes always ask for your approval on the desktop,
+Full access included; approving a tool covers it until the app's Host restarts for that voice or
+Room thread.
 An automation's **pause** stops future launches; **stop run** targets a specific
 active run. Acceptance or queuing does not mean completion. When a tool result
 is uncertain, the assistant must inspect its state rather than blindly retry.

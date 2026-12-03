@@ -1,4 +1,5 @@
 import type { AssistantProfilePatch } from "../../../src/shared/model/host-contracts/assistant";
+import { projectVoiceDeviceAction } from "../../../src/shared/model/voiceToolScope";
 import { voiceToolCatalog } from "../../voice/voice-tools";
 import type { RoomManagementAdmission, RoomManagementCall } from "./assistant-management-turn";
 
@@ -160,6 +161,10 @@ export class AssistantRoomActions {
   resume() {
     if (this.controller.signal.aborted) this.controller = new AbortController();
   }
+  /** Durable Room resources retain this generation after the requesting turn settles. */
+  effectSignal(): AbortSignal {
+    return this.controller.signal;
+  }
   async allowed(call: RoomManagementCall): Promise<boolean> {
     if (roomOperationReadOnly(call)) return true;
     return (
@@ -170,16 +175,18 @@ export class AssistantRoomActions {
   }
   capture(call: RoomManagementCall, original: RoomManagementAdmission): RoomManagementAdmission {
     const source = this.controller;
-    const readOnly = roomOperationReadOnly(call);
+    const stopApplies =
+      !roomOperationReadOnly(call) ||
+      (call.family === "conversation" && projectVoiceDeviceAction(call.action));
     return {
       ...original,
-      signal: readOnly
+      signal: !stopApplies
         ? original.signal
         : original.signal
           ? AbortSignal.any([source.signal, original.signal])
           : source.signal,
       authorized: async () =>
-        (readOnly || !source.signal.aborted) &&
+        (!stopApplies || !source.signal.aborted) &&
         (await original.authorized()) &&
         (await this.allowed(call)),
     };

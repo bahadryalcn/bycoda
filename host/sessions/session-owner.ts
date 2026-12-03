@@ -5,6 +5,8 @@ import {
   CREW_TOOLS_KEY,
   DELEGATION_CHAT_ONLY_KEY,
   DELEGATION_PARENT_KEY,
+  DELEGATION_PROVIDER_HISTORY_KEY,
+  STARTED_BY_KEY,
 } from "../../src/shared/model/host-contracts/delegation";
 import { crewManagedSession } from "../crews/crew-managed-session";
 import type { HostStore } from "../store";
@@ -18,6 +20,15 @@ const OWNED_KEYS = [
   CREW_MEMBER_KEY,
   CREW_TOOLS_KEY,
 ];
+
+/**
+ * A conversation's settings without the ones the Host gave it because other work started it, for
+ * a new conversation that takes over its model choices and nothing of its owner.
+ */
+export function ownSettings(settings: Record<string, string> | undefined): Record<string, string> {
+  const given = new Set<string>([...OWNED_KEYS, DELEGATION_PROVIDER_HISTORY_KEY, STARTED_BY_KEY]);
+  return Object.fromEntries(Object.entries(settings ?? {}).filter(([key]) => !given.has(key)));
+}
 
 type Source = Pick<HostSession, "managedBy"> & {
   session: Pick<

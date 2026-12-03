@@ -42,24 +42,62 @@ has its own switch and capability. The Operator rules are in `host/operator/`:
   Host records that run when the request arrives; a caller cannot choose it. An Operator run
   always starts a new process. Voice, native tools, earlier processes and unknown callers ask.
   Agents inside that same process use its token, so they count as the run.
-- It covers only session folder changes in `projects.organization.patch`, and `sessions.message`
-  to a conversation in the same project, at the exact `expectedRevision`, with no more access and
-  no other folders than the caller's. Text that starts with a command or `$skill` asks. The result
-  then has `approvedBy: "sessionOperator"`. The Host checks again when it carries the action out.
+- It covers only session folder changes in `projects.organization.patch`. The result then has
+  `approvedBy: "sessionOperator"`. The Host checks again when it carries the action out.
 - The approval ends first when the run is stopped, starts to end, or the owner turns it off
   (`sessions.operator.end`), and before a steer or an answer that the owner did not write reaches
   the provider. It also covers nothing when a saved message of the run holds an agent's text.
-- The Host saves the target's access and extra folders as a limit before it queues such a message.
-  The message is held if either grew before it would start a turn, join one, or be continued after
-  a usage limit or a restart.
 - A message can start Operator only if its client registered that exact text first with
   `sessions.operator.prepare`. Only a client that shows the running approval
   (`sessions.operator.get`) and can end it may do that. It is refused with cards, replayed
   context, a waiting handoff or running background work. Files and references may stay.
-- It covers nothing in, and no message to, a conversation that other work owns
+- It covers nothing in a conversation that other work owns
   (`host/sessions/session-owner.ts`).
 
 Each operation still runs its own checks.
+
+## Messages between conversations
+
+`sessions.projects.list` takes optional `offset` and `limit` and returns
+`items: [{ projectId, name, cwd }]`, `total` and `nextOffset`. Coding sessions
+can pass one of those IDs as `projectId` to `sessions.list`, `sessions.read`
+or `sessions.start`. Omit it to use the caller's project. For
+`sessions.message`, the Host resolves the target project from `sessionId`.
+
+Other projects must appear in the connected desktop's current visible directory
+on the same Host. Hidden, locked, archived and other-computer projects are
+excluded. An unavailable or invalid directory blocks cross-project operations.
+The Host checks again before queueing, steering or creating a conversation.
+Operations in the caller's project can proceed without this directory check.
+Assistant Room tools keep their project scope.
+
+`sessions.message` needs no owner approval or Operator when both conversations
+are available for this use, the target has no more access or extra folders than
+the sender, and the text starts with ordinary prose. The receipt records
+`approvedBy: "sessionAccess"`. More access, extra folders or text that starts
+with a command or `$skill` trigger owner review for the destination project.
+
+- The Host saves the target's access and extra folders as the message's limit before it is sent.
+  The message is held if either grew before it would start a turn, join one, or be continued
+  after a usage limit or a restart.
+- `mode` is `auto` (default: steer a running turn that can take it, else queue), `queue` or
+  `steer`. A steer no owner's client sent never runs from the queue; when the turn did not take
+  it, `auto` queues the same message id and `steer` fails with nothing delivered.
+- The transcript and the queue keep the text as written with its author (`kind: "conversation"`).
+  The provider reads one line in front of it that names the sending conversation and says the
+  owner did not write it, so a provider command in the text is never first.
+- `sessions.start` creates a conversation and sends its first message as one command. It takes
+  the starter's provider, account, model and settings, without the settings that mark another
+  work's own conversation, and an access no higher than the starter's. The first message has the
+  starter as author with `reason: "kickoff"`. A conversation that other work owns cannot start one.
+- `sessions.start` takes `model`, with `harness` for another provider, when the owner has that
+  provider and model enabled for the destination project. Another model starts with its own
+  default settings, and another provider with its default account.
+- The new conversation keeps the starter's ID in `modelSettings.startedBy`, and session summaries
+  return it as `startedBy`. A conversation started from that one does not inherit the value.
+- `sessions.message` and `sessions.start` return the target's `sessionId` and its `link`.
+- No result returns to the sender, and no loop or rate limit is built (owner decision
+  2026-12-03).
 
 ## Conversation Tools presentation
 

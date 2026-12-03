@@ -58,8 +58,9 @@ async function setup(providers: Parameters<typeof createHostServer>[1] = []) {
   const store = new HostStore(join(dir, "host.db"));
   const project = await store.addProject(dir, "MCP test");
   const foreign = await store.addProject(join(dir, "foreign"), "Other");
+  const harness = "codex";
   const engine = new HostEngine(store, {
-    codex: {
+    [harness]: {
       send: async () => {},
       stop: async () => {},
       cancel: async () => {},
@@ -174,6 +175,7 @@ async function setup(providers: Parameters<typeof createHostServer>[1] = []) {
     searchIds,
     url,
     mcpHub,
+    harness,
   };
 }
 
@@ -680,7 +682,7 @@ it.each(["parent", "store child", "settings child", "settings grandchild", "advi
           : ["agents.list", "agents.send"]
     ).sort();
     const passive = new Set(
-      managedMcpCatalog()
+      managedMcpCatalog(undefined, true)
         .filter(isPassiveManagedTool)
         .map((tool) => tool.id),
     );
@@ -880,6 +882,97 @@ it("keeps bounded managed discovery inside external grants and preserves complet
   ).toBe("unknown");
 });
 
+it("offers the MCP sign-in request to a session and never to an external grant", async () => {
+  const s = await setup();
+  const grant = await s.grant({ conversation: ["read", "write"], hub: ["read"] });
+  const hidden = await s.send(grant.token, "tools/call", {
+    name: "conversation_tools_call",
+    arguments: { id: "conversation:mcp.signIn", input: { server: "remote" } },
+  });
+  expect(hidden.body.result.isError).toBe(true);
+  expect(hidden.body.result.content[0].text).toContain("Unknown or unavailable tool ID.");
+  const created = await s.engine.command({
+    type: "create",
+    workspaceMode: "current",
+    commandId: "sign-in-test",
+    projectId: s.project.id,
+    harness: "codex",
+    model: "fixture",
+    runtimeMode: "supervised",
+  });
+  const token = (await s.server.conversationAccess.issueSessionGrant(created.sessionId)).token;
+  const found = await s.send(token, "tools/call", {
+    name: "conversation_tools_search",
+    arguments: { query: "mcp sign in" },
+  });
+  const action = found.body.result.structuredContent.data.tools.find(
+    (tool: any) => tool.id === "conversation:mcp.signIn",
+  );
+  expect(action).toMatchObject({ effects: ["presentation", "local-state"] });
+  // The request reaches the Hub, which knows no such connection in this project.
+  const call = await s.send(token, "tools/call", {
+    name: "conversation_tools_call",
+    arguments: { id: "conversation:mcp.signIn", input: { server: "missing" } },
+  });
+  expect(call.body.result.isError).toBe(true);
+  expect(call.body.result.content[0].text).toContain("Unknown MCP connection.");
+});
+
+it("routes project MCP management to the session while hiding it from external grants", async () => {
+  const s = await setup();
+  const grant = await s.grant({ conversation: ["read", "write"], hub: ["read"] });
+  const actions = {
+    "mcp.list": {},
+    "mcp.apply": { server: "fixture" },
+    "mcp.setEnabled": { server: "fixture", enabled: false },
+  };
+  const externalIds = await s.searchIds(grant.token);
+  for (const [action, input] of Object.entries(actions)) {
+    const id = `conversation:${action}`;
+    expect(externalIds).not.toContain(id);
+    const rejected = (await s.call(grant.token, id, input)).body.result;
+    expect(rejected.isError).toBe(true);
+    expect(rejected.content[0].text).toContain("Unknown or unavailable tool ID.");
+  }
+
+  const created = await s.engine.command({
+    type: "create",
+    workspaceMode: "current",
+    commandId: "mcp-connection-management",
+    projectId: s.project.id,
+    harness: s.harness,
+    model: "fixture",
+    runtimeMode: "full-access",
+  });
+  const { token } = await s.server.conversationAccess.issueSessionGrant(created.sessionId);
+  const ids = await s.searchIds(token);
+  for (const action of Object.keys(actions)) expect(ids).toContain(`conversation:${action}`);
+  expect(ids).not.toContain("conversation:mcp.servers.list");
+  const read = async (action: keyof typeof actions) => {
+    const result = (await s.call(token, `conversation:${action}`, actions[action])).body.result;
+    expect(result.isError).toBeFalsy();
+    return JSON.parse(result.content[0].text);
+  };
+  expect((await read("mcp.list")).data.connections).toEqual([]);
+  const config = join(s.project.cwd, ".mcp.json");
+  writeFileSync(
+    config,
+    JSON.stringify({
+      mcpServers: { fixture: { command: "node", args: ["fixture.mjs"] } },
+    }),
+  );
+  expect((await read("mcp.list")).data.connections).toMatchObject([
+    { name: "fixture", enabled: true },
+  ]);
+  expect(await read("mcp.setEnabled")).toEqual({ server: "fixture", operation: "disable" });
+  expect((await read("mcp.list")).data.connections).toMatchObject([
+    { name: "fixture", enabled: false },
+  ]);
+  rmSync(config);
+  expect(await read("mcp.apply")).toEqual({ server: "fixture", operation: "remove" });
+  expect((await read("mcp.list")).data.connections).toEqual([]);
+});
+
 it("composes a scoped mobile preview and mounted project panel through the real MCP route", async () => {
   const s = await setup();
   const created = await s.engine.command({
@@ -1065,6 +1158,10 @@ describe("MCP tool deadline chain", () => {
     // Regression: the owner secret dialog lives 240 s; a 120 s relay aborted the call mid-typing.
     expect(sessionRpcTimeoutMs("secrets.request")).toBeGreaterThan(240_000);
     expect(sessionRpcTimeoutMs("secrets.request")).toBeLessThan(250_000);
+    for (const action of ["mcp.apply", "mcp.setEnabled"]) {
+      expect(sessionRpcTimeoutMs(action)).toBeGreaterThan(240_000);
+      expect(sessionRpcTimeoutMs(action)).toBeLessThan(250_000);
+    }
     expect(240_000).toBeLessThan(sessionRpcTimeoutMs("logs.wait"));
     expect(sessionRpcTimeoutMs("logs.wait")).toBeLessThan(250_000);
     expect(250_000).toBeLessThan(300_000);

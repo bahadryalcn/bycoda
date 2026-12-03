@@ -36,6 +36,11 @@ export const CREW_TOOLS_KEY = "crewTools";
  * session. JSON of `BackgroundOwnerSchema`; display only: lists hide the session unless pinned.
  */
 export const BACKGROUND_OWNER_KEY = "backgroundOwner";
+/**
+ * Set by the Host when a conversation starts another one: the starter's session id. Display
+ * only. The new conversation is the owner's own, runs on its own and stays in every list.
+ */
+export const STARTED_BY_KEY = "startedBy";
 export const CROSS_DELEGATION_KEYS = [
   CROSS_SUBAGENTS_KEY,
   CROSS_ADVISOR_KEY,

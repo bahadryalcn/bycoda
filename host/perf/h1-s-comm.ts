@@ -278,7 +278,7 @@ async function toolsRepeat(
     bag.info = {
       hostOpenMs: host.openMs,
       firstErrors,
-      note: "Calls go over POST /rpc conversation.tools.call with a session grant: sessions.list, sessions.read, agents.send, agents.wait. Wake-up = the harness ends the peer's held turn while agents.wait is pending; the wait's own 1 s re-check after a change is included. sessions.message (queue to another conversation) needs native owner approval and is not measured.",
+      note: "Calls go over POST /rpc conversation.tools.call with a session grant: sessions.list, sessions.read, agents.send, agents.wait. Wake-up = the harness ends the peer's held turn while agents.wait is pending; the wait's own 1 s re-check after a change is included. sessions.message (to another conversation) is not measured.",
     };
     sqlOf(c).merge(host.tap.sql);
     const integrity: Integrity = {

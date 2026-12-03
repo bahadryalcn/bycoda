@@ -27,6 +27,14 @@ function fixture(options: { kind?: "read" | "write"; answers?: unknown[]; dataDi
       omittedParts: 0,
     })),
     classify: vi.fn(async () => options.kind ?? "write"),
+    changeConnection: vi.fn<ExternalMcpTools["changeConnection"]>(
+      async (_ctx, input, approve, authorize) => {
+        const operation = input.enabled === false ? "disable" : "reimport";
+        await approve({ server: input.server, scope: "user", operation });
+        await authorize();
+        return { server: input.server, operation };
+      },
+    ),
   };
   const answers = [...(options.answers ?? [{ approved: true }])];
   const desktop = {
@@ -62,10 +70,105 @@ describe("external MCP tool registration", () => {
     for (const action of EXTERNAL_MCP_READS)
       expect(conversationAuthorizationScope(action)).toBe("read");
     expect(conversationAuthorizationScope("mcp.tools.call")).toBe("write");
+    expect(conversationAuthorizationScope("mcp.list")).toBe("read");
+    expect(conversationAuthorizationScope("mcp.apply")).toBe("write");
+    expect(conversationAuthorizationScope("mcp.setEnabled")).toBe("write");
+  });
+});
+
+describe("assistant thread MCP calls", () => {
+  const thread = {
+    kind: "assistant-thread" as const,
+    threadId: "t",
+    environmentId: "e",
+  };
+
+  it("keeps the native approval for a Global thread, without a project folder", async () => {
+    const { tools, desktop, context } = fixture();
+    const callAssistantThread = vi.fn(async () => ({ approved: false }));
+    const mcp = new ConversationExternalMcp(() => tools as unknown as ExternalMcpTools, {
+      ...desktop,
+      callAssistantThread,
+    });
+    await expect(
+      mcp.call(
+        "mcp.tools.call",
+        callArgs,
+        context({ principal: thread, cwd: undefined, runtimeMode: undefined }),
+      ),
+    ).rejects.toThrow("Owner denied");
+    expect(callAssistantThread).toHaveBeenCalledWith(
+      "mcp.call.authorize",
+      expect.objectContaining({ server: "fs", tool: "write" }),
+      { threadId: "t", environmentId: "e" },
+      expect.any(Function),
+    );
+    expect(desktop.call).not.toHaveBeenCalled();
+    expect(tools.call).not.toHaveBeenCalled();
+  });
+
+  it("asks a project thread's approval in its project folder", async () => {
+    const { mcp, desktop, context } = fixture();
+    const principal = {
+      kind: "assistant-thread" as const,
+      threadId: "t",
+      projectId: "p",
+      provider: "assistant" as const,
+    };
+    await mcp.call("mcp.tools.call", callArgs, context({ principal, runtimeMode: undefined }));
+    expect(desktop.call).toHaveBeenCalledWith(
+      "mcp.call.authorize",
+      expect.anything(),
+      "/project",
+      principal,
+      expect.any(Function),
+    );
   });
 });
 
 describe("ConversationExternalMcp", () => {
+  it("asks for each connection operation with exact scope, separate from tool call consent", async () => {
+    const { mcp, desktop, context } = fixture();
+    await mcp.call("mcp.tools.call", callArgs, context());
+    await mcp.call("mcp.apply", { server: "fs" }, context());
+    await mcp.call("mcp.setEnabled", { server: "fs", enabled: false }, context());
+    for (const [index, operation] of [
+      [2, "reimport"],
+      [3, "disable"],
+    ] as const) {
+      expect(desktop.call).toHaveBeenNthCalledWith(
+        index,
+        "mcp.connection.authorize",
+        { server: "fs", scope: "user", operation },
+        "/project",
+        principal,
+        expect.any(Function),
+      );
+    }
+  });
+
+  it("fails closed on connection denial, desktop failure and session revocation", async () => {
+    const { mcp, desktop, context } = fixture({
+      answers: [{ approved: false }, new Error("Desktop offline"), { approved: true }],
+    });
+    const apply = (ctx = context()) => mcp.call("mcp.apply", { server: "fs" }, ctx);
+    await expect(apply()).rejects.toThrow("Owner denied this MCP connection change.");
+    await expect(apply()).rejects.toThrow("MCP connection approval unavailable");
+    let live = true;
+    desktop.call.mockImplementationOnce(async () => {
+      live = false;
+      return { approved: true };
+    });
+    await expect(apply(context({ authorized: () => live }))).rejects.toThrow(
+      "Session authority revoked.",
+    );
+    await expect(apply(context({ runtimeMode: "full-access" }))).resolves.toEqual({
+      server: "fs",
+      operation: "reimport",
+    });
+    expect(desktop.call).toHaveBeenCalledTimes(3);
+  });
+
   it("stores the app data for its session and gives the model only the card reference and normal result", async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "bycoda-mcp-app-"));
     try {

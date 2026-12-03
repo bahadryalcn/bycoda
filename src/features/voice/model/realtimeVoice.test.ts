@@ -1731,6 +1731,7 @@ it("runs a tool call once, returns its output and continues after the response e
   await voice.connect(secret("openai"));
   const socket = sockets[0];
   acceptInput(socket, "Testleri çalıştır");
+  expect(events.state).toHaveBeenLastCalledWith("replying");
   socket.emit({ type: "response.created", response: { id: "r1" } });
   const call = {
     response_id: "r1",
@@ -1756,6 +1757,10 @@ it("runs a tool call once, returns its output and continues after the response e
     call_id: "c1",
     output: '{"accepted":true}',
   });
+  expect(events.state).not.toHaveBeenCalledWith("listening");
+  socket.emit({ type: "response.created", response: { id: "r2" } });
+  socket.emit({ type: "response.done", response: { id: "r2", output: [] } });
+  expect(events.state).toHaveBeenLastCalledWith("listening");
   voice.close();
 });
 

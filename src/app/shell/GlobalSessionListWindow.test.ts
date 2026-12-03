@@ -154,6 +154,10 @@ it("loads a project's next page when its loader row mounts and stops once done",
   await act(async () => root.render(createElement(Window, props)));
   expect(loadMore).toHaveBeenCalledWith("project:/workspace/one");
   expect(loadMore).toHaveBeenCalledWith("project:/workspace/three");
+  // The loader says how many sessions the project still holds beyond the loaded rows.
+  expect(
+    container.querySelector('[data-session-list-loader="project:/workspace/three"]')?.textContent,
+  ).toBe("4 more");
   // Project headers carry status marks only; a total next to the spinner read as a working count.
   expect(
     container.querySelector('[data-global-project-group="project:/workspace/one"]')?.textContent,

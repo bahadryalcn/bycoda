@@ -9,6 +9,8 @@ type Lease = {
   deadline: number;
   authorized: () => Promise<boolean>;
   inFlight: number;
+  signal?: AbortSignal;
+  unlisten?: () => void;
 };
 type Receipt = {
   owner: string;
@@ -32,10 +34,17 @@ export class DeviceControlLeases {
 
   private retire(lease: Lease, includeReceipts = true) {
     if (lease.inFlight) return;
+    lease.unlisten?.();
     for (const [key, receipt] of this.claims) if (receipt.lease === lease) this.claims.delete(key);
     if (includeReceipts)
       for (const [key, receipt] of this.receipts)
         if (receipt.leaseId === lease.id) this.receipts.delete(key);
+  }
+
+  private retireRevoked(deviceId: string, lease: Lease) {
+    if (lease.inFlight || this.leases.get(deviceId) !== lease) return;
+    for (const [id, current] of this.leases) if (current === lease) this.leases.delete(id);
+    this.retire(lease, false);
   }
 
   private async live(deviceId: string): Promise<Lease | undefined> {
@@ -47,12 +56,11 @@ export class DeviceControlLeases {
     } catch {
       /* fail closed */
     }
-    if (!authorized || lease.deadline <= this.now()) {
+    if (lease.signal?.aborted || !authorized || lease.deadline <= this.now()) {
       // An expired or revoked owner cannot issue input, but its accepted effect
       // must finish before a different owner can acquire the physical device.
       if (lease.inFlight) return lease;
-      for (const [id, current] of this.leases) if (current === lease) this.leases.delete(id);
-      this.retire(lease, false);
+      this.retireRevoked(deviceId, lease);
       return undefined;
     }
     return this.leases.get(deviceId) === lease ? lease : undefined;
@@ -80,10 +88,12 @@ export class DeviceControlLeases {
     owner: string,
     requestId: string,
     authorized: () => Promise<boolean>,
+    signal?: AbortSignal,
+    admit: () => Promise<boolean> = authorized,
   ) {
     if (!/^[A-Za-z0-9_-]{1,200}$/.test(requestId))
       throw new Error("Invalid device request identity");
-    if (!(await authorized())) throw new Error("DEVICE_AUTHORITY_REVOKED");
+    if (signal?.aborted || !(await authorized())) throw new Error("DEVICE_AUTHORITY_REVOKED");
     const key = JSON.stringify([owner, requestId]);
     const receipt = this.claims.get(key);
     if (receipt) {
@@ -93,6 +103,8 @@ export class DeviceControlLeases {
     }
     const existing = await this.live(deviceId);
     if (existing) throw new Error("DEVICE_CONTROL_BUSY");
+    if (signal?.aborted || !(await admit()) || signal?.aborted)
+      throw new Error("DEVICE_AUTHORITY_REVOKED");
     // Recheck after async authorization: a competing claim may have won.
     const current = this.leases.get(deviceId);
     if (current && current !== existing) throw new Error("DEVICE_CONTROL_BUSY");
@@ -102,11 +114,17 @@ export class DeviceControlLeases {
       id: randomUUID(),
       expiresAt: this.wallNow() + this.durationMs,
       deadline: this.now() + this.durationMs,
-      authorized,
+      authorized: async () => !signal?.aborted && (await authorized()) && !signal?.aborted,
       inFlight: 0,
+      signal,
     };
     this.leases.set(deviceId, lease);
     this.claims.set(key, { deviceId, lease });
+    if (signal) {
+      const revoke = () => this.retireRevoked(deviceId, lease);
+      signal.addEventListener("abort", revoke, { once: true });
+      lease.unlisten = () => signal.removeEventListener("abort", revoke);
+    }
     return { deviceId, leaseId: lease.id, expiresAt: lease.expiresAt };
   }
 
@@ -132,7 +150,7 @@ export class DeviceControlLeases {
     if (current.inFlight) throw new Error("DEVICE_CONTROL_BUSY");
     beforeRelease?.();
     for (const [id, lease] of this.leases) if (lease === current) this.leases.delete(id);
-    this.retire(current);
+    this.retire(current, !current.signal);
     return { released: true };
   }
 
@@ -172,6 +190,7 @@ export class DeviceControlLeases {
       return await write();
     } finally {
       lease.inFlight--;
+      if (lease.signal?.aborted) this.retireRevoked(deviceId, lease);
     }
   }
 
@@ -227,20 +246,18 @@ export class DeviceControlLeases {
     lease.inFlight++;
     const track = <U>(work: Promise<U>): Promise<U> => {
       lease.inFlight++;
-      void work.then(
-        () => {
-          lease.inFlight--;
-        },
-        () => {
-          lease.inFlight--;
-        },
-      );
+      const settle = () => {
+        lease.inFlight--;
+        if (lease.signal?.aborted) this.retireRevoked(deviceId, lease);
+      };
+      void work.then(settle, settle);
       return work;
     };
     const result = Promise.resolve()
       .then(() => operation(track))
       .finally(() => {
         lease.inFlight--;
+        if (lease.signal?.aborted) this.retireRevoked(deviceId, lease);
       });
     this.receipts.set(key, { owner, deviceId, leaseId, lease, payload: encoded, result });
     return result;

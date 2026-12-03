@@ -13,6 +13,7 @@ import { pathKey } from "../../../shared/lib/paths";
 import { isRemoteProjectPath } from "../../projects/public/recents";
 import { projectlessMachineSession } from "../../connections/public/sessionMachineTarget";
 import { sessionDisplayTitle, sessionNeedsInput, type HarnessId, type Session } from "./session";
+import { sessionStartedBy } from "./startedBy";
 
 /** Minimal shape of a stored session row; `SessionSummary` satisfies it. */
 export type StoredSessionRow = DelegationCollectionMetadata & {
@@ -45,6 +46,8 @@ export type LiveSessionInfo = DelegationCollectionMetadata & {
   interruptionKnown?: boolean;
   /** Last user turn, for sessions the store does not hold (remote machines). */
   activityAt: number;
+  /** The session whose agent started this one; display only. */
+  startedBy?: string;
 };
 
 export type RecentSessionRow = {
@@ -156,6 +159,7 @@ export function liveSessionInfos(
       activityAt: sessionActivityAt(session),
       managedBy: session.managedBy,
       backgroundOwner: sessionBackgroundOwner(session),
+      startedBy: sessionStartedBy(session),
     });
   }
   return infos;

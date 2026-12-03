@@ -43,3 +43,11 @@ automatic stdio launches are session-local.
 Render the Hub tool's MCP App in desktop chat when it declares a self-contained
 view. A proposed message needs confirmation in the owning conversation. Dismissing
 the offer leaves the conversation and the current composer draft intact.
+
+## Sessions start a sign-in (2026-12-03)
+
+> session direk bunları yapabilmesi gerekiyor beni sign in e yönlendirebilmesi gerekiyor
+
+A session may open the provider's sign-in page for the owner. The owner's browser
+consent stays the approval: the session never receives the address or a credential,
+and the login is saved for the session's project.

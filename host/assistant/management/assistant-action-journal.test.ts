@@ -14,6 +14,36 @@ afterEach(async () => {
   for (const close of cleanups.splice(0)) await close();
 });
 
+it("does not repeat a device mutation after an uncertain outcome", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "assistant-device-journal-"));
+  const store = new HostStore(join(directory, "host.db"));
+  cleanups.push(async () => {
+    await store.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  await store.ready;
+  const journal = new AssistantActionJournal(store, Date.now);
+  const call: RoomManagementCall = {
+    threadId: "thread",
+    family: "conversation",
+    action: "devices.boot",
+    requestId: "boot",
+    input: { deviceId: "simulator" },
+  };
+  let calls = 0;
+  const effect = async () => {
+    calls++;
+    throw new Error("Boot outcome unknown");
+  };
+  await expect(journal.run(call, store.environmentId, effect, true)).rejects.toThrow(
+    "Boot outcome unknown",
+  );
+  await expect(journal.run(call, store.environmentId, effect, true)).rejects.toThrow(
+    "Original device operation was already admitted",
+  );
+  expect(calls).toBe(1);
+});
+
 it("appends actual operation outcomes once and fences source disclosure", async () => {
   const directory = mkdtempSync(join(tmpdir(), "assistant-journal-"));
   const store = new HostStore(join(directory, "host.db"));

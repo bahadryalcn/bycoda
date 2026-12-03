@@ -814,7 +814,7 @@ export function MessageQueue({
                   <GripVertical className="icon-sm" />
                 </Button>
                 <div className="min-w-0 py-1">
-                  <SessionMessageAuthor author={message.author} />
+                  <SessionMessageAuthor author={message.author} sessionId={sessionId} />
                   <OverflowTooltip label={label}>
                     <Text as="div" size="inherit" tone="secondary" truncate>
                       {label}

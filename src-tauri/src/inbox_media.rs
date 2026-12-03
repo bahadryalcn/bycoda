@@ -3,7 +3,7 @@ use std::io::Read;
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
 pub(crate) mod attachments;
 mod fresh_token;
-pub(crate) use fresh_token::github_auth_token_fresh;
+pub(crate) use fresh_token::{github_auth_token_fresh, github_auth_token_fresh_until};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};

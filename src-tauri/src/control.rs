@@ -104,6 +104,7 @@ pub(crate) fn desktop_effect_action(action: &str) -> bool {
             | "providerManagement.quotaRefresh"
             | "organization.patch"
             | "organization.register"
+            | "organization.visibleProjects"
             | "ssh.workspace.close.approve"
             | "ptyMobile.create"
             | "ptyMobile.attach"
@@ -682,6 +683,7 @@ fn history_import_input(
         ],
         "historyImport.status" | "historyImport.cancel" => &["sessionId", "operationId"],
         "organization.read" | "providerManagement.read" => &["sessionId"],
+        "organization.visibleProjects" => &["sessionId", "offset", "limit"],
         "providerManagement.patch" => &[
             "sessionId",
             "operationId",
@@ -1134,10 +1136,8 @@ pub(crate) fn assistant_ui_request_pinned(
         Ok(())
     };
     let qualified = action.starts_with("workspace.")
-        || matches!(
-            action,
-            "ui.tools.open" | "ui.tools.status" | "inbox.room.scope"
-        );
+        || matches!(action, "ui.tools.open" | "ui.tools.status")
+        || (action == "inbox.room.scope" && target_cwd.is_some());
     let mut emitted = false;
     let result = (|| {
         check_authority()?;
@@ -1541,6 +1541,7 @@ fn validate_conversation_ui_action(action: &str, input: &Value) -> Result<(), St
             | "historyImport.status"
             | "historyImport.cancel"
             | "organization.read"
+            | "organization.visibleProjects"
             | "organization.register"
             | "organization.patch"
             | "organization.status"
@@ -1609,7 +1610,7 @@ fn conversation_ui_request_inner(
     let history = action.starts_with("ptyMobile.")
         || action.starts_with("ssh.workspace.")
         || action.starts_with("historyImport.")
-        || action.starts_with("organization.")
+        || (action.starts_with("organization.") && action != "organization.visibleProjects")
         || action.starts_with("preferences.")
         || matches!(
             action,
@@ -1619,7 +1620,7 @@ fn conversation_ui_request_inner(
                 | "providerManagement.quotaRefresh"
         )
         || action.starts_with("worktrees.removal.");
-    let input = if history {
+    let input = if history || action == "organization.visibleProjects" {
         history_import_input(action, &input, session, cwd, environment)?
     } else {
         input
@@ -2818,6 +2819,31 @@ mod tests {
             "native"
         )
         .is_err());
+    }
+
+    #[test]
+    fn conversation_visible_projects_allowlist_pins_source_and_rejects_target_injection() {
+        let action = "organization.visibleProjects";
+        let input = json!({"sessionId": "source", "offset": 0, "limit": 100});
+        assert!(desktop_effect_action(action));
+        assert!(validate_conversation_ui_action(action, &input).is_ok());
+        let bound = history_import_input(action, &input, "source", "C:/source", "local").unwrap();
+        assert_eq!(bound["projectCwd"], "C:/source");
+        assert_eq!(bound["environmentId"], "local");
+        assert_eq!(bound["limit"], 100);
+        for field in [
+            "environmentId",
+            "projectCwd",
+            "projectId",
+            "targetProjectCwd",
+        ] {
+            let mut injected = input.clone();
+            injected[field] = json!("injected");
+            assert!(
+                history_import_input(action, &injected, "source", "C:/source", "local").is_err()
+            );
+        }
+        assert!(history_import_input(action, &input, "other", "C:/source", "local").is_err());
     }
 
     #[test]

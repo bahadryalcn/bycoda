@@ -118,3 +118,21 @@ it("isolates unavailable services and refuses credential-bearing tunnel URLs", a
   expect(result.tunnels).toBeNull();
   expect(JSON.stringify(result)).not.toContain("PRIVATE_FIXTURE_ERROR");
 });
+it("keeps the tunnel section when the Host reports every tunnel provider", async () => {
+  const data = dependencies();
+  data.tunnels = async () => ({
+    ...overview,
+    providers: [
+      { provider: "ngrok", installed: false, credential: "missing" },
+      { provider: "cloudflare", installed: true, credential: "not-required" },
+      { provider: "tailscale", installed: true, credential: "not-required" },
+    ],
+  });
+  const result = await readHostAccess("host", data, () => 42);
+  expect(result.tunnels?.providers.map((row) => row.provider)).toEqual([
+    "ngrok",
+    "cloudflare",
+    "tailscale",
+  ]);
+  expect(result.tunnels?.tunnels[0].publicUrl).toBe("https://fixture.trycloudflare.com");
+});

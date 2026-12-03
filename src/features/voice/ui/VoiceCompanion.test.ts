@@ -882,7 +882,14 @@ it("speaks a streamed reply from its first sentence and shows it progressively",
   );
   const { onSubmit } = await setup();
   await speech("Unit test nedir?");
+  const panel = container.querySelector("section")!;
+  expect(panel.getAttribute("data-voice-state")).toBe("thinking");
+  expect(panel.textContent).toContain("Working…");
   await act(async () => sentence("Kısa cevap şu."));
+  await act(async () => mock.callbacks.playback(true));
+  // Audible speech wins over the pending reply, even while later sentences stream.
+  expect(panel.getAttribute("data-voice-state")).toBe("assistant");
+  expect(panel.textContent).toContain("Assistant speaking");
   expect(mock.speak).toHaveBeenLastCalledWith("Kısa cevap şu.", false);
   expect(container.textContent).toContain("Kısa cevap şu.");
   await act(async () => sentence("İkinci cümle."));
@@ -890,6 +897,9 @@ it("speaks a streamed reply from its first sentence and shows it progressively",
   expect(container.textContent).toContain("Kısa cevap şu. İkinci cümle.");
   const spoken = mock.speak.mock.calls.length;
   await act(async () => finish({ action: "reply", reply: "Kısa cevap şu. İkinci cümle." }));
+  expect(panel.getAttribute("data-voice-state")).toBe("assistant");
+  await act(async () => mock.callbacks.playback(false));
+  expect(panel.getAttribute("data-voice-state")).toBe("listening");
   // Already spoken while streaming: the final reply is not repeated.
   expect(mock.speak.mock.calls.length).toBe(spoken);
   expect(onSubmit).not.toHaveBeenCalled();

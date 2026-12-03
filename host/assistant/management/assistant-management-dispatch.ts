@@ -3,7 +3,10 @@ import {
   validateAssistantObservationInput,
 } from "../observations/assistant-observation-tools";
 import { validateConversationTool } from "../../conversation/conversation-tools";
+import { isHostWideRuntimeRead } from "../../conversation/conversation-runtime-read-tools";
 import {
+  projectVoiceDeviceAction,
+  voiceExternalMcpAction,
   voiceGlobalToolAllowed,
   voiceThreadToolAllowed,
 } from "../../../src/shared/model/voiceToolScope";
@@ -106,7 +109,10 @@ export function roomManagementToolAllowed(family: string, action: string, projec
   if (family === "conversation" && isRoomSessionAction(action)) return !!projectId;
   if (family === "conversation" && isAssistantObservationAction(action)) return true;
   if (family === "conversation" && isRoomNotebookAction(action)) return true;
+  if (family === "conversation" && voiceExternalMcpAction(action)) return true;
   if (family === "conversation" && isRoomWorkspaceAction(action)) return !!projectId;
+  if (family === "conversation" && isHostWideRuntimeRead(action)) return true;
+  if (family === "conversation" && projectVoiceDeviceAction(action)) return !!projectId;
   // Host-wide device list is the one application read that also works without a project.
   if (family === "conversation" && action === "devices.list")
     return (
@@ -118,6 +124,7 @@ export function roomManagementToolAllowed(family: string, action: string, projec
     (isRoomAppRead(action) || isRoomPrWatchAction(action) || isRoomSessionFollowAction(action))
   )
     return !!projectId && voiceThreadToolAllowed(family, action);
+  // Global Inbox is admitted here; the native owner resolves each provider record's project.
   if (!projectId) return voiceGlobalToolAllowed(family, action);
   if (family !== "conversation") return voiceThreadToolAllowed(family, action);
   return (
@@ -279,7 +286,10 @@ export function createRoomManagementDispatcher(ports: {
       if (
         !thread ||
         thread.id !== call.threadId ||
-        (thread.projectId && thread.projectId !== call.projectId)
+        (thread.projectId && thread.projectId !== call.projectId) ||
+        (call.family === "conversation" &&
+          projectVoiceDeviceAction(call.action) &&
+          thread.projectId !== call.projectId)
       )
         throw new Error("Room thread identity or target changed.");
     };
@@ -363,6 +373,9 @@ export function createRoomManagementDispatcher(ports: {
             })),
           }
         : {}),
+      ...(!call.projectId && call.family === "conversation" && call.action === "inbox.list"
+        ? { contributorProjectIds: [...captured.projects.keys()] }
+        : {}),
       ...(call.projectId &&
       call.family === "conversation" &&
       (isRoomFileAction(call.action) ||
@@ -372,7 +385,9 @@ export function createRoomManagementDispatcher(ports: {
         isRoomBrowserAction(call.action))
         ? { contributorProjectIds: [call.projectId] }
         : {}),
-      ...(!call.projectId && call.family === "conversation" && isGlobalRuntimeRead(call.action)
+      ...(!call.projectId &&
+      call.family === "conversation" &&
+      (isGlobalRuntimeRead(call.action) || isHostWideRuntimeRead(call.action))
         ? { contributorProjectIds: [] }
         : {}),
       ...(!call.projectId &&
@@ -424,6 +439,7 @@ export function createRoomManagementDispatcher(ports: {
               "inbox.providers.status",
               "tasks.list",
               "tasks.get",
+              "tasks.notes.read",
               "epics.list",
               "epics.get",
               "automations.list",

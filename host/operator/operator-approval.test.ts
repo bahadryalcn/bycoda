@@ -41,7 +41,7 @@ const folder = () => ({
 });
 const message = (requestId = "r", text = "Please check") => ({
   action: "sessions.message",
-  input: { requestId, sessionId: "other", expectedRevision: 4, text } as Record<string, unknown>,
+  input: { requestId, sessionId: "other", text } as Record<string, unknown>,
 });
 const covers = (
   operation: { action: string; input: Record<string, unknown> },
@@ -59,6 +59,8 @@ it("covers only its closed list", async () => {
     expect(await covers({ ...folder(), input: { change: { kind } } })).toBe(false);
   expect(await covers({ ...folder(), input: {} })).toBe(false);
   for (const action of [
+    // A message needs no Operator: the sender's own access decides it.
+    "sessions.message",
     "sessions.draft",
     "workspaces.prepare",
     "desktop.act",
@@ -82,41 +84,15 @@ it("covers nothing for any caller but the run's own process", async () => {
   const earlier = {};
   recordSessionCaller(earlier, { sessionId: "chat", runId: "earlier" });
   for (const principal of [{}, { ...own }, earlier])
-    for (const operation of [folder(), message()])
-      expect(await covers(operation, target(), chat(), principal)).toBe(false);
-  // None of them saved a limit, so the run's own request is still covered.
-  expect(await covers(message())).toBe(true);
+    expect(await covers(folder(), target(), chat(), principal)).toBe(false);
+  expect(await covers(folder())).toBe(true);
 });
-
-it("covers a message only to an own chat with no higher access, at the reviewed revision", async () => {
-  expect(await covers(message("a"), target({}, { runtimeMode: "supervised" }))).toBe(true);
-  expect(await covers(message("b"))).toBe(true);
-  for (const other of [
-    target({}, { runtimeMode: "full-access" }),
-    target({}, { runtimeMode: "unknown" }),
-    target({ revision: 5 }),
-    target({ projectId: "other-project" }),
-    target({ managedBy: { assistant: true } }),
-  ])
-    expect(await covers(message("c"), other)).toBe(false);
-  // A refused check saves no limit, and the same request is never approved twice.
-  expect(await covers(message("c"))).toBe(true);
-  expect(await covers(message("c"))).toBe(false);
-});
-
-it.each(["/compact", "  /goal ship it", "/goal clear", "/review", " $skill check"])(
-  "asks the owner about a message that looks like a command: %s",
-  async (text) => {
-    expect(await covers(message("r", text))).toBe(false);
-  },
-);
 
 it("covers nothing if the run stops during the check", async () => {
   const source = chat();
-  const covered = await operatorCovers(store, message(), own, source, async (id) => {
-    if (id === "chat") return source;
+  const covered = await operatorCovers(store, folder(), own, source, async () => {
     endOperatorRun(store, "chat", "run");
-    return target();
+    return source;
   });
   expect(covered).toBe(false);
 });
