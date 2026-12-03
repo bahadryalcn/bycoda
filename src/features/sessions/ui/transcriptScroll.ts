@@ -45,23 +45,27 @@ function offsetInRun(turn: HTMLElement, run: string): number | undefined {
  * so the run keeps its height and the steer adds no empty space.
  */
 export function syncTranscriptViewport(el: HTMLElement | null, refreshPadding = false) {
-  if (!el || el.clientHeight <= 0) return;
+  if (!el) return;
   const inner = el.firstElementChild as HTMLElement | null;
+  if (inner && refreshPadding) viewportPadding.delete(inner);
+  const anchors = el.getElementsByClassName("transcript-turn-anchor");
+  if (!anchors.length) return;
+  const height = el.clientHeight;
+  if (height <= 0) return;
   let pad = 0;
   if (inner) {
     const cached = viewportPadding.get(inner);
-    if (cached === undefined || refreshPadding) {
+    if (cached === undefined) {
       pad = Number.parseFloat(getComputedStyle(inner).paddingBottom) || 0;
       viewportPadding.set(inner, pad);
     } else {
       pad = cached;
     }
   }
-  const viewport = el.clientHeight - pad;
+  const viewport = height - pad;
   // Written on the anchored turn, never on the scroller: there the property is
   // inherited by every element of the transcript, so each frame of a panel drag
   // restyled all of it.
-  const anchors = el.getElementsByClassName("transcript-turn-anchor");
   for (let index = 0; index < anchors.length; index++) {
     const turn = anchors[index] as HTMLElement;
     const run = turn.dataset.transcriptRun;
