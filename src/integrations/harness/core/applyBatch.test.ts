@@ -114,7 +114,9 @@ describe("batched harness events", () => {
     for (const events of [codex, claude]) {
       const session = applyHarnessEvent(conversation(), start);
       const batched = applyHarnessEvents(session, events);
-      expect(content(batched)).toEqual(content(events.reduce(applyHarnessEvent, session)));
+      expect(content(batched)).toEqual(
+        content(events.reduce((value, event) => applyHarnessEvent(value, event), session)),
+      );
       const tool = batched.blocks.at(-1)?.tool;
       expect(tool?.detail ?? tool?.preview?.output).toBe("abc");
       // Only the last update of the run is applied.
@@ -130,7 +132,10 @@ describe("batched harness events", () => {
       }),
     ).toBe(false);
     expect(
-      isSupersededToolUpdate(codex[0] as ToolUpdate, { ...codex[1], status: "completed" }),
+      isSupersededToolUpdate(codex[0] as ToolUpdate, {
+        ...(codex[1] as ToolUpdate),
+        status: "completed",
+      }),
     ).toBe(false);
   });
 
@@ -157,7 +162,9 @@ describe("batched harness events", () => {
     ];
     for (const events of cases) {
       const batched = applyHarnessEvents(session, events);
-      expect(content(batched)).toEqual(content(events.reduce(applyHarnessEvent, session)));
+      expect(content(batched)).toEqual(
+        content(events.reduce((value, event) => applyHarnessEvent(value, event), session)),
+      );
       const tool = batched.blocks.at(-1)?.tool;
       expect([tool?.detail, tool?.preview?.output]).toContain("kept");
     }

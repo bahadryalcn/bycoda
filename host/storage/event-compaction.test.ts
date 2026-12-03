@@ -27,7 +27,7 @@ vi.mock("../../src/integrations/harness/core/apply", async (importOriginal) => {
   return {
     ...actual,
     applyHarnessEvent: (...args: Parameters<typeof actual.applyHarnessEvent>) => {
-      const [session, event] = args;
+      const [, event] = args;
       const next = actual.applyHarnessEvent(...args);
       return event.type === "tool.updated" && event.detail === "observable"
         ? { ...next, blocks: [...next.blocks, { id: "x", role: "system", text: "seen" }] }

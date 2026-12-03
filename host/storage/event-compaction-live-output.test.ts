@@ -34,12 +34,12 @@ afterEach(async () => {
   for (const cleanup of engineCleanups.splice(0).reverse()) await cleanup();
 });
 
-const chunk = (detail: string): HarnessEvent => ({
+const chunk = (detail: string, status = "in_progress"): HarnessEvent => ({
   type: "tool.updated",
   callId: "cmd",
   kind: "execute",
   detail,
-  status: "in_progress",
+  status,
 });
 
 type Fixture = Awaited<ReturnType<typeof setup>>;
@@ -93,7 +93,7 @@ it("waits for live output state, then leaves an engine-written log replay-equal"
   const stats = emptyCompactionStats();
   expect(await compactSessionEvents(store, id, stats, { apply: true })).toBe("running");
 
-  emit({ ...chunk(`${text}\ndone`), status: "completed" });
+  emit(chunk(`${text}\ndone`, "completed"));
   emit({ type: "tool.updated", callId: "other", detail: "read", status: "completed" });
   turns[0].finish();
   await engine.waitForRun(id, receipt.runId);
