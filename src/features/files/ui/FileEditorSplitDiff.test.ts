@@ -237,10 +237,8 @@ describe("split diff layout in the file editor", () => {
           current: disk,
           binary: false,
           tooLarge: false,
-          ...{
-            originalOid: indexOid,
-            worktreeMtimeMs: mtime,
-          },
+          originalOid: indexOid,
+          worktreeMtimeMs: mtime,
         };
       return answer(command, args);
     };

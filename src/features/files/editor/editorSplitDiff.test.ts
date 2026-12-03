@@ -108,10 +108,12 @@ describe("split diff", () => {
       state: startState,
       docChanged: false,
       geometryChanged: true,
-    } as ViewUpdate;
+    } as unknown as ViewUpdate;
     expect(splitNavUpdateRelevant(update)).toBe(false);
     setSplitOriginal(view, "a\nB\nc");
-    expect(splitNavUpdateRelevant({ ...update, state: view.b.state })).toBe(true);
+    expect(
+      splitNavUpdateRelevant({ ...update, state: view.b.state } as unknown as ViewUpdate),
+    ).toBe(true);
   });
 
   it("treats an empty before as an all-added file", () => {

@@ -201,7 +201,7 @@ describe("editor readability", () => {
       /^(border(?!Radius)|margin|padding(?!Block)|(min|max)?(width|height|inlineSize|blockSize)|font(Size|Family)|letterSpacing|wordSpacing|lineHeight|display|position|float|whiteSpace)/i;
     const offending: string[] = [];
     let marks = 0;
-    for (const [selector, style] of Object.entries(readabilityStyles)) {
+    for (const [selector, style] of Object.entries<object>(readabilityStyles)) {
       if (!markSelector.test(selector)) continue;
       marks++;
       for (const property of Object.keys(style))
