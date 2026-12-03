@@ -99,7 +99,8 @@ it("keeps event choices and schedule findable while application alerts are off",
 it("shows shared OS permission status separately from desktop delivery intent", async () => {
   await act(async () => root.render(createElement(NotificationAlerts)));
   const row = container.querySelector('[data-setting-id="permission-notifications"]')!;
-  expect(row.textContent).toContain("Not allowed");
+  // The access action states the missing grant; a "Not allowed" badge beside it would repeat it.
+  expect(row.textContent).not.toContain("Not allowed");
   expect(row.querySelector("button")).not.toBeNull();
   expect(saveNotificationsEnabled).not.toHaveBeenCalled();
 });

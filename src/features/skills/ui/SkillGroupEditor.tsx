@@ -96,6 +96,9 @@ export function SkillGroupEditor({
         entry.primary.skill.description.toLocaleLowerCase().includes(needle)),
   );
   const checkedShown = shown.filter((entry) => members.has(entry.name)).length;
+  // Same name and source in two scopes (project and personal copies) need the scope to tell them apart.
+  const sourceKeys = shown.map((entry) => `${entry.primary.skill.source}\n${entry.name}`);
+  const scopeTwins = new Set(sourceKeys.filter((key, index) => sourceKeys.indexOf(key) !== index));
   const apply = (add: string[], remove: string[]) => {
     try {
       setSkillGroupMembers(group.id, add, remove);
@@ -243,12 +246,23 @@ export function SkillGroupEditor({
               <Surface as="ul" dividers="pane" padding="none" className="m-0 list-none">
                 {shown.map((entry) => {
                   const { description, source } = entry.primary.skill;
-                  const sourceLabel =
+                  const sourceName =
                     source === "agents"
                       ? ".agents/skills"
                       : source === "bycoda"
                         ? "bycoda"
                         : HARNESS_TITLE[source];
+                  const sourceLabel = scopeTwins.has(`${source}\n${entry.name}`)
+                    ? t("{p0} · {p1}", {
+                        p0: sourceName,
+                        p1:
+                          entry.primary.skill.scope === "project"
+                            ? t("Project")
+                            : entry.primary.skill.scope === "user"
+                              ? t("All projects")
+                              : t("Managed"),
+                      })
+                    : sourceName;
                   return (
                     <li key={entry.key}>
                       <Checkbox
