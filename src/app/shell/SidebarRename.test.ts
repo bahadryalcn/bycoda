@@ -1542,9 +1542,10 @@ describe("sidebar orchestration card", () => {
     expect(orchestrationIcon?.parentElement?.lastElementChild).toBe(orchestrationIcon);
     act(() => orchestrationIcon!.focus());
     const detail = document.querySelector('[data-hover-card][aria-label="Subagents"]');
-    expect(detail?.querySelector('[data-provider-active="true"]')?.closest("li")?.textContent).toBe(
-      "Codex · GPT-5.6-Sol",
-    );
+    // The current provider shows its model as text and names the provider on its icon.
+    const active = detail?.querySelector('[data-provider-active="true"]');
+    expect(active?.getAttribute("aria-label")).toBe("Codex");
+    expect(active?.closest("li")?.textContent).toBe("GPT-5.6-Sol");
     act(() => orchestrationIcon!.blur());
     act(() => archive.click());
     expect(props.onArchiveSession).toHaveBeenCalledExactlyOnceWith(lead.id, true);

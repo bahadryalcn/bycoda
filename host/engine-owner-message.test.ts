@@ -5,6 +5,7 @@ import {
   buildTurnSteerParams,
 } from "../src/integrations/harness/providers/codex/codexProtocol";
 import { sendSavedPrompt } from "./sessions/saved-prompt";
+import { withAgentSender } from "./sessions/message-context";
 import { withChatCitations } from "../src/features/sessions/model/chatCitation";
 import type { Attachment } from "../src/features/sessions/model/session";
 import { HostDomainRefusalError } from "./domains/context";
@@ -665,7 +666,8 @@ describe("a steer", () => {
     await t.engine.withMessageAuthor(author, () =>
       t.engine.command(t.steer("/subagents Check @note/plan"), undefined, { ownerClient: true }),
     );
-    expect(await t.delivered()).toBe("/subagents Check @note/plan");
+    // The model is told which conversation wrote it; the text itself stays as written.
+    expect(await t.delivered()).toBe(withAgentSender(author, "/subagents Check @note/plan"));
     expect(t.lookups.notes).not.toHaveBeenCalled();
     t.turns[0].finish();
   });
@@ -703,7 +705,7 @@ describe("a steer", () => {
     const { revision } = await t.queues.get(t.id);
     const dispatch = await dispatchAs(t, "device");
     await dispatch({ ...t.steer(text), queued: { id, clientId: "remote:a", revision } });
-    expect(await t.delivered()).toBe(text);
+    expect(await t.delivered()).toBe(withAgentSender(rowAuthor, text));
     for (const lookup of Object.values(t.lookups)) expect(lookup).not.toHaveBeenCalled();
     if (rowAuthor) expect(await t.userBlock(id)).toMatchObject({ author: rowAuthor });
     t.turns[0].finish();
