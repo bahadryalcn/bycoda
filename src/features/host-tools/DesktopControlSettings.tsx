@@ -24,6 +24,8 @@ import { InfoTooltip } from "../../shared/ui/InfoPopover";
 import { InlineError } from "../../shared/ui/InlineError";
 import styles from "./DesktopControlSettings.module.css";
 
+let lastDesktopState: DesktopControlResponse | undefined;
+
 export type DesktopControlDraftState = {
   dirty: boolean;
   pending: boolean;
@@ -65,12 +67,14 @@ export function DesktopControlSettings({
     current: ((mode: DesktopPermissionMode, preset?: boolean) => void) | null;
   };
 }) {
-  const [draft, setDraft] = useState<DesktopControlConfiguration>();
-  const [saved, setSaved] = useState<DesktopControlConfiguration>();
-  const [status, setStatus] = useState<DesktopControlResponse["status"]>();
+  const [draft, setDraft] = useState(() => lastDesktopState?.configuration);
+  const [saved, setSaved] = useState(() => lastDesktopState?.configuration);
+  const [status, setStatus] = useState(() => lastDesktopState?.status);
   const [error, setError] = useState("");
   const [saveConfirmed, setSaveConfirmed] = useState(false);
-  const [pending, setPending] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [saving, setPending] = useState(false);
+  const pending = checking || saving;
   const [stopping, setStopping] = useState(false);
   const [helperReady, setHelperReady] = useState(false);
   const generation = useRef(0);
@@ -86,6 +90,7 @@ export function DesktopControlSettings({
     try {
       const result = await desktopControlRequest({ op: "stop" });
       if (captured !== generation.current) return;
+      lastDesktopState = result;
       setStatus((current) =>
         current ? { ...current, stopped: true, active: false, enabled: false } : current,
       );
@@ -102,6 +107,7 @@ export function DesktopControlSettings({
         );
     } catch (cause) {
       if (captured === generation.current) {
+        lastDesktopState = undefined;
         setStatus(undefined);
         setError(errorText(cause));
       }
@@ -110,19 +116,30 @@ export function DesktopControlSettings({
       setStopping(false);
     }
   }
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Confirms the cached local Host state before enabling edits.
   useEffect(() => {
     let cancelled = false;
     const captured = generation.current;
     void desktopControlRequest({ op: "status" })
       .then((result) => {
         if (!cancelled && captured === generation.current) {
+          lastDesktopState = result;
           setDraft(result.configuration);
           setSaved(result.configuration);
           setStatus(result.status);
         }
       })
       .catch((cause) => {
-        if (!cancelled && captured === generation.current) setError(errorText(cause));
+        if (!cancelled && captured === generation.current) {
+          lastDesktopState = undefined;
+          setDraft(undefined);
+          setSaved(undefined);
+          setStatus(undefined);
+          setError(errorText(cause));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setChecking(false);
       });
     return () => {
       cancelled = true;
@@ -139,6 +156,7 @@ export function DesktopControlSettings({
       draft.driver !== saved.driver ||
       JSON.stringify(draft.allowedApps) !== JSON.stringify(saved.allowedApps));
   // Helper preparation runs on the Host and survives closing, so it does not hold the dialog.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Publishes draft state to the settings shell that owns Save.
   useEffect(() => {
     onDraftStateChange?.({
       dirty,
@@ -189,7 +207,6 @@ export function DesktopControlSettings({
     setPending(true);
     setError("");
     setSaveConfirmed(false);
-    if (op === "status") setStatus(undefined);
     try {
       // The standalone switch persists on its own: only it and the helper come from the draft,
       // so other unsaved options stay unsaved and the saved version is the one checked.
@@ -234,9 +251,11 @@ export function DesktopControlSettings({
         );
       const current = op === "status" ? result : await desktopControlRequest({ op: "status" });
       if (captured !== generation.current) return;
+      lastDesktopState = current;
       setStatus(current.status);
     } catch (cause) {
       if (captured === generation.current) {
+        lastDesktopState = undefined;
         setStatus(undefined);
         // A refused switch goes back to what the Host still has.
         if (options.switchOnly)
@@ -258,20 +277,24 @@ export function DesktopControlSettings({
     switchOnWhenReady.current = false;
     void perform("configure", { switchOnly: true, enabled: true });
   });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Hands the current save routine to the settings shell.
   useEffect(() => {
     if (!saveRef) return;
     saveRef.current = () => perform("configure", { rethrow: true });
   });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Releases the shell's save callback when this panel closes.
   useEffect(
     () => () => {
       if (saveRef) saveRef.current = null;
     },
     [saveRef],
   );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Hands the current status refresh to the settings shell.
   useEffect(() => {
     if (!refreshRef) return;
     refreshRef.current = () => void perform("status");
   });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Releases the shell's refresh callback when this panel closes.
   useEffect(
     () => () => {
       if (refreshRef) refreshRef.current = null;
@@ -406,7 +429,7 @@ export function DesktopControlSettings({
         key={draft?.driver ?? "agent-desktop"}
         driver={draft?.driver ?? "agent-desktop"}
         disabled={pending || stopping}
-        autoPrepare={!!draft?.enabled}
+        autoPrepare={!checking && !!draft?.enabled}
         compact={embedded}
         selectedPath={draft?.binaryPath ?? ""}
         onReadyChange={setHelperReady}
@@ -550,7 +573,8 @@ export function DesktopControlSettings({
             <Button
               type="button"
               variant="primary"
-              loading={pending}
+              loading={saving}
+              disabled={checking}
               success={saveConfirmed && !dirty && !error}
               successLabel={t("Saved")}
               onClick={() => void perform("configure")}

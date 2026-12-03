@@ -48,6 +48,7 @@ async function exactGitRewindRequest(enabled?: boolean): Promise<boolean> {
 /** Settings surfaces retain read failures so an unavailable policy is never shown as saved. */
 export const loadExactGitRewind = () => exactGitRewindRequest();
 export const saveExactGitRewind = (enabled: boolean) => exactGitRewindRequest(enabled);
+export const lastKnownExactGitRewind = () => cached?.enabled;
 
 /** Bound for the send-path lookup; a slow Host must not hold up Send. */
 const POLICY_WAIT_MS = 3_000;

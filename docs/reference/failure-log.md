@@ -92,6 +92,11 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## Tests
 
+### A settled permission test missed a Settings re-entry flash
+
+- **What happened:** The shared OS status store cleared its report when the last row closed. Reopening Settings rendered Unknown before the next native read resolved.
+- **Rule:** Keep a confirmed report across subscriptions. In the regression test, inspect the first render after remount and count native reads.
+
 ### A file without an index baseline showed no hunks after the review layout wait
 
 - **What happened:** Once the editor waited for the automatic review layout, it was built after the Git original had arrived. Construction applied the original only when it was truthy, so an untracked file's empty original never reached the inline diff.

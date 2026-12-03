@@ -5,8 +5,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { LOADING_DELAY_MS } from "../../../shared/hooks/useDelayedVisible";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const mock = vi.hoisted(() => ({ load: vi.fn(), save: vi.fn() }));
+const mock = vi.hoisted(() => ({ known: vi.fn(), load: vi.fn(), save: vi.fn() }));
 vi.mock("../model/exactGitRewind", () => ({
+  lastKnownExactGitRewind: mock.known,
   loadExactGitRewind: mock.load,
   saveExactGitRewind: mock.save,
 }));
@@ -31,6 +32,7 @@ beforeEach(() => {
       disconnect() {}
     },
   );
+  mock.known.mockReset();
   mock.load.mockReset().mockResolvedValue(false);
   mock.save.mockReset().mockResolvedValue(true);
   container = document.createElement("div");
@@ -41,6 +43,15 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+});
+
+it("shows the last policy while it confirms the value with the Host", async () => {
+  mock.known.mockReturnValue(true);
+  mock.load.mockReturnValueOnce(new Promise(() => {}));
+  await act(async () => root.render(createElement(ExactGitRewindSetting)));
+  expect(toggle().getAttribute("aria-checked")).toBe("true");
+  expect(toggle().disabled).toBe(true);
+  expect(container.textContent).not.toContain("Loading…");
 });
 
 it("loads the disabled Host policy and blocks duplicate saves until acknowledged", async () => {
