@@ -94,7 +94,7 @@ test("hides the confirmed copy across refreshes while preserving the record", as
   await expect(page.getByRole("button", { name: "Refresh copies", exact: true })).toBeEnabled();
   await expect(sourceRow(page)).toHaveCount(0);
   // Every remaining copy is unsaved, so the filter is not offered and this list already shows all copies.
-  await expect(page.getByRole("radio", { name: /All copies/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^File recovery filters:/ })).toHaveCount(0);
   await expect(sourceRow(page)).toHaveCount(0);
   await sourceUntouched(page, true);
   expect((await snapshot(page)).disk).toBe(state.disk);
@@ -311,7 +311,8 @@ for (const width of [1280, 800]) {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.goto(`/tests/browser/files/editor-recovery.html?catalog${light ? "&light" : ""}`);
       await openCatalog(page);
-      await page.getByRole("radio", { name: /All copies/ }).click();
+      await page.getByRole("button", { name: /^File recovery filters:/ }).click();
+      await page.getByRole("option", { name: /^All copies/ }).click();
       await page.screenshot({
         path: info.outputPath(`recovery-list-${width}-${light ? "light" : "dark"}.png`),
         animations: "disabled",

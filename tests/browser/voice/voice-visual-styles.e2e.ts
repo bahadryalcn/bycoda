@@ -1114,7 +1114,7 @@ for (const theme of ["light", "dark"]) {
       await expect(
         setup.getByText("Start the microphone test, then say one sentence."),
       ).toHaveCount(0);
-      await expect(setup.getByRole("radio", { name: "Local", exact: true })).toBeChecked();
+      await expect(setup.getByRole("button", { name: "Voice provider: Local" })).toBeVisible();
       await setup.getByRole("button", { name: "Check Local", exact: true }).click();
       await expect(next).toBeEnabled();
       await setup.screenshot({ path: join(captures, `${theme}-${width}-setup-provider.png`) });

@@ -33,7 +33,8 @@ export function Segmented<T extends string>({
     <SegmentedControl
       label={label}
       value={value}
-      options={disabled ? options.map((option) => ({ ...option, disabled: true })) : options}
+      options={options}
+      disabled={disabled}
       onValueChange={(next) => {
         const selected = options.find((option) => option.value === next);
         if (selected) onChange(selected.value);

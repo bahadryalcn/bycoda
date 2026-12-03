@@ -1,5 +1,5 @@
 import { useT, type t as Translate } from "../i18n";
-import { SegmentedControl } from "./SegmentedControl";
+import { Select } from "./Select";
 import type { SearchableSelectOption } from "./SearchableSelect";
 
 export const ALL_GROUPS = "";
@@ -30,7 +30,7 @@ export function filterByGroup(options: readonly SearchableSelectOption[], group:
  * Internal to SearchableSelect (enable with its `groupFilter` prop); pointer presses keep focus in the search field.
  * @group choice
  * @use Only through SearchableSelect `groupFilter`.
- * @avoid Standalone filtering: SegmentedControl.
+ * @avoid Standalone filtering: Select.
  */
 export function SearchableSelectGroupFilter({
   options,
@@ -50,15 +50,14 @@ export function SearchableSelectGroupFilter({
       className="shrink-0 px-1 pt-1"
       onMouseDown={(event) => event.preventDefault()}
     >
-      <SegmentedControl
+      <Select
+        hideLabel
         label={t("Filter")}
-        selectionRole="pressed"
         value={segments.some((segment) => segment.value === value) ? value : ALL_GROUPS}
         onValueChange={onChange}
         options={segments.map((segment) => ({
           value: segment.value,
-          label: segment.label,
-          accessory: <span className="tabular-nums">{segment.count}</span>,
+          label: t("{p0} ({p1})", { p0: segment.label, p1: segment.count }),
         }))}
       />
     </div>

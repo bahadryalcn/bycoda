@@ -376,10 +376,15 @@ async function openFilters() {
     );
   }
 }
-const sourceButton = (label: string) =>
-  [...filterDialog()!.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.textContent === label,
-  )!;
+const sourceTrigger = () =>
+  filterDialog()!.querySelector<HTMLButtonElement>('button[aria-haspopup="listbox"]')!;
+async function selectSource(label: string) {
+  await act(async () => sourceTrigger().click());
+  const option = [
+    ...document.querySelectorAll<HTMLButtonElement>('[role="listbox"] [role="option"]'),
+  ].find((button) => button.textContent === label)!;
+  await act(async () => option.click());
+}
 async function search(text: string) {
   const input = container.querySelector<HTMLInputElement>('input[type="search"]')!;
   await act(async () => {
@@ -392,7 +397,7 @@ it("lists servers and offers a quick Sign in that routes through the provider", 
   await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   await refreshStatus();
   expect(container.textContent).toContain("sentry");
-  expect(rowOf("sentry").textContent).toContain("Needs sign-in");
+  expect(rowOf("sentry").textContent).not.toContain("Needs sign-in");
   expect(rowOf("docs").textContent).toContain("Codex");
   await act(async () => quickSignIn("sentry")!.click());
   expect(invoke).toHaveBeenCalledWith("mcp_provider_login", {
@@ -405,7 +410,7 @@ it("lists servers and offers a quick Sign in that routes through the provider", 
 it("filters connections by provider", async () => {
   await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   await openFilters();
-  await act(async () => sourceButton("Codex").click());
+  await selectSource("Codex");
   expect(container.textContent).toContain("docs");
   expect(container.textContent).not.toContain("sentry");
   await act(async () => quickSignIn("docs")!.click());
@@ -431,7 +436,7 @@ it("searches by name, provider and config path", async () => {
 it("resets the provider and search together from the filter panel", async () => {
   await act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   await openFilters();
-  await act(async () => sourceButton("Codex").click());
+  await selectSource("Codex");
   await search("missing");
   await act(async () => {
     [...document.querySelectorAll<HTMLButtonElement>("button")]
@@ -448,7 +453,7 @@ it("keeps a saved provider filter during a cold delayed discovery after returnin
   const render = () => act(async () => root.render(createElement(McpSettings, { cwd: "/repo" })));
   await render();
   await openFilters();
-  await act(async () => sourceButton("Codex").click());
+  await selectSource("Codex");
   await act(async () => root.unmount());
   clearMcpSettingsCache();
   root = createRoot(container);
@@ -466,7 +471,7 @@ it("keeps a saved provider filter during a cold delayed discovery after returnin
   expect(container.textContent).toContain("docs");
   expect(container.textContent).not.toContain("sentry");
   await openFilters();
-  expect(sourceButton("Codex").getAttribute("aria-pressed")).toBe("true");
+  expect(sourceTrigger().getAttribute("aria-label")).toBe("Filter MCP servers by source: Codex");
 });
 
 it("shows configured rows while Claude health is still pending", async () => {
@@ -488,7 +493,7 @@ it("shows configured rows while Claude health is still pending", async () => {
   expect(rowOf("sentry").textContent).not.toContain("Needs sign-in");
   expect(quickSignIn("sentry")).toBeUndefined();
   await act(async () => resolveHealth("sentry: https://example.com - Needs authentication"));
-  expect(rowOf("sentry").textContent).toContain("Needs sign-in");
+  expect(quickSignIn("sentry")).toBeDefined();
 });
 
 it("adds a standard mcpServers entry to the selected provider and project", async () => {

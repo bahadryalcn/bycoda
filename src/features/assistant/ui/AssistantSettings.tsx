@@ -37,7 +37,7 @@ import {
   Briefcase,
   UserRound,
 } from "../../../shared/ui/icons";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import { Text } from "../../../shared/ui/Text";
 import { AssistantProfileFields, type ProfileSection } from "./AssistantProfileFields";
 import { PresenceStatusRow } from "./settings/PresenceStatusRow";
@@ -634,28 +634,33 @@ export function AssistantSettings({
                     }
                   >
                     <Row label={null} stacked>
-                      <SegmentedControl
+                      <Select
+                        hideLabel
                         label={t("Access presets")}
-                        value={access}
+                        value={
+                          access === "custom"
+                            ? t("Custom")
+                            : access === "loading"
+                              ? t("Loading…")
+                              : access
+                        }
+                        disabled={busy || access === "loading"}
                         onValueChange={chooseAccess}
                         options={[
                           {
                             value: "ask",
                             label: t("Work and ask"),
                             icon: <Lock className="icon-sm" />,
-                            disabled: busy || access === "loading",
                           },
                           {
                             value: "full",
                             label: t("Full access"),
                             icon: <Shield className="icon-sm" />,
-                            disabled: busy || access === "loading",
                           },
                           {
                             value: "autonomy",
                             label: t("Full autonomy"),
                             icon: <Sparkles className="icon-sm" />,
-                            disabled: busy || access === "loading",
                           },
                         ]}
                       />

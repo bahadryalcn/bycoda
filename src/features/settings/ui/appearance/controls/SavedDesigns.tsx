@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { t } from "../../../../../shared/i18n";
-import { Segmented } from "../../../../../shared/ui/settings";
+import { Select } from "../../../../../shared/ui/settings";
 import { designIsCurrent, type DesignDraft, type DesignKind } from "../../../model/designs";
 import { authoredSceneSource } from "../../../model/designSource";
 import type { SavedTheme } from "../../../model/savedThemes";
@@ -49,10 +49,11 @@ export function SavedDesigns({
   const [filter, setFilter] = useState<"all" | "theme" | DesignKind>("all");
   return (
     <div className="grid min-w-0 gap-4">
-      <Segmented<"all" | "theme" | DesignKind>
+      <Select
+        hideLabel
         label={t("Type")}
         value={filter}
-        onChange={setFilter}
+        onChange={(value) => setFilter(value as typeof filter)}
         options={[
           { value: "all", label: t("All") },
           { value: "theme", label: t("Theme") },

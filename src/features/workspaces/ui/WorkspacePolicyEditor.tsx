@@ -4,7 +4,7 @@ import { Button } from "../../../shared/ui/Button";
 import { Switch } from "../../../shared/ui/Switch";
 import { NumberField } from "../../../shared/ui/NumberField";
 import { Select } from "../../../shared/ui/Select";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { Group, Row, SettingsFeedback, SettingsSaveBar } from "../../../shared/ui/settings";
 import { workspacePolicyChanges } from "./workspacePolicyChanges";
@@ -89,7 +89,8 @@ export function WorkspacePolicyEditor({
         description={t("Worktree gives each session its own folder and branch.")}
       >
         <FieldGroup legend={t("Default workspace")} hideLegend disabled={saving}>
-          <SegmentedControl
+          <Select
+            hideLabel
             label={t("Default workspace")}
             value={draft.defaultMode}
             options={[

@@ -3,7 +3,7 @@ import { VoicePreferenceRow as Row } from "./VoicePreferenceRow";
 import { TextField } from "../../../shared/ui/TextField";
 import { t } from "../../../shared/i18n";
 import { useAssistantSnapshot } from "../../assistant/model/assistantClient";
-import { Group, RevealedSetting, Segmented, Select, Toggle } from "../../../shared/ui/settings";
+import { Group, RevealedSetting, Select, Toggle } from "../../../shared/ui/settings";
 import { ProcessingRow } from "./VoiceProcessingRow";
 import { MicrophoneInputSettings } from "./MicrophoneInputSettings";
 import { audioDeviceChoices, useAudioDevices } from "./useAudioDevices";
@@ -159,7 +159,8 @@ function VoiceAssistantGroup({
           modified={!installing && settings.mode !== DEFAULTS.mode}
           onReset={() => change({ mode: DEFAULTS.mode })}
         >
-          <Segmented
+          <Select
+            hideLabel
             label={t("Voice provider")}
             value={settings.mode}
             options={voiceProviderOptions()}

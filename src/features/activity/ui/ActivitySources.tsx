@@ -1,7 +1,7 @@
 import { Text } from "../../../shared/ui/Text";
 import { t, useLocale } from "../../../shared/i18n";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import type { ActivityOverview } from "../hooks/useActivityOverview";
 import { formatActiveMinutes } from "../model/activityTotals";
 
@@ -47,7 +47,8 @@ export function ActivitySources({ overview }: { overview: ActivityOverview }) {
   return (
     <div className="grid min-w-0 gap-2">
       {overview.canChooseScope ? (
-        <SegmentedControl
+        <Select
+          hideLabel
           label={t("Active time source")}
           value={overview.scope}
           onValueChange={(value) => overview.setScope(value as "all" | "machines")}

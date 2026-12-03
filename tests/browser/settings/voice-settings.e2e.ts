@@ -124,7 +124,9 @@ for (const [theme, width] of [
     expect(popup.x + popup.width).toBeLessThanOrEqual(width + 1);
     await capture("voice-picker");
     await page.keyboard.press("Escape");
-    await region.getByRole("radio", { name: "Grok Voice", exact: true }).click();
+    const provider = region.getByRole("button", { name: /^Voice provider:/ });
+    await provider.click();
+    await page.getByRole("option", { name: "Grok Voice", exact: true }).click();
     await assertVoiceRows(region);
     await region.locator('[data-setting-id="voice-mode"]').scrollIntoViewIfNeeded();
     await capture("grok");
@@ -132,7 +134,8 @@ for (const [theme, width] of [
     await expect(page.getByRole("listbox")).toBeVisible();
     await capture("grok-speaker-picker");
     await page.keyboard.press("Escape");
-    await region.getByRole("radio", { name: "OpenAI Realtime", exact: true }).click();
+    await provider.click();
+    await page.getByRole("option", { name: "OpenAI Realtime", exact: true }).click();
     // The turn-detection consent stays visible without a nested disclosure.
     await assertVoiceRows(region);
     await region.locator('[data-setting-id="voice-semantic-vad"]').scrollIntoViewIfNeeded();

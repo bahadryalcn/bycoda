@@ -4,7 +4,7 @@ import { t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
 import { InlineMessage } from "../../../shared/ui/InlineError";
-import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import { Row } from "../../../shared/ui/settings";
 import { TextField } from "../../../shared/ui/TextField";
 import {
@@ -85,7 +85,8 @@ export function DiagnosticsSharingSetting() {
         ) : undefined
       }
     >
-      <SegmentedControl
+      <Select
+        hideLabel
         label={t("Share diagnostic logs")}
         value={mode}
         onValueChange={(value) => setSaveFailed(!setDiagnosticsMode(value as DiagnosticsMode))}

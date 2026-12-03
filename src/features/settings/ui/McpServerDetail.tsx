@@ -1,12 +1,13 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { t } from "../../../shared/i18n";
-import { Badge, type BadgeTone } from "../../../shared/ui/Badge";
+import type { BadgeTone } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { DescriptionItem, DescriptionList } from "../../../shared/ui/DescriptionList";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { MiddleTruncate } from "../../../shared/ui/MiddleTruncate";
 import { Sheet } from "../../../shared/ui/Sheet";
 import { Select } from "../../../shared/ui/Select";
+import { Text } from "../../../shared/ui/Text";
 import { Group, Row, Toggle, useLeaveGuard } from "../../../shared/ui/settings";
 import { InfoTooltip } from "../../../shared/ui/InfoPopover";
 import { FolderOpen, Server } from "../../../shared/ui/icons";
@@ -171,6 +172,13 @@ export function McpServerDetail({
   const manageServer = hub.manageServer;
   const credentialRequest = hub.projectCredentials;
   const credentialConfigured = hubEntry?.projectCredentialsConfigured === true;
+  const showHubSignIn =
+    hubEntry?.kind === "http" &&
+    !hubEntry.gatewayClient &&
+    !credentialConfigured &&
+    !hubEntry.credentialsConfigured;
+  const repeatsSignIn =
+    status === "sign-in" && (showHubSignIn || (!remote && entry.configs.some(canSignInMcp)));
   const profileName =
     !stale &&
     !credentialConfigured &&
@@ -187,6 +195,20 @@ export function McpServerDetail({
     hubEntry?.oauthInherited,
   ]);
   const [profile, setProfile] = useState<{ scope: string; label?: string }>();
+  const oauthDescription = [
+    profileName && profile?.scope === profileScope
+      ? (profile.label ?? t("Account information unavailable"))
+      : undefined,
+    hubEntry?.oauth === "signed-in" && hubEntry.oauthInherited
+      ? t("Uses global sign-in")
+      : hubEntry?.oauth === "expired"
+        ? t("Expired")
+        : hubEntry?.oauth === "error"
+          ? t("Sign-in failed")
+          : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const readProfile = useEffectEvent((name: string) => hub.accountProfile?.(name));
   // Reason: fetch the selected OAuth account only while its details are open.
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- loads the visible account and discards replies after scope changes
@@ -258,7 +280,7 @@ export function McpServerDetail({
           machineName,
           globalOnly ? t("Global") : projectName(cwd),
           transport.toUpperCase(),
-          stale ? t("Unavailable") : statusLabel(status),
+          stale ? t("Unavailable") : repeatsSignIn ? undefined : statusLabel(status),
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -297,12 +319,14 @@ export function McpServerDetail({
             <Group title={t("Use in bycoda")}>
               {hubEntry.connectionScope ? (
                 <Row label={t("Connection")}>
-                  {[
-                    scopeLabel(hubEntry.connectionScope),
-                    hubEntry.overridesGlobal ? t("Overrides global connection") : undefined,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
+                  <Text size="secondary" tone="secondary">
+                    {[
+                      scopeLabel(hubEntry.connectionScope),
+                      hubEntry.overridesGlobal ? t("Overrides global connection") : undefined,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </Text>
                 </Row>
               ) : null}
               {credentialRequest && (!globalOnly || managed?.scope === "user") ? (
@@ -330,42 +354,14 @@ export function McpServerDetail({
                   </Button>
                 </Row>
               ) : null}
-              {hubEntry.kind === "http" &&
-              !credentialConfigured &&
-              !hubEntry.credentialsConfigured ? (
+              {showHubSignIn ? (
                 <Row
                   label={t("bycoda sign-in")}
                   info={t("bycoda keeps this login so every session can use the server.")}
                   descriptionVisible
-                  description={
-                    profileName && profile?.scope === profileScope
-                      ? (profile.label ?? t("Account information unavailable"))
-                      : undefined
-                  }
+                  description={oauthDescription}
                 >
                   <div className="flex flex-wrap items-center justify-end gap-2">
-                    <Badge
-                      size="sm"
-                      tone={
-                        hubEntry.oauth === "signed-in"
-                          ? "success"
-                          : hubEntry.oauth === "error"
-                            ? "danger"
-                            : hubEntry.oauth === "expired"
-                              ? "warning"
-                              : "neutral"
-                      }
-                    >
-                      {hubEntry.oauth === "signed-in"
-                        ? hubEntry.oauthInherited
-                          ? t("Uses global sign-in")
-                          : t("Signed in")
-                        : hubEntry.oauth === "expired"
-                          ? t("Expired")
-                          : hubEntry.oauth === "error"
-                            ? t("Sign-in failed")
-                            : t("Not signed in")}
-                    </Badge>
                     {hubEntry.oauth === "signed-in" || hubEntry.oauth === "expired" ? (
                       <Button
                         size="sm"
@@ -409,7 +405,9 @@ export function McpServerDetail({
                     "bycoda has no sign-in or credentials for this server, so each provider connects with its own. Sign in here to use it from every provider.",
                   )}
                 >
-                  {t("Provider connection")}
+                  <Text size="secondary" tone="secondary">
+                    {t("Provider connection")}
+                  </Text>
                 </Row>
               ) : policy ? (
                 <Row

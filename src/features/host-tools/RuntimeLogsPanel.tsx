@@ -171,6 +171,7 @@ function ScopedRuntimeLogsPanel({
   const [pollInterval] = useState(toolPreferences.logsRefreshInterval.load);
   const [selected, setSelected] = useState<Set<string>>(() => new Set(saved?.selected));
   const restoreScroll = useRef<number | undefined>(saved?.scrollTop);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- restores the destination's retained preference stores from the transferred snapshot
   useLayoutEffect(() => {
     if (!saved) return;
     setSearch(saved.search);
@@ -179,9 +180,9 @@ function ScopedRuntimeLogsPanel({
     setLevel(saved.level);
     setGrouped(saved.grouped);
     setFollow(saved.follow);
-    // Snapshot owns the destination's retained filter values on initial mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the transfer snapshot supplies retained filters on the destination's initial mount
   }, []);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- subscribes to later transfers from the source pane
   useEffect(() => {
     if (!transferScope) return;
     return subscribeToolsDraftTransfer(transferScope, ({ logs }) => {
@@ -202,6 +203,7 @@ function ScopedRuntimeLogsPanel({
       setSelected(new Set(logs.selected));
     });
   }, [transferScope?.cwd, transferScope?.sessionId, transferScope?.targetValue]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- writes the active pane state to the cross-pane transfer store
   useEffect(() => {
     if (active && transferScope)
       writeToolsDraftPart(transferScope, "logs", {
@@ -320,6 +322,7 @@ function ScopedRuntimeLogsPanel({
     [cwd, sessionId, terminalMonitorId, pollInterval],
   );
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- owns the log poll and visibility listener while the pane is mounted
   useEffect(() => {
     alive.current = true;
     generation.current += 1;
@@ -376,6 +379,7 @@ function ScopedRuntimeLogsPanel({
   const { errorCount, warningCount, typeCounts } = view;
   const filteredCount = view.count;
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- synchronizes DOM scroll with the transferred position and log follow mode
   useLayoutEffect(() => {
     const area = timeline.current;
     if (area && restoreScroll.current !== undefined && !follow) {
@@ -450,6 +454,7 @@ function ScopedRuntimeLogsPanel({
       }
     }
   };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- reads the selected project's Host monitor list and discards replies after scope changes
   useEffect(() => {
     if (target.kind !== "project") return;
     let active = true;
@@ -638,7 +643,9 @@ function ScopedRuntimeLogsPanel({
               .filter((entry) => source === "all" || entry.kind === source)
               .map((entry) => ({
                 value: entry.id,
-                label: `${entry.url ?? entry.label}${entry.available ? "" : " · " + t("Unavailable")}`,
+                label: entry.available
+                  ? (entry.url ?? entry.label)
+                  : t("{p0} · {p1}", { p0: entry.url ?? entry.label, p1: t("Unavailable") }),
                 keywords: [entry.label, entry.url, entry.reason].filter(Boolean).join(" "),
               }))}
             searchPlaceholder={t("Search sources by name or URL")}
@@ -681,12 +688,11 @@ function ScopedRuntimeLogsPanel({
                   setSource(value as RuntimeLogEntry["source"] | "all");
                   setSourceIds([]);
                 }}
-                options={(["all", "browser", "server"] as const).map((kind) => ({
-                  value: kind,
-                  label:
-                    kind === "all" ? t("All") : kind === "browser" ? t("Browser") : t("Server"),
-                  accessory: kind === "all" ? buffer.entries.length : typeCounts[kind],
-                }))}
+                options={[
+                  { value: "all", label: t("All"), accessory: buffer.entries.length },
+                  { value: "browser", label: t("Browser"), accessory: typeCounts.browser },
+                  { value: "server", label: t("Server"), accessory: typeCounts.server },
+                ]}
               />
               <Select
                 hideLabel

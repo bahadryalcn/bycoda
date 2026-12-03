@@ -2237,29 +2237,29 @@ test.describe("shared control state matrix", () => {
     await page.keyboard.press("Home");
     await expect(alpha).toBeFocused();
     await expect(beta).not.toHaveAttribute("aria-checked", "true");
-    const pressed = page.getByRole("group", { name: "Disabled pressed segment", exact: true });
-    await expect(pressed.getByRole("button", { name: "Beta" })).toBeDisabled();
+    await page.getByRole("button", { name: /^Disabled pressed segment:/ }).click();
+    const pressed = page.getByRole("listbox", { name: "Disabled pressed segment", exact: true });
+    await expect(pressed.getByRole("option", { name: "Beta" })).toBeDisabled();
   });
 
-  test("a narrow segmented control keeps its selected segment scrolled into view", async ({
+  test("a narrow segmented control falls back to Select and restores segments on resize", async ({
     page,
   }) => {
     for (const theme of ["dark", "light"] as const) {
       await openMatrix(page, { theme });
       const group = page.getByRole("radiogroup", { name: "Narrow segments", exact: true });
-      const selected = group.getByRole("radio", { checked: true });
-      await expect(selected).toBeVisible();
-      const inside = await selected.evaluate((node) => {
-        const track = node.parentElement!;
-        const box = node.getBoundingClientRect();
-        const frame = track.getBoundingClientRect();
-        return {
-          overflows: track.scrollWidth > track.clientWidth,
-          inside: box.left >= frame.left - 1 && box.right <= frame.right + 1,
-        };
+      const trigger = page.getByRole("button", { name: /^Narrow segments:/ });
+      await expect(trigger).toBeVisible();
+      await expect(group).toHaveCount(0);
+      await trigger.click();
+      await page.getByRole("option", { name: "Short", exact: true }).click();
+      await expect(trigger).toHaveAccessibleName("Narrow segments: Short");
+      await trigger.evaluate((node) => {
+        const cell = node.closest(".w-56");
+        if (cell instanceof HTMLElement) cell.style.width = "40rem";
       });
-      expect(inside.overflows, `${theme}: the narrow track scrolls`).toBe(true);
-      expect(inside.inside, `${theme}: selected segment is fully inside the track`).toBe(true);
+      await expect(group.getByRole("radio", { name: "Short" })).toBeChecked();
+      await expect(group.getByRole("radio", { name: "Short" })).toBeFocused();
     }
   });
 

@@ -1,6 +1,7 @@
 import { VoicePreferenceRow as Row } from "./VoicePreferenceRow";
 import { Button } from "../../../shared/ui/Button";
 import { SegmentedControl } from "../../../shared/ui/SegmentedControl";
+import { Select } from "../../../shared/ui/Select";
 import { t } from "../../../shared/i18n";
 import { Toggle } from "../../../shared/ui/settings";
 import { saveVoicePreference } from "../model/voiceSettingsSave";
@@ -61,7 +62,8 @@ export function VoiceSpeakingFaceRow({
       modified={settings.speakingFace !== undefined && settings.speakingFace !== true}
       onReset={() => change({ speakingFace: true })}
     >
-      <SegmentedControl
+      <Select
+        hideLabel
         label={t("Speaking appearance")}
         value={
           settings.speakingFace === false
@@ -70,7 +72,7 @@ export function VoiceSpeakingFaceRow({
               ? "silhouette"
               : "face"
         }
-        optionIdPrefix="voice-speaking-style"
+        id="voice-speaking-style"
         options={[
           { value: "orb", label: t("Orb") },
           { value: "face", label: t("Face") },
@@ -105,18 +107,28 @@ export function VoiceVisualStyleRow({
         label={t("Visual style")}
         value={settings.visual}
         optionIdPrefix="voice-visual"
-        options={(
-          [
-            ["mark", t("bycoda mark")],
-            ["wave", t("Wave")],
-            ["dots", t("Dots")],
-            ["orb", t("Orb")],
-          ] as [VoiceVisual, string][]
-        ).map(([value, label]) => ({
-          value,
-          label,
-          accessory: <VoiceVisualizer visual={value} state="listening" small preview />,
-        }))}
+        options={[
+          {
+            value: "mark",
+            label: t("bycoda mark"),
+            accessory: <VoiceVisualizer visual="mark" state="listening" small preview />,
+          },
+          {
+            value: "wave",
+            label: t("Wave"),
+            accessory: <VoiceVisualizer visual="wave" state="listening" small preview />,
+          },
+          {
+            value: "dots",
+            label: t("Dots"),
+            accessory: <VoiceVisualizer visual="dots" state="listening" small preview />,
+          },
+          {
+            value: "orb",
+            label: t("Orb"),
+            accessory: <VoiceVisualizer visual="orb" state="listening" small preview />,
+          },
+        ]}
         onValueChange={(visual) => change({ visual: visual as VoiceVisual })}
       />
     </Row>
