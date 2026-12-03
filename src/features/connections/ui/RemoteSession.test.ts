@@ -1595,19 +1595,22 @@ const expectNoReadNotice = () => {
   expect(document.body.textContent).not.toContain("Couldn’t refresh conversation");
   expect(document.body.textContent).not.toContain(STALE_NOTICE);
 };
-/** How each read of the conversation's messages ended, in order. */
-const readResults = () =>
-  vi
-    .mocked(invoke)
-    .mock.calls.flatMap(([command, input], index) =>
-      command === "remote_request" &&
-      ["sessions.get", "sessions.sync", "sessions.page"].includes(
-        (input as { method?: string } | undefined)?.method ?? "",
-      )
-        ? [vi.mocked(invoke).mock.settledResults[index]?.type ?? "incomplete"]
-        : [],
-    );
+/** Each read of the conversation's messages, in order: its method and how it ended. */
+const reads = () =>
+  vi.mocked(invoke).mock.calls.flatMap(([command, input], index) => {
+    const method = (input as { method?: string } | undefined)?.method ?? "";
+    return command === "remote_request" &&
+      ["sessions.get", "sessions.sync", "sessions.page"].includes(method)
+      ? [{ method, result: vi.mocked(invoke).mock.settledResults[index]?.type ?? "incomplete" }]
+      : [];
+  });
+const readResults = () => reads().map((read) => read.result);
 const answeredReads = () => readResults().filter((result) => result === "fulfilled").length;
+/** The reads so far, for the message of a failed count: names the read nobody expected. */
+const readLog = () =>
+  reads()
+    .map((read) => `${read.method}:${read.result}`)
+    .join(" ");
 /** The Host answered, so the messages on screen are not only a saved copy. */
 const conversationLoaded = () =>
   vi.waitFor(() => {
@@ -4892,7 +4895,7 @@ it("refreshes without remounting the composer or clearing its draft", async () =
   const answered = answeredReads();
   await act(async () => notifyRemoteRecovered("env"));
   await vi.waitFor(() => expect(readResults().length).toBeGreaterThan(started));
-  expect(answeredReads()).toBe(answered);
+  expect(answeredReads(), readLog()).toBe(answered);
   expect(document.body.textContent).toContain("Earlier reply");
   expect(container.querySelector("textarea")).toBe(composer);
   expect(container.querySelector("textarea")!.value).toBe("keep this unsent draft");
@@ -5121,7 +5124,7 @@ it("reopens a cached conversation with its messages, without a loading view or a
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 550));
   });
-  expect(answeredReads()).toBe(answered);
+  expect(answeredReads(), readLog()).toBe(answered);
   expect(document.body.textContent).toContain("Earlier reply");
   expect(document.body.textContent).not.toContain("Loading session…");
   expectNoReadNotice();
