@@ -103,6 +103,13 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## Tests
 
+### Settings layout sweep timed out
+
+- **What happened:** The row wrapping test sent two Playwright calls for each
+  sampled width and hit the test timeout on a busy machine.
+- **Rule:** Sweep CSS layout widths inside one browser callback. Read geometry
+  after each change to preserve the full range and precision of the assertions.
+
 ### A settled permission test missed a Settings re-entry flash
 
 - **What happened:** The shared OS status store cleared its report when the last row closed. Reopening Settings rendered Unknown before the next native read resolved.

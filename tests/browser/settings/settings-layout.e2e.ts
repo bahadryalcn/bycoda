@@ -263,23 +263,27 @@ test("settings rows switch from stacked to inline once, at the topic-width thres
   await page.goto("/tests/browser/settings/settings.html?section=keybindings&theme=light&lang=en");
   const rows = page.locator('[data-settings-section="keybindings"] .settings-row');
   await expect(rows.first()).toBeVisible();
-  const samples: { topic: number; inline: boolean }[] = [];
-  for (let paneWidth = 300; paneWidth <= 760; paneWidth += 0.5) {
-    await page.locator("[data-settings-scroller]").evaluate((node, value) => {
-      node.style.boxSizing = "border-box";
-      node.style.flex = "none";
-      node.style.width = `${value}px`;
-      node.style.minWidth = `${value}px`;
-      node.style.maxWidth = `${value}px`;
-    }, paneWidth);
-    samples.push(
-      await rows.first().evaluate((row) => {
-        const label = row.querySelector(".settings-row-label")!.getBoundingClientRect();
-        const control = row.querySelector(".settings-row-control")!.getBoundingClientRect();
-        return { topic: row.parentElement!.clientWidth, inline: control.top < label.bottom - 1 };
-      }),
-    );
-  }
+  // CSS layout updates synchronously when read. Keep the sweep inside the browser.
+  const samples = await rows.first().evaluate((row) => {
+    const pane = row.closest<HTMLElement>("[data-settings-scroller]")!;
+    const topic = row.parentElement!;
+    const label = row.querySelector(".settings-row-label")!;
+    const control = row.querySelector(".settings-row-control")!;
+    pane.style.boxSizing = "border-box";
+    pane.style.flex = "none";
+    const samples: { topic: number; inline: boolean }[] = [];
+    for (let paneWidth = 300; paneWidth <= 760; paneWidth += 0.5) {
+      const width = `${paneWidth}px`;
+      pane.style.width = width;
+      pane.style.minWidth = width;
+      pane.style.maxWidth = width;
+      samples.push({
+        topic: topic.clientWidth,
+        inline: control.getBoundingClientRect().top < label.getBoundingClientRect().bottom - 1,
+      });
+    }
+    return samples;
+  });
   const transitions = samples.filter(
     (sample, index) => index && sample.inline !== samples[index - 1].inline,
   );
