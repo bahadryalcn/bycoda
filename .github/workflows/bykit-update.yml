@@ -1,0 +1,59 @@
+name: bykit update
+
+# Once a day, moves the bundled bykit pin to the latest bykit release on a bykit/vX.Y.Z
+# branch. The run summary links the pull request to open; its CHANGELOG line is written by hand.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "bykit version to pin (empty for the latest release)"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bykit-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+      - uses: ./.github/actions/setup-deps
+        with:
+          node-version: "26.13.1"
+          install: "false"
+      - name: Pin the release and push a branch for review
+        env:
+          VERSION: ${{ inputs.version }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          node scripts/setup/update-bykit.mjs ${VERSION:+"$VERSION"}
+          if git diff --quiet; then
+            echo "The bykit pin is current." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          version=$(node --input-type=module -e 'import { BYKIT_PIN } from "./scripts/setup/bykit.mjs"; console.log(BYKIT_PIN.version)')
+          branch="bykit/v$version"
+          compare="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/main...$branch?expand=1"
+          if git ls-remote --exit-code --heads origin "$branch" > /dev/null; then
+            echo "[$branch]($compare) already exists." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git switch -c "$branch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Ship bykit $version"
+          git push origin "$branch"
+          echo "::notice title=bykit $version::Open a pull request from $branch and add its CHANGELOG line."
+          echo "bykit $version is pinned on [$branch]($compare). Open the pull request and add its CHANGELOG line." >> "$GITHUB_STEP_SUMMARY"

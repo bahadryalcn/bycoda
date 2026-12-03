@@ -93,6 +93,7 @@
     "tauri:stable": "tauri dev --no-watch --config src-tauri/tauri.stable.conf.json",
     "setup:linux:deb": "bash scripts/setup/install-linux-deps-debian.sh",
     "setup:linux:fedora": "bash scripts/setup/install-linux-deps-fedora.sh",
+    "setup:bykit": "node scripts/setup/update-bykit.mjs",
     "build:linux": "tauri build --bundles deb,appimage",
     "build:fedora": "tauri build --bundles rpm",
     "build:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build/build-windows.ps1"
