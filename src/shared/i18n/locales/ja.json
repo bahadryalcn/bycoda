@@ -15767,5 +15767,8 @@
   "A provider file now declares different settings. bycoda keeps the saved ones until you update.": "プロバイダーのファイルの設定が変更されました。更新するまで bycoda は保存済みの設定を使います。",
   "No provider file declares this server any more. bycoda keeps the saved connection until you remove it.": "このサーバーを定義するプロバイダーのファイルがなくなりました。削除するまで bycoda は保存済みの接続を保持します。",
   "Update from source": "ソースから更新",
-  "Open a server to update or remove it.": "更新または削除するにはサーバーを開いてください。"
+  "Open a server to update or remove it.": "更新または削除するにはサーバーを開いてください。",
+  "Collapse to rail": "アイコンバーに折りたたむ",
+  "Hide panel": "パネルを非表示",
+  "Show sidebar": "サイドバーを表示"
 }

@@ -15767,5 +15767,8 @@
   "A provider file now declares different settings. bycoda keeps the saved ones until you update.": "提供方文件现在声明了不同的设置。在你更新之前，bycoda 会继续使用已保存的设置。",
   "No provider file declares this server any more. bycoda keeps the saved connection until you remove it.": "已没有提供方文件声明此服务器。在你移除之前，bycoda 会保留已保存的连接。",
   "Update from source": "从来源更新",
-  "Open a server to update or remove it.": "打开服务器以更新或移除。"
+  "Open a server to update or remove it.": "打开服务器以更新或移除。",
+  "Collapse to rail": "收起为图标栏",
+  "Hide panel": "隐藏面板",
+  "Show sidebar": "显示侧栏"
 }

@@ -140,11 +140,13 @@ const WINDOW_FRAME = "flex h-dvh min-w-0 overflow-hidden bg-background-base text
 /** With `?titleBar` the fixture is a whole main window: the title bar above the rail and panes. */
 function WindowFrame({
   cwd,
+  sidebarOpen,
   onPick,
   onSearch,
   children,
 }: {
   cwd: string;
+  sidebarOpen: boolean;
   onPick: (action: string) => void;
   onSearch: () => void;
   children: ReactNode;
@@ -169,6 +171,7 @@ function WindowFrame({
         activeId="open"
         cwd={cwd}
         projectRailOpen={expandedRail}
+        sessionSidebarOpen={sidebarOpen}
         canGoBack
         onGoBack={() => onPick("Back")}
         onGoForward={() => onPick("Forward")}
@@ -234,7 +237,7 @@ function Fixture() {
   };
   return (
     <QueryClientProvider client={client}>
-      <WindowFrame cwd={cwd} onPick={setSelected} onSearch={openSearch}>
+      <WindowFrame cwd={cwd} sidebarOpen={sidebarOpen} onPick={setSelected} onSearch={openSearch}>
         <Sidebar
           cwd={cwd}
           open={sidebarOpen}

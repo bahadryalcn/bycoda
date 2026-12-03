@@ -21,6 +21,9 @@ import {
   Plus,
   Search,
   Settings,
+  SidebarFull,
+  SidebarRail,
+  SidebarRailPanel,
   SplitSquare,
   StickyNote,
   Terminal,
@@ -1137,6 +1140,16 @@ function TitleBarComponent({
   };
 
   const railClosed = !projectRailOpen;
+  const SidebarIcon = projectRailOpen
+    ? SidebarFull
+    : sessionSidebarOpen
+      ? SidebarRailPanel
+      : SidebarRail;
+  const sidebarToggleLabel = sessionSidebarOpen
+    ? projectRailOpen
+      ? t("Collapse to rail")
+      : t("Hide panel")
+    : t("Show sidebar");
   const showCurrentProject = looksLikeProject(cwd);
   // Until a project is picked, the rail and the sidebar hide, so nothing
   // project-scoped is actionable and the window controls need room.
@@ -1236,12 +1249,11 @@ function TitleBarComponent({
           <WindowChromeInset />
           <TitleBarBrand wordmark={projectRailOpen} />
           <IconButton
-            label={t("Toggle sidebar")}
+            label={sidebarToggleLabel}
             command="App: Toggle Sidebar"
-            active={projectRailOpen}
             onClick={onToggleSidebar}
           >
-            <PanelLeft className="icon-sm" strokeWidth={1.75} />
+            <SidebarIcon className="icon-sm" strokeWidth={1.75} />
           </IconButton>
           <TabVisitNav
             canGoBack={canGoBack}
