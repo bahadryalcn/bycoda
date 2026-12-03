@@ -73,7 +73,7 @@ it("runs compaction, search indexing and the attachment sweep on one queue witho
       "UPDATE sessions SET snapshot=json_set(snapshot, '$.session.blocks[0].text', ?) WHERE id='s1'",
     )
     .run(`see attachment ${kept}`);
-  const replays = new Map<string, unknown>();
+  const replays = new Map<string, Awaited<ReturnType<typeof replay>>>();
   for (const id of ids) replays.set(id, await replay(store, id));
   const search = new SessionSearch(store);
   cleanups.push(async () => search.close());
@@ -150,14 +150,14 @@ it("runs compaction, search indexing and the attachment sweep on one queue witho
   expect(run.state).toBe("completed");
   expect(run.stats.failed).toEqual([]);
   expect(run.stats.failedCheck).toEqual([]);
-  for (const id of ids) expect(sameReplay(await replay(store, id), replays.get(id))).toBe(true);
+  for (const id of ids) expect(sameReplay(await replay(store, id), replays.get(id)!)).toBe(true);
   // They interleaved: search made progress while compaction batches were still to come.
   expect(seenByCompaction.some((count) => count > 0 && count < SESSIONS)).toBe(true);
   // A request queued behind both was served between their steps, including in the middle of
   // one conversation's index: a range part written, not empty and not whole.
   expect(waits.length).toBeGreaterThan(3);
   expect(Math.max(...waits)).toBeLessThan(500);
-  const whole = new Set(ids.map(blockCount));
+  const whole = new Set<number>(ids.map(blockCount));
   expect([...building].some((length) => length > 0 && !whole.has(length))).toBe(true);
 
   // The compaction rewrote `events` only: no conversation needs indexing again, each index
