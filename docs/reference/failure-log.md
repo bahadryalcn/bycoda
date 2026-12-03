@@ -146,6 +146,12 @@ expected turn count time to settle before asserting the reader's scroll position
 A streamed reply also renders after its Markdown is parsed off the main thread:
 wait for the streamed text itself before taking a scroll position as the start.
 
+### Inline code ran into the surrounding transcript text
+
+The copy button forced italic and bold and its contents had no horizontal padding.
+Code inside a link used a fixed caption size. Use the shared code chip with inherited
+size and weight and an upright face. Check user and assistant Markdown in both themes.
+
 ### A popover alignment check measured during its entrance
 
 The heading and refresh button were measured on different animation frames.

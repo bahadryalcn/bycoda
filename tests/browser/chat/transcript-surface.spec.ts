@@ -44,8 +44,63 @@ const interleavedTurn = (page: Page) =>
 const interleavedReply = (page: Page) =>
   interleavedTurn(page).locator("[data-transcript-reply]").first();
 
+const inlineCodeContexts = [
+  ["p", "pnpm test"],
+  ['[data-streamdown="strong"]', "pnpm audit"],
+  ['[data-streamdown="strong"]', "pnpm audit --prod"],
+  ["em", "pnpm lint"],
+  ["h3", "pnpm build"],
+  ["li", "pnpm run"],
+  ["a", "pnpm link"],
+  ["blockquote p", "pnpm why"],
+  ["td", "pnpm list"],
+] as const;
+
 for (const theme of ["light", "dark"] as const) {
   for (const width of [1280, 800]) {
+    test(`inline code follows its surrounding text (${theme}, ${width}px)`, async ({
+      page,
+    }, info) => {
+      await page.setViewportSize({ width, height: 1100 });
+      await page.emulateMedia({ reducedMotion: "reduce", colorScheme: theme });
+      await open(page, { scene: "inline-code", theme });
+      const turn = page.locator("[data-transcript-turn]");
+      await turn.getByRole("button", { name: "Show full long text", exact: true }).click();
+      await page.mouse.move(0, 0);
+      const markdown = turn.locator(".agent-markdown");
+      await expect(markdown).toHaveCount(2);
+      const evidence = process.env.BYCODA_INLINE_CODE_EVIDENCE;
+      if (evidence && info.project.name === "chromium") {
+        await turn.screenshot({ path: `${evidence}-${theme}-${width}.png` });
+      }
+
+      for (const message of await markdown.all()) {
+        for (const [selector, value] of inlineCodeContexts) {
+          const context = message.locator(selector).filter({ hasText: value });
+          const code = context.locator("code").filter({ hasText: new RegExp(`^${value}$`) });
+          await expect(code).toHaveText(value);
+          const presentation = await code.evaluate((element, surroundingSelector) => {
+            const style = getComputedStyle(element);
+            const surrounding = getComputedStyle(element.closest(surroundingSelector)!);
+            return {
+              fontStyle: style.fontStyle,
+              fontSize: style.fontSize,
+              surroundingSize: surrounding.fontSize,
+              fontWeight: style.fontWeight,
+              surroundingWeight: surrounding.fontWeight,
+              start: parseFloat(style.paddingInlineStart) + parseFloat(style.marginInlineStart),
+              end: parseFloat(style.paddingInlineEnd) + parseFloat(style.marginInlineEnd),
+            };
+          }, selector);
+          expect.soft(presentation.fontStyle, value).toBe("normal");
+          expect.soft(presentation.fontSize, value).toBe(presentation.surroundingSize);
+          expect.soft(presentation.fontWeight, value).toBe(presentation.surroundingWeight);
+          expect.soft(presentation.start, value).toBeGreaterThan(0);
+          expect.soft(presentation.end, value).toBeGreaterThan(0);
+        }
+      }
+    });
+
     test(`work-item links open in editor tabs beside chat (${theme}, ${width}px)`, async ({
       page,
     }, info) => {
@@ -216,8 +271,7 @@ for (const theme of ["light", "dark"] as const) {
         "RESEND_WEBHOOK_SECRET",
       ]) {
         const token = transcript.getByRole("button", { name: value, exact: true }).first();
-        await expect(token.locator("code")).toHaveCSS("font-style", "italic");
-        await expect(token.locator("code")).toHaveCSS("font-weight", "700");
+        await expect(token.locator("code")).toHaveCSS("font-style", "normal");
         if (value === "192.0.2.10") await token.press("Space");
         else await token.click();
         await expect(root).toHaveAttribute("data-fixture-clipboard", value);

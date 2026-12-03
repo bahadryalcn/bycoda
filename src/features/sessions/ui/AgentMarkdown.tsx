@@ -602,6 +602,7 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
       const value = (
         <Code
           as="button"
+          variant="chip"
           dir="ltr"
           className={className}
           aria-description={t("Copy value")}
@@ -636,7 +637,6 @@ function MarkdownCode({ children, className, node, onContextMenu, ...props }: Ma
         {...props}
         // A file reference brings its own tinted chip; other inline code keeps the neutral one.
         variant={fileChip ? "plain" : "chip"}
-        size="caption"
         dir="ltr"
         {...fileChip}
         className={`inline-flex items-center gap-1 min-w-0 max-w-full [overflow-wrap:anywhere] align-baseline ${
