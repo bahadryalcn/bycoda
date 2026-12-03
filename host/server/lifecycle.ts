@@ -152,6 +152,7 @@ export async function createLifecycleRuntime(
     | "previousCrewRunDeleted"
     | "subscriptionHub"
     | "bulkTransfers"
+    | "browserRuntime"
     | "localVoice"
     | "voiceRelays"
     | "decisionModels"
