@@ -92,6 +92,11 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## Tests
 
+### A file without an index baseline showed no hunks after the review layout wait
+
+- **What happened:** Once the editor waited for the automatic review layout, it was built after the Git original had arrived. Construction applied the original only when it was truthy, so an untracked file's empty original never reached the inline diff.
+- **Rule:** Treat an empty Git original as a real baseline (every line added); test for `null`, never truthiness.
+
 ### Automatic review layout builds two editors on open
 
 - **What happened:** The automatic layout briefly selected an inline editor before measuring a wide review pane, then tore it down to construct the side-by-side editor.
