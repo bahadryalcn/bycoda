@@ -206,6 +206,8 @@ for (const theme of ["light", "dark"] as const) {
         theme === "light",
       );
       const message = page.getByRole("textbox", { name: "Message", exact: true });
+      // Clear only after the mount effect applied the fixture's draft, or it returns after the clear.
+      await expect(message).toHaveValue("Keep this draft while the Host updates");
       await message.fill("");
       await message.pressSequentially("/crew");
       await expect(page.getByRole("option", { name: /crew:release-team/ })).toBeVisible();
