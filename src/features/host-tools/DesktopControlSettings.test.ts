@@ -58,6 +58,19 @@ async function render() {
     root.render(createElement(DesktopControlSettings));
   });
 }
+it("keeps the known computer status visible during a re-entry read", async () => {
+  mock.request.mockResolvedValue({
+    ...state,
+    configuration: { ...config, enabled: true },
+    status: { ...state.status, enabled: true, active: true },
+  });
+  await render();
+  act(() => root.render(null));
+  mock.request.mockReturnValueOnce(new Promise(() => {}));
+  await render();
+  expect(container.textContent).toContain("Running");
+  expect(container.textContent).toContain("Stop computer use");
+});
 it("keeps the switch and emergency Stop when embedded in the assistant settings", async () => {
   mock.request.mockResolvedValue({
     ...state,

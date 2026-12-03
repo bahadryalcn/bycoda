@@ -50,9 +50,12 @@ const startSignIn = (name: string) =>
 const cancelSignIn = (id: string) =>
   requestProfiles("update", { action: "cancelSignIn", value: id });
 
+let lastBrowserProfiles: State | undefined;
+
 export function BrowserProfileSettings() {
   useLocale();
-  const [state, setState] = useState<State>();
+  const [state, setState] = useState(() => lastBrowserProfiles);
+  const [listReady, setListReady] = useState(false);
   const [sources, setSources] = useState<Sources>();
   const [sourcesError, setSourcesError] = useState<string>();
   const [choosing, setChoosing] = useState(false);
@@ -60,7 +63,8 @@ export function BrowserProfileSettings() {
   const [signInOpen, setSignInOpen] = useState(false);
   const { confirm, dialog } = useConfirm();
   const [problem, setProblem] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [writing, setWriting] = useState(false);
+  const busy = !listReady || writing;
   const [retry, setRetry] = useState(0);
 
   /** Detects installed browsers; a failure is kept so the import dialog never reads it as "none found". */
@@ -80,7 +84,11 @@ export function BrowserProfileSettings() {
     let current = true;
     void requestProfiles("list")
       .then((result) => {
-        if (current) setState(result);
+        if (current) {
+          lastBrowserProfiles = result;
+          setState(result);
+          setListReady(true);
+        }
       })
       .catch(() => {
         if (current) setProblem(t("Could not load browser profiles."));
@@ -95,6 +103,7 @@ export function BrowserProfileSettings() {
 
   const update = async (action: string, value: unknown) => {
     const updated = await requestProfiles("update", { action, value });
+    lastBrowserProfiles = updated;
     setState(updated);
     toolPreferences.browserDevelopmentUsesImportedProfile.save(
       updated.developmentProfileId != null,
@@ -102,11 +111,11 @@ export function BrowserProfileSettings() {
   };
   /** `problem` is the translated sentence shown when the operation fails. */
   const run = (operation: () => Promise<unknown>, problem: string) => {
-    setBusy(true);
+    setWriting(true);
     setProblem("");
     void operation()
       .catch(() => setProblem(problem))
-      .finally(() => setBusy(false));
+      .finally(() => setWriting(false));
   };
   const importFile = () =>
     run(async () => {
@@ -129,7 +138,7 @@ export function BrowserProfileSettings() {
   const importFromBrowser = ({ id, browserName }: BrowserImportSource) => {
     setChoosing(false);
     setImporting(true);
-    setBusy(true);
+    setWriting(true);
     setProblem("");
     void update("importBrowser", { sourceId: id })
       .catch((error: unknown) => {
@@ -152,7 +161,7 @@ export function BrowserProfileSettings() {
         else setProblem(t("Could not import browser profile."));
       })
       .finally(() => {
-        setBusy(false);
+        setWriting(false);
         setImporting(false);
       });
   };
@@ -178,7 +187,7 @@ export function BrowserProfileSettings() {
             <SettingsFeedback
               state="error"
               action={
-                state
+                listReady
                   ? undefined
                   : {
                       label: t("Retry"),
