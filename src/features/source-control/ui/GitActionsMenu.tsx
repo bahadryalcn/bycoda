@@ -173,6 +173,7 @@ export function GitActionsMenu({
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const open = anchor !== null;
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs open menu availability with Git operation and ref state for the current checkout.
   useEffect(() => {
     if (!open || !actions) return;
     let cancelled = false;
@@ -763,7 +764,6 @@ export function GitActionsMenu({
         iconOnly
         label={t("Branch actions")}
         aria-haspopup="menu"
-        aria-label={t("Branch actions")}
         aria-expanded={open}
         disabled={busy !== null}
         disabledReason={busy !== null ? t("Wait for the current operation to finish") : undefined}
