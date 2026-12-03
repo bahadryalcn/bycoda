@@ -167,8 +167,12 @@ it("detects JSON in a message while keeping the surrounding instructions visible
   act(() => container.querySelector<HTMLButtonElement>('[aria-label="Expand"]')!.click());
   // The dialog opens the JSON as a tree; Raw shows the exact text without the fence.
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
-  expect(dialog.querySelector('[role="radiogroup"][aria-label="JSON view"]')).not.toBeNull();
-  act(() => dialog.querySelector<HTMLButtonElement>('[role="radio"][aria-label="Raw"]')!.click());
+  const views = dialog.querySelector('[role="tablist"][aria-label="JSON view"]');
+  expect(views).not.toBeNull();
+  const raw = [...views!.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+    (tab) => (tab.getAttribute("aria-label") ?? tab.textContent) === "Raw",
+  )!;
+  act(() => raw.click());
   expect(dialog.textContent).toContain('{"a":1}');
   expect(dialog.textContent).not.toContain("```");
 });

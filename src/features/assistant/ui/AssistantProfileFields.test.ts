@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
@@ -434,11 +435,9 @@ it("keeps job confirmation off by default and saves the owner's choice from the 
   expect(observed.patches.at(-1)).toEqual({ confirmJobs: true });
 });
 
-it("chooses execution permissions from the icon picker and keeps the selected mode's description visible", async () => {
+it("chooses execution permissions from the picker", async () => {
   await setup({ autonomy: "chief", execution }, "permissions");
-  const edits = container.querySelector<HTMLElement>('[aria-label="Auto-accept edits"]')!;
-  expect(edits).toBeTruthy();
-  await act(async () => edits.click());
+  await chooseSelect(selectTrigger(container, "Execution permissions"), "Auto-accept edits");
   expect(observed.patches.at(-1)).toEqual({
     execution: { ...execution, runtimeMode: "auto-accept-edits" },
   });

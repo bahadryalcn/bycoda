@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
@@ -77,13 +78,9 @@ it("offers one-provider or all-providers at save time, not in the scope row", as
         }),
       ),
     );
-    const group = container.querySelector('[role="radiogroup"][aria-label="Apply to"]');
-    expect(group).not.toBeNull();
-    await act(async () =>
-      [...group!.querySelectorAll<HTMLElement>('[role="radio"]')]
-        .find((radio) => radio.textContent?.includes("All providers"))!
-        .click(),
-    );
+    const trigger = selectTrigger(container, "Apply to");
+    expect(trigger).not.toBeNull();
+    await chooseSelect(trigger, "All providers");
     expect(onDraftChange).toHaveBeenCalledWith(expect.objectContaining({ providerScope: "all" }));
     await act(async () =>
       root.render(
@@ -93,7 +90,7 @@ it("offers one-provider or all-providers at save time, not in the scope row", as
         }),
       ),
     );
-    expect(container.querySelector('[aria-label="Apply to"]')).toBeNull();
+    expect(container.querySelector('[aria-label^="Apply to:"]')).toBeNull();
   } finally {
     await act(async () => root.unmount());
     container.remove();
@@ -115,9 +112,7 @@ it("shows where defaults are saved above the fields, not in the save bar", async
         }),
       ),
     );
-    expect(
-      container.querySelector('[role="radiogroup"][aria-label="Where these settings apply"]'),
-    ).not.toBeNull();
+    expect(selectTrigger(container, "Where these settings apply").textContent).toBe("All projects");
     expect(container.querySelector("button[aria-haspopup='dialog']")).toBeNull();
   } finally {
     await act(async () => root.unmount());

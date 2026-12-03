@@ -1,4 +1,3 @@
-import { Text } from "../../../shared/ui/Text";
 import type { EntitlementsSummary, User } from "@bycoda/account-contracts";
 import { useState } from "react";
 import { dateTimeFormat, getLocale, t, useLocale } from "../../../shared/i18n";
@@ -51,11 +50,7 @@ export function AccountProfile({ user }: { user: User }) {
             onSave={(next) => update.mutateAsync({ displayName: next.trim() })}
           />
         </Row>
-        <Row label={t("Member since")}>
-          <Text size="body" tone="muted">
-            {memberSince(user)}
-          </Text>
-        </Row>
+        <Row label={t("Member since")}>{memberSince(user)}</Row>
       </Group>
       <Group
         title={t("Region")}
@@ -73,9 +68,7 @@ export function AccountProfile({ user }: { user: User }) {
           }
         >
           <span className="flex items-center gap-2">
-            <Text size="body" tone="muted">
-              {user.timeZone}
-            </Text>
+            {user.timeZone}
             {user.timeZone !== here ? (
               <Button variant="secondary" size="sm" loading={update.isPending} onClick={useHere}>
                 {t("Use {p0}", { p0: here })}

@@ -578,35 +578,34 @@ function McpConnections({
         >
           <div className={styles.filterPanel}>
             <SectionLabel as="h3">{t("Source")}</SectionLabel>
-            <div className={styles.sourceFilter}>
-              <SharedSelect
-                hideLabel
-                label={t("Filter MCP servers by source")}
-                value={providerFilter}
-                onValueChange={(value) => setProviderFilter(value as ProviderFilter)}
-                options={[
-                  {
-                    value: "all",
-                    label: t("All"),
-                    icon: <LayoutGrid aria-hidden className="icon-sm" tone="secondary" />,
-                  },
-                  ...providerOptions.map((provider) => ({
-                    value: provider,
-                    label: MCP_PROVIDER_LABELS[provider],
-                    icon: <ProviderIcon provider={provider} />,
-                  })),
-                  ...(hasHostOnly
-                    ? [
-                        {
-                          value: "host",
-                          label: t("Plugins and accounts"),
-                          icon: <Server aria-hidden className="icon-sm" tone="secondary" />,
-                        },
-                      ]
-                    : []),
-                ]}
-              />
-            </div>
+            <SharedSelect
+              hideLabel
+              controlWidth="fill"
+              label={t("Filter MCP servers by source")}
+              value={providerFilter}
+              onValueChange={(value) => setProviderFilter(value as ProviderFilter)}
+              options={[
+                {
+                  value: "all",
+                  label: t("All"),
+                  icon: <LayoutGrid aria-hidden className="icon-sm" tone="secondary" />,
+                },
+                ...providerOptions.map((provider) => ({
+                  value: provider,
+                  label: MCP_PROVIDER_LABELS[provider],
+                  icon: <ProviderIcon provider={provider} />,
+                })),
+                ...(hasHostOnly
+                  ? [
+                      {
+                        value: "host",
+                        label: t("Plugins and accounts"),
+                        icon: <Server aria-hidden className="icon-sm" tone="secondary" />,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
             <SectionLabel as="h3">{t("Status")}</SectionLabel>
             <SegmentedControl
               label={t("Filter MCP servers by status")}

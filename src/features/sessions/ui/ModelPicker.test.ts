@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement, type CSSProperties, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -54,6 +55,7 @@ vi.mock("../../../shared/ui/Popover", async () => ({
     style?: CSSProperties;
     anchor?: unknown;
     side?: string;
+    id?: string;
     "aria-label"?: string;
     "aria-activedescendant"?: string;
     "data-model-picker"?: boolean;
@@ -63,6 +65,7 @@ vi.mock("../../../shared/ui/Popover", async () => ({
       {
         role: role ?? (kind === "menu" ? "menu" : kind === "dialog" ? "dialog" : undefined),
         className,
+        id: props.id,
         tabIndex,
         onKeyDown,
         onFocus,
@@ -197,11 +200,7 @@ describe("model picker", () => {
         },
       ]),
     );
-    const ultrafast = [...container.querySelectorAll<HTMLButtonElement>('[role="radio"]')].find(
-      (option) => option.textContent === "Ultrafast",
-    );
-    expect(ultrafast).toBeDefined();
-    await act(async () => ultrafast!.click());
+    await chooseSelect(selectTrigger(container, "Service Tier"), "Ultrafast");
     expect(onSettingsChange).toHaveBeenCalledWith({ serviceTier: "ultrafast" });
   });
 
@@ -991,8 +990,7 @@ describe("model picker", () => {
     )!;
     expect(extras).not.toBeNull();
     expect(container.querySelector('[role="listbox"]')).toBeNull();
-    const fast = extras.querySelector<HTMLButtonElement>('[role="radio"][aria-label="Fast"]')!;
-    await act(async () => fast.click());
+    await chooseSelect(selectTrigger(extras, "Fast"), "Fast");
     expect(onSettingsChange).toHaveBeenCalledWith(expect.objectContaining({ fast: "true" }));
     await act(async () =>
       extras.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click(),

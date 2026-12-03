@@ -407,7 +407,7 @@ export function YouTubeManage({
               label={t("Actions")}
               hideLabel
               value={form.action}
-              disabled={taskForms.length > 4 && (busy || blocked)}
+              disabled={busy || blocked}
               options={taskForms.map(({ action, label }) => ({
                 value: action,
                 label,

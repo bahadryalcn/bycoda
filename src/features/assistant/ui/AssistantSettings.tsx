@@ -637,13 +637,8 @@ export function AssistantSettings({
                       <Select
                         hideLabel
                         label={t("Access presets")}
-                        value={
-                          access === "custom"
-                            ? t("Custom")
-                            : access === "loading"
-                              ? t("Loading…")
-                              : access
-                        }
+                        value={access === "custom" || access === "loading" ? "" : access}
+                        placeholder={access === "loading" ? t("Loading…") : t("Custom")}
                         disabled={busy || access === "loading"}
                         onValueChange={chooseAccess}
                         options={[

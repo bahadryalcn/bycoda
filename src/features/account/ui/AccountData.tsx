@@ -47,37 +47,27 @@ function StoredData({ summary }: { summary: DataSummary }) {
   return (
     <>
       <Row label={t("Profile")} description={kept(summary.retention.profile)}>
-        <Text size="body" tone="muted">
-          {t("Name, e-mail, since {p0}", { p0: day(summary.profile.createdAt) })}
-        </Text>
+        {t("Name, e-mail, since {p0}", { p0: day(summary.profile.createdAt) })}
       </Row>
       <Row label={t("Devices")} description={kept(summary.retention.devices)}>
-        <Text size="body" tone="muted">
-          {t("{p0} active, {p1} signed out", {
-            p0: summary.devices.active,
-            p1: summary.devices.revoked,
-          })}
-        </Text>
+        {t("{p0} active, {p1} signed out", {
+          p0: summary.devices.active,
+          p1: summary.devices.revoked,
+        })}
       </Row>
       <Row label={t("Active time")} description={kept(summary.retention.activity)}>
-        <Text size="body" tone="muted">
-          {activity.days
-            ? t("{p0}, {p1} in total", {
-                p0: formatDays(activity.days),
-                p1: formatDuration(activity.totalMinutes * 60_000),
-              })
-            : t("Nothing yet")}
-        </Text>
+        {activity.days
+          ? t("{p0}, {p1} in total", {
+              p0: formatDays(activity.days),
+              p1: formatDuration(activity.totalMinutes * 60_000),
+            })
+          : t("Nothing yet")}
       </Row>
       <Row label={t("Notifications")} description={kept(summary.retention.notifications)}>
-        <Text size="body" tone="muted">
-          {t("{p0} in your feed", { p0: summary.notifications.feedItems })}
-        </Text>
+        {t("{p0} in your feed", { p0: summary.notifications.feedItems })}
       </Row>
       <Row label={t("Support requests")} description={kept(summary.retention.support)}>
-        <Text size="body" tone="muted">
-          {summary.support.tickets}
-        </Text>
+        {summary.support.tickets}
       </Row>
       {commonRule ? (
         <div className={sectionStyles.retention}>

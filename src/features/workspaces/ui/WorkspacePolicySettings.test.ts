@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -238,14 +239,11 @@ it("narrows the roster to Needs attention and keeps the text search", async () =
   await mount();
   const rows = () => container.querySelectorAll<HTMLElement>('[role="listitem"]');
   expect(rows()).toHaveLength(2);
-  const option = (text: string) =>
-    [...container.querySelectorAll<HTMLElement>('[role="radio"], button')].find(
-      (node) => node.textContent?.trim() === text,
-    );
-  await act(async () => option("Needs attention")!.click());
+  await chooseSelect(selectTrigger(container, "Filter worktrees"), "Needs attention");
   expect(rows()).toHaveLength(1);
   expect(rows()[0].textContent).toContain("bycoda/s/branch-a");
-  await act(async () => option("Active")!.click());
+  await chooseSelect(selectTrigger(container, "Filter worktrees"), "Active");
+  expect(selectTrigger(container, "Filter worktrees").textContent).toBe("Active");
   expect(rows()).toHaveLength(1);
   expect(rows()[0].textContent).toContain("bycoda/s/branch-b");
 });

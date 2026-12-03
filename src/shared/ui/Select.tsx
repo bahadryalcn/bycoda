@@ -113,8 +113,10 @@ export type SelectProps = Omit<
   /** Only used with the field composition above. */
   fieldVariant?: FieldVariant;
   fieldSize?: "sm" | "md";
-  /** Compact value width for a short selector in a settings row or toolbar. */
-  controlWidth?: "compact";
+  /** Compact width for short values, or fill the width available to the control. */
+  controlWidth?: "compact" | "fill";
+  /** Displayed when no choice has been committed. */
+  placeholder?: string;
   ref?: Ref<HTMLButtonElement>;
 };
 
@@ -141,6 +143,7 @@ export function Select({
   fieldVariant = "form",
   fieldSize,
   controlWidth,
+  placeholder,
   className,
   ref,
   onKeyDown,
@@ -244,7 +247,10 @@ export function Select({
   };
 
   const select = (
-    <div ref={root} className={composed ? "relative" : "relative max-w-52"}>
+    <div
+      ref={root}
+      className={composed || controlWidth === "fill" ? "relative" : "relative max-w-52"}
+    >
       <Tooltip
         label={reason ?? (expanded ? undefined : (selected?.label ?? value))}
         when={reason ? "always" : "overflow"}
@@ -252,7 +258,7 @@ export function Select({
       >
         <SelectTrigger
           {...triggerProps}
-          controlWidth={controlWidth}
+          controlWidth={controlWidth === "compact" ? controlWidth : undefined}
           id={composed ? triggerId : triggerProps.id}
           aria-invalid={error ? true : triggerProps["aria-invalid"]}
           aria-describedby={fieldDescribedBy(
@@ -270,7 +276,10 @@ export function Select({
           data-state={expanded ? "open" : "closed"}
           data-disabled={disabled || undefined}
           disabled={disabled}
-          aria-label={triggerProps["aria-label"] ?? `${label}: ${selected?.label ?? value}`}
+          aria-label={
+            triggerProps["aria-label"] ??
+            `${label}: ${selected?.label ?? (value || placeholder || "")}`
+          }
           aria-description={reason}
           aria-expanded={expanded}
           aria-haspopup="listbox"
@@ -301,7 +310,7 @@ export function Select({
             {selected?.icon ? (
               <span className="grid size-4 shrink-0 place-items-center">{selected.icon}</span>
             ) : null}
-            <SelectValue value={value} label={selected ? selected.label : value} />
+            <SelectValue value={value} label={selected?.label ?? (value || placeholder || "")} />
           </span>
           <ChevronDown
             className={`bycoda-arc-select-chevron size-3.5 shrink-0 ${open ? "rotate-180" : ""}`}
@@ -381,7 +390,7 @@ export function Select({
       error={error}
       variant={fieldVariant}
       id={triggerId}
-      className={fieldVariant === "compact" ? "max-w-52" : undefined}
+      className={fieldVariant === "compact" && controlWidth !== "fill" ? "max-w-52" : undefined}
     >
       {select}
     </Field>

@@ -4,7 +4,6 @@ import { Button } from "../../../shared/ui/Button";
 import { Switch } from "../../../shared/ui/Switch";
 import { NumberField } from "../../../shared/ui/NumberField";
 import { Select } from "../../../shared/ui/Select";
-
 import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { Group, Row, SettingsFeedback, SettingsSaveBar } from "../../../shared/ui/settings";
 import { workspacePolicyChanges } from "./workspacePolicyChanges";

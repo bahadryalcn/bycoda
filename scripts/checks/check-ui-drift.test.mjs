@@ -25,7 +25,7 @@ test("the component family rule directs long and data-driven segments to Select"
          ${setup}
          return <Segments options={${options}} />;
        }`,
-    ).filter((rule) => rule === "component-family-choice").length;
+    ).filter((rule) => rule === "segmented-options").length;
   const option = '{ value: "short", label: t("Short") }';
   assert.equal(count(`[${Array(4).fill(option).join(",")}]`), 0);
   assert.equal(count(`[${Array(5).fill(option).join(",")}]`), 1);

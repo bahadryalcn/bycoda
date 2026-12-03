@@ -175,6 +175,28 @@ test("MCP connection failure shows an account recovery step", async ({ page }) =
   await expect(detail.getByRole("button", { name: "Test connection" })).toBeEnabled();
 });
 
+test("MCP expiration keeps a warning badge beside the sign-in action", async ({ page }) => {
+  await page.goto("/tests/browser/settings/mcp-servers.html");
+  await page.getByRole("button", { name: "Open stripe" }).click();
+  const detail = page.getByRole("dialog", { name: "stripe" });
+  const badge = detail
+    .locator('[data-variant="label"][data-tone]')
+    .filter({ hasText: /^Expired$/ });
+  await expect(badge).toHaveAttribute("data-tone", "warning");
+  await expect(detail.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+});
+
+test("MCP sign-in failure keeps a danger badge beside the retry action", async ({ page }) => {
+  await page.goto("/tests/browser/settings/mcp-servers.html?oauthError");
+  await page.getByRole("button", { name: "Open stripe" }).click();
+  const detail = page.getByRole("dialog", { name: "stripe" });
+  const badge = detail
+    .locator('[data-variant="label"][data-tone]')
+    .filter({ hasText: /^Sign-in failed$/ });
+  await expect(badge).toHaveAttribute("data-tone", "danger");
+  await expect(detail.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+});
+
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
     test(`MCP servers ${theme} ${width}`, async ({ page }) => {

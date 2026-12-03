@@ -40,7 +40,7 @@ it("switches to a Select before clipping and restores segments with resize hyste
   const root = createRoot(node);
   const options = [
     { value: "one", label: "One" },
-    { value: "two", label: "Two", disabled: true },
+    { value: "two", label: "Two", disabled: true, tooltip: "Unavailable in this view" },
     { value: "three", label: "Three" },
   ];
   const onValueChange = vi.fn();
@@ -78,7 +78,13 @@ it("switches to a Select before clipping and restores segments with resize hyste
     expect(document.activeElement).toBe(trigger());
     await act(async () => trigger()?.click());
     const choices = [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')];
-    expect(choices.find((choice) => choice.textContent === "Two")?.disabled).toBe(true);
+    const unavailable = choices.find((choice) => choice.textContent === "Two");
+    expect(unavailable?.getAttribute("aria-disabled")).toBe("true");
+    await act(async () =>
+      unavailable?.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true })),
+    );
+    await act(async () => unavailable?.click());
+    expect(onValueChange).not.toHaveBeenCalled();
     await act(async () => choices.find((choice) => choice.textContent === "Three")?.click());
     expect(onValueChange).toHaveBeenCalledWith("three");
     available = 187;
@@ -90,6 +96,7 @@ it("switches to a Select before clipping and restores segments with resize hyste
     expect(document.activeElement).toBe(node.querySelector('[data-value="one"]'));
     natural = 210;
     await render(false, [{ value: "one", label: "A translated label" }, ...options.slice(1)]);
+    await notify();
     expect(trigger()?.getAttribute("aria-label")).toBe("View: A translated label");
     await render(true);
     expect(trigger()).toBeNull();

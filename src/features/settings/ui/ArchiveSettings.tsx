@@ -28,7 +28,8 @@ import {
   type ArchivedProject,
 } from "../../projects/public/recents";
 
-import { Group, RevealedSetting, Select, SettingsFeedback } from "../../../shared/ui/settings";
+import { Group, RevealedSetting, SettingsFeedback } from "../../../shared/ui/settings";
+import { TabStrip } from "../../../shared/ui/Tabs";
 import { CollectionToolbar } from "./SettingsCollection";
 import "./ArchiveSettings.css";
 
@@ -161,15 +162,14 @@ export function ArchivePage({
 
   return (
     <div className="archive-settings settings-topics">
-      <Select
-        hideLabel
+      <TabStrip
         label={t("Archive")}
         value={selection.view}
-        options={[
+        items={[
           { value: "projects", label: t("Projects") },
           { value: "conversations", label: t("Conversations") },
         ]}
-        onChange={(view) => setSelection({ view: view as "projects" | "conversations", revealed })}
+        onValueChange={(view) => setSelection({ view, revealed })}
       />
       <div hidden={selection.view !== "projects"}>
         <Group id="archived-projects" title={null}>

@@ -1,5 +1,4 @@
 import { openSettingsSection } from "../../settings/public/settingsLink";
-import { Text } from "../../../shared/ui/Text";
 import type { User } from "@bycoda/account-contracts";
 import { useState } from "react";
 import { openExternal } from "../../../platform/tauri/openExternal";
@@ -94,15 +93,9 @@ export function AccountSecurity({ user }: { user: User }) {
         }
       >
         <Row label={t("Sign-in methods")}>
-          {user.signInMethods.length ? (
-            <Text size="body" tone="muted">
-              {user.signInMethods.map((method) => signInMethodLabel(method)).join(", ")}
-            </Text>
-          ) : (
-            <Text size="body" tone="muted">
-              {t("None recorded")}
-            </Text>
-          )}
+          {user.signInMethods.length
+            ? user.signInMethods.map((method) => signInMethodLabel(method)).join(", ")
+            : t("None recorded")}
         </Row>
         {url ? (
           <Row

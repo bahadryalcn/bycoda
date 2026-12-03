@@ -50,8 +50,6 @@ import {
   withHelperEdits,
 } from "../model/helpersScope";
 
-/** Past this many providers a segmented control stops fitting its row; a Select takes over. */
-
 const isKey = (key: string | undefined): key is string => !!key;
 
 /**
