@@ -10,6 +10,7 @@ import {
   powershellEnvironment,
   powershellErrorText,
   psQuote,
+  PowerShellExitError,
   protectWindowsDirectory,
   runPowerShell,
   windowsTaskScript,
@@ -199,6 +200,28 @@ it("keeps only the text of a PowerShell error written as CLIXML", () => {
     ),
   ).toBe(privilege);
   expect(powershellErrorText("Access denied.\r\n")).toBe("Access denied.");
+});
+
+it("retries protecting the Host directory once when PowerShell ends without an error", async () => {
+  // After a Windows restart the first start's PowerShell missed its deadline: exit code 1.
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  const calls: (number | undefined)[] = [];
+  const flaky = (async (_script: string, options?: { timeoutMs?: number }) => {
+    calls.push(options?.timeoutMs);
+    if (calls.length === 1) throw new PowerShellExitError("PowerShell did not finish within 30 s.");
+    return "";
+  }) as typeof runPowerShell;
+  await protectWindowsDirectory("C:\\data", flaky, 0);
+  expect(calls).toEqual([undefined, 120_000]);
+
+  // A PowerShell error (a refused ACL change) is an answer, not a start failure.
+  let attempts = 0;
+  const refused = (async () => {
+    attempts++;
+    throw new Error("Access denied.");
+  }) as typeof runPowerShell;
+  await expect(protectWindowsDirectory("C:\\data", refused, 0)).rejects.toThrow("Access denied.");
+  expect(attempts).toBe(1);
 });
 
 it.skipIf(process.platform !== "win32")(
