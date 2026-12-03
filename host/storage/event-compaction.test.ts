@@ -29,9 +29,23 @@ vi.mock("../../src/integrations/harness/core/apply", async (importOriginal) => {
     applyHarnessEvent: (...args: Parameters<typeof actual.applyHarnessEvent>) => {
       const [, event] = args;
       const next = actual.applyHarnessEvent(...args);
-      return event.type === "tool.updated" && event.detail === "observable"
-        ? { ...next, blocks: [...next.blocks, { id: "x", role: "system", text: "seen" }] }
-        : next;
+      if (event.type !== "tool.updated") return next;
+      if (event.detail === "observable")
+        return { ...next, blocks: [...next.blocks, { id: "x", role: "system", text: "seen" }] };
+      if (event.detail === "affects-label")
+        return {
+          ...next,
+          blocks: next.blocks.map((block) =>
+            block.tool?.callId === event.callId
+              ? {
+                  ...block,
+                  text: "Preserved title",
+                  tool: { ...block.tool, title: "Preserved title" },
+                }
+              : block,
+          ),
+        };
+      return next;
     },
   };
 });
@@ -339,5 +353,16 @@ describe("the stored-data rule", () => {
     expect(result).toMatchObject({ failedCheck: ["one"], removedEvents: 0, rewrittenRows: 0 });
     expect(kept.replayCheck).toBe(3);
     expect(await logOf(store, "one")).toEqual(expectedLog(rows));
+  });
+
+  it("retains updates for a changed tool block and compacts independently safe calls", async () => {
+    const { events, kept, result } = await compactOne([
+      batch(started(), started("other"), output("affects-label"), other("a")),
+      batch(output("failed", { status: "failed" }), other("ab")),
+    ]);
+    expect(result.failedCheck).toEqual([]);
+    expect(kept.replayCheck).toBe(1);
+    expect(outputs(events)).toEqual(["affects-label", "failed"]);
+    expect(outputs(events, "other")).toEqual(["ab"]);
   });
 });
