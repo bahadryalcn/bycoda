@@ -8,7 +8,7 @@ const PAUSED_LOOPS: Array<{ path: string; selector: RegExp }> = [
   {
     path: "src/shared/ui/arc/expanding-button-group/expanding-button-group.module.css",
     selector:
-      /:global\(html:is\(\[data-decorative-motion="off"\],\s*\[data-window-visible="off"\]\)\)\s+\.item\[aria-busy="true"\]\s+\.icon\s*\{\s*animation-play-state: paused;\s*\}/,
+      /:global\(\s*html:is\(\s*\[data-decorative-motion="off"\]:not\(\[data-refresh-limited="on"\]\),\s*\[data-window-visible="off"\]\s*\)\s*\)\s+\.item\[aria-busy="true"\]\s+\.icon\s*\{\s*animation-play-state: paused;\s*\}/,
   },
   {
     path: "src/shared/ui/arc/line-chart/line-chart.module.css",
@@ -37,6 +37,6 @@ it("keeps the voice launcher status visible as a static shared dot", () => {
 it("keeps the line chart's decorative-off stop beside its hidden-window pause", () => {
   const chart = readFileSync("src/shared/ui/arc/line-chart/line-chart.module.css", "utf8");
   expect(chart).toMatch(
-    /html\[data-decorative-motion="off"\]\) \.chart\[data-loading\] \.series,\s*:global\(html\[data-decorative-motion="off"\]\) \.skeleton\s*\{\s*animation: none;/,
+    /html\[data-decorative-motion="off"\]:not\(\[data-refresh-limited="on"\]\)\)\s+\.chart\[data-loading\]\s+\.series,\s*:global\(html\[data-decorative-motion="off"\]:not\(\[data-refresh-limited="on"\]\)\) \.skeleton\s*\{\s*animation: none;/,
   );
 });

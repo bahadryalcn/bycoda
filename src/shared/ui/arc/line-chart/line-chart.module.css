@@ -144,7 +144,7 @@
 }
 .chart[data-loading] .series {
   opacity: 0.32;
-  animation: breathe 1.4s var(--ease-in-out) infinite alternate;
+  animation: breathe 1.4s var(--motion-step-breathe, var(--ease-in-out)) infinite alternate;
 }
 .line {
   fill: none;
@@ -276,7 +276,7 @@
   inset: 30% 0 25%;
   border-radius: var(--ui-radius-control);
   background: var(--ui-surface-muted);
-  animation: breathe 1.4s var(--ease-in-out) infinite alternate;
+  animation: breathe 1.4s var(--motion-step-breathe, var(--ease-in-out)) infinite alternate;
 }
 
 .gutter {
@@ -353,8 +353,10 @@
     animation: none;
   }
 }
-:global(html[data-decorative-motion="off"]) .chart[data-loading] .series,
-:global(html[data-decorative-motion="off"]) .skeleton {
+:global(html[data-decorative-motion="off"]:not([data-refresh-limited="on"]))
+  .chart[data-loading]
+  .series,
+:global(html[data-decorative-motion="off"]:not([data-refresh-limited="on"])) .skeleton {
   animation: none;
 }
 /* Loading breath pauses hidden or minimized; the band and series stay at their current opacity. */
