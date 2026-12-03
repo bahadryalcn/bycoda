@@ -15770,5 +15770,7 @@
   "Open a server to update or remove it.": "Güncellemek veya kaldırmak için sunucuyu açın.",
   "Collapse to rail": "Simge çubuğuna daralt",
   "Hide panel": "Paneli gizle",
-  "Show sidebar": "Kenar çubuğunu göster"
+  "Show sidebar": "Kenar çubuğunu göster",
+  "Hide sidebar": "Kenar çubuğunu gizle",
+  "Show panel": "Paneli göster"
 }

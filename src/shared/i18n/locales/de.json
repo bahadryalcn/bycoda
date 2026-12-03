@@ -15770,5 +15770,7 @@
   "Open a server to update or remove it.": "Öffne einen Server, um ihn zu aktualisieren oder zu entfernen.",
   "Collapse to rail": "Auf Symbolleiste einklappen",
   "Hide panel": "Panel ausblenden",
-  "Show sidebar": "Seitenleiste anzeigen"
+  "Show sidebar": "Seitenleiste anzeigen",
+  "Hide sidebar": "Seitenleiste ausblenden",
+  "Show panel": "Panel anzeigen"
 }

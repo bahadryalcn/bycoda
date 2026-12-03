@@ -166,6 +166,7 @@ type Props = {
   cwd: string;
   projectRailOpen?: boolean;
   sessionSidebarOpen?: boolean;
+  compactProjectRail?: boolean;
   /**
    * The bar spans the whole window above the rail and the panes (every main window). It then
    * leads with the window buttons' space, the sidebar toggle, the brand, Back/Forward and Search.
@@ -804,6 +805,7 @@ function TitleBarComponent({
   cwd,
   projectRailOpen = true,
   sessionSidebarOpen = true,
+  compactProjectRail = true,
   spansWindow = false,
   searchActive = false,
   onSearch,
@@ -1145,11 +1147,13 @@ function TitleBarComponent({
     : sessionSidebarOpen
       ? SidebarRailPanel
       : SidebarRail;
-  const sidebarToggleLabel = sessionSidebarOpen
-    ? projectRailOpen
-      ? t("Collapse to rail")
-      : t("Hide panel")
-    : t("Show sidebar");
+  let sidebarToggleLabel = t("Show sidebar");
+  if (projectRailOpen) {
+    if (!sessionSidebarOpen) sidebarToggleLabel = t("Show panel");
+    else sidebarToggleLabel = compactProjectRail ? t("Collapse to rail") : t("Hide sidebar");
+  } else if (sessionSidebarOpen) {
+    sidebarToggleLabel = t("Hide panel");
+  }
   const showCurrentProject = looksLikeProject(cwd);
   // Until a project is picked, the rail and the sidebar hide, so nothing
   // project-scoped is actionable and the window controls need room.
@@ -1253,7 +1257,11 @@ function TitleBarComponent({
             command="App: Toggle Sidebar"
             onClick={onToggleSidebar}
           >
-            <SidebarIcon className="icon-sm" strokeWidth={1.75} />
+            <SidebarIcon
+              data-icon={SidebarIcon.displayName}
+              className="icon-sm"
+              strokeWidth={1.75}
+            />
           </IconButton>
           <TabVisitNav
             canGoBack={canGoBack}

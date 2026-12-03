@@ -113,20 +113,21 @@ it.each(["/project", ""])(
     expect(container.querySelector('button[aria-label^="Toggle Session Sidebar"]')).toBeNull();
     expect(
       container.querySelector(
-        'button[aria-label^="Collapse to rail"], button[aria-label^="Hide panel"], button[aria-label^="Show sidebar"]',
+        'button[aria-label^="Collapse to rail"], button[aria-label^="Hide panel"], button[aria-label^="Show sidebar"], button[aria-label^="Hide sidebar"], button[aria-label^="Show panel"]',
       ),
     ).toBeNull();
   },
 );
 
 it.each([
-  [false, false, "Show sidebar", null],
-  [true, false, "Show sidebar", "path"],
-  [false, true, "Hide panel", "rect"],
-  [true, true, "Collapse to rail", "path"],
+  [false, false, true, "Show sidebar", "SidebarRail"],
+  [true, false, true, "Show panel", "SidebarFull"],
+  [false, true, true, "Hide panel", "SidebarRailPanel"],
+  [true, true, true, "Collapse to rail", "SidebarFull"],
+  [true, true, false, "Hide sidebar", "SidebarFull"],
 ] as const)(
-  "names the sidebar action for rail=%s, panel=%s",
-  (projectRailOpen, sessionSidebarOpen, label, fill) => {
+  "names the sidebar action for rail=%s, panel=%s, compact=%s",
+  (projectRailOpen, sessionSidebarOpen, compactProjectRail, label, icon) => {
     act(() =>
       root.render(
         createElement(TitleBar, {
@@ -136,6 +137,7 @@ it.each([
           spansWindow: true,
           projectRailOpen,
           sessionSidebarOpen,
+          compactProjectRail,
           onToggleSidebar: vi.fn(),
           onNew: vi.fn(),
           onSelect: vi.fn(),
@@ -150,7 +152,7 @@ it.each([
     const toggle = container.querySelector(`[data-title-lead] button[aria-label^="${label}"]`);
     expect(toggle).not.toBeNull();
     expect(toggle?.hasAttribute("aria-pressed")).toBe(false);
-    expect(toggle?.querySelector('svg [fill="currentColor"]')?.localName ?? null).toBe(fill);
+    expect(toggle?.querySelector("svg")?.getAttribute("data-icon")).toBe(icon);
   },
 );
 

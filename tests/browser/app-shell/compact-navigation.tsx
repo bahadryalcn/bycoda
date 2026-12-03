@@ -129,6 +129,7 @@ const railAgents: LiveAgent[] = railPolish
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const badgeCount = Number(new URLSearchParams(location.search).get("badgeCount"));
 const expandedRail = new URLSearchParams(location.search).has("expandedRail");
+const compactProjectRail = !new URLSearchParams(location.search).has("hiddenRail");
 const notificationFixture = new URLSearchParams(location.search).has("notificationBell");
 const notificationCount = Number(new URLSearchParams(location.search).get("notificationCount"));
 const lastSessionsHeader = new URLSearchParams(location.search).has("lastSessionsHeader");
@@ -172,6 +173,7 @@ function WindowFrame({
         cwd={cwd}
         projectRailOpen={expandedRail}
         sessionSidebarOpen={sidebarOpen}
+        compactProjectRail={compactProjectRail}
         canGoBack
         onGoBack={() => onPick("Back")}
         onGoForward={() => onPick("Forward")}
@@ -243,7 +245,7 @@ function Fixture() {
           open={sidebarOpen}
           projectRailOpen={expandedRail}
           notificationTriggerRef={notificationFixture ? setNotificationTarget : undefined}
-          compactProjectRail
+          compactProjectRail={compactProjectRail}
           lastSessionsOpen={lastSessionsHeader && !projectHeader}
           sessions={history}
           liveAgents={railAgents}
