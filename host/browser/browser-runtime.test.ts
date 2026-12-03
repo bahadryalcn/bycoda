@@ -16,7 +16,7 @@ async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), "bycoda-browser-runtime-"));
   directories.push(directory);
   const executable = join(directory, "chromium");
-  const command = vi.fn(async (_node: string, args: string[], options: { cwd?: string }) => {
+  const command = vi.fn(async (_node: string, args: string[], options: { cwd?: string } = {}) => {
     if (args[1] === "install" && args[2] === "--no-audit") {
       const packageDirectory = join(options.cwd!, "node_modules", "playwright");
       await mkdir(packageDirectory, { recursive: true });
