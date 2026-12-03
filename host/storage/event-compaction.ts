@@ -274,6 +274,37 @@ function tally(map: Map<KeptReason, Tally>, reason: KeptReason, bytes: number) {
   map.set(reason, entry);
 }
 
+/** Identifies changed tool calls when both replays still agree on block order and identity. */
+function changedToolCalls(full: Session, lean: Session): Set<string> | undefined {
+  if (full.blocks.length !== lean.blocks.length) return;
+  const fullPositions = positionsOf(full.blocks);
+  const leanPositions = positionsOf(lean.blocks);
+  const calls = new Set<string>();
+  for (const [index, block] of full.blocks.entries()) {
+    const other = lean.blocks[index];
+    if (block === other) continue;
+    if (isDeepStrictEqual(replayStable(block, fullPositions), replayStable(other, leanPositions)))
+      continue;
+    const callId = block.tool?.callId;
+    if (!callId || callId !== other.tool?.callId) return;
+    calls.add(callId);
+  }
+  return calls;
+}
+
+async function replaySelected(items: { event: HarnessEvent }[], removed: Set<number>) {
+  let session = emptyReplaySession();
+  let sliceStarted = monotonicNow();
+  for (const [index, { event }] of items.entries()) {
+    if (elapsedSince(sliceStarted) >= SLICE_MS) {
+      await yieldToEventLoop();
+      sliceStarted = monotonicNow();
+    }
+    if (!removed.has(index)) session = applyHarnessEvent(session, event);
+  }
+  return session;
+}
+
 /**
  * Which rows to rewrite. Candidates are updates that the next event of their call, a
  * `tool.updated` in the same run of contiguous batch rows, replaces (`supersededBy`), whatever
@@ -381,9 +412,22 @@ async function planSession(rows: Row[]): Promise<Plan> {
     if (!removed.has(index)) lean = applyHarnessEvent(lean, event);
   }
   if (!sameReplay(full, lean)) {
-    plan.failedCheck = true;
-    for (const index of removed) tally(plan.kept, "replayCheck", sizes.get(index) ?? 0);
-    return plan;
+    // Tool labels can depend on the previous rendered label even when two
+    // updates carry the same title. Keep the affected calls and prove the
+    // remaining removals with one more whole-session replay before writing.
+    const calls = changedToolCalls(full, lean);
+    const restore = [...removed].filter((index) =>
+      calls?.has((items[index].event as ToolUpdate).callId),
+    );
+    for (const index of restore) {
+      removed.delete(index);
+      tally(plan.kept, "replayCheck", sizes.get(index) ?? 0);
+    }
+    if (!restore.length || !sameReplay(full, await replaySelected(items, removed))) {
+      plan.failedCheck = true;
+      for (const index of removed) tally(plan.kept, "replayCheck", sizes.get(index) ?? 0);
+      return plan;
+    }
   }
   const dropped = new Map<number, number>();
   for (const index of removed) {
