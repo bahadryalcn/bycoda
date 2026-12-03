@@ -27,7 +27,7 @@ Any JSX under `src/app` or `src/features`, and any change in `src/shared/ui/`. F
 - Raw tags listed in the catalog's Replaces column (`details`, `dl`, `label`, `table`, `time`, `role=tab`, …) are banned outside `src/shared/ui`; use the named component.
 - Deprecated components (catalog's last table) may not be imported in new code.
 - Actions use `Button` (or ActionHost inline actions); no screen-specific button styling.
-- Unseen animation stops: endless CSS by itself, JS loops by `src/shared/lib/observeVisible.ts`.
+- Unseen motion stops: `src/shared/lib/observeVisible.ts`.
 - Semantic tokens only; no literal colors, font sizes, radii or z-index; preserve density settings.
 - One overlay stack: Popover, Modal, Sheet, Tooltip and the menus; no own focus trap or Escape handler.
 - One fact, one owner: render each message once (field, row, form footer, pane banner or one toast) and never repeat it in a tooltip, `disabledReason` or a second channel. `disabledReason` only for a non-obvious cause with no visible explanation.
