@@ -241,6 +241,16 @@ comparing bounding boxes.
 - **Rule:** Send wired HTTP tool calls through the scoped conversation gateway.
   A denial test must assert zero upstream writes.
 
+### Sibling tools shared one React key
+
+- **What happened:** Four LinkedIn tools in the Social account details used the
+  same `key`. When the account refreshed, React mounted new copies and left the
+  old rows on screen without updates. Browser tests clicked a dead copy and
+  failed only on a loaded runner, where the refresh arrived after the dialog opened.
+- **Rule:** Start each sibling's key with its own name. Read React's
+  "two children with the same key" warning in a test log as a defect, and rerender
+  with a refreshed object in the test of a component that keys its children.
+
 ## Local data and Git
 
 ### Long branch list covered the creation actions

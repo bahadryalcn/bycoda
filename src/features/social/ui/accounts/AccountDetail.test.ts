@@ -132,3 +132,39 @@ it("disables the account actions silently while the Host is offline (the shell s
     true,
   );
 });
+
+it("keeps one row per LinkedIn tool when the account refreshes", () => {
+  const client = {
+    browserBegin: vi.fn(),
+    browserStatus: vi.fn(async () => ({ status: "connected" })),
+    request: vi.fn(async () => ({})),
+  } as unknown as SocialClient;
+  const linkedin = {
+    ...account,
+    platform: "linkedin",
+    connection: "oauth",
+    scopes: [],
+  } as SocialAccount;
+  const show = (next: SocialAccount) =>
+    act(() =>
+      root.render(
+        createElement(AccountDetail, {
+          client,
+          account: next,
+          snapshot: snapshot("available"),
+          projects: [],
+          needsHuman: false,
+          hostOnline: true,
+          onChanged: vi.fn(),
+        }),
+      ),
+    );
+  const rows = () => [...element.querySelectorAll("summary")].map((row) => row.textContent);
+  show(linkedin);
+  const first = rows();
+  expect(first).toContain("LinkedIn Live");
+  expect(new Set(first).size).toBe(first.length);
+  // A status check returns the same account as a new object.
+  show({ ...linkedin });
+  expect(rows()).toEqual(first);
+});
