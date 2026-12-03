@@ -163,4 +163,15 @@ describe("split diff", () => {
     expect(view.a.state.doc.toString()).toBe("a\nB\nc");
     expect(splitNavigablePositions(view)).toEqual([]);
   });
+
+  it("sizes both panes' line numbers for the longer document as either side changes", () => {
+    const lines = (count: number) => Array.from({ length: count }, (_, i) => `l${i}`).join("\n");
+    const view = create(lines(98), lines(120));
+    const digits = () => view.dom.style.getPropertyValue("--cm-line-number-digits");
+    expect(digits()).toBe("3");
+    view.b.dispatch({ changes: { from: 0, to: view.b.state.doc.length, insert: lines(20) } });
+    expect(digits()).toBe("2");
+    setSplitOriginal(view, lines(1200));
+    expect(digits()).toBe("4");
+  });
 });
