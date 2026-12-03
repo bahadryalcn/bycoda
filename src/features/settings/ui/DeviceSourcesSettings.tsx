@@ -6,7 +6,7 @@ import { Badge } from "../../../shared/ui/Badge";
 import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
-import { AndroidIcon, Apple, MoreHorizontal, Plus } from "../../../shared/ui/icons";
+import { AndroidIcon, Apple, MoreHorizontal, Plus, RefreshCw } from "../../../shared/ui/icons";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { toast } from "../../../shared/ui/ToastRegion";
 import { Group, Row, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
@@ -267,22 +267,36 @@ export function DeviceSourcesGroup() {
               {t("Edit")}
             </Button>
           ) : null}
-          <Button
-            size="sm"
-            variant="ghost"
-            iconOnly
-            label={t("Actions for {p0}", { p0: name })}
-            tooltip={t("Source actions")}
-            aria-haspopup="menu"
-            aria-expanded={menu?.source === source}
-            loading={status.state === "loading" && statuses[source] !== undefined}
-            onClick={(event) => {
-              const anchor = event.currentTarget;
-              setMenu((current) => (current?.source === source ? undefined : { source, anchor }));
-            }}
-          >
-            <MoreHorizontal className="icon-md" strokeWidth={1.75} aria-hidden />
-          </Button>
+          {source === LOCAL_SOURCE ? (
+            // This computer has one action, so the button runs it instead of opening a one-entry menu.
+            <Button
+              size="sm"
+              variant="ghost"
+              iconOnly
+              label={t("Test connection")}
+              loading={status.state === "loading" && statuses[source] !== undefined}
+              onClick={() => void check(source, true)}
+            >
+              <RefreshCw className="icon-md" strokeWidth={1.75} aria-hidden />
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="ghost"
+              iconOnly
+              label={t("Actions for {p0}", { p0: name })}
+              tooltip={t("Source actions")}
+              aria-haspopup="menu"
+              aria-expanded={menu?.source === source}
+              loading={status.state === "loading" && statuses[source] !== undefined}
+              onClick={(event) => {
+                const anchor = event.currentTarget;
+                setMenu((current) => (current?.source === source ? undefined : { source, anchor }));
+              }}
+            >
+              <MoreHorizontal className="icon-md" strokeWidth={1.75} aria-hidden />
+            </Button>
+          )}
         </span>
       </Row>
     );
