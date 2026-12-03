@@ -15,6 +15,8 @@ import { expect, type Page } from "@playwright/test";
  * - gap: independent adjacent controls keep 8 px, a glyph keeps 4 px from its label, members of a
  *   declared joined group touch (0 px). Tolerance is 1 px.
  * - message: one failed operation shows one visible message and is announced once.
+ * - motion: every running endless animation animates only transform and opacity, never the
+ *   transform of an SVG element (`expectCompositorMotion`).
  */
 
 export type Theme = "light" | "dark";
@@ -406,6 +408,37 @@ export async function expectLayoutContracts(page: Page, surface: LayoutSurface) 
   expect(
     violations.map((entry) => `${surface.surface} [${entry.check}] ${entry.detail}`),
     `${surface.surface} keeps its layout contracts`,
+  ).toEqual([]);
+}
+
+/**
+ * Asserts that every endless animation running under `root` can run on the compositor: it
+ * animates only `transform` and `opacity`, and never the `transform` of an SVG element. Anything
+ * else stays on the main thread and restyles on every display refresh; an SVG element's
+ * transform does so whenever the interface is scaled. Call it while the surface is animating.
+ */
+export async function expectCompositorMotion(page: Page, surface: string, root = "body") {
+  const violations = await page.evaluate((selector) => {
+    const scope = document.querySelector(selector);
+    return document.getAnimations().flatMap((animation) => {
+      const effect = animation.effect;
+      if (!(effect instanceof KeyframeEffect) || !effect.target) return [];
+      if (animation.playState !== "running" || !scope?.contains(effect.target)) return [];
+      if (effect.getComputedTiming().iterations !== Infinity) return [];
+      const animated = new Set(effect.getKeyframes().flatMap((frame) => Object.keys(frame)));
+      for (const key of ["offset", "computedOffset", "easing", "composite"]) animated.delete(key);
+      const name = animation instanceof CSSAnimation ? animation.animationName : animation.id;
+      const target = `<${effect.target.tagName.toLowerCase()} class="${effect.target.getAttribute("class") ?? ""}">`;
+      const slow = [...animated].filter((property) => !["transform", "opacity"].includes(property));
+      if (slow.length) return [`${name} on ${target} animates ${slow.join(", ")}`];
+      return effect.target instanceof SVGElement && animated.has("transform")
+        ? [`${name} transforms the SVG element ${target}`]
+        : [];
+    });
+  }, root);
+  expect(
+    violations.map((detail) => `${surface} [motion] ${detail}`),
+    `${surface} keeps its endless animations on the compositor`,
   ).toEqual([]);
 }
 

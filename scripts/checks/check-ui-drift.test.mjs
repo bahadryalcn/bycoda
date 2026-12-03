@@ -1008,6 +1008,46 @@ test("specificity-doubling flags .x.x and leaves distinct compound classes alone
   assert.ok(!flagged(".row .row"));
 });
 
+test("root-has-selector flags :has() on the document root in every stylesheet", () => {
+  const flagged = (selector, file = "src/shared/ui/Demo.module.css") =>
+    rulesOf(file, `${selector} { display: none; }`).includes("root-has-selector");
+  assert.ok(flagged(":global(:root:has([data-app-settings])) .launcher"));
+  assert.ok(flagged("html:has(.open) .launcher", "src/features/demo/demo.css"));
+  assert.ok(flagged(".a, body[data-x]:has(> .sheet)", "src/styles/working-row.css"));
+  assert.ok(!flagged("html[data-app-settings-open] .launcher"));
+  assert.ok(!flagged(".layout:has(> [data-notes-panel])"));
+  assert.ok(!flagged(".tbody:has(.row)"));
+  assert.deepEqual(
+    rulesOf(
+      "src/shared/ui/Demo.module.css",
+      "/* ui-drift-ignore: root-has-selector -- measured: the argument names one static element */\n:root:has(.x) { gap: 0; }",
+    ),
+    [],
+  );
+});
+
+test("endless-animation-cost flags an infinite animation of anything but transform and opacity", () => {
+  const file = "src/shared/ui/Demo.module.css";
+  const found = (css, extra) =>
+    rulesOf(file, css, extra).filter((rule) => rule === "endless-animation-cost").length;
+  const frames = (name, property) =>
+    `@keyframes ${name} { from { ${property} } to { ${property} } }`;
+  const sweep = frames("sweep", "background-position: 0 0;");
+  assert.equal(found(`${sweep} .a { animation: sweep 2s steps(30) infinite; }`), 1);
+  assert.equal(found(`${sweep} .a { animation: sweep 2s 11 both; }`), 0);
+  assert.equal(found(`${sweep} .a { animation: fade 1s, sweep 2s linear infinite; }`), 1);
+  const cheap =
+    "@keyframes pulse { from { opacity: 0; transform: scale(0.9); animation-timing-function: linear; } to { opacity: 1; } }";
+  assert.equal(found(`${cheap} .a { animation: pulse 2s infinite alternate; }`), 0);
+  // Keyframes defined in another stylesheet are resolved by name; the local block wins.
+  const shared = [["src/styles/index.css", frames("glow", "color: red;")]];
+  assert.equal(found(".a { animation: glow 1s infinite; }", shared), 1);
+  assert.equal(
+    found(`${frames("glow", "opacity: 1;")} .a { animation: glow 1s infinite; }`, shared),
+    0,
+  );
+});
+
 test("feature typography replaces the generic typography scanner and preserves Arc ownership", () => {
   const found = (file, source) =>
     scanFile(file, source, collectDefinitions(new Map([[file, source]]))).map(({ rule }) => rule);
