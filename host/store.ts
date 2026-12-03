@@ -21,6 +21,7 @@ import {
   isStorageConstraintFailure,
   persistenceRetryDelay,
   reportPersistenceFailure,
+  UNWRITTEN_REVISION_LIMIT,
 } from "./storage/session-revision";
 import { trimSessionEvents } from "./storage/event-retention";
 import { scheduleHostDbMaintenance } from "./storage/host-db-maintenance";
@@ -157,6 +158,8 @@ interface PendingWrite {
   failures?: number;
   /** A constraint refused these rows: the timer stops, the state stays in memory. */
   unwritable?: boolean;
+  /** Revision of the state this entry builds on, the newest one SQLite may already hold. */
+  durableRevision: number;
   value: HostSession;
   events: { revision: number; event: unknown }[];
   changed: Map<string, Block>;
@@ -2697,6 +2700,15 @@ export class HostStore {
               const id = value.session.id;
               const row = { revision: value.revision, event };
               if (buffered && previous && previous.projectId === input.projectId) {
+                // Crash recovery skips `RECOVERY_REVISION_GAP` revisions on the promise that
+                // memory never runs further ahead of SQLite than this. Past it the unwritten
+                // state is written first, and a failing write refuses this revision.
+                const unwritten = this.pending.get(id);
+                if (
+                  unwritten &&
+                  value.revision - unwritten.durableRevision > UNWRITTEN_REVISION_LIMIT
+                )
+                  await this.flushPending(id);
                 let changes =
                   options.blockChanges ??
                   changedBlocks(previous.session.blocks, value.session.blocks);
@@ -2717,6 +2729,7 @@ export class HostStore {
                 );
                 this.snapshotPending(id);
                 const entry = this.pending.get(id) ?? {
+                  durableRevision: previous.revision,
                   value,
                   events: [],
                   changed: new Map<string, Block>(),
@@ -2821,6 +2834,7 @@ export class HostStore {
     const newer = this.pending.get(id);
     if (newer === entry) return;
     if (newer) {
+      newer.durableRevision = Math.min(newer.durableRevision, entry.durableRevision);
       newer.events = [...entry.events, ...newer.events];
       newer.changed = new Map([...entry.changed, ...newer.changed]);
       newer.structural ||= entry.structural;

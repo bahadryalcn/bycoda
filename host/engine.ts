@@ -49,6 +49,7 @@ import { HostAuthorityFenceError } from "./storage/authority-fence";
 import {
   isStorageConstraintFailure,
   persistenceRetryDelay,
+  RECOVERY_REVISION_GAP,
   reportPersistenceFailure,
   SessionRevisionConflictError,
 } from "./storage/session-revision";
@@ -182,10 +183,8 @@ import {
   drainPendingEvents,
   FLUSH_MS,
   isLiveToolOutput,
-  LIVE_REVISION_LIMIT,
   markUnsaved,
   PendingEvents,
-  RECOVERY_REVISION_GAP,
   trackToolBaseline,
 } from "./engine-support/event-batch";
 import { parseRemoteAttachments, resolveAttachments } from "./attachments/attachments";
@@ -2399,7 +2398,6 @@ export class HostEngine {
         live.events = [];
         live.blockChanges = new Map();
         live.volatile = false;
-        live.liveRevisions = 0;
       }),
     );
   }
@@ -2411,11 +2409,10 @@ export class HostEngine {
    */
   private async publishLiveOutput(id: string, live: LiveBatch): Promise<void> {
     const event = { type: "events", events: [] };
-    // After a long uninterrupted stream one save is written after all, bounding what a
-    // crash can lose to what `RECOVERY_REVISION_GAP` skips.
-    const written = (live.liveRevisions ?? 0) >= LIVE_REVISION_LIMIT;
+    // The store writes after all once memory runs `UNWRITTEN_REVISION_LIMIT` revisions ahead,
+    // bounding what a crash can lose to what `RECOVERY_REVISION_GAP` skips.
     const save = (value: HostSession) =>
-      this.save(value, event, written, live.blockChanges, false, !written);
+      this.save(value, event, false, live.blockChanges, false, true);
     try {
       live.value = await save(live.value);
     } catch (error) {
@@ -2431,7 +2428,6 @@ export class HostEngine {
           live.value = await this.store.session(id);
         }
     }
-    live.liveRevisions = written ? 0 : (live.liveRevisions ?? 0) + 1;
     live.base = undefined;
     live.blockChanges = new Map();
     live.volatile = false;

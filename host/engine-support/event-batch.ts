@@ -21,17 +21,6 @@ export const BATCHED = new Set<string>([
   "context",
 ]);
 
-/**
- * Live tool output revisions in a row before one is written after all (about two minutes
- * of uninterrupted output at one per flush window). It bounds what a crash can lose.
- */
-export const LIVE_REVISION_LIMIT = 1024;
-/**
- * Revisions crash recovery skips: covers the live revisions a crash can lose, plus the
- * write they wait for and the streamed text of an unwritten checkpoint, with margin.
- */
-export const RECOVERY_REVISION_GAP = 4 * LIVE_REVISION_LIMIT;
-
 /** One provider event waiting for its session's operation turn. */
 export type PendingEvent = {
   runId: string;
