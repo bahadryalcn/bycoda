@@ -604,6 +604,8 @@ Connect another computer using an SSH forward to the loopback port.`);
       const { compactSupersededToolUpdates } = await import("./storage/event-compaction");
       const result = await compactSupersededToolUpdates(store, {
         apply: args.includes("--apply"),
+        // The Host is stopped, so only another reader can hold the file briefly.
+        busyTimeoutMs: 5000,
       });
       console.log(JSON.stringify(result, null, 2));
     } finally {
@@ -877,10 +879,10 @@ Connect another computer using an SSH forward to the loopback port.`);
     };
     if (store.db.restartRequired) store.db.onFatal();
     process.once("SIGTERM", () => {
-      void stop("SIGTERM");
+      stop("SIGTERM").catch((error) => console.error("Host shutdown failed:", error));
     });
     process.once("SIGINT", () => {
-      void stop("SIGINT");
+      stop("SIGINT").catch((error) => console.error("Host shutdown failed:", error));
     });
     boot?.ready();
     console.log(`bycoda Host ${store.environmentId} listening on 127.0.0.1:${port}`);

@@ -24,6 +24,7 @@ import {
 } from "./storage/session-revision";
 import { trimSessionEvents } from "./storage/event-retention";
 import { scheduleHostDbMaintenance } from "./storage/host-db-maintenance";
+import { scheduleEventCompaction } from "./storage/event-compaction-task";
 import { SessionReadProcesses } from "./session-read-process";
 import {
   compactCommandReceipts,
@@ -3282,9 +3283,12 @@ export class HostStore {
     await trimSessionEvents(this.db, id, EVENT_BYTES_PER_SESSION);
   }
   private maintenance?: { stop(): void };
-  /** Serving Host only: hourly bounded retention (host/storage/host-db-maintenance.ts). */
+  private eventCompaction?: { stop(): void };
+  /** Serving Host only: hourly bounded retention (host/storage/host-db-maintenance.ts) and the
+   * one-time background event log compaction (host/storage/event-compaction-task.ts). */
   startMaintenance(): void {
     this.maintenance ??= scheduleHostDbMaintenance(this);
+    this.eventCompaction ??= scheduleEventCompaction(this);
   }
   async pruneReceipts(now = Date.now()): Promise<void> {
     return this.db.storeScope(() =>
@@ -3727,6 +3731,7 @@ export class HostStore {
   close(): Promise<void> {
     if (this.closePromise) return this.closePromise;
     this.maintenance?.stop();
+    this.eventCompaction?.stop();
     this.changeListeners.clear();
     this.liveListeners.clear();
     this.authorityListeners.clear();

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The Host removes the repeated command output that older versions saved for every update, once, in the background while nothing runs, and returns the freed space to the disk.
+
 ## [0.7.46]
 
 ### Added
