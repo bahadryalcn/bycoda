@@ -3,6 +3,8 @@ import type { Session } from "../../src/features/sessions/model/session";
 import {
   applyHarnessEvents,
   isSupersededToolUpdate,
+  isToolOutputOnlyUpdate,
+  nextToolBaseline,
 } from "../../src/integrations/harness/core/apply";
 import { changedBlocks } from "../../src/features/sessions/model/blockChanges";
 import type { LiveBatch } from "../sessions/live-batch-recovery";
@@ -61,15 +63,28 @@ export function supersededToolUpdateRun(items: readonly PendingEvent[], from: nu
 }
 
 /**
- * Adds an applied event to the batch waiting for its write. An output update that
- * replaces the update before it takes its place, so a streaming command writes one
- * update per batch instead of one per chunk.
+ * True when `event` only replaces the output of a running tool call of `live`. Such an
+ * update reaches memory and subscribers but is never written by itself: no event row, no
+ * block write, no store checkpoint. The next persisted event carries the latest output.
  */
-export function recordLiveEvent(events: HarnessEvent[], event: HarnessEvent): void {
-  const last = events.at(-1);
-  if (last?.type === "tool.updated" && isSupersededToolUpdate(last, event))
-    events[events.length - 1] = event;
-  else events.push(event);
+export function isLiveToolOutput(live: LiveBatch, event: HarnessEvent): boolean {
+  return (
+    event.type === "tool.updated" &&
+    isToolOutputOnlyUpdate(live.toolBaselines?.get(event.callId), event)
+  );
+}
+
+/** Keeps the tool fields of each running call; a call that ended is released. */
+export function trackToolBaseline(live: LiveBatch, event: HarnessEvent): void {
+  if (event.type !== "tool.started" && event.type !== "tool.updated") return;
+  const next = nextToolBaseline(live.toolBaselines?.get(event.callId), event);
+  if (next) (live.toolBaselines ??= new Map()).set(event.callId, next);
+  else live.toolBaselines?.delete(event.callId);
+}
+
+/** The first change no save carried yet starts the batch a revision conflict rebases. */
+export function markUnsaved(live: LiveBatch): void {
+  if (!live.events.length && !live.volatile) live.base = live.value;
 }
 
 /**
@@ -104,7 +119,7 @@ function recordDeltaBurst(live: LiveBatch, runId: string, items: readonly DeltaI
     if (changed === undefined) live.blockChanges = undefined;
     else for (const [blockId, block] of changed) live.blockChanges.set(blockId, block);
   }
-  if (!live.events.length) live.base = live.value;
+  markUnsaved(live);
   const previous = live.value.runActivity;
   const seen = previous?.runId === runId ? previous.lastActivityAt : 0;
   live.value = {

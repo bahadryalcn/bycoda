@@ -1,6 +1,6 @@
 import { readableHarnessError } from "./readableError";
 import { applyBackgroundUpdate, withoutBackgroundWait } from "./backgroundWait";
-import { trimAndCapText } from "../../../shared/lib/cappedText";
+import { keepHeadAndTail, trimAndCapText } from "../../../shared/lib/cappedText";
 import {
   approvalOccurrenceForEvent,
   isApprovalOccurrenceId,
@@ -150,6 +150,65 @@ export function isSupersededToolUpdate(event: ToolUpdatedEvent, following: Harne
         following.status !== "failed" &&
         following.status !== "stopped"))
   );
+}
+
+/**
+ * True when `event` only replaces the output of the running call whose current tool fields
+ * `baseline` holds: `isSupersededToolUpdate` against that state, where a field the update
+ * leaves out keeps its earlier value. Live output of this kind is not persisted by the Host.
+ */
+export function isToolOutputOnlyUpdate(
+  baseline: ToolUpdatedEvent | undefined,
+  event: HarnessEvent,
+): event is ToolUpdatedEvent {
+  return (
+    !!baseline &&
+    event.type === "tool.updated" &&
+    isSupersededToolUpdate(baseline, {
+      ...event,
+      title: event.title ?? baseline.title,
+      kind: event.kind ?? baseline.kind,
+      status: event.status ?? baseline.status,
+      preview: event.preview ?? baseline.preview,
+      agentModel: event.agentModel ?? baseline.agentModel,
+      agentPrompt: event.agentPrompt ?? baseline.agentPrompt,
+      workflow: event.workflow ?? baseline.workflow,
+    })
+  );
+}
+
+/**
+ * The tool fields of `event`'s call after it applied, for `isToolOutputOnlyUpdate`; undefined
+ * once the call ended or when `event` does not describe a call. Never holds output.
+ */
+export function nextToolBaseline(
+  baseline: ToolUpdatedEvent | undefined,
+  event: Extract<HarnessEvent, { type: "tool.started" | "tool.updated" }>,
+): ToolUpdatedEvent | undefined {
+  if (!event.callId) return undefined;
+  if (
+    event.type === "tool.updated" &&
+    (event.status === "completed" ||
+      event.status === "failed" ||
+      event.status === "stopped" ||
+      event.status === "interrupted")
+  )
+    return undefined;
+  return {
+    type: "tool.updated",
+    callId: event.callId,
+    title: event.title ?? baseline?.title,
+    kind: event.kind ?? baseline?.kind,
+    status: event.status ?? baseline?.status,
+    preview: event.preview ?? baseline?.preview,
+    agentModel: event.agentModel ?? baseline?.agentModel,
+    agentPrompt: event.agentPrompt ?? baseline?.agentPrompt,
+    workflow: event.workflow ?? baseline?.workflow,
+    ...(event.fileChanges || baseline?.fileChanges
+      ? { fileChanges: event.fileChanges ?? baseline?.fileChanges }
+      : {}),
+    ...(event.paths || baseline?.paths ? { paths: event.paths ?? baseline?.paths } : {}),
+  };
 }
 
 export type ApplyHarnessEventOptions = {
@@ -1363,7 +1422,7 @@ function upsertTool(
       : undefined);
   const prompt = capAgentPrompt(patch.agentPrompt);
   if (index < 0) {
-    const capped = capToolDetailMeta(patch.detail);
+    const capped = capToolDetailMeta(patch.detail, !patch.streaming);
     const detail = capped.detail;
     const truncated = !!detail && (capped.truncated || patch.detailTruncated === true);
     const preview = fillPreview(patch.preview, detail, patch.kind, patch.title);
@@ -1413,7 +1472,7 @@ function upsertTool(
     return { ...session, blocks };
   }
   const prev = session.blocks[index];
-  const capped = capToolDetailMeta(patch.detail);
+  const capped = capToolDetailMeta(patch.detail, !patch.streaming);
   const detail = capped.detail ?? prev.tool?.detail;
   // A new detail replaces the old one, so its truncation state replaces too;
   // an update without detail leaves the earlier text and its flag alone.
@@ -1562,13 +1621,32 @@ function endOpenAgentRun(block: Block, at: number): Block {
 
 export { MAX_TOOL_DETAIL_CHARS };
 
-/** Like `capToolDetail`, but says whether the cap dropped any text. */
-function capToolDetailMeta(value: string | undefined): { detail?: string; truncated: boolean } {
+/**
+ * A finished call's output within `MAX_TOOL_DETAIL_CHARS`: its start and a larger end, where a
+ * command's result or error usually is, joined by one line that says how much was left out.
+ */
+export function capFinalToolOutput(text: string): string {
+  return keepHeadAndTail(
+    text,
+    MAX_TOOL_DETAIL_CHARS,
+    (omitted) => `\n… ${omitted} characters omitted …\n`,
+  );
+}
+
+/** Like `capToolDetail`, but says whether the cap dropped any text. A finished call keeps
+ * the start and end of its output; a running one keeps its start (providers that stream
+ * output already send the latest tail). */
+function capToolDetailMeta(
+  value: string | undefined,
+  final: boolean,
+): { detail?: string; truncated: boolean } {
   const text = value?.trim();
   if (!text) return { truncated: false };
-  return text.length <= MAX_TOOL_DETAIL_CHARS
-    ? { detail: text, truncated: false }
-    : { detail: trimAndCapText(text, MAX_TOOL_DETAIL_CHARS), truncated: true };
+  if (text.length <= MAX_TOOL_DETAIL_CHARS) return { detail: text, truncated: false };
+  return {
+    detail: final ? capFinalToolOutput(text) : trimAndCapText(text, MAX_TOOL_DETAIL_CHARS),
+    truncated: true,
+  };
 }
 
 function capToolDetail(value: string | undefined): string | undefined {
