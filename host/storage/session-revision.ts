@@ -16,13 +16,16 @@ export class SessionRevisionConflictError extends Error {
   }
 }
 
-/** The single revision rule for session writes; `head` is undefined for a first write. */
+/** The single revision rule for session writes; `head` is undefined for a first write.
+ * `gap` is 1 except for the crash recovery that skips revisions lost with the process. */
 export function assertNextRevision(
   sessionId: string,
   head: number | undefined,
   attempted: number,
+  gap = 1,
 ): void {
-  if (head !== undefined && attempted !== head + 1)
+  if (!Number.isSafeInteger(gap) || gap < 1) throw new Error("Invalid session revision gap");
+  if (head !== undefined && attempted !== head + gap)
     throw new SessionRevisionConflictError(sessionId, head, attempted);
 }
 
