@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Dragging a splitter or the window edge no longer redraws the live background on every frame, and the voice rings, the visualizer and streaming text no longer update on every frame of a high-refresh display.
 - A voice call keeps listening and asks you to repeat when it loses your speech.
 - A failed Advisor call shows its reason, and a model that needs credit shows a warning.
+- The tools of a Social account no longer appear twice or lose what you typed when the account status refreshes.
 
 ## [0.7.45]
 

@@ -248,9 +248,12 @@ export function AccountDetail({
           aria-label={t("Tools")}
         >
           <Heading size="item">{t("Tools")}</Heading>
+          {/* Each tool's key starts with its own name: siblings that share a key are duplicated
+              and lose their state when the account refreshes. */}
           {account.platform === "x" ? (
             <XAccountActions
               key={JSON.stringify([
+                "x-actions",
                 socialQueryScope(client),
                 account.id,
                 account.platformId,
@@ -300,7 +303,12 @@ export function AccountDetail({
           ) : null}
           {account.platform === "linkedin" && account.connected ? (
             <LinkedInAnalytics
-              key={JSON.stringify([account.id, account.platformId, account.connection])}
+              key={JSON.stringify([
+                "analytics",
+                account.id,
+                account.platformId,
+                account.connection,
+              ])}
               account={account}
               client={client}
               disabled={disabled}
@@ -310,7 +318,7 @@ export function AccountDetail({
           account.connected &&
           account.connection === "oauth" ? (
             <LinkedInPostManagement
-              key={JSON.stringify([account.id, account.platformId])}
+              key={JSON.stringify(["posts", account.id, account.platformId])}
               account={account}
               client={client}
               disabled={disabled || !onThisComputer}
@@ -318,7 +326,7 @@ export function AccountDetail({
           ) : null}
           {account.platform === "linkedin" && account.connected ? (
             <LinkedInLive
-              key={JSON.stringify([account.id, account.platformId, account.connection])}
+              key={JSON.stringify(["live", account.id, account.platformId, account.connection])}
               account={account}
               client={client}
               disabled={disabled || !onThisComputer}
@@ -326,7 +334,7 @@ export function AccountDetail({
           ) : null}
           {account.platform === "linkedin" && account.connected ? (
             <LinkedInBrowserProfile
-              key={JSON.stringify([account.id, account.platformId, account.connection])}
+              key={JSON.stringify(["profile", account.id, account.platformId, account.connection])}
               account={account}
               client={client}
               disabled={disabled || !onThisComputer}
@@ -336,7 +344,7 @@ export function AccountDetail({
           account.connected &&
           account.connection === "browser" ? (
             <LinkedInNetwork
-              key={JSON.stringify([account.id, account.platformId])}
+              key={JSON.stringify(["network", account.id, account.platformId])}
               account={account}
               client={client}
               disabled={disabled || !onThisComputer}
@@ -344,7 +352,7 @@ export function AccountDetail({
           ) : null}
           {account.platform === "linkedin" && account.connected ? (
             <LinkedInCreator
-              key={JSON.stringify([account.id, account.platformId, account.connection])}
+              key={JSON.stringify(["creator", account.id, account.platformId, account.connection])}
               account={account}
               client={client}
               disabled={disabled || !onThisComputer}
@@ -366,6 +374,7 @@ export function AccountDetail({
               summary={t("Posts")}
               variant="row"
               key={JSON.stringify([
+                "published-posts",
                 socialQueryScope(client),
                 account.id,
                 account.platformId,
@@ -389,6 +398,7 @@ export function AccountDetail({
           !disabled ? (
             <div
               key={JSON.stringify([
+                "facebook",
                 socialQueryScope(client),
                 account.id,
                 account.platformId,
