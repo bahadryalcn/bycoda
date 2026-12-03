@@ -877,8 +877,8 @@ test("workspace header keeps location before session tools and holds no window n
           previousRight = toolsBounds.x + toolsBounds.width;
           if (project) {
             const label = newSession.getByText("New session", { exact: true });
-            // The workspace header's own breakpoint: at 18rem or less the label folds to its icon.
-            const showLabel = paneWidth > 18 * 16;
+            // The workspace header's own breakpoint: at 26rem or less the label folds to its icon.
+            const showLabel = paneWidth > 26 * 16;
             if (showLabel) await expect(label).toBeVisible();
             else
               await expect
