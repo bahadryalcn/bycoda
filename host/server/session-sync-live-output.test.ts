@@ -83,12 +83,12 @@ const storedRevision = async (store: HostStore, id: string) =>
     )?.revision,
   );
 
-const output = (detail: string): HarnessEvent => ({
+const output = (detail: string, status = "in_progress"): HarnessEvent => ({
   type: "tool.updated",
   callId: "cmd",
   kind: "execute",
   detail,
-  status: "in_progress",
+  status,
 });
 
 it("never answers unchanged to a client behind live output, before or after a crash", async () => {
@@ -275,7 +275,7 @@ it("keeps session list caches and change polls following a command's live output
   expect(await lists.sessionSourceKey(sessionId)).toBe(sourceKey);
 
   // The end of the turn moves the cached, filtered list on.
-  turns[0].onEvent({ ...output(`${text}\ndone`), status: "completed" });
+  turns[0].onEvent(output(`${text}\ndone`, "completed"));
   turns[0].finish();
   await vi.waitFor(async () => expect((await row())?.status).not.toBe("running"));
   expect(await lists.sessionSourceKey(sessionId)).toBe(sourceKey);
