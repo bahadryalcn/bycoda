@@ -58,6 +58,15 @@ import {
 } from "../../../platform/tauri/fs";
 import { syncWatchedMtime, watchFile } from "../model/fileWatch";
 import { diffInputs, diffInputsUnchanged, type DiffInputs } from "../model/diffInputs";
+import { recallReviewDiff, rememberReviewDiff, reviewCacheEpoch } from "../model/reviewCache";
+
+/** The part of a review diff a reopened editor needs to show it again. */
+type ReviewBase = {
+  original: string;
+  originalRaw: string;
+  lineEnding: LineEnding;
+  eolDiffers: boolean;
+};
 import { displayPath } from "../../../shared/lib/paths";
 import type { EditorNavigation, OpenFileFn } from "../../search/model/search";
 import { MarkdownDocumentPreview } from "../../sessions/public/MarkdownDocumentPreview";
@@ -800,7 +809,12 @@ export function FileEditor({
     // The exact inputs of the diff on screen: its blob ids and the time of the working-tree
     // bytes it read. A later listing with the same ids (and an unchanged working file) keeps
     // the diff instead of reading both sides again.
-    let held: (DiffInputs & { eolDiffers: boolean }) | null = null;
+    let held: { inputs: DiffInputs; base: ReviewBase } | null = null;
+    const remember = (readAt: number) => {
+      if (!held) return;
+      const size = held.base.original.length + held.base.originalRaw.length;
+      rememberReviewDiff(cwd, path, readAt, held, size);
+    };
     // Modification time of the working file the shown diff rests on, for the disk watcher.
     let heldDiskStamp: number | null | undefined;
 
@@ -812,8 +826,24 @@ export function FileEditor({
     const load = () => {
       const request = ++generation;
       const first = !shown;
-      return (async () => {
+      return (async (): Promise<void> => {
         const opened = changeKindRef.current;
+        const readAt = reviewCacheEpoch();
+        if (first && opened) {
+          // Reopened: show the diff kept for it at once, then check it against Git below.
+          const recalled = await recallReviewDiff<ReviewBase>(cwd, path, opened);
+          if (cancelled || request !== generation) return;
+          if (recalled) {
+            shown = true;
+            held = recalled;
+            heldDiskStamp =
+              opened === "unstaged" ? recalled.inputs.worktreeMtimeMs : diskStampRef.current;
+            const { eolDiffers, ...base } = recalled.base;
+            setGitBase({ path, ...base, kind: opened, eolOnly: eolDiffers });
+            setGitSettledPath(path);
+            return load();
+          }
+        }
         const listing = first && opened ? undefined : await listed();
         if (cancelled || request !== generation) return;
         let file = listing?.file;
@@ -837,9 +867,15 @@ export function FileEditor({
                   ? "staged"
                   : "unstaged";
         const kept = held;
-        if (file && kept && kept.kind === kind && (await diffInputsUnchanged(kept, path, file))) {
+        if (
+          file &&
+          kept &&
+          kept.inputs.kind === kind &&
+          (await diffInputsUnchanged(kept.inputs, path, file))
+        ) {
           if (cancelled || request !== generation) return;
-          const eolOnly = !!(file.staged || file.unstaged) && kept.eolDiffers;
+          remember(readAt);
+          const eolOnly = !!(file.staged || file.unstaged) && kept.base.eolDiffers;
           setGitBase((current) =>
             current && current.kind !== "disk" && current.eolOnly !== eolOnly
               ? { ...current, eolOnly }
@@ -868,7 +904,14 @@ export function FileEditor({
           if (cancelled || request !== generation) return;
         }
         const inputs = diffInputs(diff, kind);
-        held = inputs && { ...inputs, eolDiffers };
+        const base: ReviewBase = {
+          original,
+          originalRaw: diff.original,
+          lineEnding: detectLineEnding(diff.original || diff.current),
+          eolDiffers,
+        };
+        held = inputs && { inputs, base };
+        remember(readAt);
         // An unstaged diff read the working file itself; a staged one rests on the text held.
         heldDiskStamp = kind === "unstaged" ? diff.worktreeMtimeMs : diskStampRef.current;
         setGitBase({
@@ -876,7 +919,7 @@ export function FileEditor({
           original,
           originalRaw: diff.original,
           kind,
-          lineEnding: detectLineEnding(diff.original || diff.current),
+          lineEnding: base.lineEnding,
           eolOnly: !!(file?.staged || file?.unstaged) && eolDiffers,
         });
         setGitSettledPath(path);
