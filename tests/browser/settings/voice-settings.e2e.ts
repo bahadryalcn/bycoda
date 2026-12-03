@@ -302,7 +302,7 @@ for (const theme of ["light", "dark"]) {
       page,
     }, testInfo) => {
       const group = await openVoice(page, "missing", theme, width);
-      await expect(setupStatus(group, "Setup needed")).toBeVisible();
+      await expect(setupStatus(group, "Setup needed")).toHaveCount(0);
       await expect(group.getByRole("button", { name: "Install", exact: true })).toBeVisible();
       // Locate files is one visible action, not a one-item menu.
       const locate = group.getByRole("button", { name: "Locate files", exact: true });
@@ -488,7 +488,7 @@ test("an ongoing installation resumes with progress and prevents duplicate actio
 
 test("Turkish voice setup keeps the same simple actions at a narrow width", async ({ page }) => {
   const group = await openVoice(page, "missing", "dark", 390, "tr");
-  await expect(setupStatus(group, "Kurulum gerekli")).toBeVisible();
+  await expect(setupStatus(group, "Kurulum gerekli")).toHaveCount(0);
   await expect(group.getByRole("button", { name: "Kur", exact: true })).toBeVisible();
   await expect(group.getByRole("button", { name: "Dosyaları seç", exact: true })).toBeVisible();
   await expect(group).not.toContainText("faster-whisper");

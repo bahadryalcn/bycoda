@@ -122,6 +122,7 @@ it("hides the web link when no portal is configured", async () => {
 it("offers Sign in to a guest", async () => {
   await render(guest);
   await act(async () => trigger().click());
+  expect(document.body.textContent).not.toContain("Not signed in");
   await act(async () => row("Sign in").click());
   expect(actions.onSignIn).toHaveBeenCalledOnce();
 });

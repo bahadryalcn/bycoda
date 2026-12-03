@@ -68,9 +68,11 @@ export function AccountMenu({
           <Text size="body" tone="primary" weight="medium" truncate>
             {user ? user.displayName || user.email : t("Guest")}
           </Text>
-          <Text size="caption" tone="muted" truncate>
-            {user ? user.email : t("Not signed in")}
-          </Text>
+          {user?.displayName && user.email !== user.displayName ? (
+            <Text size="caption" tone="muted" truncate>
+              {user.email}
+            </Text>
+          ) : null}
         </div>
       ),
     },

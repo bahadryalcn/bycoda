@@ -3,8 +3,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import type { LiveStreamLiveStatus } from "../../../shared/model/host-contracts/live-stream";
+import type {
+  LiveStreamLiveStatus,
+  LiveStreamStatus,
+} from "../../../shared/model/host-contracts/live-stream";
 import { useLiveStream } from "../hooks/useLiveStream";
+import { LiveStreamConnection } from "./LiveStreamConnection";
 import { LiveStreamControls } from "./LiveStreamControls";
 
 const request = vi.hoisted(() => vi.fn());
@@ -21,6 +25,52 @@ function button(name: string, root: ParentNode = document.body) {
     (element) => element.textContent === name || element.getAttribute("aria-label") === name,
   );
 }
+
+it("uses connection actions for idle and connected and keeps failure feedback", async () => {
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const render = (status: LiveStreamStatus["connection"]["status"]) =>
+    act(async () => {
+      root.render(
+        createElement(LiveStreamConnection, {
+          status: {
+            connection: { platform: "tiktok", channel: "studio", attempts: 0, status },
+            snapshot: {
+              viewers: 0,
+              totals: { diamonds: 0, gifts: 0, comments: 0, likes: 0, follows: 0, peakViewers: 0 },
+              topGifters: [],
+            },
+            obs: { configured: false },
+            eulerKeyConfigured: false,
+            events: [],
+          },
+          feedback: {
+            busy: false,
+            pending: () => false,
+            succeeded: () => false,
+            error: () => undefined,
+            run: vi.fn(),
+            clear: vi.fn(),
+          },
+        }),
+      );
+    });
+
+  try {
+    await render("idle");
+    expect(button("Connect", container)).toBeDefined();
+    expect(container.textContent).not.toContain("Disconnected");
+    await render("connected");
+    expect(button("Disconnect", container)).toBeDefined();
+    expect(container.textContent).not.toContain("Connected");
+    await render("error");
+    expect(container.textContent).toContain("Connection failed");
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+  }
+});
 
 it("shows uncertain provider state and requires owner acknowledgement before clearing it", async () => {
   const pending: LiveStreamLiveStatus = {

@@ -12,7 +12,7 @@ Sharing keeps a separate in-memory draft for each computer. A failed ngrok token
 
 ## Services
 
-**Settings > Services** lists every service in one view: GitHub, GitLab, Azure DevOps, Jira, Linear and the messaging accounts. Each row shows the service, its account or site, and whether it is connected, needs attention or could not be checked. Select a row, or its **Connect** or **Manage** button, to open that service's settings under it; **Retry** checks a failed service again. One service is open at a time, and what you typed stays when you open another.
+**Settings > Services** lists GitHub, GitLab, Azure DevOps, Jira, Linear and messaging accounts. **Connect** opens setup for a disconnected service. **Manage** opens settings for an existing connection, with its account or site shown when available. A status appears when a check is pending, needs attention or fails. **Retry** checks a failed service again. One service is open at a time, and what you typed stays when you open another.
 
 ## Integration setup
 
