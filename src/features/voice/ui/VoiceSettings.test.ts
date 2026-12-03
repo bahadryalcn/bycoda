@@ -222,7 +222,8 @@ it("does not check or install until enabled; shows only the next actions for mis
   expect(backend.setupStatus).not.toHaveBeenCalled();
   await act(async () => saveVoiceSettings({ ...loadVoiceSettings(), enabled: true }));
   await advance();
-  expect(container.textContent).toContain("Setup needed");
+  // The install actions carry the missing setup; no "Setup needed" label repeats them.
+  expect(container.textContent).not.toContain("Setup needed");
   expect(
     [...document.querySelectorAll("button")].some(
       (el) => el.textContent?.trim() === "Locate files",

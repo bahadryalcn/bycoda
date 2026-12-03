@@ -39,11 +39,12 @@ it("independently gates the task and epic actions of the split button", async ()
   try {
     await render(true);
     expect(isDisabled(button(container, "New work")!)).toBe(true);
-    await act(async () => button(container, "More creation options")!.click());
-    await act(async () => button(document.body, "New epic")!.click());
+    expect(button(container, "New epic")!.getAttribute("aria-haspopup")).toBe("dialog");
+    await act(async () => button(container, "New epic")!.click());
+    expect(document.body.querySelector('[role="menu"]')).toBeNull();
     expect(choices).toEqual(["epic"]);
     await render(false);
-    expect(isDisabled(button(container, "More creation options")!)).toBe(true);
+    expect(isDisabled(button(container, "New epic")!)).toBe(true);
     await act(async () => button(container, "New work")!.click());
     expect(choices).toEqual(["epic", "task"]);
   } finally {

@@ -31,15 +31,37 @@
   align-items: center;
   gap: 4px;
 }
-.bycoda-rail-tools > [data-rail-tool-group]:not(:has(> :nth-child(7))) {
-  --rail-tool-columns: 3;
+.sidebar-project-picker {
+  container: picker pane-header-compact / inline-size;
 }
-.bycoda-rail-tools > [data-rail-tool-group]:not(:has(> :nth-child(5))) {
-  --rail-tool-columns: 2;
+.sidebar-tool-row {
+  position: relative;
+  inline-size: calc(
+    min(var(--sidebar-tool-count), var(--sidebar-tool-header-slots, 7)) *
+      var(--ui-control-height-sm)
+  );
+  min-inline-size: var(--ui-control-height-sm);
 }
-.bycoda-rail-tools > [data-rail-tool-group]:not(:has(> :nth-child(3))) {
-  --rail-tool-columns: 1;
+.sidebar-tool-row[data-sidebar-tool-fill] {
+  inline-size: 100%;
 }
-.bycoda-rail-tools > [data-rail-tool-group]:has(> :nth-child(9)) {
-  --rail-tool-columns: 5;
+.sidebar-tool-row[data-sidebar-tool-fill] > [data-rail-tool-group] {
+  display: grid;
+  grid-template-columns: repeat(var(--sidebar-tool-columns), minmax(28px, 1fr));
+}
+/* Leave the project picker room beside the New session action. */
+@container picker (width <= 380px) {
+  .sidebar-tool-row {
+    --sidebar-tool-header-slots: 4;
+  }
+}
+@container picker (width <= 290px) {
+  .sidebar-tool-row {
+    --sidebar-tool-header-slots: 2;
+  }
+}
+@container picker (width <= 210px) {
+  .sidebar-tool-row {
+    --sidebar-tool-header-slots: 1;
+  }
 }

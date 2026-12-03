@@ -190,8 +190,8 @@ test("project, find, notes and close share one working group", async ({ page }) 
   const toolbar = page.locator("header");
   await expect(toolbar.getByRole("button")).toHaveCount(4);
   await toolbar.getByRole("button", { name: "More actions", exact: true }).click();
-  await page.getByRole("menuitem").filter({ hasText: "Project actions" }).click();
-  await expect(page.getByRole("menuitem").filter({ hasText: "Add action" })).toBeVisible();
+  await page.getByRole("menuitem").filter({ hasText: "Add action" }).click();
+  await expect(page.getByRole("dialog", { name: "Add action" })).toBeVisible();
   await page.keyboard.press("Escape");
   const find = toolbar.getByRole("button", { name: "Find in conversation", exact: true });
   await find.click();

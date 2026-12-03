@@ -16,9 +16,11 @@ import { Text } from "../../../shared/ui/Text";
 import { Button } from "../../../shared/ui/Button";
 import { errorText } from "../../../shared/lib/errors";
 
+let lastAccessMode: FileAccessMode | null = null;
+
 export function FileAccessSettings({ embedded = false }: { embedded?: boolean }) {
   useLocale();
-  const [mode, setMode] = useState<FileAccessMode | null>(null);
+  const [mode, setMode] = useState(() => lastAccessMode);
   const [pending, setPending] = useState<"read" | "configure" | null>(null);
   const [error, setError] = useState("");
   const [errorOperation, setErrorOperation] = useState<"read" | "configure" | "dismiss">("read");
@@ -33,6 +35,7 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
     try {
       const [value, notices] = await Promise.all([getFileAccessMode(), getFileAccessRecoveries()]);
       if (active.current) {
+        lastAccessMode = value;
         setMode(value);
         setRecoveries(notices);
         setError("");
@@ -84,6 +87,7 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
     setError("");
     try {
       const value = await configureFileAccess(true);
+      lastAccessMode = value;
       if (active.current) {
         setMode(value);
         setStatusUnavailable(false);
@@ -93,6 +97,7 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
       // independently; rejection must not imply that access stayed unchanged.
       try {
         const value = await getFileAccessMode();
+        lastAccessMode = value;
         if (active.current) {
           setMode(value);
           setStatusUnavailable(false);
@@ -125,7 +130,8 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
           "Selected folders may be read-only. Agent approval rules still apply. Remote hosts manage their own file access.",
         )}
         feedback={
-          recoveries.length > 0 || error || pending ? (
+          // A background re-read with a known mode renders no feedback, so it must not open the slot.
+          recoveries.length > 0 || error || (pending === "read" && mode === null) ? (
             <>
               {recoveries.map((recovery) => (
                 <SettingsFeedback
@@ -170,8 +176,7 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
                           )}
                   </p>
                 </SettingsFeedback>
-              ) : pending && pending !== "configure" ? (
-                // A pending review shows "Waiting for approval…" in its own action instead.
+              ) : pending === "read" && mode === null ? (
                 <SettingsFeedback state="loading">{t("Loading…")}</SettingsFeedback>
               ) : null}
             </>

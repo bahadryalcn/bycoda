@@ -91,7 +91,9 @@ export function PermissionRow({
             >
               {t("Status unavailable")}
             </InfoTooltip>
-          ) : (
+          ) : !ready && !restart && entry.state !== "restricted" ? null : (
+            // Allow / Review access already says access is missing; only a policy block or a
+            // pending restart adds a reason beside the action.
             <PermissionStatusBadge state={entry.state} restart={restart} animate />
           )}
           {helperState && helperState !== entry.state && (

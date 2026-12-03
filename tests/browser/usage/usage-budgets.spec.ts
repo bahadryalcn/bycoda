@@ -9,7 +9,8 @@ for (const theme of ["light", "dark"]) {
         `/tests/browser/usage/usage-budgets.html?page=1&limits=1&signed-out&theme=${theme}`,
       );
       const account = page.getByRole("region", { name: "Claude Code · Work", exact: true });
-      await expect(account.getByText("Signed out", { exact: true })).toBeVisible();
+      await expect(account.getByText("Signed out", { exact: true })).toHaveCount(0);
+      await expect(account.getByRole("button", { name: "Sign in to Claude Code" })).toBeVisible();
       await expect(account.getByRole("button", { name: /Retry/ })).toHaveCount(0);
       await page.screenshot({
         path: `temp/verification/screenshot-errors/usage-account-${theme}-${width}.png`,

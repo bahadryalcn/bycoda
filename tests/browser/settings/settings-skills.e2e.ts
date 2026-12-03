@@ -2,6 +2,75 @@ import { test, expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 
 for (const theme of ["dark", "light"]) {
+  for (const width of [800, 1280]) {
+    test(`skill group checklist ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await page.goto(
+        `/tests/browser/settings/settings.html?section=skills&skills=1&skillGroupSources=1&theme=${theme}&lang=en`,
+      );
+      await page.getByRole("radio", { name: "Groups", exact: true }).click();
+      await page.getByRole("button", { name: "New", exact: true }).click();
+      await page.getByRole("menuitem", { name: "New group", exact: true }).click();
+      await page.getByRole("textbox", { name: "Group name" }).fill("Skills and agent setup");
+      await page.getByRole("button", { name: "Save", exact: true }).click();
+
+      const editor = page.getByRole("region", { name: "Edit Skills and agent setup" });
+      await expect(editor.getByRole("checkbox")).toHaveCount(6);
+      const dir = "temp/verification/2026-12-03-ui-batch/W-E10";
+      mkdirSync(dir, { recursive: true });
+      await editor.screenshot({ path: `${dir}/after-${theme}-${width}.png` });
+
+      const codexSkill = editor.getByRole("checkbox", {
+        name: "skill-creator, Codex",
+        exact: true,
+      });
+      const claudeSkill = editor.getByRole("checkbox", {
+        name: "skill-creator, Claude Code",
+        exact: true,
+      });
+      // Same name and source in two scopes: the scope tells them apart.
+      await expect(
+        editor.getByRole("checkbox", {
+          name: "find-skills, .agents/skills · All projects",
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(
+        editor.getByRole("checkbox", {
+          name: "find-skills, .agents/skills · Project",
+          exact: true,
+        }),
+      ).toBeVisible();
+      await expect(
+        editor.getByRole("checkbox", { name: "find-skills, Claude Code", exact: true }),
+      ).toBeVisible();
+      await expect(codexSkill).toHaveAccessibleDescription(/Create or refine a Codex skill/);
+      const codexRow = editor.getByRole("listitem").filter({
+        has: page.getByRole("checkbox", { name: "skill-creator, Codex", exact: true }),
+      });
+      const sourceIcon = codexRow.locator("img");
+      await expect(sourceIcon).toBeVisible();
+      await sourceIcon.hover();
+      await expect(page.getByRole("tooltip")).toHaveText("Codex");
+      await codexRow.getByText(/^Create or refine a Codex skill/).hover();
+      await expect(page.getByRole("tooltip")).toContainText("across different workspaces.");
+
+      await codexSkill.focus();
+      await page.keyboard.press("Space");
+      await expect(codexSkill).toBeChecked();
+      await expect(claudeSkill).toBeChecked();
+      await editor.getByRole("radio", { name: "In group", exact: true }).click();
+      await expect(editor.getByRole("listitem")).toHaveCount(2);
+      await editor.getByRole("searchbox").fill("Codex");
+      await expect(editor.getByRole("listitem")).toHaveCount(1);
+      await editor.getByRole("checkbox", { name: "Select all 1 shown" }).click();
+      await expect(codexSkill).not.toBeChecked();
+    });
+  }
+}
+
+for (const theme of ["dark", "light"]) {
   for (const width of [390, 800, 1280]) {
     test(`skill grouping toolbar ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });

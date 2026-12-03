@@ -1,6 +1,6 @@
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { InlineMoreAction } from "../../../shared/ui/ActionHost";
+import { InlineAction, InlineMoreAction } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
 import { taskWorkspaceState } from "../../workspaces/public/taskWorkspaceState";
 import type { BoardTask } from "../model/taskClient";
@@ -341,7 +341,7 @@ function useTaskActionPlan(
 
 /**
  * What the owner can do with a task, as a row, a card and the detail header offer it: the one
- * action that moves the task's current state forward, and everything else in an overflow menu.
+ * action that moves the task's current state forward, with a direct secondary action or overflow.
  * Clicks stay on the buttons rather than opening the task.
  *
  * `standalone` marks a placement outside an `ActionHost` row (the detail header), where the
@@ -356,6 +356,18 @@ export function TaskActions({
   useLocale();
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const { lead, overflow, reviewError } = useTaskActionPlan(task, handlers);
+  const secondary = overflow.length === 1 && !overflow[0].danger ? overflow[0] : undefined;
+  const secondaryProps = secondary && {
+    label: secondary.label,
+    loading: secondary.loading,
+    disabled: secondary.disabled,
+    disabledReason:
+      secondary.disabled && !secondary.loading
+        ? t("Wait for the current operation to finish")
+        : undefined,
+    onClick: secondary.run,
+    children: secondary.icon,
+  };
   const regular = overflow.filter((action) => !action.danger);
   const danger = overflow.filter((action) => action.danger);
   return (
@@ -388,7 +400,13 @@ export function TaskActions({
           {lead.label}
         </Button>
       ) : null}
-      {overflow.length > 0 ? (
+      {secondaryProps ? (
+        standalone ? (
+          <Button iconOnly variant="ghost" size="sm" {...secondaryProps} />
+        ) : (
+          <InlineAction reveal="always" {...secondaryProps} />
+        )
+      ) : overflow.length > 0 ? (
         <>
           {standalone ? (
             <Button

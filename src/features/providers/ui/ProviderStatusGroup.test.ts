@@ -90,7 +90,8 @@ it("offers setup without a meaningless update check for missing CLIs", () => {
     }),
   );
   expect(html).not.toContain("now");
-  expect(html).toContain("Not installed");
+  // The Set up action says the CLI is missing; a "Not installed" mark beside it would repeat it.
+  expect(html).not.toContain("Not installed");
   expect(html).toContain("Set up");
   expect(html).not.toContain("Check for updates");
 });
@@ -192,6 +193,7 @@ it("does not present a stale installed version for a missing CLI", () => {
       onSetup: vi.fn(),
     }),
   );
-  expect(html).toContain("Not installed");
+  expect(html).not.toContain("Not installed");
+  expect(html).toContain("Set up");
   expect(html).not.toContain("0.94.0");
 });

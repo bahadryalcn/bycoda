@@ -84,7 +84,8 @@ it("offers sign-in on the selected provider account when its quota reader report
   filters.provider = ["claude"];
   try {
     const markup = renderToStaticMarkup(createElement(UsagePage));
-    expect(markup).toContain("Signed out");
+    // The sign-in action states the signed-out state; no separate "Signed out" label repeats it.
+    expect(markup).not.toContain("Signed out");
     expect(markup).toContain("Sign in to Claude Code");
     expect(markup).not.toContain("Retry: Default account");
   } finally {

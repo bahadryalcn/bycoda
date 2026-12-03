@@ -35,3 +35,11 @@ it("selects visible global navigation without requiring a project or chat", () =
   expect(findUsageGuideTarget(["changes"])).toBe(surface.lastElementChild);
   expect(findUsageGuideTarget(["composer"])).toBeNull();
 });
+
+it("uses the visible overflow trigger when a rail tool has no visible button", () => {
+  surface.innerHTML = `<button data-usage-guide-overflow="rail-tasks rail-notes"></button><button data-usage-guide="rail-tasks"></button>`;
+  expect(findUsageGuideTarget(["rail-tasks"])).toBe(surface.lastElementChild);
+  surface.lastElementChild?.remove();
+  expect(findUsageGuideTarget(["rail-tasks"])).toBe(surface.firstElementChild);
+  expect(findUsageGuideTarget(["rail-notes"])).toBe(surface.firstElementChild);
+});

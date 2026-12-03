@@ -150,15 +150,26 @@ export function MachineRow({
   const context = machineContext(machines, machine);
   const connection = useMachineConnection(machine, probed);
   const routes = useMachineRouteSummary(machine, probed);
+  const canPairAgain = Boolean(machine.ssh) && connection.refused && connection.enabled;
+  const canUpdate = !canPairAgain && Boolean(machine.ssh) && needsUpdate && connection.enabled;
+  const canReconnect =
+    !canPairAgain &&
+    !canUpdate &&
+    Boolean(machine.ssh) &&
+    probed === "offline" &&
+    connection.enabled;
+  const statusCoveredByControl =
+    (!local && connection.status === "disabled") ||
+    (connection.status === "update" && canUpdate) ||
+    (connection.status === "offline" && (canReconnect || canPairAgain));
   const summary = machineSummary({
     routeKind: local ? undefined : routes.kind,
-    status: connection.status,
+    status: statusCoveredByControl ? undefined : connection.status,
     version,
     desktopVersion: buildIdentity?.buildId,
     routeCount: local ? 0 : routes.count,
   });
   // Pair again runs over the saved SSH address; a row without one keeps its own reason.
-  const canPairAgain = Boolean(machine.ssh) && connection.refused && connection.enabled;
   const reason = canPairAgain
     ? t("{p0} no longer accepts this computer. Pair again to reconnect.", { p0: machine.name })
     : statusReason(connection.status, probed, connection.error);
@@ -261,7 +272,7 @@ export function MachineRow({
           >
             {t("Pair again")}
           </Button>
-        ) : machine.ssh && needsUpdate && connection.enabled ? (
+        ) : canUpdate ? (
           <Button
             stableWidth
             disabled={busy}
@@ -272,7 +283,7 @@ export function MachineRow({
           >
             {t("Update Host")}
           </Button>
-        ) : machine.ssh && probed === "offline" && connection.enabled ? (
+        ) : canReconnect ? (
           <Button
             stableWidth
             disabled={busy}

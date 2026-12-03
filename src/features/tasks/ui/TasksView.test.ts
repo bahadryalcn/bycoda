@@ -1050,10 +1050,12 @@ it("shows a task being verified under Running", async () => {
   expect(column("running").textContent).not.toContain("mc/abcd1234");
   expect(Array.from(column("running").querySelectorAll("button"), buttonName)).toEqual([
     "Stop",
-    "More actions",
+    "Review changes",
   ]);
-  await act(async () => button(column("running"), "More actions")!.click());
-  expect(button(document.querySelector('[role="menu"]')!, "Review changes")).toBeTruthy();
+  expect(button(column("running"), "Review changes")!.hasAttribute("data-action-inline")).toBe(
+    true,
+  );
+  expect(document.querySelector('[role="menu"]')).toBeNull();
 });
 
 it("offers to merge a reviewed branch and shows what was checked", async () => {
@@ -2428,8 +2430,11 @@ it("lists stewards in a panel with their schedule and last run", async () => {
 it("shows no steward panel on a machine without stewards", async () => {
   host([], ["tasks", "tasks.todo"]);
   await render();
-  await act(async () => button(container, "More actions")!.click());
-  expect(button(document.querySelector('[role="menu"]')!, "Stewards")).toBeUndefined();
+  await act(async () => button(container, "Compare accepted results")!.click());
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+    "Compare accepted results",
+  );
+  expect(button(document.body, "Stewards")).toBeUndefined();
   await pickAction(container, "Automations");
   expect(container.querySelector('section[aria-label="Stewards"]')).toBeNull();
 });
@@ -2930,8 +2935,11 @@ it("disables unrelated task, epic, steward and note mutations while a board acti
 it("has no Limits button on a host without work limits", async () => {
   host([], ["tasks", "tasks.todo"]);
   await render();
-  await act(async () => button(container, "More actions")!.click());
-  expect(button(document.querySelector('[role="menu"]')!, "Limits")).toBeUndefined();
+  await act(async () => button(container, "Compare accepted results")!.click());
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain(
+    "Compare accepted results",
+  );
+  expect(button(document.body, "Limits")).toBeUndefined();
 });
 
 it("says when a machine's daily agent time is used up", async () => {

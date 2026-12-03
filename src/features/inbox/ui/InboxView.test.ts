@@ -222,7 +222,8 @@ describe("InboxDetail layout", () => {
   it("adapts pull request actions to draft and closed states", () => {
     const draft = renderDetail(item({ kind: "pr", state: "open", draft: true }));
     expect(draft).toContain("Ready for review");
-    expect(draft).toContain('aria-label="More pull request actions"');
+    expect(draft).toContain('aria-label="Close pull request"');
+    expect(draft).not.toContain('aria-label="More pull request actions"');
     expect(draft).not.toContain('aria-label="Merge options"');
 
     const closed = renderDetail(item({ kind: "pr", state: "closed" }));
