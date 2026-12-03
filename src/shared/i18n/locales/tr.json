@@ -15767,5 +15767,11 @@
   "A provider file now declares different settings. bycoda keeps the saved ones until you update.": "Bir sağlayıcı dosyası artık farklı ayarlar bildiriyor. Siz güncelleyene kadar bycoda kayıtlı ayarları kullanır.",
   "No provider file declares this server any more. bycoda keeps the saved connection until you remove it.": "Artık hiçbir sağlayıcı dosyası bu sunucuyu bildirmiyor. Siz kaldırana kadar bycoda kayıtlı bağlantıyı korur.",
   "Update from source": "Kaynaktan güncelle",
-  "Open a server to update or remove it.": "Güncellemek veya kaldırmak için sunucuyu açın."
+  "Open a server to update or remove it.": "Güncellemek veya kaldırmak için sunucuyu açın.",
+  "More tools": "Diğer araçlar",
+  "Collapse to rail": "Simge çubuğuna daralt",
+  "Hide panel": "Paneli gizle",
+  "Show sidebar": "Kenar çubuğunu göster",
+  "Hide sidebar": "Kenar çubuğunu gizle",
+  "Show panel": "Paneli göster"
 }

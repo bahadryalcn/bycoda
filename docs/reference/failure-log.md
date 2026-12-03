@@ -92,6 +92,11 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## Tests
 
+### A settled permission test missed a Settings re-entry flash
+
+- **What happened:** The shared OS status store cleared its report when the last row closed. Reopening Settings rendered Unknown before the next native read resolved.
+- **Rule:** Keep a confirmed report across subscriptions. In the regression test, inspect the first render after remount and count native reads.
+
 ### A file without an index baseline showed no hunks after the review layout wait
 
 - **What happened:** Once the editor waited for the automatic review layout, it was built after the Git original had arrived. Construction applied the original only when it was truthy, so an untracked file's empty original never reached the inline diff.
@@ -145,6 +150,12 @@ The transcript mounts a small window before expanding earlier history. Give the
 expected turn count time to settle before asserting the reader's scroll position.
 A streamed reply also renders after its Markdown is parsed off the main thread:
 wait for the streamed text itself before taking a scroll position as the start.
+
+### Inline code ran into the surrounding transcript text
+
+The copy button forced italic and bold and its contents had no horizontal padding.
+Code inside a link used a fixed caption size. Use the shared code chip with inherited
+size and weight and an upright face. Check user and assistant Markdown in both themes.
 
 ### A popover alignment check measured during its entrance
 

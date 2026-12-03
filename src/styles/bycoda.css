@@ -269,37 +269,6 @@ html.theme-light .project-sigil {
   padding-block: 2px 8px;
   margin-block-end: 0;
 }
-/* The icon rail has no room for a row: the joined tools stack. */
-@container rail (width <= 140px) {
-  .bycoda-rail-tools > [data-button-group] {
-    flex-direction: column;
-  }
-  .bycoda-rail-tools.bycoda-rail-tools > [data-button-group="joined"] > button {
-    border-radius: var(--ui-control-radius);
-  }
-  .bycoda-rail-tools.bycoda-rail-tools > [data-button-group="joined"] > button + button::before {
-    inset-block: 0 auto;
-    inset-inline: 0;
-    inline-size: auto;
-    block-size: 1px;
-  }
-}
-/* Above the icon rail the joined tools wrap onto rows of at least 28px targets instead of
-   squeezing seven icons into one line. Each tool is a grid cell; the plate selection draws no
-   dividers, so a wrapped row needs no seam. Usage footer keeps its own layout. */
-@container rail (width > 140px) {
-  .bycoda-rail-tools:not(.bycoda-rail-tools--footer) > [data-button-group="joined"] {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(28px, 1fr));
-  }
-}
-/* A rail too narrow for one row splits the tools into two even rows (set by RailToolGroup)
-   instead of leaving a single orphan icon on the second row. */
-@container rail (140px < width < 220px) {
-  .bycoda-rail-tools:not(.bycoda-rail-tools--footer) > [data-button-group="joined"] {
-    grid-template-columns: repeat(var(--rail-tool-columns, 4), 1fr);
-  }
-}
 /* Activity has its own space below the project ledger. */
 .bycoda-rail-status {
   border-block-start: 1px solid var(--ui-pane-border);

@@ -15,19 +15,24 @@ import {
 } from "../model/settings";
 import { Group, Row, Segmented, SettingsFeedback, Toggle } from "../../../shared/ui/settings";
 import { WorkspaceFeatureSettings, WorkspaceToolsHelp } from "./WorkspaceFeatureSettings";
-import { loadExactGitRewind, saveExactGitRewind } from "../model/exactGitRewind";
+import {
+  lastKnownExactGitRewind,
+  loadExactGitRewind,
+  saveExactGitRewind,
+} from "../model/exactGitRewind";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import "./WorkspaceSettings.css";
 
 export function ExactGitRewindSetting() {
-  const [enabled, setEnabled] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [enabled, setEnabled] = useState(() => lastKnownExactGitRewind());
+  const [loaded, setLoaded] = useState(() => lastKnownExactGitRewind() !== undefined);
   const [pending, setPending] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [readAttempt, setReadAttempt] = useState(0);
   const [isSaving, setIsSaving] = useState(false);
   const saving = useRef(false);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Confirms the Host policy before enabling edits.
   useEffect(() => {
     let cancelled = false;
     setPending(true);
@@ -40,6 +45,8 @@ export function ExactGitRewindSetting() {
       })
       .catch((cause: unknown) => {
         if (!cancelled) {
+          // A failed read must not keep showing the last value as if it were current.
+          setEnabled(undefined);
           setLoaded(false);
           setError(errorText(cause));
         }
@@ -79,7 +86,7 @@ export function ExactGitRewindSetting() {
       modified={loaded && enabled}
       onReset={() => void save(false)}
       feedback={
-        pending ? (
+        pending && (isSaving || enabled === undefined) ? (
           <SettingsFeedback state="loading">
             {isSaving ? t("Saving…") : t("Loading…")}
           </SettingsFeedback>
@@ -96,7 +103,7 @@ export function ExactGitRewindSetting() {
     >
       <Toggle
         label={t("Exact Git rewind")}
-        on={enabled}
+        on={enabled ?? false}
         disabled={pending || !loaded}
         onChange={save}
       />

@@ -3396,9 +3396,13 @@ it.each(["arrow", "right-click", "projectless overflow"] as const)(
     )!;
     expect(primary.querySelector('svg[stroke="currentColor"]')).not.toBeNull();
     const disclosure = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Session actions"]',
+      'button[data-split-part="menu"]',
     )!;
-    expect(disclosure?.getAttribute("aria-haspopup")).toBe("menu");
+    const direct = disclosure.getAttribute("aria-haspopup") === "dialog";
+    expect(disclosure.getAttribute("aria-haspopup")).toBe(direct ? "dialog" : "menu");
+    expect(disclosure.getAttribute("aria-label")).toBe(
+      direct ? "Choose project" : "Session actions",
+    );
     await act(async () => primary.click());
     expect(props.onNew).toHaveBeenCalledOnce();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -3408,13 +3412,14 @@ it.each(["arrow", "right-click", "projectless overflow"] as const)(
       if (trigger === "right-click") primary.dispatchEvent(rightClick);
       else disclosure.click();
     });
-    if (trigger !== "right-click") {
+    if (trigger !== "right-click" && !direct) {
       await act(async () =>
         [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
           .find((item) => item.textContent === "Choose project")!
           .click(),
       );
     }
+    expect(document.querySelector('[role="menu"]')).toBeNull();
     if (trigger === "right-click") expect(rightClick.defaultPrevented).toBe(true);
     expect(props.onNew).toHaveBeenCalledOnce();
     expect(props.onNewListedSession).not.toHaveBeenCalled();

@@ -126,9 +126,9 @@ it("shows progress on the active Jira operation without labelling a successful c
   await input("Atlassian email", "test@example.com");
   await input("Jira API token", "test-key");
   await submit();
-  const disconnect = [...container.querySelectorAll<HTMLButtonElement>("button")].find(
-    (button) => button.getAttribute("aria-label") === "Account actions",
-  )!;
+  const disconnect = [
+    ...container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]'),
+  ].find((button) => button.textContent?.trim() === "Disconnect")!;
   expect(disconnect).toBeDefined();
   expect(disconnect.getAttribute("aria-busy")).not.toBe("true");
   expect(container.textContent).not.toContain("Disconnecting");
@@ -175,9 +175,10 @@ it("connects Jira, synchronizes project filters, and disconnects", async () => {
   expect(project.checked).toBe(false);
   expect(loadHiddenJiraProjectIds()).toEqual(["10000"]);
   await act(async () =>
-    container.querySelector<HTMLButtonElement>('[aria-label="Account actions"]')!.click(),
+    [...container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')]
+      .find((button) => button.textContent?.trim() === "Disconnect")!
+      .click(),
   );
-  await act(async () => document.querySelector<HTMLElement>('[role="menuitem"]')!.click());
   await act(async () =>
     [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
       .find((button) => button.textContent?.includes("Disconnect"))!

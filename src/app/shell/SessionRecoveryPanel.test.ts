@@ -118,8 +118,12 @@ async function click(label: string) {
 }
 
 async function chooseMore(label: string) {
+  const trigger = container.querySelector<HTMLButtonElement>(
+    'button[aria-label="More ways to open"]',
+  )!;
+  expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
   await act(async () => {
-    container.querySelector<HTMLButtonElement>('button[aria-label="More ways to open"]')!.click();
+    trigger.click();
   });
   const item = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((row) =>
     row.textContent?.startsWith(label),

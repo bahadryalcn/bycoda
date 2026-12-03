@@ -1,4 +1,39 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+test("sidebar toggle shows all three fitted pane states", async ({ page }, testInfo) => {
+  await installNavigationFixture(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const theme of ["light", "dark"]) {
+    for (const [state, params, label, icon] of [
+      ["rail-only", "&closed", "Show sidebar", "SidebarRail"],
+      ["full", "&expandedRail", "Collapse to rail", "SidebarFull"],
+      ["rail-panel", "", "Hide panel", "SidebarRailPanel"],
+      ["expanded-rail-only", "&closed&expandedRail", "Show panel", "SidebarFull"],
+      ["full-with-hidden-rail-setting", "&expandedRail&hiddenRail", "Hide sidebar", "SidebarFull"],
+    ] as const) {
+      await page.goto(`/tests/browser/app-shell/compact-navigation.html?titleBar${params}`);
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      const toggle = page
+        .locator("[data-title-lead]")
+        .getByRole("button", { name: label, exact: true });
+      await expect(toggle).toBeVisible();
+      await expect(toggle).not.toHaveAttribute("aria-pressed");
+      const glyph = toggle.locator("svg");
+      await expect(glyph).toHaveCSS("width", "14px");
+      await expect(glyph).toHaveAttribute("data-icon", icon);
+      const screenshot = `sidebar-toggle-${state}-${theme}.png`;
+      const evidenceDir = process.env.BYCODA_SIDEBAR_TOGGLE_EVIDENCE;
+      await page.screenshot({
+        path: evidenceDir ? `${evidenceDir}/${screenshot}` : testInfo.outputPath(screenshot),
+        clip: { x: 0, y: 0, width: 360, height: 36 },
+      });
+    }
+  }
+});
 
 test("notification bell lives beside Settings in both left rail modes", async ({ page }) => {
   await installNavigationFixture(page);
@@ -659,6 +694,118 @@ test("session detail closes on ancestor scroll and cancels a pending hover", asy
     // The next theme focuses the row again, so leave it unfocused.
     await select.blur();
   }
+});
+
+test("expanded tool row and compact rail share tool order, including overflow", async ({
+  page,
+}) => {
+  await installNavigationFixture(page);
+  const fixture = "/tests/browser/app-shell/compact-navigation.html";
+  const labels = (buttons: Locator) =>
+    buttons.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
+
+  await page.goto(fixture, { waitUntil: "domcontentloaded" });
+  const compact = page.locator("[data-compact-rail-actions]");
+  await expect(compact.getByRole("button", { name: "Crews", exact: true })).toBeVisible();
+  const canonical = (await labels(compact.getByRole("button"))).slice(0, 7);
+  expect(canonical).toEqual([
+    "Inbox",
+    "Crews",
+    "Servers",
+    "Notes",
+    "Social Media",
+    "Work",
+    "Assistant",
+  ]);
+
+  await page.goto(`${fixture}?expandedRail`, { waitUntil: "domcontentloaded" });
+  const rail = page.locator('[data-side-pane="rail"]');
+  const tools = rail.locator("[data-sidebar-tool-row]");
+  const toolButtons = tools.locator("[data-rail-tool-group] > button:not([aria-haspopup])");
+  const overflow = tools.getByRole("button", { name: "More tools", exact: true });
+  await expect(toolButtons).toHaveCount(canonical.length);
+  expect(await labels(toolButtons)).toEqual(canonical);
+  await expect(overflow).toHaveCount(0);
+  await expect(tools.locator('[data-usage-guide="rail-tasks"]')).toBeVisible();
+
+  const rows = new Set<number>();
+  for (const button of await toolButtons.all()) {
+    const bounds = (await button.boundingBox())!;
+    expect(bounds.width).toBeGreaterThanOrEqual(28);
+    rows.add(bounds.y);
+  }
+  expect(rows.size).toBe(2);
+  await rail.evaluate((node) => {
+    node.style.width = "84px";
+  });
+  await expect(overflow).toBeVisible();
+  await expect(overflow).toHaveAttribute("data-usage-guide-overflow", /rail-tasks/);
+  const inlineAtMinimum = await labels(toolButtons);
+  await overflow.press("Enter");
+  const menu = page.getByRole("menu", { name: "Workspace tools" });
+  await expect(menu).toBeVisible();
+  const hidden = await labels(menu.locator("[data-menu-id]"));
+  expect([...inlineAtMinimum, ...hidden]).toEqual(canonical);
+  await menu.locator('[data-menu-id="tasks"]').click();
+  await expect(page.getByLabel("Selected action")).toHaveText("Work");
+  await expect(menu).toHaveCount(0);
+  await expect(overflow).toBeFocused();
+
+  await rail.evaluate((node) => {
+    node.style.width = "360px";
+  });
+  await expect(toolButtons).toHaveCount(canonical.length);
+  await expect(overflow).toHaveCount(0);
+  expect(await labels(toolButtons)).toEqual(canonical);
+});
+
+test("standalone sidebar keeps project picker space and single-row tool overflow", async ({
+  page,
+}) => {
+  await installNavigationFixture(page);
+  await page.goto("/tests/browser/app-shell/compact-navigation.html?standalonePicker", {
+    waitUntil: "domcontentloaded",
+  });
+  const sidebar = page.locator('[data-side-pane="workspace"]');
+  const tools = sidebar.locator("[data-sidebar-tool-row]");
+  const header = tools.locator("xpath=../..");
+  const picker = header.locator("[data-pane-header-body]");
+  const inline = tools.locator("[data-rail-tool-group] > button:not([aria-haspopup])");
+  const overflow = tools.getByRole("button", { name: "More tools", exact: true });
+  await expect(overflow).toBeVisible();
+  await expect(inline).toHaveCount(1);
+  expect((await picker.boundingBox())!.width).toBeGreaterThanOrEqual(48);
+  await picker.getByRole("button", { name: /^Switch project/ }).click();
+  await expect(page.getByRole("dialog", { name: "Project picker" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await sidebar.evaluate((node) => {
+    node.style.width = "180px";
+  });
+  await expect(overflow).toBeVisible();
+  const project = await picker.getByRole("button", { name: /^Switch project/ }).boundingBox();
+  const worktree = await picker.getByRole("button", { name: "Switch worktree" }).boundingBox();
+  const toolRow = await tools.boundingBox();
+  expect(project!.x + project!.width).toBeLessThanOrEqual(worktree!.x);
+  expect(worktree!.x + worktree!.width).toBeLessThanOrEqual(toolRow!.x);
+  await overflow.click();
+  await expect(
+    page.getByRole("menu", { name: "Workspace tools" }).getByRole("menuitem", { name: "Work" }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await sidebar.evaluate((node) => {
+    node.style.width = "480px";
+  });
+  await expect(inline).toHaveCount(7);
+  await expect(overflow).toHaveCount(0);
+  expect(
+    new Set(
+      await Promise.all(
+        (await inline.all()).map(async (button) => (await button.boundingBox())!.y),
+      ),
+    ).size,
+  ).toBe(1);
 });
 
 test("compact navigation keeps workspace tabs in place and stacks app tool shortcuts", async ({
@@ -1571,7 +1718,7 @@ for (const platform of ["MacIntel", "Win32"]) {
     }, platform);
     const mac = platform === "MacIntel";
     const lead = page.locator("[data-title-lead]");
-    const toggle = lead.locator('button[aria-label^="Toggle sidebar"]');
+    const toggle = lead.getByRole("button", { name: /^(Collapse to rail|Hide panel)$/ });
     const brand = lead.locator("[data-title-brand]");
     const wordmark = lead.locator(".bycoda-title-wordmark");
     const back = lead.locator('button[aria-label^="Back"]');
@@ -1603,7 +1750,8 @@ for (const platform of ["MacIntel", "Win32"]) {
           await open(expanded, theme);
           // The traffic lights get their space on macOS; elsewhere the bar starts at the edge.
           await expect(lead.locator("[data-window-chrome-inset]")).toHaveCount(mac ? 1 : 0);
-          await expect(toggle).toHaveAttribute("aria-pressed", String(expanded));
+          await expect(toggle).toHaveAccessibleName(expanded ? "Collapse to rail" : "Hide panel");
+          await expect(toggle).not.toHaveAttribute("aria-pressed");
           // The wordmark belongs to the expanded rail; a collapsed rail leaves the mark alone.
           await expect(wordmark).toHaveCount(expanded ? 1 : 0);
           if (expanded) await expect(wordmark).toBeVisible();

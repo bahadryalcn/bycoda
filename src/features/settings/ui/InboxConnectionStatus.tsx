@@ -1,13 +1,12 @@
 import { Text } from "../../../shared/ui/Text";
 import { useCallback, useState } from "react";
 import { SettingsFeedback } from "../../../shared/ui/settings";
-import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { Modal } from "../../../shared/ui/Modal";
 import { Badge } from "../../../shared/ui/Badge";
-import { t, useLocale } from "../../../shared/i18n";
+import { dateTimeFormat, getLocale, t, useLocale } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Row } from "../../../shared/ui/settings";
-import { MoreHorizontal, Check, CircleDashed, AlertCircle } from "../../../shared/ui/icons";
+import { Check, CircleDashed, AlertCircle } from "../../../shared/ui/icons";
 import { Skeleton } from "../../../shared/ui/Skeleton";
 import { Spinner } from "../../../shared/ui/Spinner";
 import { Tooltip } from "../../../shared/ui/Tooltip";
@@ -65,7 +64,9 @@ export function InboxConnectionStatus({
         label={
           verifiedAt
             ? t("Verified at {p0}", {
-                p0: new Date(verifiedAt).toLocaleTimeString([], { timeStyle: "short" }),
+                p0: dateTimeFormat(getLocale(), { timeStyle: "short" }).format(
+                  new Date(verifiedAt),
+                ),
               })
             : undefined
         }
@@ -148,35 +149,21 @@ export function InboxAccountActions({
   loading: boolean;
   onDisconnect: () => void;
 }) {
-  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [confirming, setConfirming] = useState(false);
   return (
     <>
+      {/* The only account action runs from its own button; the confirmation still guards it. */}
       <Button
-        iconOnly
         variant="ghost"
-        label={t("Account actions")}
+        size="sm"
         disabled={disabled}
         disabledReason={t("Wait for the current operation to finish")}
         loading={loading}
-        aria-haspopup="menu"
-        aria-expanded={Boolean(anchor)}
-        onClick={(event) => setAnchor(event.currentTarget)}
+        aria-haspopup="dialog"
+        onClick={() => setConfirming(true)}
       >
-        <MoreHorizontal className="icon-md" />
+        {t("Disconnect")}
       </Button>
-      {anchor ? (
-        <DropdownMenu
-          anchor={anchor}
-          label={t("Account actions")}
-          items={[{ kind: "item", id: "disconnect", label: t("Disconnect"), danger: true }]}
-          onClose={() => setAnchor(null)}
-          onPick={() => {
-            setAnchor(null);
-            setConfirming(true);
-          }}
-        />
-      ) : null}
       {confirming ? (
         <Modal
           title={t("Disconnect account?")}
