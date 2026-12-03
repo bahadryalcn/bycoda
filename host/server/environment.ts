@@ -1,4 +1,3 @@
-import { hostname } from "node:os";
 import {
   HOST_OPERATOR_CAPABILITY,
   HOST_ORCHESTRATE_CAPABILITY,
@@ -11,7 +10,7 @@ import { DEVICE_PROOF_CAPABILITY } from "../../src/integrations/device-proof";
 import { PROJECTLESS_SESSIONS_CAPABILITY } from "../../src/shared/model/host-contracts/projectless-sessions";
 import { createEnvironmentService } from "../domains/environment/service";
 import { reachableAddresses } from "../mobile/mobile-lan";
-import { defaultRouteAddress } from "../mobile/mobile-network";
+import { currentHostname, defaultRouteAddress } from "../mobile/mobile-network";
 import { mobileRoutesFromStatus } from "../mobile/mobile-routes";
 import { HOST_WS_READ_CAPABILITY } from "../transport/ws/server";
 import { agentDefaultsCapabilities } from "../settings-defaults/archive-capability";
@@ -96,7 +95,7 @@ export function createEnvironmentRuntime(
     return {
       protocolVersion: HOST_PROTOCOL_VERSION,
       environmentId: dependencies.engine.store.environmentId,
-      name: hostname(),
+      name: currentHostname(),
       webControl: dependencies.webControl
         ? {
             origin: dependencies.webControl.origin,

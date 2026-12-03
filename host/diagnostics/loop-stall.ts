@@ -72,6 +72,19 @@ export function trackRpc(
     }
   };
 }
+/** The oldest RPCs still in flight, as "method 1234ms" (names only), for a stuck shutdown. */
+export function inflightRpcSummary(now: () => number = monotonicNow): string {
+  const at = now();
+  return [...inflight.values()]
+    .map((entry) => ({
+      method: entry.method,
+      ageMs: Math.round(elapsedSince(entry.startedAt, at)),
+    }))
+    .sort((a, b) => b.ageMs - a.ageMs)
+    .slice(0, INFLIGHT_REPORTED)
+    .map((entry) => `${entry.method} ${entry.ageMs}ms`)
+    .join(", ");
+}
 const takeFinished = () => {
   const longest = finished.sort((a, b) => b.ms - a.ms).slice(0, FINISHED_REPORTED);
   finished = [];

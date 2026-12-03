@@ -1,7 +1,7 @@
 import { createSocket } from "node:dgram";
 import { execFileAsync } from "../../src/shared/lib/processExecution.node";
 // oxlint-disable-next-line no-restricted-imports -- the one shared, cached adapter reader
-import { networkInterfaces } from "node:os";
+import { hostname, networkInterfaces } from "node:os";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 
 export type NetworkInterfaces = ReturnType<typeof networkInterfaces>;
@@ -16,6 +16,15 @@ export function currentNetworkInterfaces(): ReturnType<typeof networkInterfaces>
   if (!interfaces || elapsedSince(interfaces.at) >= INTERFACES_CACHE_MS)
     interfaces = { value: networkInterfaces(), at: monotonicNow() };
   return interfaces.value;
+}
+
+/** `os.hostname()` is a synchronous system query (~2 ms on Windows) and every phone-access
+ * and environment status read asked for it. A rename shows within the cache period. */
+let machine: { value: string; at: number } | undefined;
+export function currentHostname(): string {
+  if (!machine || elapsedSince(machine.at) >= INTERFACES_CACHE_MS)
+    machine = { value: hostname(), at: monotonicNow() };
+  return machine.value;
 }
 
 /** Changes when an adapter gains, loses or changes an external IPv4 address: a Wi-Fi

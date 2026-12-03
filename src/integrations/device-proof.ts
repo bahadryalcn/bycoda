@@ -236,6 +236,12 @@ export type VerifyDeviceProofInput = {
   expectedJkt: string;
   /** Unix seconds; defaults to now. */
   now?: number;
+  /**
+   * A platform's faster Ed25519 check. It may only return true for signatures the shared
+   * (ZIP-215) verification also accepts; on false the shared verification still decides, so the
+   * set of accepted proofs is the same with or without it.
+   */
+  fastVerify?: (signature: Uint8Array, message: Uint8Array, publicKey: Uint8Array) => boolean;
 };
 
 export type VerifyDeviceProofResult =
@@ -272,11 +278,11 @@ export function verifyDeviceProof(input: VerifyDeviceProofInput): VerifyDevicePr
   if (deviceProofThumbprint(jwk) !== input.expectedJkt) return fail("key");
   let valid = false;
   try {
-    valid = ed25519.verify(
-      signature,
-      utf8ToBytes(`${segments[0]}.${segments[1]}`),
-      base64urlDecode(jwk.x)!,
-    );
+    const message = utf8ToBytes(`${segments[0]}.${segments[1]}`);
+    const publicKey = base64urlDecode(jwk.x)!;
+    valid =
+      input.fastVerify?.(signature, message, publicKey) === true ||
+      ed25519.verify(signature, message, publicKey);
   } catch {
     valid = false;
   }

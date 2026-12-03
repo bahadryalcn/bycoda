@@ -1,6 +1,7 @@
 import { paintAsciiFace } from "./asciiFace";
 import { useEffect, useRef } from "react";
 import { observeResize } from "../../../../shared/lib/observeResize";
+import { requestPacedFrame } from "../../../../shared/lib/pacedFrame";
 import {
   useAudioFeedbackMotionEnabled,
   usePrefersReducedMotion,
@@ -74,7 +75,7 @@ export function VoiceCallScene({
     const target = Number(state === "thinking" || state === "assistant");
     const calm = state === "muted" || state === "connected" || state === "error";
     const canAnimate = motion && !reduced && windowVisible && (isOrb || !calm);
-    let frame: number | undefined;
+    let cancelFrame: (() => void) | undefined;
     let lastPaint = -Infinity;
     let time = RESTING_TIME;
     let visible = true;
@@ -138,15 +139,15 @@ export function VoiceCallScene({
       paintCallBackdrop(context, width, height, state, time, input, expanded);
       if (!previous) return;
       const remaining = 1 - (time - RESTING_TIME) / STATE_FADE_SECONDS;
-      if (frame !== undefined && remaining > 0) {
+      if (cancelFrame && remaining > 0) {
         context.globalAlpha = remaining * remaining;
         context.drawImage(previous, 0, 0, width, height);
         context.globalAlpha = 1;
       } else previous = undefined;
     };
     const stop = () => {
-      if (frame !== undefined) cancelAnimationFrame(frame);
-      frame = undefined;
+      cancelFrame?.();
+      cancelFrame = undefined;
       canvas.dataset.animating = "false";
     };
     const tick = (now: number) => {
@@ -173,7 +174,8 @@ export function VoiceCallScene({
           return;
         }
       }
-      frame = requestAnimationFrame(tick);
+      // The wait for the next paint sleeps on a timer instead of taking every display frame.
+      cancelFrame = requestPacedFrame(tick, lastPaint + interval);
     };
     const sync = () => {
       stop();
@@ -181,7 +183,7 @@ export function VoiceCallScene({
       const animate = canAnimate && !document.hidden && visible && !covered && !settled();
       if (animate) {
         canvas.dataset.animating = "true";
-        frame = requestAnimationFrame(tick);
+        cancelFrame = requestPacedFrame(tick, lastPaint);
       }
       draw();
     };
@@ -222,7 +224,7 @@ export function VoiceCallScene({
     document.addEventListener("visibilitychange", sync);
     window.addEventListener("resize", cover);
     return () => {
-      if (frame !== undefined) cancelAnimationFrame(frame);
+      cancelFrame?.();
       checkCovered.current = undefined;
       stopResize();
       intersection.disconnect();

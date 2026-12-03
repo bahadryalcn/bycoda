@@ -168,6 +168,7 @@ async function main() {
   pair --name <device>  Issue a device credential (shown once); --proof-key <x> binds it to a client key
   devices               List paired devices
   revoke <device-id>    Revoke a device credential
+  compact-events        Report superseded command output in the event log; --apply removes it (stopped Host only)
   native-admission-preview-enroll   Review native installation key enrollment
   native-admission-enroll           Apply reviewed enrollment
   native-admission-preview-revoke   Review native installation key revocation
@@ -530,7 +531,11 @@ Connect another computer using an SSH forward to the loopback port.`);
   // dominate start-up. A second starter then loses at once without opening the database,
   // and a prober reads a booting Host as a live owner, never as a stopped one.
   let releaseOwner: () => void = () => undefined;
-  if (command === "serve") {
+  // `compact-events` rewrites stored rows, so it takes the same lease: no Host runs beside it.
+  if (command === "serve" || command === "compact-events") {
+    // A missing database would be created empty and reported as already compact.
+    if (command === "compact-events" && !existsSync(join(directory, "host.db")))
+      throw new Error("No Host database in this data directory.");
     boot?.phase("owner-lease");
     try {
       releaseOwner = await acquireHostOwner(directory);
@@ -592,6 +597,21 @@ Connect another computer using an SSH forward to the loopback port.`);
     await store.close();
     if (!revoked) throw new Error("Device not found");
     console.log("Device revoked");
+    return;
+  }
+  if (command === "compact-events") {
+    try {
+      const { compactSupersededToolUpdates } = await import("./storage/event-compaction");
+      const result = await compactSupersededToolUpdates(store, {
+        apply: args.includes("--apply"),
+        // The Host is stopped, so only another reader can hold the file briefly.
+        busyTimeoutMs: 5000,
+      });
+      console.log(JSON.stringify(result, null, 2));
+    } finally {
+      await store.close();
+      releaseOwner();
+    }
     return;
   }
   if (command !== "serve") {
@@ -859,10 +879,10 @@ Connect another computer using an SSH forward to the loopback port.`);
     };
     if (store.db.restartRequired) store.db.onFatal();
     process.once("SIGTERM", () => {
-      void stop("SIGTERM");
+      stop("SIGTERM").catch((error) => console.error("Host shutdown failed:", error));
     });
     process.once("SIGINT", () => {
-      void stop("SIGINT");
+      stop("SIGINT").catch((error) => console.error("Host shutdown failed:", error));
     });
     boot?.ready();
     console.log(`bycoda Host ${store.environmentId} listening on 127.0.0.1:${port}`);

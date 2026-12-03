@@ -46,11 +46,15 @@ import "./features/connections/model/remoteGitWatch";
 import "./styles/index.css";
 import { installNativeContextMenuGuard } from "./shared/lib/nativeContextMenu";
 import { installInputModality } from "./shared/ui/inputModality";
+import { pauseHiddenAnimations } from "./shared/lib/pauseHiddenAnimations";
 
 const removeContextMenuGuard = installNativeContextMenuGuard();
 if (import.meta.hot) import.meta.hot.dispose(removeContextMenuGuard);
 const removeInputModality = installInputModality();
 if (import.meta.hot) import.meta.hot.dispose(removeInputModality);
+// Installed before the first render, so no animation starts unseen.
+const stopPausingAnimations = pauseHiddenAnimations();
+if (import.meta.hot) import.meta.hot.dispose(stopPausingAnimations);
 // The renderer runs no provider: CLI probes, catalogs and sign-in checks go to this computer's Host.
 configureHostCommand((command, args) =>
   localHostRequest("harness.command", { command, args: args ?? {} }, true),

@@ -12,9 +12,12 @@ import { PrivacyLaunchGate } from "../group-lock/ui/PrivacyLaunchGate";
 import { getGroupLockView } from "../group-lock/model/groupLock";
 import "../../styles/index.css";
 import { installNativeContextMenuGuard } from "../../shared/lib/nativeContextMenu";
+import { pauseHiddenAnimations } from "../../shared/lib/pauseHiddenAnimations";
 
 const removeContextMenuGuard = installNativeContextMenuGuard();
 if (import.meta.hot) import.meta.hot.dispose(removeContextMenuGuard);
+const stopPausingAnimations = pauseHiddenAnimations();
+if (import.meta.hot) import.meta.hot.dispose(stopPausingAnimations);
 
 // Every show also reloads the theme after a hidden window resumes.
 const applyAppearance = bootSecondaryWindowAppearance();

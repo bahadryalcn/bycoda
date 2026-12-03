@@ -1,11 +1,7 @@
 import { createStore } from "../../../shared/lib/store";
 import { useSyncExternalStore } from "react";
-import { isTauri } from "@tauri-apps/api/core";
-import {
-  getWindowState,
-  refreshWindowState,
-  subscribeWindowState,
-} from "../../../platform/tauri/windowState";
+import { getWindowState } from "../../../platform/tauri/windowState";
+import { subscribeWindowVisible, windowVisible } from "../../../shared/lib/observeVisible";
 import { readFlag, writeFlag } from "./storageFlags";
 
 export const DECORATIVE_MOTION_KEY = "bycoda.decorativeMotion.v1";
@@ -158,9 +154,7 @@ export function backgroundPlaybackEnabled(): boolean {
 
 /** A visible window can keep animating while input goes to another app. */
 export function motionWindowVisible(): boolean {
-  if (typeof document === "undefined") return true;
-  const state = getWindowState();
-  return !document.hidden && (!state || (state.visible && !state.minimized));
+  return windowVisible();
 }
 
 /** Animated backgrounds also hold still while unfocused, when the owner chose that. */
@@ -176,6 +170,8 @@ function syncDecorativeMotionAttribute(snapshot?: ReturnType<typeof exposedState
   const state = snapshot ?? exposedState();
   const root = document.documentElement.dataset;
   root.decorativeMotion = state.decorative ? "on" : "off";
+  // Functional feedback loops keep running, stepped; see styles/stepped-motion.css.
+  root.refreshLimited = state.refreshLimited ? "on" : "off";
   // Working rows use stepped effects, so they can follow the capped playback policy.
   root.workingRowMotion = state.capped ? "on" : "off";
   root.windowVisible = state.visible ? "on" : "off";
@@ -189,6 +185,8 @@ function exposedState() {
   const reduced = followSystem && ((media ?? reducedMotionMedia())?.matches ?? false);
   const visible = motionWindowVisible();
   const pauseUnfocused = loadPauseBackgroundsUnfocused();
+  const decorative = preference && !reduced && visible;
+  const capped = (saved ?? DECORATIVE_MOTION_DEFAULT) && !reduced && visible;
   return {
     preference,
     followSystem,
@@ -196,8 +194,10 @@ function exposedState() {
     visible,
     pauseUnfocused,
     backgrounds: visible && !(pauseUnfocused && getWindowState()?.focused === false),
-    decorative: preference && !reduced && visible,
-    capped: (saved ?? DECORATIVE_MOTION_DEFAULT) && !reduced && visible,
+    decorative,
+    capped,
+    // Only the high-refresh default stops decoration: no explicit off, reduced motion or hiding.
+    refreshLimited: capped && !decorative,
   };
 }
 
@@ -227,25 +227,13 @@ function onStorage(event: StorageEvent): void {
   notify();
 }
 
-/** Losing input focus does not mean the window is hidden.
- * Tauri has no public occlusion/visibility event: resize covers minimize/restore,
- * and visibilitychange covers WebViews that do expose hide/show to the DOM. The
- * native reads come from the shared window state, which owns the native listeners. */
+/** Losing input focus does not mean the window is hidden; see `subscribeWindowVisible`. */
 function installWindowLifecycle(): () => void {
-  const native = isTauri();
-  const report = (error: unknown) =>
-    console.warn("Decorative motion window lifecycle unavailable", error);
-  const visibility = () => {
-    notify();
-    if (native) void refreshWindowState().catch(report);
-  };
-  document.addEventListener("visibilitychange", visibility);
-  const release = native ? subscribeWindowState(notify) : undefined;
+  const release = subscribeWindowVisible(notify);
   const cancelRefreshSample = displayRefreshHz === null ? detectDisplayRefreshRate() : undefined;
   return () => {
     cancelRefreshSample?.();
-    document.removeEventListener("visibilitychange", visibility);
-    release?.();
+    release();
   };
 }
 

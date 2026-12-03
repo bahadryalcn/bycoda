@@ -86,7 +86,7 @@ function gate() {
   return { open, opened };
 }
 
-it("keeps a warm sessions.sync to the catch-up and coherent session admissions", async () => {
+it("answers an unchanged sessions.sync without a writer admission", async () => {
   const { s, sessionId } = await hostedSession();
   const first = (await s.call("sessions.sync", { sessionId })).result;
   // Credential cache expiry is time based and is not part of the read path being counted.
@@ -103,8 +103,8 @@ it("keeps a warm sessions.sync to the catch-up and coherent session admissions",
     sourceEpoch: first.value.sourceEpoch,
   });
   expect(next.result).toMatchObject({ kind: "unchanged", revision: first.value.revision });
-  expect(writerAdmissions).toBeGreaterThan(0);
-  expect(writerAdmissions).toBeLessThanOrEqual(2);
+  // Metadata reads run beside the writer; there is no transcript to keep coherent.
+  expect(writerAdmissions).toBe(0);
 });
 
 it("reads session metadata while another scope holds the writer", async () => {

@@ -1,22 +1,18 @@
 import { createContext, useContext, useSyncExternalStore } from "react";
+import { subscribeWindowVisible, windowVisible } from "../../../shared/lib/observeVisible";
 export const PresentationVisibility = createContext(true);
 
-const subscribeVisibility = (listener: () => void) => {
-  document.addEventListener("visibilitychange", listener);
-  return () => document.removeEventListener("visibilitychange", listener);
-};
 const subscribeIdle = () => () => {};
-const readDocumentVisible = () => document.visibilityState !== "hidden";
 const serverVisible = () => true;
 
 /** This gates display refreshes only; never use it for provider deadlines. */
-export function usePresentationVisible(observeDocument = true): boolean {
+export function usePresentationVisible(observeWindow = true): boolean {
   const paneVisible = useContext(PresentationVisibility);
   // Idle consumers still read the current snapshot when they render for new content.
-  const documentVisible = useSyncExternalStore(
-    observeDocument ? subscribeVisibility : subscribeIdle,
-    readDocumentVisible,
+  const shown = useSyncExternalStore(
+    observeWindow ? subscribeWindowVisible : subscribeIdle,
+    windowVisible,
     serverVisible,
   );
-  return paneVisible && documentVisible;
+  return paneVisible && shown;
 }

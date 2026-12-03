@@ -638,6 +638,63 @@ bounded step above and the rewrite stays rare. A second WAL truncation then
 shrinks the file, and one log line reports the sizes. The pass result reports
 `vacuum`. If the idle condition never holds the file stays as is.
 
+### Superseded command output compaction
+
+Hosts before 0.7.46 logged one `tool.updated` event per output chunk. The rule
+(`host/storage/event-compaction.ts`, stored data only; the live path keeps
+`isSupersededToolUpdate`): a stored update is a candidate when the next event of
+the same call is a `tool.updated` in the same run of contiguous batch rows that
+replaces everything it set: readable output, a status when it set one, and an
+equal value (by value, `preview` included) of every other field. Other calls'
+events, `context` and starts may lie between. Kept: finishing updates, file
+changes, an update whose successor has no output or sets no status, the update
+that creates its call's block, and updates followed by another event of the call,
+an approval or question without a call id, a non-batch row or a revision gap.
+Candidates are removed only when replaying the session's whole log with and
+without them ends in the same session (`sameReplay`: block ids, references to
+them and clock readings compared by position or presence); otherwise the session
+stays untouched. Rows are rewritten, never deleted, so revisions and
+`events.read` cursors stay valid, and every write checks the row is unchanged.
+
+**Background run.** `HostStore.startMaintenance()` also starts
+`host/storage/event-compaction-task.ts`: first run 5 minutes after start, then it
+works only while no turn runs anywhere and no session state waits to be written.
+It checks this before every step, pauses at once when a turn starts and looks
+again a minute later. Sessions run one at a time; a session with a running turn
+or shell, fenced authority, a failed replay check or a failed write is skipped
+and retried on a later Host start, up to 3 starts. Every database step is one
+store scope of bounded work (reads of 32 rows, writes of at most 50 rows and
+256 KiB, a separate WAL checkpoint step before a row over 512 KiB), with a yield
+to the event loop between steps and planning sliced at 8 ms. Duration metric
+`storage.eventCompaction`. Progress lives in the `eventCompaction.v1` metadata
+row: the scan cursor, the start count, sessions to retry and, once everything is
+done, `completedAt`, after which the database is never scanned again. A damaged
+row starts over; every step is idempotent.
+
+After compaction the task returns space with `PRAGMA incremental_vacuum` in
+steps of 16 to 512 pages, adapted to stay near 25 ms, each followed by a passive
+WAL checkpoint step, until at most 256 free pages remain, then truncates the WAL.
+Never a full `VACUUM`. A file without `auto_vacuum=INCREMENTAL` keeps its free
+pages for reuse. Each run logs one line: sessions, events and bytes removed,
+skips, vacuum pages and file size, duration, and the longest step with its kind.
+
+On a copy of a 710 MB owner database (906 sessions) one run removed 225,133
+events (150 MB of 295 MB event bytes) in 25 s, with the longest step at 41 ms,
+and the file shrank to 570 MB. What stays of `tool.updated` (111 MB) is the final
+output of each call (104 MB) and the last output before a finishing update
+without output (6 MB).
+
+The manual path shares the code, with the Host stopped:
+
+```
+node host.mjs compact-events --data-dir <directory>          # report only
+node host.mjs compact-events --data-dir <directory> --apply  # rewrite
+```
+
+The command takes the Host owner lease, so it refuses to run beside a Host, and
+it can be repeated after an interruption. It does not vacuum; the next Host start
+does.
+
 ### Native buffer cleanup
 
 The Host stores no desktop editor buffers. A one-time cleanup drops the old
