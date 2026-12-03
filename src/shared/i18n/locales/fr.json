@@ -15778,5 +15778,7 @@
   "started a new chat": "nouveau chat démarré",
   "Sending a message…": "Envoi d’un message…",
   "Starting a chat…": "Démarrage d’un chat…",
-  "Started by another session": "Démarrée par une autre session"
+  "Started by another session": "Démarrée par une autre session",
+  "Announcement": "Annonce",
+  "Critical": "Critique"
 }

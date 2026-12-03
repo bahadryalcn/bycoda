@@ -53,13 +53,38 @@ afterEach(() => {
 });
 
 describe("announcement notices", () => {
-  it("shows an unseen announcement to a signed-in account, with its link", async () => {
+  it("shows an unseen announcement to a signed-in account, with platform identity and its link", async () => {
     mocks.state = signedIn;
     mocks.listAnnouncements.mockResolvedValue({ items: [{ ...news, id: "ann_link" }] });
     await act(async () => root.render(createElement(AnnouncementNotices)));
+    expect(text()).toContain("bycoda");
+    expect(text()).toContain("Warning");
     expect(text()).toContain("Maintenance tonight");
+    expect(document.querySelector("img")).not.toBeNull();
     await act(async () => button("Read more").click());
     expect(mocks.openExternal).toHaveBeenCalledWith("https://bycoda.codes/news");
+  });
+
+  it("omits a body that duplicates the title and auto-dismisses after its timeout", async () => {
+    vi.useFakeTimers();
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    try {
+      mocks.state = signedIn;
+      mocks.listAnnouncements.mockResolvedValue({
+        items: [{ ...news, id: "ann_dup", severity: "info", title: "test", body: "test", url: null }],
+      });
+      await act(async () => root.render(createElement(AnnouncementNotices)));
+      expect(text()).toContain("bycoda");
+      expect(text()).toContain("Announcement");
+      expect(text().match(/test/g)).toHaveLength(1);
+
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(text()).not.toContain("test");
+      expect(localStorage.getItem("bycoda.account.announcements.dismissed.v1")).toContain("ann_dup");
+    } finally {
+      hasFocus.mockRestore();
+      vi.useRealTimers();
+    }
   });
 
   it("hides a dismissed announcement and remembers it by id", async () => {

@@ -75,6 +75,17 @@ it("previews image, video and audio from a folder named once in the reply", asyn
     expect(container.querySelector("img")?.getAttribute("src")).toBe(
       `asset:${mediaFolder}/Ekran görüntüsü.png`,
     );
+    const firstItem = container.querySelector("li")!;
+    const shelf = firstItem.querySelector("[data-inline-media-shelf]")!;
+    expect(shelf.querySelector("img")?.getAttribute("src")).toBe(
+      `asset:${mediaFolder}/Ekran görüntüsü.png`,
+    );
+    // Loading the image keeps the inline code label in the sentence and renders the preview in the shelf below.
+    const img = shelf.querySelector("img")!;
+    Object.defineProperties(img, { naturalWidth: { value: 640 }, naturalHeight: { value: 480 } });
+    await act(async () => img.dispatchEvent(new Event("load")));
+    expect(firstItem.querySelector("code")?.textContent).toBe("Ekran görüntüsü.png");
+    expect(firstItem.textContent).toContain("Ekran görüntüsü.png: screenshot");
     expect(container.querySelector("video")?.getAttribute("src")).toBe(
       `asset:${mediaFolder}/Demo clip.mp4`,
     );

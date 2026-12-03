@@ -243,6 +243,7 @@ it("lets keyboard users expand and collapse a truncated prompt", async () => {
 
   const button = container.querySelector<HTMLButtonElement>('button[aria-expanded="false"]');
   expect(button?.textContent).toBe("Show more");
+  expect(button?.parentElement?.classList).toContain("justify-end");
 
   await act(async () => button!.click());
   expect(button!.getAttribute("aria-expanded")).toBe("true");

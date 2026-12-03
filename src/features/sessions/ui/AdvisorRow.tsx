@@ -5,12 +5,13 @@ import { AgentMarkdown } from "./AgentMarkdown";
 import { Badge } from "../../../shared/ui/Badge";
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
-import { OverflowTooltip } from "../../../shared/ui/Tooltip";
+import { OverflowTooltip, Tooltip } from "../../../shared/ui/Tooltip";
 import { HarnessIcon } from "../../../shared/ui/identity/HarnessIcon";
 import { Check, ChevronRight } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
 import { advisorPhase, type DockAgentStatus } from "../model/activityDock";
+import { modelNameBesideIcon } from "../model/modelDisplayName";
 import { useAdvisorModelName } from "../model/reactiveReads";
 import type { Block, HarnessId } from "../model/session";
 import { requestViewSubagent } from "./subagentFocus";
@@ -21,16 +22,19 @@ export function AdvisorStatus({
   status,
   needsInput = false,
   note,
+  showBadge = true,
 }: {
   status: DockAgentStatus;
   needsInput?: boolean;
   /** A short caption after the state, such as a failure reason. */
   note?: string;
+  /** Hide the "Advisor" pill when the row label itself is already "Advisor". */
+  showBadge?: boolean;
 }) {
   const t = useT();
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5" data-advisor-status={status}>
-      <AdvisorBadge />
+      {showBadge ? <AdvisorBadge /> : null}
       {needsInput && status === "running" ? (
         <Badge size="xs" appearance="subtle" tone="warning">
           {t("Needs input")}
@@ -42,9 +46,11 @@ export function AdvisorStatus({
           {t("Failed")}
         </Badge>
       ) : status === "unanswered" ? (
-        <Badge size="xs" appearance="subtle" tone="neutral">
-          {t("No answer")}
-        </Badge>
+        <Tooltip label={t("Claude continued without the advisor's answer")}>
+          <Badge size="xs" appearance="subtle" tone="neutral">
+            {t("Skipped")}
+          </Badge>
+        </Tooltip>
       ) : status === "interrupted" || status === "stopped" ? (
         <Badge size="xs" appearance="subtle" tone="warning">
           {status === "stopped" ? t("Stopped by you") : t("Interrupted")}
@@ -97,7 +103,8 @@ export function AdvisorLine({
 }) {
   const t = useT();
   const running = status === "running";
-  // Only an answered consultation says "Consulted"; a failed or cut-off one names the advisor.
+  // Only an answered consultation says "Consulted"; a failed or cut-off one names the model (the
+  // Advisor badge sits right beside it, so repeating "Advisor:" would duplicate the word).
   const label = running
     ? model
       ? t("Consulting {p0}…", { p0: model })
@@ -106,9 +113,8 @@ export function AdvisorLine({
       ? model
         ? t("Consulted {p0}", { p0: model })
         : t("Consulted the advisor")
-      : model
-        ? t("Advisor: {p0}", { p0: model })
-        : t("Advisor");
+      : (model ?? t("Advisor"));
+  const showBadge = Boolean(model || running || status === "done");
   const stateWord =
     needsInput && running
       ? t("Needs input")
@@ -118,7 +124,7 @@ export function AdvisorLine({
           failed: t("Failed"),
           stopped: t("Stopped by you"),
           interrupted: t("Interrupted"),
-          unanswered: t("No answer"),
+          unanswered: t("Skipped"),
         }[status];
   const description = [stateWord, note].filter(Boolean).join(", ");
   const openLabel =
@@ -137,7 +143,7 @@ export function AdvisorLine({
           {label}
         </Text>
       )}
-      <AdvisorStatus status={status} needsInput={needsInput} note={note} />
+      <AdvisorStatus status={status} needsInput={needsInput} note={note} showBadge={showBadge} />
     </span>
   );
   // The reply surface owns the gutter. The row pulls out by its own padding so its icon sits on
@@ -217,7 +223,8 @@ export function AdvisorRow({
 }) {
   const t = useT();
   const panel = useContext(AdvisorPanelHost);
-  const model = useAdvisorModelName(modelSettings);
+  const advisorModel = useAdvisorModelName(modelSettings);
+  const model = advisorModel ? modelNameBesideIcon(advisorModel) : undefined;
   const status = advisorPhase(block, sessionBusy);
   const detail = block.tool?.detail?.trim() ?? "";
   const failure = status === "failed" ? advisorFailureText(detail, t) : undefined;

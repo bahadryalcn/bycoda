@@ -146,12 +146,32 @@ describe("ActivityDock", () => {
     render({ sessionId: "info-card", busy: true, blocks: [user, agent] });
     const toggle = container.querySelector<HTMLButtonElement>("[data-dock-toggle]")!;
     expect(toggle.textContent).toContain("1 running");
+    const chevron = container.querySelector<HTMLButtonElement>("[data-dock-chevron]")!;
+    expect(chevron.getAttribute("tabindex")).toBe("-1");
     const arrow = () => container.querySelector("[data-dock-chevron] svg");
     expect(arrow()?.classList.contains("rotate-180")).toBe(false);
     expect(container.querySelector('[aria-label="Background work"]')).toBeNull();
     act(() => toggle.click());
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(arrow()?.classList.contains("rotate-180")).toBe(true);
+  });
+
+  it("omits the empty counts button when only advisor rows are listed and keeps the chevron focusable", () => {
+    const advisor: Block = {
+      id: "adv1",
+      role: "tool",
+      text: "advisor",
+      tool: { callId: "adv1", kind: "advisor", title: "advisor", status: "pending" },
+    };
+    render({ sessionId: "advisor-only", busy: true, blocks: [user, advisor] });
+    expect(container.querySelector("[data-dock-toggle]")).toBeNull();
+    const chevron = container.querySelector<HTMLButtonElement>("[data-dock-chevron]")!;
+    expect(chevron).not.toBeNull();
+    expect(chevron.getAttribute("tabindex")).toBeNull();
+    expect(chevron.getAttribute("aria-expanded")).toBe("false");
+    act(() => chevron.click());
+    expect(chevron.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector('[data-dock-agent="adv1"]')).not.toBeNull();
   });
   it("keeps child identity and failed step metrics separate from lifecycle and opens the exact run", () => {
     const onOpenAgent = vi.fn();

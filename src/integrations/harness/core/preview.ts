@@ -13,6 +13,7 @@ import {
   BYCODA_ACTION_LABELS,
   bycodaConversationLabel,
   bycodaHubTarget,
+  isBycodaHubCall,
 } from "../../../shared/model/bycodaConversationLabels";
 import { displayPath } from "../../../shared/lib/paths";
 import { isWebSearchName, searchSourcesFromText } from "../../../shared/model/searchSources";
@@ -410,6 +411,7 @@ function specialToolTitle(name: string, input: Record<string, unknown>): string 
       ? (label ?? BYCODA_ACTION_LABELS[hub.action])
       : (BYCODA_ACTION_LABELS[hub.action] ?? humanToolName(hub.action.replace(/\./g, "_")));
   }
+  if (isBycodaHubCall(name)) return "Run tool";
   const action = bycodaConversationTool(name);
   if (!action) return undefined;
   if (/agents_(delegate|consult)$/.test(action)) {
@@ -543,7 +545,7 @@ export function stubFilePreview(kind?: string, title?: string): ToolPreview {
 }
 
 export function isWeakToolTitle(value: string): boolean {
-  return /^(tool|shell|bash|powershell|pwsh|execute|command|skill|read|edit|search|find|grep|glob|fetch|other|write|delete|move|think|run|list|working|reading|editing|searching|writing|running|listing|fetching|thinking|deleting|moving|mcp:\s*tool|read file|edit file|write file|run command|ran command|unnamed)$/i.test(
+  return /^(tool|shell|bash|powershell|pwsh|execute|command|skill|read|edit|search|find|grep|glob|fetch|other|write|delete|move|think|run|list|working|reading|editing|searching|writing|running|listing|fetching|thinking|deleting|moving|mcp:\s*tool|read file|edit file|write file|run command|ran command|run tool|unnamed)$/i.test(
     value.trim(),
   );
 }

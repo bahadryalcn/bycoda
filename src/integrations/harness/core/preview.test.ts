@@ -28,6 +28,8 @@ it("preserves the Hub target title and the underlying delegation identity", () =
       input: { runId: "run" },
     }),
   ).toBe("Wait for a subagent");
+  expect(titleFromToolInput(name, "other", {})).toBe("Run tool");
+  expect(isWeakToolTitle("Run tool")).toBe(true);
 });
 
 it("preserves write activity and decodes external Hub identities", () => {

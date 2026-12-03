@@ -15778,5 +15778,7 @@
   "started a new chat": "yeni sohbet başlatıldı",
   "Sending a message…": "Mesaj gönderiliyor…",
   "Starting a chat…": "Sohbet başlatılıyor…",
-  "Started by another session": "Başka bir oturum başlattı"
+  "Started by another session": "Başka bir oturum başlattı",
+  "Announcement": "Duyuru",
+  "Critical": "Kritik"
 }

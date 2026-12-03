@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { expect, it, vi } from "vitest";
 
 import { ComposerNoticeStack } from "./ComposerNoticeStack";
@@ -33,6 +35,19 @@ it("caps stacked notices and scrolls them without unmounting any", async () => {
   act(() => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+});
+
+it("collapses an idle activity-dock-root to zero height and only reserves 2rem when a dock is visible", () => {
+  const chatControlsCss = readFileSync(
+    resolve(process.cwd(), "src/features/sessions/ui/chat-controls.css"),
+    "utf8",
+  );
+  expect(chatControlsCss).toMatch(
+    /\[data-composer-notices\] > \.activity-dock-root\s*\{[^}]*min-block-size:\s*0;/,
+  );
+  expect(chatControlsCss).toMatch(
+    /\[data-composer-notices\] > \.activity-dock-root:has\(\[data-activity-dock\]\)\s*\{[^}]*min-block-size:\s*2rem;/,
+  );
 });
 
 it("rechecks a blocked folder change with backoff and clears it when reconciled", async () => {

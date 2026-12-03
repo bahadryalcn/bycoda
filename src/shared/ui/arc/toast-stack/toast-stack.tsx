@@ -284,6 +284,10 @@ export interface ToastStackCardProps extends Omit<HTMLAttributes<HTMLDivElement>
   count?: number;
   /** Keep the dismiss control visible; otherwise it shows on hover and keyboard focus only. */
   closeAlways?: boolean;
+  /** Optional custom leading icon replacing the default tone glyph (e.g. a brand badge). */
+  icon?: ReactNode;
+  /** Optional source/origin eyebrow shown above the title (e.g. platform name and severity badge). */
+  source?: ReactNode;
   title?: string;
   /** Under the title; on its own it is the toast's one line. */
   description?: ReactNode;
@@ -308,6 +312,8 @@ export function ToastStackCard({
   tone,
   count,
   closeAlways,
+  icon,
+  source,
   title,
   description,
   detail,
@@ -356,8 +362,9 @@ export function ToastStackCard({
         className={styles.content}
         style={item ? { opacity: item.contentOpacity } : undefined}
       >
-        <NoticeGlyph tone={tone} size="box" />
+        {icon ? <span className={styles.iconSlot}>{icon}</span> : <NoticeGlyph tone={tone} size="box" />}
         <div className={styles.copy}>
+          {source ? <div className={styles.source}>{source}</div> : null}
           {title ? (
             <strong className={styles.title}>
               {title}

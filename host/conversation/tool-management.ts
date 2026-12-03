@@ -131,7 +131,14 @@ const HUB_CORE = [
     {
       id: { type: "string", maxLength: 1024 },
       input: { type: "object" },
-      requestId: { type: "string", minLength: 1, maxLength: 100, pattern: "^[a-zA-Z0-9_-]+$" },
+      requestId: {
+        type: "string",
+        minLength: 1,
+        maxLength: 100,
+        pattern: "^[a-zA-Z0-9_-]+$",
+        description:
+          "External MCP (external:*) only. For built-in actions, pass requestId inside input.",
+      },
       timeoutSeconds: {
         type: "integer",
         minimum: 1,
@@ -164,7 +171,7 @@ export function hubCallArguments(value: unknown) {
     throw new Error("requestId: expected 1 to 100 letters, digits, underscores or hyphens.");
   if (requestId !== undefined && !id.startsWith("external:"))
     throw new Error(
-      "Outer requestId is for external MCP. Follow the action's own retry contract in input.",
+      "Outer requestId is for external MCP only. Move requestId inside input and follow the action's own retry contract in input.",
     );
   if (
     timeoutSeconds !== undefined &&

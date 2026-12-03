@@ -176,6 +176,19 @@ describe("built-in advisor rows", () => {
     }
   });
 
+  it("drops a superseded unanswered advisor call when a later advisor call runs", () => {
+    const dock = derive({
+      busy: false,
+      blocks: [
+        user,
+        advisorCall("adv-1", "interrupted"),
+        advisorCall("adv-2", "completed", "Looks good."),
+      ],
+    });
+    expect(dock.agents).toHaveLength(1);
+    expect(dock.agents[0]).toMatchObject({ blockId: "adv-2", kind: "advisor", status: "done" });
+  });
+
   it("keeps a stopped call interrupted while a later turn runs", () => {
     const stopped = { ...advisorCall("adv", "pending"), streaming: false };
     expect(advisorPhase(stopped, true)).toBe("interrupted");

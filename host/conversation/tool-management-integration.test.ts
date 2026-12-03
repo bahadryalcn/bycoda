@@ -11,7 +11,9 @@ import { MCP_GROUPS, type McpGrant } from "../mcp/mcp-tokens";
 import { runSocialMcp } from "../social/social-tools";
 import {
   describeManagedTools,
+  HUB_CALL,
   hubCallArguments,
+  hubCoreTools,
   pageHubConnections,
   searchManagedTools,
 } from "./tool-management";
@@ -29,13 +31,26 @@ const grant: McpGrant = {
 
 describe("managed discovery across real tool catalogs", () => {
   it("uses each built-in action's own retry contract", () => {
+    const callTool = hubCoreTools().find((tool) => tool.name === HUB_CALL);
+    const outerRequestId = (
+      callTool?.inputSchema.properties as Record<string, { description?: string }>
+    ).requestId;
+    expect(outerRequestId?.description).toMatch(/external:\*/);
+    expect(outerRequestId?.description).toMatch(/inside input/i);
     expect(() =>
       hubCallArguments({
         id: "conversation:terminals.write",
         requestId: "same",
         input: { terminalId: "fixture", data: "fixture" },
       }),
-    ).toThrow(/retry contract in input/);
+    ).toThrow(/Move requestId inside input.*retry contract in input/);
+    expect(() =>
+      hubCallArguments({
+        id: "conversation:agents.delegate",
+        requestId: "same",
+        input: { title: "Check", prompt: "Inspect" },
+      }),
+    ).toThrow(/Move requestId inside input/);
     const message = hubCallArguments({
       id: "conversation:agents.send",
       input: { requestId: "same", runId: "parent", message: "Question" },

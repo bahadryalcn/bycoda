@@ -15778,5 +15778,7 @@
   "started a new chat": "新しいチャットを開始",
   "Sending a message…": "メッセージを送信中…",
   "Starting a chat…": "チャットを開始中…",
-  "Started by another session": "別のセッションが開始"
+  "Started by another session": "別のセッションが開始",
+  "Announcement": "お知らせ",
+  "Critical": "重要"
 }
