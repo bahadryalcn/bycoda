@@ -86,31 +86,53 @@ export function SprintManagement({
   const server = sprintServerChoice(board, t("Selected Host is unavailable"));
   const manage = selected && fullyAccessible(selected);
   const canEdit = manage && (selected?.state === "planned" || selected?.state === "active");
+  const canArchive = manage && selected?.state === "completed";
   const dates = selected ? sprintDateRange(selected, t) : "";
   const projectNames = selected?.projects
     .filter((project) => accessible.has(sprintProjectKey(project)))
     .map((project) => project.name)
     .filter(Boolean)
     .join(", ");
-  const moreActions = (includeEdit: boolean) => (
-    <Button
-      variant="ghost"
-      iconOnly
-      label={t("More actions")}
-      aria-haspopup="menu"
-      aria-expanded={menu?.includeEdit === includeEdit}
-      disabled={!!busy}
-      onClick={(event) => setMenu({ anchor: event.currentTarget, includeEdit })}
-    >
-      <MoreHorizontal aria-hidden className="icon-sm" />
-    </Button>
-  );
+  const moreActions = (includeEdit: boolean) =>
+    !includeEdit && !canArchive ? (
+      <Button
+        variant="ghost"
+        iconOnly
+        label={t("New sprint")}
+        aria-haspopup="dialog"
+        disabled={!!busy || !canNew}
+        disabledReason={
+          busy
+            ? t("Wait for the current operation to finish")
+            : !board.supported
+              ? t("Selected Host is unavailable")
+              : !canNew
+                ? t("Choose a project first.")
+                : undefined
+        }
+        onClick={() => setEditing("new")}
+      >
+        <Plus className="icon-sm" />
+      </Button>
+    ) : (
+      <Button
+        variant="ghost"
+        iconOnly
+        label={t("More actions")}
+        aria-haspopup="menu"
+        aria-expanded={menu?.includeEdit === includeEdit}
+        disabled={!!busy}
+        onClick={(event) => setMenu({ anchor: event.currentTarget, includeEdit })}
+      >
+        <MoreHorizontal aria-hidden className="icon-sm" />
+      </Button>
+    );
   const menuItems = selected
     ? [
         ...(canEdit && menu?.includeEdit
           ? [{ kind: "item" as const, id: "edit", label: t("Edit sprint") }]
           : []),
-        ...(manage && selected.state === "completed"
+        ...(canArchive
           ? [{ kind: "item" as const, id: "archive", label: t("Archive sprint") }]
           : []),
         { kind: "item" as const, id: "new", label: t("New sprint"), disabled: !canNew },
@@ -247,7 +269,7 @@ export function SprintManagement({
           />
         ) : null}
       </div>
-      {menu && selected ? (
+      {menu && selected && (menu.includeEdit ? canEdit : canArchive) ? (
         <DropdownMenu
           anchor={menu.anchor}
           label={t("More actions")}

@@ -1,9 +1,8 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { t, useLocale } from "../../../shared/i18n/git";
 import { Button } from "../../../shared/ui/Button";
-import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import { Text } from "../../../shared/ui/Text";
-import { FolderTree, ListBullet, MoreHorizontal } from "../../../shared/ui/icons";
+import { FolderTree, ListBullet } from "../../../shared/ui/icons";
 import type { ChangesView } from "../../settings";
 import styles from "./CheckoutHeader.module.css";
 
@@ -32,33 +31,12 @@ export function FileSection({
     icon?: ReactNode;
     /** Short text shown instead of an icon. */
     label?: string;
-    /** Secondary action: lives in the overflow menu instead of the header. */
-    overflow?: boolean;
-    /** Destructive action, set apart from other actions. */
-    danger?: boolean;
     onClick: () => void;
   }[];
   headerExtra?: ReactNode;
   children: ReactNode;
 }) {
   useLocale();
-  const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
-  const overflow = headerActions.filter((action) => action.overflow);
-  const direct = headerActions.filter((action) => !action.overflow);
-  const toItem = (action: (typeof headerActions)[number]): DropdownMenuItem => ({
-    kind: "item",
-    id: action.title,
-    label: action.title,
-    icon: action.icon,
-    danger: action.danger,
-  });
-  const normal = overflow.filter((action) => !action.danger).map(toItem);
-  const danger = overflow.filter((action) => action.danger).map(toItem);
-  const overflowItems: DropdownMenuItem[] = [
-    ...normal,
-    ...(normal.length && danger.length ? ([{ kind: "sep" }] as DropdownMenuItem[]) : []),
-    ...danger,
-  ];
   return (
     <div>
       {/* In a narrow pane the icon group wraps under the title instead of squeezing the title to
@@ -97,7 +75,7 @@ export function FileSection({
           {headerExtra}
           {view && onToggleView ? (
             <Button
-              size="sm"
+              size="xs"
               variant="ghost"
               motion="none"
               iconOnly
@@ -111,21 +89,7 @@ export function FileSection({
               )}
             </Button>
           ) : null}
-          {overflow.length ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              motion="none"
-              iconOnly
-              label={t("More actions")}
-              onClick={(event) => setMoreAnchor(moreAnchor ? null : event.currentTarget)}
-              aria-haspopup="menu"
-              aria-expanded={!!moreAnchor}
-            >
-              <MoreHorizontal className="icon-sm" strokeWidth={1.75} />
-            </Button>
-          ) : null}
-          {direct.map((action) =>
+          {headerActions.map((action) =>
             action.label ? (
               <Button
                 size="sm"
@@ -141,13 +105,12 @@ export function FileSection({
               </Button>
             ) : (
               <Button
-                size="sm"
+                size="xs"
                 variant="ghost"
                 motion="none"
                 iconOnly
                 key={action.title}
                 label={action.title}
-                tone={action.danger ? "danger" : undefined}
                 onClick={action.onClick}
               >
                 {action.icon}
@@ -156,15 +119,6 @@ export function FileSection({
           )}
         </div>
       </div>
-      {moreAnchor ? (
-        <DropdownMenu
-          anchor={moreAnchor}
-          label={t("More actions")}
-          items={overflowItems}
-          onPick={(id) => overflow.find((action) => action.title === id)?.onClick()}
-          onClose={() => setMoreAnchor(null)}
-        />
-      ) : null}
       {open ? <ul>{children}</ul> : null}
     </div>
   );

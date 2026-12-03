@@ -1785,13 +1785,14 @@ test.describe("shared control state matrix", () => {
     await expect(
       blocked.getByRole("button", { name: "Split blocked", exact: true }),
     ).toBeDisabled();
-    const menu = blocked.getByRole("button", { name: "Split blocked options", exact: true });
-    await expect(menu).toBeEnabled();
-    await menu.click();
+    const alternate = blocked.getByRole("button", { name: "Split blocked options", exact: true });
+    await expect(alternate).toBeEnabled();
+    await expect(alternate).toHaveAttribute("aria-haspopup", "menu");
+    await alternate.click();
     await expect(page.getByRole("menuitem", { name: "Available option" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("menuitem", { name: "Available option" })).toHaveCount(0);
-    await expect(menu).toBeFocused();
+    await expect(alternate).toBeFocused();
     const loading = page.getByRole("group", { name: "Split loading", exact: true });
     await expect(
       loading.getByRole("button", { name: "Split loading options", exact: true }),
@@ -1804,6 +1805,18 @@ test.describe("shared control state matrix", () => {
       "true",
     );
     await expect(joined.getByRole("button", { name: "Month", exact: true })).toBeEnabled();
+  });
+
+  test("a lone SplitButton dialog action opens directly and restores focus", async ({ page }) => {
+    await openMatrix(page);
+    const split = page.getByRole("group", { name: "New session", exact: true });
+    const choose = split.getByRole("button", { name: "Choose project", exact: true });
+    await expect(choose).toHaveAttribute("aria-haspopup", "dialog");
+    await choose.click();
+    await expect(page.getByRole("dialog", { name: "Choose project" })).toBeVisible();
+    await expect(page.getByRole("menu")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(choose).toBeFocused();
   });
 
   test("tree rows distinguish drop destination from selection [CMP-08]", async ({ page }) => {

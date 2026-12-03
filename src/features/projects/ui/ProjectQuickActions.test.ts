@@ -77,8 +77,7 @@ it("keeps adding actions in the open dialog and persists each action with a new 
         ),
       ),
     );
-    await openProjectMenu(host, "Project actions");
-    await act(async () => document.querySelector<HTMLButtonElement>('[role="menuitem"]')!.click());
+    await openProjectMenu(host, "Add action");
     await act(async () => button("test").click());
     await act(async () => button("Save action").click());
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
@@ -143,8 +142,8 @@ it.each(["web", "native"])(
           ),
         ),
       );
-      await openProjectMenu(host, "Project actions");
-      const add = document.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+      await act(async () => moreButton(host).click());
+      const add = menuRows().find((item) => item.textContent?.includes("Add action"))!;
       expect(add.textContent).toContain("Add action");
       expect(host.contains(add)).toBe(false);
       const icon = add.querySelector("svg")!;
@@ -285,7 +284,11 @@ it("runs a saved action and keeps folder controls local while exposing remote pr
         }),
       ),
     );
-    expect(await moreMenuLabels(host)).toEqual(["Project actions"]);
+    expect(moreButton(host)).toBeNull();
+    const add = host.querySelector<HTMLButtonElement>('button[aria-label="Add action…"]')!;
+    expect(add.getAttribute("aria-haspopup")).toBe("dialog");
+    await act(async () => add.click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Add action");
   } finally {
     await act(async () => root.unmount());
     host.remove();
@@ -419,7 +422,7 @@ it("lists occasional actions in the More actions menu and runs the picked one", 
     expect(host.querySelector('[aria-label="Link to a task"]')).toBeNull();
     expect(await moreMenuLabels(host)).toEqual([
       "Link to a task",
-      "Project actions",
+      "Add action…",
       "Open project in",
     ]);
     await openProjectMenu(host, "Link to a task");

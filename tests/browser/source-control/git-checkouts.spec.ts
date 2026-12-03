@@ -3,6 +3,82 @@ import { mkdirSync } from "node:fs";
 
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])
+    test(`staged bulk action and compact headers ${theme} ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/tests/browser/source-control/git-workspace.html?action-feedback");
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      const staged = page.getByText("Staged Changes", { exact: true }).locator("../../..");
+      const changes = page.getByText("Changes", { exact: true }).locator("../../..");
+      const open = staged.getByRole("button", { name: "Open All Changes", exact: true });
+      const discard = changes.getByRole("button", { name: "Discard All Changes", exact: true });
+      await expect(open).toHaveAttribute("data-button-size", "xs");
+      await expect(discard).toHaveAttribute("data-button-size", "xs");
+      await expect(discard).toHaveAttribute("data-button-tone", "neutral");
+      const openUnstaged = await changes
+        .getByRole("button", { name: "Open All Changes", exact: true })
+        .boundingBox();
+      const discardBox = await discard.boundingBox();
+      expect(discardBox!.x - openUnstaged!.x).toBe(26);
+      await expect(staged.getByRole("button", { name: "More actions", exact: true })).toHaveCount(
+        0,
+      );
+      const evidence = "temp/verification/2026-12-03-ui-batch/W-A";
+      mkdirSync(evidence, { recursive: true });
+      await changes.screenshot({
+        path: `${evidence}/02-review-after-${theme}-${width}.png`,
+        animations: "disabled",
+      });
+      await open.click();
+      await expect
+        .poll(() =>
+          page.evaluate(() =>
+            Reflect.get(window, "gitFixtureCalls").filter(
+              (call: { command: string }) => call.command === "fixture.open-all",
+            ),
+          ),
+        )
+        .toEqual([{ command: "fixture.open-all", args: { kind: "staged" } }]);
+      await expect(page.getByRole("menu")).toHaveCount(0);
+    });
+
+test("detached branch manager opens remote delete confirmation directly", async ({ page }) => {
+  await page.goto("/tests/browser/source-control/git-workspace.html?detached-branches");
+  const remove = page.getByRole("button", { name: "Delete feature/team from origin", exact: true });
+  await expect(remove).toHaveAttribute("aria-haspopup", "dialog");
+  await expect(remove).toHaveAttribute("data-button-tone", "neutral");
+  await remove.click();
+  const confirmation = page.getByRole("dialog", { name: "Delete feature/team from origin?" });
+  await expect(confirmation).toBeVisible();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  expect(
+    await page.evaluate(() =>
+      Reflect.get(window, "gitFixtureCalls").filter(
+        (call: { command: string }) => call.command === "git_delete_remote_branch",
+      ),
+    ),
+  ).toEqual([]);
+  await confirmation.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Reflect.get(window, "gitFixtureCalls").filter(
+          (call: { command: string }) => call.command === "git_delete_remote_branch",
+        ),
+      ),
+    )
+    .toEqual([
+      {
+        command: "git_delete_remote_branch",
+        args: { cwd: "/fixture", remote: "origin", name: "feature/team" },
+      },
+    ]);
+});
+
+for (const theme of ["light", "dark"])
+  for (const width of [1280, 800])
     test(`plain folder offers initialization without requesting Graph ${theme} ${width}`, async ({
       page,
     }) => {

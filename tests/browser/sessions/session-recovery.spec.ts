@@ -190,9 +190,9 @@ test("the summary and bulk controls fit a narrow viewport", async ({ page }) => 
   await page.goto("/tests/browser/sessions/session-recovery.html");
   const dialog = page.getByRole("dialog", { name: "Recovered sessions" });
   await expect(dialog).toBeVisible();
-  await expect(
-    dialog.getByRole("button", { name: "More ways to open", exact: true }),
-  ).toBeInViewport();
+  const more = dialog.getByRole("button", { name: "More ways to open", exact: true });
+  await expect(more).toBeInViewport();
+  await expect(more).toHaveAttribute("aria-haspopup", "menu");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
     true,
   );
@@ -200,7 +200,7 @@ test("the summary and bulk controls fit a narrow viewport", async ({ page }) => 
     path: "temp/verification/2026-10-13-session-recovery/narrow-500.png",
     animations: "disabled",
   });
-  await dialog.getByRole("button", { name: "More ways to open", exact: true }).click();
+  await more.click();
   await page.getByRole("menuitem", { name: "Restore chat layout" }).click();
   await expect(page.getByTestId("opened")).toContainText('"layout":true');
   const result = JSON.parse(await page.getByTestId("opened").innerText()) as { ids: string[] };
