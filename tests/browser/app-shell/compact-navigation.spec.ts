@@ -5,10 +5,12 @@ test("sidebar toggle shows all three fitted pane states", async ({ page }, testI
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const theme of ["light", "dark"]) {
-    for (const [state, params, label, fill] of [
-      ["rail-only", "&closed", "Show sidebar", null],
-      ["full", "&expandedRail", "Collapse to rail", "path"],
-      ["rail-panel", "", "Hide panel", "rect"],
+    for (const [state, params, label, icon] of [
+      ["rail-only", "&closed", "Show sidebar", "SidebarRail"],
+      ["full", "&expandedRail", "Collapse to rail", "SidebarFull"],
+      ["rail-panel", "", "Hide panel", "SidebarRailPanel"],
+      ["expanded-rail-only", "&closed&expandedRail", "Show panel", "SidebarFull"],
+      ["full-with-hidden-rail-setting", "&expandedRail&hiddenRail", "Hide sidebar", "SidebarFull"],
     ] as const) {
       await page.goto(`/tests/browser/app-shell/compact-navigation.html?titleBar${params}`);
       await page.evaluate(
@@ -22,10 +24,11 @@ test("sidebar toggle shows all three fitted pane states", async ({ page }, testI
       await expect(toggle).not.toHaveAttribute("aria-pressed");
       const glyph = toggle.locator("svg");
       await expect(glyph).toHaveCSS("width", "14px");
-      await expect(glyph.locator('[fill="currentColor"]')).toHaveCount(fill ? 1 : 0);
-      if (fill) await expect(glyph.locator(`${fill}[fill="currentColor"]`)).toBeVisible();
+      await expect(glyph).toHaveAttribute("data-icon", icon);
+      const screenshot = `sidebar-toggle-${state}-${theme}.png`;
+      const evidenceDir = process.env.BYCODA_SIDEBAR_TOGGLE_EVIDENCE;
       await page.screenshot({
-        path: testInfo.outputPath(`sidebar-toggle-${state}-${theme}.png`),
+        path: evidenceDir ? `${evidenceDir}/${screenshot}` : testInfo.outputPath(screenshot),
         clip: { x: 0, y: 0, width: 360, height: 36 },
       });
     }

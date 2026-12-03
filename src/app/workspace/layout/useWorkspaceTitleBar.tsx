@@ -18,6 +18,7 @@ export interface WorkspaceTitleBarDeps {
   sidebarCwd: string;
   projectRailOpen: boolean;
   sessionSidebarOpen: boolean;
+  compactProjectRail: boolean;
   spansWindow: boolean;
   searchActive: boolean;
   onSearch: TitleBarProps["onSearch"];
@@ -61,6 +62,7 @@ export function useWorkspaceTitleBar({
   sidebarCwd,
   projectRailOpen,
   sessionSidebarOpen,
+  compactProjectRail,
   spansWindow,
   searchActive,
   onSearch,
@@ -115,6 +117,7 @@ export function useWorkspaceTitleBar({
       cwd={sidebarCwd}
       projectRailOpen={!detachedSessionWindow && projectRailOpen}
       sessionSidebarOpen={!detachedSessionWindow && sessionSidebarOpen}
+      compactProjectRail={compactProjectRail}
       spansWindow={spansWindow}
       searchActive={searchActive}
       onSearch={onSearch}
