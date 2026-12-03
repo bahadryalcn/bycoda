@@ -128,17 +128,23 @@ export async function createSessionListRuntime(
     if (!session) throw new Error("Session not found on this machine");
     if (session.authorityGeneration !== undefined)
       await store.assertAuthorityRead(id, session.authorityGeneration);
-    return createHash("sha256")
-      .update(
-        JSON.stringify([
-          sessionListEpoch,
-          "host",
-          session.authorityGeneration ?? null,
-          session.createdAt ?? null,
-        ]),
-      )
-      .digest("hex");
+    const identity = JSON.stringify([
+      sessionListEpoch,
+      "host",
+      session.authorityGeneration ?? null,
+      session.createdAt ?? null,
+    ]);
+    // A change poll asks several times per subscribed session; the digest depends on nothing
+    // but this identity, so it is hashed once.
+    let key = sourceKeys.get(identity);
+    if (key === undefined) {
+      key = createHash("sha256").update(identity).digest("hex");
+      if (sourceKeys.size >= 4096) sourceKeys.delete(sourceKeys.keys().next().value!);
+      sourceKeys.set(identity, key);
+    }
+    return key;
   };
+  const sourceKeys = new Map<string, string>();
   const sessionSourceEpoch = async (id: string): Promise<string> => {
     while (sourceInvalidations.has(id))
       await settleSourceInvalidation(id, sourceInvalidations.get(id)!);
@@ -421,18 +427,34 @@ export async function createSessionListRuntime(
   };
   const projectSessionList = async (projectId: string, parentSessionId?: string) => {
     const result = await allProjectSessions(projectId);
-    const list = result.list.filter((row) =>
-      parentSessionId === undefined
-        ? !row.delegationParent
-        : row.delegationParent?.parentSessionId === parentSessionId,
-    );
-    const etag = createHash("sha256")
-      .update(result.etag)
-      .update("\0")
-      .update(JSON.stringify(parentSessionId ?? null))
-      .digest("base64url");
-    return { ...result, list, etag };
+    // Every change poll reads each subscribed project; an unchanged cached list keeps its
+    // filtered rows and etag instead of filtering and hashing them again.
+    let byParent = filteredLists.get(result);
+    if (!byParent) filteredLists.set(result, (byParent = new Map()));
+    let filtered = byParent.get(parentSessionId);
+    if (!filtered) {
+      filtered = {
+        list: result.list.filter((row) =>
+          parentSessionId === undefined
+            ? !row.delegationParent
+            : row.delegationParent?.parentSessionId === parentSessionId,
+        ),
+        etag: createHash("sha256")
+          .update(result.etag)
+          .update("\0")
+          .update(JSON.stringify(parentSessionId ?? null))
+          .digest("base64url"),
+      };
+      if (byParent.size >= 64) byParent.clear();
+      byParent.set(parentSessionId, filtered);
+    }
+    // A fresh array per caller, so none can reorder what the next one reads.
+    return { ...result, list: filtered.list.slice(), etag: filtered.etag };
   };
+  const filteredLists = new WeakMap<
+    object,
+    Map<string | undefined, { list: HostSessionSummary[]; etag: string }>
+  >();
   const projectChangeSnapshot = async (projectId: string) => {
     const { list, etag } = await projectSessionList(projectId);
     return { etag, sessions: list };
