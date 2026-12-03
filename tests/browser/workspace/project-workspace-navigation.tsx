@@ -173,6 +173,9 @@ function ShellLayoutFixture() {
             onOpenNoProject={() => setSelected("~")}
             onOpenProject={() => {}}
             onSelectAgent={setSelected}
+            onOpenServers={() => {}}
+            onOpenNotes={() => {}}
+            onOpenTasks={() => {}}
             notesEnabled
             recentSessions={{
               history: [],
@@ -264,6 +267,9 @@ function Fixture() {
         ).map((path) => ({ path, openedAt: 1 }))}
         onSelectProject={setCwd}
         onOpenProject={() => {}}
+        onOpenServers={() => {}}
+        onOpenNotes={() => {}}
+        onOpenTasks={() => {}}
         onRenameProjectFolder={async (path, name) => {
           setRenamedFolder(`${path}:${name}`);
         }}

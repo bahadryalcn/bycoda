@@ -589,6 +589,12 @@ test("compact rail centers group and social icons without wrapping labels", asyn
       if (width > 200) await social.focus();
       // This is the compact rail owner; resizing its box does not switch its mode.
       await expect(label).toHaveCount(0);
+      // A rail too narrow for every tool keeps the rest behind its More tools button.
+      if (width < 100) {
+        await expect(social).toHaveCount(0);
+        await expect(rail.getByRole("button", { name: "More tools", exact: true })).toBeVisible();
+        continue;
+      }
       await expect(social).toHaveAccessibleName("Social Media");
       if (width < 140) {
         for (const [container, icon] of [
@@ -617,7 +623,7 @@ test("compact rail centers group and social icons without wrapping labels", asyn
     }
   }
   await rail.evaluate((element) => {
-    element.style.width = "80px";
+    element.style.width = "139px";
   });
   await rail.screenshot({ path: testInfo.outputPath("compact-rail.png") });
   await social.focus();

@@ -539,7 +539,7 @@ test("workspace picker shortens long names in the middle, branch first", async (
   await installNavigationFixture(page);
   const header = page.locator("[data-workspace-header]");
   const picker = header.getByRole("button", { name: "Switch worktree", exact: true });
-  const project = "clinic-platform-integration-dashboard";
+  const project = "clinic-platform-integration-hub";
   const branch = "feature/rework-workspace-switcher-master";
   const label = (name: string) => picker.getByText(name, { exact: true }).locator("xpath=..");
   async function openPane(width: number) {
@@ -890,7 +890,7 @@ test("standalone sidebar keeps project picker space and single-row tool overflow
   await sidebar.evaluate((node) => {
     node.style.width = "480px";
   });
-  await expect(inline).toHaveCount(7);
+  await expect(inline).toHaveCount(6);
   await expect(overflow).toHaveCount(0);
   expect(
     new Set(

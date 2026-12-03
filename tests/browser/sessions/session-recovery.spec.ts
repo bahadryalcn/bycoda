@@ -120,7 +120,7 @@ for (const theme of ["dark", "light"]) {
       await rail.evaluate((element, width) => {
         (element as HTMLElement).style.width = `${width}px`;
       }, width);
-      await expect(recovery.locator('[data-variant="count"]')).toHaveText("99+");
+      await expect(recovery.locator('[data-count-badge]')).toHaveText("99+");
       const bounds = await rail.boundingBox();
       const recoveryFit = (await recovery.boundingBox())!;
       expect(recoveryFit.width).toBeGreaterThanOrEqual(24);
@@ -321,7 +321,7 @@ test("compact navigation keeps tabs and the footer recovery icon reachable", asy
   });
   expect((await recovery.boundingBox())!.y).toBeLessThan((await compactSettings.boundingBox())!.y);
   await expect(recovery).toBeInViewport();
-  await expect(recovery.locator('[data-variant="count"]')).toHaveText("40");
+  await expect(recovery.locator('[data-count-badge]')).toHaveText("40");
   await page.screenshot({
     path: "temp/verification/2026-10-13-session-recovery/compact-sidebar.png",
   });
