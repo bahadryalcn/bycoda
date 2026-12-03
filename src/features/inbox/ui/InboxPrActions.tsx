@@ -362,7 +362,19 @@ function GithubPrActionsForItem({
           {t("Ready for review")}
         </Button>
       ) : null}
-      {state === "open" ? (
+      {state === "open" && item.draft ? (
+        <Button
+          type="button"
+          variant="ghost"
+          iconOnly
+          label={t("Close pull request")}
+          aria-haspopup="dialog"
+          disabled={busy}
+          onClick={(event) => askToRun("close", event.currentTarget)}
+        >
+          <GitPullRequestClosed className="icon-sm" />
+        </Button>
+      ) : state === "open" ? (
         <>
           <Button
             ref={moreButton}
@@ -384,17 +396,13 @@ function GithubPrActionsForItem({
               returnFocusRef={moreButton}
               onClose={() => setMoreOpen(false)}
               items={[
-                ...(item.draft
-                  ? []
-                  : [
-                      {
-                        kind: "item" as const,
-                        id: "draft",
-                        label: t("Convert to draft"),
-                        icon: <GitPullRequestDraft />,
-                      },
-                      { kind: "sep" as const },
-                    ]),
+                {
+                  kind: "item",
+                  id: "draft",
+                  label: t("Convert to draft"),
+                  icon: <GitPullRequestDraft />,
+                },
+                { kind: "sep" },
                 {
                   kind: "item" as const,
                   id: "close",

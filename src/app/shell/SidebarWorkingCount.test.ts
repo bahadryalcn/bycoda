@@ -271,7 +271,11 @@ it.each([true, false])(
     expect(compact ? host?.getAttribute("aria-label") : host?.textContent).toContain(
       compact ? "Workspace" : "Sessions",
     );
-    expect(liveCount()?.textContent).toMatch(/^1 working session/);
+    // The rail's badge sits in the Button's hidden badge slot; its total describes the action.
+    const live = compact
+      ? document.getElementById(host?.getAttribute("aria-describedby") ?? "")
+      : liveCount();
+    expect(live?.textContent).toMatch(/^1 working session/);
   },
 );
 

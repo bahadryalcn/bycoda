@@ -1,3 +1,5 @@
+import { isTauri } from "@tauri-apps/api/core";
+import { subscribeWindowFocus } from "../../../platform/tauri/windowState";
 import {
   systemPermissionsStatus,
   type SystemPermissionsReport,
@@ -17,7 +19,8 @@ let generation = 0;
 let inFlight: { generation: number; done: Promise<void> } | undefined;
 let subscribers = 0;
 let setupWatchers = 0;
-let detach: (() => void) | undefined;
+let watchingWindow = false;
+let stale = true;
 let timer: number | undefined;
 const listeners = new Set<() => void>();
 
@@ -33,7 +36,8 @@ function publish(next: PermissionStatusSnapshot) {
  * A failed read clears the report: a stale grant must never imply access.
  */
 export function readPermissionStatus(force = false): Promise<void> {
-  if (!force && inFlight && inFlight.generation === generation) return inFlight.done;
+  if (!force && !stale && inFlight && inFlight.generation === generation) return inFlight.done;
+  stale = false;
   const request = ++generation;
   if (!snapshot.loading) publish({ ...snapshot, loading: true });
   const done = (async () => {
@@ -54,29 +58,25 @@ function readQuietly() {
   void readPermissionStatus();
 }
 
+function onFocus() {
+  // Mark the cached report stale while no permission UI is open, without doing OS work.
+  if (subscribers === 0) stale = true;
+  else readQuietly();
+}
+
 /** A hidden window has nobody watching the grant poll (#603); the next show reads at once. */
 function readWhileVisible() {
-  if (!document.hidden) readQuietly();
+  if (!document.hidden) onFocus();
 }
 
 function sync() {
   const active = subscribers > 0;
-  if (active && !detach) {
-    // One focus listener and one native-change subscription serve every consumer.
-    window.addEventListener("focus", readQuietly);
+  if (active && !watchingWindow) {
+    watchingWindow = true;
+    window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", readWhileVisible);
-    detach = () => {
-      window.removeEventListener("focus", readQuietly);
-      document.removeEventListener("visibilitychange", readWhileVisible);
-    };
-    readQuietly();
-  } else if (!active && detach) {
-    detach();
-    detach = undefined;
-    // Drop replies to reads still in flight and start the next mount from a fresh read.
-    generation++;
-    inFlight = undefined;
-    snapshot = INITIAL;
+    // WKWebView can miss DOM focus; the native focus event keeps the cached grant from going stale.
+    if (isTauri()) subscribeWindowFocus((focused) => focused && onFocus());
   }
   const polling = active && setupWatchers > 0;
   if (polling && timer === undefined) {
@@ -92,6 +92,7 @@ export function subscribePermissionStatus(listener: () => void) {
   listeners.add(listener);
   subscribers++;
   sync();
+  if (subscribers === 1 && (stale || snapshot.failed)) readQuietly();
   return () => {
     listeners.delete(listener);
     subscribers--;

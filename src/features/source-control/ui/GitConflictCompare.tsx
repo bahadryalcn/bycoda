@@ -9,7 +9,12 @@ import { t, useLocale } from "../../../shared/i18n/git";
 import { useEffect, useMemo, useState } from "react";
 import { gitConflictStages, type GitConflictStages } from "../../../platform/tauri/fs";
 import { SurfaceLoading } from "../../../shared/ui/SurfaceLoading";
-import { comparisonsFor, missingSideNotes, type CompareId } from "../model/conflictCompare";
+import {
+  comparisonsFor,
+  missingSideNotes,
+  type CompareId,
+  type Comparison,
+} from "../model/conflictCompare";
 import { conflictKindInfo } from "../model/conflictSection";
 import { buildUnifiedFile } from "../model/unifiedDiff";
 import { GitConflictImages } from "./GitConflictImages";
@@ -64,10 +69,16 @@ export function GitConflictCompare({ cwd, relative, onClose }: Props) {
   });
 
   const comparisons = useMemo(
-    () => (load.status === "ready" ? comparisonsFor(load.stages) : []),
+    () => (load.status === "ready" ? comparisonsFor(load.stages) : null),
     [load],
   );
-  const selected = comparisons.find((entry) => entry.id === pair);
+  const selected = comparisons?.find((entry) => entry.id === pair);
+  const compareOption = (entry: Comparison) => ({
+    value: entry.id,
+    label: entry.label,
+    disabled: !!entry.unavailable,
+    tooltip: entry.unavailable,
+  });
   const model = useMemo<UnifiedDiffFileModel[]>(() => {
     if (load.status !== "ready" || !selected) return [];
     const { stages } = load;
@@ -104,18 +115,20 @@ export function GitConflictCompare({ cwd, relative, onClose }: Props) {
       title={title}
       onClose={onClose}
       toolbar={
-        <SegmentedControl
-          size="sm"
-          label={t("Versions to compare")}
-          value={pair}
-          onValueChange={(value) => setPair(value as CompareId)}
-          options={comparisons.map((entry) => ({
-            value: entry.id,
-            label: entry.label,
-            disabled: !!entry.unavailable,
-            tooltip: entry.unavailable,
-          }))}
-        />
+        // The three pairs are fixed; they appear once the versions have loaded.
+        comparisons ? (
+          <SegmentedControl
+            size="sm"
+            label={t("Versions to compare")}
+            value={pair}
+            onValueChange={(value) => setPair(value as CompareId)}
+            options={[
+              compareOption(comparisons[0]),
+              compareOption(comparisons[1]),
+              compareOption(comparisons[2]),
+            ]}
+          />
+        ) : null
       }
     >
       {load.status === "loading" ? (

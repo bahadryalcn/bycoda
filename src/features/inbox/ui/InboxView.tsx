@@ -7,7 +7,7 @@ import { InboxLoadError } from "./InboxLoadError";
 import { RemoteActivityNotices } from "../../sessions/public/RemoteActivityNotices";
 import { githubRepositoryOptions } from "../model/inboxRepositoryFilters";
 import { ContinuousList } from "../../../shared/ui/ContinuousList";
-import { Badge } from "../../../shared/ui/Badge";
+import { CountBadge } from "../../../shared/ui/CountBadge";
 import { FilterTrigger } from "../../../shared/ui/FilterTrigger";
 import { Button } from "../../../shared/ui/Button";
 import "./InboxView.css";
@@ -240,6 +240,7 @@ export function InboxView({
       if (boardIssueOrigin.current?.isConnected) boardIssueOrigin.current.focus();
     });
   };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- listens for the workspace refresh event while Inbox is mounted
   useEffect(() => {
     const reload = () => setRefresh((value) => value + 1);
     window.addEventListener(WORKSPACE_REFRESH_EVENT, reload);
@@ -443,6 +444,7 @@ export function InboxView({
   const boardDetailOpen =
     boardIssue !== null && !messagingSource && source === "jira" && jiraView === "board";
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- attaches the window Escape handler for the currently open Inbox surfaces
   useEffect(() => {
     // Jira drag cancellation and controls that consume Escape run first. An
     // unhandled Escape in an editable field still belongs to that field.
@@ -646,7 +648,8 @@ export function InboxView({
     selectSource(next);
   };
 
-  const filterLabel = filtersActive ? t("Filter inbox (filters active)") : t("Filter inbox");
+  const filterName = t("Filter inbox");
+  const filterLabel = filtersActive ? t("Filter inbox (filters active)") : filterName;
   const toggleFilterMenu = (event: ReactMouseEvent<HTMLButtonElement>) =>
     setFilterMenu(filterMenu ? null : event.currentTarget);
   const filterTrigger =
@@ -661,28 +664,21 @@ export function InboxView({
         onClick={toggleFilterMenu}
       />
     ) : (
-      <div
-        className="relative shrink-0"
+      <Button
+        className="shrink-0"
         data-filter-trigger=""
         data-filter-active={filtersActive ? "" : undefined}
+        iconOnly
+        variant="ghost"
+        label={filterCount > 0 ? `${filterName} (${filterCount})` : filterLabel}
+        selected={filtersActive}
+        aria-expanded={!!filterMenu}
+        aria-haspopup="dialog"
+        onClick={toggleFilterMenu}
+        badge={filterCount > 0 ? <CountBadge count={filterCount} /> : undefined}
       >
-        <Button
-          iconOnly
-          variant="ghost"
-          label={filterLabel}
-          selected={filtersActive}
-          aria-expanded={!!filterMenu}
-          aria-haspopup="dialog"
-          onClick={toggleFilterMenu}
-        >
-          <ListFilter className="icon-sm" strokeWidth={1.75} />
-        </Button>
-        {filterCount > 0 ? (
-          <Badge variant="count" size="xs" className="pointer-events-none absolute -right-1 -top-1">
-            {filterCount}
-          </Badge>
-        ) : null}
-      </div>
+        <ListFilter strokeWidth={1.75} />
+      </Button>
     );
 
   const sourceRow = (

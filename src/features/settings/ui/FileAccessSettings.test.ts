@@ -116,6 +116,16 @@ it("refreshes changed permissions on window focus through a read-only operation"
   expect(configureFileAccess).not.toHaveBeenCalled();
 });
 
+it("keeps the last access mode visible during a re-entry read", async () => {
+  await act(async () => root.render(createElement(FileAccessSettings)));
+  expect(container.textContent).toContain("All files allowed");
+  act(() => root.render(null));
+  vi.mocked(getFileAccessMode).mockReturnValueOnce(new Promise(() => {}));
+  await act(async () => root.render(createElement(FileAccessSettings)));
+  expect(container.textContent).toContain("All files allowed");
+  expect(container.textContent).not.toContain("Loading…");
+});
+
 it("keeps the last known access visible and says so when a refresh fails", async () => {
   vi.mocked(getFileAccessMode)
     .mockResolvedValueOnce("all-files")

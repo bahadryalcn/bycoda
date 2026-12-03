@@ -23,9 +23,8 @@
   margin-block-end: var(--space-3);
 }
 
-/* The header spans the pane, so it can measure its own width. The session tools fold into
-   their overflow menu first (WorkspaceToolbar); New session keeps its label until the pane is
-   very narrow (Button collapseLabel on the pane-header-compact container). */
+/* The header spans the pane. Session tools fold into their overflow menu first.
+   New session folds to its icon at 26rem of header width. */
 .workspaceHeader {
   container: pane-header-compact / inline-size;
 }

@@ -145,17 +145,17 @@ describe("title tab pane drops", () => {
       ),
     ).toEqual(
       IS_MAC
-        ? ["Toggle sidebar", "Back", "Forward", "Search"]
-        : ["Application menu", "Toggle sidebar", "Back", "Forward", "Search"],
+        ? ["Hide panel", "Back", "Forward", "Search"]
+        : ["Application menu", "Hide panel", "Back", "Forward", "Search"],
     );
     expect(lead.nextElementSibling?.querySelector("[data-title-tab-strip]")).not.toBeNull();
     expect(container.textContent).not.toContain("Development");
 
     // A collapsed rail leaves the mark alone; the wordmark returns with the expanded rail.
     expect(lead.querySelectorAll("[data-title-brand] img")).toHaveLength(1);
-    expect(button("Toggle sidebar").getAttribute("aria-pressed")).toBe("false");
+    expect(button("Hide panel").hasAttribute("aria-pressed")).toBe(false);
 
-    act(() => button("Toggle sidebar").click());
+    act(() => button("Hide panel").click());
     act(() => button("Back").click());
     act(() => button("Search").click());
     expect(onToggleSidebar).toHaveBeenCalledOnce();
@@ -164,7 +164,7 @@ describe("title tab pane drops", () => {
 
     render(true);
     expect(lead.querySelectorAll("[data-title-brand] img")).toHaveLength(2);
-    expect(button("Toggle sidebar").getAttribute("aria-pressed")).toBe("true");
+    expect(button("Collapse to rail").hasAttribute("aria-pressed")).toBe(false);
   });
 
   it.each(["first", "second", "self"])(

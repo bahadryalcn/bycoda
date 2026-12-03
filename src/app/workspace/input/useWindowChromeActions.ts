@@ -21,6 +21,7 @@ import {
 } from "../../../features/settings/model/uiScale";
 import { confirmReload, hasInFlightSessions } from "../../model/appLifecycle";
 import { sessionsRef } from "../../../features/sessions/model/sessionsStore";
+import { fitShellPanes } from "../../shell/fitShellPanes";
 
 export interface WindowChromeActionDeps {
   /** A detached window mounts neither the rail nor the session sidebar: their toggles do nothing
@@ -117,16 +118,27 @@ export function useWindowChromeActions(deps: WindowChromeActionDeps): WindowChro
   }, [detached, setSessionSidebarOpen]);
 
   const onToggleSidebar = useCallback(() => {
+    if (detached) return;
     const { projectRail, sessionSidebar } = openRef.current;
-    if (!sessionSidebar) {
-      if (!projectRail) onToggleProjectRail();
-      onToggleSessionSidebar();
-    } else if (projectRail) {
-      onToggleProjectRail();
-    } else {
-      onToggleSessionSidebar();
+    const viewport = window.innerWidth;
+    const visible = fitShellPanes(viewport, { rail: projectRail, sidebar: sessionSidebar });
+    const nextRail = !visible.sidebar;
+    let nextSidebar = visible.rail;
+    if (!visible.rail && !visible.sidebar) {
+      const full = fitShellPanes(viewport, { rail: true, sidebar: true });
+      // Give the expanded project rail its own step when both panes cannot fit together.
+      nextSidebar = full.rail || !fitShellPanes(viewport, { rail: true, sidebar: false }).rail;
     }
-  }, [onToggleProjectRail, onToggleSessionSidebar]);
+    openRef.current = { projectRail: nextRail, sessionSidebar: nextSidebar };
+    if (nextRail !== projectRail) {
+      setProjectRailOpen(nextRail);
+      saveProjectRailOpen(nextRail);
+    }
+    if (nextSidebar !== sessionSidebar) {
+      setSessionSidebarOpen(nextSidebar);
+      saveSessionSidebarOpen(nextSidebar);
+    }
+  }, [detached, setProjectRailOpen, setSessionSidebarOpen]);
 
   const onGoToFile = useCallback(() => {
     setSearchViewOpen(false);

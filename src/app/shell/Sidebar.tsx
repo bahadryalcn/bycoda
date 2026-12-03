@@ -62,6 +62,7 @@ import { sessionProviderHistory } from "../../features/sessions/model/sessionPro
 import { AssistantManagedBadge } from "../../features/sessions/ui/AssistantManagedBadge";
 import { BackgroundSessionMark } from "../../features/sessions/ui/BackgroundSessionMark";
 import { Badge } from "../../shared/ui/Badge";
+import { CountBadge } from "../../shared/ui/CountBadge";
 import { StatusDot } from "../../shared/ui/StatusDot";
 import { localReferenceForSession } from "../../features/sessions/model/localSessionNavigation";
 import { localSessionLinkFields } from "../../features/sessions/model/localSessionReference";
@@ -101,11 +102,9 @@ import { fuzzyIncludes, fuzzyMatch, prepareFuzzyQuery } from "../../shared/lib/f
 import { themePalette } from "../../shared/theme/palette";
 import { motion as layoutMotion } from "motion/react";
 import { sessionStatusOrder } from "../../features/sessions/model/sessionStatusOrder";
-import { WorkspaceFeatureGate } from "../../features/settings/ui/WorkspaceFeatureGate";
 import { t, useFormat, useLocale, useT } from "../../shared/i18n";
 import { DiffStat } from "../../shared/ui/DiffStat";
 import { formatGitLabel } from "./sessionGitLabel";
-import { SocialShortcut } from "../../features/social/ui/SocialShortcut";
 import { PRODUCT_IDENTITY } from "../../shared/lib/productIdentity";
 import { prefetchGithubWorkItem } from "../../features/inbox/model/githubTasks";
 import { confirmSessionDelete } from "../../features/sessions/model/confirmSessionDelete";
@@ -137,8 +136,6 @@ import {
   Chatting,
   MoreHorizontal,
   CheckList,
-  DashboardSquare,
-  Bot,
   CircleDot,
   FileScript,
   FolderTree,
@@ -155,19 +152,13 @@ import {
   Search,
   Share,
   SlidersHorizontal,
-  Sparkles,
   SplitSquare,
-  StickyNote,
   Laptop,
   Server,
   StandaloneChat,
   Trash2,
   Zap,
 } from "../../shared/ui/icons";
-import {
-  openAssistantRoom,
-  useAssistantRoomLabel,
-} from "../../features/assistant/model/assistantClient";
 import {
   memo,
   createContext,
@@ -394,7 +385,7 @@ import { Spinner } from "../../shared/ui/Spinner";
 import { LoadingText } from "../../shared/ui/LoadingText";
 import { PaneHeader } from "../../shared/ui/PaneHeader";
 import { Sash } from "../../shared/ui/Sash";
-import { IconButton } from "./TitleBar";
+import { SidebarToolRow, useSidebarTools } from "./SidebarTools";
 import { useKeybindingShortcut } from "../../features/settings/model/useKeybindingShortcut";
 import { Popover } from "../../shared/ui/Popover";
 import { useProjectMenu } from "./useProjectMenu";
@@ -438,7 +429,6 @@ import {
   remoteProjectFor,
 } from "../../features/connections/model/remoteProjects";
 import type { RemoteRailSession } from "../../features/connections/model/remoteRailSessions";
-import { requestOpenCrewsPage } from "../../features/crews/model/crewsPage";
 
 const EMPTY_SESSIONS: SessionSummary[] = [];
 const EMPTY_RAIL_ROWS: readonly RemoteRailSession[] = [];
@@ -1107,31 +1097,17 @@ function SidebarComponent({
         />
       </>
     ) : null;
-  // The collapsed rail overlays the count on an icon, so it drops the spinner and uses the
-  // solid accent pill to stay legible and clear of the glyph.
-  const workingSessionsRailBadge =
-    workingSessionCount > 0 ? (
-      <>
-        <Badge
-          variant="count"
-          size="xs"
-          tone="accent"
-          solid
-          aria-hidden="true"
-          data-workspace-working-count
-        >
-          {workingSessionCount}
-        </Badge>
-        <LiveText
-          className="sr-only"
-          text={
+  // The collapsed rail overlays the shared icon count; its label describes the Workspace action.
+  const workingSessionsRail =
+    workingSessionCount > 0
+      ? {
+          badge: <CountBadge count={workingSessionCount} data-workspace-working-count="" />,
+          label:
             workingSessionCount === 1
               ? t("{p0} working session", { p0: workingSessionCount })
-              : t("{p0} working sessions", { p0: workingSessionCount })
-          }
-        />
-      </>
-    ) : null;
+              : t("{p0} working sessions", { p0: workingSessionCount }),
+        }
+      : undefined;
   const remoteExecutionCwd =
     remote.sessions.find((session) => session.id === activeRemoteId)?.cwd ??
     (activeSessionId ? remoteBindings.pendingWorktree(activeSessionId) : undefined) ??
@@ -4893,7 +4869,7 @@ function SidebarComponent({
           onPreviewSession={onPreviewSession}
           recoveryControl={recoveryControl}
           cwd={cwd}
-          workingSessionsBadge={workingSessionsRailBadge}
+          workingSessions={workingSessionsRail}
           recents={visibleRecents}
           tabShown={open}
           inboxUnseen={inboxUnseen}
@@ -4920,7 +4896,6 @@ function SidebarComponent({
           assistantActive={assistantActive}
           onOpenSettings={onOpenSettings}
           onOpenAccountSettings={openAccountSettings}
-          onOpenCrews={requestOpenCrewsPage}
           onLeaveActive={onGoBack}
           recentSessions={recentSessions}
           activeSessionId={activeSessionId}
@@ -5249,91 +5224,38 @@ function SidebarProjectPicker({
   assistantActive?: boolean;
   inboxUnseen?: boolean;
 }) {
-  const t = useT();
   const [inboxMenu, setInboxMenu] = useState<{ x: number; y: number } | null>(null);
   const inboxTrigger = useRef<HTMLElement | null>(null);
-  const assistantLabel = useAssistantRoomLabel();
+  const tools = useSidebarTools({
+    cwd,
+    inboxUnseen,
+    inboxActive,
+    notesActive,
+    serversActive,
+    tasksActive,
+    socialActive,
+    assistantActive,
+    onOpenInbox,
+    onOpenNotes,
+    onOpenServers,
+    onOpenTasks,
+    onOpenInboxMenu: (x, y) => {
+      inboxTrigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setInboxMenu({ x, y });
+    },
+  });
   return (
     <PaneHeader
       dragRegion
-      className="@container/picker"
+      className="sidebar-project-picker"
       data-workspace-header={remoteStatus ? true : undefined}
       trailing={
         onNew ? (
           <WorkspaceNewSessionButton onNew={onNew} onChooseProject={onChooseNewSessionProject} />
         ) : null
       }
-      actions={
-        <>
-          {onOpenInbox ? (
-            <WorkspaceFeatureGate id="inbox" active={inboxActive}>
-              <IconButton
-                label={inboxUnseen ? t("Inbox, new items") : t("Inbox")}
-                command="App: Open Inbox"
-                active={inboxActive}
-                onClick={onOpenInbox}
-                onOpenContextMenu={(x, y) => {
-                  inboxTrigger.current =
-                    document.activeElement instanceof HTMLElement ? document.activeElement : null;
-                  setInboxMenu({ x, y });
-                }}
-              >
-                <span className="relative">
-                  <Inbox className="icon-sm" strokeWidth={1.75} />
-                  {inboxUnseen ? (
-                    <StatusDot
-                      label={t("Inbox, new items")}
-                      aria-hidden
-                      className="absolute -right-0.5 -top-0.5"
-                    />
-                  ) : null}
-                </span>
-              </IconButton>
-            </WorkspaceFeatureGate>
-          ) : null}
-          {onOpenServers ? (
-            <IconButton label={t("Servers")} active={serversActive} onClick={onOpenServers}>
-              <Server className="icon-sm" strokeWidth={1.75} />
-            </IconButton>
-          ) : null}
-          {onOpenNotes ? (
-            <span className="contents @max-[230px]/picker:hidden">
-              <IconButton
-                label={t("Notes")}
-                command="App: Open Notes"
-                active={notesActive}
-                onClick={onOpenNotes}
-              >
-                <StickyNote className="icon-sm" strokeWidth={1.75} />
-              </IconButton>
-            </span>
-          ) : null}
-          <SocialShortcut active={socialActive} cwd={cwd} compact />
-          {onOpenTasks ? (
-            <span className="contents @max-[290px]/picker:hidden">
-              <WorkspaceFeatureGate id="tasks" active={tasksActive}>
-                <IconButton
-                  label={t("Work")}
-                  command="App: Open Tasks"
-                  active={tasksActive}
-                  onClick={onOpenTasks}
-                >
-                  <DashboardSquare className="icon-sm" strokeWidth={1.75} />
-                </IconButton>
-              </WorkspaceFeatureGate>
-            </span>
-          ) : null}
-          <span className="contents @max-[320px]/picker:hidden">
-            <IconButton
-              label={assistantLabel}
-              active={assistantActive}
-              onClick={() => openAssistantRoom()}
-            >
-              <Sparkles className="icon-sm" strokeWidth={1.75} />
-            </IconButton>
-          </span>
-        </>
-      }
+      actions={<SidebarToolRow tools={tools} />}
     >
       {remoteStatus}
       <SearchableProjectPickerWithMenu
@@ -5374,7 +5296,7 @@ function CompactProjectRail({
   lastSessionsOpen,
   recoveryControl,
   cwd,
-  workingSessionsBadge,
+  workingSessions,
   recents,
   tabShown,
   inboxUnseen,
@@ -5395,13 +5317,13 @@ function CompactProjectRail({
   assistantActive = false,
   onOpenSettings,
   onOpenAccountSettings,
-  onOpenCrews,
   onLeaveActive,
 }: {
   onOpenLastSessions?: () => void;
   lastSessionsOpen?: boolean;
   cwd: string;
-  workingSessionsBadge?: ReactNode;
+  /** The working count on the Workspace action, and the localized total it stands for. */
+  workingSessions?: { badge: ReactNode; label: string };
   recoveryControl?: ReactNode;
   notificationTriggerRef?: (element: HTMLSpanElement | null) => void;
   recents: RecentProject[];
@@ -5425,7 +5347,6 @@ function CompactProjectRail({
   assistantActive?: boolean;
   onOpenSettings?: () => void;
   onOpenAccountSettings?: () => void;
-  onOpenCrews?: () => void;
   onLeaveActive?: () => void;
   recentSessions?: RecentSessionsSource;
   activeSessionId?: string;
@@ -5445,7 +5366,25 @@ function CompactProjectRail({
     !tasksActive &&
     !socialActive &&
     !assistantActive;
-  const assistantLabel = useAssistantRoomLabel();
+  const tools = useSidebarTools({
+    cwd,
+    inboxUnseen,
+    inboxActive,
+    notesActive,
+    serversActive,
+    tasksActive,
+    socialActive,
+    assistantActive,
+    onOpenInbox,
+    onOpenNotes,
+    onOpenServers,
+    onOpenTasks,
+    onOpenInboxMenu: (x, y) => {
+      inboxTrigger.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setInboxMenu({ x, y });
+    },
+  });
 
   return (
     <nav
@@ -5463,57 +5402,19 @@ function CompactProjectRail({
         data-compact-rail-actions
         className="flex min-h-0 w-full flex-col items-center gap-1.5 overflow-y-auto px-1 py-1.5"
       >
-        <WorkspaceFeatureGate id="inbox" active={inboxActive}>
+        {tools.map((tool) => (
           <CompactRailAction
-            label={inboxUnseen ? t("Inbox, new items") : t("Inbox")}
-            command="App: Open Inbox"
-            icon={Inbox}
-            active={inboxActive}
-            dot={inboxUnseen}
-            onClick={action(inboxActive, onOpenInbox)}
-            onOpenContextMenu={(x, y) => {
-              inboxTrigger.current =
-                document.activeElement instanceof HTMLElement ? document.activeElement : null;
-              setInboxMenu({ x, y });
-            }}
+            key={tool.id}
+            label={tool.dot ? t("Inbox, new items") : tool.label}
+            command={tool.command}
+            icon={tool.icon}
+            active={tool.active}
+            dot={Boolean(tool.dot)}
+            disabledReason={tool.disabledReason}
+            onClick={tool.id === "social" ? tool.onSelect : action(tool.active, tool.onSelect)}
+            onOpenContextMenu={tool.onOpenContextMenu}
           />
-        </WorkspaceFeatureGate>
-        {onOpenCrews ? (
-          <CompactRailAction label={t("Crews")} icon={Bot} onClick={onOpenCrews} />
-        ) : null}
-        {onOpenServers ? (
-          <CompactRailAction
-            label={t("Servers")}
-            icon={Server}
-            active={serversActive}
-            onClick={action(serversActive, onOpenServers)}
-          />
-        ) : null}
-        {onOpenNotes ? (
-          <CompactRailAction
-            label={t("Notes")}
-            command="App: Open Notes"
-            icon={StickyNote}
-            active={notesActive}
-            onClick={action(notesActive, onOpenNotes)}
-          />
-        ) : null}
-        <SocialShortcut active={socialActive} cwd={cwd} rail />
-        <WorkspaceFeatureGate id="tasks" active={tasksActive}>
-          <CompactRailAction
-            label={t("Work")}
-            command="App: Open Tasks"
-            icon={DashboardSquare}
-            active={tasksActive}
-            onClick={action(tasksActive, onOpenTasks)}
-          />
-        </WorkspaceFeatureGate>
-        <CompactRailAction
-          label={assistantLabel}
-          icon={Sparkles}
-          active={assistantActive}
-          onClick={action(assistantActive, () => openAssistantRoom())}
-        />
+        ))}
         {/* Match the full sidebar's order: tools, then work sections. */}
         <Divider decorative inset="sm" className="shrink-0" />
         {onOpenProjectNavigation ? (
@@ -5539,7 +5440,8 @@ function CompactProjectRail({
           label={t("Workspace")}
           icon={Chatting}
           active={tabShown && workspaceActive && !lastSessionsOpen}
-          badge={workingSessionsBadge}
+          badge={workingSessions?.badge}
+          badgeLabel={workingSessions?.label}
           onClick={onOpenWorkspace}
         />
       </div>
@@ -5569,10 +5471,12 @@ function CompactProjectRail({
 function CompactRailAction({
   label,
   command,
+  disabledReason,
   icon: Icon,
   active = false,
   dot = false,
   badge,
+  badgeLabel,
   popup = false,
   onClick,
   onOpenContextMenu,
@@ -5580,10 +5484,14 @@ function CompactRailAction({
 }: {
   label: string;
   command?: string;
+  disabledReason?: string;
   icon: typeof PanelLeft;
   active?: boolean;
   dot?: boolean;
+  /** A CountBadge pinned to the icon corner; it is hidden from assistive technology. */
   badge?: ReactNode;
+  /** What the badge counts, announced live and read as the button's description. */
+  badgeLabel?: string;
   /** Opens a dialog anchored to the button: `active` means open, not pressed. */
   popup?: boolean;
   onClick?: (anchor: HTMLButtonElement) => void;
@@ -5592,12 +5500,14 @@ function CompactRailAction({
 }) {
   useLocale();
   const shortcut = useKeybindingShortcut(command ?? "");
+  const badgeLabelId = useId();
   const sharedProps = {
     variant: "ghost" as const,
     motion: "none" as const,
     ref,
     type: "button" as const,
     "aria-label": label,
+    "aria-describedby": badgeLabel ? badgeLabelId : undefined,
     ...(popup
       ? { "aria-haspopup": "dialog" as const, "aria-expanded": active, selected: active }
       : { "aria-pressed": active }),
@@ -5627,9 +5537,9 @@ function CompactRailAction({
   const marks = (
     <>
       {dot ? <StatusDot label={label} aria-hidden className="absolute right-1 top-1" /> : null}
-      {badge ? (
-        <span className="pointer-events-none absolute -right-1.5 -top-1.5 [&>span]:ml-0">
-          {badge}
+      {badgeLabel ? (
+        <span id={badgeLabelId} className="sr-only">
+          <LiveText text={badgeLabel} />
         </span>
       ) : null}
     </>
@@ -5641,8 +5551,10 @@ function CompactRailAction({
       iconOnly
       label={label}
       tooltip={label}
+      disabledReason={disabledReason}
       shortcut={shortcut || undefined}
       tooltipSide="right"
+      badge={badge ?? undefined}
       className="relative shrink-0"
     >
       <Icon
@@ -5666,7 +5578,15 @@ function WorkspaceNewSessionButton({
   const shortcut = useKeybindingShortcut("Tab: New");
   const label = t("New session");
   const actions = onChooseProject
-    ? [{ id: "project", label: t("Choose project"), onSelect: onChooseProject }]
+    ? // The lone action opens the project chooser, so the arrow runs it in one click.
+      [
+        {
+          id: "project",
+          label: t("Choose project"),
+          popup: "dialog" as const,
+          onSelect: onChooseProject,
+        },
+      ]
     : [];
   if (onNew && actions.length > 0)
     return (

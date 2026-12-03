@@ -105,7 +105,7 @@ export type MachineSummaryPart = { id: "kind" | "status" | "version"; text: stri
  * button that opens the routes panel. */
 export function machineSummary(input: {
   routeKind?: MachineRouteKind;
-  status: MachineStatus;
+  status?: MachineStatus;
   /** The machine's build, and this desktop's; shown only when both are known and differ. */
   version?: string;
   desktopVersion?: string;
@@ -113,7 +113,7 @@ export function machineSummary(input: {
 }): { parts: MachineSummaryPart[]; routes?: string } {
   const parts: MachineSummaryPart[] = [];
   if (input.routeKind) parts.push({ id: "kind", text: routeKindLabel(input.routeKind) });
-  parts.push({ id: "status", text: machineStatusLabel(input.status) });
+  if (input.status) parts.push({ id: "status", text: machineStatusLabel(input.status) });
   if (input.version && input.desktopVersion && input.version !== input.desktopVersion)
     parts.push({ id: "version", text: input.version });
   const count = input.routeCount ?? 0;

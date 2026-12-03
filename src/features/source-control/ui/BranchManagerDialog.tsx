@@ -7,7 +7,7 @@ import { t, useLocale } from "../../../shared/i18n/git";
 import { isImeComposition } from "../../../shared/lib/keyboard";
 import { useState, type FormEvent } from "react";
 import { useConfirm } from "../../../shared/ui/ConfirmDialog";
-import { Check, GitBranch, MoreHorizontal, Plus } from "../../../shared/ui/icons";
+import { Check, GitBranch, MoreHorizontal, Plus, Trash2 } from "../../../shared/ui/icons";
 import { DropdownMenu, type DropdownMenuItem } from "../../../shared/ui/DropdownMenu";
 import { EmptyState } from "../../../shared/ui/EmptyState";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -213,22 +213,38 @@ export function BranchManagerDialog({ cwd, onClose }: Props) {
             {t("Checkout")}
           </Button>
         )}
-        <Button
-          iconOnly
-          size="sm"
-          variant="ghost"
-          motion="none"
-          type="button"
-          label={t("More actions")}
-          aria-haspopup="menu"
-          aria-expanded={menu?.branch === branch}
-          disabled={busy}
-          onClick={(event) =>
-            setMenu(menu?.branch === branch ? null : { branch, anchor: event.currentTarget })
-          }
-        >
-          <MoreHorizontal className="icon-sm" strokeWidth={1.75} />
-        </Button>
+        {!current && branch.remote ? (
+          <Button
+            iconOnly
+            size="sm"
+            variant="ghost"
+            motion="none"
+            type="button"
+            label={t("Delete {p0} from {p1}", { p0: branch.name, p1: branch.remote })}
+            aria-haspopup="dialog"
+            disabled={busy}
+            onClick={() => void removeRemote(branch)}
+          >
+            <Trash2 className="icon-sm" />
+          </Button>
+        ) : (
+          <Button
+            iconOnly
+            size="sm"
+            variant="ghost"
+            motion="none"
+            type="button"
+            label={t("More actions")}
+            aria-haspopup="menu"
+            aria-expanded={menu?.branch === branch}
+            disabled={busy}
+            onClick={(event) =>
+              setMenu(menu?.branch === branch ? null : { branch, anchor: event.currentTarget })
+            }
+          >
+            <MoreHorizontal className="icon-sm" strokeWidth={1.75} />
+          </Button>
+        )}
       </li>
     );
   };

@@ -6,7 +6,7 @@ import { setCrewsPageOpen } from "../../../features/crews/model/crewsPage";
 import { requestAppUi } from "../../model/appUiControl";
 import { useAppUiControl, type AppUiControlDeps } from "./useAppUiControl";
 
-vi.mock("../../../features/social/ui/SocialShortcut", () => ({ SOCIAL_PANEL_EVENT: "social" }));
+vi.mock("../../../features/social/model/socialNavigation", () => ({ SOCIAL_PANEL_EVENT: "social" }));
 vi.mock("../../../features/group-lock/model/groupLock", () => ({
   getGroupLockView: () => ({ lock: null }),
 }));

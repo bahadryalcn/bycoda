@@ -65,11 +65,14 @@ export function LiveStreamConnection({
       step={1}
       title={t("Live source")}
       status={
-        <StatusText tone={connectionTone[connection.status]}>
-          {connection.platform === "demo" && connected
-            ? t("Demo running")
-            : connectionLabel[connection.status]}
-        </StatusText>
+        connection.status === "idle" ||
+        (connection.status === "connected" && connection.platform !== "demo") ? null : (
+          <StatusText tone={connectionTone[connection.status]}>
+            {connection.platform === "demo" && connected
+              ? t("Demo running")
+              : connectionLabel[connection.status]}
+          </StatusText>
+        )
       }
     >
       <form

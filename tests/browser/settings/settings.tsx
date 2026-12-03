@@ -1377,6 +1377,22 @@ mockIPC(
         }
       }
       if (command === "skill_policy_get") return { disabledNames: ["skill-2"], disabledPaths: [] };
+      if (command === "list_skills" && params.has("skillGroupSources")) {
+        return [
+          ["find-skills", "agents", "Discover skills shared across supported tools."],
+          ["find-skills", "claude", "Find skills from the Claude Code catalog."],
+          ["skill-creator", "codex", "Create or refine a Codex skill."],
+          ["skill-creator", "claude", "Create and evaluate a Claude Code skill."],
+          // Same name and source as the first row, in another scope.
+          ["find-skills", "agents", "Project copy of the shared skill finder.", "project"],
+        ].map(([name, source, summary, scope = "user"]) => ({
+          name,
+          path: `/fixture/${scope}/.${source}/skills/${name}/SKILL.md`,
+          scope,
+          source,
+          description: `${summary} Follow the detailed workflow to preserve existing instructions, supporting assets, and project conventions when using the skill across different workspaces.`,
+        }));
+      }
       if (command === "list_skills")
         return [...skillDocuments.keys()].map((path, index) => ({
           name: index === 0 ? "arc" : `skill-${index}`,

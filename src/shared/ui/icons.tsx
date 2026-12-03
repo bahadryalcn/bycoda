@@ -507,6 +507,38 @@ export const Palette = wrap(LucidePalette, "Palette");
 export const Pause = wrap(LucidePause, "Pause");
 export const PanelBottom = wrap(LucidePanelBottom, "PanelBottom");
 export const PanelLeft = wrap(LucidePanelLeft, "PanelLeft");
+
+const sidebarFrame = <rect x="3" y="3" width="18" height="18" rx="2" />;
+const sidebarRailDivider = <path d="M8 3v18" />;
+
+/** The compact project rail with the session panel closed. */
+export const SidebarRail = custom(
+  "SidebarRail",
+  <>
+    {sidebarFrame}
+    {sidebarRailDivider}
+  </>,
+);
+
+/** The compact project rail beside an open session panel. */
+export const SidebarRailPanel = custom(
+  "SidebarRailPanel",
+  <>
+    {sidebarFrame}
+    {sidebarRailDivider}
+    <rect x="8" y="3" width="4" height="18" fill="currentColor" stroke="none" />
+  </>,
+);
+
+/** The expanded sidebar. */
+export const SidebarFull = custom(
+  "SidebarFull",
+  <>
+    {sidebarFrame}
+    <path d="M14 3v18H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" fill="currentColor" stroke="none" />
+  </>,
+);
+
 export const PanelRight = wrap(LucidePanelRight, "PanelRight");
 export const PanelTop = wrap(LucidePanelTop, "PanelTop");
 export const PanelBottomClose = wrap(LucidePanelBottomClose, "PanelBottomClose");

@@ -14,13 +14,15 @@ export interface SplitButtonAction {
   checked?: boolean;
   selectionRole?: "radio" | "checkbox";
   danger?: boolean;
+  /** The popup opened by this action when it is shown as a direct button. */
+  popup?: "dialog";
   onSelect: () => void;
 }
 export type SplitButtonProps = Omit<ButtonProps, "children" | "iconOnly" | "label"> & {
   label: string;
   /** Fixed-size content after the label (counts, badges). The label truncates first. */
   trailing?: ReactNode;
-  menuLabel: string;
+  menuLabel?: string;
   actions: readonly SplitButtonAction[];
   groupRef?: Ref<HTMLDivElement>;
   menuOpen?: boolean;
@@ -34,11 +36,12 @@ export type SplitButtonProps = Omit<ButtonProps, "children" | "iconOnly" | "labe
 };
 
 /**
- * A primary action Button joined to a menu of explicit alternatives (`actions`, with checked/danger/description).
+ * A primary action Button joined to explicit alternatives (`actions`, with checked/danger/description).
+ * A lone alternative marked as opening a dialog runs directly. Other alternatives open a menu.
  * `menuDisabled` keeps the menu reachable while the primary is disabled; loading blocks both. `menuSurface="native"` for small native windows.
  * Choosing a menu item runs its `onSelect`; it never changes the primary action.
  * @group actions
- * @use One default action plus a few related variants (Commit / Amend, Merge methods).
+ * @use One default action plus related variants (Commit / Amend, Merge methods). A lone dialog action opens it directly.
  * @avoid Commands with no default: DropdownMenu on a Button. Joined independent buttons: ButtonGroup.
  */
 export function SplitButton({
@@ -57,8 +60,16 @@ export function SplitButton({
   ...buttonProps
 }: SplitButtonProps) {
   const [internalOpen, setInternalOpen] = useState(false);
+  const [retiredOpen, setRetiredOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const open = menuOpen ?? internalOpen;
+  const singleAction = actions.length === 1 && actions[0].popup ? actions[0] : undefined;
+  const hasMenu = actions.length > 0 && !singleAction;
+  if (!hasMenu && internalOpen) setInternalOpen(false);
+  // A controlled open request expires when its menu disappears.
+  if (!hasMenu && menuOpen && !retiredOpen) setRetiredOpen(true);
+  if (!menuOpen && retiredOpen) setRetiredOpen(false);
+  const open = (menuOpen ?? internalOpen) && !retiredOpen;
+  const triggerLabel = singleAction?.label ?? menuLabel ?? label;
   const blocked = Boolean(
     (menuDisabled ?? disabled) ||
     loading ||
@@ -66,21 +77,31 @@ export function SplitButton({
     buttonProps["aria-disabled"] === "true",
   );
   const changeOpen = (next: boolean) => {
+    if (next && retiredOpen) setRetiredOpen(false);
     if (menuOpen === undefined) setInternalOpen(next);
     onMenuOpenChange?.(next);
   };
   const latestMenu = useRef({ actions, blocked, changeOpen, onMenuError });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- keeps the callbacks and action availability read by the native popup in step with committed props.
   useLayoutEffect(() => {
     latestMenu.current = { actions, blocked, changeOpen, onMenuError };
   });
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- opens the OS-owned popup when its DOM anchor is ready and retires the display request on close.
   useEffect(() => {
     const anchor = trigger.current;
-    if (!open || blocked || menuSurface !== "native" || !anchor) return;
+    if (!open || !hasMenu || blocked || menuSurface !== "native" || !anchor) return;
     let retired = false;
     void popupNativeActionMenu(anchor, actions, (id) => {
       const current = latestMenu.current;
       const action = current.actions.find((entry) => entry.id === id);
-      if (!anchor.isConnected || current.blocked || !action || action.disabled) return;
+      if (
+        !anchor.isConnected ||
+        (current.actions.length === 1 && action?.popup) ||
+        current.blocked ||
+        !action ||
+        action.disabled
+      )
+        return;
       action.onSelect();
     })
       .catch((cause) => {
@@ -94,7 +115,7 @@ export function SplitButton({
     return () => {
       retired = true;
     };
-  }, [open, blocked, menuSurface]);
+  }, [open, hasMenu, blocked, menuSurface]);
   // Solid actions separate with a gap, outlined ones share a border, quiet ones need no seam.
   const hierarchy = buttonProps.variant ?? "secondary";
   const seam =
@@ -125,25 +146,27 @@ export function SplitButton({
       {/* A disabled solid primary must not leave a bright solid chevron beside it. */}
       <Button
         variant={disabled && hierarchy === "primary" ? "secondary" : buttonProps.variant}
-        tone={buttonProps.tone}
+        tone={singleAction?.danger ? "neutral" : buttonProps.tone}
         size={buttonProps.size}
         shape={buttonProps.shape}
         type="button"
         data-split-part="menu"
         ref={trigger}
         iconOnly
-        label={menuLabel}
-        disabled={blocked || !actions.length}
-        aria-haspopup="menu"
-        aria-expanded={menuSurface === "native" ? undefined : open}
-        onClick={() => changeOpen(!open)}
+        label={triggerLabel}
+        tooltip={singleAction?.description}
+        disabled={blocked || !actions.length || singleAction?.disabled}
+        pressed={singleAction?.checked}
+        aria-haspopup={hasMenu ? "menu" : singleAction?.popup}
+        aria-expanded={hasMenu && menuSurface === "popover" ? open : undefined}
+        onClick={singleAction ? () => singleAction.onSelect() : () => changeOpen(!open)}
       >
-        <ChevronDown className="size-3.5" />
+        {singleAction?.icon ?? <ChevronDown className="size-3.5" />}
       </Button>
-      {open && !blocked && menuSurface === "popover" ? (
+      {open && hasMenu && !blocked && menuSurface === "popover" ? (
         <DropdownMenu
           anchor={trigger}
-          label={menuLabel}
+          label={triggerLabel}
           onClose={() => changeOpen(false)}
           items={actions.map(
             ({ id, label, description, icon, disabled, checked, selectionRole, danger }) => ({

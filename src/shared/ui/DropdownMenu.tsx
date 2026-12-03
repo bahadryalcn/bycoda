@@ -98,7 +98,7 @@ function anchorElement(anchor: PopoverAnchor): HTMLElement | null {
  * The caller owns open state and the anchor; Popover owns placement and dismissal.
  * @group actions
  * @use Commands behind an explicit trigger button, including provider > model > effort cascades, searchable pickers of commands and menus that embed a small form (`content` items, `panel` flyouts).
- * @avoid Right-click menus of plain actions: ContextMenu. Primary action plus alternatives: SplitButton. Choosing a value for a field: Select. Large rich content: Popover.
+ * @avoid A single command behind an overflow trigger: show the action as a Button. Right-click menus of plain actions: ContextMenu. Primary action plus alternatives: SplitButton. Choosing a value for a field: Select. Large rich content: Popover.
  */
 export function DropdownMenu({
   anchor,
@@ -126,6 +126,7 @@ export function DropdownMenu({
 }: DropdownMenuProps) {
   const previousFocus = useRef<HTMLElement | null>(null);
   const closed = useRef(false);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- records the focused DOM control so closing the menu can restore it.
   useEffect(() => {
     previousFocus.current =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -287,7 +288,9 @@ function MenuSurface({
     cancelClose();
     if (branch) closeTimer.current = window.setTimeout(() => setBranch(null), SUBMENU_CLOSE_MS);
   };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- cancels the browser submenu timer when the menu unmounts.
   useEffect(() => cancelClose, []);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- moves DOM focus to the first eligible menu row once the popup is placed.
   useEffect(() => {
     if (!takesFocus) return;
     openingFocus.current = document.activeElement;
@@ -315,6 +318,7 @@ function MenuSurface({
     });
     return () => cancelAnimationFrame(frame);
   }, []);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- scrolls the highlighted DOM row into the visible menu area.
   useEffect(() => {
     if (stateHighlight && highlighted) {
       document.getElementById(rowId(highlighted.id))?.scrollIntoView?.({ block: "nearest" });
@@ -632,6 +636,7 @@ function MenuSurface({
     ) : null;
   // The opening control can still own focus while Popover measures its hidden frame.
   // Once the menu receives focus, its own handler and active-descendant relationship take over.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- owns the window keyboard bridge while focus still belongs to the opening control.
   useEffect(() => {
     if (highlight !== "state" || search || !takesFocus) return;
     const onKey = (event: globalThis.KeyboardEvent) => {

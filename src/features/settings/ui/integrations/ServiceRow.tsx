@@ -7,10 +7,8 @@ import { Spinner } from "../../../../shared/ui/Spinner";
 import { Text } from "../../../../shared/ui/Text";
 import type { ServiceState, ServiceSummary } from "./useServiceSummaries";
 
-const TONE: Record<ServiceState, BadgeTone> = {
+const TONE: Partial<Record<ServiceState, BadgeTone>> = {
   loading: "neutral",
-  connected: "success",
-  disconnected: "neutral",
   attention: "warning",
   error: "danger",
 };
@@ -50,6 +48,7 @@ export function ServiceRow({
 }) {
   useLocale();
   const action = open ? null : actionLabel(summary.state);
+  const statusTone = TONE[summary.state];
   return (
     <Disclosure
       variant="card"
@@ -57,7 +56,7 @@ export function ServiceRow({
       className="service-row"
       open={open}
       onOpenChange={onOpenChange}
-      summaryLabel={t("{p0}, {p1}", { p0: name, p1: summary.label })}
+      summaryLabel={statusTone ? t("{p0}, {p1}", { p0: name, p1: summary.label }) : name}
       summary={
         <span className="service-row-summary">
           <span aria-hidden="true" className="service-row-icon">
@@ -73,15 +72,17 @@ export function ServiceRow({
               </Text>
             ) : null}
           </span>
-          <Badge
-            size="sm"
-            appearance="subtle"
-            tone={TONE[summary.state]}
-            aria-busy={summary.state === "loading" || undefined}
-            icon={summary.state === "loading" ? <Spinner size="sm" /> : undefined}
-          >
-            {summary.label}
-          </Badge>
+          {statusTone ? (
+            <Badge
+              size="sm"
+              appearance="subtle"
+              tone={statusTone}
+              aria-busy={summary.state === "loading" || undefined}
+              icon={summary.state === "loading" ? <Spinner size="sm" /> : undefined}
+            >
+              {summary.label}
+            </Badge>
+          ) : null}
         </span>
       }
       summaryActions={
