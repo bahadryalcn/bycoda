@@ -144,7 +144,6 @@ import {
   useRemoteOpenTargets,
 } from "../../features/sync/model/syncRemoteProjects";
 import { LastSessionsSection, type RecentSessionsSource } from "./LastSessionsSection";
-import { requestOpenCrewsPage } from "../../features/crews/model/crewsPage";
 import { SidebarUpdateFooter } from "./SidebarUpdate";
 import { SidebarAccountFooter } from "./SidebarAccountFooter";
 import type { InstalledUpdate } from "../model/updateNotice";
@@ -501,7 +500,6 @@ export function ProjectRail({
     socialActive,
     assistantActive,
     onOpenInbox,
-    onOpenCrews: requestOpenCrewsPage,
     onOpenServers,
     onOpenNotes: notesEnabled ? onOpenNotes : undefined,
     onOpenTasks,

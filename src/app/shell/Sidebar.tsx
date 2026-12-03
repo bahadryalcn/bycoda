@@ -429,7 +429,6 @@ import {
   remoteProjectFor,
 } from "../../features/connections/model/remoteProjects";
 import type { RemoteRailSession } from "../../features/connections/model/remoteRailSessions";
-import { requestOpenCrewsPage } from "../../features/crews/model/crewsPage";
 
 const EMPTY_SESSIONS: SessionSummary[] = [];
 const EMPTY_RAIL_ROWS: readonly RemoteRailSession[] = [];
@@ -4897,7 +4896,6 @@ function SidebarComponent({
           assistantActive={assistantActive}
           onOpenSettings={onOpenSettings}
           onOpenAccountSettings={openAccountSettings}
-          onOpenCrews={requestOpenCrewsPage}
           onLeaveActive={onGoBack}
           recentSessions={recentSessions}
           activeSessionId={activeSessionId}
@@ -5238,7 +5236,6 @@ function SidebarProjectPicker({
     socialActive,
     assistantActive,
     onOpenInbox,
-    onOpenCrews: requestOpenCrewsPage,
     onOpenNotes,
     onOpenServers,
     onOpenTasks,
@@ -5320,7 +5317,6 @@ function CompactProjectRail({
   assistantActive = false,
   onOpenSettings,
   onOpenAccountSettings,
-  onOpenCrews,
   onLeaveActive,
 }: {
   onOpenLastSessions?: () => void;
@@ -5351,7 +5347,6 @@ function CompactProjectRail({
   assistantActive?: boolean;
   onOpenSettings?: () => void;
   onOpenAccountSettings?: () => void;
-  onOpenCrews?: () => void;
   onLeaveActive?: () => void;
   recentSessions?: RecentSessionsSource;
   activeSessionId?: string;
@@ -5381,7 +5376,6 @@ function CompactProjectRail({
     socialActive,
     assistantActive,
     onOpenInbox,
-    onOpenCrews,
     onOpenNotes,
     onOpenServers,
     onOpenTasks,

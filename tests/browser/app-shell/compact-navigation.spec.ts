@@ -806,17 +806,10 @@ test("expanded tool row and compact rail share tool order, including overflow", 
 
   await page.goto(fixture, { waitUntil: "domcontentloaded" });
   const compact = page.locator("[data-compact-rail-actions]");
-  await expect(compact.getByRole("button", { name: "Crews", exact: true })).toBeVisible();
-  const canonical = (await labels(compact.getByRole("button"))).slice(0, 7);
-  expect(canonical).toEqual([
-    "Inbox",
-    "Crews",
-    "Servers",
-    "Notes",
-    "Social Media",
-    "Work",
-    "Assistant",
-  ]);
+  await expect(compact.getByRole("button", { name: "Servers", exact: true })).toBeVisible();
+  await expect(compact.getByRole("button", { name: "Crews", exact: true })).toHaveCount(0);
+  const canonical = (await labels(compact.getByRole("button"))).slice(0, 6);
+  expect(canonical).toEqual(["Servers", "Inbox", "Notes", "Social Media", "Work", "Assistant"]);
 
   await page.goto(`${fixture}?expandedRail`, { waitUntil: "domcontentloaded" });
   const rail = page.locator('[data-side-pane="rail"]');
@@ -924,7 +917,7 @@ test("compact navigation keeps workspace tabs in place and stacks app tool short
     name: "Projects and groups",
     exact: true,
   });
-  const toolNames = ["Crews", "Servers", "Notes", "Social Media", "Work", "Assistant"];
+  const toolNames = ["Servers", "Notes", "Social Media", "Work", "Assistant"];
   const tabs = page.locator('aside [role="tablist"][aria-label="Workspace"]');
   // A tab keeps its caption first; Sessions appends its working count.
   const tabNamed = (label: string) =>
