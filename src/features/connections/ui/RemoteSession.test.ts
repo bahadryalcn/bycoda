@@ -241,7 +241,18 @@ vi.mock("@tauri-apps/api/core", () => ({
 }));
 vi.mock("../../../app/shell/WindowControls", () => ({ WindowControls: () => null }));
 vi.mock("@tauri-apps/api/window", () => ({
-  getCurrentWindow: () => ({ label: "main", setTitle: async () => {} }),
+  // Visibility watchers (a state illustration) read and follow the native window state.
+  getCurrentWindow: () => ({
+    label: "main",
+    setTitle: async () => {},
+    onResized: async () => () => {},
+    onFocusChanged: async () => () => {},
+    isMaximized: async () => false,
+    isFullscreen: async () => false,
+    isVisible: async () => true,
+    isMinimized: async () => false,
+    isFocused: async () => true,
+  }),
   getAllWindows: async () => [{ label: "main" }],
 }));
 vi.mock("../model/remotePageCache", () => ({
