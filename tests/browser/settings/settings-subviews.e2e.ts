@@ -23,7 +23,7 @@ for (const theme of ["light", "dark"])
       const path = `temp/verification/mcp-hub-management/${theme}-${width}`;
       await page.screenshot({ path: `${path}-add.png` });
       await add.getByRole("button", { name: "Add server", exact: true }).click();
-      await settings.getByRole("button", { name: "Open catalog", exact: true }).click();
+      // The added server opens its detail sheet by itself.
       const detail = page.getByRole("dialog", { name: "catalog", exact: true });
       await expect(detail.getByRole("button", { name: "Edit", exact: true })).toBeVisible();
       await page.screenshot({ path: `${path}-detail.png` });
@@ -41,6 +41,11 @@ for (const theme of ["light", "dark"])
       await expect(enabled).not.toBeChecked();
       await detail.getByRole("button", { name: "Close" }).click();
       await expect(settings.getByRole("button", { name: "Open catalog" })).toContainText("Off");
+      // The row opens the same sheet again, with the saved state.
+      await settings.getByRole("button", { name: "Open catalog", exact: true }).click();
+      await expect(enabled).not.toBeChecked();
+      await detail.getByRole("button", { name: "Close" }).click();
+      await expect(detail).toHaveCount(0);
       await settings.getByRole("radio", { name: "Global", exact: true }).click();
       await expect(settings.getByRole("button", { name: "Open catalog" })).toHaveCount(0);
     });
@@ -707,7 +712,11 @@ for (const theme of ["light", "dark"])
       await page.keyboard.press("Escape");
       await expect(filters).toBeFocused();
       await expect(details).toHaveCount(12);
-      await expect(connections.getByRole("status")).toHaveCount(0);
+      // The only status is the built-in tools group reporting that this fixture has no Hub
+      // session state; the connection list adds no range or loading status.
+      await expect(connections.getByRole("status")).toHaveText([
+        "Session attachment status is unavailable.",
+      ]);
       mkdirSync("temp/verification/2026-10-15-mcp", { recursive: true });
       await page.screenshot({ path: `temp/verification/2026-10-15-mcp/${theme}-${width}.png` });
     });

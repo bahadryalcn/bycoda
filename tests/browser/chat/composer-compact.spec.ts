@@ -1510,6 +1510,12 @@ for (const light of [false, true])
     await stream(page, 30);
     await expect.poll(async () => (await state(page)).distance).toBeLessThan(2);
     await stream(page, 30);
+    // The reply renders after its Markdown is parsed off the main thread, so a view at the end can
+    // still grow and follow. Wait for all streamed text before taking the reader's start position.
+    await expect(scroller(page)).toContainText(
+      "Streaming words keep arriving here. ".repeat(60).trim(),
+      { timeout: SETTLE_WAIT },
+    );
     await expect.poll(async () => (await state(page)).distance).toBeLessThan(2);
     // Reading history while it continues.
     await readHistory(page);

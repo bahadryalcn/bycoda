@@ -105,7 +105,10 @@ for (const [theme, width] of [
       await region.locator(`[data-setting-id="${id}"]`).scrollIntoViewIfNeeded();
       await capture(name);
     }
-    const last = region.getByRole("radio", { name: "Orb", exact: true });
+    // Speaking appearance offers an Orb too; this is the last option of the visual style chooser.
+    const last = region
+      .locator('[data-setting-id="voice-visual-style"]')
+      .getByRole("radio", { name: "Orb", exact: true });
     await last.scrollIntoViewIfNeeded();
     expect(
       await last.evaluate((element) => {
