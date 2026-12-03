@@ -70,7 +70,10 @@ type CallbackStatus = Exclude<OAuthPageKind, "invalid">;
 const idFor = (server: OAuthServerRef) =>
   credentialId(server.connectionId ?? server.name, server.url, server.account);
 
-/** Host-held OAuth for HTTP MCP servers. Sign-in only ever starts from an owner RPC. */
+/**
+ * Host-held OAuth for HTTP MCP servers. A sign-in starts from an owner RPC or from a session's
+ * request that opens the provider's page for the owner; only the owner's browser finishes it.
+ */
 export class McpOAuth {
   private readonly store: OAuthStore;
   private readonly doFetch: OAuthFetch;
@@ -215,6 +218,12 @@ export class McpOAuth {
     if (this.pending.get(id)?.flow.state !== state) return false;
     this.cancel(id);
     return true;
+  }
+
+  /** When the sign-in the owner has open stops waiting, or undefined when none is open. */
+  pendingUntil(server: OAuthServerRef): number | undefined {
+    const expiresAt = this.pending.get(idFor(server))?.expiresAt;
+    return expiresAt !== undefined && expiresAt > this.now() ? expiresAt : undefined;
   }
 
   private async callback(

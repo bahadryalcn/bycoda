@@ -130,6 +130,37 @@ it("fails closed on locked targets and owner revocation during an effect", async
   await expect(dispatch(call, admission)).rejects.toThrow("authority unavailable");
 });
 
+it("dispatches device operations only from the matching project-bound Room thread", async () => {
+  let projectId: string | undefined = "project";
+  const execute = vi.fn(async () => {
+    captureRoomProject("project", "/qualified/project");
+    return { running: true };
+  });
+  const dispatch = createRoomManagementDispatcher({
+    environmentId: "host",
+    thread: async (id) => ({ id, projectId }),
+    visibleProject: async () => true,
+    execute,
+  });
+  const admission = { environmentId: "host", deviceHash: "owner", authorized: async () => true };
+  const call = {
+    threadId: "room",
+    projectId: "project",
+    family: "conversation" as const,
+    action: "devices.status",
+    input: {},
+    requestId: "device-status",
+  };
+  await expect(dispatch(call, admission)).resolves.toMatchObject({
+    value: { running: true },
+    source: { projectId: "project", projectCwd: "/qualified/project" },
+  });
+  projectId = undefined;
+  await expect(dispatch(call, admission)).rejects.toThrow("Room thread identity or target changed");
+  await expect(dispatch({ ...call, projectId }, admission)).rejects.toThrow("explicit project");
+  expect(execute).toHaveBeenCalledTimes(1);
+});
+
 it("reports native workspace readiness as unknown and describes its acceptance boundary", () => {
   const status = roomManagementDiscovery(
     "tools.status",

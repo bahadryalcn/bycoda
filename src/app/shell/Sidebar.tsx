@@ -61,6 +61,7 @@ import { useSessionProjectAppearance } from "../../features/projects/ui/useSessi
 import { sessionProviderHistory } from "../../features/sessions/model/sessionProviderHistory";
 import { AssistantManagedBadge } from "../../features/sessions/ui/AssistantManagedBadge";
 import { BackgroundSessionMark } from "../../features/sessions/ui/BackgroundSessionMark";
+import { StartedSessionMark } from "../../features/sessions/ui/StartedByMarks";
 import { Badge } from "../../shared/ui/Badge";
 import { CountBadge } from "../../shared/ui/CountBadge";
 import { StatusDot } from "../../shared/ui/StatusDot";
@@ -6948,6 +6949,7 @@ const SessionCard = memo(function SessionCard({
                 local={!remoteSession}
               />
               <BackgroundSessionMark owner={session.backgroundOwner} />
+              <StartedSessionMark startedBy={session.startedBy} cwd={session.cwd} />
               {compact ? machineMark : null}
               {compact ? providerMarks : null}
             </Button>

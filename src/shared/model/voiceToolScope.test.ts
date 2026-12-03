@@ -71,6 +71,74 @@ it("lets the global thread reach owner-chosen folders and run commands, nothing 
     expect(voiceGlobalToolAllowed("conversation", action), action).toBe(false);
 });
 
+it("lets both voice thread scopes use the owner's MCP connections", () => {
+  for (const action of [
+    "mcp.servers.list",
+    "mcp.servers.describe",
+    "mcp.tools.call",
+    "mcp.list",
+    "mcp.apply",
+    "mcp.setEnabled",
+    "mcp.signIn",
+  ])
+    for (const scope of [voiceGlobalToolAllowed, voiceThreadToolAllowed])
+      expect(scope("conversation", action), action).toBe(true);
+  for (const scope of [voiceGlobalToolAllowed, voiceThreadToolAllowed])
+    expect(scope("conversation", "mcp.arbitrary")).toBe(false);
+});
+
+it("reaches the finite native Inbox in both Room scopes", () => {
+  for (const action of ["inbox.list", "inbox.comment", "inbox.jira.move"]) {
+    expect(voiceThreadToolAllowed("conversation", action), action).toBe(true);
+    expect(voiceGlobalToolAllowed("conversation", action), action).toBe(true);
+  }
+  expect(voiceGlobalToolAllowed("conversation", "inbox.arbitrary")).toBe(false);
+});
+
+it("opens review notes and steward reads and runs to a project thread only", () => {
+  for (const action of [
+    "tasks.notes.read",
+    "tasks.notes.resolve",
+    "stewards.list",
+    "stewards.get",
+    "stewards.runNow",
+  ]) {
+    expect(voiceThreadToolAllowed("conversation", action), action).toBe(true);
+    expect(voiceGlobalToolAllowed("conversation", action), action).toBe(false);
+  }
+  for (const action of ["stewards.update", "stewards.delete"])
+    expect(voiceThreadToolAllowed("conversation", action), action).toBe(false);
+});
+
+it("allows this Host's device operations only with a project voice target", () => {
+  for (const action of [
+    "devices.status",
+    "devices.preflight",
+    "devices.preview",
+    "devices.preview.status",
+    "devices.start",
+    "devices.boot",
+    "devices.capture",
+    "devices.action",
+    "devices.control.status",
+    "devices.control.claim",
+    "devices.control.release",
+    "devices.control.renew",
+    "devices.inspect",
+  ]) {
+    expect(voiceThreadToolAllowed("conversation", action), action).toBe(true);
+    expect(voiceGlobalToolAllowed("conversation", action), action).toBe(false);
+  }
+  expect(voiceGlobalToolAllowed("conversation", "devices.list")).toBe(true);
+  expect(voiceThreadToolAllowed("conversation", "devices.setup")).toBe(false);
+});
+
+it("lets both thread scopes read Host limits and shell profiles", () => {
+  for (const scope of [voiceGlobalToolAllowed, voiceThreadToolAllowed])
+    for (const action of ["host.limits.status", "shell.profiles"])
+      expect(scope("conversation", action), action).toBe(true);
+});
+
 it("lets the global thread use computer use, still without owner configuration", () => {
   for (const action of [
     "desktop.status",

@@ -9,6 +9,8 @@
 export const VOICE_HEARING_LEVEL = 0.04;
 /** How often the shared sampler reads the measured input level. */
 export const VOICE_HEARING_SAMPLE_MS = 120;
+/** How long a different input level must persist before the status changes. */
+export const VOICE_HEARING_DWELL_MS = 700;
 /** Cadence of the session clock and the elapsed time of running actions. */
 export const VOICE_SECOND_MS = 1000;
 
@@ -91,16 +93,25 @@ export function voiceHearingStore(level: { readonly current: number }): VoiceHea
   const known = hearingStores.get(level);
   if (known) return known;
   let hearing = false;
+  let pendingSamples = 0;
   const timer = new SharedTimer(
     VOICE_HEARING_SAMPLE_MS,
     (shared) => {
       const next = level.current > VOICE_HEARING_LEVEL;
-      if (next === hearing) return;
+      if (next === hearing) {
+        pendingSamples = 0;
+        return;
+      }
+      // Count sampled time so a hidden window does not accumulate unobserved sound.
+      pendingSamples++;
+      if ((pendingSamples - 1) * VOICE_HEARING_SAMPLE_MS < VOICE_HEARING_DWELL_MS) return;
+      pendingSamples = 0;
       hearing = next;
       shared.publish();
     },
     () => {
       hearing = false;
+      pendingSamples = 0;
     },
   );
   const store: VoiceHearingStore = {

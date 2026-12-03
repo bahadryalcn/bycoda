@@ -134,3 +134,26 @@ only once; other scope checks inside the call capture normally. A different proj
 older proof captures again, as does a changed policy or a fence that was revoked or reopened. The
 age counts from Host verification, not from the native challenge issue time (shortcut, a few
 hundred ms of gap).
+
+## Inbox and external MCP connections by voice
+
+2026-12-03, owner (translated from Turkish):
+
+> The voice assistant cannot reach Jira, GitHub, or the things in the Inbox connected there. We
+> need to be able to do everything from the voice assistant.
+
+This overrides the earlier line that voice grants no new Inbox authority, for these tools only and
+with every existing approval kept. External MCP actions (`mcp.servers.list`,
+`mcp.servers.describe`, `mcp.tools.call`, `mcp.list`, `mcp.apply`, `mcp.setEnabled`,
+`mcp.signIn`) are allowed in global and project voice and Room scopes. An assistant thread has no
+runtime mode, so MCP calls and connection changes always ask the native owner approval; without a
+project only user-level connections are visible.
+
+## 2026-12-03
+
+> The voice assistant must reach Jira, GitHub and the Inbox items.
+
+Global voice and Global Assistant Room can use Inbox without naming a project. Native discovery
+uses the pinned visible workspace projects and saved Jira filters. A discovered record or board
+snapshot supplies the project for a follow-up. Account checks, visibility checks, exact approvals
+and operation receipts also apply in Global scope.

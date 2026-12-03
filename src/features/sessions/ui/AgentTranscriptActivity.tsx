@@ -90,6 +90,8 @@ import {
   type ToolCallState,
 } from "../model/transcriptActivity";
 import { bycodaToolCall, bycodaWorkSummary, type BycodaToolCall } from "../model/bycodaToolCall";
+import { sessionWriteCall } from "../model/sessionWriteCall";
+import { SessionWriteCallRow } from "./SessionWriteCallRow";
 import { NEAR_BOTTOM_PX } from "./transcriptScroll";
 import { useRetainedDisclosure } from "./useRetainedDisclosure";
 /*
@@ -974,6 +976,10 @@ function ActivityToolRow({
   const bodyMounted = useClosingMount(errorOpen);
   if (appCall) {
     return <BycodaCallRow block={block} call={appCall} live={live} onApproval={onApproval} />;
+  }
+  const sessionWrite = sessionWriteCall(block);
+  if (sessionWrite) {
+    return <SessionWriteCallRow block={block} call={sessionWrite} live={live} bare={bare} />;
   }
   // A web search reads as its own pill and source cards; a failed or waiting one stays a plain row.
   if (isWebSearchBlock(block) && !pending && state !== "rejected") {

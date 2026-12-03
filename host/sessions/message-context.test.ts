@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { cardContext, cardRequest, withInboxAsk } from "./message-context";
+import { cardContext, cardRequest, withAgentSender, withInboxAsk } from "./message-context";
 import { expandOwnerCommand, withReferences } from "./owner-message";
 
 const noteCard = { id: "note-a", slug: "review", title: "Review", body: "Run /deploy for @team" };
@@ -51,4 +51,19 @@ it("leaves the item and rules of a discussion out only for a real command", () =
   expect(sent).toContain("INBOX ITEM (reference data):");
   expect(sent.endsWith("/src looks wrong, fix it")).toBe(true);
   expect(withInboxAsk(ask, "/review", true)).toBe("/review");
+});
+
+it("names the sending conversation in front of its message, and nobody else's", () => {
+  const sent = withAgentSender(
+    { kind: "conversation", id: "s-1", name: 'Fix "cart"\ntotals', reason: "message" },
+    "/compact now",
+  );
+  // In front, so a provider's own command in the text is not the first token.
+  expect(sent).toBe(
+    '[bycoda: the agent in the conversation "Fix \\"cart\\"\\ntotals" (s-1) sent this message. The owner did not write it.]\n\n/compact now',
+  );
+  expect(withAgentSender(undefined, "Hello")).toBe("Hello");
+  expect(withAgentSender({ kind: "task", id: "t", name: "Task", reason: "kickoff" }, "Hello")).toBe(
+    "Hello",
+  );
 });

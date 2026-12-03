@@ -68,6 +68,14 @@
     var(--color-content) calc(var(--appearance-user-message-opacity, 42%) * 0.1786),
     transparent
   );
+  /* A message another agent session wrote: a tinted, edged bubble that never reads as the
+     owner's own. The same opacity setting scales it; the edge stays when the surface is off. */
+  --transcript-agent-fill: color-mix(
+    in srgb,
+    var(--ui-tone-info-fg) calc(var(--appearance-user-message-opacity, 42%) * 0.2857),
+    transparent
+  );
+  --transcript-agent-edge: var(--ui-tone-info-border);
   /* Kept as the alias older consumers read (user bubble, tests). */
   --ui-chat-message-color: var(--transcript-surface-color);
 }
@@ -130,6 +138,7 @@ html[data-performance-no-blur] [data-transcript-preview] {
 }
 :is(html, [data-transcript-preview])[data-chat-user-surface-off] {
   --transcript-user-fill: transparent;
+  --transcript-agent-fill: transparent;
 }
 
 /* The reply wrapper: one surface per assistant answer. */
@@ -181,6 +190,14 @@ html[data-performance-no-blur] [data-transcript-preview] {
   backdrop-filter: var(--transcript-surface-filter);
 }
 
+.user-message-bubble[data-agent-message] {
+  border: 1px solid var(--transcript-agent-edge);
+}
+:is(.chat-pane-background, [data-transcript-preview])
+  [data-chat-message-surface="user"][data-agent-message] {
+  background: var(--transcript-agent-fill);
+}
+
 @media (forced-colors: active), (prefers-reduced-transparency: reduce) {
   :is(html, [data-transcript-preview]) {
     --transcript-surface-fill: var(--transcript-surface-color);
@@ -188,6 +205,7 @@ html[data-performance-no-blur] [data-transcript-preview] {
     --transcript-inset-fill: var(--ui-surface);
     --transcript-inset-border: var(--ui-pane-border);
     --transcript-user-fill: var(--transcript-surface-color);
+    --transcript-agent-fill: var(--transcript-surface-color);
   }
   /* Nobody who asked for less transparency gets bare text over artwork. */
   :is(html, [data-transcript-preview])[data-transcript-surface="off"] {
@@ -202,6 +220,7 @@ html[data-performance-no-blur] [data-transcript-preview] {
   }
   :is(html, [data-transcript-preview])[data-chat-user-surface-off] {
     --transcript-user-fill: transparent;
+    --transcript-agent-fill: transparent;
   }
 }
 

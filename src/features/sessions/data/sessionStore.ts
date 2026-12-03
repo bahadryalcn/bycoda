@@ -50,6 +50,8 @@ export type SessionSummary = DelegationCollectionMetadata & {
   transcriptRevision?: number;
   orchestrationLeadId?: string;
   orchestration?: OrchestrationSummary;
+  /** The session whose agent started this one; display only. */
+  startedBy?: string;
   id: string;
   cwd: string;
   harness: HarnessId;

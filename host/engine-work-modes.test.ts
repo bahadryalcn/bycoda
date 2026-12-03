@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SessionMessageAuthor } from "../src/features/sessions/model/session";
 import { CONTINUE_PROMPT, RESUME_PROMPT } from "../src/features/sessions/model/userPromptText";
 import { cleanups, setup } from "./engine-support/engine.test-support";
+import { sessionMessageCovers } from "./conversation/conversation-session-control";
+import { startSession } from "./conversation/conversation-session-start";
 import { HostEpics } from "./epics/epics";
 import { operatorCovers } from "./operator/operator-approval";
 import { sessionOperatorRpc } from "./operator/operator-control";
@@ -518,13 +520,8 @@ describe("Operator", () => {
   });
 });
 
-describe("the access limit of a message that Operator approved", () => {
-  const message = (sessionId: string, expectedRevision: number) => ({
-    action: "sessions.message",
-    input: { requestId: "op", sessionId, expectedRevision, text: "Please check" },
-  });
-
-  /** Another chat of the owner, with Operator on, gets one message to `t` approved. */
+describe("the access limit of a message another chat sent without approval", () => {
+  /** Another chat of the owner, in a running turn, gets one message to `t` admitted. */
   async function approved() {
     const t = await chat();
     const { sessionId } = await t.engine.command({
@@ -536,21 +533,17 @@ describe("the access limit of a message that Operator approved", () => {
       model: "claude:test",
       runtimeMode: "supervised",
     });
-    await t.prepare("/operator ask the other chat", "start", sessionId);
     await t.engine.command(
-      { type: "send", commandId: "start", sessionId, text: "/operator ask the other chat" },
+      { type: "send", commandId: "start", sessionId, text: "Ask the other chat" },
       undefined,
       own,
     );
     await t.waitForTurnStart();
-    const { revision } = await t.store.session(t.id);
-    const source = await t.store.session(sessionId);
     expect(
-      await operatorCovers(
+      await sessionMessageCovers(
         t.store,
-        message(t.id, revision),
-        ownCaller(sessionId, source.runId),
-        source,
+        { requestId: "op", sessionId: t.id, text: "Please check" },
+        await t.store.session(sessionId),
         (id) => t.store.session(id),
       ),
     ).toBe(true);
@@ -577,6 +570,16 @@ describe("the access limit of a message that Operator approved", () => {
     await t.configure("lower", "supervised");
     await run("allowed");
     await t.waitForTurnStart(2);
+    // The model is told who wrote it; the transcript keeps the text as written.
+    expect(t.turns[1].input.text).toBe(
+      `[bycoda: the agent in the conversation "Checkout" (${t.author.id}) sent this message. The owner did not write it.]\n\nPlease check`,
+    );
+    expect((await t.store.session(t.id)).session.blocks).toContainEqual(
+      expect.objectContaining({
+        text: "Please check",
+        author: expect.objectContaining({ kind: "conversation", id: t.author.id }),
+      }),
+    );
     for (const turn of t.turns) turn.finish();
   });
 
@@ -631,6 +634,61 @@ describe("the access limit of a message that Operator approved", () => {
       for (const turn of t.turns) turn.finish();
     },
   );
+});
+
+describe("a conversation another one started", () => {
+  it("runs on its own, with the starter named to the owner and to the model", async () => {
+    const t = await chat();
+    await t.configure("limit", "auto");
+    const start = (input: Record<string, unknown>) =>
+      startSession(
+        { requestId: "hand-out", prompt: "Fix the cart totals", ...input },
+        { projectId: t.project.id, sessionId: t.id },
+        async () => true,
+        {
+          session: (id) => t.store.session(id),
+          owned: async () => false,
+          offered: async () => false,
+          create: (command, by) => t.engine.withMessageAuthor(by, () => t.engine.command(command)),
+          link: async (id) => `link:${id}`,
+        },
+      );
+    await expect(start({ runtimeMode: "full-access" })).rejects.toThrow("more access");
+    const started = await start({ runtimeMode: "supervised" });
+    expect(started).toMatchObject({ delivery: "started", link: `link:${started.sessionId}` });
+    expect(started.sessionId).not.toBe(t.id);
+    await t.waitForTurnStart();
+    // An untitled starter is named by its id.
+    const title = (await t.store.session(t.id)).session.title || t.id;
+    expect(t.turns[0].input.text).toBe(
+      `[bycoda: the agent in the conversation ${JSON.stringify(title)} (${t.id}) sent this message. The owner did not write it.]\n\nFix the cart totals`,
+    );
+    const created = await t.store.session(started.sessionId);
+    expect(created.projectId).toBe(t.project.id);
+    expect(created.session).toMatchObject({ runtimeMode: "supervised", model: "claude:test" });
+    // The sidebar row reads who started it from the summary.
+    expect(
+      (await t.store.summaries(t.project.id)).find((row) => row.id === started.sessionId),
+    ).toMatchObject({ startedBy: t.id });
+    expect(created.session.blocks).toContainEqual(
+      expect.objectContaining({
+        role: "user",
+        text: "Fix the cart totals",
+        agentText: true,
+        author: {
+          kind: "conversation",
+          id: t.id,
+          name: title,
+          reason: "kickoff",
+          operationId: "hand-out",
+        },
+      }),
+    );
+    // A retry of the same request starts nothing new.
+    expect(await start({ runtimeMode: "supervised" })).toEqual(started);
+    expect(t.turns).toHaveLength(1);
+    t.turns[0].finish();
+  });
 });
 
 describe("compact", () => {

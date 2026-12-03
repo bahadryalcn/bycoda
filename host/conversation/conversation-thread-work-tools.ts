@@ -9,6 +9,8 @@ import type { HostStore } from "../store";
 import type { HostTasks } from "../tasks/tasks";
 import type { HostEpics } from "../epics/epics";
 import type { HostAutomations } from "../automations/automations";
+import type { HostStewards } from "../stewards/stewards";
+import { scrubRuntimeLogText } from "../execution/runtime-logs";
 import type { RuntimeLogSubjectPrincipal } from "../execution/runtime-log-tools";
 import {
   conversationWorkChoices,
@@ -67,6 +69,11 @@ export const THREAD_WORK_ACTIONS = new Set([
   "tasks.queue.pause",
   "tasks.review.recheck",
   "tasks.reorder",
+  // Returns the notes and marks them read; no approval, as in a coding session.
+  "tasks.notes.read",
+  "tasks.notes.resolve",
+  // Starts the stored steward as reviewed; `stewards.get`/`list` are Room app reads.
+  "stewards.runNow",
   "epics.list",
   "epics.get",
   "epics.create",
@@ -142,6 +149,8 @@ export class ConversationThreadWorkTools {
       | "transfer"
       | "recheckReview"
       | "reorder"
+      | "readNotes"
+      | "resolveNote"
     >,
     private readonly epics: Pick<
       HostEpics,
@@ -157,6 +166,7 @@ export class ConversationThreadWorkTools {
     private readonly trackWork?: (item: ThreadWorkTrack) => Promise<void>,
     /** The owner's assistant profile plan-approval setting; unreadable counts as not "never". */
     private readonly planApproval?: () => Promise<"always" | "large" | "never">,
+    private readonly stewards?: Pick<HostStewards, "list" | "runNow">,
   ) {}
 
   /** True only when the owner's assistant profile says epics need no plan approval. */
@@ -291,9 +301,13 @@ export class ConversationThreadWorkTools {
           ? (await this.epics.list()).filter(
               (item) => item.projectIds.length === 1 && item.projectIds[0] === principal.projectId,
             )
-          : (await this.automations.list()).filter(
-              (item) => item.projectId === principal.projectId,
-            );
+          : family === "stewards"
+            ? (await this.stewardPort().list()).filter(
+                (item) => item.projectId === principal.projectId,
+              )
+            : (await this.automations.list()).filter(
+                (item) => item.projectId === principal.projectId,
+              );
     // Review and errors must not reveal project state before scope admission.
     const rows = await qualify(read);
     await check();
@@ -302,7 +316,7 @@ export class ConversationThreadWorkTools {
       ? "reorder"
       : composed
         ? workRecordId(composed.draft.requestId)
-        : String(input.taskId ?? input.epicId ?? input.automationId ?? "");
+        : String(input.taskId ?? input.epicId ?? input.automationId ?? input.stewardId ?? "");
     // A reorder reviews exactly the listed tasks, in the requested order.
     const lookup = (items: typeof rows) =>
       reorder
@@ -342,7 +356,35 @@ export class ConversationThreadWorkTools {
       return result;
     }
     if (!creating && !current) throw new Error("Work is not wholly in this project.");
+    if (action === "tasks.notes.read") {
+      const result = await qualify(async () => {
+        if (!(await read()).some((item) => item.id === id))
+          throw new Error("Work is not wholly in this project.");
+        return this.tasks.readNotes(id, input.noteIds);
+      });
+      await check();
+      return result;
+    }
     if (reorder) assertReorderable(current as Task[], input.order);
+    // These two have no other version guard, so the caller's revision is mandatory.
+    if (
+      (action === "tasks.notes.resolve" || action === "stewards.runNow") &&
+      !Number.isSafeInteger(input.expectedUpdatedAt)
+    )
+      throw new Error("Work changed. Read it again.");
+    const note =
+      action === "tasks.notes.resolve"
+        ? (current as Task).reviewNotes?.find((item) => item.id === input.noteId)
+        : undefined;
+    if (action === "tasks.notes.resolve") {
+      if (!note) throw new Error("Review note not found.");
+      if (typeof input.resolved !== "boolean") throw new Error("Invalid review note status.");
+    }
+    if (action === "stewards.runNow") {
+      const steward = current as Awaited<ReturnType<HostStewards["list"]>>[number];
+      if (steward.autoMerge || steward.autoStart)
+        throw new Error("Use the owner UI for a steward that starts or merges work itself.");
+    }
     if (!requestId || requestId.length > 300)
       throw new Error("Global work mutations require a stable requestId.");
     // Validated before review so the owner sees the resolved pool model, and again at effect time.
@@ -396,8 +438,13 @@ export class ConversationThreadWorkTools {
           : {
               ...input,
               ...(reviewedExecution ? { execution: reviewedExecution } : {}),
+              ...(note ? { note: scrubRuntimeLogText(JSON.stringify(note), 4000) } : {}),
               projectId: principal.projectId,
-              current: current ?? null,
+              // Declined titles are history, not part of what a run does.
+              current:
+                action === "stewards.runNow"
+                  ? { ...(current as object), declined: undefined }
+                  : (current ?? null),
             },
         operationHash,
       },
@@ -461,6 +508,11 @@ export class ConversationThreadWorkTools {
     return result ?? { status: "completed", action, targetId: id };
   }
 
+  private stewardPort() {
+    if (!this.stewards) throw new Error("Stewards unavailable.");
+    return this.stewards;
+  }
+
   /** Routes the reviewed draft to the existing owners, as the `work.compose` RPC does. */
   private compose(draft: WorkDraft) {
     return composeWork(
@@ -490,6 +542,17 @@ export class ConversationThreadWorkTools {
     origin: WorkOrigin,
   ): Promise<unknown> {
     const exec = execution ? executionFields(execution) : {};
+    if (action === "stewards.runNow") {
+      const steward = await this.stewardPort().runNow(id);
+      return {
+        requested: true,
+        stewardId: id,
+        lastRunStatus: steward.lastRunStatus,
+        ...(steward.lastRunError
+          ? { lastRunError: scrubRuntimeLogText(steward.lastRunError, 2000) }
+          : {}),
+      };
+    }
     if (action.startsWith("tasks.")) {
       const task = current as Awaited<ReturnType<HostTasks["list"]>>[number] | undefined;
       if (action === "tasks.create") {
@@ -533,6 +596,8 @@ export class ConversationThreadWorkTools {
       if (action === "tasks.transfer")
         return this.tasks.transfer(id, String(input.targetProjectId), task.updatedAt);
       if (action === "tasks.review.recheck") return this.tasks.recheckReview(id);
+      if (action === "tasks.notes.resolve")
+        return this.tasks.resolveNote(id, input.noteId, input.resolved);
       if (action === "tasks.queue.pause") {
         if (task.status !== "queued" || task.sessionId || task.startedAt)
           throw new Error("Only a never-started queued task can be paused.");

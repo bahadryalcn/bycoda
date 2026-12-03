@@ -8,6 +8,7 @@ export const DEVICE_HUB_VERSION = "0.12.0";
 export const AGENT_DEVICE_VERSION = "0.21.23";
 /** Who holds a device or browser lease right now; absent when nobody does. */
 export const LeaseHolderSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("assistant-thread"), threadId: z.string().min(1) }),
   z.strictObject({ kind: z.literal("session"), sessionId: z.string() }),
   z.strictObject({ kind: z.literal("controller") }),
 ]);

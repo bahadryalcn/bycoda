@@ -1,6 +1,7 @@
 import { hostServerDispatchSource } from "../../scripts/checks/host-rpc-source-fixture.mjs";
 import { expect, it } from "vitest";
 import {
+  PROJECT_VOICE_DEVICE_ACTIONS,
   voiceGlobalToolAllowed,
   voiceThreadToolAllowed,
 } from "../../src/shared/model/voiceToolScope";
@@ -8,6 +9,13 @@ import { voiceToolCatalog } from "./voice-tools";
 import { conversationToolCatalog } from "../conversation/conversation-tools";
 import { VOICE_CAPABILITY_COVERAGE } from "./voice-capability-coverage";
 import { MANAGEMENT_CONVERSATION_TOOLS } from "../conversation/conversation-management-tools";
+
+it("covers project device effects and their control and result tools", () => {
+  expect(VOICE_CAPABILITY_COVERAGE.devices?.tools).toEqual([
+    "devices.list",
+    ...PROJECT_VOICE_DEVICE_ACTIONS,
+  ]);
+});
 it("requires an explicit coverage or owner-boundary decision for every Host RPC family", () => {
   const source = hostServerDispatchSource();
   const families = [

@@ -767,13 +767,14 @@ export function createAssistantNativeRuntime(
     id: string,
     threadId: string,
     authorized: () => Promise<boolean>,
+    targetDeviceHash?: string,
   ) => {
     const project = await dependencies.engine.store.project(id);
     for (let offset = 0; offset < 1000; offset += 100) {
       const page = (await dependencies.conversationDesktop.callAssistantThread(
         "organization.read",
         { offset, limit: 100 },
-        { threadId, environmentId: dependencies.engine.store.environmentId },
+        { threadId, environmentId: dependencies.engine.store.environmentId, targetDeviceHash },
         authorized,
       )) as { items?: Array<{ cwd?: string }>; nextOffset?: number | null };
       if (!Array.isArray(page.items)) return false;
@@ -786,7 +787,8 @@ export function createAssistantNativeRuntime(
     id: string,
     threadId: string,
     admission: import("../assistant/management/assistant-management-turn").RoomManagementAdmission,
-  ) => visibleProjectForThread(id, threadId, admission.authorized);
+    targetDeviceHash?: string,
+  ) => visibleProjectForThread(id, threadId, admission.authorized, targetDeviceHash);
   return {
     executeAccountSocial,
     visibilityFence,

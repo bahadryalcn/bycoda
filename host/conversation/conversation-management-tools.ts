@@ -240,14 +240,24 @@ export type ManagementReceipt = {
   signature: string;
   targetDigest?: string;
   state: "pending" | "completed" | "failed" | "uncertain";
-  /** Set when no prompt was shown: Full access, Operator or native standing consent admitted it. */
+  /**
+   * Set when no prompt was shown: Full access, Operator, a message within the sender's own
+   * access, or native standing consent admitted it.
+   */
   approvedBy?: ManagementApprovedBy;
   result?: unknown;
   error?: string;
 };
-export type ManagementApprovedBy = "sessionFullAccess" | "sessionOperator" | "standingConsent";
+export type ManagementApprovedBy =
+  | "sessionFullAccess"
+  | "sessionOperator"
+  | "sessionAccess"
+  | "standingConsent";
 const approvedByValue = (value: unknown): ManagementApprovedBy | undefined =>
-  value === "sessionFullAccess" || value === "sessionOperator" || value === "standingConsent"
+  value === "sessionFullAccess" ||
+  value === "sessionOperator" ||
+  value === "sessionAccess" ||
+  value === "standingConsent"
     ? value
     : undefined;
 export type GlobalManagementPrincipal = {

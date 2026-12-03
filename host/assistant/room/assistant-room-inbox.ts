@@ -5,8 +5,8 @@ import { roomOperationInput } from "./assistant-room-operation-input";
 export type RoomInboxSource = {
   environmentId: string;
   threadId: string;
-  projectId: string;
-  projectCwd: string;
+  projectId?: string;
+  projectCwd?: string;
   deviceHash: string;
 };
 type Receipt = {
@@ -65,7 +65,12 @@ export class AssistantRoomInbox {
   ) {
     if (
       !actions.has(action) ||
-      Object.values(source).some((value) => !value) ||
+      !source.environmentId ||
+      !source.threadId ||
+      !source.deviceHash ||
+      (source.projectId === undefined) !== (source.projectCwd === undefined) ||
+      source.projectId === "" ||
+      source.projectCwd === "" ||
       !(await authorized())
     )
       throw new Error("Room Inbox source unavailable.");
@@ -102,7 +107,7 @@ export class AssistantRoomInbox {
           requestId,
           provider: receipt.provider,
           accountProof: proof,
-          operation: { action: "source-check", cwd: source.projectCwd },
+          operation: { action: "source-check", cwd: source.projectCwd ?? "" },
         },
         source,
         authorized,
@@ -137,15 +142,18 @@ export class AssistantRoomInbox {
       throw new Error("Choose the GitHub or Jira provider for this Room request.");
     if (direct && input.accountProof !== undefined)
       throw new Error("This Room Inbox request takes no accountProof.");
+    const projectId = source.projectId ?? "room-global";
+    const cwd = source.projectCwd ?? "";
+    const board = direct?.startsWith("jira-") === true;
     const operation = parseRemoteInboxOperation(
       direct === "providers"
         ? { action: "providers" }
         : direct
-          ? { ...input, projectId: source.projectId, action: direct }
+          ? { ...input, projectId, action: direct }
           : {
               ...input,
-              ...(item ? { item: { ...item, projectPath: source.projectCwd } } : {}),
-              projectId: source.projectId,
+              ...(item ? { item: { ...item, projectPath: cwd } } : {}),
+              ...(source.projectId || item ? { projectId } : {}),
               action:
                 action === "inbox.providers.list"
                   ? "list"
@@ -165,7 +173,7 @@ export class AssistantRoomInbox {
                   }
                 : {}),
             },
-      [{ id: source.projectId, cwd: source.projectCwd }],
+      source.projectId || item || board ? [{ id: projectId, cwd }] : [],
     );
     const accountProof = typeof input.accountProof === "string" ? input.accountProof : undefined;
     if (!direct && action !== "inbox.providers.list" && !accountProof)
@@ -203,18 +211,29 @@ export class AssistantRoomInbox {
         source: { ...source },
         provider,
         ...(accountProof ? { accountProof } : {}),
-        ...(direct ? { direct: true as const } : {}),
+        ...(direct && (source.projectId || !board) ? { direct: true as const } : {}),
         state: "pending",
       };
       await this.ports.write(key, receipt);
       try {
         if (!(await authorized())) throw new Error("Room Inbox authority changed.");
-        const result = await this.ports.execute(
+        let result = await this.ports.execute(
           { requestId: originalId, provider, operation, ...(accountProof ? { accountProof } : {}) },
           source,
           authorized,
         );
         if (!(await authorized())) throw new Error("Room Inbox authority changed.");
+        if (board && !source.projectId) {
+          const output = result as { accountProof?: unknown; result?: unknown } | undefined;
+          if (
+            typeof output?.accountProof !== "string" ||
+            !output.accountProof ||
+            output.result === undefined
+          )
+            throw new Error("Room Jira board source proof is unavailable.");
+          receipt.accountProof = output.accountProof;
+          result = output.result;
+        }
         const completed: Receipt = { ...receipt, state: "completed", result };
         await this.ports.write(key, completed);
         return { requestId: originalId, state: "completed", result };

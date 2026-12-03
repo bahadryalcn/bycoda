@@ -39,18 +39,18 @@ pub(crate) fn ask_window_checked(
 ) -> bool {
     ask(app, window, Source::default(), prompt, check).unwrap_or(false)
 }
-/// Like `ask_window_checked` for a Room operation: the request names its Room and project.
+/// Like `ask_window_checked` for a Room operation, with an optional project.
 pub(crate) fn ask_room_checked(
     app: &AppHandle,
     window: &WebviewWindow,
     thread: &str,
-    cwd: &str,
+    cwd: Option<&str>,
     prompt: Prompt<'_>,
     check: impl Fn() -> Result<(), String>,
 ) -> bool {
     let source = Source {
         thread: Some(thread),
-        cwd: Some(cwd),
+        cwd,
         ..Source::default()
     };
     ask(app, window, source, prompt, check).unwrap_or(false)

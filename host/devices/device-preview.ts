@@ -33,6 +33,7 @@ export class DevicePreviews {
     input: PreviewInput,
     owner: string,
     authorized: () => boolean | Promise<boolean> = () => true,
+    control?: { owner: string; signal: AbortSignal },
   ) {
     expoPreviewUrl(input.url);
     this.expireSettled();
@@ -107,7 +108,7 @@ export class DevicePreviews {
       );
     });
     this.outsideScope(() => {
-      const running = this.run(job, acceptedInput);
+      const running = this.run(job, acceptedInput, control);
       this.work.add(running);
       void running.finally(() => this.work.delete(running)).catch(() => {});
     });
@@ -217,13 +218,19 @@ export class DevicePreviews {
     this.disposed = true;
     await Promise.allSettled(this.work);
   }
-  private async run(job: Preview, input: PreviewInput) {
+  private async run(
+    job: Preview,
+    input: PreviewInput,
+    control?: { owner: string; signal: AbortSignal },
+  ) {
     job.state = "running";
-    const owner = `preview:${job.id}`;
+    const owner = control?.owner ?? `preview:${job.id}`;
+    const reservation = control && new AbortController();
+    const signal = control && reservation && AbortSignal.any([control.signal, reservation.signal]);
     const live = async () => !this.disposed && !!(await this.authorizations.get(job.id)?.());
     let leaseId: string | undefined;
     try {
-      const lease = await this.host.control.claim(input.deviceId, owner, job.id, live);
+      const lease = await this.host.control.claim(input.deviceId, owner, job.id, live, signal);
       leaseId = lease.leaseId;
       await this.host.control.execute(
         input.deviceId,
@@ -251,7 +258,9 @@ export class DevicePreviews {
         if (!leaseId) this.settledAt.set(job.id, this.now());
       }
     } finally {
-      if (leaseId) await this.host.control.release(input.deviceId, owner, leaseId).catch(() => {});
+      if (reservation) reservation.abort();
+      else if (leaseId)
+        await this.host.control.release(input.deviceId, owner, leaseId).catch(() => {});
       job.updatedAt = new Date().toISOString();
     }
   }

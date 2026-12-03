@@ -86,6 +86,7 @@ import {
   cardContext,
   cardRequest,
   messageSkillText,
+  withAgentSender,
   withInboxAsk,
 } from "./sessions/message-context";
 import { isEditTool } from "../src/integrations/harness/core/preview";
@@ -3295,7 +3296,7 @@ export class HostEngine {
                 owner !== undefined
                   ? expandOwnerCommand(owner.text, turnIntent, value.session.harness)
                   : command.type === "send"
-                    ? (ciContext ?? command.text)
+                    ? withAgentSender(this.messageAuthors.getStore(), ciContext ?? command.text)
                     : "";
               const cards =
                 command.type === "send"
@@ -4816,7 +4817,7 @@ export class HostEngine {
       const steerText = ownerText ? messageSkillText(row.text) : "";
       const sentText = ownerText
         ? expandOwnerCommand(row.text, row.intent, session.harness)
-        : row.text;
+        : withAgentSender(row.author, row.text);
       const nativeCommand = ownerText ? await hostProviderCommand(sentText, session) : "no";
       // Its own send refuses it with the reason, before anything runs.
       if (nativeCommand !== "no" && extractChatCitations(row.text).citations.length)

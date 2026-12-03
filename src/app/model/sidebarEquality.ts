@@ -54,6 +54,7 @@ function sessionSummaryEqual(a: SessionSummary, b: SessionSummary): boolean {
     a.automationId === b.automationId &&
     plainEqual(a.delegationParent, b.delegationParent) &&
     plainEqual(a.backgroundOwner, b.backgroundOwner) &&
+    a.startedBy === b.startedBy &&
     plainEqual(a.linkedWorkItem, b.linkedWorkItem) &&
     plainEqual(a.orchestration, b.orchestration)
   );

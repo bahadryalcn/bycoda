@@ -100,7 +100,6 @@ import {
   voiceJobReviewClosedUpdate,
   voiceJobReviewExpiry,
 } from "./companion/voiceJobReviewTimeout";
-import { voiceActionLabel } from "./VoiceToolActivityPanel";
 import { voiceTitledError } from "./companion/VoiceErrorNotice";
 import { sharedVoiceWorkLedger, type VoiceWorkEntry } from "../model/voiceWorkLedger";
 import { recordVoiceWork, runVoiceWork, voiceWorkCall } from "../model/voiceWorkGuard";
@@ -154,7 +153,7 @@ import {
 import { voiceUsageReportOf } from "../model/voiceWorkspaceUsage";
 import type { UsageReport } from "../../usage/public/usageReport";
 import type { useVoiceWorkspaceActions } from "../../../app/workspace/bridges/useVoiceWorkspaceActions";
-import { voiceVisualState } from "../model/voiceVisualState";
+import { voiceVisualState, type VoiceCallPhase } from "../model/voiceVisualState";
 import { voiceWorkText } from "../model/voiceWork";
 import {
   voiceCarriedWorkSpeech,
@@ -400,9 +399,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     () => (conversationActive ? claimVoiceConversationActivity() : undefined),
     [conversationActive],
   );
-  const [phase, setPhase] = useState<"listening" | "speaking" | "transcribing" | "replying">(
-    "listening",
-  );
+  const [phase, setPhase] = useState<VoiceCallPhase>("listening");
   const [pinned, setPinned] = useState<string | null>(null);
   const [globalScope, setGlobalScope] = useState(() => {
     try {
@@ -2597,150 +2594,157 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     rememberTurn("user", text);
     ownerSpeech.current = text;
     carryWork(text);
-    let acceptedScope: VoiceHistoryScope | undefined;
-    try {
-      acceptedScope = (await turnHistory.current)?.scope;
-    } catch (cause) {
-      historyLoadFailed(cause);
-    }
-    if (generation.current !== epoch || binding.sequence !== sequence.current) return;
-    if (activeHistoryBinding.current?.current && !activeHistoryBinding.current.current()) return;
-    if (consumeOwnerRule(text)) return;
-    const session =
-      findSession(binding.sessionId) ??
-      (latest.current.workspace ? latest.current.assistantSession : undefined);
-    if (!session) {
-      setError(t("Select a session and speak again."));
-      return;
-    }
-    setTranscript(text);
-    setError("");
     setPhase("replying");
     const controller = new AbortController();
     sideRequest.current?.abort();
     sideRequest.current = controller;
-    const acceptedTarget = (binding as CapturedSpeechBinding)[speechTarget];
-    const historyKey = latest.current.workspace
-      ? (acceptedTarget?.globalScope ?? scopeRef.current)
-        ? "global"
-        : (acceptedTarget?.projectPath ?? session.cwd)
-      : session.id;
-    const exchanges = acceptedScope
-      ? (history.current.get(historyKey) ?? []).filter((entry) =>
-          voiceHistoryMessageVisible(entry, acceptedScope!),
-        )
-      : [];
-    let promptExchanges = exchanges.map(({ role, text }) => ({ role, text }));
-    let verifiedContext: unknown;
-    if (latest.current.workspace && !activeHistoryBinding.current?.remote) {
-      retainCausalGeneration(
-        new VoiceCausalGeneration(
-          [],
-          false,
-          () =>
-            generation.current === epoch &&
-            binding.sequence === sequence.current &&
-            !controller.signal.aborted &&
-            voiceDisclosureCurrent(),
-          reportContextFailure,
-        ),
-      );
-      void causalGeneration.current?.invalidate("unverified-seed");
-      promptExchanges = [];
-      verifiedContext = {
-        scope: acceptedTarget?.globalScope ? "global" : "project",
-        historyAvailable: false,
-      };
-      const captured = activeHistoryBinding.current;
+    let sessionToWarm: Session | undefined;
+    try {
+      let acceptedScope: VoiceHistoryScope | undefined;
       try {
-        if (!captured || !transcriptStore.current)
-          throw new Error("Conversation history is unavailable.");
-        const owner = await transcriptStore.current.ownerReceipt();
-        const stored = await captured.request({
-          op: "threads.messages",
-          threadId: owner.message.threadId,
-          limit: 6,
-        });
-        if (
-          controller.signal.aborted ||
-          generation.current !== epoch ||
-          binding.sequence !== sequence.current
-        )
-          return;
-        const seed = (stored.messages ?? []).filter(
-          (message) =>
-            message.id !== owner.message.id &&
-            acceptedScope &&
-            voiceHistoryMessageVisible(message, acceptedScope),
-        );
-        const summary =
-          acceptedScope && stored.thread?.id === owner.message.threadId
-            ? voiceThreadSummary(stored.thread, acceptedScope)
-            : undefined;
-        const causal = new VoiceCausalGeneration(
-          seed.map((message) => message.id),
-          !!summary,
-          () =>
-            generation.current === epoch &&
-            binding.sequence === sequence.current &&
-            !controller.signal.aborted &&
-            voiceDisclosureCurrent(),
-          reportContextFailure,
-          undefined,
-          summary?.proofId,
-        );
-        retainCausalGeneration(causal);
-        await causal.accept(captured, Promise.resolve(owner), text);
-        const context = await causal.context();
-        verifiedContext =
-          context?.status === "known"
-            ? {
-                scope: acceptedTarget?.globalScope ? "global" : "project",
-                threadId: context.threadId,
-                projectIds: context.projectIds,
-              }
-            : {
-                scope: acceptedTarget?.globalScope ? "global" : "project",
-                historyAvailable: false,
-              };
-        // These are the exact canonical records actually sent to this isolated call.
-        promptExchanges = withVoiceSessionBoundary(
-          voiceThreadSeed(summary && stored.thread ? stored.thread : { summary: "" }, seed),
-          seed,
-        ).map(({ role, text }) => ({ role, text }));
+        acceptedScope = (await turnHistory.current)?.scope;
       } catch (cause) {
-        reportContextFailure(cause);
+        historyLoadFailed(cause);
       }
-    }
-    if (
-      controller.signal.aborted ||
-      generation.current !== epoch ||
-      binding.sequence !== sequence.current
-    )
-      return;
-    if (!voiceDisclosureCurrent() || (acceptedScope && !acceptedScope.current())) {
-      stopCapture("ready", true);
-      return;
-    }
-    // Accepted speech is context even if a correction supersedes its pending
-    // model reply. Keep the current utterance out of its own previous exchanges.
-    const contributorIds = acceptedScope?.complete ? acceptedScope.projectIds : undefined;
-    history.current.set(
-      historyKey,
-      [...exchanges, { role: "user", text, projectIds: contributorIds }].slice(-12),
-    );
-    const recordResponse = (entry: {
-      role: string;
-      text: string;
-      projectIds?: readonly string[];
-    }) => {
-      entry.projectIds = contributorIds;
+      if (
+        controller.signal.aborted ||
+        generation.current !== epoch ||
+        binding.sequence !== sequence.current
+      )
+        return;
+      if (activeHistoryBinding.current?.current && !activeHistoryBinding.current.current()) return;
+      if (consumeOwnerRule(text)) return;
+      const session =
+        findSession(binding.sessionId) ??
+        (latest.current.workspace ? latest.current.assistantSession : undefined);
+      if (!session) {
+        setError(t("Select a session and speak again."));
+        return;
+      }
+      sessionToWarm = session;
+      setTranscript(text);
+      setError("");
+      const acceptedTarget = (binding as CapturedSpeechBinding)[speechTarget];
+      const historyKey = latest.current.workspace
+        ? (acceptedTarget?.globalScope ?? scopeRef.current)
+          ? "global"
+          : (acceptedTarget?.projectPath ?? session.cwd)
+        : session.id;
+      const exchanges = acceptedScope
+        ? (history.current.get(historyKey) ?? []).filter((entry) =>
+            voiceHistoryMessageVisible(entry, acceptedScope!),
+          )
+        : [];
+      let promptExchanges = exchanges.map(({ role, text }) => ({ role, text }));
+      let verifiedContext: unknown;
+      if (latest.current.workspace && !activeHistoryBinding.current?.remote) {
+        retainCausalGeneration(
+          new VoiceCausalGeneration(
+            [],
+            false,
+            () =>
+              generation.current === epoch &&
+              binding.sequence === sequence.current &&
+              !controller.signal.aborted &&
+              voiceDisclosureCurrent(),
+            reportContextFailure,
+          ),
+        );
+        void causalGeneration.current?.invalidate("unverified-seed");
+        promptExchanges = [];
+        verifiedContext = {
+          scope: acceptedTarget?.globalScope ? "global" : "project",
+          historyAvailable: false,
+        };
+        const captured = activeHistoryBinding.current;
+        try {
+          if (!captured || !transcriptStore.current)
+            throw new Error("Conversation history is unavailable.");
+          const owner = await transcriptStore.current.ownerReceipt();
+          const stored = await captured.request({
+            op: "threads.messages",
+            threadId: owner.message.threadId,
+            limit: 6,
+          });
+          if (
+            controller.signal.aborted ||
+            generation.current !== epoch ||
+            binding.sequence !== sequence.current
+          )
+            return;
+          const seed = (stored.messages ?? []).filter(
+            (message) =>
+              message.id !== owner.message.id &&
+              acceptedScope &&
+              voiceHistoryMessageVisible(message, acceptedScope),
+          );
+          const summary =
+            acceptedScope && stored.thread?.id === owner.message.threadId
+              ? voiceThreadSummary(stored.thread, acceptedScope)
+              : undefined;
+          const causal = new VoiceCausalGeneration(
+            seed.map((message) => message.id),
+            !!summary,
+            () =>
+              generation.current === epoch &&
+              binding.sequence === sequence.current &&
+              !controller.signal.aborted &&
+              voiceDisclosureCurrent(),
+            reportContextFailure,
+            undefined,
+            summary?.proofId,
+          );
+          retainCausalGeneration(causal);
+          await causal.accept(captured, Promise.resolve(owner), text);
+          const context = await causal.context();
+          verifiedContext =
+            context?.status === "known"
+              ? {
+                  scope: acceptedTarget?.globalScope ? "global" : "project",
+                  threadId: context.threadId,
+                  projectIds: context.projectIds,
+                }
+              : {
+                  scope: acceptedTarget?.globalScope ? "global" : "project",
+                  historyAvailable: false,
+                };
+          // These are the exact canonical records actually sent to this isolated call.
+          promptExchanges = withVoiceSessionBoundary(
+            voiceThreadSeed(summary && stored.thread ? stored.thread : { summary: "" }, seed),
+            seed,
+          ).map(({ role, text }) => ({ role, text }));
+        } catch (cause) {
+          reportContextFailure(cause);
+        }
+      }
+      if (
+        controller.signal.aborted ||
+        generation.current !== epoch ||
+        binding.sequence !== sequence.current
+      )
+        return;
+      if (!voiceDisclosureCurrent() || (acceptedScope && !acceptedScope.current())) {
+        stopCapture("ready", true);
+        return;
+      }
+      // Accepted speech is context even if a correction supersedes its pending
+      // model reply. Keep the current utterance out of its own previous exchanges.
+      const contributorIds = acceptedScope?.complete ? acceptedScope.projectIds : undefined;
       history.current.set(
         historyKey,
-        [...(history.current.get(historyKey) ?? []), entry].slice(-12),
+        [...exchanges, { role: "user", text, projectIds: contributorIds }].slice(-12),
       );
-    };
-    try {
+      const recordResponse = (entry: {
+        role: string;
+        text: string;
+        projectIds?: readonly string[];
+      }) => {
+        entry.projectIds = contributorIds;
+        history.current.set(
+          historyKey,
+          [...(history.current.get(historyKey) ?? []), entry].slice(-12),
+        );
+      };
       if (latest.current.workspace) {
         const immediate = immediateVoiceDecision(text, session);
         if (immediate?.action === "silence") {
@@ -2929,13 +2933,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       if (!controller.signal.aborted && generation.current === epoch)
         setError(voiceError(cause, t("The voice request failed.")));
     } finally {
-      transcriptStore.current?.finish();
       if (sideRequest.current === controller) {
+        transcriptStore.current?.finish();
         sideRequest.current = null;
         if (generation.current === epoch) setPhase("listening");
       }
       // A reply consumes the warm provider process; prepare the next one now.
-      if (generation.current === epoch) void warmVoiceReply(session);
+      if (sessionToWarm && generation.current === epoch) void warmVoiceReply(sessionToWarm);
     }
   }
   function thisController() {
@@ -4408,10 +4412,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
             ),
       )
     : [];
-  const runningTool = [...visibleToolActivities]
-    .reverse()
-    .find((entry) => entry.state === "running");
-  // The overlay window mirrors this text, so it shows the same waiting and tool states.
+  // The overlay window mirrors the same call and owner-wait status.
   const statusText = voiceStatusText({
     status,
     muted,
@@ -4421,9 +4422,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
     realtime: !!realtime,
     waitingOwner:
       choice && bodyVisible ? "question" : jobReview && jobReviewVisible ? "review" : undefined,
-    tool: runningTool
-      ? { name: voiceActionLabel(runningTool.name), target: runningTool.target }
-      : undefined,
   });
   const workEntries = useVoiceWorkEntries(ledger);
   const visibleWork = bodyVisible ? workEntries.filter(voiceWorkVisible) : [];
@@ -4740,7 +4738,6 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       <VoiceCompanionView
         compact={compact}
         status={status}
-        phase={phase}
         handle={fullScreen ? null : handle}
         headerDrag={fullScreen ? undefined : panelDrag.header}
         resize={fullScreen ? null : <VoicePanelResize panel={panel} onPosition={setPosition} />}

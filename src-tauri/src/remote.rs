@@ -859,6 +859,20 @@ fn rpc_exchange(
         if denied {
             return Err(rejection(Some(error)));
         }
+        // Desktop voice still classifies definitive refusals at the string IPC boundary.
+        if method == "voice.tools.call" && value.get("delivery").is_none() {
+            if let Some(
+                code @ ("VOICE_TOOL_UNKNOWN"
+                | "VOICE_TOOL_INVALID_PARAMS"
+                | "DESKTOP_RELAY_TIMEOUT"
+                | "DESKTOP_RELAY_BUSY"
+                | "EPIC_MISSING"
+                | "INTENT_REFUSED"),
+            ) = value.get("code").and_then(Value::as_str)
+            {
+                return Err(format!("Host rejected request: [{code}] {error}"));
+            }
+        }
         if let Some(
             code @ ("HOST_STOPPING"
             | "HOST_RPC_DEADLINE"

@@ -14,7 +14,12 @@ import { socialAuthorizationScope } from "../social/social-tools";
 import { AGENT_TOOL_SCHEMAS } from "../delegation/tools";
 import { LIVE_STREAM_CONVERSATION_TOOLS } from "../live-stream/tools";
 import { PULL_REQUEST_WATCH_TOOLS } from "../pull-request-watch/pull-request-watch-tools";
-import { EXTERNAL_MCP_TOOLS } from "./conversation-external-mcp-tools";
+import { SESSION_START_TOOLS } from "./conversation-session-start";
+import {
+  EXTERNAL_MCP_TOOLS,
+  MCP_CONNECTION_TOOLS,
+  MCP_SIGN_IN_TOOLS,
+} from "./conversation-external-mcp-tools";
 import { HEADLESS_TOOLS } from "../headless/headless-tools";
 import {
   BYCODA_HUB_SEARCH as HUB_SEARCH,
@@ -229,6 +234,7 @@ const CONVERSATION_ACTIONS = new Set(
 );
 CONVERSATION_ACTIONS.add("browser.preview");
 CONVERSATION_ACTIONS.add("models.pool.list");
+CONVERSATION_ACTIONS.add("sessions.projects.list");
 for (const action of [
   "devices.control.status",
   "devices.control.claim",
@@ -240,6 +246,9 @@ for (const action of [
 for (const action of Object.keys(MANAGEMENT_CONVERSATION_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(PULL_REQUEST_WATCH_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of Object.keys(EXTERNAL_MCP_TOOLS)) CONVERSATION_ACTIONS.add(action);
+for (const action of Object.keys(MCP_SIGN_IN_TOOLS)) CONVERSATION_ACTIONS.add(action);
+for (const action of Object.keys(MCP_CONNECTION_TOOLS)) CONVERSATION_ACTIONS.add(action);
+for (const action of Object.keys(SESSION_START_TOOLS)) CONVERSATION_ACTIONS.add(action);
 for (const action of [
   ...Object.keys(ROOM_NOTEBOOK_TOOLS),
   ...Object.keys(ROOM_WORKSPACE_TOOLS),
@@ -408,6 +417,8 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
   if (action === "visuals.render") return ["presentation"];
   if (action === "visuals.applyBackground") return ["presentation", "local-state"];
   if (action === "visuals.saveBackground") return ["local-state"];
+  // Opens the provider's page for the owner; a finished sign-in is kept on the Host.
+  if (action === "mcp.signIn") return ["presentation", "local-state"];
   if (
     [
       "desktop.act",
@@ -447,7 +458,7 @@ function effectFor(group: ManagedToolGroup, action: string, read: boolean): Tool
   if (/^liveStream\.(start|stop|demo|obsSetup)$/.test(action)) return ["execution", "local-state"];
   if (/^inbox\.(comment|review|prAction)$/.test(action)) return ["external-write"];
   if (
-    /^(agents\.(delegate|consult|reply|cancel)|devServers\.(start|stop|restart|kill)|images\.generate|terminals\.(write|interrupt|close|create)|devices\.(start|boot|action|preview)|tasks\.(start|retry|stop|review\.recheck)|crews\.(start|assign|member\.ask|respond|answer|stop)|automations\.(runNow|stopRun)|stewards\.(runNow|stopRun)|logs\.monitors\.(start|stop)|epics\.(create|replan|cancel)|browser\.recording\.(start|stop))$/.test(
+    /^(agents\.(delegate|consult|reply|cancel)|sessions\.(start|message)|devServers\.(start|stop|restart|kill)|images\.generate|terminals\.(write|interrupt|close|create)|devices\.(start|boot|action|preview)|tasks\.(start|retry|stop|review\.recheck)|crews\.(start|assign|member\.ask|respond|answer|stop)|automations\.(runNow|stopRun)|stewards\.(runNow|stopRun)|logs\.monitors\.(start|stop)|epics\.(create|replan|cancel)|browser\.recording\.(start|stop))$/.test(
       action,
     )
   )
@@ -562,6 +573,9 @@ export function createManagedToolCatalog(
       if (action === "crews.agent.save") readback = ["crews.agent.get"];
       if (action === "liveStream.goLive" || action === "liveStream.endLive")
         readback = ["liveStream.liveStatus"];
+      if (action === "mcp.apply" || action === "mcp.setEnabled") readback = ["mcp.list"];
+      if (action === "sessions.start" || action === "sessions.message")
+        readback = ["sessions.read"];
       const effects = supported ? effectFor(group, action, read) : [];
       const requirement: ManagedTool["authorization"]["requirement"] =
         group === "social" &&
@@ -575,6 +589,8 @@ export function createManagedToolCatalog(
                   "tasks.notes.resolve",
                   "liveStream.obsStream",
                   "liveStream.goLive",
+                  "mcp.apply",
+                  "mcp.setEnabled",
                 ].includes(action))
             ? "native-owner-approval"
             : group === "conversation" && action === "secrets.request"
@@ -583,7 +599,7 @@ export function createManagedToolCatalog(
                 ? "owner-approved-plan"
                 : "existing-host-gates";
       const presentation: ManagedTool["presentation"] =
-        action === "devServers.openExternal"
+        action === "devServers.openExternal" || action === "mcp.signIn"
           ? "system-browser"
           : action === "visuals.render"
             ? "inline"

@@ -58,27 +58,31 @@ export function SessionProviderTimeline({
     sessionModel,
   );
   const activeModel = recordedModel ?? savedModel;
-  const modelDetail =
-    activeModel && activeModel !== HARNESS_TITLE[history.activeHarness]
-      ? ` · ${activeModel}`
-      : null;
   return (
     <div className="mt-2">
       <Text as="p" size="caption" weight="medium">
         {t("Providers")}
       </Text>
       <ol className="mt-1 grid gap-0.5">
-        {[...stagesOf(history)].reverse().map((harness, index) => (
-          <li key={index} className="flex min-w-0 items-center gap-1.5">
-            <span className="inline-flex" data-provider-active={index === 0 ? "true" : "false"}>
-              <HarnessIcon harness={harness} size="md" />
-            </span>
-            <Text size="caption" weight={index === 0 ? "medium" : undefined}>
-              {HARNESS_TITLE[harness]}
-              {index === 0 ? modelDetail : null}
-            </Text>
-          </li>
-        ))}
+        {[...stagesOf(history)].reverse().map((harness, index) => {
+          // The current provider shows its model in place of its name; the icon already shows
+          // the provider and keeps its name for screen readers.
+          const model = index === 0 ? activeModel : undefined;
+          return (
+            <li key={index} className="flex min-w-0 items-center gap-1.5">
+              <span
+                className="inline-flex"
+                data-provider-active={index === 0 ? "true" : "false"}
+                {...(model ? { role: "img", "aria-label": HARNESS_TITLE[harness] } : {})}
+              >
+                <HarnessIcon harness={harness} size="md" />
+              </span>
+              <Text size="caption" weight={index === 0 ? "medium" : undefined}>
+                {model ?? HARNESS_TITLE[harness]}
+              </Text>
+            </li>
+          );
+        })}
       </ol>
     </div>
   );

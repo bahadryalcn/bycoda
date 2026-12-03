@@ -1,5 +1,8 @@
 import { expect, it } from "vitest";
-import { voiceGlobalToolAllowed } from "../../src/shared/model/voiceToolScope";
+import {
+  PROJECT_VOICE_DEVICE_ACTIONS,
+  voiceGlobalToolAllowed,
+} from "../../src/shared/model/voiceToolScope";
 import { roomManagementToolAllowed } from "../assistant/management/assistant-management-dispatch";
 import { isRoomOnlyConversationAction } from "../conversation/conversation-tools";
 import { voiceToolsForScope } from "./voice-tool-scope";
@@ -34,6 +37,7 @@ it("lists exactly the Room-callable tools for a project thread", () => {
 });
 
 const OPENED_PROJECT_TOOLS = [
+  ...PROJECT_VOICE_DEVICE_ACTIONS,
   "git.index",
   "git.fileDiff",
   "git.branches",
@@ -49,6 +53,11 @@ const OPENED_PROJECT_TOOLS = [
   "tasks.review.recheck",
   "tasks.reorder",
   "crews.answer",
+  "tasks.notes.read",
+  "stewards.list",
+  "stewards.get",
+  "stewards.runNow",
+  "tasks.notes.resolve",
 ];
 it("lists the newly opened reads and reviewed writes for a project thread and marks them for the global thread", () => {
   const project = ids(voiceToolsForScope({ projectId: "project", threadId: "thread" }));
@@ -111,7 +120,7 @@ it("keeps desktop-relay, per-session and approval-bypass tools out of Room scope
     "browser.annotation.start",
     "ui.workspace.open",
     "ui.tools.open",
-    "tasks.notes.resolve",
+    "stewards.update",
     "crews.respond",
   ]) {
     expect(project, action).not.toContain(`conversation:${action}`);
@@ -176,6 +185,46 @@ it("keeps request ids stable for status and cancel and Host-assigned for runs", 
     roomManagementInput("conversation", "commands.run.status", { requestId: "room-0" }, "room-9")
       .requestId,
   ).toBe("room-0");
+});
+
+it("lists MCP tools without a project and Inbox tools marked for an explicit one", () => {
+  const global = voiceToolsForScope({ threadId: "thread" });
+  const project = ids(voiceToolsForScope({ projectId: "project", threadId: "thread" }));
+  for (const action of [
+    "mcp.servers.list",
+    "mcp.servers.describe",
+    "mcp.tools.call",
+    "mcp.list",
+    "mcp.apply",
+    "mcp.setEnabled",
+    "mcp.signIn",
+  ]) {
+    const tool = global.find((item) => item.action === action);
+    expect(tool, action).toBeDefined();
+    expect(tool, action).not.toHaveProperty("requiresProject");
+    expect(project, action).toContain(`conversation:${action}`);
+    expect(roomManagementToolAllowed("conversation", action), action).toBe(true);
+    expect(roomManagementToolAllowed("conversation", action, "project"), action).toBe(true);
+  }
+  for (const action of ["inbox.list", "inbox.providers.list", "inbox.comment", "inbox.jira.move"]) {
+    const tool = global.find((item) => item.action === action);
+    expect(tool, action).toBeDefined();
+    expect(tool, action).not.toHaveProperty("requiresProject");
+    expect(roomManagementToolAllowed("conversation", action), action).toBe(true);
+    expect(roomManagementToolAllowed("conversation", action, "project"), action).toBe(true);
+  }
+});
+
+it("lists the Host-wide reads for a global and a project thread", () => {
+  for (const action of ["host.limits.status", "shell.profiles"]) {
+    for (const scope of [{ threadId: "thread" }, { projectId: "project", threadId: "thread" }]) {
+      const tool = voiceToolsForScope(scope).find((item) => item.action === action);
+      expect(tool, action).toBeDefined();
+      expect(tool, action).not.toHaveProperty("requiresProject");
+    }
+    expect(roomManagementToolAllowed("conversation", action), action).toBe(true);
+    expect(roomManagementToolAllowed("conversation", action, "project"), action).toBe(true);
+  }
 });
 
 it("lists the read-only tools.selfCheck for a global and a project thread", () => {

@@ -21,13 +21,36 @@ export class VoiceToolError extends Error {
   }
 }
 
-/**
- * The text a client sees for a failure that is known to have changed nothing: the error did not
- * reach the effect (`preEffect`) or the action only reads. The bracketed code lets the voice
- * runtime report `failed` instead of `uncertain`; any other failure keeps its plain message.
- */
-export function voiceToolFailureText(error: unknown, readOnly: boolean): string | undefined {
+/** A definitive failure requires a pre-effect refusal or a read-only action. */
+export function voiceToolFailure(error: unknown, readOnly: boolean) {
   return error instanceof VoiceToolError && (error.preEffect || readOnly)
-    ? `[${error.code}] ${error.message}`
+    ? voiceToolErrorDetails(error)
     : undefined;
+}
+
+/** Retain recovery details while keeping diagnostic metadata out of the spoken message. */
+export function voiceToolErrorDetails(error: unknown) {
+  const message = error instanceof Error ? error.message.trim() : "";
+  const legacy = /^(?:Host rejected request:\s*)?(?:\[([A-Z][A-Z0-9_]{1,63})\]\s*)?/u.exec(message);
+  const code =
+    error instanceof Error &&
+    "code" in error &&
+    typeof error.code === "string" &&
+    /^[A-Z][A-Z0-9_]{1,63}$/u.test(error.code)
+      ? error.code
+      : legacy?.[1];
+  const requestId =
+    error instanceof Error &&
+    "requestId" in error &&
+    typeof error.requestId === "string" &&
+    error.requestId.length <= 300
+      ? error.requestId
+      : undefined;
+  return {
+    error:
+      message.slice(legacy?.[0].length ?? 0) ||
+      "The assistant is unavailable. Check the connection.",
+    ...(code ? { code } : {}),
+    ...(requestId ? { requestId } : {}),
+  };
 }

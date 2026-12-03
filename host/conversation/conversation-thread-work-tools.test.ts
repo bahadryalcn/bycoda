@@ -717,3 +717,93 @@ describe("work.compose from voice and Room", () => {
     });
   });
 });
+
+describe("reviewed review-note and steward runs from a thread", () => {
+  const resolve = { taskId: "task", noteId: "note", resolved: true, expectedUpdatedAt: 1 };
+  const task = () => ({
+    id: "task",
+    projectId: "p",
+    updatedAt: 1,
+    reviewNotes: [{ id: "note", text: "Check the fix" }],
+  });
+
+  it("resolves a note once after native review, with a durable receipt", async () => {
+    const f = fixture();
+    const resolveNote = vi.fn(async () => ({ id: "task", updatedAt: 2 }));
+    Object.assign(f.tasks, { resolveNote });
+    f.records = [task()];
+    const run = () =>
+      f.service().call("tasks.notes.resolve", resolve, f.principal, f.authorized, "note-1");
+    expect(await run()).toEqual({ id: "task", updatedAt: 2 });
+    expect(await run()).toEqual({ id: "task", updatedAt: 2 });
+    expect(resolveNote).toHaveBeenCalledExactlyOnceWith("task", "note", true);
+    expect(f.approve).toHaveBeenCalledOnce();
+    expect(f.approve.mock.calls[0]![0]).toMatchObject({
+      action: "tasks.notes.resolve",
+      input: { noteId: "note", resolved: true, note: expect.stringContaining("Check the fix") },
+    });
+  });
+
+  it("refuses a foreign task, unknown note, stale version or denied review", async () => {
+    const f = fixture();
+    const resolveNote = vi.fn();
+    Object.assign(f.tasks, { resolveNote });
+    const run = (patch: object) =>
+      f
+        .service()
+        .call("tasks.notes.resolve", { ...resolve, ...patch }, f.principal, f.authorized, "note-2");
+    f.records = [{ ...task(), projectId: "other" }];
+    await expect(run({})).rejects.toThrow("not wholly");
+    f.records = [task()];
+    await expect(run({ noteId: "missing" })).rejects.toThrow("note not found");
+    await expect(run({ expectedUpdatedAt: undefined })).rejects.toThrow("changed");
+    await expect(run({ expectedUpdatedAt: 9 })).rejects.toThrow("changed");
+    expect(f.approve).not.toHaveBeenCalled();
+    f.approve.mockResolvedValueOnce({ approved: false, operationHash: "" });
+    await expect(run({})).rejects.toThrow("approval");
+    expect(resolveNote).not.toHaveBeenCalled();
+  });
+
+  it("runs this project's steward once after review and refuses self-starting ones", async () => {
+    const f = fixture();
+    const steward = { id: "s", projectId: "p", updatedAt: 1, declined: ["old idea"] };
+    let rows: Array<Record<string, unknown>> = [steward];
+    const stewards = {
+      list: vi.fn(async () => rows),
+      runNow: vi.fn(async () => ({ lastRunStatus: "running" })),
+    };
+    const service = () =>
+      new ConversationThreadWorkTools(
+        {
+          project: vi.fn(),
+          db: (f.service() as unknown as { store: HostStore }).store.db,
+        } as unknown as HostStore,
+        f.tasks as unknown as HostTasks,
+        f.epics as unknown as HostEpics,
+        f.automations as unknown as HostAutomations,
+        f.approve,
+        async () => pool,
+        undefined,
+        undefined,
+        stewards as never,
+      );
+    const run = (requestId: string) =>
+      service().call(
+        "stewards.runNow",
+        { stewardId: "s", expectedUpdatedAt: 1 },
+        f.principal,
+        f.authorized,
+        requestId,
+      );
+    const receipt = { requested: true, stewardId: "s", lastRunStatus: "running" };
+    expect(await run("run-1")).toEqual(receipt);
+    expect(await run("run-1")).toEqual(receipt);
+    expect(stewards.runNow).toHaveBeenCalledExactlyOnceWith("s");
+    expect(JSON.stringify(f.approve.mock.calls[0]![0])).not.toContain("old idea");
+    rows = [{ ...steward, autoStart: true }];
+    await expect(run("run-2")).rejects.toThrow("owner UI");
+    rows = [{ ...steward, projectId: "other" }];
+    await expect(run("run-3")).rejects.toThrow("not wholly");
+    expect(stewards.runNow).toHaveBeenCalledOnce();
+  });
+});

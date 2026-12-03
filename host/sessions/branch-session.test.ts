@@ -14,6 +14,7 @@ import {
   CREW_TOOLS_KEY,
   CROSS_SUBAGENTS_KEY,
   DELEGATION_CHAT_ONLY_KEY,
+  STARTED_BY_KEY,
 } from "../../src/shared/model/host-contracts/delegation";
 import type { BranchCommand } from "../../src/shared/model/host-contracts/session-branch";
 import { PROJECTLESS_PROJECT_ID } from "../../src/shared/model/host-contracts/projectless-sessions";
@@ -170,7 +171,7 @@ describe("branching a conversation", () => {
   it("copies nothing that belongs to the source alone", async () => {
     const author = { kind: "task", id: "task", name: "Shop", reason: "start" } as const;
     const { store, project, id, ports, command } = await setupBranch({
-      modelSettings: { [BACKGROUND_OWNER_KEY]: "{}" },
+      modelSettings: { [BACKGROUND_OWNER_KEY]: "{}", [STARTED_BY_KEY]: "starter" },
       queuedMessages: [{ id: "queued", text: "Later", attachments: [] }],
       rewindHistory: [],
       blocks: [
@@ -251,6 +252,7 @@ describe("branching a conversation", () => {
       "inputTokens",
 
       BACKGROUND_OWNER_KEY,
+      STARTED_BY_KEY,
     ])
       expect(text).not.toContain(secret);
     const ask = session.blocks.find((block) => block.id === "ask-1")!;

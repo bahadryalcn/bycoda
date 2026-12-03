@@ -20,9 +20,18 @@ import { isEpicWriteTool } from "../conversation/conversation-epic-tools";
 import {
   conversationExternalMcp,
   isExternalMcpTool,
+  isMcpConnectionTool,
+  isMcpSignInTool,
 } from "../conversation/conversation-external-mcp-tools";
 import { isSecretTool } from "../secrets/secret-schemas";
 import { isPullRequestWatchTool } from "../pull-request-watch/pull-request-watch-tools";
+import { isSessionStartTool, startSession } from "../conversation/conversation-session-start";
+import { conversationVisibleProjects } from "../conversation/conversation-visible-projects";
+import { ownedByOtherWork } from "../sessions/session-owner";
+import { readDisabledModels } from "../providers/disabled-models";
+import { readDisabledProviders } from "../providers/disabled-providers";
+import { applyDisabledModels } from "../domains/models/disabled-models";
+import { buildLocalSessionLink } from "../../src/features/sessions/model/localSessionReference";
 import {
   conversationListArguments,
   pageConversationListResult,
@@ -84,6 +93,7 @@ export async function dispatchConversationTools(
     | "engine"
     | "projectSessionList"
     | "localSessionReference"
+    | "models"
     | "featureSession"
     | "assistant"
     | "roomNotebook"
@@ -150,7 +160,7 @@ export async function dispatchConversationTools(
       const role = await dependencies.conversationDelegation.agentRole(boundPrincipal.sessionId);
       const advisorCatalog =
         role === "advisor"
-          ? managedMcpCatalog().filter(
+          ? managedMcpCatalog(undefined, true).filter(
               (tool) =>
                 tool.group === "conversation" &&
                 (isPassiveManagedTool(tool) || tool.action === "agents.send"),
@@ -173,6 +183,13 @@ export async function dispatchConversationTools(
       const scopedDeviceEffect = { authorized: scopedDeviceAuthorized };
       const projectId = boundPrincipal.projectId;
       const project = await dependencies.engine.store.project(projectId);
+      const visibleProjects = conversationVisibleProjects(
+        dependencies.engine.store,
+        dependencies.conversationDesktop,
+        boundPrincipal,
+        project.cwd,
+        scopedDeviceAuthorized,
+      );
       if (isLiveStreamConversationTool(action)) {
         request.result = await callLiveStreamConversationTool(
           dependencies.liveStream,
@@ -207,25 +224,33 @@ export async function dispatchConversationTools(
           cwd,
           scopedDeviceAuthorized,
         );
+      } else if (action === "sessions.projects.list") {
+        request.result = await visibleProjects.list(
+          Number(args.offset ?? 0),
+          Number(args.limit ?? 30),
+        );
       } else if (action === "sessions.list" || action === "sessions.read") {
-        if (!(await dependencies.inHost(boundPrincipal.sessionId)))
+        const { projectId: requestedProject, ...sessionArgs } = args;
+        const targetProjectId = typeof requestedProject === "string" ? requestedProject : projectId;
+        const targetProject = (await visibleProjects.require(targetProjectId)) ?? project;
+        if (targetProjectId === projectId && !(await dependencies.inHost(boundPrincipal.sessionId)))
           request.result = await dependencies.conversationDesktop.call(
             action,
-            args,
+            sessionArgs,
             project.cwd,
             boundPrincipal,
             async () => !!(await dependencies.conversationAccess.principalForToken(request.token)),
           );
         else if (action === "sessions.list") {
-          const { list } = await dependencies.projectSessionList(projectId);
+          const { list } = await dependencies.projectSessionList(targetProjectId);
           const page = conversationSessionPage(
             list.map((row) => ({ ...row, busy: row.status === "running" })),
-            args,
+            sessionArgs,
           );
           if (!(await dependencies.conversationAccess.principalForToken(request.token)))
             throw new Error("Session authority revoked.");
           request.result = {
-            cwd: project.cwd,
+            cwd: targetProject.cwd,
             total: page.total,
             nextCursor: page.nextCursor,
             state: page.state,
@@ -249,12 +274,12 @@ export async function dispatchConversationTools(
             ),
           };
         } else {
-          const target = await dependencies.featureSession(String(args.sessionId));
-          if (target.projectId !== projectId)
+          const target = await dependencies.featureSession(String(sessionArgs.sessionId));
+          if (target.projectId !== targetProjectId)
             throw new Error("Conversation belongs to another project");
           request.result = sessionConversationPage(
             { ...target.session, busy: target.status === "running" },
-            args,
+            sessionArgs,
             await dependencies.localSessionReference(target.session.id),
           );
         }
@@ -321,7 +346,45 @@ export async function dispatchConversationTools(
           boundPrincipal,
           async () => !!(await dependencies.conversationAccess.principalForToken(request.token)),
         );
-      else if (isExternalMcpTool(action)) {
+      else if (isSessionStartTool(action))
+        request.result = await startSession(
+          args,
+          boundPrincipal,
+          async () => !!(await dependencies.conversationAccess.principalForToken(request.token)),
+          {
+            session: dependencies.featureSession,
+            reachable: visibleProjects.require,
+            owned: (starter) => ownedByOtherWork(dependencies.engine.store, starter),
+            offered: async (harness, model) => {
+              // Asked only after the destination project passed its reachability check.
+              const catalog = applyDisabledModels(
+                await dependencies.models(
+                  typeof args.projectId === "string" ? args.projectId : projectId,
+                ),
+                await readDisabledModels(dependencies.engine.store),
+              );
+              // An unreadable provider list offers nothing here: this picks a model unasked.
+              const off = await readDisabledProviders(dependencies.engine.store);
+              return (
+                !off?.includes(harness) &&
+                !!catalog.models[harness]?.some((candidate) => candidate.id === model)
+              );
+            },
+            create: (command, author) =>
+              dependencies.engine.withMessageAuthor(author, () =>
+                dependencies.engine.command(command),
+              ),
+            link: async (sessionId) => {
+              const locator = await dependencies.localSessionReference(sessionId);
+              return locator && buildLocalSessionLink(locator);
+            },
+          },
+        );
+      else if (
+        isExternalMcpTool(action) ||
+        isMcpSignInTool(action) ||
+        isMcpConnectionTool(action)
+      ) {
         const own = (await dependencies.featureMeta(boundPrincipal.sessionId)).session;
         request.result = await conversationExternalMcp(
           dependencies.mcpHub,
@@ -442,7 +505,7 @@ export async function dispatchConversationTools(
         request.result = managedDiscoveryResult(
           action,
           args,
-          (advisorCatalog ?? managedMcpCatalog())
+          (advisorCatalog ?? managedMcpCatalog(undefined, true))
             .filter(crewAllows)
             .filter((tool) => agentToolAllowed(tool.action, role)),
         );

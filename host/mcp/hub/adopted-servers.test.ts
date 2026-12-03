@@ -10,6 +10,7 @@ import { HubExternalMcpTools } from "./external-tools";
 import { inventoryFiles } from "./inventory-sources";
 import { writeLoadingPolicy } from "./load-policy";
 import { HARNESSES } from "../../../src/shared/model/harnessIdentity";
+import { withCrewTools } from "../../crews/crew-identity";
 
 const fixture = fileURLToPath(new URL("./fixtures/fake-mcp-server.mjs", import.meta.url));
 const dirs: string[] = [];
@@ -145,6 +146,189 @@ it("adopts once, preserves stable names and reports changed or deleted sources",
 });
 
 const authorize = async () => {};
+
+it("refreshes session inventory, then applies drift and enablement in the owning scope", async () => {
+  const { files, open, project, other } = setup();
+  const hub = open();
+  const tools = new HubExternalMcpTools({ hub });
+  const ctx = {
+    sessionId: "session",
+    projectId: "project",
+    cwd: project,
+    wiredServerNames: ["local"],
+  };
+  const localFile = join(project, ".mcp.json");
+  const settings = (value: string) => ({
+    mcpServers: {
+      local: { command: "node", args: ["fixture.mjs"], env: { TOKEN: value } },
+    },
+  });
+  const approve = vi.fn(authorize);
+  const verified = vi.fn(authorize);
+  const change = (server: string, enabled?: boolean) =>
+    tools.changeConnection(ctx, { server, enabled }, approve, verified);
+  expect(await tools.connections({ ...ctx, cwd: other })).toEqual({ connections: [] });
+  expect(await tools.connections(ctx)).toEqual({ connections: [] });
+
+  write(localFile, settings("fixture-first"));
+  write(files.claudeConfig, {
+    mcpServers: { remote: { url: "https://fixture.invalid/private?key=fixture-url" } },
+  });
+  const result = await tools.connections(ctx);
+  expect(JSON.stringify(result).includes("fixture-")).toBe(false);
+  expect(result.connections).toEqual([
+    {
+      name: "remote",
+      kind: "http",
+      scope: "user",
+      origin: "provider-file",
+      enabled: true,
+      access: "provider",
+      auth: "none",
+      drift: null,
+    },
+    {
+      name: "local",
+      kind: "stdio",
+      scope: "project",
+      origin: "provider-file",
+      enabled: true,
+      access: "wired",
+      auth: "none",
+      drift: null,
+    },
+  ]);
+  expect(
+    (await tools.connections({ ...ctx, cwd: other })).connections.map(({ name }) => name),
+  ).toEqual(["remote"]);
+  await expect(
+    tools.changeConnection(
+      { ...ctx, cwd: other },
+      { server: "local", enabled: false },
+      approve,
+      verified,
+    ),
+  ).rejects.toThrow("Unknown MCP connection");
+  expect(approve).not.toHaveBeenCalled();
+  expect(await change("local")).toEqual({
+    server: "local",
+    operation: "unchanged",
+  });
+  expect(approve).not.toHaveBeenCalled();
+
+  write(localFile, settings("fixture-changed-value"));
+  expect((await tools.connections(ctx)).connections[1].drift).toBe("changed");
+  expect(await change("local")).toEqual({
+    server: "local",
+    operation: "reimport",
+  });
+  expect(approve).toHaveBeenLastCalledWith({
+    server: "local",
+    scope: "project",
+    operation: "reimport",
+  });
+  expect(digest((await hub.inventory(project))[1].env!.TOKEN)).toBe(
+    digest("fixture-changed-value"),
+  );
+
+  expect(await change("remote", false)).toEqual({
+    server: "remote",
+    operation: "disable",
+  });
+  expect(approve).toHaveBeenLastCalledWith({
+    server: "remote",
+    scope: "user",
+    operation: "disable",
+  });
+  expect(await hub.inventory(other)).toEqual([]);
+  expect((await tools.connections(ctx)).connections[0].enabled).toBe(false);
+  expect(await change("remote", true)).toEqual({
+    server: "remote",
+    operation: "enable",
+  });
+
+  rmSync(localFile);
+  expect((await tools.connections(ctx)).connections[1].drift).toBe("removed");
+  expect(await change("local")).toEqual({
+    server: "local",
+    operation: "remove",
+  });
+  expect((await tools.connections(ctx)).connections.map(({ name }) => name)).toEqual(["remote"]);
+  expect(verified).toHaveBeenCalledTimes(4);
+});
+
+it("keeps a removed connection when approval gets stale or the provider file is unreadable", async () => {
+  const { open, project } = setup();
+  const hub = open();
+  const tools = new HubExternalMcpTools({ hub });
+  const ctx = { sessionId: "session", projectId: "project", cwd: project };
+  const config = join(project, ".mcp.json");
+  const settings = { mcpServers: { local: { command: "node", args: ["fixture.mjs"] } } };
+  write(config, settings);
+  expect((await tools.connections(ctx)).connections).toHaveLength(1);
+  rmSync(config);
+  await expect(
+    tools.changeConnection(
+      ctx,
+      { server: "local" },
+      async () => write(config, settings),
+      authorize,
+    ),
+  ).rejects.toThrow("The MCP connection changed.");
+  expect((await tools.connections(ctx)).connections[0].drift).toBeNull();
+
+  write(config, "{invalid");
+  await expect(
+    tools.changeConnection(ctx, { server: "local" }, authorize, authorize),
+  ).rejects.toThrow("MCP connection change failed.");
+  expect((await tools.connections(ctx)).connections[0].drift).toBe("removed");
+});
+
+it("keeps a crew's list and mutations restricted to its allowed Hub connections", async () => {
+  const { open, project } = setup();
+  const hub = open();
+  const tools = new HubExternalMcpTools({ hub });
+  await hub.manageServer(
+    { action: "add", name: "owner-added", config: { command: "node", args: ["fixture.mjs"] } },
+    project,
+    authorize,
+  );
+  write(join(project, ".mcp.json"), {
+    mcpServers: { hidden: { command: "node", args: ["other.mjs"] } },
+  });
+  const managed = (await hub.inventory(project)).find((def) => def.managed)!.name;
+  const ctx = {
+    sessionId: "session",
+    projectId: "project",
+    cwd: project,
+    modelSettings: withCrewTools({}, { tools: { preset: "code", mcpServers: [managed] } }),
+  };
+  expect((await tools.connections(ctx)).connections).toEqual([
+    {
+      name: managed,
+      kind: "stdio",
+      scope: "project",
+      origin: "bycoda",
+      enabled: true,
+      access: "on-demand",
+      auth: "none",
+      drift: null,
+    },
+  ]);
+  const approve = vi.fn(authorize);
+  await expect(
+    tools.changeConnection(ctx, { server: "hidden", enabled: false }, approve, authorize),
+  ).rejects.toThrow("Unknown MCP connection");
+  expect(approve).not.toHaveBeenCalled();
+  expect(
+    await tools.changeConnection(ctx, { server: managed, enabled: false }, approve, authorize),
+  ).toEqual({
+    server: managed,
+    operation: "disable",
+  });
+  expect((await tools.connections(ctx)).connections[0].enabled).toBe(false);
+});
+
 const inFolder = (cwd: string, folder: string) =>
   realpathSync(cwd).toLowerCase() === realpathSync(folder).toLowerCase();
 const profileCheck = async (hub: McpHub, session: string, cwd?: string) =>

@@ -16,7 +16,8 @@ import {
   projectDisplayNameFrom,
   useProjectLabels,
 } from "../../features/projects/model/projectNames";
-import { useT } from "../../shared/i18n";
+import { useFormat, useT } from "../../shared/i18n";
+import { Text } from "../../shared/ui/Text";
 import { StandaloneChat } from "../../shared/ui/icons";
 import { SectionLabel } from "../../shared/ui/SectionLabel";
 import { surfaceAttributes } from "../../shared/ui/Surface";
@@ -38,27 +39,38 @@ function SegmentLoaderRow({
   virtual,
   segment,
   status,
+  remaining,
   onLoad,
 }: {
   virtual: SessionListVirtualProps;
   segment: CatalogSegmentKey;
   status: "idle" | "loading" | "done" | "error";
+  /** Sessions the segment holds beyond the loaded rows, when the catalog counted them. */
+  remaining?: number;
   onLoad: (segment: CatalogSegmentKey) => void;
 }) {
   const t = useT();
+  const format = useFormat();
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- the windowed list mounts this row as it scrolls into view; that visibility pulls the next page from the native store
   useEffect(() => {
     if (status === "idle") onLoad(segment);
   }, [status, segment, onLoad]);
   return (
     <li {...virtual} data-session-list-loader={segment}>
-      <div className="flex min-h-8 items-center justify-center px-2.5">
+      <div className="flex min-h-8 items-center justify-center gap-2 px-2.5">
         {status === "error" ? (
           <Button variant="ghost" size="sm" onClick={() => onLoad(segment)}>
             {t("Retry")}
           </Button>
         ) : (
-          <Spinner size="xs" label={t("Loading sessions…")} />
+          <>
+            <Spinner size="sm" tone="muted" label={t("Loading sessions…")} />
+            {remaining ? (
+              <Text size="caption" tone="muted" aria-hidden>
+                {t("{p0} more", { p0: format.formatNumber(remaining) })}
+              </Text>
+            ) : null}
+          </>
         )}
       </div>
     </li>
@@ -96,6 +108,7 @@ type ProjectRow = {
   };
   /** Set on the row that loads a segment's next page once it scrolls into view. */
   loader?: CatalogSegmentKey;
+  remaining?: number;
 };
 
 /** Paged history behind the list: which segments have more rows, and how to fetch them. */
@@ -170,10 +183,18 @@ export function GlobalSessionListWindow({
   const t = useT();
   const labels = useProjectLabels();
   const rows: GlobalRow[] = [];
-  const pushLoader = (segment: CatalogSegmentKey) => {
+  const pushLoader = (segment: CatalogSegmentKey, remaining?: number) => {
     if (paging && paging.segment(segment).status !== "done")
-      rows.push({ kind: "heading", key: `loader:${segment}`, label: "", loader: segment });
+      rows.push({
+        kind: "heading",
+        key: `loader:${segment}`,
+        label: "",
+        loader: segment,
+        remaining: remaining && remaining > 0 ? remaining : undefined,
+      });
   };
+  const unloaded = (section: GlobalSessionSection) =>
+    section.kind === "pinned" ? 0 : section.total - section.sessions.length;
   const visible = visibleGlobalSections(sections, view, isCollapsed, expandCollapsed);
   let lastGroup = -1;
   visible.forEach(({ section }, index) => {
@@ -229,14 +250,16 @@ export function GlobalSessionListWindow({
       });
     if (collapsed || onlySettled) return;
     // Each open project and the Settled shelf page on their own; other views share one list.
-    if (section.kind === "settled") pushLoader("settled");
+    if (section.kind === "settled") pushLoader("settled", unloaded(section));
     else if (section.kind === "group" && view.groupBy === "project")
-      pushLoader(`project:${section.key}`);
+      pushLoader(`project:${section.key}`, unloaded(section));
     else if (section.kind === "group" && index === lastGroup) pushLoader("flat");
   });
   // The Settled filter lists only settled sessions: they all come from the shelf's segment.
-  if (onlySettled) pushLoader("settled");
-  else if (paging && view.groupBy !== "project" && lastGroup < 0) pushLoader("flat");
+  if (onlySettled) {
+    const settled = sections.find((section) => section.kind === "settled");
+    pushLoader("settled", settled && unloaded(settled));
+  } else if (paging && view.groupBy !== "project" && lastGroup < 0) pushLoader("flat");
   const settledTotal = sections.find((section) => section.kind === "settled")?.total;
   const active = rows.find((row) => row.kind === "session" && isActive(row.session));
   return (
@@ -292,6 +315,7 @@ export function GlobalSessionListWindow({
               virtual={virtual}
               segment={row.loader}
               status={paging.segment(row.loader).status}
+              remaining={row.remaining}
               onLoad={paging.loadMore}
             />
           );

@@ -402,4 +402,35 @@ describe("observable device previews", () => {
     expect(previews.status(job.id, "owner").verification).toBe("launch-only");
     expect(host.action.mock.calls.some((call) => call[1].type === "waitForText")).toBe(false);
   });
+
+  it("holds a Room preview's device until its admitted stage drains after Stop", async () => {
+    const { host, previews } = fixture();
+    const stop = new AbortController();
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<{ app: string }>();
+    host.prepareExpo.mockImplementationOnce(() => {
+      started.resolve();
+      return finish.promise;
+    });
+    const owner = "assistant-thread:room";
+    const job = previews.start(input, owner, () => !stop.signal.aborted, {
+      owner,
+      signal: stop.signal,
+    });
+    await started.promise;
+    expect(await host.control.status("sim")).toMatchObject({
+      busy: true,
+      heldBy: { kind: "assistant-thread", threadId: "room" },
+    });
+    stop.abort();
+    await expect(host.control.claim("sim", "desktop", "take", async () => true)).rejects.toThrow(
+      "DEVICE_CONTROL_BUSY",
+    );
+    finish.resolve({ app: "host.exp.Exponent" });
+    await vi.waitFor(async () => expect((await host.control.status("sim")).busy).toBe(false));
+    expect(host.openExpo).not.toHaveBeenCalled();
+    await expect(previews.authorizedStatus(job.id, owner, true)).rejects.toThrow(
+      "PREVIEW_AUTHORITY_REVOKED",
+    );
+  });
 });

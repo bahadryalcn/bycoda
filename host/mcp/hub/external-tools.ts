@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { crewMcpServers } from "../../crews/crew-native-tools";
 import { truncateGraphemes } from "../../../src/shared/lib/text/truncate";
+import { isoTimestamp } from "../../../src/shared/lib/time/timestamps";
 import { CLIENT_DEADLINE_MS, type HubPeek, type McpHub } from "./hub";
 import type { InventoryDefinition } from "./inventory";
 import { collectMcpTools } from "./tool-pages";
@@ -14,6 +15,7 @@ import { permitsPrivateHeaders } from "./project-credentials";
 import { redactSecretValues } from "../../secrets/secret-redact";
 import { externalConnectionId, managedExternalTool } from "../../conversation/tool-management";
 import { appResourceHtml, appResourceUri } from "./app-resource";
+import { openSystemBrowser } from "../../dev-servers/dev-server-browser";
 
 export const MAX_LIST_SERVERS = 100;
 export const MAX_DESCRIBE_TOOLS = 60;
@@ -66,7 +68,33 @@ export type ServerEntry = {
   auth: "none" | "oauth-signed-in" | "oauth-required" | "project-credentials";
 };
 
+export type McpConnectionEntry = Pick<ServerEntry, "name" | "scope" | "access" | "auth"> & {
+  kind: InventoryDefinition["kind"];
+  origin: "provider-file" | "bycoda";
+  enabled: boolean;
+  drift: "changed" | "removed" | null;
+};
+
+export type McpConnectionChange = {
+  server: string;
+  scope: McpConnectionEntry["scope"];
+  operation: "reimport" | "remove" | "enable" | "disable";
+};
+
+type McpConnectionReceipt = {
+  server: string;
+  operation: McpConnectionChange["operation"] | "unchanged";
+};
+
 export type ToolSummary = { name: string; description: string; access: "read" | "write" };
+/** `opened` and `waiting` mean the owner still has to finish on the provider's page. */
+export type SignInResult = {
+  server: string;
+  signIn: "signed-in" | "opened" | "waiting";
+  /** The ID to index with the Hub describe tool once the owner has signed in. */
+  connection: string;
+  expiresAt?: string;
+};
 export type ServerDescription = {
   server: string;
   summary: string;
@@ -125,6 +153,14 @@ export interface ExternalMcpTools {
     },
   ): Promise<CallResult>;
   classify(ctx: ExternalMcpContext, server: string, tool: string): Promise<"read" | "write">;
+  signIn(ctx: ExternalMcpContext, input: { server: string }): Promise<SignInResult>;
+  connections(ctx: ExternalMcpContext): Promise<{ connections: McpConnectionEntry[] }>;
+  changeConnection(
+    ctx: ExternalMcpContext,
+    input: { server: string; enabled?: boolean },
+    approve: (change: McpConnectionChange) => Promise<void>,
+    authorize: () => Promise<void>,
+  ): Promise<McpConnectionReceipt>;
 }
 
 export type ExternalMcpToolsOptions = {
@@ -142,11 +178,22 @@ export type ExternalMcpToolsOptions = {
         | "rejectHttpAuth"
         | "onConnectionReset"
         | "redactDiscovery"
+        | "recheckInventory"
+        | "discoveryStatus"
+        | "manageServer"
       >
     >;
   projectCwd?: (projectId: string) => Promise<string | undefined>;
   /** Auth headers for an http server (Host OAuth fills this). Undefined means not signed in. */
   httpAuth?: (server: OAuthServerRef) => Promise<Record<string, string> | undefined>;
+  /** Host OAuth for a session's sign-in request; without it sessions cannot start one. */
+  signIn?: {
+    start(server: OAuthServerRef): Promise<{ authorizationUrl: string; expiresAt: number }>;
+    pendingUntil(server: OAuthServerRef): number | undefined;
+    cancel(server: OAuthServerRef, state: string): boolean;
+    /** Opens the provider's page for the owner; the address never goes back to the session. */
+    open(url: string): Promise<unknown>;
+  };
   fetch?: typeof fetch;
 };
 
@@ -407,6 +454,136 @@ export class HubExternalMcpTools implements ExternalMcpTools {
       if (entries.length >= MAX_LIST_SERVERS) break;
     }
     return { servers: entries };
+  }
+
+  /** Refresh and report only metadata, even when a connection is disabled or provider-only. */
+  async connections(ctx: ExternalMcpContext) {
+    const { hub } = this.options;
+    try {
+      const { defs, cwd } = await this.connectionInventory(ctx);
+      const policy =
+        ctx.wiresHostedServers && !ctx.wiredServerNames ? await hub.loadingPolicy() : undefined;
+      const connections: McpConnectionEntry[] = [];
+      for (const def of defs) {
+        const hosted = (await hub.hubConnects?.(def, cwd)) ?? def.kind === "stdio";
+        const credential = await hub.projectCredentialsFor?.(cwd, def);
+        connections.push({
+          name: def.name,
+          kind: def.kind,
+          scope: def.profile?.scope ?? (def.source.endsWith("-project") ? "project" : "user"),
+          origin: def.managed ? "bycoda" : "provider-file",
+          enabled: def.profile?.enabled ?? true,
+          access: !hosted
+            ? "provider"
+            : ctx.wiredServerNames?.includes(def.name) ||
+                (policy && loadsWithSession(policy, def.name))
+              ? "wired"
+              : "on-demand",
+          auth: credential ? "project-credentials" : await this.authOf(def, cwd),
+          drift: def.profile?.source ?? null,
+        });
+      }
+      return { connections };
+    } catch {
+      throw new Error("MCP connection inventory is unavailable.");
+    }
+  }
+
+  async changeConnection(
+    ctx: ExternalMcpContext,
+    { server, enabled }: { server: string; enabled?: boolean },
+    approve: (change: McpConnectionChange) => Promise<void>,
+    authorize: () => Promise<void>,
+  ): Promise<McpConnectionReceipt> {
+    const { hub } = this.options;
+    if (!hub.manageServer) throw new Error("MCP connection changes are unavailable.");
+    const { defs, cwd } = await this.connectionInventory(ctx);
+    const def = defs.find((item) => item.name === server);
+    const profile = def?.profile;
+    if (!profile) throw new Error("Unknown MCP connection in this project.");
+    const scopeCwd = profile.scope === "project" ? cwd : undefined;
+    if (profile.scope === "project" && !scopeCwd) throw new Error("Project directory required.");
+    const action =
+      enabled !== undefined
+        ? "setEnabled"
+        : profile.source === "changed"
+          ? "reimport"
+          : profile.source === "removed"
+            ? "remove"
+            : undefined;
+    if (!action) return { server, operation: "unchanged" };
+    const operation = action === "setEnabled" ? (enabled ? "enable" : "disable") : action;
+    await approve({ server, scope: profile.scope, operation });
+
+    // Native approval can take time. Revalidate the effective target and drift before committing.
+    const current = (await this.connectionInventory(ctx)).defs.find((item) => item.name === server);
+    if (
+      current?.profile?.id !== profile.id ||
+      current.profile.revision !== profile.revision ||
+      (action !== "setEnabled" && current.profile.source !== profile.source)
+    ) {
+      throw new Error("The MCP connection changed. List connections and try again.");
+    }
+    try {
+      if (action === "remove" && (await hub.discoveryStatus?.(scopeCwd))?.warnings.length)
+        throw new Error("Provider files could not be read.");
+      await hub.manageServer(
+        { action, name: def.managed?.name ?? profile.id, revision: profile.revision, enabled },
+        scopeCwd,
+        authorize,
+      );
+    } catch {
+      await authorize();
+      throw new Error(
+        "MCP connection change failed. Check the provider files and list connections again.",
+      );
+    }
+    return { server, operation };
+  }
+
+  /**
+   * Opens the provider's sign-in page for the owner. The session learns only the state: the
+   * owner finishes in the browser and the Host keeps the login, for this project.
+   */
+  async signIn(ctx: ExternalMcpContext, input: { server: string }): Promise<SignInResult> {
+    const oauth = this.options.signIn;
+    if (!oauth) throw new Error("MCP sign-in is unavailable on this Host.");
+    let found = await this.find(ctx, input.server).catch(() => undefined);
+    if (!found) {
+      // A connection the session just wrote to a provider file is not in the cached inventory.
+      this.options.hub.recheckInventory?.();
+      found = await this.find(ctx, input.server).catch(() => undefined);
+    }
+    if (!found) {
+      const names = (await this.visible(ctx)).defs
+        .filter((def) => def.kind === "http")
+        .map((def) => def.name)
+        .slice(0, 20);
+      throw new Error(
+        `Unknown MCP connection.${names.length ? ` HTTP connections here: ${names.join(", ")}.` : ""}`,
+      );
+    }
+    const { def, cwd } = found;
+    if (def.kind !== "http") throw new Error(`${def.name} runs locally and has no sign-in.`);
+    if (await this.options.hub.projectCredentialsFor?.(cwd, def))
+      throw new Error(`${def.name} uses saved credentials instead of a sign-in.`);
+    const ref = this.oauthRef(def, cwd);
+    const result = { server: def.name, connection: externalConnectionId(def.name) };
+    if ((await this.authOf(def, cwd)) === "oauth-signed-in")
+      return { ...result, signIn: "signed-in" };
+    // Starting again would close the address the owner's open page returns to.
+    const waiting = oauth.pendingUntil(ref);
+    if (waiting) return { ...result, signIn: "waiting", expiresAt: isoTimestamp(waiting) };
+    const { authorizationUrl, expiresAt } = await oauth.start(ref);
+    try {
+      await oauth.open(authorizationUrl);
+    } catch {
+      oauth.cancel(ref, new URL(authorizationUrl).searchParams.get("state") ?? "");
+      throw new Error(
+        "The sign-in page could not be opened on the Host computer. Ask the owner to sign in from Settings > MCP.",
+      );
+    }
+    return { ...result, signIn: "opened", expiresAt: isoTimestamp(expiresAt) };
   }
 
   /** Discovery reads metadata only. The model must explicitly describe a connection to index it. */
@@ -674,10 +851,22 @@ export class HubExternalMcpTools implements ExternalMcpTools {
   }
 
   /** Inventory narrowed by the crew allowlist; project servers come from the session's folder. */
-  private async visible(ctx: ExternalMcpContext) {
+  private async connectionInventory(ctx: ExternalMcpContext) {
+    try {
+      this.options.hub.recheckInventory?.();
+      return await this.visible(ctx, true);
+    } catch {
+      throw new Error("MCP connection inventory is unavailable.");
+    }
+  }
+
+  private async visible(ctx: ExternalMcpContext, includeDisabled?: true) {
     const cwd = ctx.cwd ?? (await this.options.projectCwd?.(ctx.projectId).catch(() => undefined));
     const allow = crewMcpServers(ctx.modelSettings);
-    const defs = (await this.options.hub.inventory(cwd)).filter(
+    const inventory = includeDisabled
+      ? await this.options.hub.inventory(cwd, true)
+      : await this.options.hub.inventory(cwd);
+    const defs = inventory.filter(
       (def) => !isLegacyControlClient(def) && (!allow || allow.includes(def.name)),
     );
     return { defs, cwd };
@@ -1001,7 +1190,17 @@ const gatewayTools = new WeakMap<McpHub, HubExternalMcpTools>();
 export function hubGatewayTools(hub: McpHub): HubExternalMcpTools {
   let tools = gatewayTools.get(hub);
   if (!tools) {
-    tools = new HubExternalMcpTools({ hub, httpAuth: (ref) => hub.httpAuth(ref) });
+    tools = new HubExternalMcpTools({
+      hub,
+      httpAuth: (ref) => hub.httpAuth(ref),
+      signIn: {
+        start: (ref) => hub.oauth.start(ref),
+        pendingUntil: (ref) => hub.oauth.pendingUntil(ref),
+        cancel: (ref, state) => hub.oauth.cancelSignIn(ref, state),
+        // shortcut: opens on the Host computer, upgrade to the owner's desktop when a project on another computer needs it
+        open: (url) => openSystemBrowser(new URL(url)),
+      },
+    });
     gatewayTools.set(hub, tools);
   }
   return tools;

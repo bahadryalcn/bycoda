@@ -1,11 +1,15 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
+  VOICE_HEARING_DWELL_MS,
   VOICE_HEARING_SAMPLE_MS,
   VOICE_SECOND_MS,
   subscribeVoiceSecond,
   voiceHearingStore,
 } from "./voicePresentationTimers";
+
+const hearingChangeMs =
+  (Math.ceil(VOICE_HEARING_DWELL_MS / VOICE_HEARING_SAMPLE_MS) + 1) * VOICE_HEARING_SAMPLE_MS;
 
 let hidden = false;
 function setHidden(value: boolean) {
@@ -35,7 +39,7 @@ it("samples the level with one timer for every reader and tells them only about 
 
   // A streaming level inside one state never wakes the readers.
   level.current = 0.2;
-  vi.advanceTimersByTime(VOICE_HEARING_SAMPLE_MS);
+  vi.advanceTimersByTime(hearingChangeMs);
   expect(store.get()).toBe(true);
   level.current = 0.5;
   vi.advanceTimersByTime(VOICE_HEARING_SAMPLE_MS * 3);
@@ -43,7 +47,7 @@ it("samples the level with one timer for every reader and tells them only about 
   expect(second).toHaveBeenCalledTimes(1);
 
   level.current = 0;
-  vi.advanceTimersByTime(VOICE_HEARING_SAMPLE_MS);
+  vi.advanceTimersByTime(hearingChangeMs);
   expect(store.get()).toBe(false);
   expect(first).toHaveBeenCalledTimes(2);
 
@@ -53,12 +57,41 @@ it("samples the level with one timer for every reader and tells them only about 
   expect(vi.getTimerCount()).toBe(0);
 });
 
+it("ignores brief sound and silence without publishing either blip", () => {
+  const level = { current: 0 };
+  const store = voiceHearingStore(level);
+  const listener = vi.fn();
+  const stop = store.subscribe(listener);
+  level.current = 0.3;
+  vi.advanceTimersByTime(hearingChangeMs - VOICE_HEARING_SAMPLE_MS);
+  expect(store.get()).toBe(false);
+  level.current = 0;
+  vi.advanceTimersByTime(VOICE_HEARING_SAMPLE_MS);
+  expect(listener).not.toHaveBeenCalled();
+
+  level.current = 0.3;
+  vi.advanceTimersByTime(hearingChangeMs);
+  expect(store.get()).toBe(true);
+  level.current = 0;
+  vi.advanceTimersByTime(hearingChangeMs - VOICE_HEARING_SAMPLE_MS);
+  expect(store.get()).toBe(true);
+  level.current = 0.3;
+  vi.advanceTimersByTime(VOICE_HEARING_SAMPLE_MS);
+  expect(listener).toHaveBeenCalledTimes(1);
+
+  level.current = 0;
+  vi.advanceTimersByTime(hearingChangeMs);
+  expect(store.get()).toBe(false);
+  expect(listener).toHaveBeenCalledTimes(2);
+  stop();
+});
+
 it("sleeps while hidden, catches up when visible, and forgets sound once nobody reads it", () => {
   const level = { current: 0.3 };
   const store = voiceHearingStore(level);
   const listener = vi.fn();
   const stop = store.subscribe(listener);
-  vi.advanceTimersByTime(VOICE_HEARING_SAMPLE_MS);
+  vi.advanceTimersByTime(hearingChangeMs);
   expect(store.get()).toBe(true);
 
   setHidden(true);
@@ -68,12 +101,14 @@ it("sleeps while hidden, catches up when visible, and forgets sound once nobody 
   expect(listener).toHaveBeenCalledTimes(1);
 
   setHidden(false);
+  expect(store.get()).toBe(true);
+  vi.advanceTimersByTime(hearingChangeMs - VOICE_HEARING_SAMPLE_MS);
   expect(store.get()).toBe(false);
   expect(listener).toHaveBeenCalledTimes(2);
   expect(vi.getTimerCount()).toBe(1);
 
   level.current = 0.3;
-  vi.advanceTimersByTime(VOICE_HEARING_SAMPLE_MS);
+  vi.advanceTimersByTime(hearingChangeMs);
   stop();
   expect(store.get()).toBe(false);
 });
@@ -86,7 +121,7 @@ it("keeps sampling while hidden for the detached window that mirrors the text", 
   setHidden(true);
   expect(vi.getTimerCount()).toBe(1);
   level.current = 0.3;
-  vi.advanceTimersByTime(VOICE_HEARING_SAMPLE_MS);
+  vi.advanceTimersByTime(hearingChangeMs);
   expect(listener).toHaveBeenCalledTimes(1);
   stop();
   expect(vi.getTimerCount()).toBe(0);

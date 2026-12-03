@@ -3,18 +3,29 @@ import { Button } from "../../../shared/ui/Button";
 import { Bot, Clock } from "../../../shared/ui/icons";
 import { Text } from "../../../shared/ui/Text";
 import type { SessionMessageAuthor as Author } from "../model/session";
+import { ConversationMessageAuthor } from "./ConversationMessageAuthor";
 
 export { DelegationNoticeRow } from "./DelegationNoticeRow";
 
 /** A provenance label, not a permission badge. The Host supplies the identity. */
-export function SessionMessageAuthor({ author, onOpen }: { author?: Author; onOpen?: () => void }) {
+export function SessionMessageAuthor({
+  author,
+  onOpen,
+  sessionId,
+}: {
+  author?: Author;
+  onOpen?: () => void;
+  /** The receiving session, where no transcript context supplies it. */
+  sessionId?: string;
+}) {
   const t = useT();
   if (!author) return null;
+  if (author.kind === "conversation")
+    return <ConversationMessageAuthor author={author} sessionId={sessionId} />;
   const label =
     author.kind === "assistant" ||
     author.kind === "assistant-manual" ||
-    author.kind === "assistant-room" ||
-    author.kind === "conversation"
+    author.kind === "assistant-room"
       ? t("{p0} wrote", { p0: author.name })
       : author.kind === "delegation"
         ? t("{p0} wrote", { p0: author.title })

@@ -201,4 +201,36 @@ mod tests {
         assert_eq!(calls.get(), 1);
         assert!(result.as_str().unwrap().contains("17"));
     }
+
+    #[test]
+    fn jira_list_uses_saved_project_filters_and_checks_visibility_after_read() {
+        let guards = Cell::new(0);
+        let error = execute_with(
+            &account("one"),
+            RoomJiraOperation::List {
+                assigned_to_me: true,
+                state: "open".into(),
+                project_ids: vec!["11".into(), "23".into()],
+                limit: 40,
+            },
+            || {
+                guards.set(guards.get() + 1);
+                if guards.get() == 1 {
+                    Ok(())
+                } else {
+                    Err("Jira visibility changed".into())
+                }
+            },
+            |_, method, path, body| {
+                assert_eq!(method, "POST");
+                assert_eq!(path, "/rest/api/3/search/jql");
+                let jql = body.unwrap()["jql"].as_str().unwrap();
+                assert!(jql.contains("project in (11, 23)"));
+                Ok(json!({"issues":[]}))
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error, "Jira visibility changed");
+        assert_eq!(guards.get(), 2);
+    }
 }

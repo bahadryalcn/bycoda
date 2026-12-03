@@ -53,6 +53,9 @@ memory and CPU, and the row states what applies now.
 Open a row and look under
 **Use in bycoda** to manage sign-in, project credentials where supported, and session
 startup for that server.
+A session can also ask for the sign-in itself: the provider's page opens in the browser
+of the computer that owns the project, you finish it there, and the session then uses
+the server. The page stays valid for five minutes, also if you leave MCP settings.
 Provider controls include **Enabled**, the file path, **Edit provider JSON**, and
 **Remove** for Claude Code. Edits save to the same provider file. If the file changes
 after you open it, reload it and apply your edits again.
@@ -85,6 +88,14 @@ results can include bounded structured data and PNG or JPEG images.
 The Host reuses an upstream HTTP session for requests on the same effective connection.
 It retires idle, expired or failed sessions and requests deletion when supported.
 **Test connection** uses a fresh session.
+
+Coding sessions can manage MCP connections in their project through conversation actions:
+
+- `mcp.list` rereads provider files and lists the effective connections, including inherited, disabled and provider-only connections. It reports access, sign-in state and provider-file changes without exposing configuration values or starting servers.
+- `mcp.apply` uses the listed connection name to import changed provider-file settings or forget a connection whose entry was removed.
+- `mcp.setEnabled` turns a connection on or off by its listed name.
+
+The desktop asks for approval for each connection change unless the session is in Full access mode. A user-scope change affects every project on that Host. Crew allowlists still apply. These actions are available to sessions only.
 
 Settings > MCP opens in **Global** view. Choose a **Computer** to see its machine-wide
 provider configuration. The list starts on **This computer**. Switch to **Project**

@@ -324,6 +324,15 @@ export const ChatAgent = custom(
   <path d="M3 12h3c4 0 3-5 8-5m-8 5c4 0 3 5 8 5M16 4h3a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Zm0 10h3a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-2a2 2 0 0 1 2-2Z" />,
 );
 
+/** Marks a message written by another agent session. */
+export const AgentMessage = custom(
+  "AgentMessage",
+  <>
+    <path d="M7 4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-7l-5 3v-3.5A4 4 0 0 1 3 14V8a4 4 0 0 1 4-4Z" />
+    <path d="M12 7c.5 2.5 1.5 3.5 4 4-2.5.5-3.5 1.5-4 4-.5-2.5-1.5-3.5-4-4 2.5-.5 3.5-1.5 4-4Z" />
+  </>,
+);
+
 /** A closed toolbox; marks a tool call without a dedicated activity glyph. */
 export const ChatTool = custom(
   "ChatTool",

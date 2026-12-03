@@ -15,6 +15,7 @@ import {
   type VoiceRelayDependencies,
 } from "./voice-realtime-relay";
 import { DEFAULT_VOICE_CALL_SETTINGS } from "./voice-call-settings";
+import { VoiceToolError } from "./voice-tool-error";
 
 const SECRET = "ephemeral-test-secret";
 type Provider = {
@@ -275,9 +276,10 @@ describe("phone realtime voice relay", () => {
     provider.send({ type: "response.done", response: { id: "resp-1" } });
     const output = await provider.waitFor("conversation.item.create");
     expect(output.item).toMatchObject({ type: "function_call_output", call_id: "call-1" });
-    expect(String((output.item as { output: string }).output)).toContain(
-      "Two sessions are running.",
-    );
+    expect(JSON.parse((output.item as { output: string }).output)).toEqual({
+      status: "completed",
+      reply: "Two sessions are running.",
+    });
     await provider.waitFor("response.create");
     expect(assistantRequest).toHaveBeenNthCalledWith(
       1,
@@ -296,6 +298,58 @@ describe("phone realtime voice relay", () => {
       expect.objectContaining({ principalId: "device-a" }),
     );
     expect(lease).toBeTruthy();
+    relays.close();
+  });
+
+  it("keeps oversized replies valid JSON within the output budget and preserves whole graphemes", async () => {
+    const { provider, relays, assistantRequest } = await setup();
+    const unit = '"\\\n👩🏽‍💻';
+    const reply = unit.repeat(5_000);
+    assistantRequest.mockResolvedValueOnce({ sendIdentity: { instanceId: "host-1" } });
+    assistantRequest.mockResolvedValueOnce({
+      messages: [{ role: "assistant", text: reply, projectIds: [] }],
+    });
+    await relays.start({ threadId: "room-1", provider: "openai" }, context());
+    await provider.waitFor("session.update");
+    provider.send({
+      type: "response.function_call_arguments.done",
+      call_id: "long-reply",
+      name: "ask_assistant",
+      arguments: JSON.stringify({ request: "status" }),
+    });
+    const { item } = await provider.waitFor("conversation.item.create");
+    const { output } = item as { output: string };
+    expect(output.length).toBeLessThanOrEqual(16_000);
+    const payload = JSON.parse(output);
+    expect(payload).toMatchObject({ status: "completed", truncated: true });
+    expect(reply.startsWith(payload.reply)).toBe(true);
+    expect(payload.reply.length).toBeGreaterThan(0);
+    expect(payload.reply.replaceAll(unit, "")).toMatch(/^(?:"|"\\|"\\\n)?$/u);
+    relays.close();
+  });
+
+  it("reports tool failure codes separately and preserves operation recovery details", async () => {
+    const { provider, relays, assistantRequest } = await setup();
+    const recovery = "Request file-1 is unconfirmed. Read its status before retrying.";
+    assistantRequest.mockResolvedValueOnce({ sendIdentity: { instanceId: "host-1" } });
+    assistantRequest.mockRejectedValueOnce(
+      new VoiceToolError("DESKTOP_RELAY_TIMEOUT", `[DESKTOP_RELAY_TIMEOUT] ${recovery}`, false),
+    );
+    await relays.start({ threadId: "room-1", provider: "openai" }, context());
+    await provider.waitFor("session.update");
+    provider.send({
+      type: "response.function_call_arguments.done",
+      call_id: "failed-reply",
+      name: "ask_assistant",
+      arguments: JSON.stringify({ request: "status" }),
+    });
+    const { item } = await provider.waitFor("conversation.item.create");
+    expect(JSON.parse((item as { output: string }).output)).toEqual({
+      status: "uncertain",
+      code: "DESKTOP_RELAY_TIMEOUT",
+      error: recovery,
+      retry: "Read the operation status before retrying.",
+    });
     relays.close();
   });
 

@@ -43,8 +43,17 @@ vi.mock("../../../features/connections/model/localHost", async (original) => ({
 }));
 vi.mock("../../../features/connections/model/localHostState", async (original) => ({
   ...(await original<typeof import("../../../features/connections/model/localHostState")>()),
+  localHostIdentity: () => ({ machineId: "machine", environmentId: "here" }),
   localHostSessionRow: (id: string) => mocks.rows.get(id),
   sameLocalHostFolder: (a: string, b: string) => a === b,
+}));
+vi.mock("../../../features/projects/model/mobileProjectDirectory", () => ({
+  buildMobileProjectDirectory: () => ({
+    projects: [
+      { cwd: "/shop", name: "Shop" },
+      { cwd: "/bakery", name: "Bakery" },
+    ],
+  }),
 }));
 vi.mock("../../../features/connections/model/sessionExecutionBinding", async (original) => ({
   ...(await original<
@@ -90,13 +99,23 @@ let next = 0;
 
 /** Runs one agent call and returns the reply that the agent gets. */
 async function call(action: string, sessionId: string): Promise<Reply> {
-  const id = `call-${(next += 1)}`;
   const input = action === "sessions.wait" ? { sessionId, timeoutSeconds: 1 } : { sessionId };
+  return relay("app", action, input);
+}
+
+async function relay(
+  namespace: string,
+  action: string,
+  input: Record<string, unknown>,
+): Promise<Reply> {
+  const id = `call-${(next += 1)}`;
   deliver({
-    payload: { id, namespace: "app", sessionId: "source", requestId: id, action, input },
+    payload: { id, namespace, sessionId: "source", requestId: id, action, input },
   });
   const reply = () =>
-    mocks.invoke.mock.calls.find(([, args]) => (args as { id?: string })?.id === id)?.[1];
+    mocks.invoke.mock.calls.find(
+      ([method, args]) => method === "control_reply" && (args as { id?: string })?.id === id,
+    )?.[1];
   await vi.waitFor(() => expect(reply()).toBeDefined(), { timeout: 4_000 });
   return (reply() as { response: Reply }).response;
 }
@@ -135,6 +154,35 @@ beforeEach(async () => {
   }
   root = createRoot(document.createElement("div"));
   await act(async () => root.render(createElement(Harness)));
+});
+
+it("gives a session only unlocked desktop projects on this Host", async () => {
+  const request = { sessionId: "source", environmentId: "here", projectCwd: "/shop", limit: 100 };
+  mocks.invoke.mockImplementation(
+    async (method) => method === "control_desktop_authorize_effect" || undefined,
+  );
+  mocks.locked.add("/bakery");
+  expect(await relay("conversation-ui", "organization.visibleProjects", request)).toEqual({
+    ok: true,
+    result: {
+      items: [{ cwd: "/shop", name: "Shop" }],
+      total: 1,
+      nextOffset: null,
+      coverage: "visible-desktop-projects",
+      environmentId: "here",
+    },
+  });
+  expect(
+    await relay("conversation-ui", "organization.visibleProjects", {
+      ...request,
+      environmentId: "other-host",
+    }),
+  ).toMatchObject({ ok: false });
+  mocks.invoke.mockResolvedValue(undefined);
+  expect(await relay("conversation-ui", "organization.visibleProjects", request)).toMatchObject({
+    ok: false,
+    error: "Project directory authority revoked.",
+  });
 });
 
 afterEach(async () => {

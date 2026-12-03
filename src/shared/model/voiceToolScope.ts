@@ -1,6 +1,63 @@
-/** Desktop writes still require their exact native approval/allowlist/ref gates;
- * a thread subject never inherits a working copy or another session's lease. */
+/** The owner's external MCP connections (GitHub, Jira and others). Calls and connection
+ * changes keep their native owner approval; without a project only user-level connections exist. */
+export function voiceExternalMcpAction(action: string) {
+  return [
+    "mcp.servers.list",
+    "mcp.servers.describe",
+    "mcp.tools.call",
+    "mcp.list",
+    "mcp.apply",
+    "mcp.setEnabled",
+    "mcp.signIn",
+  ].includes(action);
+}
+
+export const PROJECT_VOICE_DEVICE_ACTIONS = [
+  "devices.status",
+  "devices.preflight",
+  "devices.preview",
+  "devices.preview.status",
+  "devices.start",
+  "devices.boot",
+  "devices.capture",
+  "devices.control.status",
+  "devices.control.claim",
+  "devices.control.release",
+  "devices.control.renew",
+  "devices.inspect",
+  "devices.action",
+] as const;
+export type ProjectVoiceDeviceAction = (typeof PROJECT_VOICE_DEVICE_ACTIONS)[number];
+const projectVoiceDeviceActions: ReadonlySet<string> = new Set(PROJECT_VOICE_DEVICE_ACTIONS);
+export const projectVoiceDeviceAction = (action: string): action is ProjectVoiceDeviceAction =>
+  projectVoiceDeviceActions.has(action);
+
+/** Global Inbox targets come from native visible-project discoveries and Jira board snapshots. */
+export function voiceRoomInboxAction(action: string) {
+  return [
+    "inbox.list",
+    "inbox.providers.status",
+    "inbox.providers.connections",
+    "inbox.providers.list",
+    "inbox.details",
+    "inbox.thread",
+    "inbox.comment",
+    "inbox.reviewContext",
+    "inbox.review",
+    "inbox.prAction",
+    "inbox.result",
+    "inbox.jira.boards",
+    "inbox.jira.board",
+    "inbox.jira.transitions",
+    "inbox.jira.transition",
+    "inbox.jira.move",
+  ].includes(action);
+}
+
+/** Desktop writes retain their exact native approval, allowlist and ref gates. */
 export function voiceGlobalToolAllowed(family: string, action: string) {
+  if (family === "conversation" && voiceRoomInboxAction(action)) return true;
+  if (family === "conversation" && voiceExternalMcpAction(action)) return true;
   if (
     family === "conversation" &&
     ["remote.grants.list", "remote.call", "remote.result"].includes(action)
@@ -84,6 +141,9 @@ export function voiceGlobalToolAllowed(family: string, action: string) {
       "tools.status",
       "tools.selfCheck",
       "models.pool.list",
+      // Host-wide reads: no project identity involved.
+      "host.limits.status",
+      "shell.profiles",
       "devices.list",
       "preferences.read",
       "preferences.patch",
@@ -214,6 +274,7 @@ export function voiceThreadToolAllowed(family: string, action: string) {
     return true;
   if (family === "social" || family === "runtime-logs") return true;
   if (family !== "conversation") return false;
+  if (projectVoiceDeviceAction(action)) return true;
   return (
     [
       "crews.list",
@@ -252,6 +313,10 @@ export function voiceThreadToolAllowed(family: string, action: string) {
       "skills.read",
       "devices.list",
       "logs.monitors.list",
+      // runNow is natively reviewed with the stored steward; changing one stays in a session.
+      "stewards.list",
+      "stewards.get",
+      "stewards.runNow",
     ].includes(action) ||
     [
       "projects.browse",
@@ -339,6 +404,8 @@ export function voiceThreadToolAllowed(family: string, action: string) {
       "tasks.queue.pause",
       "tasks.review.recheck",
       "tasks.reorder",
+      "tasks.notes.read",
+      "tasks.notes.resolve",
       "epics.list",
       "epics.get",
       "epics.create",
@@ -360,6 +427,7 @@ export function voiceThreadToolAllowed(family: string, action: string) {
     ].includes(action) ||
     voiceDesktopInputAction(action) ||
     voiceDesktopObservation(action) ||
+    voiceExternalMcpAction(action) ||
     /^(notes|inbox)\./.test(action) ||
     ["host.limits.status", "models.pool.list", "shell.profiles"].includes(action)
   );

@@ -90,13 +90,13 @@ export class AssistantActionJournal {
   }
   private async append(action: Action) {
     await this.ready;
-    await this.store.transaction(async () => {
+    return this.store.transaction(async () => {
       const previous = await this.store.db
         .prepare("SELECT digest FROM assistant_action_journal WHERE identity=? LIMIT 1")
         .get(action.identity);
       if (previous && previous.digest !== action.digest)
         throw new Error("Assistant action identity was reused with another operation.");
-      await this.store.db
+      const inserted = await this.store.db
         .prepare(
           "INSERT OR IGNORE INTO assistant_action_journal(identity,phase,digest,created_at,value) VALUES(?,?,?,?,?)",
         )
@@ -107,12 +107,14 @@ export class AssistantActionJournal {
           action.createdAt,
           JSON.stringify(action),
         );
+      return Number(inserted.changes) === 1;
     }, "critical");
   }
   async run(
     call: RoomManagementCall,
     environmentId: string,
     effect: () => Promise<RoomManagementResult>,
+    once = false,
   ): Promise<RoomManagementResult> {
     const project = call.projectId
       ? (await this.store.projects()).find((project) => project.id === call.projectId)
@@ -150,7 +152,7 @@ export class AssistantActionJournal {
       target: target.length <= 300 ? target : (call.projectId ?? "application"),
       nativeRequired: call.input.nativeLibrary === true || call.input.source === "native-session",
     };
-    await this.append({
+    const started = await this.append({
       ...base,
       phase: "started",
       outcome: "started",
@@ -158,6 +160,10 @@ export class AssistantActionJournal {
       projects,
       accounts: [],
     });
+    if (once && !started)
+      throw new Error(
+        "Original device operation was already admitted. Inspect the device before issuing another operation.",
+      );
     let result: RoomManagementResult;
     try {
       result = await effect();

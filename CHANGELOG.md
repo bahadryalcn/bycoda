@@ -7,8 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.47]
+
+### Added
+
+- A coding conversation can list the conversations of other visible projects, pass a message to another conversation and start a new conversation to hand out work. The sidebar row and the header show who started a conversation, and the sender's transcript shows where each message went.
+- Sessions can list, update and turn on or off their project's MCP connections, and ask for an MCP sign-in.
+- Voice can use your MCP connections, check and control a project's devices, and read task limits, shell profiles, review notes and stewards. Global voice reads Inbox items across visible projects.
+
 ### Changed
 
+- Voice shows Working… while it transcribes and prepares a reply, including the gaps between actions.
+- All sessions rows lead with the project's logo and name and keep the branch readable beside the date.
+- The sidebar tools are Servers, Inbox, Notes, Social Media, Work and Room, and the title bar toggle shows the sidebar state.
+- Count badges share one style, menus with a single action run it directly, and status labels that repeated a visible action are gone.
+- A reopened review shows its diff at once, and split reviews scroll natively.
 - A running command's output is no longer written to disk on every update; it is saved with the command's next step and when it finishes.
 - A finished command's long output keeps both its start and its end, with a note of how much was left out in between.
 - The Host compacts old command output once, in the background while nothing runs, and the database file shrinks.

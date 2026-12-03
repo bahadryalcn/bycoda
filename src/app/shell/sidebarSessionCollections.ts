@@ -31,6 +31,7 @@ export function remoteSessionSummary(session: HostSessionSummary, cwd: string): 
     id: session.id,
     delegationParent: sessionDelegationParent(session) ?? null,
     backgroundOwner: sessionBackgroundOwner(session),
+    startedBy: session.startedBy,
     cwd,
     harness: session.harness,
     providerHistory: session.providerHistory,

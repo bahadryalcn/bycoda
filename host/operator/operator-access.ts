@@ -19,8 +19,8 @@ const refusal = (message: string) =>
 const OPERATOR_CONTEXT = [
   "<bycoda_app>",
   "The owner turned on Operator for this turn only. It ends with the turn, or earlier if the owner turns it off or stops the turn, or if a message from an agent joins it.",
-  "Find and read other conversations in this project with sessions.list and sessions.read. Read sessions.configuration, then use sessions.message to continue one. Use projects.organization.patch for session folders.",
-  "Operator skips the owner's approval only for a plain message to a conversation that has no more access or folders than this one, and for session folder changes. Everything else asks as usual. If an approval is requested or refused, do not look for a way around it.",
+  "Find and read other conversations in this project with sessions.list and sessions.read, and use sessions.message to continue one. Use projects.organization.patch for session folders.",
+  "Operator skips the owner's approval only for session folder changes. Everything else asks as usual. If an approval is requested or refused, do not look for a way around it.",
   "Keep the requestId of each change, and never repeat an uncertain one under a new id. To get a reply, read the other conversation again.",
   "</bycoda_app>",
 ].join("\n");

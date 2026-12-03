@@ -9,6 +9,7 @@ import {
   sameSessionProviderHistory,
   sessionProviderHistory,
 } from "../model/sessionProviderHistory";
+import { sessionStartedBy } from "../model/startedBy";
 import { sessionActivityAt, sessionWorkedMs } from "../model/sessionActivity";
 import type { OrchestrationRun } from "../../orchestration/model/orchestration";
 import { summarizeOrchestration } from "../../orchestration/model/orchestrationSummary";
@@ -112,6 +113,7 @@ export function summaryFromSession(session: Session, git?: SessionGitHint): Sess
   return {
     delegationParent: sessionDelegationParent(session) ?? null,
     backgroundOwner: sessionBackgroundOwner(session),
+    startedBy: sessionStartedBy(session),
     providerHistory: sessionProviderHistory(session),
     workedMs: sessionWorkedMs(session),
     issue: sessionTurnStatus(session),

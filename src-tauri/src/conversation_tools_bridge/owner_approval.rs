@@ -55,6 +55,21 @@ fn inbox_approval_details(operation: &Value, cwd: &str, thread: &str) -> Result<
     Ok(details)
 }
 
+/// A Global assistant thread has no project folder; every other source must name one.
+fn mcp_approval_project(request: &Value) -> Result<&str, String> {
+    if request.get("cwd").is_none()
+        && request.get("sessionId").is_none()
+        && request.get("projectId").is_none()
+        && request["threadId"].as_str().is_some()
+    {
+        return Ok("(none, Global assistant)");
+    }
+    request["cwd"]
+        .as_str()
+        .filter(|value| !value.trim().is_empty() && !value.chars().any(char::is_control))
+        .ok_or_else(|| "Project directory required".into())
+}
+
 /// Agent-supplied MCP call text is bounded and control-free before the owner sees it.
 fn mcp_call_approval_message(request: &Value) -> Result<String, String> {
     let input = &request["input"];
@@ -70,14 +85,40 @@ fn mcp_call_approval_message(request: &Value) -> Result<String, String> {
     };
     Ok(format!(
         "Project: {}\nServer: {}\nTool: {}\nArguments: {}\n\nThis MCP tool may change data outside bycoda. Approving allows this tool for the rest of this conversation.",
-        escape_approval_direction(
-            request["cwd"]
-                .as_str()
-                .ok_or("Project directory required")?
-        ),
+        escape_approval_direction(mcp_approval_project(request)?),
         text("server", 100)?,
         text("tool", 200)?,
         text("arguments", 2000)?,
+    ))
+}
+
+fn mcp_connection_approval_message(request: &Value) -> Result<String, String> {
+    let input = &request["input"];
+    let project = mcp_approval_project(request)?;
+    let server = input["server"]
+        .as_str()
+        .filter(|name| {
+            !name.trim().is_empty()
+                && name.chars().count() <= 100
+                && !name.chars().any(char::is_control)
+        })
+        .ok_or("Invalid MCP connection name")?;
+    let scope = match input["scope"].as_str() {
+        Some("project") => "Project",
+        Some("user") => "User. This change affects every project.",
+        _ => return Err("Invalid MCP connection scope".into()),
+    };
+    let operation = match input["operation"].as_str() {
+        Some("reimport") => "Apply the current provider-file settings to this connection",
+        Some("remove") => "Forget this connection whose provider-file entry was removed",
+        Some("enable") => "Enable this connection",
+        Some("disable") => "Disable this connection",
+        _ => return Err("Invalid MCP connection operation".into()),
+    };
+    Ok(format!(
+        "Project: {}\nConnection: {}\nScope: {scope}\nOperation: {operation}",
+        escape_approval_direction(project),
+        escape_approval_direction(server),
     ))
 }
 
@@ -227,8 +268,20 @@ pub(super) fn call(
             json!({ "approved": approved, "operationHash": operation_hash })
         });
     }
-    if action == "mcp.call.authorize" {
-        let message = mcp_call_approval_message(request)?;
+    if matches!(action, "mcp.call.authorize" | "mcp.connection.authorize") {
+        let (message, title, confirm) = if action == "mcp.call.authorize" {
+            (
+                mcp_call_approval_message(request)?,
+                "bycoda — MCP tool approval",
+                "Approve this tool",
+            )
+        } else {
+            (
+                mcp_connection_approval_message(request)?,
+                "bycoda — MCP connection approval",
+                "Approve this change",
+            )
+        };
         let check = || -> Result<(), String> {
             taken.check()?;
             if !issuer.is_current() {
@@ -242,7 +295,11 @@ pub(super) fn call(
                 .as_u64()
                 .is_none_or(|deadline| deadline <= at)
             {
-                return Err("MCP approval expired; the tool was not called".into());
+                return Err(if action == "mcp.call.authorize" {
+                    "MCP approval expired; the tool was not called".into()
+                } else {
+                    "MCP approval expired; the connection was not changed".into()
+                });
             }
             let allowed = issuer.project(
                 "conversation.desktop.authorize",
@@ -259,9 +316,9 @@ pub(super) fn call(
             app,
             request,
             crate::control::owner_approval::Prompt {
-                title: "bycoda — MCP tool approval",
+                title,
                 message: &message,
-                confirm: "Approve this tool",
+                confirm,
                 cancel: "Cancel",
             },
             || taken.check(),
@@ -481,6 +538,8 @@ mod secret_tests {
             "tasks.queue.pause",
             "tasks.review.recheck",
             "tasks.reorder",
+            "tasks.notes.resolve",
+            "stewards.runNow",
         ] {
             let request = json!({"threadId":"room", "environmentId":"host", "input":{"operation":{"action":action,"input":{},"operationHash":"a".repeat(64)}}});
             assert!(management_approval_message(&request).is_ok(), "{action}");
@@ -539,6 +598,61 @@ mod mcp_approval_tests {
         assert!(message.contains("Server: fs"));
         assert!(message.contains("Tool: write"));
         assert!(message.contains("Arguments: {\"path\":\"a\"}"));
+    }
+
+    #[test]
+    fn only_a_global_assistant_thread_may_omit_the_project() {
+        let input = json!({"server": "github", "tool": "create_issue", "arguments": "{}"});
+        let global = json!({"threadId": "t", "input": input});
+        assert!(mcp_call_approval_message(&global)
+            .unwrap()
+            .contains("Project: (none, Global assistant)"));
+        for invalid in [
+            json!({"sessionId": "s", "input": input}),
+            json!({"threadId": "t", "projectId": "p", "input": input}),
+        ] {
+            assert!(mcp_call_approval_message(&invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn mcp_connection_message_names_project_scope_and_exact_operation() {
+        for (operation, text) in [
+            ("reimport", "Apply the current provider-file settings"),
+            (
+                "remove",
+                "Forget this connection whose provider-file entry was removed",
+            ),
+            ("enable", "Enable this connection"),
+            ("disable", "Disable this connection"),
+        ] {
+            for scope in ["user", "project"] {
+                let message = mcp_connection_approval_message(&request(
+                    json!({"server": "files", "scope": scope, "operation": operation}),
+                ))
+                .unwrap();
+                assert!(message.contains("Project: /repo\nConnection: files"));
+                assert!(message.contains(text));
+                assert_eq!(message.contains("affects every project"), scope == "user");
+            }
+        }
+    }
+
+    #[test]
+    fn mcp_connection_message_rejects_unknown_operations_and_injected_fields() {
+        let valid = json!({"server": "files", "scope": "project", "operation": "enable"});
+        for (key, value) in [
+            ("server", json!("fake\nOperation: Enable")),
+            ("scope", json!("other")),
+            ("operation", json!("delete")),
+        ] {
+            let mut input = valid.clone();
+            input[key] = value;
+            assert!(mcp_connection_approval_message(&request(input)).is_err());
+        }
+        let mut invalid_project = request(valid);
+        invalid_project["cwd"] = json!("/repo\nScope: User");
+        assert!(mcp_connection_approval_message(&invalid_project).is_err());
     }
 
     #[test]

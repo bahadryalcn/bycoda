@@ -15,9 +15,10 @@ import type { HostStore } from "../store";
 import { workspacePathKey } from "../workspaces/workspace-paths";
 
 /**
- * The most a message that Operator approved may run with: the access and the extra folders its
- * conversation had then. The message can wait for a long time, and a limited turn can continue
- * after a usage limit or a restart, so each of these is checked again.
+ * The most a message another conversation sent without the owner's approval may run with: the
+ * access and the extra folders its conversation had then. The message can wait for a long time,
+ * and a limited turn can continue after a usage limit or a restart, so each of these is checked
+ * again.
  */
 
 type Store = Pick<HostStore, "db">;
@@ -89,7 +90,7 @@ const limitRefusal = () =>
     "validation",
     false,
     t(
-      "This chat now has more access or folders than when Operator approved this message. Remove the added access and folders, or remove the message.",
+      "This chat now has more access or folders than when another chat sent it this message. Remove the added access and folders, or remove the message.",
     ),
   );
 
@@ -117,8 +118,8 @@ export function limitedAuthors(
 }
 
 /**
- * Refuses a message that Operator approved, or one that continues its work, if it would run with
- * more than its limit. Call it on every path that gives a message to a provider: in the
+ * Refuses a message with a saved limit, or one that continues its work, if it would run with more
+ * than that limit. Call it on every path that gives a message to a provider: in the
  * transaction that starts a run, and before a steer is written. `folders` are the ones the send
  * sets. Without them, the conversation's own count.
  */

@@ -6,6 +6,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useTransition,
   type Dispatch,
   type RefObject,
   type SetStateAction,
@@ -81,6 +82,11 @@ export async function runRemoteLoad({
     loadingRef.current = false;
     setPagingLoading(false);
   }
+}
+
+/** Runs `run` after the next frame has painted (the nested frame starts after that paint). */
+function afterPaint(run: () => void) {
+  requestAnimationFrame(() => requestAnimationFrame(run));
 }
 
 /** The part of an earlier page still to mount, and the navigation and session it belongs to. */
@@ -187,6 +193,8 @@ export function useTranscriptPaging({
   const navigationRef = useRef(0);
   const sessionRef = useRef(sessionId);
   const [pagingLoading, setPagingLoading] = useState(false);
+  const [pageMounting, setPageMounting] = useState(false);
+  const [remainderPending, startRemainder] = useTransition();
   const [failure, setFailure] = useState<{ sessionId?: string; cause: unknown } | null>(null);
   const previousScrollTop = useRef<number | undefined>(undefined);
   // The part of an earlier page not yet mounted, valid until the next navigation.
@@ -332,7 +340,7 @@ export function useTranscriptPaging({
     const rest = restRef.current;
     restRef.current = null;
     if (!rest || rest.navigation !== navigationRef.current) return;
-    startTransition(() => {
+    startRemainder(() => {
       captureAnchor("start");
       // The update renders later: a navigation or session change since then outdates it.
       setWindow((current) =>
@@ -342,7 +350,7 @@ export function useTranscriptPaging({
         }),
       );
     });
-  }, [selected.firstId, selected.offset, selected.count, captureAnchor]);
+  }, [selected.firstId, selected.offset, selected.count, captureAnchor, startRemainder]);
   const moveWindow = useCallback(
     (first: number, nextCount: number, edge: Anchor["edge"]) => {
       const all = turnsRef.current;
@@ -362,19 +370,31 @@ export function useTranscriptPaging({
     if (loadingRef.current) return;
     const range = rangeRef.current;
     if (range.first > 0) {
-      const all = turnsRef.current;
-      const page = (turns: number): Window => ({
-        firstId: all[range.first - turns]?.[0]?.id,
-        offset: 0,
-        count: Math.min(MAX_TRANSCRIPT_WINDOW_TURNS, range.count + turns),
-        tail: false,
+      // Mounting the page blocks the main thread, so the spinner paints first.
+      loadingRef.current = true;
+      setPageMounting(true);
+      const requestedNavigation = navigationRef.current;
+      afterPaint(() => {
+        loadingRef.current = false;
+        setPageMounting(false);
+        if (sessionRef.current !== sessionId || navigationRef.current !== requestedNavigation)
+          return;
+        const now = rangeRef.current;
+        const all = turnsRef.current;
+        const page = (turns: number): Window => ({
+          firstId: all[now.first - turns]?.[0]?.id,
+          offset: 0,
+          count: Math.min(MAX_TRANSCRIPT_WINDOW_TURNS, now.count + turns),
+          tail: false,
+        });
+        const turns = Math.min(TURN_PAGE_SIZE, now.first);
+        if (turns <= 0) return;
+        setFailure(null);
+        showEarlierPage(
+          page(Math.min(turns, PAGE_FIRST_TURNS)),
+          turns > PAGE_FIRST_TURNS ? page(turns) : undefined,
+        );
       });
-      const turns = Math.min(TURN_PAGE_SIZE, range.first);
-      setFailure(null);
-      showEarlierPage(
-        page(Math.min(turns, PAGE_FIRST_TURNS)),
-        turns > PAGE_FIRST_TURNS ? page(turns) : undefined,
-      );
       return;
     }
     if (!remoteHistoryHasMore || !onLoadRemoteHistory) return;
@@ -479,7 +499,7 @@ export function useTranscriptPaging({
     jumpLatest,
     revealBlock,
     findTurn,
-    pagingLoading: pagingLoading || pending,
+    pagingLoading: pagingLoading || pending || pageMounting || remainderPending,
     pagingError,
   };
 }

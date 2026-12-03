@@ -29,7 +29,7 @@ import { HostDbClosingError } from "../storage/store-read-pool";
 import { RequestAuthorizationError } from "../store-db";
 import { serializedResponse } from "../sync/sync-transfer";
 import { HostVoiceToolDisclosure } from "../voice/voice-tool-disclosure";
-import { voiceToolFailureText } from "../voice/voice-tool-error";
+import { voiceToolFailure as definitiveVoiceToolFailure } from "../voice/voice-tool-error";
 import { recordVoiceToolLog } from "../voice/voice-tool-last-error";
 import { roomOperationReadOnly } from "../assistant/management/assistant-permissions";
 import type { ServerBindings } from "./bindings";
@@ -104,6 +104,7 @@ export function createHttpRuntime(
     | "globalServerManagement"
     | "globalAssistantManagement"
     | "projectSessionList"
+    | "models"
     | "localSessionReference"
     | "featureSession"
     | "roomWorkspace"
@@ -928,6 +929,16 @@ export function createHttpRuntime(
           voiceToolFailure = failureFields(error);
         }
         const internal = isInternalFailure(error);
+        const voiceFailure = voiceToolLog
+          ? definitiveVoiceToolFailure(
+              error,
+              !!voiceToolLog.action &&
+                roomOperationReadOnly({
+                  family: voiceToolLog.family ?? "conversation",
+                  action: voiceToolLog.action,
+                }),
+            )
+          : undefined;
         if (!response.destroyed && !response.headersSent)
           response
             .writeHead(
@@ -947,17 +958,8 @@ export function createHttpRuntime(
             )
             .end(
               JSON.stringify({
-                error:
-                  (voiceToolLog &&
-                    voiceToolFailureText(
-                      error,
-                      !!voiceToolLog.action &&
-                        roomOperationReadOnly({
-                          family: voiceToolLog.family ?? "conversation",
-                          action: voiceToolLog.action,
-                        }),
-                    )) ||
-                  (!internal && error instanceof Error ? error.message : "Host request failed"),
+                error: !internal && error instanceof Error ? error.message : "Host request failed",
+                ...voiceFailure,
                 ...(deviceEffectAdmitted
                   ? { code: "HOST_DEVICE_OPERATION_UNCONFIRMED", delivery: "unknown" }
                   : error instanceof OwnerRpcDeadlineError || error instanceof HostStoppingError

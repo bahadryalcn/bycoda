@@ -2,19 +2,14 @@ import { themePalette } from "../../../../shared/theme/palette";
 import type { VoiceVisualState } from "../../model/voiceVisualState";
 import type { VoiceCompanionStatus } from "./voiceCompanionTypes";
 
-export type VoiceCallPhase = "listening" | "speaking" | "transcribing" | "replying";
-export type VoiceCallArtworkState = VoiceVisualState | "reconnecting" | "transcribing" | "acting";
+export type VoiceCallArtworkState = VoiceVisualState | "reconnecting";
 
 export function callArtworkState(
   status: VoiceCompanionStatus,
   visualState: VoiceVisualState,
-  phase?: VoiceCallPhase,
-  acting = false,
 ): VoiceCallArtworkState {
   if (visualState === "error") return visualState;
   if (status === "reconnecting") return "reconnecting";
-  if (visualState === "thinking" && acting) return "acting";
-  if (visualState === "thinking" && phase === "transcribing") return "transcribing";
   return visualState;
 }
 
@@ -34,8 +29,7 @@ export function paintCallBackdrop(
   expanded: boolean,
 ) {
   const connecting = state === "connecting" || state === "reconnecting";
-  const waiting =
-    state === "thinking" || state === "acting" || state === "transcribing" || connecting;
+  const waiting = state === "thinking" || connecting;
   const replying = state === "assistant";
   const idle = state === "off" || state === "muted" || state === "error";
   const primary =

@@ -333,12 +333,32 @@ Approval rules are unchanged. Drafts do not authorize sending, tool discovery do
 not enable disabled skills, and a timeout does not authorize repeating a mutation.
 For uncertain operations the assistant checks the original result before retrying.
 
-Coding conversations and project-scoped Assistant conversations can request
-**sessions.message** to queue a message to another conversation, or
-**sessions.cancel** to stop its exact running turn. Both require in-app owner
-approval of the exact target and operation. First read **sessions.configuration**
-for the current revision (message) or run ID (stop). This approves one operation; it does not
-grant ongoing control or enroll a session in Assistant supervision.
+A coding conversation can use **sessions.projects.list** to find visible,
+unlocked projects on the same Host. Pass a returned project ID to
+**sessions.list** or **sessions.read** to see its conversations. Other projects
+require a connected desktop and can become unavailable when you lock or hide them.
+
+Use **sessions.message** with the target conversation's ID to pass on a finding
+in the current project or another reachable project.
+The message is written into a running turn that can take it, and otherwise waits in that
+conversation's queue and starts a turn as soon as it is free. You are not asked first, as long
+as the other conversation has no more access and no other folders than the sender; when it
+has more, or the text starts with a command, the app asks you. The message shows who wrote it,
+and the receiving agent is told that you did not. No reply is returned to the sender.
+
+A coding conversation can also start a new one with **sessions.start** to hand out
+independent work. Omit the project ID to start in the current project. The
+new conversation uses the starter's provider and model by default, never has more
+access than the starter, follows the project's workspace policy and appears in the sidebar
+like any other. Its first message names the conversation that started it. The starter can
+pick another provider and model from the ones you have enabled. The sidebar row and the
+conversation header show who started it, and the sender's transcript shows where each message
+went; both open the other conversation.
+
+**sessions.cancel** stops another conversation's exact running turn and requires your in-app
+approval; the agent first reads **sessions.configuration** for the run ID. A project-scoped
+Assistant conversation keeps your approval for **sessions.message** too. None of these grants
+ongoing control or enrolls a session in Assistant supervision.
 
 Messages retain their sender, existing drafts, paused queues and drain leases.
 Queued means accepted into the queue, not read by the model. Managed task,
@@ -346,11 +366,8 @@ reviewer, Crew and supervised conversations retain their existing work owners.
 A changed revision or run requires reading the target again and a new review.
 Keep the same request ID when inspecting an uncertain result; do not resend it.
 
-From a conversation, `sessions.start` returns `outcome`: `sent`, `draft` or `unknown`. `sent` and
-`draft` mean that the Host has recorded the first message. A refusal is an error. After
-`unknown`, check the chat or retry with the same request ID, which never sends the message
-again. In a connected computer's project the outcome is always `unknown`, and a retry after
-the app restarts can send the message again, so check the chat there instead.
+After a coding conversation starts a new one, **sessions.start** returns its ID
+and a link when available. Use the same request ID if delivery is uncertain.
 
 Application management tools can review sessions, workspaces, sprints, project
 organization, Git changes, preferences and provider state. Read the target first;

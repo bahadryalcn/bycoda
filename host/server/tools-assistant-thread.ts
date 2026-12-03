@@ -28,6 +28,11 @@ import {
 } from "../live-stream/tools";
 import { managedDiscoveryResult, managedMcpCatalog } from "../mcp/mcp-http";
 import { voiceThreadToolAllowed, voiceToolCatalog } from "../voice/voice-tools";
+import {
+  projectVoiceDeviceAction,
+  voiceExternalMcpAction,
+} from "../../src/shared/model/voiceToolScope";
+import { callThreadExternalMcp } from "../conversation/conversation-thread-mcp-tools";
 import type { ServerBindings } from "./bindings";
 import type { HttpToolRequest } from "./http-tool-context";
 
@@ -45,6 +50,7 @@ export function assistantThreadToolAllowed(action: string) {
     THREAD_WORK_ACTIONS.has(action) ||
     isManagementAction(action) ||
     isDesktopControlConversationTool(action) ||
+    voiceExternalMcpAction(action) ||
     /^(notes|inbox)\./.test(action) ||
     action === "host.limits.status" ||
     action === "shell.profiles"
@@ -89,6 +95,8 @@ export async function handleAssistantThreadTools(
     | "tasks"
     | "devServers"
     | "diagnostics"
+    | "mcpHub"
+    | "conversationDesktop"
   >,
   ports: {
     request: Pick<
@@ -142,8 +150,10 @@ export async function handleAssistantThreadTools(
           return {
             environmentId: dependencies.engine.store.environmentId,
             projectId: ports.boundPrincipal.projectId,
-            tools: voiceToolCatalog().filter((tool) =>
-              voiceThreadToolAllowed(tool.family, tool.action),
+            tools: voiceToolCatalog().filter(
+              (tool) =>
+                !projectVoiceDeviceAction(tool.action) &&
+                voiceThreadToolAllowed(tool.family, tool.action),
             ),
           };
         if (isModelPoolConversationTool(action))
@@ -255,6 +265,15 @@ export async function handleAssistantThreadTools(
           );
         if (isDesktopControlConversationTool(action))
           return dependencies.conversationDesktopControl.call(
+            action,
+            args,
+            ports.boundPrincipal,
+            (await dependencies.engine.store.project(ports.boundPrincipal.projectId)).cwd,
+            authorized,
+          );
+        if (voiceExternalMcpAction(action))
+          return callThreadExternalMcp(
+            dependencies,
             action,
             args,
             ports.boundPrincipal,

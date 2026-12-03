@@ -14,6 +14,8 @@ it("maps voice lifecycle, output and capture independently", () => {
   expect(voiceVisualState({ ...live, phase: "speaking" })).toBe("user");
   for (const phase of ["transcribing", "replying"] as const)
     expect(voiceVisualState({ ...live, phase })).toBe("thinking");
+  expect(voiceVisualState({ ...live, phase: "replying", playback: true })).toBe("assistant");
+  expect(voiceVisualState({ ...live, phase: "transcribing", playback: true })).toBe("assistant");
   expect(voiceVisualState({ ...live, playback: true })).toBe("assistant");
   expect(voiceVisualState({ ...live, playback: true, muted: true })).toBe("assistant");
   expect(voiceVisualState({ ...live, muted: true })).toBe("connected");

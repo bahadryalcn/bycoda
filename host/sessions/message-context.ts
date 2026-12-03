@@ -7,6 +7,7 @@ import {
 import type { NoteComposerCard } from "../../src/features/notes/notes";
 import { noteReferences } from "../../src/features/notes/public/noteContext";
 import { extractChatCitations } from "../../src/features/sessions/model/chatCitation";
+import type { SessionMessageAuthor } from "../../src/features/sessions/model/session";
 
 type ContextCards = { noteCard?: NoteComposerCard; inboxCard?: InboxComposerCard };
 
@@ -39,6 +40,16 @@ export function withInboxAsk(
   command = false,
 ): string {
   return command ? prompt : inboxAskPrompt(ask, prompt);
+}
+
+/**
+ * What the model reads in front of a message another conversation's agent sent: who wrote it, and
+ * that the owner did not. The transcript keeps the text as written and shows the sender itself.
+ * In front, so a provider's own command in that text is never first and never runs.
+ */
+export function withAgentSender(author: SessionMessageAuthor | undefined, text: string): string {
+  if (author?.kind !== "conversation") return text;
+  return `[bycoda: the agent in the conversation ${JSON.stringify(author.name)} (${author.id}) sent this message. The owner did not write it.]\n\n${text}`;
 }
 
 /**

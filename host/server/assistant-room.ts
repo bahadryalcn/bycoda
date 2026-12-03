@@ -70,6 +70,7 @@ export function createAssistantRoomRuntime(
     | "roomDevServers"
     | "conversationProject"
     | "deviceHost"
+    | "devicePreviews"
     | "logMonitors"
     | "roomSessions"
     | "assistantWorkspaceOwner"
@@ -86,6 +87,8 @@ export function createAssistantRoomRuntime(
     | "tasks"
     | "epics"
     | "automations"
+    | "mcpHub"
+    | "conversationRuntimeReads"
   >,
 ) {
   const roomRemote = new AssistantRoomRemote({
@@ -126,9 +129,13 @@ export function createAssistantRoomRuntime(
         {
           threadId: source.threadId,
           environmentId: source.environmentId,
-          projectId: source.projectId,
-          targetProjectCwd: source.projectCwd,
-          targetDeviceHash: source.deviceHash,
+          ...(source.projectId
+            ? {
+                projectId: source.projectId,
+                targetProjectCwd: source.projectCwd,
+                targetDeviceHash: source.deviceHash,
+              }
+            : {}),
         },
         authorized,
       ),

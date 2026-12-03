@@ -21,6 +21,7 @@ import {
   DELEGATION_CHAT_ONLY_KEY,
   DELEGATION_PARENT_KEY,
   DELEGATION_PROVIDER_HISTORY_KEY,
+  STARTED_BY_KEY,
 } from "../../src/shared/model/host-contracts/delegation";
 import type { BranchCommand } from "../../src/shared/model/host-contracts/session-branch";
 import { HostDomainRefusalError } from "../domains/context";
@@ -35,7 +36,12 @@ const OWNED_KEYS = [
   CREW_TOOLS_KEY,
 ];
 /** Set by the Host for the source alone. */
-const SOURCE_KEYS = new Set<string>([BACKGROUND_OWNER_KEY, DELEGATION_PROVIDER_HISTORY_KEY]);
+const SOURCE_KEYS = new Set<string>([
+  BACKGROUND_OWNER_KEY,
+  DELEGATION_PROVIDER_HISTORY_KEY,
+  // The owner branches it; the copied first message still names the conversation that wrote it.
+  STARTED_BY_KEY,
+]);
 
 const invalid = (message: string) =>
   new HostDomainRefusalError("COMMAND_INVALID", "validation", false, message);

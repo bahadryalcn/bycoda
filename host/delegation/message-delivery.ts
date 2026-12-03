@@ -6,6 +6,7 @@ import {
   type SessionMessageAuthor,
 } from "../../src/features/sessions/model/session";
 import { truncateGraphemes } from "../../src/shared/lib/text/truncate";
+import { steerRunningTurn } from "../sessions/agent-steer";
 import { isSessionNotFound } from "../sessions/session-authority";
 import type { AgentDelivery, AgentDeliveryOutcome } from "./communication";
 import type { DelegationDependencies } from "./service";
@@ -54,48 +55,26 @@ export function agentMessageDelivery(
     if (target && sessionNeedsInput(target.session)) return "waiting";
     if (target?.status === "running") {
       if (message.mode === "queue") return "waiting";
-      try {
-        await deps.engine.command({
-          type: "steer",
-          commandId: message.commandId,
+      // This sender admitted no new turn, so the steer never runs from a queue.
+      const outcome = await steerRunningTurn(
+        deps.engine,
+        {
           sessionId: message.targetSessionId,
           runId: target.runId!,
+          commandId: message.commandId,
           text: message.text,
-        });
-        // The Host only parked the steer. It is "steered" once the Host wrote it into the turn.
-        // This sender admitted no new turn, so the steer is run-only: it never runs from a queue.
-        const delivery = await deps.engine.commandDelivery(
-          message.targetSessionId,
-          target.runId!,
-          message.commandId,
-          true,
-          new AbortController().signal,
+        },
+        message.mode === "auto",
+      );
+      if (outcome === "steered") return "steered";
+      if (message.mode === "steer")
+        throw Object.assign(
+          new Error(
+            "The running turn ended before it could take the message. It was not delivered.",
+          ),
+          { notOffered: true },
         );
-        if (delivery === "delivered") return "steered";
-        if (delivery === "unknown")
-          throw new Error(
-            "The Host could not confirm that the message reached the running turn. It was not sent again.",
-          );
-        if (message.mode === "steer")
-          throw Object.assign(
-            new Error(
-              "The running turn ended before it could take the message. It was not delivered.",
-            ),
-            { notOffered: true },
-          );
-        return message.target || workParent ? "waiting" : queueParent();
-      } catch (error) {
-        // These engine refusals precede persistence/provider submission. Nothing was offered.
-        if (
-          message.mode === "auto" &&
-          error instanceof Error &&
-          ["This provider cannot steer an active turn", "This turn was stopped"].includes(
-            error.message,
-          )
-        )
-          return message.target || workParent ? "waiting" : queueParent();
-        throw error;
-      }
+      return message.target || workParent ? "waiting" : queueParent();
     }
     if (message.mode === "steer") throw new Error("Recipient has no active Host turn to steer.");
     if (message.target) {

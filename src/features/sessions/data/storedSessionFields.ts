@@ -3,6 +3,7 @@ import {
   sessionDelegationParent,
 } from "../../../shared/model/host-contracts/delegation";
 import { RUNTIME_MODES, type RuntimeMode, type Session } from "../model/session";
+import { sessionStartedBy } from "../model/startedBy";
 import type { SessionSummary } from "./sessionStore";
 
 /** A stored runtime mode, or the safe default for an unknown value. */
@@ -19,5 +20,6 @@ export function withSessionDelegation(summary: SessionSummary, saved: Session): 
     ...summary,
     delegationParent: sessionDelegationParent(saved) ?? null,
     backgroundOwner: sessionBackgroundOwner(saved),
+    startedBy: sessionStartedBy(saved),
   };
 }

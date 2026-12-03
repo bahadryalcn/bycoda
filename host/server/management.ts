@@ -2,8 +2,14 @@ import { sessionWorkCwd } from "../../src/features/sessions/model/session";
 import {
   dispatchSessionControl,
   isSessionControlAction,
+  sessionMessageCovers,
 } from "../conversation/conversation-session-control";
+import { conversationVisibleProjects } from "../conversation/conversation-visible-projects";
+import { canonicalHostPath } from "../../src/features/sync/model/syncProjectId";
 import { crewManagedSession } from "../crews/crew-managed-session";
+import { buildLocalSessionLink } from "../../src/features/sessions/model/localSessionReference";
+import { steerRunningTurn } from "../sessions/agent-steer";
+import { ownedByOtherWork } from "../sessions/session-owner";
 import { conversationGitReviewHash } from "../conversation/conversation-git-review";
 import {
   ConversationManagementRuntime,
@@ -60,6 +66,7 @@ export const sessionFullAccessCovers = async (
 ) =>
   // Desktop input follows the owner's computer-use permission mode, never this gate.
   operation.action !== "desktop.act" &&
+  operation.action !== "sessions.message" &&
   (!EXCLUDABLE_PUBLICATION.has(operation.action) ||
     // An unreadable mirror counts as every exclusion selected.
     !assistantCriticalApprovalRequired(await profile().catch(() => ({})), operation));
@@ -113,11 +120,14 @@ export function createManagementRuntime(
     | "projectsService"
     | "workspacePolicy"
     | "sessionQueues"
+    | "localSessionReference"
     | "sprints"
     | "sprintsService"
     | "gitService"
+    | "stewards"
   >,
 ) {
+  const messageProjects = new WeakMap<object, { id: string; cwd: string }>();
   const approveManagementOperation = async (
     operation: { action: string; input: Record<string, unknown>; operationHash: string },
     principal: import("../execution/runtime-log-tools").RuntimeLogSubjectPrincipal,
@@ -127,6 +137,32 @@ export function createManagementRuntime(
       principal.kind === "session"
         ? await dependencies.featureSession(principal.sessionId)
         : undefined;
+    let targetProjectCwd: string | undefined;
+    let targetProjectId: string | undefined;
+    if (principal.kind === "session" && operation.action === "sessions.message") {
+      if (source?.projectId !== principal.projectId || !(await authorized()))
+        throw new Error("Conversation authority revoked.");
+      if (operation.input.sessionId === principal.sessionId)
+        throw new Error("Use the current conversation's own controls.");
+      const target = await dependencies.featureSession(String(operation.input.sessionId));
+      targetProjectId = target.projectId;
+      if (targetProjectId !== principal.projectId) {
+        const project = await dependencies.engine.store.project(principal.projectId);
+        const targetProject = await conversationVisibleProjects(
+          dependencies.engine.store,
+          dependencies.conversationDesktop,
+          principal,
+          project.cwd,
+          authorized,
+        ).require(targetProjectId);
+        if (!targetProject) throw new Error("Project is not reachable.");
+        targetProjectCwd = targetProject.cwd;
+        messageProjects.set(operation.input, targetProject);
+      }
+      if (target.archived) throw new Error("The target conversation is archived.");
+      if (await ownedByOtherWork(dependencies.engine.store, target))
+        throw new Error("This conversation requires its existing work owner.");
+    }
     const approvedBy = !source
       ? undefined
       : source.session.runtimeMode === "full-access" &&
@@ -141,7 +177,17 @@ export function createManagementRuntime(
               dependencies.featureSession,
             ))
           ? "sessionOperator"
-          : undefined;
+          : source.projectId === principal.projectId &&
+              operation.action === "sessions.message" &&
+              (await sessionMessageCovers(
+                dependencies.engine.store,
+                operation.input,
+                source,
+                dependencies.featureSession,
+                targetProjectId,
+              ))
+            ? "sessionAccess"
+            : undefined;
     if (approvedBy) {
       if (!(await authorized())) throw new Error("Conversation authority revoked.");
       return { approved: true, operationHash: operation.operationHash, approvedBy };
@@ -150,7 +196,7 @@ export function createManagementRuntime(
       "management.write.authorize",
       { operation },
       (await dependencies.engine.store.project(principal.projectId)).cwd,
-      principal,
+      targetProjectCwd ? { ...principal, targetProjectCwd } : principal,
       authorized,
     )) as { approved?: boolean; operationHash?: string; approvedBy?: string };
     if (
@@ -184,6 +230,7 @@ export function createManagementRuntime(
       const planApproval = "profile" in response ? response.profile?.planApproval : undefined;
       return planApproval ?? "large";
     },
+    dependencies.stewards,
   );
   const conversationThreadCrews = new ConversationThreadCrewTools(
     dependencies.crews,
@@ -320,40 +367,81 @@ export function createManagementRuntime(
           ? sessionWorkCwd((await checkSession(principal.sessionId)).session)
           : project.cwd;
       if (isSessionControlAction(action)) {
-        const control = () =>
-          dispatchSessionControl(action, args, principal, authorized, {
-            session: dependencies.featureSession,
-            queues: dependencies.sessionQueues,
-            owned: async (id) =>
-              !!(await crewManagedSession(dependencies.engine.store, id)) ||
-              (await dependencies.tasks.list()).some(
-                (task) => task.sessionId === id || task.reviewer?.sessionId === id,
-              ),
-            cancel: (target, commandId, check) =>
-              dependencies.engine.withCommandAdmission(
-                {
-                  check: async () => {
-                    await check();
+        const targetProject = messageProjects.get(args);
+        return dispatchSessionControl(action, args, principal, authorized, {
+          session: dependencies.featureSession,
+          ...(action === "sessions.message" && principal.kind === "session" && targetProject
+            ? {
+                messageProject: {
+                  id: targetProject.id,
+                  recheck: async () => {
+                    const current = await conversationVisibleProjects(
+                      dependencies.engine.store,
+                      dependencies.conversationDesktop,
+                      principal,
+                      project.cwd,
+                      authorized,
+                    ).require(targetProject.id);
+                    if (
+                      !current ||
+                      canonicalHostPath(current.cwd) !== canonicalHostPath(targetProject.cwd)
+                    )
+                      throw new Error("The target project changed during delivery.");
                   },
                 },
-                () =>
-                  dependencies.commandService.dispatch(
-                    {
-                      type: "cancel",
-                      commandId,
-                      sessionId: target.session.id,
-                      runId: target.runId!,
-                      ...(target.authorityGeneration !== undefined
-                        ? { authorityGeneration: target.authorityGeneration }
-                        : {}),
-                    },
-                    context,
-                  ),
+              }
+            : {}),
+          queues: dependencies.sessionQueues,
+          atomic: (work) => dependencies.engine.store.db.scope(work),
+          link: async (sessionId) => {
+            const locator = await dependencies.localSessionReference(sessionId);
+            return locator && buildLocalSessionLink(locator);
+          },
+          steer: (target, message, fallback) =>
+            dependencies.engine.withMessageAuthor(message.author, () =>
+              steerRunningTurn(
+                dependencies.engine,
+                {
+                  sessionId: target.session.id,
+                  runId: target.runId!,
+                  commandId: message.id,
+                  text: message.text,
+                  ...(target.authorityGeneration !== undefined
+                    ? { authorityGeneration: target.authorityGeneration }
+                    : {}),
+                },
+                fallback,
               ),
-          });
-        return action === "sessions.message"
-          ? dependencies.engine.store.db.scope(control)
-          : control();
+            ),
+          owned: async (id, target) =>
+            action === "sessions.message" && principal.kind === "session"
+              ? ownedByOtherWork(dependencies.engine.store, target)
+              : !!(await crewManagedSession(dependencies.engine.store, id)) ||
+                (await dependencies.tasks.list()).some(
+                  (task) => task.sessionId === id || task.reviewer?.sessionId === id,
+                ),
+          cancel: (target, commandId, check) =>
+            dependencies.engine.withCommandAdmission(
+              {
+                check: async () => {
+                  await check();
+                },
+              },
+              () =>
+                dependencies.commandService.dispatch(
+                  {
+                    type: "cancel",
+                    commandId,
+                    sessionId: target.session.id,
+                    runId: target.runId!,
+                    ...(target.authorityGeneration !== undefined
+                      ? { authorityGeneration: target.authorityGeneration }
+                      : {}),
+                  },
+                  context,
+                ),
+            ),
+        });
       }
       if (isSessionManagementAction(action))
         return dispatchSessionManagement(action, args, principal, authorized, {

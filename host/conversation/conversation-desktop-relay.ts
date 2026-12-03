@@ -88,7 +88,7 @@ export class ConversationDesktopRelay {
     action: string,
     input: Record<string, unknown>,
     cwd: string,
-    principal: RuntimeLogSubjectPrincipal,
+    principal: RuntimeLogSubjectPrincipal & { targetProjectCwd?: string },
     authorized: () => boolean | Promise<boolean> = () => true,
     fullAccess?: () => boolean | Promise<boolean>,
     /** Ends the request when its caller no longer needs it, also after a desktop claimed it. */
@@ -96,7 +96,12 @@ export class ConversationDesktopRelay {
   ): Promise<unknown> {
     if (
       principal.kind === "assistant-thread" &&
-      !["desktop.act.authorize", "management.write.authorize"].includes(action)
+      ![
+        "desktop.act.authorize",
+        "management.write.authorize",
+        "mcp.call.authorize",
+        "mcp.connection.authorize",
+      ].includes(action)
     )
       throw new Error("This desktop relay action requires a coding session.");
     return this.enqueue(
@@ -105,7 +110,12 @@ export class ConversationDesktopRelay {
       {
         cwd,
         ...(principal.kind === "session"
-          ? { sessionId: principal.sessionId }
+          ? {
+              sessionId: principal.sessionId,
+              ...(action === "management.write.authorize" && principal.targetProjectCwd
+                ? { targetProjectCwd: principal.targetProjectCwd }
+                : {}),
+            }
           : { threadId: principal.threadId, projectId: principal.projectId }),
       },
       authorized,
@@ -139,6 +149,15 @@ export class ConversationDesktopRelay {
         source.targetDeviceHash
       )
         throw new Error("Invalid background Room source.");
+      return this.enqueue(action, input, { threadId: source.threadId }, authorized);
+    }
+    if (action === "inbox.room.execute" && !source.projectId && !source.targetProjectCwd) {
+      if (
+        source.environmentId !== this.environmentId ||
+        !source.threadId ||
+        source.targetDeviceHash
+      )
+        throw new Error("Invalid Global Room Inbox source.");
       return this.enqueue(action, input, { threadId: source.threadId }, authorized);
     }
     if (
@@ -275,12 +294,17 @@ export class ConversationDesktopRelay {
           "servers.ssh.remove",
           "management.write.authorize",
           "desktop.act.authorize",
+          "mcp.call.authorize",
+          "mcp.connection.authorize",
         ].includes(action)
       )
     )
       throw new Error("Unsupported global assistant desktop operation.");
     // A project thread's desktop approval names its project folder through `call`.
-    if (action === "desktop.act.authorize" && (source.projectId || source.targetProjectCwd))
+    if (
+      (action === "desktop.act.authorize" || action.startsWith("mcp.")) &&
+      (source.projectId || source.targetProjectCwd)
+    )
       throw new Error("Invalid global desktop approval source.");
     if (
       source.targetProjectCwd &&

@@ -415,8 +415,9 @@ memory, notes and activity. Today lists the day's notes, and each job's details
 show its **Activity** and the **Notes** that mention it. Open a linked session to
 inspect its actual work.
 For an explicit message or stop request in a project-scoped Room conversation,
-`sessions.message` and `sessions.cancel` use exact in-app owner approval, just as
-they do in coding conversations. This one-operation approval does not enroll the
+`sessions.message` and `sessions.cancel` use exact in-app owner approval. A coding
+conversation's own message to another conversation needs none within its own access; see
+[Agent tools](agent-tools.md). This one-operation approval does not enroll the
 target for future supervision. Queued messages retain drafts and queue pauses;
 stop applies only to the reviewed run. Existing managed-work owners remain in force.
 

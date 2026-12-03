@@ -17,21 +17,23 @@ import {
   HOST_RPC_METHOD_ALIASES,
 } from "./index";
 
-it.each(["secrets.input.authorize", "servers.ssh.execute.permission"])(
-  "accepts the native owner authorization request for %s",
-  (action) => {
-    const params = { id: "original-request", action };
-    expect(parseHostRpcParams("native.services.conversation.desktop.authorize", params)).toEqual(
-      params,
-    );
-    expect(() =>
-      parseHostRpcParams("native.services.conversation.desktop.authorize", {
-        ...params,
-        fullAccess: true,
-      }),
-    ).toThrow();
-  },
-);
+it.each([
+  "mcp.connection.authorize",
+  "secrets.input.authorize",
+  "servers.ssh.execute.permission",
+  "organization.visibleProjects",
+])("accepts the native owner authorization request for %s", (action) => {
+  const params = { id: "original-request", action };
+  expect(parseHostRpcParams("native.services.conversation.desktop.authorize", params)).toEqual(
+    params,
+  );
+  expect(() =>
+    parseHostRpcParams("native.services.conversation.desktop.authorize", {
+      ...params,
+      fullAccess: true,
+    }),
+  ).toThrow();
+});
 
 it("preserves native SSH permission replies without accepting forged or malformed policy", () => {
   const schema =

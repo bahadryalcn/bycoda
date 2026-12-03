@@ -31029,6 +31029,15 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": { "const": "assistant-thread", "type": "string" },
+                  "threadId": { "minLength": 1, "type": "string" }
+                },
+                "required": ["kind", "threadId"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
                   "kind": { "const": "session", "type": "string" },
                   "sessionId": { "type": "string" }
                 },
@@ -31212,6 +31221,15 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "kind": { "const": "assistant-thread", "type": "string" },
+                  "threadId": { "minLength": 1, "type": "string" }
+                },
+                "required": ["kind", "threadId"],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
                   "kind": { "const": "session", "type": "string" },
                   "sessionId": { "type": "string" }
                 },
@@ -31352,6 +31370,15 @@
                     {
                       "additionalProperties": false,
                       "properties": {
+                        "kind": { "const": "assistant-thread", "type": "string" },
+                        "threadId": { "minLength": 1, "type": "string" }
+                      },
+                      "required": ["kind", "threadId"],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
                         "kind": { "const": "session", "type": "string" },
                         "sessionId": { "type": "string" }
                       },
@@ -31424,6 +31451,15 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "kind": { "const": "assistant-thread", "type": "string" },
+                      "threadId": { "minLength": 1, "type": "string" }
+                    },
+                    "required": ["kind", "threadId"],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
                       "kind": { "const": "session", "type": "string" },
                       "sessionId": { "type": "string" }
                     },
@@ -31455,6 +31491,15 @@
                 "booted": { "type": "boolean" },
                 "heldBy": {
                   "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "kind": { "const": "assistant-thread", "type": "string" },
+                        "threadId": { "minLength": 1, "type": "string" }
+                      },
+                      "required": ["kind", "threadId"],
+                      "type": "object"
+                    },
                     {
                       "additionalProperties": false,
                       "properties": {
@@ -42819,6 +42864,7 @@
               "inbox.write.authorize.permission",
               "secrets.input.authorize",
               "mcp.call.authorize",
+              "mcp.connection.authorize",
               "preferences.read",
               "preferences.templateRead",
               "preferences.patch",
@@ -42828,6 +42874,7 @@
               "providerManagement.status",
               "providerManagement.quotaRefresh",
               "organization.read",
+              "organization.visibleProjects",
               "organization.patch",
               "organization.status",
               "servers.list",
@@ -48004,6 +48051,10 @@
                   "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                   "type": "string"
                 },
+                "startedBy": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                  "type": "string"
+                },
                 "status": { "enum": ["idle", "running", "interrupted"], "type": "string" },
                 "title": { "type": "string" },
                 "unread": { "type": "boolean" },
@@ -48401,6 +48452,10 @@
                       ]
                     },
                     "sourceEpoch": {
+                      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+                      "type": "string"
+                    },
+                    "startedBy": {
                       "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
                       "type": "string"
                     },
@@ -83584,6 +83639,7 @@
                     "inbox.write.authorize.permission",
                     "secrets.input.authorize",
                     "mcp.call.authorize",
+                    "mcp.connection.authorize",
                     "preferences.read",
                     "preferences.templateRead",
                     "preferences.patch",
@@ -83593,6 +83649,7 @@
                     "providerManagement.status",
                     "providerManagement.quotaRefresh",
                     "organization.read",
+                    "organization.visibleProjects",
                     "organization.patch",
                     "organization.status",
                     "servers.list",
@@ -102113,6 +102170,10 @@
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
           "type": "string"
         },
+        "startedBy": {
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,199}(?![\\s\\S])",
+          "type": "string"
+        },
         "status": { "enum": ["idle", "running", "interrupted"], "type": "string" },
         "title": { "type": "string" },
         "unread": { "type": "boolean" },
@@ -102800,5 +102861,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "550f0d1acf076351d59ba4648332e00bfb81b16ce3daa39bf0f77e7bf046abab"
+  "schemaHash": "634211e7da2dfbc917057bbc7682646b8a2ba94ad692731fb2e6f2a2573df74e"
 }

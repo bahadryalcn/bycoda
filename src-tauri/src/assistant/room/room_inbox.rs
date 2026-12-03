@@ -10,33 +10,92 @@ use tauri::{AppHandle, Manager};
 struct Discovery {
     environment: String,
     thread: String,
+    provider: &'static str,
     project: String,
     cwd: String,
     owner: Arc<crate::control::receipts::WindowIssuer>,
     jira: Option<Arc<crate::jira::room_inbox::RoomJiraAccount>>,
-    github: Option<Arc<crate::github_review::RoomGithubAccount>>,
+    github: HashMap<String, Arc<crate::github_review::RoomGithubAccount>>,
     records: Vec<Value>,
     scope: Value,
+    privacy: Option<Value>,
+    board: bool,
     expires: Instant,
 }
 fn discoveries() -> &'static Mutex<HashMap<String, Discovery>> {
     static DATA: OnceLock<Mutex<HashMap<String, Discovery>>> = OnceLock::new();
     DATA.get_or_init(|| Mutex::new(HashMap::new()))
 }
-fn listed_record(records: &[Value], item: &Value) -> bool {
-    records.iter().any(|record| {
-        [
-            "provider",
-            "kind",
-            "number",
-            "repo",
-            "id",
-            "identifier",
-            "projectPath",
-        ]
-        .iter()
-        .all(|key| record[*key] == item[*key])
-    })
+fn listed_record<'a>(records: &'a [Value], item: &Value, global: bool) -> Option<&'a Value> {
+    let mut matches = records.iter().filter(|record| {
+        ["provider", "kind", "number", "repo", "id", "identifier"]
+            .iter()
+            .all(|key| record[*key] == item[*key])
+            && (global || record["projectPath"] == item["projectPath"])
+    });
+    let record = matches.next()?;
+    matches.next().is_none().then_some(record)
+}
+
+const GLOBAL_PROJECT_LIMIT: usize = 8;
+const GLOBAL_SCAN_BUDGET: Duration = Duration::from_secs(15);
+const GLOBAL_ITEM_LIMIT: usize = 120;
+
+fn visible_paths(scope: &Value) -> Vec<&str> {
+    let mut paths = scope["visibleProjects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|project| field(project, "cwd", 4096).ok())
+        .collect::<Vec<_>>();
+    paths.sort_unstable();
+    paths.dedup();
+    paths
+}
+
+fn discovery_project<'a>(scope: &Value, record: &'a Value) -> Result<&'a str, String> {
+    let cwd = field(record, "projectPath", 4096)?;
+    if !visible_paths(scope).contains(&cwd) {
+        return Err("Room Inbox project unavailable or private".into());
+    }
+    Ok(cwd)
+}
+
+fn save_discovery(proof: String, discovery: Discovery) -> Result<(), String> {
+    let mut vault = discoveries()
+        .lock()
+        .map_err(|_| "Room Inbox discovery unavailable")?;
+    vault.retain(|_, value| value.expires > Instant::now());
+    if vault.len() >= 64 {
+        return Err("Room Inbox discovery capacity unavailable".into());
+    }
+    vault.insert(proof, discovery);
+    Ok(())
+}
+
+impl Discovery {
+    fn verify(
+        &self,
+        environment: &str,
+        thread: &str,
+        project: &str,
+        cwd: &str,
+        owner: &Arc<crate::control::receipts::WindowIssuer>,
+        privacy: &Value,
+    ) -> Result<(), String> {
+        if self.environment != environment
+            || self.thread != thread
+            || self.project != project
+            || self.cwd != cwd
+            || !Arc::ptr_eq(&self.owner, owner)
+        {
+            return Err("Room Inbox discovery source changed".into());
+        }
+        if self.privacy.as_ref().is_some_and(|p| p != privacy) {
+            return Err("Room Inbox project visibility changed; list again".into());
+        }
+        Ok(())
+    }
 }
 
 fn field<'a>(value: &'a Value, name: &str, max: usize) -> Result<&'a str, String> {
@@ -105,7 +164,11 @@ fn parse_operation(input: &Value, cwd: &str) -> Result<(String, String, Value), 
     } else if action == "list" {
         if object.contains_key("accountProof")
             || op["projects"].as_array().is_none_or(|projects| {
-                projects.len() != 1 || projects[0]["path"].as_str() != Some(cwd)
+                if cwd.is_empty() {
+                    !projects.is_empty()
+                } else {
+                    projects.len() != 1 || projects[0]["path"].as_str() != Some(cwd)
+                }
             })
         {
             return Err("Room Inbox source project changed".into());
@@ -141,8 +204,15 @@ pub(super) fn execute(
 ) -> Result<Value, String> {
     let environment = field(request, "environmentId", 200)?;
     let thread = field(request, "threadId", 200)?;
-    let project = field(request, "projectId", 200)?;
-    let cwd = field(request, "targetProjectCwd", 4096)?;
+    let global = request.get("projectId").is_none() && request.get("targetProjectCwd").is_none();
+    let (project, cwd) = if global {
+        ("", "")
+    } else {
+        (
+            field(request, "projectId", 200)?,
+            field(request, "targetProjectCwd", 4096)?,
+        )
+    };
     let relay = field(request, "id", 200)?;
     let deadline = request["deadline"]
         .as_u64()
@@ -158,10 +228,8 @@ pub(super) fn execute(
     let _permit = super::privacy_scope_capture::begin_effect()?;
     let scope = crate::control::privacy_scope_admission_pinned(app, &window, &owner)?;
     let projection = crate::privacy_projection::scope_projection_metadata(app, &owner, &scope)?;
-    if !scope["visibleProjects"]
-        .as_array()
-        .is_some_and(|projects| projects.iter().any(|p| p["cwd"].as_str() == Some(cwd)))
-    {
+    let paths = visible_paths(&scope);
+    if !global && !paths.contains(&cwd) {
         return Err("Room Inbox project unavailable or private".into());
     }
     let check = || -> Result<(), String> {
@@ -208,8 +276,8 @@ pub(super) fn execute(
             environment,
             "inbox.room.scope",
             json!({}),
-            Some(project),
-            Some(cwd),
+            (!global).then_some(project),
+            (!global).then_some(cwd),
             relay,
             deadline,
             channel,
@@ -254,8 +322,8 @@ pub(super) fn execute(
             environment,
             "inbox.room.scope",
             json!({"revisionOnly":true}),
-            Some(project),
-            Some(cwd),
+            (!global).then_some(project),
+            (!global).then_some(cwd),
             relay,
             deadline,
             channel,
@@ -270,6 +338,8 @@ pub(super) fn execute(
             .map(str::to_owned)
             .ok_or("Invalid Room Inbox visibility revision".into())
     };
+    let verify_discovery =
+        |source: &Discovery| source.verify(environment, thread, project, cwd, &owner, &scope);
     if provider == "github" && action == "list" {
         let query = &operation["query"];
         let state = query["state"]
@@ -299,40 +369,151 @@ pub(super) fn execute(
                 })
                 .collect::<Result<Vec<_>, _>>()?,
         };
-        let account = Arc::new(crate::github_review::RoomGithubAccount::capture(cwd)?);
-        let guard = || {
-            check()?;
-            account.current(cwd)?;
-            check()
+        let candidates = if global {
+            paths.as_slice()
+        } else {
+            std::slice::from_ref(&cwd)
         };
-        let records = account.list(cwd, state, assigned, search, &kinds, guard)?;
-        guard()?;
-        let proof = uuid::Uuid::new_v4().to_string();
-        let mut vault = discoveries()
-            .lock()
-            .map_err(|_| "Room Inbox discovery unavailable")?;
-        vault.retain(|_, value| value.expires > Instant::now());
-        if vault.len() >= 64 {
-            return Err("Room Inbox discovery capacity unavailable".into());
+        let scan_deadline = Instant::now() + GLOBAL_SCAN_BUDGET;
+        let read_deadline = global.then_some(scan_deadline);
+        let mut records = Vec::new();
+        let mut accounts = HashMap::new();
+        let mut errors = serde_json::Map::new();
+        let mut pinned_account = None;
+        for path in candidates.iter().take(GLOBAL_PROJECT_LIMIT).copied() {
+            check()?;
+            if global && Instant::now() >= scan_deadline {
+                break;
+            }
+            let read = (|| {
+                let account = if let Some(account) = &pinned_account {
+                    Arc::clone(account)
+                } else {
+                    Arc::new(crate::github_review::RoomGithubAccount::capture(
+                        path,
+                        read_deadline,
+                    )?)
+                };
+                let guard = || {
+                    check()?;
+                    if global && Instant::now() >= scan_deadline {
+                        return Err("GitHub Inbox scan time limit reached".into());
+                    }
+                    account.current_until(path, read_deadline)?;
+                    check()
+                };
+                let items =
+                    account.list(path, state, assigned, search, &kinds, read_deadline, guard)?;
+                guard()?;
+                Ok::<_, String>((account, items))
+            })();
+            match read {
+                Ok((account, items)) => {
+                    pinned_account = Some(account.clone());
+                    accounts.insert(path.to_owned(), account);
+                    for item in items {
+                        // Multiple visible checkouts may point at the same repository.
+                        if !global || listed_record(&records, &item, true).is_none() {
+                            records.push(item);
+                        }
+                    }
+                }
+                Err(_) if global => {
+                    check()?;
+                    let reason = if Instant::now() >= scan_deadline {
+                        "GitHub Inbox scan time limit reached"
+                    } else {
+                        "GitHub Inbox unavailable for this project"
+                    };
+                    errors.insert(path.into(), json!(reason));
+                }
+                Err(error) => return Err(error),
+            }
         }
-        vault.insert(
+        check()?;
+        if global {
+            if let Some(account) = &pinned_account {
+                // Leave a short, separate budget for a final credential check after a partial scan.
+                account.current_until(cwd, Some(Instant::now() + Duration::from_secs(5)))?;
+                check()?;
+            }
+            records.sort_by(|left, right| {
+                right["updatedAt"].as_str().cmp(&left["updatedAt"].as_str())
+            });
+        }
+        let omitted_items = if global {
+            records.len().saturating_sub(GLOBAL_ITEM_LIMIT)
+        } else {
+            0
+        };
+        records.truncate(records.len() - omitted_items);
+        let coverage = json!({
+            "visibleProjects": candidates.len(),
+            "readProjects": accounts.len(),
+            "failedProjects": errors.len(),
+            "omittedProjects": candidates.len() - accounts.len() - errors.len(),
+            "omittedItems": omitted_items,
+            "partial": candidates.is_empty() || accounts.len() != candidates.len() || omitted_items > 0,
+        });
+        let proof = uuid::Uuid::new_v4().to_string();
+        save_discovery(
             proof.clone(),
             Discovery {
                 environment: environment.into(),
                 thread: thread.into(),
+                provider: "github",
                 project: project.into(),
                 cwd: cwd.into(),
                 owner: owner.clone(),
                 jira: None,
-                github: Some(account),
+                github: accounts,
                 records: records.clone(),
                 scope: Value::Null,
+                privacy: global.then(|| scope.clone()),
+                board: false,
                 expires: Instant::now() + Duration::from_secs(600),
             },
-        );
-        return Ok(json!({"accountProof":proof,"items":records,"errors":{},"limited":true}));
+        )?;
+        let mut result =
+            json!({"accountProof":proof,"items":records,"errors":errors,"limited":true});
+        if global {
+            result["coverage"] = coverage;
+        }
+        return Ok(result);
     }
     if provider == "jira" && action == "list" {
+        // Desktop Jira discovery queries the saved account and Jira project filters once.
+        // A visible workspace project anchors subsequent Room operations on those records.
+        let record_cwd = if global {
+            let Some(path) = paths.first() else {
+                let proof = uuid::Uuid::new_v4().to_string();
+                save_discovery(
+                    proof.clone(),
+                    Discovery {
+                        environment: environment.into(),
+                        thread: thread.into(),
+                        provider: "jira",
+                        project: project.into(),
+                        cwd: cwd.into(),
+                        owner: owner.clone(),
+                        jira: None,
+                        github: HashMap::new(),
+                        records: Vec::new(),
+                        scope: Value::Null,
+                        privacy: Some(scope.clone()),
+                        board: false,
+                        expires: Instant::now() + Duration::from_secs(600),
+                    },
+                )?;
+                return Ok(
+                    json!({"accountProof":proof,"items":[],"errors":{"jira":"No visible workspace project"},"limited":true,
+                    "coverage":{"visibleProjects":0,"readProjects":0,"partial":true}}),
+                );
+            };
+            *path
+        } else {
+            cwd
+        };
         let query = &operation["query"];
         let state = query["state"]
             .as_str()
@@ -356,7 +537,8 @@ pub(super) fn execute(
         };
         let (site, email) = account.display();
         let standing = room_full_access(app, channel, thread, relay, "inbox.jira.read");
-        let approved = standing || crate::control::owner_approval::ask_room_checked(app, &window, thread, cwd, crate::control::owner_approval::Prompt { title: "bycoda — Jira read approval", message: &(format!("Allow this Room to read Jira issues available to {email} on {site} within the current Inbox project visibility?\n\nRoom: {thread}\nHost: {environment}\nProject: {cwd}\nFilter: {state}{}", if assigned { ", assigned to me" } else { "" })), confirm: "Allow this read", cancel: "Cancel" }, || { check()?; account.current(app)?; check() });
+        let origin = if global { "Global assistant" } else { cwd };
+        let approved = standing || crate::control::owner_approval::ask_room_checked(app, &window, thread, (!global).then_some(cwd), crate::control::owner_approval::Prompt { title: "bycoda — Jira read approval", message: &(format!("Allow this Room to read Jira issues available to {email} on {site} within the current Inbox project visibility?\n\nRoom: {thread}\nHost: {environment}\nSource: {origin}\nFilter: {state}{}", if assigned { ", assigned to me" } else { "" })), confirm: "Allow this read", cancel: "Cancel" }, || { check()?; account.current(app)?; check() });
         check()?;
         account.current(app)?;
         check()?;
@@ -400,31 +582,27 @@ pub(super) fn execute(
         guard()?;
         let mut records = result.as_array().ok_or("Invalid Jira list result")?.clone();
         for item in &mut records {
-            item["projectPath"] = json!(cwd);
+            item["projectPath"] = json!(record_cwd);
         }
         let proof = uuid::Uuid::new_v4().to_string();
-        let mut vault = discoveries()
-            .lock()
-            .map_err(|_| "Room Inbox discovery unavailable")?;
-        vault.retain(|_, value| value.expires > Instant::now());
-        if vault.len() >= 64 {
-            return Err("Room Inbox discovery capacity unavailable".into());
-        }
-        vault.insert(
+        save_discovery(
             proof.clone(),
             Discovery {
                 environment: environment.into(),
                 thread: thread.into(),
+                provider: "jira",
                 project: project.into(),
                 cwd: cwd.into(),
                 owner: owner.clone(),
                 jira: Some(account),
-                github: None,
+                github: HashMap::new(),
                 records: records.clone(),
                 scope: jira_scope,
+                privacy: global.then(|| scope.clone()),
+                board: false,
                 expires: Instant::now() + Duration::from_secs(600),
             },
-        );
+        )?;
         return Ok(json!({"accountProof":proof,"items":records,"errors":{},"limited":true}));
     }
     if action == "providers" {
@@ -463,13 +641,71 @@ pub(super) fn execute(
         ));
     }
     if action.starts_with("jira-") {
-        return room_jira_board(
+        let prior = if global && operation.get("snapshotId").is_some() {
+            let proof = field(&operation, "snapshotId", 100)?;
+            let mut vault = discoveries()
+                .lock()
+                .map_err(|_| "Room Inbox discovery unavailable")?;
+            vault.retain(|_, value| value.expires > Instant::now());
+            let source = vault
+                .get(proof)
+                .filter(|entry| entry.board)
+                .ok_or("Room Jira board discovery expired; read the board again")?;
+            verify_discovery(source)?;
+            let target = discovery_project(&scope, &source.records[0])?.to_owned();
+            Some((proof, target, source.jira.clone(), source.scope.clone()))
+        } else {
+            None
+        };
+        let board_cwd = if !global {
+            cwd
+        } else if let Some((_, target, _, _)) = &prior {
+            target
+        } else {
+            paths
+                .first()
+                .copied()
+                .ok_or("No visible workspace project for Jira boards")?
+        };
+        let board_scope = capture_scope()?;
+        let board_account = if global {
+            if let Some((_, _, account, original_scope)) = &prior {
+                if *original_scope != board_scope {
+                    return Err("Jira visibility changed; read the board again".into());
+                }
+                account.clone()
+            } else {
+                Some(Arc::new(crate::jira::room_inbox::RoomJiraAccount::capture(
+                    app,
+                )?))
+            }
+        } else {
+            None
+        };
+        let board_check = || {
+            check()?;
+            if let Some(account) = &board_account {
+                account.current(app)?;
+                if capture_revision()?
+                    != board_scope["revision"]
+                        .as_str()
+                        .ok_or("Invalid Room Inbox visibility revision")?
+                {
+                    return Err("Jira visibility changed; read the board again".into());
+                }
+                check()?;
+            }
+            Ok(())
+        };
+        let result = room_jira_board(
             app,
             &window,
-            cwd,
+            board_cwd,
+            global,
             &operation,
             deadline,
-            &check,
+            &board_check,
+            &board_scope,
             &capture_scope,
             &|| {
                 crate::assistant_standing_consent::room_gate_approved(
@@ -486,17 +722,48 @@ pub(super) fn execute(
                     environment,
                     thread,
                     project,
-                    cwd,
+                    board_cwd,
                     "inbox.room.execute",
                     &request["input"],
                 )
             },
             relay,
-        );
+        )?;
+        if let Some(account) = board_account {
+            let proof = if let Some((proof, _, _, _)) = prior {
+                proof.to_owned()
+            } else {
+                let proof = result["snapshotId"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+                save_discovery(
+                    proof.clone(),
+                    Discovery {
+                        environment: environment.into(),
+                        thread: thread.into(),
+                        provider: "jira",
+                        project: project.into(),
+                        cwd: cwd.into(),
+                        owner: owner.clone(),
+                        jira: Some(account),
+                        github: HashMap::new(),
+                        records: vec![json!({"projectPath":board_cwd})],
+                        scope: board_scope,
+                        privacy: Some(scope.clone()),
+                        board: true,
+                        expires: Instant::now() + Duration::from_secs(120),
+                    },
+                )?;
+                proof
+            };
+            return Ok(json!({"accountProof":proof,"result":result}));
+        }
+        return Ok(result);
     }
     let mut expected_scope = None;
     let discovery_proof = field(&request["input"], "accountProof", 100)?.to_owned();
-    let (jira, github) = {
+    let (jira, github, target, accounts) = {
         let mut vault = discoveries()
             .lock()
             .map_err(|_| "Room Inbox discovery unavailable")?;
@@ -504,28 +771,24 @@ pub(super) fn execute(
         let source = vault
             .get(&discovery_proof)
             .ok_or("Room Inbox discovery expired; list again")?;
-        if source.environment != environment
-            || source.thread != thread
-            || source.project != project
-            || source.cwd != cwd
-            || !Arc::ptr_eq(&source.owner, &owner)
-        {
-            return Err("Room Inbox discovery source changed".into());
-        }
-        let item = &operation["item"];
-        if action != "source-check" && !listed_record(&source.records, item) {
-            return Err("Room Inbox record was not in this discovery".into());
-        }
-        if provider == "jira" {
+        verify_discovery(source)?;
+        let target = if action != "source-check" {
+            let record = listed_record(&source.records, &operation["item"], global)
+                .ok_or("Room Inbox record was not in this discovery")?;
+            discovery_project(&scope, record)?.to_owned()
+        } else {
+            cwd.to_owned()
+        };
+        if provider == "jira" && !source.scope.is_null() {
             expected_scope = Some(source.scope.clone());
         }
-        if (provider == "jira" && source.jira.is_none())
-            || (provider == "github" && source.github.is_none())
-        {
+        if provider != source.provider {
             return Err("Room Inbox provider changed".into());
         }
-        (source.jira.clone(), source.github.clone())
+        let github = source.github.get(&target).cloned();
+        (source.jira.clone(), github, target, source.github.clone())
     };
+    let cwd = target.as_str();
     let account_check = || -> Result<(), String> {
         check()?;
         if !discoveries()
@@ -554,7 +817,11 @@ pub(super) fn execute(
         if let Some(account) = &jira {
             account.current(app)?;
         }
-        if let Some(account) = &github {
+        if action == "source-check" {
+            if let Some((path, account)) = accounts.iter().next() {
+                account.current(path)?;
+            }
+        } else if let Some(account) = &github {
             account.current(cwd)?;
         }
         check()
@@ -579,7 +846,8 @@ pub(super) fn execute(
         account_check()?;
         let gate = room_write_gate(&operation);
         let standing = room_full_access(app, channel, thread, relay, gate);
-        let approved = standing || crate::control::owner_approval::ask_room_checked(app, &window, thread, cwd, crate::control::owner_approval::Prompt { title: "bycoda — Inbox operation approval", message: &(format!("{message}\n\nAccount: {account}\nRoom: {thread}\nHost: {environment}\nRequest: {request_id}")), confirm: "Approve this operation", cancel: "Cancel" }, || { account_check() });
+        let origin = if global { "Global assistant" } else { cwd };
+        let approved = standing || crate::control::owner_approval::ask_room_checked(app, &window, thread, (!global).then_some(cwd), crate::control::owner_approval::Prompt { title: "bycoda — Inbox operation approval", message: &(format!("{message}\n\nAccount: {account}\nRoom: {thread}\nSource: {origin}\nHost: {environment}\nRequest: {request_id}")), confirm: "Approve this operation", cancel: "Cancel" }, account_check);
         account_check()?;
         if !approved {
             return Err("Owner declined Room Inbox operation".into());
@@ -754,17 +1022,18 @@ fn room_jira_board(
     app: &AppHandle,
     window: &tauri::WebviewWindow,
     cwd: &str,
+    global: bool,
     operation: &Value,
     deadline: u64,
     check: &dyn Fn() -> Result<(), String>,
+    scope: &Value,
     capture_scope: &dyn Fn() -> Result<Value, String>,
     full_access: &dyn Fn() -> bool,
     begin_receipt: impl FnOnce() -> Result<(), String>,
     relay: &str,
 ) -> Result<Value, String> {
     use tauri::async_runtime::block_on;
-    let scope = capture_scope()?;
-    let filters = room_jira_filters(&scope)?;
+    let filters = room_jira_filters(scope)?;
     check()?;
     let action = field(operation, "action", 32)?;
     let snapshot = || field(operation, "snapshotId", 100).map(str::to_owned);
@@ -821,6 +1090,7 @@ fn room_jira_board(
                 room_jira_mutation(operation)?,
                 review_deadline,
                 !standing,
+                global,
             ))?;
             let Some(approval) = prepared["approvalId"].as_str().map(str::to_owned) else {
                 // Declined or refused before submission: nothing was sent to Jira.
@@ -945,11 +1215,42 @@ mod tests {
     fn discovery_matches_full_record_identity() {
         let record = json!({"provider":"jira","kind":"jira","number":4,"repo":"","id":"71","identifier":"ABC-4","projectPath":"/p","title":"Untrusted title"});
         let mut item = record.clone();
-        assert!(listed_record(std::slice::from_ref(&record), &item));
+        assert!(listed_record(std::slice::from_ref(&record), &item, false).is_some());
         item["identifier"] = json!("ABC-5");
-        assert!(!listed_record(std::slice::from_ref(&record), &item));
+        assert!(listed_record(std::slice::from_ref(&record), &item, false).is_none());
         item["identifier"] = json!("ABC-4");
         item["projectPath"] = json!("/other");
-        assert!(!listed_record(&[record], &item));
+        assert!(listed_record(&[record], &item, false).is_none());
+    }
+
+    #[test]
+    fn global_scan_takes_only_distinct_visible_projects() {
+        let scope = json!({
+            "visibleProjects":[{"cwd":"/p"},{"cwd":"/other"},{"cwd":"/p"},{"cwd":""}],
+            "hiddenProjects":[{"cwd":"/hidden"}],
+            "lockedProjects":[{"cwd":"/locked"}],
+        });
+        assert_eq!(visible_paths(&scope), ["/other", "/p"]);
+        let mut input = json!({"requestId":"r","provider":"github","operation":{"action":"list","projects":[]}});
+        assert!(parse_operation(&input, "").is_ok());
+        input["operation"]["projects"] = json!([{"path":"/hidden"}]);
+        assert!(parse_operation(&input, "").is_err());
+    }
+
+    #[test]
+    fn global_followups_use_the_record_project_and_reject_revoked_visibility() {
+        let records = [
+            json!({"provider":"github","kind":"pr","number":4,"repo":"org/repo","projectPath":"/p"}),
+        ];
+        let mut item = records[0].clone();
+        item["projectPath"] = json!("/hidden");
+        let record = listed_record(&records, &item, true).unwrap();
+        let visible = json!({"visibleProjects":[{"cwd":"/p"}]});
+        let changed = json!({"visibleProjects":[{"cwd":"/other"}]});
+        assert_eq!(discovery_project(&visible, record).unwrap(), "/p");
+        assert!(discovery_project(&changed, record).is_err());
+        assert!(discovery_project(&visible, &item).is_err());
+        let forged = json!({"requestId":"r","provider":"github","operation":{"action":"details","cwd":"/hidden","item":item}});
+        assert!(parse_operation(&forged, "").is_err());
     }
 }

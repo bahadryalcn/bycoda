@@ -15,14 +15,16 @@ export type CostDeps = {
 };
 
 const CACHE_MS = 60_000;
-const cache = new Map<string, { at: number; value: Promise<CostReport> }>();
+/** A scan in flight is shared; a finished report is reused for CACHE_MS from when it finished, so a
+ * scan longer than CACHE_MS (gigabytes of logs) is not discarded the moment it completes. */
+const cache = new Map<string, { settledAt?: number; value: Promise<CostReport> }>();
 export const clearCostCache = () => cache.clear();
 
 export async function readUsageCost(deps: CostDeps, params: CostParams): Promise<CostReport> {
   const now = (deps.now ?? Date.now)();
   const key = `${deps.environmentId}:${params.days}:${params.utcOffsetMinutes}`;
   const hit = cache.get(key);
-  if (hit && now - hit.at < CACHE_MS) return hit.value;
+  if (hit && (hit.settledAt === undefined || now - hit.settledAt < CACHE_MS)) return hit.value;
   const value = (async () => {
     const sinceMs = windowStart(now, params);
     const roots = await deps.roots();
@@ -44,7 +46,15 @@ export async function readUsageCost(deps: CostDeps, params: CostParams): Promise
     });
   })();
   if (cache.size > 16) cache.clear();
-  cache.set(key, { at: now, value });
-  value.catch(() => cache.delete(key));
+  const entry: { settledAt?: number; value: Promise<CostReport> } = { value };
+  cache.set(key, entry);
+  value.then(
+    () => {
+      entry.settledAt = (deps.now ?? Date.now)();
+    },
+    () => {
+      if (cache.get(key) === entry) cache.delete(key);
+    },
+  );
   return value;
 }

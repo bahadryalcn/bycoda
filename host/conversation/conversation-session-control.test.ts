@@ -1,11 +1,12 @@
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { HostStore } from "../store";
 import { StoreDatabase } from "../store-db";
 import { SessionQueues } from "../sessions/session-queue";
 import type { HostSession } from "../../src/features/connections/model/protocol";
 import type { RuntimeLogSubjectPrincipal } from "../execution/runtime-log-tools";
 import type { QueuedMessage } from "../../src/features/sessions/model/session";
 import type { SharedQueue } from "../../src/features/connections/model/sharedQueue";
-import { dispatchSessionControl } from "./conversation-session-control";
+import { dispatchSessionControl, sessionMessageCovers } from "./conversation-session-control";
 import { conversationToolCatalog, sessionConversationToolCatalog } from "./conversation-tools";
 import type { SessionControlPorts } from "./conversation-session-control";
 import {
@@ -55,6 +56,9 @@ function setup() {
       await check();
       return { state: "accepted" };
     }),
+    steer: vi.fn<SessionControlPorts["steer"]>(async () => "not-taken"),
+    atomic: <T>(work: () => Promise<T>) => work(),
+    link: async (id: string) => `link:${id}`,
   };
   const principal: RuntimeLogSubjectPrincipal = {
     kind: "session",
@@ -66,7 +70,6 @@ function setup() {
   const input = {
     requestId: "request",
     sessionId: "target",
-    expectedRevision: 4,
     text: "Please check the API",
   };
   return { target, sender, before, change, ports, principal, authorized, input };
@@ -78,7 +81,7 @@ it("exposes finite control tools to both Room and coding sessions, as writes", (
       expect(catalog.find((tool) => tool.action === action)?.annotations?.readOnlyHint).toBe(false);
 });
 
-it("requires exact owner approval and never repeats an uncertain message", async () => {
+it("sends nothing the approval port refuses and never repeats an uncertain message", async () => {
   const f = setup();
   const receipts = new Map<string, ManagementReceipt>();
   let approve = false;
@@ -130,7 +133,12 @@ it.each(["session", "assistant-thread"] as const)(
       f.authorized,
       f.ports,
     );
-    expect(result).toMatchObject({ state: "queued", sessionId: "target" });
+    expect(result).toMatchObject({
+      delivery: "queued",
+      sessionId: "target",
+      link: "link:target",
+      waitsFor: "the owner to resume that conversation's queue",
+    });
     const next = f.change.mock.calls[0]![0] as { messages: QueuedMessage[] };
     expect(next).toMatchObject({ status: "paused", editingId: "old", drain: f.before.drain });
     expect(next.messages[0]).toEqual(f.before.messages[0]);
@@ -144,13 +152,13 @@ it.each(["session", "assistant-thread"] as const)(
   },
 );
 
-it.each(["revoked", "project", "revision", "managed", "self", "owned", "blank"])(
+it.each(["revoked", "project", "managed", "self", "owned", "blank", "archived"])(
   "refuses %s message admission before queue mutation",
   async (reason) => {
     const f = setup();
     if (reason === "revoked") f.authorized.mockResolvedValue(false);
     if (reason === "project") f.target.projectId = "other";
-    if (reason === "revision") f.target.revision++;
+    if (reason === "archived") f.target.archived = true;
     if (reason === "managed") f.target.managedBy = { assistant: true, jobId: "job", managedAt: 1 };
     if (reason === "self") f.input.sessionId = "sender";
     if (reason === "owned") f.ports.owned.mockResolvedValue(true);
@@ -159,8 +167,153 @@ it.each(["revoked", "project", "revision", "managed", "self", "owned", "blank"])
       dispatchSessionControl("sessions.message", f.input, f.principal, f.authorized, f.ports),
     ).rejects.toThrow();
     expect(f.change).not.toHaveBeenCalled();
+    expect(f.ports.steer).not.toHaveBeenCalled();
   },
 );
+
+describe("delivery mode", () => {
+  const send = (f: ReturnType<typeof setup>, mode?: "auto" | "queue" | "steer") =>
+    dispatchSessionControl(
+      "sessions.message",
+      { ...f.input, ...(mode ? { mode } : {}) },
+      f.principal,
+      f.authorized,
+      f.ports,
+    );
+
+  it("writes into a running turn by default and queues nothing", async () => {
+    const f = setup();
+    f.ports.steer.mockResolvedValue("steered");
+    expect(await send(f)).toEqual({
+      delivery: "steered",
+      sessionId: "target",
+      messageId: expect.stringMatching(/^session_control_/),
+      link: "link:target",
+    });
+    expect(f.change).not.toHaveBeenCalled();
+    const [target, message, fallback] = f.ports.steer.mock.calls[0]!;
+    expect(target).toBe(f.target);
+    expect(message).toMatchObject({
+      text: f.input.text,
+      author: { kind: "conversation", id: "sender", operationId: "request" },
+    });
+    expect(fallback).toBe(true);
+  });
+
+  it("queues what the running turn did not take, under the same id", async () => {
+    const f = setup();
+    const result = await send(f);
+    expect(f.ports.steer).toHaveBeenCalledOnce();
+    const next = f.change.mock.calls[0]![0] as { messages: QueuedMessage[] };
+    expect(result).toMatchObject({ delivery: "queued", messageId: next.messages[1]!.id });
+    expect(f.ports.steer.mock.calls[0]![1].id).toBe(next.messages[1]!.id);
+  });
+
+  it("never steers in queue mode", async () => {
+    const f = setup();
+    f.before.status = "active" as never;
+    expect(await send(f, "queue")).toMatchObject({
+      delivery: "queued",
+      waitsFor: "that conversation's current turn to end",
+    });
+    expect(f.ports.steer).not.toHaveBeenCalled();
+  });
+
+  it.each(["idle", "waits for the owner"])(
+    "leaves a turn that is %s alone and queues instead",
+    async (state) => {
+      const make = () => {
+        const f = setup();
+        if (state === "idle") Object.assign(f.target, { status: "idle", runId: undefined });
+        else Object.assign(f.target.session, { pendingQuestion: { requestId: 1, questions: [] } });
+        return f;
+      };
+      const auto = make();
+      expect(await send(auto)).toMatchObject({ delivery: "queued" });
+      expect(auto.ports.steer).not.toHaveBeenCalled();
+      const steer = make();
+      await expect(send(steer, "steer")).rejects.toThrow("no running turn");
+      expect(steer.ports.steer).not.toHaveBeenCalled();
+      expect(steer.change).not.toHaveBeenCalled();
+    },
+  );
+
+  it("delivers nothing in steer mode when the turn did not take it", async () => {
+    const f = setup();
+    await expect(send(f, "steer")).rejects.toThrow("Nothing was delivered");
+    expect(f.ports.steer.mock.calls[0]![2]).toBe(false);
+    expect(f.change).not.toHaveBeenCalled();
+  });
+
+  it("queues nothing when the Host cannot tell whether the turn took it", async () => {
+    const f = setup();
+    f.ports.steer.mockRejectedValue(new Error("could not confirm"));
+    await expect(send(f)).rejects.toThrow("could not confirm");
+    expect(f.change).not.toHaveBeenCalled();
+  });
+});
+
+describe("a message without the owner's approval", () => {
+  const chat = (id: string, session: Record<string, unknown> = {}, patch = {}) =>
+    ({
+      projectId: "shop",
+      status: "idle",
+      ...patch,
+      session: { id, cwd: "/shop", runtimeMode: "auto", modelSettings: {}, blocks: [], ...session },
+    }) as unknown as HostSession;
+  const message = (requestId: string, text = "Please check") => ({
+    requestId,
+    sessionId: "other",
+    text,
+  });
+  async function covers(input: Record<string, unknown>, other = chat("other")) {
+    const source = chat("chat");
+    return sessionMessageCovers(store, input, source, async (id) =>
+      id === "chat" ? source : other,
+    );
+  }
+  let store: HostStore;
+
+  it("goes to a chat of the same project with no more access", async () => {
+    store = new HostStore(":memory:");
+    try {
+      expect(await covers(message("a"), chat("other", { runtimeMode: "supervised" }))).toBe(true);
+      expect(await covers(message("b"))).toBe(true);
+      for (const other of [
+        chat("other", { runtimeMode: "full-access" }),
+        chat("other", { runtimeMode: "unknown" }),
+        chat("other", {}, { projectId: "other-project" }),
+        chat("other", {}, { managedBy: { assistant: true } }),
+      ])
+        expect(await covers(message("c"), other)).toBe(false);
+      // A refused check saves no limit, and the same request is never approved twice.
+      expect(await covers(message("c"))).toBe(true);
+      expect(await covers(message("c"))).toBe(false);
+      expect(await covers({ ...message("d"), text: 4 })).toBe(false);
+      // A sender that other work owns keeps the owner's approval.
+      const owned = chat("chat", { modelSettings: { delegationParent: "parent" } });
+      expect(
+        await sessionMessageCovers(store, message("e"), owned, async (id) =>
+          id === "chat" ? owned : chat("other"),
+        ),
+      ).toBe(false);
+    } finally {
+      await store.close();
+    }
+  });
+
+  it.each(["/compact", "  /goal ship it", "/review", " $skill check"])(
+    "asks the owner about a text that looks like a command: %s",
+    async (text) => {
+      store = new HostStore(":memory:");
+      try {
+        expect(await covers(message("r", text))).toBe(false);
+      } finally {
+        await store.close();
+      }
+    },
+  );
+});
 
 it("rechecks authority after queue reads and preserves existing rows on revocation", async () => {
   const f = setup();

@@ -360,6 +360,7 @@ fn execute_desktop_request_inner(
                 | "historyImport.status"
                 | "historyImport.cancel"
                 | "organization.read"
+                | "organization.visibleProjects"
                 | "organization.register"
                 | "providerManagement.read"
                 | "providerManagement.patch"
@@ -434,6 +435,7 @@ fn execute_desktop_request_inner(
             | "inbox.write.authorize"
             | "secrets.input.authorize"
             | "mcp.call.authorize"
+            | "mcp.connection.authorize"
     ) {
         return owner_approval::call(app, request, issuer, taken, now);
     }
@@ -619,7 +621,12 @@ impl DesktopApprovalSubject {
     fn parse(request: &Value) -> Result<Self, String> {
         if !matches!(
             request["action"].as_str(),
-            Some("desktop.act.authorize" | "management.write.authorize")
+            Some(
+                "desktop.act.authorize"
+                    | "management.write.authorize"
+                    | "mcp.call.authorize"
+                    | "mcp.connection.authorize"
+            )
         ) {
             return Err("Assistant threads may request only exact desktop approval".into());
         }
@@ -1900,6 +1907,31 @@ mod tests {
         let (message, _) = management_approval_message(&invalid).unwrap();
         assert!(message.contains("\\u202eexact\\u202c"));
         assert!(!message.contains('\u{202e}'));
+    }
+
+    #[test]
+    fn cross_project_message_approval_displays_target_and_keeps_source() {
+        let request = json!({
+            "action": "management.write.authorize",
+            "sessionId": "session",
+            "cwd": "C:/source",
+            "targetProjectCwd": "C:/target",
+            "environmentId": "host",
+            "input": {"operation": {
+                "action": "sessions.message",
+                "input": {"sessionId": "target", "requestId": "message", "text": "Review results"},
+                "operationHash": "a".repeat(64)
+            }}
+        });
+        assert_eq!(request["cwd"], "C:/source");
+        assert_eq!(
+            management_approval_details(&request).unwrap()["project"],
+            json!({"kind": "path", "value": "C:/target"})
+        );
+        assert!(management_approval_message(&request)
+            .unwrap()
+            .0
+            .contains("Project: \"C:/target\""));
     }
 
     #[test]

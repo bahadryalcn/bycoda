@@ -41,6 +41,9 @@ export const RUNTIME_READ_ACTIONS = Object.keys(
 export const isRuntimeReadConversationTool = (
   action: string,
 ): action is RuntimeReadConversationTool => Object.hasOwn(RUNTIME_READ_CONVERSATION_TOOLS, action);
+/** Reads about this Host itself; a thread needs no project for them. */
+export const isHostWideRuntimeRead = (action: string) =>
+  action === "host.limits.status" || action === "shell.profiles";
 export function describeRuntimeReadConversationTool(action: string): string | undefined {
   if (action === "host.limits.status")
     return "Read allowlisted host scheduler concurrency and today's aggregate agent-minute limits/usage. Machine-wide aggregate, not provider billing, quota or another project's task/session details. Does not change limits.";
@@ -111,6 +114,48 @@ export class ConversationRuntimeReadTools {
     private readonly session: HostStore["session"] = async (id) => await store.session(id),
   ) {}
 
+  /** Host-wide reads for callers whose own authority check is the whole scope. */
+  async hostRead(
+    action: string,
+    input: Record<string, unknown>,
+    authorized: () => boolean | Promise<boolean>,
+  ): Promise<unknown> {
+    const check = async () => {
+      if (!(await authorized())) throw new Error("Session authority revoked.");
+    };
+    await check();
+    if (!isHostWideRuntimeRead(action)) throw new Error("Unsupported runtime read tool.");
+    if (Object.keys(input).length) throw new Error("Unknown or protected runtime read field.");
+    const result = action === "shell.profiles" ? this.shellProfiles() : await this.hostLimits();
+    await check();
+    return result;
+  }
+
+  private async hostLimits() {
+    const state = await this.limits.state();
+    return {
+      scope: "host-scheduler",
+      maxRunningTasks: state.maxRunningTasks,
+      dailyAgentMinutes: state.dailyAgentMinutes,
+      usedMinutes: state.usedMinutes,
+      limitReached: state.limitReached,
+    };
+  }
+
+  private shellProfiles() {
+    const profiles = this.shells();
+    const installed = new Set(profiles.profiles.map((profile) => profile.id));
+    return {
+      profiles: profiles.profiles.map((profile) => ({
+        id: profile.id,
+        name: scrubRuntimeLogText(profile.name, 200),
+        kind: profile.kind,
+      })),
+      defaultId: installed.has(profiles.defaultId ?? "") ? profiles.defaultId : null,
+      chosenId: installed.has(profiles.chosenId ?? "") ? profiles.chosenId : null,
+    };
+  }
+
   async call(
     action: RuntimeReadConversationTool,
     input: Record<string, unknown>,
@@ -131,29 +176,8 @@ export class ConversationRuntimeReadTools {
     if (action === "models.pool.list")
       throw new Error("The model pool is read through the voice assistant or Room.");
     await this.store.project(principal.projectId);
-    if (action === "host.limits.status") {
-      const state = await this.limits.state();
-      return {
-        scope: "host-scheduler",
-        maxRunningTasks: state.maxRunningTasks,
-        dailyAgentMinutes: state.dailyAgentMinutes,
-        usedMinutes: state.usedMinutes,
-        limitReached: state.limitReached,
-      };
-    }
-    if (action === "shell.profiles") {
-      const profiles = this.shells();
-      const installed = new Set(profiles.profiles.map((profile) => profile.id));
-      return {
-        profiles: profiles.profiles.map((profile) => ({
-          id: profile.id,
-          name: scrubRuntimeLogText(profile.name, 200),
-          kind: profile.kind,
-        })),
-        defaultId: installed.has(profiles.defaultId ?? "") ? profiles.defaultId : null,
-        chosenId: installed.has(profiles.chosenId ?? "") ? profiles.chosenId : null,
-      };
-    }
+    if (action === "host.limits.status") return await this.hostLimits();
+    if (action === "shell.profiles") return this.shellProfiles();
     if (principal.kind !== "session") throw new Error("This tool requires a real focused session.");
     const session = await this.session(principal.sessionId);
     if (session.projectId !== principal.projectId)
