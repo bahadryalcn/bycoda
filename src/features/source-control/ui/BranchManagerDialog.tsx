@@ -219,7 +219,7 @@ export function BranchManagerDialog({ cwd, onClose }: Props) {
             size="sm"
             variant="ghost"
             motion="none"
-            tone="danger"
+            type="button"
             label={t("Delete {p0} from {p1}", { p0: branch.name, p1: branch.remote })}
             aria-haspopup="dialog"
             disabled={busy}

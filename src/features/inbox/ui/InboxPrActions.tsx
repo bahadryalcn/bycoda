@@ -368,7 +368,6 @@ function GithubPrActionsForItem({
           variant="ghost"
           iconOnly
           label={t("Close pull request")}
-          tone="danger"
           aria-haspopup="dialog"
           disabled={busy}
           onClick={(event) => askToRun("close", event.currentTarget)}

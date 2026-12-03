@@ -103,7 +103,7 @@
 .actionSlots {
   display: flex;
   /* Matches the compact PaneHeader action gap. */
-  gap: 0.125rem;
+  gap: calc(var(--ui-space-1) / 2);
   align-items: center;
   margin-inline-start: auto;
   flex-shrink: 0;

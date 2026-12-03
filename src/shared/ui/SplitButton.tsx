@@ -22,7 +22,7 @@ export type SplitButtonProps = Omit<ButtonProps, "children" | "iconOnly" | "labe
   label: string;
   /** Fixed-size content after the label (counts, badges). The label truncates first. */
   trailing?: ReactNode;
-  menuLabel: string;
+  menuLabel?: string;
   actions: readonly SplitButtonAction[];
   groupRef?: Ref<HTMLDivElement>;
   menuOpen?: boolean;
@@ -37,11 +37,11 @@ export type SplitButtonProps = Omit<ButtonProps, "children" | "iconOnly" | "labe
 
 /**
  * A primary action Button joined to explicit alternatives (`actions`, with checked/danger/description).
- * One alternative runs directly from the secondary button. Multiple alternatives open a menu.
+ * A lone alternative marked as opening a dialog runs directly. Other alternatives open a menu.
  * `menuDisabled` keeps the menu reachable while the primary is disabled; loading blocks both. `menuSurface="native"` for small native windows.
  * Choosing a menu item runs its `onSelect`; it never changes the primary action.
  * @group actions
- * @use One default action plus related variants (Commit / Amend, Merge methods). A lone variant is a direct action.
+ * @use One default action plus related variants (Commit / Amend, Merge methods). A lone dialog action opens it directly.
  * @avoid Commands with no default: DropdownMenu on a Button. Joined independent buttons: ButtonGroup.
  */
 export function SplitButton({
@@ -60,11 +60,16 @@ export function SplitButton({
   ...buttonProps
 }: SplitButtonProps) {
   const [internalOpen, setInternalOpen] = useState(false);
+  const [retiredOpen, setRetiredOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const open = menuOpen ?? internalOpen;
-  const singleAction = actions.length === 1 ? actions[0] : undefined;
-  const hasMenu = actions.length > 1;
+  const singleAction = actions.length === 1 && actions[0].popup ? actions[0] : undefined;
+  const hasMenu = actions.length > 0 && !singleAction;
   if (!hasMenu && internalOpen) setInternalOpen(false);
+  // A controlled open request expires when its menu disappears.
+  if (!hasMenu && menuOpen && !retiredOpen) setRetiredOpen(true);
+  if (!menuOpen && retiredOpen) setRetiredOpen(false);
+  const open = (menuOpen ?? internalOpen) && !retiredOpen;
+  const triggerLabel = singleAction?.label ?? menuLabel ?? label;
   const blocked = Boolean(
     (menuDisabled ?? disabled) ||
     loading ||
@@ -72,6 +77,7 @@ export function SplitButton({
     buttonProps["aria-disabled"] === "true",
   );
   const changeOpen = (next: boolean) => {
+    if (next && retiredOpen) setRetiredOpen(false);
     if (menuOpen === undefined) setInternalOpen(next);
     onMenuOpenChange?.(next);
   };
@@ -90,7 +96,7 @@ export function SplitButton({
       const action = current.actions.find((entry) => entry.id === id);
       if (
         !anchor.isConnected ||
-        current.actions.length < 2 ||
+        (current.actions.length === 1 && action?.popup) ||
         current.blocked ||
         !action ||
         action.disabled
@@ -140,27 +146,27 @@ export function SplitButton({
       {/* A disabled solid primary must not leave a bright solid chevron beside it. */}
       <Button
         variant={disabled && hierarchy === "primary" ? "secondary" : buttonProps.variant}
-        tone={singleAction?.danger ? "danger" : buttonProps.tone}
+        tone={singleAction?.danger ? "neutral" : buttonProps.tone}
         size={buttonProps.size}
         shape={buttonProps.shape}
         type="button"
         data-split-part="menu"
         ref={trigger}
         iconOnly
-        label={singleAction?.label ?? menuLabel}
+        label={triggerLabel}
         tooltip={singleAction?.description}
         disabled={blocked || !actions.length || singleAction?.disabled}
         pressed={singleAction?.checked}
         aria-haspopup={hasMenu ? "menu" : singleAction?.popup}
         aria-expanded={hasMenu && menuSurface === "popover" ? open : undefined}
-        onClick={singleAction ? singleAction.onSelect : () => changeOpen(!open)}
+        onClick={singleAction ? () => singleAction.onSelect() : () => changeOpen(!open)}
       >
         {singleAction?.icon ?? <ChevronDown className="size-3.5" />}
       </Button>
       {open && hasMenu && !blocked && menuSurface === "popover" ? (
         <DropdownMenu
           anchor={trigger}
-          label={menuLabel}
+          label={triggerLabel}
           onClose={() => changeOpen(false)}
           items={actions.map(
             ({ id, label, description, icon, disabled, checked, selectionRole, danger }) => ({

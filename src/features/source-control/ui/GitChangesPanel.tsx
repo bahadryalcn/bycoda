@@ -847,7 +847,7 @@ function ChangedFiles({
   );
   const fileFilter = (
     <Button
-      size="sm"
+      size="xs"
       variant="ghost"
       motion="none"
       iconOnly

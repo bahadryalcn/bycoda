@@ -135,13 +135,13 @@ it.each(["popover", "native"] as const)(
     const onSelect = vi.fn();
     const onPrimary = vi.fn();
     const onMenuOpenChange = vi.fn();
-    const action = { id: "project", label: "Choose project", onSelect };
+    const action = { id: "project", label: "Choose project", popup: "dialog" as const, onSelect };
     const props = { menuSurface, onClick: onPrimary, onMenuOpenChange };
     const { menu } = await render({ ...props, actions: [action] });
     await act(async () => menu.click());
-    expect(onSelect).toHaveBeenCalledOnce();
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith();
     expect(menu.getAttribute("aria-label")).toBe("Choose project");
-    expect(menu.hasAttribute("aria-haspopup")).toBe(false);
+    expect(menu.getAttribute("aria-haspopup")).toBe("dialog");
     expect(menu.hasAttribute("aria-expanded")).toBe(false);
     expect(document.querySelector('[role="menu"]')).toBeNull();
     expect(popupNativeActionMenu).not.toHaveBeenCalled();
@@ -150,7 +150,7 @@ it.each(["popover", "native"] as const)(
 
     await render({
       ...props,
-      actions: [{ ...action, popup: "dialog", disabled: true }],
+      actions: [{ ...action, disabled: true }],
     });
     expect(menu.getAttribute("aria-haspopup")).toBe("dialog");
     expect(menu.disabled).toBe(true);
@@ -158,6 +158,39 @@ it.each(["popover", "native"] as const)(
     expect(onSelect).toHaveBeenCalledOnce();
   },
 );
+it("retires a controlled menu when its choices collapse to a direct dialog action", async () => {
+  const choose = vi.fn();
+  const project = {
+    id: "project",
+    label: "Choose project",
+    popup: "dialog" as const,
+    onSelect: choose,
+  };
+  const actions = [project, { id: "other", label: "Other", onSelect: vi.fn() }];
+  const { menu } = await render({ actions, menuOpen: true });
+  expect(document.querySelector('[role="menu"]')).not.toBeNull();
+  await render({ actions: [project], menuOpen: true });
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+  await act(async () => menu.click());
+  expect(choose).toHaveBeenCalledExactlyOnceWith();
+  await render({ actions, menuOpen: true });
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  expect(document.querySelector('[role="menu"]')).toBeNull();
+  await render({ actions, menuOpen: false });
+  await render({ actions, menuOpen: true });
+  expect(document.querySelector('[role="menu"]')).not.toBeNull();
+});
+it("keeps a lone command behind the menu", async () => {
+  const onSelect = vi.fn();
+  const { menu } = await render({ actions: [{ id: "restore", label: "Restore", onSelect }] });
+  expect(menu.getAttribute("aria-haspopup")).toBe("menu");
+  await act(async () => menu.click());
+  expect(onSelect).not.toHaveBeenCalled();
+  const entry = document.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
+  expect(entry.textContent).toBe("Restore");
+  await act(async () => entry.click());
+  expect(onSelect).toHaveBeenCalledExactlyOnceWith();
+});
 it("allows keyboard choices while the primary is disabled, but keeps loading and group aria-disabled authoritative", async () => {
   const commit = vi.fn(),
     amend = vi.fn();
@@ -218,7 +251,7 @@ it.each([
   expect(group.dataset.splitSeam).toBe(seam);
   expect(group.querySelector('[data-split-part="primary"]')?.textContent).toBe("Merge");
   expect(group.querySelector('[data-split-part="menu"]')?.getAttribute("aria-label")).toBe(
-    "Squash",
+    "Merge options",
   );
 });
 

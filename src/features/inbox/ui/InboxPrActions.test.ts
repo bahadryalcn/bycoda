@@ -190,6 +190,7 @@ it("opens the draft pull request close confirmation directly", async () => {
   const close = container.querySelector<HTMLButtonElement>(
     '[aria-label="Close pull request"][aria-haspopup="dialog"]',
   )!;
+  expect(close.getAttribute("data-button-tone")).toBe("neutral");
   await act(async () => close.click());
   expect(document.querySelector('[role="menu"]')).toBeNull();
   expect(document.querySelector('[role="dialog"]')?.textContent).toContain("Close pull request");

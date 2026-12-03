@@ -1,6 +1,6 @@
 import { DropdownMenu } from "../../../shared/ui/DropdownMenu";
 import { InlineError } from "../../../shared/ui/InlineError";
-import { InlineMoreAction } from "../../../shared/ui/ActionHost";
+import { InlineAction, InlineMoreAction } from "../../../shared/ui/ActionHost";
 import { Button } from "../../../shared/ui/Button";
 import { taskWorkspaceState } from "../../workspaces/public/taskWorkspaceState";
 import type { BoardTask } from "../model/taskClient";
@@ -356,7 +356,18 @@ export function TaskActions({
   useLocale();
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const { lead, overflow, reviewError } = useTaskActionPlan(task, handlers);
-  const secondary = overflow.length === 1 ? overflow[0] : undefined;
+  const secondary = overflow.length === 1 && !overflow[0].danger ? overflow[0] : undefined;
+  const secondaryProps = secondary && {
+    label: secondary.label,
+    loading: secondary.loading,
+    disabled: secondary.disabled,
+    disabledReason:
+      secondary.disabled && !secondary.loading
+        ? t("Wait for the current operation to finish")
+        : undefined,
+    onClick: secondary.run,
+    children: secondary.icon,
+  };
   const regular = overflow.filter((action) => !action.danger);
   const danger = overflow.filter((action) => action.danger);
   return (
@@ -389,25 +400,13 @@ export function TaskActions({
           {lead.label}
         </Button>
       ) : null}
-      {secondary ? (
-        <Button
-          iconOnly
-          variant="ghost"
-          size="sm"
-          label={secondary.label}
-          tone={secondary.danger ? "danger" : undefined}
-          loading={secondary.loading}
-          disabled={secondary.disabled}
-          disabledReason={
-            secondary.disabled && !secondary.loading
-              ? t("Wait for the current operation to finish")
-              : undefined
-          }
-          onClick={secondary.run}
-        >
-          {secondary.icon}
-        </Button>
-      ) : overflow.length > 1 ? (
+      {secondaryProps ? (
+        standalone ? (
+          <Button iconOnly variant="ghost" size="sm" {...secondaryProps} />
+        ) : (
+          <InlineAction reveal="always" {...secondaryProps} />
+        )
+      ) : overflow.length > 0 ? (
         <>
           {standalone ? (
             <Button
