@@ -60,6 +60,26 @@ test.describe("Inbox audit", () => {
 
   for (const theme of ["light", "dark"])
     for (const width of [800, 1280]) {
+      test(`GitHub filter count is visible ${theme} ${width}`, async ({ page }) => {
+        await page.addInitScript(() => {
+          localStorage.setItem("bycoda.inboxFilters", JSON.stringify({ assignedToMe: true }));
+        });
+        await page.setViewportSize({ width, height: 900 });
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.goto(
+          `/tests/browser/inbox/jira-board.html?auditProvider=github&auditScreen=githubCollection&theme=${theme}`,
+        );
+        const filter = page.getByRole("button", {
+          name: "Filter inbox (filters active)",
+          exact: true,
+        });
+        await expect(filter.locator("[data-count-badge]")).toHaveText("1");
+        await expect(filter).toHaveAccessibleDescription("1");
+        await page.screenshot({
+          path: `temp/verification/2026-12-03-ui-batch/W-B/${process.env.BYCODA_BADGE_CAPTURE_PHASE ?? "after"}-inbox-${theme}-${width}.png`,
+        });
+      });
+
       test(`GitHub split lists ${theme} ${width}`, async ({ page }) => {
         await page.setViewportSize({ width, height: 800 });
         await page.goto(

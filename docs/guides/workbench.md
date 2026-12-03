@@ -905,6 +905,9 @@ on that computer, the chat cannot be branched. The whole history stays readable,
 first message gives the model a limited copy of it. If the new chat could not be created,
 a notice says why and has Retry. Retry does not make a second chat.
 
+The bell shows the number of pending requests and unread notifications. Counts
+above 99 display as **99+**.
+
 The notifications sheet lists pending requests and **Recent**, the common log of
 what the app announced (the last 100): questions, approvals, finished and failed
 turns, reminders, background work, assistant messages and account notices.

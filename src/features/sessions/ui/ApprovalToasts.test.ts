@@ -798,7 +798,7 @@ it("badges unread log entries on the trigger until they are marked read", () => 
   act(() => render([]));
   const badge = () => button("Notifications").querySelector("[data-notification-badge]");
   expect(badge()?.textContent).toBe("2");
-  expect(badge()?.getAttribute("data-tone")).toBe("accent");
+  expect(badge()?.getAttribute("data-count-badge-tone")).toBe("accent");
   // Looking at the sheet does not mark anything read.
   act(() => button("Notifications").click());
   expect(badge()?.textContent).toBe("2");
@@ -878,7 +878,7 @@ it("adds waiting requests to the new count and uses the warning tone", () => {
   act(() => render([notice("work", "question")]));
   const badge = button("Notifications").querySelector("[data-notification-badge]");
   expect(badge?.textContent).toBe("2");
-  expect(badge?.getAttribute("data-tone")).toBe("warning");
+  expect(badge?.getAttribute("data-count-badge-tone")).toBe("warning");
 });
 
 it("caps the visible count and describes the full number", () => {

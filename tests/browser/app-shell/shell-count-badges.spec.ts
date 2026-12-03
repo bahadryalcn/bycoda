@@ -109,9 +109,12 @@ test("shell counts stay compact and follow custom accents in both rail presentat
             exact: true,
           });
           await expect(owner).toBeVisible();
-          const recoveryCount = owner.locator('[data-variant="count"]');
+          const recoveryCount = owner.locator("[data-count-badge]");
           await expect(recoveryCount).toHaveText(count > 99 ? "99+" : String(count));
-          await compactAccentCounter(recoveryCount);
+          await expect(recoveryCount).toHaveCSS("height", "14px");
+          await expect(recoveryCount).toHaveCSS("font-size", "11px");
+          await expect(recoveryCount).toHaveAttribute("data-count-badge-tone", "accent");
+          await expect(recoveryCount).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
           await owner.focus();
           await page.keyboard.press("Enter");
           await expect(page.getByLabel("Selected action", { exact: true })).toHaveText(
@@ -120,7 +123,8 @@ test("shell counts stay compact and follow custom accents in both rail presentat
           const settings = page.getByRole("button", { name: "Settings", exact: true });
           const icon = (await owner.boundingBox())!;
           const badge = (await recoveryCount.boundingBox())!;
-          expect(badge.y).toBeLessThan(icon.y);
+          const glyph = (await owner.locator("svg").boundingBox())!;
+          expect(badge.y + badge.height).toBeLessThanOrEqual(glyph.y + 2);
           // The shared button badge overlaps the corner; it must stay on screen, not be clipped.
           expect(badge.x + badge.width).toBeLessThanOrEqual(width);
           const settingsBox = (await settings.boundingBox())!;
