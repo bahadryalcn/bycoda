@@ -569,7 +569,7 @@ async function openRemove() {
 it("offers an explicit host update for an SSH machine missing workspace methods", async () => {
   machines = [machine];
   await render();
-  expect(container.querySelector("[data-machine-summary]")?.textContent).toContain(
+  expect(container.querySelector("[data-machine-summary]")?.textContent).not.toContain(
     "Update required",
   );
   await act(async () => button("Update Host").click());
@@ -597,7 +597,7 @@ it("turns a machine off without deleting its connection and keeps Remove in the 
   vi.mocked(invoke).mockClear();
   await act(async () => toggle.click());
   expect(toggle.getAttribute("aria-checked")).toBe("false");
-  expect(container.querySelector("[data-machine-summary]")?.textContent).toContain("Disabled");
+  expect(container.querySelector("[data-machine-summary]")?.textContent).not.toContain("Disabled");
   expect(localStorage.getItem("bycoda.disabledMachines")).toBe('["env"]');
   // Nothing was removed or revoked: the credential, routes and cache stay.
   const commands = vi.mocked(invoke).mock.calls.map(([command]) => command);
@@ -1035,7 +1035,7 @@ it("validates the other address before starting setup", async () => {
 it.each([
   ["busy", "RPC_WS_OVERLOAD: Host read capacity is busy; retry later.", false],
   ["unreachable", "Machine is unreachable", true],
-])("shows a %s host as offline only when it really is", async (_case, failure, offline) => {
+])("offers Reconnect for a %s host only when unreachable", async (_case, failure, offline) => {
   const fallback = vi.mocked(invoke).getMockImplementation()!;
   vi.mocked(invoke).mockImplementation(async (command, params) => {
     if (
@@ -1048,7 +1048,6 @@ it.each([
   machines = [machine];
   await render();
   // A busy host (for example while this computer builds) keeps its last status.
-  expect(container.querySelector("[data-machine-summary]")?.textContent?.includes("Offline")).toBe(
-    offline,
-  );
+  expect(Boolean(button("Reconnect"))).toBe(offline);
+  expect(container.querySelector("[data-machine-summary]")?.textContent).not.toContain("Offline");
 });
