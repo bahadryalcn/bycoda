@@ -311,6 +311,43 @@ test("split originals stay read-only and edited text supports undo", async ({ pa
   await expect(original).toHaveText(text!);
 });
 
+test("split review scrolls natively from either pane with wheel, touchpad and diagonal input", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.goto("/tests/browser/files/editor-selection.html?search=split");
+  const scroller = page.locator(".cm-mergeView");
+  await expect(page.locator(".cm-mergeView .cm-editor")).toHaveCount(2);
+  const gestures: [string, [number, number][]][] = [
+    [
+      "wheel",
+      [
+        [0, 100],
+        [0, 100],
+      ],
+    ],
+    ["touchpad", Array.from({ length: 10 }, (): [number, number] => [0, 12])],
+    ["diagonal", Array.from({ length: 4 }, (): [number, number] => [20, 60])],
+  ];
+  for (const pane of [".cm-merge-a", ".cm-merge-b"]) {
+    for (const [, steps] of gestures) {
+      await scroller.evaluate((node) => {
+        node.scrollTop = 0;
+      });
+      const box = (await page.locator(`${pane} .cm-content`).boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + 120);
+      for (const [dx, dy] of steps) await page.mouse.wheel(dx, dy);
+      await expect.poll(() => scroller.evaluate((node) => node.scrollTop)).toBeGreaterThan(100);
+      // The pane itself never takes the gesture.
+      expect(
+        await page
+          .locator(`${pane} .cm-scroller`)
+          .evaluate((node) => node.scrollTop + node.scrollLeft),
+      ).toBe(0);
+    }
+  }
+});
+
 test("readability follows long-file scrolling in narrow reduced-motion layouts", async ({
   page,
 }) => {
