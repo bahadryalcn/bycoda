@@ -1,5 +1,5 @@
-import { Badge } from "../../shared/ui/Badge";
 import { Button } from "../../shared/ui/Button";
+import { CountBadge } from "../../shared/ui/CountBadge";
 import { InlineError } from "../../shared/ui/InlineError";
 import { Popover } from "../../shared/ui/Popover";
 import { DropdownMenu } from "../../shared/ui/DropdownMenu";
@@ -82,13 +82,8 @@ export function SessionRecoveryControl({
         motion="none"
         iconOnly
         label={`${label} (${count})`}
-        badge={
-          count > 0 ? (
-            <Badge variant="count" size="xs" leading="none">
-              {count}
-            </Badge>
-          ) : undefined
-        }
+        badge={count > 0 ? <CountBadge count={count} /> : undefined}
+        iconSize="md"
         aria-haspopup="dialog"
         aria-expanded={canClear || problem ? showOptions : undefined}
         loading={pending}
@@ -111,7 +106,7 @@ export function SessionRecoveryControl({
           setOptionsOpen(true);
         }}
       >
-        <RotateCcw className="icon-md" aria-hidden />
+        <RotateCcw aria-hidden />
       </Button>
       {showOptions && !problem && canClear ? (
         <DropdownMenu

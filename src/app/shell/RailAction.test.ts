@@ -57,6 +57,8 @@ it("keeps the icon leading when a count is present", () => {
     expect(button.firstElementChild?.tagName.toLowerCase()).toBe("svg");
     expect(button.textContent).toContain("Inbox7");
     expect(button.querySelector("svg")?.classList.contains("ml-4")).toBe(false);
+    expect(button.getAttribute("aria-label")).toBe("Inbox (7)");
+    expect(container.querySelectorAll("button")).toHaveLength(1);
   } finally {
     act(() => root.unmount());
     vi.unstubAllGlobals();

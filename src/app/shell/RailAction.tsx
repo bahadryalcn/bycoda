@@ -37,6 +37,7 @@ export function RailAction({
   const t = useT();
   const currentShortcut = useKeybindingShortcut(command ?? "");
   const shortcut = command ? currentShortcut : fallbackShortcut;
+  const hasCount = badge != null && badge > 0;
   // The Button's own shared tooltip: the name plus the live binding as key caps, right of
   // the rail. No wrapper and no `title=""` workaround.
   return (
@@ -73,7 +74,7 @@ export function RailAction({
       }
       disabled={!onClick}
       disabledReason={!onClick ? t("Not available yet.") : undefined}
-      aria-label={ariaLabel ?? label}
+      aria-label={hasCount ? `${ariaLabel ?? label} (${badge})` : (ariaLabel ?? label)}
       className="relative flex w-full items-center gap-2 @max-[140px]/rail:justify-center"
       trailing={
         badge != null || dot || shortcut ? (

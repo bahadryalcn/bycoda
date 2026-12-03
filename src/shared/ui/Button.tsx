@@ -12,6 +12,7 @@ import {
   type SyntheticEvent,
 } from "react";
 import type { PopoverAlign, PopoverSide } from "../lib/popover";
+import { observeResize } from "../lib/observeResize";
 import { actionContentAttributes } from "./ActionHost";
 import { Check, ChevronDown, ChevronRight, ChevronUp } from "./icons";
 import { LiveText } from "./LiveText";
@@ -154,6 +155,8 @@ type CommonButtonProps = ComponentPropsWithRef<"button"> & {
   disabledReason?: string;
   startIcon?: ReactNode;
   endIcon?: ReactNode;
+  /** Override the glyph size while keeping the control and badge aligned. */
+  iconSize?: "sm" | "md";
   /** Visual badge anchored to the control. Include meaningful counts in the accessible label. */
   badge?: ReactNode;
   /** Non-interactive content after the label and end icon. Item buttons align it to the end. */
@@ -301,6 +304,7 @@ export function Button({
   disabledReason,
   startIcon,
   endIcon,
+  iconSize,
   badge,
   trailing,
   collapseLabel,
@@ -380,6 +384,7 @@ export function Button({
   // retaining the widest measured label, so idle/pending/retry texts never shrink the control.
   // Keyed on whether the measured span exists, not on the label itself: the ResizeObserver
   // reports every text change, and JSX children no longer re-create the observer each render.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- observes the label node to reserve the widest measured width
   useLayoutEffect(() => {
     const node = labelMeasure.current;
     if (!reserveLabel || !node) return;
@@ -392,10 +397,7 @@ export function Button({
       setLabelWidth((previous) => Math.max(previous, width));
     };
     measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
-    return () => observer.disconnect();
+    return observeResize(node, measure);
   }, [labelMeasured, reserveLabel]);
   const longPress = useRef<{
     timer: number;
@@ -408,6 +410,7 @@ export function Button({
     if (current) window.clearTimeout(current.timer);
     return current;
   };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- clears the pending pointer timer when the button unmounts
   useEffect(() => () => void clearLongPress(), []);
   const insetText = inset === "text";
   // Chips and window caption controls use ghost interaction roles; outline keeps secondary's.
@@ -596,6 +599,7 @@ export function Button({
     "data-lines": lines || undefined,
     style: {
       ...props.style,
+      ...(iconSize ? { "--button-icon-size": `var(--ui-icon-${iconSize})` } : {}),
       ...controlPaddingStyle(padding),
       ...(reserveEndAction
         ? {

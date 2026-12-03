@@ -288,6 +288,12 @@
   inset-inline-end: calc(-1 * var(--ui-space-1));
   pointer-events: none;
 }
+.iconOnly > .badge {
+  /* Pin the end edge to the icon corner. The inset starts inside the 1px button border. */
+  inset-block-start: auto;
+  inset-block-end: calc(50% + var(--button-icon-size) / 2);
+  inset-inline-end: max(-1px, calc(50% - var(--button-icon-size) / 2 - 0.75rem));
+}
 .trailing {
   display: inline-flex;
   flex: none;

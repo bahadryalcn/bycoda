@@ -248,6 +248,13 @@ comparing bounding boxes.
   focused test that reproduces the defect, push, and let CI supply the
   cross-platform result. Rerun only the jobs that failed.
 
+### Staged checks report existing violations in a touched file
+
+- **What happened:** Staged lint checked an entire changed file and found
+  existing effects without sync reasons and a direct date formatter call.
+- **Rule:** Name the external state each existing effect keeps in sync. Read
+  timezone metadata through the shared `dateTimeFormat` helper.
+
 ### Project scope fixture registered a missing directory
 
 - **What happened:** The MCP Settings scope test registered a second project without

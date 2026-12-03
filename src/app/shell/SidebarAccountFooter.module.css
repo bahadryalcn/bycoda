@@ -47,6 +47,6 @@
   margin-inline-start: 0;
 }
 .footer[data-sidebar-account-footer="compact"] .personal {
-  padding-block-start: var(--space-2);
+  padding-block-start: var(--space-3);
   margin-block-start: var(--space-1);
 }
