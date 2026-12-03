@@ -1097,7 +1097,6 @@ for (const light of [false, true]) {
       await header.screenshot({ path: path.join(evidence, `${label}-workspace-header.png`) });
       await choose.focus();
       await choose.press("Enter");
-      await chooseItem.click();
       await expect(search).toBeFocused();
       await search.press("Escape");
       await expect(choose).toBeFocused();
