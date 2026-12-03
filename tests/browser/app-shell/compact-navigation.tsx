@@ -129,6 +129,7 @@ const railAgents: LiveAgent[] = railPolish
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 const badgeCount = Number(new URLSearchParams(location.search).get("badgeCount"));
 const expandedRail = new URLSearchParams(location.search).has("expandedRail");
+const compactProjectRail = !new URLSearchParams(location.search).has("hiddenRail");
 const notificationFixture = new URLSearchParams(location.search).has("notificationBell");
 const notificationCount = Number(new URLSearchParams(location.search).get("notificationCount"));
 const lastSessionsHeader = new URLSearchParams(location.search).has("lastSessionsHeader");
@@ -140,11 +141,13 @@ const WINDOW_FRAME = "flex h-dvh min-w-0 overflow-hidden bg-background-base text
 /** With `?titleBar` the fixture is a whole main window: the title bar above the rail and panes. */
 function WindowFrame({
   cwd,
+  sidebarOpen,
   onPick,
   onSearch,
   children,
 }: {
   cwd: string;
+  sidebarOpen: boolean;
   onPick: (action: string) => void;
   onSearch: () => void;
   children: ReactNode;
@@ -169,6 +172,8 @@ function WindowFrame({
         activeId="open"
         cwd={cwd}
         projectRailOpen={expandedRail}
+        sessionSidebarOpen={sidebarOpen}
+        compactProjectRail={compactProjectRail}
         canGoBack
         onGoBack={() => onPick("Back")}
         onGoForward={() => onPick("Forward")}
@@ -234,13 +239,15 @@ function Fixture() {
   };
   return (
     <QueryClientProvider client={client}>
-      <WindowFrame cwd={cwd} onPick={setSelected} onSearch={openSearch}>
+      <WindowFrame cwd={cwd} sidebarOpen={sidebarOpen} onPick={setSelected} onSearch={openSearch}>
         <Sidebar
           cwd={cwd}
           open={sidebarOpen}
           projectRailOpen={expandedRail}
           notificationTriggerRef={notificationFixture ? setNotificationTarget : undefined}
-          compactProjectRail={!new URLSearchParams(location.search).has("standalonePicker")}
+          compactProjectRail={
+            compactProjectRail && !new URLSearchParams(location.search).has("standalonePicker")
+          }
           lastSessionsOpen={lastSessionsHeader && !projectHeader}
           sessions={history}
           liveAgents={railAgents}

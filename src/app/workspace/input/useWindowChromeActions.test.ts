@@ -12,10 +12,17 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useWindowChromeActions, type WindowChromeActions } from "./useWindowChromeActions";
+import { fitShellPanes } from "../../shell/fitShellPanes";
+import { TitleBar } from "../../shell/TitleBar";
 
 const appearance = vi.hoisted(() => ({
   saveProjectRailOpen: vi.fn(),
   saveSessionSidebarOpen: vi.fn(),
+}));
+
+vi.mock("../../shell/WindowControls", () => ({ WindowControls: () => null }));
+vi.mock("@tauri-apps/api/window", () => ({
+  getCurrentWindow: () => ({ setTitle: vi.fn().mockResolvedValue(undefined) }),
 }));
 
 vi.mock("../../../features/settings/model/appearance", async (importOriginal) => ({
@@ -70,6 +77,23 @@ function Harness({
   useLayoutEffect(() => {
     latest = probed;
   });
+  if (window.innerWidth === 800) {
+    const visible = fitShellPanes(800, { rail: projectRailOpen, sidebar: sessionSidebarOpen });
+    return createElement(TitleBar, {
+      spansWindow: true,
+      tabs: [],
+      activeId: "",
+      cwd: "/project",
+      projectRailOpen: visible.rail,
+      sessionSidebarOpen: visible.sidebar,
+      onToggleSidebar: actions.onToggleSidebar,
+      onNew: noop,
+      onSelect: noop,
+      onClose: noop,
+      onCloseMany: noop,
+      onReorder: noop,
+    });
+  }
   return null;
 }
 
@@ -175,6 +199,32 @@ describe("useWindowChromeActions toggles under StrictMode", () => {
     expect(latest.sessionSidebarOpen).toBe(true);
     expect(appearance.saveProjectRailOpen.mock.calls).toEqual([[false]]);
     expect(appearance.saveSessionSidebarOpen.mock.calls).toEqual([[true]]);
+  });
+
+  it("changes visible panes on every click when both expanded panes cannot fit", () => {
+    vi.stubGlobal("innerWidth", 800);
+    render(true, true);
+
+    const visiblePanes = () => {
+      const { rail, sidebar } = fitShellPanes(800, {
+        rail: latest.projectRailOpen,
+        sidebar: latest.sessionSidebarOpen,
+      });
+      return [rail, sidebar];
+    };
+    expect(visiblePanes()).toEqual([false, true]);
+    for (const [label, next] of [
+      ["Hide panel", [false, false]],
+      ["Show sidebar", [true, false]],
+      ["Show panel", [false, true]],
+    ] as const) {
+      const button = container.querySelector<HTMLButtonElement>(
+        `[data-title-lead] button[aria-label="${label}"]`,
+      );
+      expect(button).not.toBeNull();
+      act(() => button?.click());
+      expect(visiblePanes()).toEqual(next);
+    }
   });
 
   it("flips the session sidebar once and saves exactly once", () => {

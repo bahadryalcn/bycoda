@@ -1,5 +1,40 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+test("sidebar toggle shows all three fitted pane states", async ({ page }, testInfo) => {
+  await installNavigationFixture(page);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  for (const theme of ["light", "dark"]) {
+    for (const [state, params, label, icon] of [
+      ["rail-only", "&closed", "Show sidebar", "SidebarRail"],
+      ["full", "&expandedRail", "Collapse to rail", "SidebarFull"],
+      ["rail-panel", "", "Hide panel", "SidebarRailPanel"],
+      ["expanded-rail-only", "&closed&expandedRail", "Show panel", "SidebarFull"],
+      ["full-with-hidden-rail-setting", "&expandedRail&hiddenRail", "Hide sidebar", "SidebarFull"],
+    ] as const) {
+      await page.goto(`/tests/browser/app-shell/compact-navigation.html?titleBar${params}`);
+      await page.evaluate(
+        (light) => document.documentElement.classList.toggle("theme-light", light),
+        theme === "light",
+      );
+      const toggle = page
+        .locator("[data-title-lead]")
+        .getByRole("button", { name: label, exact: true });
+      await expect(toggle).toBeVisible();
+      await expect(toggle).not.toHaveAttribute("aria-pressed");
+      const glyph = toggle.locator("svg");
+      await expect(glyph).toHaveCSS("width", "14px");
+      await expect(glyph).toHaveAttribute("data-icon", icon);
+      const screenshot = `sidebar-toggle-${state}-${theme}.png`;
+      const evidenceDir = process.env.BYCODA_SIDEBAR_TOGGLE_EVIDENCE;
+      await page.screenshot({
+        path: evidenceDir ? `${evidenceDir}/${screenshot}` : testInfo.outputPath(screenshot),
+        clip: { x: 0, y: 0, width: 360, height: 36 },
+      });
+    }
+  }
+});
+
 test("notification bell lives beside Settings in both left rail modes", async ({ page }) => {
   await installNavigationFixture(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -1593,7 +1628,7 @@ for (const platform of ["MacIntel", "Win32"]) {
     }, platform);
     const mac = platform === "MacIntel";
     const lead = page.locator("[data-title-lead]");
-    const toggle = lead.locator('button[aria-label^="Toggle sidebar"]');
+    const toggle = lead.getByRole("button", { name: /^(Collapse to rail|Hide panel)$/ });
     const brand = lead.locator("[data-title-brand]");
     const wordmark = lead.locator(".bycoda-title-wordmark");
     const back = lead.locator('button[aria-label^="Back"]');
@@ -1625,7 +1660,8 @@ for (const platform of ["MacIntel", "Win32"]) {
           await open(expanded, theme);
           // The traffic lights get their space on macOS; elsewhere the bar starts at the edge.
           await expect(lead.locator("[data-window-chrome-inset]")).toHaveCount(mac ? 1 : 0);
-          await expect(toggle).toHaveAttribute("aria-pressed", String(expanded));
+          await expect(toggle).toHaveAccessibleName(expanded ? "Collapse to rail" : "Hide panel");
+          await expect(toggle).not.toHaveAttribute("aria-pressed");
           // The wordmark belongs to the expanded rail; a collapsed rail leaves the mark alone.
           await expect(wordmark).toHaveCount(expanded ? 1 : 0);
           if (expanded) await expect(wordmark).toBeVisible();
