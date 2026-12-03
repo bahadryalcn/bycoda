@@ -1282,8 +1282,9 @@ mod tests {
         assert!(command
             .get_envs()
             .any(|(key, value)| key == "PSModulePath" && value.is_none()));
-        let output = command.output().unwrap();
+        let output = crate::fs::output_with_timeout(&mut command, Duration::from_secs(30));
         let _ = std::fs::remove_file(&script);
+        let output = output.unwrap();
         assert!(!output.status.success());
         let stderr = String::from_utf8_lossy(&output.stderr);
         let error = installer_error(&stderr).unwrap();
