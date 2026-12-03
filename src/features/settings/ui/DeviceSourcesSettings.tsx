@@ -60,7 +60,11 @@ export function AgentDevicesRow({ description }: { description: string }) {
         }
       },
       (reason: unknown) => {
-        if (active) setError(errorText(reason));
+        if (!active) return;
+        // A failed read must not keep showing the last value as if it were current.
+        lastAgentDevicesEnabled = undefined;
+        setEnabled(undefined);
+        setError(errorText(reason));
       },
     );
     return () => {

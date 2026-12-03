@@ -1,3 +1,5 @@
+import { isTauri } from "@tauri-apps/api/core";
+import { subscribeWindowFocus } from "../../../platform/tauri/windowState";
 import {
   systemPermissionsStatus,
   type SystemPermissionsReport,
@@ -73,6 +75,8 @@ function sync() {
     watchingWindow = true;
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", readWhileVisible);
+    // WKWebView can miss DOM focus; the native focus event keeps the cached grant from going stale.
+    if (isTauri()) subscribeWindowFocus((focused) => focused && onFocus());
   }
   const polling = active && setupWatchers > 0;
   if (polling && timer === undefined) {
