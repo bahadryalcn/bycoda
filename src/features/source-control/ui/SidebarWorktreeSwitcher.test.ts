@@ -56,8 +56,10 @@ const option = (name: string) =>
   [...document.querySelectorAll<HTMLButtonElement>('[role="option"]')].find((button) =>
     button.textContent?.includes(name),
   )!;
-const copyName = () =>
-  trigger().querySelector("[data-workspace-copy-name] > :not([aria-hidden])")?.textContent;
+const copyName = () => {
+  const label = trigger().querySelector("[data-workspace-copy-name]");
+  return (label?.querySelector(":scope > :not([aria-hidden])") ?? label)?.textContent;
+};
 const search = () =>
   document.querySelector<HTMLInputElement>('input[placeholder="Search or create a worktree…"]')!;
 const typeQuery = async (value: string) => {

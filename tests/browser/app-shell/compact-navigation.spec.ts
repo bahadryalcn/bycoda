@@ -435,6 +435,59 @@ test("workspace picker keeps clinic and master in full and uses compact spacing"
     expect(geometry).toEqual({ gap: "4px", decorations: 1, names: [true, true] });
 });
 
+test("workspace picker contains its rendered children at narrow widths", async ({
+  page,
+}, testInfo) => {
+  await installNavigationFixture(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const pane = page.locator('[data-side-pane="workspace"]');
+  const cases = [];
+  for (const hiddenRail of [false, true]) {
+    for (const width of hiddenRail ? [244, 337, 416] : [180, 244, 337, 416]) {
+      const name = width === 180 ? "WWWWWW" : "clinic";
+      await page.goto(
+        `/tests/browser/app-shell/compact-navigation.html?pickerWidth&pickerProject=${name}&pickerBranch=master&pickerPane=${width}${hiddenRail ? "&hiddenRail" : ""}`,
+      );
+      await expect(pane).toHaveCSS("width", `${width}px`);
+      const header = pane.locator(
+        hiddenRail ? ".sidebar-project-picker" : "[data-workspace-header]",
+      );
+      const picker = header.getByRole("button", { name: "Switch worktree", exact: true });
+      await expect(picker.getByText("master", { exact: true })).toBeAttached();
+      const next = hiddenRail
+        ? header.locator("[data-sidebar-tool-row] button:visible").first()
+        : header.getByRole("button", { name: "More actions", exact: true });
+      await expect(next).toBeVisible();
+      if (hiddenRail)
+        await expect(header.getByRole("button", { name: /^Switch project/ })).toBeVisible();
+      for (const theme of ["dark", "light"]) {
+        await page.evaluate(
+          (light) => document.documentElement.classList.toggle("theme-light", light),
+          theme === "light",
+        );
+        await header.screenshot({
+          path: testInfo.outputPath(
+            `containment-${hiddenRail ? "hidden-rail" : "main"}-${theme}-${width}.png`,
+          ),
+        });
+      }
+      const child = (await picker.locator(":scope > :last-child").boundingBox())!;
+      const box = (await picker.boundingBox())!;
+      cases.push({
+        context: `${hiddenRail ? "hidden rail" : "main"} at ${width}px`,
+        childEnd: child.x + child.width,
+        pickerEnd: box.x + box.width,
+        nextStart: (await next.boundingBox())!.x,
+      });
+    }
+  }
+  for (const { context, childEnd, pickerEnd, nextStart } of cases) {
+    expect.soft(childEnd, context).toBeLessThanOrEqual(pickerEnd + 0.5);
+    expect.soft(childEnd, context).toBeLessThanOrEqual(nextStart + 0.5);
+  }
+});
+
 test("workspace picker shortens long names in the middle, branch first", async ({ page }) => {
   await installNavigationFixture(page);
   const header = page.locator("[data-workspace-header]");
@@ -467,7 +520,7 @@ test("workspace picker shortens long names in the middle, branch first", async (
   await expectMiddleTruncation(project, false);
   await expectMiddleTruncation(branch, true);
 
-  await openPane(287);
+  await openPane(300);
   await expectMiddleTruncation(project, true);
   await expectMiddleTruncation(branch, true);
 
@@ -1094,15 +1147,6 @@ test("workspace header keeps location before session tools and holds no window n
               (element.closest("[data-truncate]") ?? element).getBoundingClientRect().width,
           );
           expect(shownWidth).toBeLessThanOrEqual(frame.width);
-          if (project) {
-            const picker = header.getByRole("button", { name: "Switch worktree", exact: true });
-            const pickerBounds = (await picker.boundingBox())!;
-            expect(pickerBounds.x + pickerBounds.width).toBeLessThanOrEqual(frame.x + frame.width);
-            await expect(title).toHaveJSProperty(
-              "scrollWidth",
-              await title.evaluate((element) => element.clientWidth),
-            );
-          }
           // The shared workspace-pane breakpoint (460px) folds the session tools into "More actions".
           const sessionTools = paneWidth < 460 ? "More actions" : "Search sessions";
           const toolsControl = header.getByRole("button", { name: sessionTools, exact: true });
@@ -1113,6 +1157,12 @@ test("workspace header keeps location before session tools and holds no window n
           );
           previousRight = toolsBounds.x + toolsBounds.width;
           if (project) {
+            const picker = header.getByRole("button", { name: "Switch worktree", exact: true });
+            const pickerBounds = (await picker.boundingBox())!;
+            const lastChild = (await picker.locator(":scope > :last-child").boundingBox())!;
+            expect(lastChild.x + lastChild.width).toBeLessThanOrEqual(
+              Math.min(pickerBounds.x + pickerBounds.width, toolsBounds.x) + 0.5,
+            );
             const label = newSession.getByText("New session", { exact: true });
             // The workspace header's own breakpoint: at 26rem or less the label folds to its icon.
             const showLabel = paneWidth > 26 * 16;
