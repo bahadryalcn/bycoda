@@ -2728,25 +2728,34 @@ export class HostStore {
                   value.session.blocks,
                   changes,
                 );
-                this.snapshotPending(id);
-                const entry = this.pending.get(id) ?? {
-                  durableRevision: previous.revision,
-                  value,
-                  events: [],
-                  changed: new Map<string, Block>(),
-                  structural: false,
-                };
-                entry.structural ||= structural;
-                if (changes)
-                  for (const [id, block] of changes) if (block) entry.changed.set(id, block);
-                entry.value = value;
-                if (!options.volatile) entry.events.push(row);
-                this.pending.set(id, entry);
-                this.updateStateMetadata(value);
-                if (options.journal) await this.flushPending(id);
-                else if (!options.volatile) this.arm(id, entry);
-                await this.savedSummary(value);
-                return value;
+                // Whether work runs is read from `session_state` (lifecycle activity, the
+                // compaction's quiet check, workspace guards). A save that starts or ends a
+                // turn or a shell is written now, so SQLite never calls running work idle.
+                const lifecycleMoved =
+                  previous.status !== value.status ||
+                  previousIndex!.root.shell > 0 !==
+                    indexBlocks(value.session.blocks).root.shell > 0;
+                if (!lifecycleMoved) {
+                  this.snapshotPending(id);
+                  const entry = this.pending.get(id) ?? {
+                    durableRevision: previous.revision,
+                    value,
+                    events: [],
+                    changed: new Map<string, Block>(),
+                    structural: false,
+                  };
+                  entry.structural ||= structural;
+                  if (changes)
+                    for (const [id, block] of changes) if (block) entry.changed.set(id, block);
+                  entry.value = value;
+                  if (!options.volatile) entry.events.push(row);
+                  this.pending.set(id, entry);
+                  this.updateStateMetadata(value);
+                  if (options.journal) await this.flushPending(id);
+                  else if (!options.volatile) this.arm(id, entry);
+                  await this.savedSummary(value);
+                  return value;
+                }
               }
               // Pending soft state goes out in the same write, so the stored snapshot
               // never goes backwards and event rows stay in revision order.
