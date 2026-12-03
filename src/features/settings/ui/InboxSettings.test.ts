@@ -272,10 +272,12 @@ it.each([false, true])(
     });
     await act(async () => root.render(createElement(LinearSettings)));
     await click("Refresh teams");
+    // The lone account action opens its confirmation directly, without a one-entry menu.
     await act(async () =>
-      container.querySelector<HTMLButtonElement>('[aria-label="Account actions"]')!.click(),
+      [...container.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="dialog"]')]
+        .find((button) => button.textContent?.trim() === "Disconnect")!
+        .click(),
     );
-    await act(async () => document.querySelector<HTMLElement>('[role="menuitem"]')!.click());
     await act(async () =>
       [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
         .find((button) => button.textContent?.includes("Disconnect"))!
