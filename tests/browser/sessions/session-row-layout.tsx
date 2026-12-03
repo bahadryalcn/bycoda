@@ -3,6 +3,12 @@ import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { mergeGlobalRecentSessions } from "../../../src/features/sessions/model/globalRecentSessions";
+import {
+  DEFAULT_GLOBAL_SESSION_LIST_PREFS,
+  globalSessionListPrefs,
+  type GlobalSessionListView,
+} from "../../../src/features/sessions/model/globalSessionSections";
+import { PROJECTLESS_CWD } from "../../../src/features/sessions/model/recentSessions";
 import { pathKey, projectKey } from "../../../src/shared/lib/paths";
 import { LastSessionsRows } from "../../../src/app/shell/LastSessionsSection";
 import { Sidebar } from "../../../src/app/shell/Sidebar";
@@ -206,6 +212,20 @@ if (params.has("legacy-remote-label")) {
 saveTabGroupColor(cwd, 7);
 saveTabGroupMascot(cwd, "cat");
 saveRailBackgrounds(cwd, { header: { color: "#336677", opacity: 25 } });
+// ?group=none|state|project: the All sessions grouping; project grouping is the default.
+const groupBy = params.get("group") as GlobalSessionListView["groupBy"] | null;
+if (groupBy) {
+  globalSessionListPrefs.save({
+    ...DEFAULT_GLOBAL_SESSION_LIST_PREFS,
+    view: { groupBy, sort: "newest" },
+  });
+}
+// ?project-row: a project with a long name and a conversation without a project.
+const longCwd = "/fixture/long-project";
+if (params.has("project-row")) {
+  saveTabGroupLabel(longCwd, "customer-onboarding-platform-with-a-very-long-project-name");
+  saveTabGroupColor(longCwd, 3);
+}
 const density = params.get("density") as SessionListDensity | null;
 saveSessionListDisplay({ ...DEFAULT_SESSION_LIST_DISPLAY, density: density ?? "standard" });
 applyThemePreference(params.has("light") ? "light" : "dark");
@@ -307,6 +327,31 @@ if (params.has("session-outcomes")) {
     legacy("owner-stopped", "Owner ended the turn", "Stopped by you."),
     legacy("model-credits", "Fable needs usage credits", "Fable 5.2 requires usage credits."),
     legacy("real-failure", "Session storage could not save", "Disk is full"),
+  );
+}
+if (params.has("project-row")) {
+  initial.push(
+    {
+      id: "row-long-project",
+      cwd: longCwd,
+      harness: "claude",
+      model: "claude-sonnet-4-5",
+      title: "Plan the onboarding checklist",
+      branch: "feature/customer-onboarding-checklist-with-a-long-branch-name",
+      runtimeMode: "supervised",
+      createdAt: now - 7_200_000,
+      updatedAt: now - 120_000,
+    },
+    {
+      id: "row-no-project",
+      cwd: PROJECTLESS_CWD,
+      harness: "codex",
+      model: "gpt-6.1",
+      title: "Quick question without a project",
+      runtimeMode: "supervised",
+      createdAt: now - 7_200_000,
+      updatedAt: now - 240_000,
+    },
   );
 }
 if (params.has("global-time")) {
@@ -449,7 +494,7 @@ function Fixture() {
     new Set(
       pagedProjects.length
         ? pagedProjects.map((project) => pathKey(project.cwd))
-        : [pathKey(cwd), pathKey(demoCwd)],
+        : [pathKey(cwd), pathKey(demoCwd), pathKey(longCwd), pathKey(PROJECTLESS_CWD)],
     ),
   );
   const pagedCatalog = pagedProjects.length

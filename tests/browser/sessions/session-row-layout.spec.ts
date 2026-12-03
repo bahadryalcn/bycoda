@@ -1942,3 +1942,45 @@ for (const theme of ["light", "dark"]) {
     });
   });
 }
+
+test("All sessions rows lead with their project unless a project header names it", async ({
+  page,
+}) => {
+  const fixture = "/tests/browser/sessions/session-row-layout.html?project-row";
+  const projectLine = (id: string) =>
+    page.locator(`[data-session-card="${id}"] [data-session-row-project]`);
+  await page.goto(`${fixture}&global&group=none`);
+  await expect(projectLine("row-working")).toHaveText(/^bycoda/);
+  await expect(projectLine("row-no-project")).toHaveText(/^No project/);
+  await expect(projectLine("row-long-project")).toContainText("customer-onboarding-platform");
+  // Line 1 holds the time and actions; the branch sits below the title.
+  await expect(projectLine("row-long")).toContainText(/59m|1h/);
+  await expect(projectLine("row-long").locator("[data-session-row-actions]")).toHaveCount(1);
+  const card = page.locator('[data-session-card="row-long"]');
+  const header = card.locator("[data-session-row-header]");
+  await expect(header.locator("[data-session-row-actions]")).toHaveCount(0);
+  const [title, branch] = await Promise.all([
+    header.boundingBox(),
+    card.locator("[data-session-row-branch]").boundingBox(),
+  ]);
+  expect(branch!.y).toBeGreaterThan(title!.y);
+
+  await page.goto(`${fixture}&global&group=none&density=detailed`);
+  const worked = page.locator('[data-session-card="row-multi"] [data-session-row-worked]');
+  await expect(worked).toHaveText("18m 39s worked");
+  await expect(worked.locator("xpath=..")).toContainText("main");
+
+  await page.goto(`${fixture}&global&group=none&density=compact`);
+  await expect(page.locator("[data-session-row-project]")).toHaveCount(0);
+  await expect(
+    page.locator('[data-session-card="row-working"] [data-session-project-mark]'),
+  ).toHaveCount(1);
+
+  await page.goto(`${fixture}&global&group=project`);
+  await expect(page.locator("[data-global-project-group]").first()).toBeVisible();
+  await expect(page.locator("[data-session-row-project]")).toHaveCount(0);
+
+  await page.goto(fixture);
+  await expect(page.locator('[data-session-card="row-working"]')).toBeVisible();
+  await expect(page.locator("[data-session-row-project]")).toHaveCount(0);
+});

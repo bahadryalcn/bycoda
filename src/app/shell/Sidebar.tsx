@@ -159,6 +159,7 @@ import {
   StickyNote,
   Laptop,
   Server,
+  StandaloneChat,
   Trash2,
   Zap,
 } from "../../shared/ui/icons";
@@ -6069,7 +6070,22 @@ const SessionCard = memo(function SessionCard({
 }) {
   const t = useT();
   const projectless = !!projectlessMachineSession(session.cwd);
-  const project = useSessionProjectAppearance(projectless ? "~" : session.cwd);
+  const compact = density === "compact";
+  const detailed = density === "detailed";
+  // "All sessions" names the row's project unless a project group header already does.
+  const projectNamed = showProjectAppearance && !projectGrouped;
+  const projectLine = projectNamed && !compact;
+  const noProject = isProjectlessCwd(session.cwd);
+  const project = useSessionProjectAppearance(
+    projectless ? "~" : session.cwd,
+    projectLine ? "md" : "xs",
+  );
+  const projectLabel = noProject ? t("No project") : project.name;
+  const projectIcon = noProject ? (
+    <StandaloneChat className={projectLine ? "icon-md" : "icon-xs"} />
+  ) : (
+    project.icon
+  );
   const appearance = useSessionAppearance(
     isRemoteProjectPath(session.cwd) ? undefined : session.id,
   );
@@ -6119,13 +6135,28 @@ const SessionCard = memo(function SessionCard({
   const gitLabel = session.worktreeRemoved
     ? t("Worktree unavailable")
     : formatGitLabel(session.repo, session.branch);
-  const compact = density === "compact";
-  const detailed = density === "detailed";
-  const lastActivity = format.formatDate(session.lastActivityAt ?? session.updatedAt, {
+  const activityAt = session.lastActivityAt ?? session.updatedAt;
+  const lastActivity = format.formatDate(activityAt, {
     dateStyle: "medium",
     timeStyle: "short",
   });
   const worked = session.workedMs;
+  // Detailed "All sessions" rows carry the date beside the branch, so it drops the current year.
+  const activityText =
+    worked !== undefined
+      ? t("{p0} worked", { p0: format.formatDuration(worked) })
+      : projectNamed
+        ? format.formatDate(activityAt, {
+            month: "short",
+            day: "numeric",
+            hour: "numeric",
+            minute: "2-digit",
+            year:
+              new Date(activityAt).getFullYear() === new Date().getFullYear()
+                ? undefined
+                : "numeric",
+          })
+        : lastActivity;
   const worktree = !!session.worktreeCwd && !session.worktreeRemoved;
   // Standard rows name the branch only; detailed rows add the repository only when it
   // differs from the project already named above the title (owner 2026-11-04: the
@@ -6898,6 +6929,23 @@ const SessionCard = memo(function SessionCard({
       >
         {/* The landing mark (line, group frame) is drawn on this card by setDropIndicator. */}
         {/* Actions sit beside the row's button, never inside it. */}
+        {projectLine ? (
+          <Text
+            data-session-row-project
+            size="caption"
+            tone="secondary"
+            className="relative flex min-h-5 min-w-0 items-center gap-1.5"
+          >
+            <span data-session-project-mark className="flex shrink-0">
+              {projectIcon}
+            </span>
+            <Text size="inherit" tone="inherit" truncate className="min-w-0 flex-1">
+              <SessionSearchText text={projectLabel} />
+            </Text>
+            {rowCommands}
+            {statusSlot}
+          </Text>
+        ) : null}
         <span
           data-session-row-header
           className="relative flex min-h-5 min-w-0 items-center gap-1.5"
@@ -6956,6 +7004,11 @@ const SessionCard = memo(function SessionCard({
                 color={appearance.color}
                 active={working}
               />
+              {compact && projectNamed && !appearance.value?.logo && !appearance.value?.icon ? (
+                <span data-session-project-mark className="flex shrink-0">
+                  {projectIcon}
+                </span>
+              ) : null}
               <ClampText
                 as="span"
                 lines={1}
@@ -6982,35 +7035,39 @@ const SessionCard = memo(function SessionCard({
             </Button>
           )}
           {compact ? actions : null}
-          {rowCommands}
-          {statusSlot}
+          {projectLine ? null : rowCommands}
+          {projectLine ? null : statusSlot}
         </span>
         {!compact
           ? metaLine(
               <>
-                {showProjectAppearance && !projectGrouped && !projectless ? (
-                  <Text truncate size="caption" tone="secondary">
-                    <SessionSearchText text={project.name} />
-                  </Text>
-                ) : null}
                 {branchLabel}
                 {machineMark}
                 {appearance.value?.tag ? <SessionAppearanceTag tag={appearance.value.tag} /> : null}
                 <span className="min-w-0 flex-1" />
                 {actions}
-                {detailed ? null : providerMarks}
+                {projectLine && detailed ? (
+                  <Text
+                    data-session-row-worked
+                    truncate
+                    size="caption"
+                    tone="secondary"
+                    className="shrink-0"
+                  >
+                    {activityText}
+                  </Text>
+                ) : null}
+                {detailed && !projectLine ? null : providerMarks}
               </>,
             )
           : null}
-        {detailed ? (
+        {detailed && !projectLine ? (
           <span
             data-session-row-worked
             className="flex min-h-5 min-w-0 items-center justify-between gap-1.5"
           >
             <Text truncate size="caption" tone="secondary">
-              {worked === undefined
-                ? lastActivity
-                : t("{p0} worked", { p0: format.formatDuration(worked) })}
+              {activityText}
             </Text>
             {providerMarks}
           </span>
@@ -7072,6 +7129,9 @@ const SessionCard = memo(function SessionCard({
             {title}
           </Text>
           <DescriptionList size="sm" className="mt-2">
+            {compact && projectNamed ? (
+              <DescriptionItem term={t("Project")}>{projectLabel}</DescriptionItem>
+            ) : null}
             {machineMark ? (
               <DescriptionItem term={t("Computer")}>{remoteLabel}</DescriptionItem>
             ) : null}

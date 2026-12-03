@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { projectKey, projectName } from "../../../shared/lib/paths";
 import { ProjectLogoIcon } from "./ProjectLogoIcon";
 import { ProjectMascot } from "./ProjectMascot";
+import type { IdentitySize } from "../../../shared/ui/identity/identitySize";
 import {
   railBackgroundColor,
   resolveTabGroupColor,
@@ -25,8 +26,11 @@ function useSessionProjectBackground(key: string) {
   );
 }
 
-/** The same saved project identity as the rail, independent of the execution worktree. */
-export function useSessionProjectAppearance(cwd: string) {
+/**
+ * The same saved project identity as the rail, independent of the execution worktree.
+ * `iconSize` sets the returned mark on the shared icon scale (12 px by default).
+ */
+export function useSessionProjectAppearance(cwd: string, iconSize: IdentitySize = "xs") {
   const appearance = useSyncExternalStore(
     subscribeSessionProjectAppearance,
     getSessionProjectAppearanceSnapshot,
@@ -41,13 +45,13 @@ export function useSessionProjectAppearance(cwd: string) {
     name: resolveTabGroupLabel(key, appearance.labels, seed),
     backgroundColor: railBackgroundColor(background),
     icon: logo ? (
-      <ProjectLogoIcon path={logo} className="icon-xs rounded-sm" imageClassName="icon-xs" />
+      <ProjectLogoIcon path={logo} size={iconSize} className="rounded-sm" />
     ) : (
       <ProjectMascot
         project={seed}
         color={color}
         name={resolveTabGroupMascot(key, appearance.mascots)}
-        className="icon-xs"
+        size={iconSize}
       />
     ),
   };
