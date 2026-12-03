@@ -1,7 +1,7 @@
 import { useEffect, useRef, type MutableRefObject } from "react";
 import { GUIDE_ACTION_EVENT, type GuideAction } from "../../../features/onboarding/model/guide";
 import type { SidebarTabId } from "../../../features/settings/model/appearance";
-import { SOCIAL_PANEL_EVENT } from "../../../features/social/ui/SocialShortcut";
+import { SOCIAL_PANEL_EVENT } from "../../../features/social/model/socialNavigation";
 import type { WorkspaceActions } from "../input/useWorkspaceActions";
 
 export interface GuideActionDeps {

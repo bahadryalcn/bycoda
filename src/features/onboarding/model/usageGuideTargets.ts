@@ -72,6 +72,12 @@ export function findUsageGuideTarget(names: readonly UsageGuideTarget[]): HTMLEl
       ? Array.from(scope.querySelectorAll<HTMLElement>(selector)).find(visible)
       : undefined;
     if (candidate) return candidate;
+    if (scope === document) {
+      const overflow = Array.from(
+        document.querySelectorAll<HTMLElement>(`[data-usage-guide-overflow~="${name}"]`),
+      ).find(visible);
+      if (overflow) return overflow;
+    }
   }
   return null;
 }

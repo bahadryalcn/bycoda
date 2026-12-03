@@ -347,8 +347,10 @@ the current project or in **No project**. Click its joined arrow and select
 **Choose project**, or right-click the main button to open the project picker
 directly. Choosing another project opens its **Sessions** list with the new
 conversation selected. The separate **More actions** menu contains conversation
-search, selection and filters in **No project** and in narrow panes. Crews, Servers, Notes,
-Automations, Social Media, Tasks and Room appear directly as stacked rail icons.
+search, selection and filters in **No project** and in narrow panes. Inbox, Crews, Servers,
+Notes, Social Media, Work and the Assistant Room appear in the same order in the expanded
+sidebar and compact rail. The expanded project rail uses up to two rows. The project
+picker header uses one row. **More tools** shows the tools that do not fit.
 Hover or focus an icon for its name and shortcut. The rail scrolls in short windows
 while Account and Settings remain at the bottom. A **Recovered work** icon appears
 beside Settings when there is work to review or a recovery error to retry. Its

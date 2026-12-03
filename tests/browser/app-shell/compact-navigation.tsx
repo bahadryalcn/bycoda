@@ -240,7 +240,7 @@ function Fixture() {
           open={sidebarOpen}
           projectRailOpen={expandedRail}
           notificationTriggerRef={notificationFixture ? setNotificationTarget : undefined}
-          compactProjectRail
+          compactProjectRail={!new URLSearchParams(location.search).has("standalonePicker")}
           lastSessionsOpen={lastSessionsHeader && !projectHeader}
           sessions={history}
           liveAgents={railAgents}
