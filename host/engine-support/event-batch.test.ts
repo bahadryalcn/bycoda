@@ -5,8 +5,9 @@ import type { Session } from "../../src/features/sessions/model/session";
 import {
   applyDeltaBurst,
   drainPendingEvents,
+  isLiveToolOutput,
   plainDeltaRun,
-  recordLiveEvent,
+  trackToolBaseline,
   type DeltaItem,
   type PendingEvent,
 } from "./event-batch";
@@ -125,19 +126,33 @@ it("keeps output updates of another run apart", async () => {
   expect(applied.map((event) => (event as ToolUpdate).detail)).toEqual(["a"]);
 });
 
-it("writes one output update per batch for a streaming command", () => {
-  const events: HarnessEvent[] = [];
-  const started: HarnessEvent = { type: "tool.started", callId: "call", title: "Run" };
-  for (const event of [started, output("a"), output("ab"), output("abc")])
-    recordLiveEvent(events, event);
-  expect(events).toEqual([started, output("abc")]);
-  recordLiveEvent(events, output("x", { callId: "other" }));
-  recordLiveEvent(events, output("abcd"));
-  recordLiveEvent(events, output("done", { status: "completed" }));
-  expect(events.slice(1).map((event) => (event as ToolUpdate).detail)).toEqual([
-    "abc",
-    "x",
-    "abcd",
-    "done",
-  ]);
+it("classifies only output updates of a running call as live output", () => {
+  const live = { value: {}, events: [] } as unknown as LiveBatch;
+  const started: HarnessEvent = {
+    type: "tool.started",
+    callId: "call",
+    title: "Run",
+    kind: "execute",
+    status: "in_progress",
+  };
+  // Nothing is known about a call before it started.
+  expect(isLiveToolOutput(live, output("a"))).toBe(false);
+  trackToolBaseline(live, started);
+  // Fields an update leaves out keep their value; output alone is live.
+  expect(isLiveToolOutput(live, output("a"))).toBe(true);
+  expect(isLiveToolOutput(live, output("ab", { title: "Run" }))).toBe(true);
+  expect(isLiveToolOutput(live, output("a", { callId: "other" }))).toBe(false);
+  expect(isLiveToolOutput(live, output("a", { title: "Run tests" }))).toBe(false);
+  expect(isLiveToolOutput(live, output("a", { status: "waiting" }))).toBe(false);
+  expect(isLiveToolOutput(live, output("a", { paths: ["x"] }))).toBe(false);
+  expect(isLiveToolOutput(live, output("done", { status: "completed" }))).toBe(false);
+  expect(isLiveToolOutput(live, { ...output("a"), detail: undefined })).toBe(false);
+  // A persisted change of the call's fields becomes the new baseline.
+  trackToolBaseline(live, output("a", { title: "Run tests" }));
+  expect(isLiveToolOutput(live, output("ab"))).toBe(true);
+  expect(live.toolBaselines?.get("call")).not.toHaveProperty("detail");
+  // The call's end releases it.
+  trackToolBaseline(live, output("done", { status: "failed" }));
+  expect(live.toolBaselines?.size).toBe(0);
+  expect(isLiveToolOutput(live, output("late"))).toBe(false);
 });

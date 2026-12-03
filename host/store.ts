@@ -21,6 +21,7 @@ import {
   isStorageConstraintFailure,
   persistenceRetryDelay,
   reportPersistenceFailure,
+  UNWRITTEN_REVISION_LIMIT,
 } from "./storage/session-revision";
 import { trimSessionEvents } from "./storage/event-retention";
 import { scheduleHostDbMaintenance } from "./storage/host-db-maintenance";
@@ -157,6 +158,8 @@ interface PendingWrite {
   failures?: number;
   /** A constraint refused these rows: the timer stops, the state stays in memory. */
   unwritable?: boolean;
+  /** Revision of the state this entry builds on, the newest one SQLite may already hold. */
+  durableRevision: number;
   value: HostSession;
   events: { revision: number; event: unknown }[];
   changed: Map<string, Block>;
@@ -2571,12 +2574,24 @@ export class HostStore {
   }
   /** Returns the saved value, stamped with per-block change revisions.
    * `deferred` marks a save caused purely by streamed deltas: memory is
-   * current at once, SQLite catches up at the next checkpoint. */
+   * current at once, SQLite catches up at the next checkpoint.
+   * `volatile` marks live tool output: memory and readers are current at once, but the
+   * save records no event row and arms no checkpoint. Its blocks reach SQLite with the
+   * next save that does, or at shutdown; a crash loses them.
+   * `revisionGap` lets crash recovery skip the revisions readers may have seen before the
+   * crash, so a reader's cursor never names a recovered revision with other content. */
   async save(
     input: HostSession,
     event: unknown,
-    options: { deferred?: boolean; journal?: boolean; blockChanges?: BlockChanges } = {},
+    options: {
+      deferred?: boolean;
+      journal?: boolean;
+      volatile?: boolean;
+      revisionGap?: number;
+      blockChanges?: BlockChanges;
+    } = {},
   ): Promise<HostSession> {
+    const buffered = options.deferred || options.journal || options.volatile;
     return this.db.storeScope(() =>
       this.transaction(
         async () =>
@@ -2587,7 +2602,12 @@ export class HostStore {
               const previous = await this.find(input.session.id);
               // Refused before anything is buffered or written: a stale revision must
               // never reach the pending rows, where every later write would replay it.
-              assertNextRevision(input.session.id, previous?.revision, input.revision);
+              assertNextRevision(
+                input.session.id,
+                previous?.revision,
+                input.revision,
+                options.revisionGap,
+              );
               this.bumpChangeVersion();
               // Legacy mirrors may omit display provenance. They cannot erase
               // or replace a Host-accepted author on the same block identity.
@@ -2679,11 +2699,16 @@ export class HostStore {
               this.touchSavedSession(value);
               const id = value.session.id;
               const row = { revision: value.revision, event };
-              if (
-                (options.deferred || options.journal) &&
-                previous &&
-                previous.projectId === input.projectId
-              ) {
+              if (buffered && previous && previous.projectId === input.projectId) {
+                // Crash recovery skips `RECOVERY_REVISION_GAP` revisions on the promise that
+                // memory never runs further ahead of SQLite than this. Past it the unwritten
+                // state is written first, and a failing write refuses this revision.
+                const unwritten = this.pending.get(id);
+                if (
+                  unwritten &&
+                  value.revision - unwritten.durableRevision > UNWRITTEN_REVISION_LIMIT
+                )
+                  await this.flushPending(id);
                 let changes =
                   options.blockChanges ??
                   changedBlocks(previous.session.blocks, value.session.blocks);
@@ -2704,6 +2729,7 @@ export class HostStore {
                 );
                 this.snapshotPending(id);
                 const entry = this.pending.get(id) ?? {
+                  durableRevision: previous.revision,
                   value,
                   events: [],
                   changed: new Map<string, Block>(),
@@ -2713,11 +2739,11 @@ export class HostStore {
                 if (changes)
                   for (const [id, block] of changes) if (block) entry.changed.set(id, block);
                 entry.value = value;
-                entry.events.push(row);
+                if (!options.volatile) entry.events.push(row);
                 this.pending.set(id, entry);
                 this.updateStateMetadata(value);
                 if (options.journal) await this.flushPending(id);
-                else this.arm(id, entry);
+                else if (!options.volatile) this.arm(id, entry);
                 await this.savedSummary(value);
                 return value;
               }
@@ -2725,7 +2751,10 @@ export class HostStore {
               // never goes backwards and event rows stay in revision order.
               const entry = this.take(id);
               try {
-                await this.write(value, [...(entry?.events ?? []), row]);
+                await this.write(value, [
+                  ...(entry?.events ?? []),
+                  ...(options.volatile ? [] : [row]),
+                ]);
               } catch (error) {
                 if (entry) this.restore(entry);
                 throw error;
@@ -2737,7 +2766,7 @@ export class HostStore {
             },
             false,
           ),
-        options.deferred || options.journal ? "checkpoint" : undefined,
+        buffered ? "checkpoint" : undefined,
       ),
     );
   }
@@ -2805,6 +2834,7 @@ export class HostStore {
     const newer = this.pending.get(id);
     if (newer === entry) return;
     if (newer) {
+      newer.durableRevision = Math.min(newer.durableRevision, entry.durableRevision);
       newer.events = [...entry.events, ...newer.events];
       newer.changed = new Map([...entry.changed, ...newer.changed]);
       newer.structural ||= entry.structural;
@@ -3310,9 +3340,13 @@ export class HostStore {
       // Event rows of unwritten soft saves are newer than every stored row.
       for (const row of this.pending.get(id)?.events ?? [])
         if (row.revision > after) rows.push(row);
+      // Live tool output moves the revision without an event row, so replay is offered
+      // only when the rows cover every revision up to the current one.
       if (
         after > snapshot.revision ||
-        (after < snapshot.revision && Number(rows[0]?.revision) !== after + 1)
+        (after < snapshot.revision &&
+          (rows.length !== snapshot.revision - after ||
+            rows.some((row, index) => row.revision !== after + 1 + index)))
       ) {
         return { snapshot, revision: snapshot.revision };
       }

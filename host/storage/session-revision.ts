@@ -16,13 +16,28 @@ export class SessionRevisionConflictError extends Error {
   }
 }
 
-/** The single revision rule for session writes; `head` is undefined for a first write. */
+/**
+ * Revisions a session's memory may run ahead of SQLite (live tool output and streamed deltas
+ * waiting for a checkpoint). The save past it writes the unwritten state first and is refused
+ * when that write fails, so the bound holds even while checkpoints keep failing.
+ */
+export const UNWRITTEN_REVISION_LIMIT = 1024;
+/**
+ * Revisions crash recovery skips for a session the crash left running, so no reader's cursor
+ * names a recovered revision with other content. Exceeds `UNWRITTEN_REVISION_LIMIT` with margin.
+ */
+export const RECOVERY_REVISION_GAP = 4 * UNWRITTEN_REVISION_LIMIT;
+
+/** The single revision rule for session writes; `head` is undefined for a first write.
+ * `gap` is 1 except for the crash recovery that skips revisions lost with the process. */
 export function assertNextRevision(
   sessionId: string,
   head: number | undefined,
   attempted: number,
+  gap = 1,
 ): void {
-  if (head !== undefined && attempted !== head + 1)
+  if (!Number.isSafeInteger(gap) || gap < 1) throw new Error("Invalid session revision gap");
+  if (head !== undefined && attempted !== head + gap)
     throw new SessionRevisionConflictError(sessionId, head, attempted);
 }
 
