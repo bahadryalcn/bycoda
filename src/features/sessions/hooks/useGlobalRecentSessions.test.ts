@@ -12,13 +12,16 @@ const feed = vi.hoisted(() => ({
   page: vi.fn(),
   counts: vi.fn(),
   revision: vi.fn(),
+  watch: vi.fn(),
+  watchers: new Set<() => void>(),
 }));
 vi.mock("../data/sessionStore", () => ({ normalizeSummary: (row: SessionSummary) => row }));
 vi.mock("../data/sessionListFeed", () => ({
   SESSION_LIST_MAX_LIMIT: 2000,
   listSessionPage: feed.page,
   countSessions: feed.counts,
-  sessionListFeedRevision: feed.revision,
+  sessionListRevision: feed.revision,
+  watchSessionListFeed: feed.watch,
 }));
 const merged = vi.hoisted(() => vi.fn());
 vi.mock("../model/globalRecentSessions", async (importOriginal) => {
@@ -131,12 +134,17 @@ beforeEach(() => {
     }
     return { groups: [...groups.values()], total: all.length, revision };
   });
-  feed.revision.mockImplementation(async () => revision);
+  feed.revision.mockImplementation(() => revision);
+  feed.watch.mockImplementation((listener: () => void) => {
+    feed.watchers.add(listener);
+    return () => feed.watchers.delete(listener);
+  });
 });
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.clearAllMocks();
+  feed.watchers.clear();
   setSessionLifecycleList({ records: [], autoSettle: { afterDays: 7, archiveAfterDays: 30 } });
   enabled = true;
   history = [];
@@ -153,6 +161,11 @@ async function mount() {
   return root;
 }
 const settle = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms));
+/** The feed speaks: this window's copy of the lists changed, or a re-read of the Host finished. */
+const feedSpoke = () =>
+  act(async () => {
+    for (const watcher of feed.watchers) watcher();
+  });
 const pageQueries = (): SessionListQuery[] => feed.page.mock.calls.map((call) => call[0]);
 const ids = () => result.rows.map((entry) => entry.id).sort();
 
@@ -196,7 +209,7 @@ it("builds no projection and makes no request while closed, and opens with curre
     expect(merged).not.toHaveBeenCalled();
     expect(feed.page).not.toHaveBeenCalled();
     expect(feed.counts).not.toHaveBeenCalled();
-    expect(feed.revision).not.toHaveBeenCalled();
+    expect(feed.watch).not.toHaveBeenCalled();
     expect(result.rows).toEqual([]);
     sessions = [live("Live now")];
     history = [{ ...row, id: "h-now" }];
@@ -207,13 +220,16 @@ it("builds no projection and makes no request while closed, and opens with curre
     enabled = false;
     await act(async () => root.render(createElement(Probe)));
     expect(result.rows).toEqual([]);
+    // Closing stops watching, so the Host is no longer re-read for this panel.
+    expect(feed.watch).toHaveBeenCalledTimes(1);
+    expect(feed.watchers.size).toBe(0);
     const callsClosed = merged.mock.calls.length;
-    const requests = feed.page.mock.calls.length + feed.revision.mock.calls.length;
+    const requests = feed.page.mock.calls.length;
     sessions = [live("Live closed")];
     await act(async () => root.render(createElement(Probe)));
     await settle(10_000);
     expect(merged.mock.calls.length).toBe(callsClosed);
-    expect(feed.page.mock.calls.length + feed.revision.mock.calls.length).toBe(requests);
+    expect(feed.page.mock.calls.length).toBe(requests);
   } finally {
     await act(async () => root.unmount());
   }
@@ -400,17 +416,22 @@ it("re-queries loaded segments with their loaded count when the revision changes
     const previous = result;
     const before = renders;
     revision++;
-    await settle(2500);
+    await feedSpoke();
+    await settle(600);
     expect(pageQueries().at(-1)).toMatchObject({ pinned: false, limit: 60 });
     expect(result).toBe(previous);
     expect(renders - before).toBe(0);
     db = [item("fresh", { updatedAt: NOW + 5000 }), ...db];
     revision++;
-    await settle(2500);
+    await feedSpoke();
+    await settle(600);
     expect(result.rows[0]?.id).toBeDefined();
     expect(result.rows.some((entry) => entry.id === "fresh")).toBe(true);
     expect(result.catalog.segment("flat").loaded).toBe(60);
+    // Time alone asks nothing, and neither does the feed while the revision stands.
     const calls = feed.page.mock.calls.length;
+    await settle(10_000);
+    await feedSpoke();
     await settle(10_000);
     expect(feed.page.mock.calls.length).toBe(calls);
   } finally {
@@ -504,7 +525,11 @@ it("keeps the previous rows and shows the error when a refresh fails, then recov
     expect(result.rows).toHaveLength(3);
     expect(result.error).toContain("offline");
     expect(result.loading).toBe(false);
-    await settle(3000);
+    // Nothing retries a permanent failure on a timer; the feed's next word does.
+    await settle(10_000);
+    expect(result.error).toContain("offline");
+    await feedSpoke();
+    await settle(600);
     expect(result.error).toBeNull();
     expect(result.rows).toHaveLength(3);
   } finally {

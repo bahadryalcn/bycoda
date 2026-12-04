@@ -88,6 +88,69 @@ it("lists chats without a project, which the Host keeps out of its project list"
   expect(state.localHostSessionRow("chat")).toBeUndefined();
 });
 
+it("asks each list for its etag, so a quiet re-read transfers no list and changes nothing", async () => {
+  const { state, host } = await load();
+  const scope = "bycoda-projectless-sessions";
+  const asked: [string | undefined, string | undefined][] = [];
+  let etag = "v1";
+  // Like the Host: the bare list without `known`, else the list with its etag or "unchanged".
+  request.mockImplementation(
+    async (_machine, method, params?: { projectId?: string; known?: string }) => {
+      if (method === "projects.list") return [first, other];
+      asked.push([params?.projectId, params?.known]);
+      const current = params?.projectId === first.id ? etag : "empty";
+      const sessions = params?.projectId === first.id ? [{ id: "chat", projectId: first.id }] : [];
+      if (params?.known === undefined) return sessions;
+      return params.known === current
+        ? { unchanged: true, etag: current }
+        : { etag: current, sessions };
+    },
+  );
+  await host.refreshLocalHostSessions();
+  expect(asked).toHaveLength(3);
+  expect(asked).toEqual(
+    expect.arrayContaining([
+      [first.id, ""],
+      [other.id, ""],
+      [scope, ""],
+    ]),
+  );
+  const revision = state.localHostRevision();
+  await host.refreshLocalHostSessions();
+  expect(asked.slice(3)).toEqual(
+    expect.arrayContaining([
+      [first.id, "v1"],
+      [other.id, "empty"],
+      [scope, "empty"],
+    ]),
+  );
+  expect(state.localHostRevision()).toBe(revision);
+  etag = "v2";
+  await host.refreshLocalHostSessions();
+  expect(state.localHostRevision()).toBeGreaterThan(revision);
+  // A project the Host stopped listing loses its rows, so listing it again reads it in full.
+  request.mockImplementation(async (_machine, method, params?: { known?: string }) => {
+    if (method === "projects.list") return [other];
+    return params?.known === "empty" ? { unchanged: true, etag: "empty" } : [];
+  });
+  await host.refreshLocalHostSessions();
+  expect(state.localHostSessionRow("chat")).toBeUndefined();
+  asked.length = 0;
+  request.mockImplementation(
+    async (_machine, method, params?: { projectId?: string; known?: string }) => {
+      if (method === "projects.list") return [first, other];
+      asked.push([params?.projectId, params?.known]);
+      if (params?.projectId !== first.id) return { unchanged: true, etag: "empty" };
+      return params.known === "v2"
+        ? { unchanged: true, etag: "v2" }
+        : { etag: "v2", sessions: [{ id: "chat", projectId: first.id }] };
+    },
+  );
+  await host.refreshLocalHostSessions();
+  expect(asked).toContainEqual([first.id, ""]);
+  expect(state.localHostSessionRow("chat")?.projectId).toBe(first.id);
+});
+
 it("knows every listed row by id, so a session's own row still names its folder", async () => {
   const { state, refresh } = await load();
   await refresh([first, second, other]);
