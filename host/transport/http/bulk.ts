@@ -248,6 +248,7 @@ export class HostBulkTransfers {
     offset: number,
     current: () => Promise<boolean>,
     write: (chunk: Buffer) => unknown,
+    alreadyAuthenticated = false,
   ): Promise<void> {
     const entry = this.lookup(principalId, transferId, offset);
     if (this.chunkJobs >= this.limits.maxLeases)
@@ -255,13 +256,15 @@ export class HostBulkTransfers {
     this.chunkJobs++;
     entry.users++;
     try {
-      if (!(await current())) throw new HostBulkError(404, "Transfer is unavailable.");
+      if (!alreadyAuthenticated && !(await current()))
+        throw new HostBulkError(404, "Transfer is unavailable.");
       for (const check of entry.authorities) {
         if (!(await check())) throw new HostBulkError(404, "Transfer is unavailable.");
       }
       // The original check may await. Recheck the actual fetch principal afterward,
       // then the original result (including its deadline) after that await too.
-      if (!(await current())) throw new HostBulkError(404, "Transfer is unavailable.");
+      if (entry.authorities.length && !(await current()))
+        throw new HostBulkError(404, "Transfer is unavailable.");
       for (const check of entry.authorities) {
         if (!(await check())) throw new HostBulkError(404, "Transfer is unavailable.");
       }
@@ -553,11 +556,6 @@ export function createHostBulkHandler(options: {
         response.writeHead(401).end();
         return true;
       }
-      const current = await options.authenticate(token);
-      if (current !== principal) {
-        response.writeHead(401).end();
-        return true;
-      }
       await options.transfers.writeAuthorizedChunk(
         principal,
         match[1],
@@ -586,6 +584,7 @@ export function createHostBulkHandler(options: {
               done(error instanceof Error ? error : new Error("Transfer write failed."));
             }
           }),
+        true,
       );
     } catch (error) {
       if (!response.destroyed) {

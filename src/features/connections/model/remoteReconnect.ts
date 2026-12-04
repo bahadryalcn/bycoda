@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import {
   isMachineEnabled,
   startNativeDisabledMachinesSync,
@@ -407,7 +408,7 @@ export function startRemoteAutoRecovery(): () => void {
     void retry(environmentId, true);
     schedule();
   });
-  window.addEventListener("focus", retryOnFocus);
+  const stopAppForeground = subscribeAppForeground(retryOnFocus);
   window.addEventListener("online", retryOnline);
   window.addEventListener("offline", pauseOffline);
   document.addEventListener("visibilitychange", onVisibility);
@@ -420,7 +421,7 @@ export function startRemoteAutoRecovery(): () => void {
     stopTunnelWatch();
     stopTurnOff();
     stopFocus();
-    window.removeEventListener("focus", retryOnFocus);
+    stopAppForeground();
     window.removeEventListener("online", retryOnline);
     window.removeEventListener("offline", pauseOffline);
     document.removeEventListener("visibilitychange", onVisibility);

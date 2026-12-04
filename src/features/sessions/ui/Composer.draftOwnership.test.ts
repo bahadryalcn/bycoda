@@ -79,11 +79,10 @@ async function click(label: string) {
   );
 }
 async function choose(description: string, menu: "attachments" | "mode" = "attachments") {
-  if (menu === "mode") {
-    await act(async () =>
-      container.querySelector<HTMLButtonElement>("button[data-composer-mode-trigger]")!.click(),
-    );
-  } else await click("Add files or skills");
+  if (menu === "attachments") return click(description);
+  await act(async () =>
+    container.querySelector<HTMLButtonElement>("button[data-composer-mode-trigger]")!.click(),
+  );
   const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
     button.textContent?.includes(description),
   );

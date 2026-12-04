@@ -29,8 +29,10 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { Portal } from "../../../shared/ui/Portal";
 import { useTitleBarActionsSlot } from "../../../app/shell/TitleBarActionsSlot";
@@ -256,6 +258,11 @@ export type SessionPaneProps = {
   onBranchChange: (sessionId: string) => void;
   onWorktreeChange?: (sessionId: string, tree: Worktree) => Promise<void>;
   onRemoteSnapshot?: (shellId: string, snapshot?: HostSession) => void;
+  /** Live text layered over the pane's filtered Host transcript. */
+  remoteTranscript?: {
+    subscribe: (listener: () => void) => () => void;
+    getSnapshot: () => (blocks: Block[]) => Block[];
+  };
   onWorkspaceModeChange: (sessionId: string, mode: WorkspaceMode, base?: string) => void;
   onWorktreeBaseChange: (sessionId: string, base: string) => void;
   /** Start the draft's new worktree from the fetched remote base. */
@@ -499,8 +506,45 @@ function composerReturnFocus(paneRef: { current: HTMLElement | null }) {
   };
 }
 
+const noTranscriptSubscription = () => () => {};
+const unchangedTranscript = (blocks: Block[]) => blocks;
+const getUnchangedTranscript = () => unchangedTranscript;
+
+function ReadHostTranscript({
+  source,
+  blocks,
+  children,
+}: {
+  source: SessionPaneProps["remoteTranscript"];
+  blocks: Block[];
+  children: (blocks: Block[]) => ReactNode;
+}) {
+  const project = useSyncExternalStore(
+    source?.subscribe ?? noTranscriptSubscription,
+    source?.getSnapshot ?? getUnchangedTranscript,
+    getUnchangedTranscript,
+  );
+  return <>{children(project(blocks))}</>;
+}
+
+function PaneTranscriptBlocks({
+  source,
+  enabled,
+  ...props
+}: ComponentProps<typeof LiveSessionBlocks> & { source: SessionPaneProps["remoteTranscript"] }) {
+  return (
+    <ReadHostTranscript
+      source={enabled && props.visible ? source : undefined}
+      blocks={props.fallback}
+    >
+      {(blocks) => <LiveSessionBlocks {...props} enabled={enabled && !source} fallback={blocks} />}
+    </ReadHostTranscript>
+  );
+}
+
 const LocalSessionPane = memo(function LocalSessionPane({
   remoteSession = false,
+  remoteTranscript,
   remoteFeatures,
   remoteSessionLoading = false,
   remoteSessionStarted = false,
@@ -735,14 +779,16 @@ const LocalSessionPane = memo(function LocalSessionPane({
   // reads go to the store for the current one (a remote session is not in it).
   const renderedSession = useRef(session);
   const renderedRemote = useRef(remote);
+  const renderedTranscript = useRef(remoteTranscript);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Publishes the committed session and execution source to rewind and approval handlers without mutating refs during render.
   useLayoutEffect(() => {
     activeSessionIdRef.current = session.id;
     renderedSession.current = session;
     renderedRemote.current = remote;
-  }, [session, remote]);
+    renderedTranscript.current = remoteTranscript;
+  }, [session, remote, remoteTranscript]);
   const currentSessionRef = useMemo(
-    () => currentSessionAccessor(renderedSession, renderedRemote),
+    () => currentSessionAccessor(renderedSession, renderedRemote, renderedTranscript),
     [],
   );
   const stableSession = useStableValue(session, sameSessionIgnoringStreamingText);
@@ -2098,13 +2144,17 @@ const LocalSessionPane = memo(function LocalSessionPane({
           }
         />
       ) : null}
-      <LiveSessionBackground
-        sessionId={session.id}
-        fallback={session}
-        follow={!remote}
-        active={focused}
-        visible={visible}
-      />
+      <ReadHostTranscript source={visible ? remoteTranscript : undefined} blocks={session.blocks}>
+        {(blocks) => (
+          <LiveSessionBackground
+            sessionId={session.id}
+            fallback={blocks === session.blocks ? session : { ...session, blocks }}
+            follow={!remote}
+            active={focused}
+            visible={visible}
+          />
+        )}
+      </ReadHostTranscript>
       {!isEmpty ? <CrewBackdrop visible={visible} session={stableSession} /> : null}
       {projectBackground?.effect === "gradient-blur" ||
       (!projectBackground && globalBackgroundPath && globalBackgroundEffect === "gradient-blur") ? (
@@ -2296,10 +2346,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
           ) : null}
           {!remoteSessionLoading && !isEmpty ? (
             <>
-              <LiveSessionBlocks
+              <PaneTranscriptBlocks
+                source={remoteTranscript}
                 sessionId={session.id}
                 visible={visible}
-                enabled={!remote}
+                enabled={!remote || !!remoteTranscript}
                 fallback={session.blocks}
                 delegatedCards
                 sshActivityServerId={sshActivityServerId}
@@ -2405,45 +2456,58 @@ const LocalSessionPane = memo(function LocalSessionPane({
                     />
                   </PooledTranscript>
                 )}
-              </LiveSessionBlocks>
+              </PaneTranscriptBlocks>
               {!session.inboxAsk ? (
-                <LiveTranscriptFind
-                  key={session.id}
-                  sessionId={session.id}
-                  onTriggerChange={setFindAction}
-                  visible={visible}
-                  follow={findSearching && !remote}
-                  // A remote session's live text is in `session`, not in the store.
+                <ReadHostTranscript
+                  source={visible && findSearching ? remoteTranscript : undefined}
                   blocks={findSearching && remote ? session.blocks : stableBlocks}
-                  remoteHistory={remoteHistoryHasMore}
-                  historyLoading={
-                    remoteHistoryLoading || (!!session.historyLoading && !remoteHistoryHasMore)
-                  }
-                  historyLoadError={session.historyLoadError}
-                  loadHistory={loadEarlierHistory}
-                  loadBlock={loadWholeBlock}
-                  focused={focused}
-                  onNavigate={navigateBlock}
-                  onSearchingChange={setFindSearching}
-                  side={
-                    session.linkedWorkItemUpdateCard &&
-                    session.linkedWorkItemUpdateCard.status !== "loading"
-                      ? "left"
-                      : "right"
-                  }
-                />
+                >
+                  {(blocks) => (
+                    <LiveTranscriptFind
+                      key={session.id}
+                      sessionId={session.id}
+                      onTriggerChange={setFindAction}
+                      visible={visible}
+                      follow={findSearching && !remote}
+                      blocks={blocks}
+                      remoteHistory={remoteHistoryHasMore}
+                      historyLoading={
+                        remoteHistoryLoading || (!!session.historyLoading && !remoteHistoryHasMore)
+                      }
+                      historyLoadError={session.historyLoadError}
+                      loadHistory={loadEarlierHistory}
+                      loadBlock={loadWholeBlock}
+                      focused={focused}
+                      onNavigate={navigateBlock}
+                      onSearchingChange={setFindSearching}
+                      side={
+                        session.linkedWorkItemUpdateCard &&
+                        session.linkedWorkItemUpdateCard.status !== "loading"
+                          ? "left"
+                          : "right"
+                      }
+                    />
+                  )}
+                </ReadHostTranscript>
               ) : null}
-              <LivePromptOutline
-                sessionId={session.id}
-                visible={visible}
-                follow={outlineOpen && !remote}
+              <ReadHostTranscript
+                source={visible && outlineOpen ? remoteTranscript : undefined}
                 blocks={outlineOpen && remote ? session.blocks : stableBlocks}
-                onOpenChange={setOutlineOpen}
-                onTriggerChange={setOutlineAction}
-                scope={transcriptScope}
-                scroller={transcriptScroller}
-                revealBlock={revealBlock}
-              />
+              >
+                {(blocks) => (
+                  <LivePromptOutline
+                    sessionId={session.id}
+                    visible={visible}
+                    follow={outlineOpen && !remote}
+                    blocks={blocks}
+                    onOpenChange={setOutlineOpen}
+                    onTriggerChange={setOutlineAction}
+                    scope={transcriptScope}
+                    scroller={transcriptScroller}
+                    revealBlock={revealBlock}
+                  />
+                )}
+              </ReadHostTranscript>
               {showJumpToBottom ? (
                 // z-30: in-pane overlay above the transcript; no in-pane layer scale exists, so the literal stays.
                 <div className="pointer-events-none absolute inset-x-0 bottom-2 z-(--layer-pane-sheet) flex justify-center">

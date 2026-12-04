@@ -3,7 +3,15 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-const renders = vi.hoisted(() => ({ picker: 0, mentionParses: 0 }));
+const renders = vi.hoisted(() => ({ composer: 0, picker: 0, mentionParses: 0 }));
+
+// Called once per Composer render.
+vi.mock("../../settings/public/composerSpelling", () => ({
+  useComposerSpelling: () => {
+    renders.composer += 1;
+    return true;
+  },
+}));
 
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({ onDragDropEvent: async () => () => {} }),
@@ -65,6 +73,53 @@ it("typing re-renders the toolbar a bounded number of times and keeps saving the
     const perKey = (renders.picker - before) / text.length;
     console.log(`ModelPicker renders per keystroke: ${perKey}`);
     expect(perKey).toBeLessThanOrEqual(0.1);
+    expect(onDraftChange).toHaveBeenLastCalledWith(text);
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    vi.restoreAllMocks();
+  }
+});
+
+it("does not re-render the whole composer for a character that changes nothing but the text", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const onDraftChange = vi.fn();
+  try {
+    await act(async () =>
+      root.render(
+        createElement(Composer, {
+          focused: false,
+          harness: "codex",
+          model: "",
+          runtimeMode: "supervised",
+          executionCwd: "~",
+          hideTopBar: true,
+          onFocus: vi.fn(),
+          onCwdChange: vi.fn(),
+          onModelChange: vi.fn(),
+          onRuntimeModeChange: vi.fn(),
+          onSubmit: vi.fn(),
+          onDraftChange,
+        }),
+      ),
+    );
+    const textarea = container.querySelector("textarea")!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    const type = (value: string) =>
+      act(async () => {
+        setter.call(textarea, value);
+        textarea.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    // The first character flips the empty state and may re-render.
+    await type("h");
+    const before = renders.composer;
+    const text = "hello world";
+    for (let i = 2; i <= text.length; i += 1) await type(text.slice(0, i));
+    // React may re-run a component once for a bailed-out state update.
+    expect(renders.composer - before).toBeLessThanOrEqual(1);
     expect(onDraftChange).toHaveBeenLastCalledWith(text);
   } finally {
     act(() => root.unmount());

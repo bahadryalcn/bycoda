@@ -182,4 +182,17 @@ describe("incremental parse equals a full parse at every streamed prefix", () =>
     expect(lexed.lengths.filter((length) => length > 1000)).toEqual([]);
     expect(markdownBlocks(text, stream)).toEqual(fullBlocks(text));
   });
+
+  it("keeps a CRLF reply on the incremental path", () => {
+    const stream = "crlf";
+    const text = SAMPLES.longOpenFence.replace(/\n/g, "\r\n");
+    const fenceStart = text.indexOf("```ts");
+    const steps = [];
+    // An odd step also cuts between "\r" and "\n".
+    for (let end = fenceStart + 7; end < text.length; end += 201) steps.push(text.slice(0, end));
+    lexed.lengths.length = 0;
+    for (const step of steps) markdownBlocks(step, stream);
+    expect(lexed.lengths.filter((length) => length > 1000)).toEqual([]);
+    expect(markdownBlocks(text, stream)).toEqual(fullBlocks(text));
+  });
 });

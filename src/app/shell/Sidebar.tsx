@@ -7,36 +7,18 @@ import { Text } from "../../shared/ui/Text";
 import { LiveText } from "../../shared/ui/LiveText";
 import { EmptyState } from "../../shared/ui/EmptyState";
 import { DropdownMenu, type DropdownMenuItem } from "../../shared/ui/DropdownMenu";
-import { ScrollArea } from "../../shared/ui/ScrollArea";
 import { motionAttributes } from "../../shared/ui/Motion";
 import { ClampText } from "../../shared/ui/ClampText";
 import { useHoverCard } from "../../shared/ui/HoverCard";
 import { useCrewManagedIndex } from "../../features/crews/public/managed";
 import {
-  folderCandidates,
-  freshRemoteProjects,
   projectSessionCollection,
   remoteSessionSummary,
   sessionsForActionIds,
   workingAgentIdsByProject,
 } from "./sidebarSessionCollections";
-import {
-  copySessions,
-  isCopyLocked,
-  localProjectCopy,
-  otherProjectCopies,
-} from "./linkedCopySessions";
-import {
-  firstSessionPerId,
-  holdBackUnknownSettled,
-  navigationItemsOf,
-  ownedHere,
-  ownNavigationIds,
-  sessionRowKey,
-  ungroupedAcrossOwners,
-  unionIds,
-  unionSessions,
-} from "./linkedProjectList";
+import { copySessions, isCopyLocked, localProjectCopy } from "./linkedCopySessions";
+import { navigationItemsOf, ownedHere, ownNavigationIds, unionIds } from "./linkedProjectList";
 import {
   planShelfBatches,
   runShelfBatches,
@@ -49,6 +31,7 @@ import {
   type SessionNavigationItem,
 } from "../../features/sessions/model/sessionNavigation";
 import { useLocalCopySessions } from "./useLocalCopySessions";
+import { createCopyCardProps } from "./copyCardProps";
 import { useProjectLinks } from "../../features/projects/hooks/useProjectLinks";
 import {
   projectlessMachineSession,
@@ -62,7 +45,6 @@ import { sessionProviderHistory } from "../../features/sessions/model/sessionPro
 import { AssistantManagedBadge } from "../../features/sessions/ui/AssistantManagedBadge";
 import { BackgroundSessionMark } from "../../features/sessions/ui/BackgroundSessionMark";
 import { StartedSessionMark } from "../../features/sessions/ui/StartedByMarks";
-import { Badge } from "../../shared/ui/Badge";
 import { CountBadge } from "../../shared/ui/CountBadge";
 import { StatusDot } from "../../shared/ui/StatusDot";
 import { localReferenceForSession } from "../../features/sessions/model/localSessionNavigation";
@@ -74,7 +56,6 @@ import { TextField } from "../../shared/ui/TextField";
 import { Modal } from "../../shared/ui/Modal";
 import { Button } from "../../shared/ui/Button";
 import { SplitButton } from "../../shared/ui/SplitButton";
-import { Tab } from "../../shared/ui/Tabs";
 import { DescriptionItem, DescriptionList } from "../../shared/ui/DescriptionList";
 import { WorkspaceTabList } from "./WorkspaceTabList";
 import { Divider } from "../../shared/ui/Divider";
@@ -99,12 +80,10 @@ import { SearchInput, SearchInputGroup } from "../../shared/ui/SearchInput";
 import type { ExpandingSearchHandle } from "../../shared/ui/ExpandingSearch";
 import { SidebarSessionSearch } from "./SidebarSessionSearch";
 import { MatchText } from "../../shared/ui/MatchText";
-import { fuzzyIncludes, fuzzyMatch, prepareFuzzyQuery } from "../../shared/lib/fuzzy";
+import { fuzzyMatch } from "../../shared/lib/fuzzy";
 import { themePalette } from "../../shared/theme/palette";
 import { motion as layoutMotion } from "motion/react";
-import { sessionStatusOrder } from "../../features/sessions/model/sessionStatusOrder";
 import { t, useFormat, useLocale, useT } from "../../shared/i18n";
-import { DiffStat } from "../../shared/ui/DiffStat";
 import { formatGitLabel } from "./sessionGitLabel";
 import { PRODUCT_IDENTITY } from "../../shared/lib/productIdentity";
 import { prefetchGithubWorkItem } from "../../features/inbox/model/githubTasks";
@@ -118,7 +97,6 @@ import {
 import { SidebarWorkspaceSwitcher } from "./SidebarWorkspaceSwitcher";
 import { SidebarRemoteWorkspaceStatus } from "./SidebarRemoteWorkspaceTitle";
 import { OrchestrationSidebarAgents } from "../../features/orchestration/ui/OrchestrationSidebarAgents";
-import { nextCrewManagedSessions } from "../../features/crews/model/crewPresentation";
 import { CrewSidebar } from "../../features/crews/ui/CrewSessions";
 import { useUnsentComposerDraft } from "../../features/sessions/hooks/useUnsentComposerDraft";
 import { useSessionRankSignals } from "../../features/sessions/hooks/useSessionRankSignals";
@@ -138,11 +116,10 @@ import {
   MoreHorizontal,
   CheckList,
   CircleDot,
-  FileScript,
+  Clock,
   FolderTree,
   GitBranch,
   GitPullRequest,
-  Inbox,
   ListFilter,
   MessageMultiple,
   NewSession,
@@ -161,14 +138,12 @@ import {
   Zap,
 } from "../../shared/ui/icons";
 import {
-  memo,
   createContext,
+  memo,
   useContext,
-  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
-  useMemo,
   useDeferredValue,
   useRef,
   useState,
@@ -182,9 +157,7 @@ import {
 } from "react";
 import {
   loadSessionSidebarWidth,
-  loadSidebarTabOrder,
   saveSessionSidebarWidth,
-  saveSidebarTabOrder,
   SESSION_SIDEBAR_WIDTH_DEFAULT,
   SESSION_SIDEBAR_WIDTH_MAX,
   SESSION_SIDEBAR_WIDTH_MIN,
@@ -213,7 +186,6 @@ import {
   applySessionOrder,
   loadSessionOrder,
   moveIdsInOrder,
-  orderLooseRows,
   saveSessionOrder,
   type SessionOrder,
   type SessionOrderList,
@@ -232,11 +204,9 @@ import { paneEdgeLabel } from "./paneEdgeLabel";
 import { paneDropFromPoint, setExternalPaneDrop } from "../../features/workspace/model/paneDrop";
 import type { PaneEdge } from "../../features/workspace/model/layout";
 import {
-  announceDrag,
   clearDropIndicator,
   createDragPreview,
   createListGap,
-  setDropFeedback,
   setDropIndicator,
   setGrabbing,
   suppressTextSelection,
@@ -254,21 +224,18 @@ import {
 import {
   addSessionToFolder,
   arrangeFolderSessions,
-  canMoveFolder,
   type FolderMoveTarget,
   moveFolder,
   folderDepth,
   MAX_FOLDER_DEPTH,
   moveFolderOut,
   setFolderPinned,
-  buildSessionList,
   createFolderWithSessions,
   dissolveFolder,
   folderContaining,
   loadPinnedSessionsCollapsed,
   loadReminderSessionsCollapsed,
   loadSessionFolders,
-  mergeFolderSessionSummaries,
   removeSessionFromFolder,
   removeSessionsFromFolders,
   renameFolder,
@@ -291,8 +258,6 @@ import { isProjectPasswordLocked } from "../../features/group-lock/model/groupLo
 import { isProjectLocked } from "../../features/group-lock/public/projectLock";
 import type { PinTarget } from "../../features/sessions/data/sessionPinReceipts";
 import {
-  folderMoveTargetAt,
-  flattenSessionList,
   SessionListWindow,
   type SessionListRow,
   type SessionListVirtualProps,
@@ -323,7 +288,6 @@ import {
   filterSessionsByStatus,
   filterSessionsByTime,
   harnessesInSessions,
-  filterSettledSessions,
   hasActiveSessionFilters,
   DEFAULT_SESSION_SIDEBAR_FILTERS,
   loadSessionSidebarFilters,
@@ -342,18 +306,22 @@ import { useGitFileStatuses } from "../../features/source-control/hooks/useGitFi
 import { useLockOverscroll } from "../../shared/hooks/useLockOverscroll";
 import { useRetainedScroll } from "../../shared/hooks/useRetainedScroll";
 import { useCheckoutChangeStats } from "./useCheckoutChangeStats";
-import { changesTooltipDetails } from "./ChangesTabTooltip";
+import { useSidebarTabs } from "./useSidebarTabs";
+import { useSidebarSessionList } from "./useSidebarSessionList";
+import { useSidebarFolderDrag } from "./useSidebarFolderDrag";
 import { useCompactRailDrawer } from "./useCompactRailDrawer";
 import { useSessionListMotion } from "./useSessionListMotion";
 import { useSingleFlight } from "./useSingleFlight";
 import { useSessionSelection } from "./useSessionSelection";
-import { useAnimatedReorder } from "../../shared/hooks/useAnimatedReorder";
+import { useStableCallback } from "../../shared/hooks/useStableCallback";
+import { useVisibleProjects, useGroupLock } from "../../features/group-lock/hooks/useGroupLock";
+import { useProjectGroupAssignments } from "../../features/projects/model/projectGroups";
 import {
-  useVisibleProjects,
-  useGroupLock,
-  useLockSnapshot,
-} from "../../features/group-lock/hooks/useGroupLock";
-import { loadProjectGroupAssignments } from "../../features/projects/model/projectGroups";
+  useSidebarLifecycleOwners,
+  useHasUnlockedWaitingProject,
+  useSidebarLifecycleProjects,
+  useSidebarProjectCopies,
+} from "./useSidebarProjectCopies";
 import {
   workspaceRepositoryPaths,
   workspaceSourceControlRoot,
@@ -379,7 +347,6 @@ import type { RecentSessionsSource } from "./LastSessionsSection";
 import { LiveAgentsPreview } from "../../features/sessions/ui/LiveAgentsPreview";
 import { ProjectRail } from "./ProjectRail";
 import { SidebarAccountFooter } from "./SidebarAccountFooter";
-import { TerminalSpinner } from "../../features/sessions/ui/TerminalSpinner";
 import { ActionHost, InlineAction } from "../../shared/ui/ActionHost";
 import { detailTooltipFrame, Tooltip, TOOLTIP_DELAY_MS } from "../../shared/ui/Tooltip";
 import { Spinner } from "../../shared/ui/Spinner";
@@ -398,9 +365,9 @@ import {
   type SessionSettleCommand,
 } from "../../features/sessions/ui/SessionSettleAction";
 import { LinkSessionWorkItemDialog } from "../../features/sessions/ui/LinkSessionWorkItemDialog";
-import { sessionReminderPresets } from "../../features/sessions/ui/sessionReminderPresets";
+import { useSidebarReminderPresets } from "./useSidebarReminderPresets";
 import {
-  formatReminderTime,
+  formatReminderTimeWith,
   reminderTime,
   type SessionReminder,
 } from "../../features/sessions/model/sessionReminders";
@@ -443,14 +410,6 @@ const MIN_WIDTH = SESSION_SIDEBAR_WIDTH_MIN;
 const MAX_WIDTH = SESSION_SIDEBAR_WIDTH_MAX;
 const DEFAULT_WIDTH = SESSION_SIDEBAR_WIDTH_DEFAULT;
 const REMINDERS_COLOR = themePalette.hexf59e0b;
-
-const COMPACT_TAB_ICONS: Record<SidebarTabId, typeof PanelLeft> = {
-  sessions: Chatting,
-  inbox: Inbox,
-  files: FileScript,
-  changes: GitBranch,
-};
-
 function projectPathBusy(paths: Iterable<string> | undefined, cwd: string): boolean {
   if (!paths) return false;
   for (const path of paths) {
@@ -574,6 +533,7 @@ type Props = {
   textHarness?: HarnessId;
   recents?: RecentProject[];
   busyProjectPaths?: Iterable<string>;
+  waitingProjectPaths?: Iterable<string>;
   liveAgents?: LiveAgent[];
   onSelectAgent?: (sessionId: string) => void | Promise<boolean>;
   onPreviewSession?: (sessionId: string, options?: { keepOpen?: boolean }) => void;
@@ -625,8 +585,6 @@ type Props = {
 const recentPath = (project: RecentProject) => project.path;
 
 /** Stable, so the settled predicate keeps its identity until a lifecycle list changes. */
-const machineIdOfEnvironment = (environmentId: string) => knownRemoteMachine(environmentId)?.id;
-
 /** The keys `collectRailProjects(recents, cwd)` yields, without its `Date.now()` timestamp. */
 function railProjectKeys(recents: RecentProject[], cwd: string): string[] {
   const keys = new Set<string>();
@@ -709,6 +667,7 @@ function SidebarComponent({
   textHarness,
   recents = EMPTY_RECENTS,
   busyProjectPaths,
+  waitingProjectPaths,
   liveAgents = EMPTY_AGENTS,
   onSelectAgent,
   onPreviewSession,
@@ -752,23 +711,13 @@ function SidebarComponent({
   onOpenWhatsNew,
   onDismissUpdate,
 }: Props) {
-  "use memo";
   const t = useT();
-  const tabLabels: Record<SidebarTabId, string> = {
-    sessions: t("Sessions"),
-    inbox: t("Inbox"),
-    files: t("Explorer"),
-    changes: t("Changes"),
-  };
   const format = useFormat();
   const remoteProject = isRemoteProjectPath(cwd);
   // One repository on several machines lists every copy's sessions in this project's list.
   const projectLinks = useProjectLinks(recents);
-  // The lock snapshot is an input, so a lock or unlock drops or restores a copy at once.
-  const copyLock = useLockSnapshot();
-  const projectCopies = lastSessionsOpen
-    ? []
-    : otherProjectCopies(projectLinks, cwd, isCopyLocked, copyLock);
+  const projectCopies = useSidebarProjectCopies(projectLinks, cwd, !lastSessionsOpen);
+  const hasWaitingProjects = useHasUnlockedWaitingProject(waitingProjectPaths);
   const [sessionFilters, setSessionFilters] = useState(loadSessionSidebarFilters);
   const [globalSessionFilters, setGlobalSessionFilters] =
     useState<SessionSidebarFilters>(GLOBAL_SESSION_FILTERS);
@@ -781,16 +730,11 @@ function SidebarComponent({
   );
   // A lock toggle changes the copies, so their key does: the list drops a locked copy at once.
   const copyKey = projectCopies.join("\n");
-  // oxlint-disable-next-line bycoda/compiler-owns-memo -- the copies' rows are sorted once per change of the copies or their lists, not on every render
-  const projectCopySessions = useMemo(
-    () =>
-      copySessions(
-        copyKey ? copyKey.split("\n") : [],
-        lastSessionsRemoteRows ?? EMPTY_RAIL_ROWS,
-        localCopySessions,
-        sessionFilters.showBackground,
-      ),
-    [copyKey, lastSessionsRemoteRows, localCopySessions, sessionFilters.showBackground],
+  const projectCopySessions = copySessions(
+    copyKey ? copyKey.split("\n") : [],
+    lastSessionsRemoteRows ?? EMPTY_RAIL_ROWS,
+    localCopySessions,
+    sessionFilters.showBackground,
   );
   const { machines: sessionMachines } = useRemoteMachines(
     cwd === "~" || lastSessionsOpen || projectCopies.length > 0,
@@ -820,10 +764,7 @@ function SidebarComponent({
   );
   // While offline the retained list is dimmed under the same unreachable notice as other panes.
   const sessionsFailure = useRemoteLoadFailure(cwd, "sessions");
-  const closeFilesSearch = useCallback(
-    () => onFilesSearchOpenChange(false),
-    [onFilesSearchOpenChange],
-  );
+  const closeFilesSearch = () => onFilesSearchOpenChange(false);
   const remoteConnection = useRemoteConnection(remoteProject ? cwd : undefined);
   useRemoteConnectionFeedback(remoteProject ? cwd : undefined);
   useMachineFocus(remoteConnection.environmentId);
@@ -857,11 +798,13 @@ function SidebarComponent({
       });
       return;
     }
+    const authorityGeneration = target.sessions.find(
+      (entry) => entry.id === sessionId,
+    )?.authorityGeneration;
     try {
       await sessionAccessForMachine(target.machineId, false, true).update(sessionId, {
         projectId: target.projectId,
-        authorityGeneration: target.sessions.find((entry) => entry.id === sessionId)
-          ?.authorityGeneration,
+        authorityGeneration,
         ...patch,
       });
       refreshRemoteProjectSessions();
@@ -899,17 +842,21 @@ function SidebarComponent({
     )
       return;
     if (!canDelete()) return;
-    try {
+    const { machineId, projectId } = target;
+    const deleteSessions = async () => {
       for (const sessionId of sessionIds) {
-        await sessionAccessForMachine(target.machineId, false, true).delete(
+        await sessionAccessForMachine(machineId, false, true).delete(
           sessionId,
-          target.projectId,
+          projectId,
           authorityById.get(sessionId),
         );
         forgetRemoteQueue(sessionId);
-        onRemoteSessionDeleted?.(sessionId, target.cwd);
+        if (onRemoteSessionDeleted) onRemoteSessionDeleted(sessionId, target.cwd);
       }
       refreshRemoteProjectSessions();
+    };
+    try {
+      await deleteSessions();
     } catch (error) {
       refreshRemoteProjectSessions();
       await reportFailure(error, { toast }).catch(() => {});
@@ -978,36 +925,22 @@ function SidebarComponent({
   // The list is the project's, so its live state is every copy's: this computer's own sets for
   // its folders, and the machine's reports for the remote copies, whichever copy is open.
   const hasLocalCopy = localProjectCopy(projectCopies) !== undefined;
-  // oxlint-disable-next-line bycoda/compiler-owns-memo -- the unioned live sets keep their identity until a status changes, so the list orders once per change
-  const liveBusyIds = useMemo(
-    () =>
-      unionIds(
-        listedBusySessionIds,
-        projectCopySessions.busy,
-        hasLocalCopy ? busySessionIds : EMPTY_IDS,
-      ),
-    [listedBusySessionIds, projectCopySessions.busy, hasLocalCopy, busySessionIds],
+  const liveBusyIds = unionIds(
+    listedBusySessionIds,
+    projectCopySessions.busy,
+    hasLocalCopy ? busySessionIds : EMPTY_IDS,
   );
-  // oxlint-disable-next-line bycoda/compiler-owns-memo -- same as above for waiting-for-input state
-  const liveApprovalIds = useMemo(
-    () =>
-      unionIds(
-        listedApprovalSessionIds,
-        projectCopySessions.needsInput,
-        hasLocalCopy ? approvalSessionIds : EMPTY_IDS,
-      ),
-    [listedApprovalSessionIds, projectCopySessions.needsInput, hasLocalCopy, approvalSessionIds],
+  const liveApprovalIds = unionIds(
+    listedApprovalSessionIds,
+    projectCopySessions.needsInput,
+    hasLocalCopy ? approvalSessionIds : EMPTY_IDS,
   );
-  const projectSessions: SessionSummary[] = useMemo(
-    () =>
-      projectSessionCollection(
-        remoteProject,
-        remote.sessions,
-        sessions,
-        cwd,
-        sessionFilters.showBackground,
-      ),
-    [remoteProject, remote.sessions, sessions, cwd, sessionFilters.showBackground],
+  const projectSessions: SessionSummary[] = projectSessionCollection(
+    remoteProject,
+    remote.sessions,
+    sessions,
+    cwd,
+    sessionFilters.showBackground,
   );
   // The list shows the shared notice in place of the sessions (and of their load status) for a
   // machine this computer cannot ask; an offline one keeps a list that was already loaded.
@@ -1066,38 +999,6 @@ function SidebarComponent({
           .map(sessionOwnerKey),
       ).size;
   const workingSessionCount = ownWorkingCount + workingCopyCount;
-  const workingSessionsBadge =
-    workingSessionCount > 0 ? (
-      // Shell totals use the compact accent count; the shared live mark preserves
-      // the distinction between working conversations and a plain total.
-      <>
-        <Badge
-          variant="count"
-          size="sm"
-          tone="accent"
-          appearance="subtle"
-          icon={<TerminalSpinner />}
-          aria-hidden="true"
-          data-workspace-working-count
-          className="ms-1 shrink-0"
-        >
-          {workingSessionCount}
-        </Badge>
-        {/* The count alone is not announced with its meaning; the live region carries the localized total. */}
-        <LiveText
-          className="sr-only"
-          text={
-            workingSessionCount === 1
-              ? t("{p0} working session", {
-                  p0: workingSessionCount,
-                })
-              : t("{p0} working sessions", {
-                  p0: workingSessionCount,
-                })
-          }
-        />
-      </>
-    ) : null;
   // The collapsed rail overlays the shared icon count; its label describes the Workspace action.
   const workingSessionsRail =
     workingSessionCount > 0
@@ -1122,28 +1023,24 @@ function SidebarComponent({
       : gitCwd || cwd;
   const groupLockView = useGroupLock();
   const { groups: workspaceGroups, lock: workspaceLock } = groupLockView;
-  const workspacePaths = useMemo(
-    () =>
-      workspaceRepositoryPaths(
-        cwd,
-        workspaceGroups,
-        loadProjectGroupAssignments(workspaceGroups),
-        recents.map((project) => project.path),
-        workspaceLock,
-      ),
-    [cwd, workspaceGroups, workspaceLock, recents, groupLockView],
+  const workspaceAssignments = useProjectGroupAssignments();
+  const workspacePaths = workspaceRepositoryPaths(
+    cwd,
+    workspaceGroups,
+    workspaceAssignments,
+    recents.map((project) => project.path),
+    workspaceLock,
   );
   const gitRoot = workspaceSourceControlRoot(cwd, executionGitRoot, workspacePaths);
   const repositoryPaths = sameProjectPath(gitRoot, cwd) ? workspacePaths : undefined;
   const [initialWidth] = useState(loadSessionSidebarWidth);
-  const resize = useDragResize({
+  const { setPaneRef: attachSidebarPane, sashProps } = useDragResize({
     min: MIN_WIDTH,
     max: () => sidePaneMaxWidth("workspace", MAX_WIDTH, 0.5, MIN_WIDTH),
     defaultWidth: DEFAULT_WIDTH,
     initial: initialWidth,
     onCommit: (value) => saveSessionSidebarWidth(value),
   });
-  const [tabOrder, setTabOrder] = useState<SidebarTabId[]>(loadSidebarTabOrder);
 
   const sessionsLock = useLockOverscroll<HTMLDivElement>();
   const sessionsScrollRef = useRef<HTMLDivElement>(null);
@@ -1172,6 +1069,12 @@ function SidebarComponent({
     copied?: boolean;
   } | null>(null);
   const referenceCopyRequest = useRef(0);
+  const onDismissSessionMenu = () => {
+    referenceCopyRequest.current += 1;
+    setReferenceCopy(null);
+    setSessionMenu(null);
+    setGlobalSessionMenu(null);
+  };
   const [copyIdRetrying, setCopyIdRetrying] = useState(false);
   const [folderMenu, setFolderMenu] = useState<{
     x: number;
@@ -1192,7 +1095,7 @@ function SidebarComponent({
     if (!onRegenerateSessionTitle || regeneratingTitles.current.has(key)) return;
     regeneratingTitles.current.add(key);
     setTitleActions((current) => ({ ...current, [key]: { pending: true } }));
-    try {
+    const run = async () => {
       await onRegenerateSessionTitle(session.id, session.cwd);
       if (lastSessionsOpen) lastSessionsData?.refresh();
       setTitleActions((current) => {
@@ -1200,17 +1103,18 @@ function SidebarComponent({
         delete next[key];
         return next;
       });
-    } catch (reason) {
-      setTitleActions((current) => ({
-        ...current,
-        [key]: {
-          pending: false,
-          error: errorText(reason),
-        },
-      }));
-    } finally {
-      regeneratingTitles.current.delete(key);
-    }
+    };
+    await run()
+      .catch((reason: unknown) => {
+        setTitleActions((current) => ({
+          ...current,
+          [key]: {
+            pending: false,
+            error: errorText(reason),
+          },
+        }));
+      })
+      .finally(() => regeneratingTitles.current.delete(key));
   };
   const [renamingFolderId, setRenamingFolderId] = useState<string | null>(null);
   const [sessionOrder, setSessionOrder] = useState<SessionOrder>(() => loadSessionOrder(cwd));
@@ -1224,28 +1128,33 @@ function SidebarComponent({
   const [reminderSessionsCollapsed, setReminderSessionsCollapsed] = useState(() =>
     loadReminderSessionsCollapsed(cwd),
   );
-  const remoteLifecycleMachines = new Set(
+  const lifecycleProjects = useSidebarLifecycleProjects(
+    cwd,
+    lastSessionsOpen,
+    lastSessionsRemoteRows ?? EMPTY_RAIL_ROWS,
+  );
+  const lifecycleOwners = useSidebarLifecycleOwners(
     lastSessionsOpen
-      ? [...freshRemoteProjects(lastSessionsRemoteRows ?? [])].flatMap((project) => {
-          if (isProjectPasswordLocked(project)) return [];
-          const environmentId = parseRemotePath(project)?.environmentId;
-          const machine = environmentId && knownRemoteMachine(environmentId);
-          return machine ? [machine.id] : [];
-        })
-      : // A connected copy's settle state is read like the open project's.
-        projectCopies.flatMap((copy) => {
-          const environmentId = parseRemotePath(copy)?.environmentId;
-          if (!environmentId || projectCopySessions.stale.has(pathKey(copy))) return [];
-          const machine = knownRemoteMachine(environmentId);
-          return machine ? [machine.id] : [];
-        }),
+      ? [...lifecycleProjects, ...(lastSessionsData?.rows ?? []).map((session) => session.cwd)]
+      : cwd === "~"
+        ? (lastSessionsRemoteRows ?? EMPTY_RAIL_ROWS).map((row) => row.project)
+        : [cwd, ...projectCopies],
+  );
+  const machineIdOfEnvironment = (environmentId: string) => lifecycleOwners.get(environmentId);
+  const remoteLifecycleMachines = new Set(
+    (lastSessionsOpen ? lifecycleProjects : projectCopies).flatMap((project) => {
+      if (!lastSessionsOpen && projectCopySessions.stale.has(pathKey(project))) return [];
+      const environmentId = parseRemotePath(project)?.environmentId;
+      const machineId = environmentId && machineIdOfEnvironment(environmentId);
+      return machineId ? [machineId] : [];
+    }),
   );
   const projectLifecycleMachine =
     remoteProject &&
     !lastSessionsOpen &&
     remote.loaded &&
     machineAvailability.available &&
-    !isProjectPasswordLocked(cwd)
+    lifecycleProjects.includes(cwd)
       ? remote.machine?.id
       : undefined;
   if (projectLifecycleMachine) remoteLifecycleMachines.add(projectLifecycleMachine);
@@ -1281,28 +1190,27 @@ function SidebarComponent({
         const locked = () =>
           remoteProject ? isProjectPasswordLocked(cwd) : isProjectLocked(session.cwd);
         if (locked()) return;
+        const checkOwner = () => {
+          if (locked()) throw new Error("Project is locked.");
+          if (
+            remoteProject &&
+            (!readMachineAvailability(cwd).available ||
+              remoteProjectFor(cwd)?.projectId !== hostProject?.projectId)
+          )
+            throw new Error(t("Connect this project’s machine to load its sessions."));
+        };
+        const running =
+          listedBusySessionIds.has(session.id) || listedApprovalSessionIds.has(session.id);
         try {
-          const checkOwner = () => {
-            if (locked()) throw new Error("Project is locked.");
-            if (
-              remoteProject &&
-              (!readMachineAvailability(cwd).available ||
-                remoteProjectFor(cwd)?.projectId !== hostProject?.projectId)
-            )
-              throw new Error(t("Connect this project’s machine to load its sessions."));
-          };
-          const running =
-            listedBusySessionIds.has(session.id) || listedApprovalSessionIds.has(session.id);
           if (remoteProject)
             await remoteLifecycle.change(lifecycleMachine, session.id, undo, running, checkOwner);
           else {
             const client = sessionLifecycleClient(lifecycleMachine, true, checkOwner);
-            setSessionLifecycle(
-              await (undo ? client.unsettle(session.id) : client.settle(session.id, running)),
-            );
+            if (undo) setSessionLifecycle(await client.unsettle(session.id));
+            else setSessionLifecycle(await client.settle(session.id, running));
           }
         } catch (cause) {
-          firstError ??= cause;
+          if (firstError == null) firstError = cause;
         }
       }),
     );
@@ -1316,29 +1224,30 @@ function SidebarComponent({
     !crewManagedIndex.has(session.id);
   // A remote row keeps one command object while its state and label hold, so the memoized card
   // does not re-render on every sidebar render; `run` reaches the latest settle runner.
-  const latestProjectSettle = useRef(runProjectSettle);
-  latestProjectSettle.current = runProjectSettle;
-  const projectSettleCommands = useRef(new WeakMap<SessionSummary, SessionSettleCommand>());
+  const latestProjectSettle = useStableCallback(runProjectSettle);
+  const [projectSettleCommands] = useState(
+    () => new WeakMap<SessionSummary, SessionSettleCommand>(),
+  );
   const projectSettleCommand = (session: SessionSummary): SessionSettleCommand | undefined => {
     if (!canSettleProjectSession(session)) return undefined;
     const view = lifecycleViews?.get(session.id);
     const settled = view?.state === "settling" || isSettledSession(view, session.lastActivityAt);
     const label =
       view?.state === "settling" ? t("Cancel settle") : settled ? t("Un-settle") : t("Settle");
-    const known = projectSettleCommands.current.get(session);
+    const known = projectSettleCommands.get(session);
     if (known?.settled === settled && known.label === label) return known;
     const command = {
       settled,
       label,
-      run: () => latestProjectSettle.current([session], settled),
+      run: () => latestProjectSettle([session], settled),
     };
-    projectSettleCommands.current.set(session, command);
+    projectSettleCommands.set(session, command);
     return command;
   };
   const globalRemoteView = (session: SessionSummary) => {
     const environmentId = parseRemotePath(session.cwd)?.environmentId;
-    const machine = environmentId && knownRemoteMachine(environmentId);
-    const views = machine ? remoteLifecycle.lists.get(machine.id) : undefined;
+    const machineId = environmentId && machineIdOfEnvironment(environmentId);
+    const views = machineId ? remoteLifecycle.lists.get(machineId) : undefined;
     return views?.get(session.id) ?? views?.get(remoteBindings.sessionFor(session.id) ?? "");
   };
   const isGlobalSessionSettled = (session: SessionSummary) =>
@@ -1363,7 +1272,7 @@ function SidebarComponent({
     remoteMenuSession &&
     (remoteMenuView?.state === "settling" ||
       isSettledSession(remoteMenuView, globalMenuSession.lastActivityAt));
-  function globalRemoteTarget(session: Pick<SessionSummary, "id" | "cwd">) {
+  const onResolveGlobalRemoteTarget = (session: Pick<SessionSummary, "id" | "cwd">) => {
     const project = remoteSessionProjectAtKey(session.cwd);
     const machine = project && knownRemoteMachine(project.environmentId);
     const boundId = remoteSessionFor(session.id);
@@ -1386,25 +1295,26 @@ function SidebarComponent({
       sessions: [listed.session],
     };
     return { target, listed: listed.session, available };
-  }
+  };
   async function changeGlobalMetadata(
     session: SessionSummary,
     patch: Parameters<typeof remoteChange>[1],
   ) {
-    const { target, listed } = globalRemoteTarget(session);
+    const { target, listed } = onResolveGlobalRemoteTarget(session);
     await remoteChange(listed.id, patch, target, true);
   }
   const runGlobalSessionAction = async (
     session: SessionSummary,
     action: "archive" | "delete" | "settle",
-    archived = !session.archived,
+    archiveOverride?: boolean,
     confirmed = false,
   ) => {
+    const archived = archiveOverride ?? !session.archived;
     if (isProjectPasswordLocked(session.cwd) || crewManagedIndex.has(session.id)) return;
     if (isRemoteProjectPath(session.cwd)) {
-      let remoteTarget: ReturnType<typeof globalRemoteTarget>;
+      let remoteTarget: ReturnType<typeof onResolveGlobalRemoteTarget>;
       try {
-        remoteTarget = globalRemoteTarget(session);
+        remoteTarget = onResolveGlobalRemoteTarget(session);
       } catch (error) {
         toast.show({
           tone: "warning",
@@ -1467,31 +1377,34 @@ function SidebarComponent({
   // The shelf lists every computer's settled sessions: each action goes to the owning Host. Rows
   // whose computer cannot be reached now, or has not reported its settled marks in this run, are
   // left out of the action and of its counts.
-  const shelfCan = {
-    reachable: (session: SessionSummary) => {
-      if (isCopyLocked(session.cwd) || crewManagedIndex.has(session.id)) return false;
-      if (!marksReported(session)) return false;
-      if (ownedHere(session, projectCopies)) return !remoteProject || machineAvailability.available;
-      if (!isRemoteProjectPath(session.cwd)) return true;
-      try {
-        return globalRemoteTarget(session).listed.id !== undefined;
-      } catch {
-        return false;
-      }
-    },
-    running: (session: SessionSummary) => {
-      if (ownedHere(session, projectCopies))
-        return listedBusySessionIds.has(session.id) || listedApprovalSessionIds.has(session.id);
-      if (!isRemoteProjectPath(session.cwd))
-        return busyIdsRef.current.has(session.id) || approvalSessionIds.has(session.id);
-      try {
-        const { listed } = globalRemoteTarget(session);
-        return listed.status === "running" || !!listed.needsInput;
-      } catch {
-        return false;
-      }
-    },
-  };
+  const onPlanShelfBatches = (sessions: readonly SessionSummary[]) =>
+    planShelfBatches(sessions, {
+      reachable: (session: SessionSummary) => {
+        if (isCopyLocked(session.cwd) || crewManagedIndex.has(session.id)) return false;
+        if (!marksReported(session)) return false;
+        if (ownedHere(session, projectCopies))
+          return !remoteProject || machineAvailability.available;
+        if (!isRemoteProjectPath(session.cwd)) return true;
+        try {
+          return onResolveGlobalRemoteTarget(session).listed.id !== undefined;
+        } catch {
+          return false;
+        }
+      },
+      running: (session: SessionSummary) => {
+        if (ownedHere(session, projectCopies))
+          return listedBusySessionIds.has(session.id) || listedApprovalSessionIds.has(session.id);
+        if (!isRemoteProjectPath(session.cwd))
+          return busyIdsRef.current.has(session.id) || approvalSessionIds.has(session.id);
+        try {
+          const { listed } = onResolveGlobalRemoteTarget(session);
+          if (listed.status === "running") return true;
+          return !!listed.needsInput;
+        } catch {
+          return false;
+        }
+      },
+    });
   // Nothing to act on because no owner can be reached: say so instead of doing nothing.
   const reportUnreachableShelf = () =>
     toast.show({
@@ -1504,7 +1417,7 @@ function SidebarComponent({
     if (failed) await reportFailure(failed.failure, { toast }).catch(() => {});
   };
   const archiveShelf = async (sessions: readonly SessionSummary[]) => {
-    const plan = planShelfBatches(sessions, shelfCan);
+    const plan = onPlanShelfBatches(sessions);
     if (plan.batches.length === 0 && plan.unreachable > 0) return void reportUnreachableShelf();
     const outcomes = await runShelfBatches(plan.batches, async (batch) => {
       if (ownedHere({ cwd: batch.cwd }, projectCopies)) {
@@ -1524,7 +1437,7 @@ function SidebarComponent({
     await reportShelfFailures(outcomes);
   };
   const deleteShelf = async (sessions: readonly SessionSummary[]) => {
-    const plan = planShelfBatches(sessions, shelfCan);
+    const plan = onPlanShelfBatches(sessions);
     if (plan.batches.length === 0 && plan.unreachable > 0) return void reportUnreachableShelf();
     if (plan.batches.length === 0) return;
     // Rows of the open copy alone keep the existing flow and its own confirmation.
@@ -1546,8 +1459,8 @@ function SidebarComponent({
             if (!onDeleteLocalSessionNow || !(await onDeleteLocalSessionNow(id, true))) return;
           }
       } else if (isRemoteProjectPath(batch.cwd)) {
-        const first = globalRemoteTarget(batch.sessions[0]);
-        const listed = batch.sessions.map((session) => globalRemoteTarget(session).listed);
+        const first = onResolveGlobalRemoteTarget(batch.sessions[0]);
+        const listed = batch.sessions.map((session) => onResolveGlobalRemoteTarget(session).listed);
         await remoteDelete(
           listed.map((entry) => entry.id),
           { ...first.target, sessions: listed },
@@ -1583,19 +1496,33 @@ function SidebarComponent({
   const sessionSearchRef = useRef<ExpandingSearchHandle>(null);
   const pendingFolderSessionIds = useRef(new Set<string>());
   const busyIdsRef = useRef(busySessionIds);
-  const focusedSessionIdRef = useRef(activeSessionId);
-  const unseenFinishedLocalRef = useRef<Set<string>>(new Set());
-  if (busyIdsRef.current !== busySessionIds || focusedSessionIdRef.current !== activeSessionId) {
-    unseenFinishedLocalRef.current = nextUnseenFinishedSessions({
-      previousBusyIds: busyIdsRef.current,
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Confirmation dialogs recheck busy state after the render that started a delete.
+  useLayoutEffect(() => {
+    busyIdsRef.current = busySessionIds;
+  }, [busySessionIds]);
+  const [localActivity, setLocalActivity] = useState(() => ({
+    busyIds: busySessionIds,
+    focusedSessionId: activeSessionId,
+    unseenIds: new Set<string>(),
+  }));
+  let localUnseenIds = localActivity.unseenIds;
+  if (
+    localActivity.busyIds !== busySessionIds ||
+    localActivity.focusedSessionId !== activeSessionId
+  ) {
+    localUnseenIds = nextUnseenFinishedSessions({
+      previousBusyIds: localActivity.busyIds,
       busyIds: busySessionIds,
-      previousUnseenIds: unseenFinishedLocalRef.current,
+      previousUnseenIds: localActivity.unseenIds,
       focusedSessionId: activeSessionId,
     });
-    busyIdsRef.current = busySessionIds;
-    focusedSessionIdRef.current = activeSessionId;
+    setLocalActivity({
+      busyIds: busySessionIds,
+      focusedSessionId: activeSessionId,
+      unseenIds: localUnseenIds,
+    });
   }
-  const unseenFinishedIds = unseenFinishedIdsProp ?? unseenFinishedLocalRef.current;
+  const unseenFinishedIds = unseenFinishedIdsProp ?? localUnseenIds;
   // Revisits render straight from cache, so this is only ever true the first
   // time a project is opened.
   const pendingFirstLoad = remoteProject
@@ -1624,116 +1551,32 @@ function SidebarComponent({
     tab === "sessions" &&
       (lastSessionsOpen ? globalSessionFilters.time : sessionFilters.time) !== "all",
   );
-  const [crewManaged, setCrewManaged] = useState<{
-    cwd: string;
-    ids: Set<string>;
-  }>({
-    cwd: "",
-    ids: new Set(),
-  });
-  const onCrewManagedChange = useCallback((path: string, ids: string[]) => {
-    setCrewManaged((previous) => nextCrewManagedSessions(previous, path, ids));
-  }, []);
-  // oxlint-disable-next-line bycoda/compiler-owns-memo -- the sidebar reads password locks during render; keep project membership stable across search updates
-  const listedSessions = useMemo(() => {
-    const own = mergeFolderSessionSummaries(
+  const { listedSessions, visibleSessions, reminderIds, sessionRows, onCrewManagedChange } =
+    useSidebarSessionList({
+      cwd,
+      remoteProject,
       projectSessions,
-      folderCandidates(remoteProject, openSessions, sessionFilters.showBackground),
+      openSessions,
+      copySessions: projectCopySessions.sessions,
+      localCopyPath,
+      holdsUnreadOwners: projectCopies.length > 0,
       sessionFolders,
-    ).filter(
-      (session) =>
-        !session.orchestrationLeadId &&
-        // The header's worktree choice scopes Changes only; every session stays listed.
-        !(crewManaged.cwd === cwd && crewManaged.ids.has(session.id)),
-    );
-    // The project's other copies list beside the open copy's rows: the same set from either.
-    const copyTabs = localCopyPath
-      ? folderCandidates(
-          false,
-          openSessions.filter((session) => sameProjectPath(session.cwd, localCopyPath)),
-          sessionFilters.showBackground,
-        )
-      : EMPTY_SESSIONS;
-    return unionSessions(
-      own,
-      mergeFolderSessionSummaries(projectCopySessions.sessions, copyTabs, sessionFolders),
-    );
-  }, [
-    projectSessions,
-    remoteProject,
-    openSessions,
-    sessionFolders,
-    crewManaged,
-    cwd,
-    localCopyPath,
-    projectCopySessions,
-    sessionFilters.showBackground,
-  ]);
-  // An owner whose settled marks are unread keeps its quiet history out of a linked project's list.
-  const holdsUnreadOwners = projectCopies.length > 0;
-  // oxlint-disable-next-line bycoda/compiler-owns-memo -- the sidebar cannot compile its lock reads; retain membership and recency while the search text changes
-  const filteredSessions = useMemo(() => {
-    const filtered = filterSessionsByStatus(
-      filterSessionsByTime(
-        filterSessionsByHarness(
-          filterAssistantManagedSessions(
-            filterSettledSessions(
-              filterSessionsByArchive(listedSessions, sessionFilters.showArchived),
-              sessionFilters.showSettled,
-              isSettled,
-            ),
-            sessionFilters.assistantManaged,
-          ),
-          sessionFilters.hiddenHarnesses,
-        ),
-        sessionFilters.time,
-        now,
-      ),
-      sessionFilters.status,
+      sessionFilters,
+      isSettled,
+      settledState,
+      shelveSettled,
+      now,
       liveBusyIds,
       liveApprovalIds,
       unseenFinishedIds,
-    );
-    const shown = holdsUnreadOwners
-      ? holdBackUnknownSettled(
-          filtered,
-          settledState,
-          (session) =>
-            !!session.pinned ||
-            !!session.draft ||
-            !!session.unsentDraft ||
-            liveBusyIds.has(session.id) ||
-            liveApprovalIds.has(session.id) ||
-            unseenFinishedIds.has(session.id) ||
-            !!sessionWaits?.has(session.id),
-        )
-      : filtered;
-    return shown.sort(compareSessionSummaries);
-  }, [
-    listedSessions,
-    sessionFilters,
-    isSettled,
-    settledState,
-    holdsUnreadOwners,
-    now,
-    liveBusyIds,
-    liveApprovalIds,
-    unseenFinishedIds,
-    sessionWaits,
-  ]);
-  const visibleSessions = useMemo(() => {
-    // The inline filter matches title, model, branch and the names of the groups holding a session.
-    const textMatches = filterSessionsByQuery(filteredSessions, deferredSearchQuery);
-    const groupMatches =
-      sessionFolders.length && deferredSearchQuery.trim()
-        ? sessionIdsInMatchingFolders(sessionFolders, deferredSearchQuery)
-        : null;
-    if (!groupMatches?.size) return textMatches;
-    const textMatched = new Set(textMatches);
-    return filteredSessions.filter(
-      (session) => groupMatches.has(session.id) || textMatched.has(session),
-    );
-  }, [filteredSessions, sessionFolders, deferredSearchQuery]);
+      waitingIds: new Set(sessionWaits?.keys()),
+      deferredSearchQuery,
+      activeListedSessionId,
+      reminders,
+      reminderSessionsCollapsed,
+      pinnedSessionsCollapsed,
+      pinnedOrder: sessionOrder.pinned,
+    });
   const filtersActive = hasActiveSessionFilters(
     lastSessionsOpen ? globalSessionFilters : sessionFilters,
     lastSessionsOpen ? "7d" : "all",
@@ -1785,83 +1628,10 @@ function SidebarComponent({
   const retainSessionsScroll = useRetainedScroll<HTMLDivElement>(sessionListKey, {
     ready: tab === "sessions",
   });
-  const rank = useSessionRankSignals(visibleSessions, unseenFinishedIds, activeListedSessionId);
   const globalRank = useSessionRankSignals(
     lastSessionsOpen && globalListView.groupBy === "state" ? (lastSessionsData?.rows ?? []) : [],
     unseenFinishedIds,
     null,
-  );
-  // Keep the complete loaded collection in the model; the shared window bounds the mounted rows.
-  // oxlint-disable-next-line bycoda/compiler-owns-memo -- reuse project folder membership and saved order while filtering this uncompiled sidebar
-  const { reminderIds, reminderGroup, ungrouped, compareStatus } = useMemo(() => {
-    const reminderIds = new Set(reminders.map((reminder) => reminder.sessionId));
-    const reminderGroup = {
-      sessionIds: [...reminders]
-        .sort((a, b) => a.dueAt - b.dueAt)
-        .map((reminder) => reminder.sessionId),
-      collapsed: reminderSessionsCollapsed,
-    };
-    const loose = sessionFolders.length
-      ? ungroupedAcrossOwners(
-          filteredSessions,
-          new Set(sessionFolders.flatMap((folder) => folder.sessionIds)),
-        )
-      : filteredSessions;
-    const compareStatus = sessionStatusOrder(liveApprovalIds, liveBusyIds, {
-      ...rank,
-      now,
-      waitingIds: new Set(sessionWaits?.keys()),
-    });
-    return {
-      reminderIds,
-      reminderGroup,
-      compareStatus,
-      ungrouped: sessionOrder.pinned?.length ? orderLooseRows(loose, sessionOrder.pinned) : loose,
-    };
-  }, [
-    reminders,
-    reminderSessionsCollapsed,
-    filteredSessions,
-    sessionFolders,
-    liveApprovalIds,
-    liveBusyIds,
-    rank,
-    now,
-    sessionWaits,
-    sessionOrder.pinned,
-  ]);
-  const sessionListEntries = useMemo(() => {
-    let ungroupedVisible = ungrouped;
-    if (ungrouped === filteredSessions) ungroupedVisible = visibleSessions;
-    else if (visibleSessions !== filteredSessions) {
-      const matches = new Set(visibleSessions);
-      ungroupedVisible = ungrouped.filter((session) => matches.has(session));
-    }
-    // Group assembly applies status order once, preserving saved pin order for equal ranks.
-    const builtList = buildSessionList(
-      firstSessionPerId(visibleSessions),
-      sessionFolders,
-      ungroupedVisible,
-      pinnedSessionsCollapsed,
-      reminderGroup,
-      compareStatus,
-    );
-    // The Settled filter lists settled sessions in place instead of on the shelf.
-    return sessionFilters.showSettled ? builtList : shelveSettled(builtList);
-  }, [
-    ungrouped,
-    filteredSessions,
-    visibleSessions,
-    sessionFolders,
-    reminderGroup,
-    compareStatus,
-    pinnedSessionsCollapsed,
-    shelveSettled,
-    sessionFilters.showSettled,
-  ]);
-  const sessionRows = useMemo(
-    () => flattenSessionList(sessionListEntries, searchNarrowed, sessionRowKey),
-    [sessionListEntries, searchNarrowed],
   );
   // Each row with its owner: keyboard stepping crosses computers, selection stays on this copy.
   const sessionNavigationItems = navigationItemsOf(sessionRows);
@@ -1988,14 +1758,58 @@ function SidebarComponent({
     searchNarrowed,
   );
   const selectionNavigationIds = lastSessionsOpen ? globalNavigationIds : sessionNavigationIds;
-  const runGlobalDelete = useSingleFlight(reportGlobalActionFailure);
+  const onGlobalActionFailure = (error: unknown) => {
+    void reportFailure(error, { toast }).catch(() => {});
+  };
+  const crewManagedIndex = useCrewManagedIndex();
+  const runGlobalDelete = useSingleFlight(onGlobalActionFailure);
+  function deleteGlobalSelection(keys: readonly string[]) {
+    const selected = globalVisibleSessions.filter((session) =>
+      keys.includes(globalSessionKey(session)),
+    );
+    if (!selected.length || selected.some((session) => crewManagedIndex.has(session.id))) return;
+    runGlobalDelete(async () => {
+      if (selected.length === 1) {
+        await runGlobalSessionAction(selected[0], "delete");
+        return;
+      }
+      const writable = selected.filter((session) => !isProjectPasswordLocked(session.cwd));
+      const targets = writable.filter((session) => !busyIdsRef.current.has(session.id));
+      const skippedRunning = writable.length - targets.length;
+      if (!targets.length) {
+        if (skippedRunning)
+          toast.show({
+            tone: "warning",
+            message:
+              skippedRunning === 1
+                ? t("1 running conversation was skipped.")
+                : t("{p0} running conversations were skipped.", { p0: skippedRunning }),
+          });
+        return;
+      }
+      const confirmed = await confirmSessionDelete({
+        count: targets.length,
+        title:
+          targets.length === 1
+            ? sessionDisplayTitle(targets[0].title, targets[0].harness)
+            : undefined,
+        skippedRunning,
+      });
+      if (!confirmed) return;
+      for (const session of targets)
+        await runGlobalSessionAction(session, "delete", undefined, true).catch(
+          onGlobalActionFailure,
+        );
+    });
+  }
+
   const selection = useSessionSelection({
     scope: tab === "sessions" ? (lastSessionsOpen ? "last-sessions" : cwd) : null,
     navigationIds: selectionNavigationIds,
     navigationKey: lastSessionsOpen ? globalNavigationIds.join("\0") : sessionNavigationKey,
     canDelete: Boolean(onDeleteSession || onDeleteSessions),
     onDeleteSelected: lastSessionsOpen ? deleteGlobalSelection : undefined,
-    onDismissMenu: closeSessionMenu,
+    onDismissMenu: onDismissSessionMenu,
     bulkDelete: {
       cwd,
       sessions: projectSessions,
@@ -2008,6 +1822,10 @@ function SidebarComponent({
       onRemoteSessionDeleted,
     },
   });
+  const closeSessionMenu = () => {
+    onDismissSessionMenu();
+    selection.endContextMenu();
+  };
   const {
     selectedSessionIds,
     selectionMode,
@@ -2039,26 +1857,11 @@ function SidebarComponent({
     lastSessionsOpen ? (lastSessionsData?.rows ?? []) : projectSessions,
   );
   const narrowedByUser = searchNarrowed || filtersActive;
-  const visibleTabs = tabOrder.filter((itemId) => itemId !== "inbox");
-  const onTabsReorder = (ids: SidebarTabId[]) => {
-    let index = 0;
-    const next = tabOrder.map((itemId) => (itemId === "inbox" ? itemId : ids[index++]));
-    setTabOrder(next);
-    saveSidebarTabOrder(next);
-  };
-  const sortable = useAnimatedReorder(visibleTabs, onTabsReorder, "x", undefined, {
-    label: (itemId) => tabLabels[itemId],
-  });
-  const [viewTabMenu, setViewTabMenu] = useState<{
-    x: number;
-    y: number;
-    tabId: Exclude<SidebarTabId, "inbox">;
-  } | null>(null);
-  const cancelFolderDrag = useRef<(() => void) | null>(null);
-  useEffect(() => () => cancelFolderDrag.current?.(), []);
-  const skipFolderClickUntil = useRef(0);
   const sessionFoldersRef = useRef(sessionFolders);
-  sessionFoldersRef.current = sessionFolders;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Native pointer listeners read the latest committed folders during a drag.
+  useLayoutEffect(() => {
+    sessionFoldersRef.current = sessionFolders;
+  }, [sessionFolders]);
   // The full rail gets every project (it keeps their order and pins and hides
   // locked groups itself); the pickers and menus get only what is unlocked.
   const visibleRecents = useVisibleProjects(recents, recentPath);
@@ -2067,8 +1870,8 @@ function SidebarComponent({
   const railVisible = showProjectRail && projectRailOpen && !settingsOpen;
   // Keep the full rail mounted after its first reveal so reopening does not
   // recreate every project row and restart their Git-stat subscriptions.
-  const railMounted = useRef(railVisible);
-  if (railVisible) railMounted.current = true;
+  const [railMounted, setRailMounted] = useState(railVisible);
+  if (railVisible && !railMounted) setRailMounted(true);
   const compactRailVisible = compactProjectRail && showProjectRail && !railVisible && !settingsOpen;
   const inProject = looksLikeProject(cwd);
   const showSidebarFooter = !projectRailOpen;
@@ -2274,7 +2077,6 @@ function SidebarComponent({
   const menuTitlePending =
     !!menuSessions[0] && !!titleActions[globalSessionKey(menuSessions[0])]?.pending;
   // Conversations a live crew runs are archived, deleted and stopped from Crews only.
-  const crewManagedIndex = useCrewManagedIndex();
   const batchSettleCommand = (sessions: SessionSummary[]): SessionSettleCommand | undefined => {
     const active = sessions.filter(
       (session) =>
@@ -2287,21 +2089,21 @@ function SidebarComponent({
       : undefined;
   };
   const menuSettle = globalActionMenu
-    ? multipleMenuSessions
-      ? undefined
-      : {
-          label: remoteMenuSession
-            ? remoteMenuView?.state === "settling"
-              ? t("Cancel settle")
-              : remoteMenuUndo
-                ? t("Un-settle")
-                : t("Settle")
-            : globalSettle.label,
-          run: () => runGlobalSessionAction(globalMenuSession, "settle"),
-        }
+    ? undefined
     : multipleMenuSessions
       ? batchSettleCommand(menuSessions)
       : menuSessions[0] && projectSettleCommand(menuSessions[0]);
+  const menuSettleLabel = globalActionMenu
+    ? multipleMenuSessions
+      ? undefined
+      : remoteMenuSession
+        ? remoteMenuView?.state === "settling"
+          ? t("Cancel settle")
+          : remoteMenuUndo
+            ? t("Un-settle")
+            : t("Settle")
+        : globalSettle.label
+    : menuSettle?.label;
   const menuCrewManaged = [...menuIdSet].some((id) => crewManagedIndex.has(id));
   const menuReminderTimes = [
     ...new Set(
@@ -2339,18 +2141,14 @@ function SidebarComponent({
               {
                 kind: "item" as const,
                 id: "new-session",
-                get label() {
-                  return t("New session");
-                },
+                label: t("New session"),
               },
             ]
           : []),
         {
           kind: "item",
           id: "rename",
-          get label() {
-            return t("Rename");
-          },
+          label: t("Rename"),
           shortcut: "F2",
         },
         ...(menuFolder?.parentId
@@ -2358,9 +2156,7 @@ function SidebarComponent({
               {
                 kind: "item" as const,
                 id: "move-out",
-                get label() {
-                  return t("Move out of folder");
-                },
+                label: t("Move out of folder"),
               },
             ]
           : menuFolder
@@ -2368,9 +2164,7 @@ function SidebarComponent({
                 {
                   kind: "item" as const,
                   id: "pin-folder",
-                  get label() {
-                    return menuFolder.pinned ? t("Unpin") : t("Pin");
-                  },
+                  label: menuFolder.pinned ? t("Unpin") : t("Pin"),
                 },
               ]
             : []),
@@ -2378,16 +2172,17 @@ function SidebarComponent({
         {
           kind: "item",
           id: "ungroup",
-          get label() {
-            return t("Ungroup");
-          },
+          label: t("Ungroup"),
         },
       ];
+  const reminderPresets = useSidebarReminderPresets(!!sessionMenu || globalActionMenu);
   const sessionMenuItems: ExplorerMenuItem[] =
     !sessionMenu && !globalActionMenu
       ? EMPTY_MENU_ITEMS
       : [
-          ...(menuSettle ? [{ kind: "item" as const, id: "settle", label: menuSettle.label }] : []),
+          ...(menuSettleLabel
+            ? [{ kind: "item" as const, id: "settle", label: menuSettleLabel }]
+            : []),
           ...(onCancelReminders &&
           menuReminderTimes.length > 0 &&
           (!globalActionMenu || canRemindGlobal)
@@ -2395,12 +2190,10 @@ function SidebarComponent({
                 {
                   kind: "item" as const,
                   id: "reminder:cancel",
-                  get label() {
-                    return t("Cancel reminder");
-                  },
+                  label: t("Cancel reminder"),
                   description:
                     menuReminderTimes.length === 1
-                      ? formatReminderTime(menuReminderTimes[0])
+                      ? formatReminderTimeWith(menuReminderTimes[0], format.formatDate)
                       : "Multiple reminder times",
                 },
                 { kind: "sep" as const },
@@ -2431,9 +2224,7 @@ function SidebarComponent({
                           p0: SIDE_BY_SIDE_LIMIT,
                         })
                       : undefined,
-                  get label() {
-                    return t("Open Side by Side");
-                  },
+                  label: t("Open Side by Side"),
                 },
               ]
             : []),
@@ -2446,9 +2237,7 @@ function SidebarComponent({
                   kind: "item" as const,
                   id: "rename",
                   disabled: menuTitlePending,
-                  get label() {
-                    return t("Rename");
-                  },
+                  label: t("Rename"),
                   shortcut: "F2",
                 },
               ]
@@ -2468,24 +2257,18 @@ function SidebarComponent({
                 {
                   kind: "item" as const,
                   id: "copy",
-                  get label() {
-                    return t("Copy");
-                  },
+                  label: t("Copy"),
                   submenu: [
                     {
                       kind: "item" as const,
                       id: "copy-harness-session-id",
-                      get label() {
-                        return t("Harness session ID");
-                      },
+                      label: t("Harness session ID"),
                       disabled: !menuSessions[0]?.providerSessionId,
                     },
                     {
                       kind: "item" as const,
                       id: "copy-bycoda-session-id",
-                      get label() {
-                        return t("{p0} session ID", { p0: PRODUCT_IDENTITY.displayName });
-                      },
+                      label: t("{p0} session ID", { p0: PRODUCT_IDENTITY.displayName }),
                     },
                     ...(!(globalActionMenu ? remoteMenuSession : remoteProject)
                       ? [
@@ -2536,20 +2319,16 @@ function SidebarComponent({
           {
             kind: "item",
             id: "reminder",
-            get label() {
-              return t("Remind me");
-            },
+            label: t("Remind me"),
             disabled: !onSetReminders || (globalActionMenu && !canRemindGlobal),
-            submenu: sessionReminderPresets(t, format.formatDate),
+            submenu: reminderPresets,
           },
           ...(!multipleMenuSessions && !selectionMode
             ? [
                 {
                   kind: "item" as const,
                   id: "select",
-                  get label() {
-                    return t("Select");
-                  },
+                  label: t("Select"),
                 },
               ]
             : []),
@@ -2613,9 +2392,7 @@ function SidebarComponent({
                       {
                         kind: "item" as const,
                         id: "delete",
-                        get label() {
-                          return t("Delete");
-                        },
+                        label: t("Delete"),
                         shortcut: globalActionMenu ? undefined : "⌫",
                         danger: true,
                         disabled: menuCrewManaged,
@@ -2638,14 +2415,6 @@ function SidebarComponent({
     setSessionMenu({ x: e.clientX, y: e.clientY, sessionId });
   };
 
-  function closeSessionMenu() {
-    referenceCopyRequest.current++;
-    setReferenceCopy(null);
-    setSessionMenu(null);
-    setGlobalSessionMenu(null);
-    selection.endContextMenu();
-  }
-
   const onFolderContextMenu = (folderId: string, e: ReactMouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
     e.stopPropagation();
@@ -2666,6 +2435,13 @@ function SidebarComponent({
     setFolderMenu({ x: Math.max(4, rect.right - 260), y: rect.bottom + 2, folderId });
   };
 
+  const onPickCopySessionMenu = (id: string) => {
+    setGlobalSessionMenu(null);
+    if (!globalMenuSession || isProjectPasswordLocked(globalMenuSession.cwd)) return;
+    if (id === "settle" || id === "archive" || id === "delete")
+      void runGlobalSessionAction(globalMenuSession, id).catch(() => {});
+  };
+
   const onSessionMenuPick = (id: string) => {
     if (!sessionMenu && !globalActionMenu) return;
     if (globalActionMenu && menuSessions.some((session) => isProjectPasswordLocked(session.cwd))) {
@@ -2674,7 +2450,9 @@ function SidebarComponent({
     }
     if (id === "settle") {
       closeSessionMenu();
-      void menuSettle?.run().catch(() => {});
+      if (globalActionMenu && !multipleMenuSessions)
+        void runGlobalSessionAction(globalMenuSession, "settle").catch(() => {});
+      else void menuSettle?.run().catch(() => {});
       return;
     }
     const sessionId = globalActionMenu ? globalMenuSession.id : sessionMenu!.sessionId;
@@ -2818,15 +2596,11 @@ function SidebarComponent({
     }
   };
 
-  function reportGlobalActionFailure(error: unknown) {
-    void reportFailure(error, { toast }).catch(() => {});
-  }
-
   function pinGlobalSessions(sessions: SessionSummary[], pinned: boolean) {
     for (const session of sessions) {
       if (isProjectPasswordLocked(session.cwd)) continue;
       if (isRemoteProjectPath(session.cwd)) {
-        void changeGlobalMetadata(session, { pinned }).catch(reportGlobalActionFailure);
+        void changeGlobalMetadata(session, { pinned }).catch(onGlobalActionFailure);
       } else {
         onPinLocalSession?.(session.id, pinned);
       }
@@ -2835,47 +2609,7 @@ function SidebarComponent({
 
   function archiveGlobalSessions(sessions: readonly SessionSummary[], archived: boolean) {
     for (const session of sessions)
-      void runGlobalSessionAction(session, "archive", archived).catch(reportGlobalActionFailure);
-  }
-
-  function deleteGlobalSelection(keys: readonly string[]) {
-    const selected = globalVisibleSessions.filter((session) =>
-      keys.includes(globalSessionKey(session)),
-    );
-    if (!selected.length || selected.some((session) => crewManagedIndex.has(session.id))) return;
-    runGlobalDelete(async () => {
-      if (selected.length === 1) {
-        await runGlobalSessionAction(selected[0], "delete");
-        return;
-      }
-      const writable = selected.filter((session) => !isProjectPasswordLocked(session.cwd));
-      const targets = writable.filter((session) => !busyIdsRef.current.has(session.id));
-      const skippedRunning = writable.length - targets.length;
-      if (!targets.length) {
-        if (skippedRunning)
-          toast.show({
-            tone: "warning",
-            message:
-              skippedRunning === 1
-                ? t("1 running conversation was skipped.")
-                : t("{p0} running conversations were skipped.", { p0: skippedRunning }),
-          });
-        return;
-      }
-      const confirmed = await confirmSessionDelete({
-        count: targets.length,
-        title:
-          targets.length === 1
-            ? sessionDisplayTitle(targets[0].title, targets[0].harness)
-            : undefined,
-        skippedRunning,
-      });
-      if (!confirmed) return;
-      for (const session of targets)
-        await runGlobalSessionAction(session, "delete", undefined, true).catch(
-          reportGlobalActionFailure,
-        );
-    });
+      void runGlobalSessionAction(session, "archive", archived).catch(onGlobalActionFailure);
   }
 
   // The bar acts on the selection in list order, like the context menu.
@@ -2924,10 +2658,7 @@ function SidebarComponent({
     }
   };
 
-  const summaryById = useMemo(
-    () => new Map(listedSessions.map((session) => [session.id, session])),
-    [listedSessions],
-  );
+  const summaryById = new Map(listedSessions.map((session) => [session.id, session]));
   const byRecency = (a: string, b: string) => {
     const left = summaryById.get(a);
     const right = summaryById.get(b);
@@ -3049,8 +2780,6 @@ function SidebarComponent({
     }
   };
 
-  // Cards are memoized. Their handlers go through one stable set that calls
-  // the latest version, so a sidebar render no longer re-renders every card.
   const onSessionCardDelete = (sessionId: string) => {
     if (selectedSessionIds.has(sessionId) && !contextSelection) {
       void bulkDeleteSessions(selectedOrderedIds);
@@ -3069,21 +2798,7 @@ function SidebarComponent({
     selection.longPress(sessionId);
   };
 
-  const cardHandlers = useRef({
-    onSessionCardSelect,
-    onSessionCardLongPress,
-    onOpenInboxItem,
-    onPrefetchSession,
-    onPlaceSessionOnPane,
-    onPopOutSession,
-    onSessionListDrop,
-    onSessionContextMenu,
-    onArchiveSession,
-    setRenamingSessionId,
-    onSessionCardDelete,
-    onPinSession,
-  });
-  cardHandlers.current = {
+  const handlers = {
     onSessionCardSelect,
     onSessionCardLongPress,
     onOpenInboxItem,
@@ -3097,42 +2812,44 @@ function SidebarComponent({
     onSessionCardDelete,
     onPinSession,
   };
-  const cardActions = useMemo(
-    () => ({
-      select: (
-        sessionId: string,
-        event: {
-          shiftKey: boolean;
-          ctrlKey: boolean;
-          metaKey: boolean;
-          detail?: number;
-        },
-      ) => cardHandlers.current.onSessionCardSelect(sessionId, event),
-      longPress: (sessionId: string) => cardHandlers.current.onSessionCardLongPress(sessionId),
-      openWorkItem: (item: LinkedWorkItem, sessionId: string) =>
-        cardHandlers.current.onOpenInboxItem?.(item, sessionId),
-      prefetch: (sessionId: string) => cardHandlers.current.onPrefetchSession?.(sessionId),
-      placeOnPane: (sessionId: string, targetId: string, edge: PaneEdge) =>
-        cardHandlers.current.onPlaceSessionOnPane?.(sessionId, targetId, edge),
-      popOut: (sessionId: string, position: WindowMovePosition) =>
-        cardHandlers.current.onPopOutSession?.(sessionId, position),
-      listDrop: (draggedId: string, target: SessionListDropTarget) =>
-        cardHandlers.current.onSessionListDrop(draggedId, target),
-      contextMenu: (sessionId: string, e: ReactMouseEvent<HTMLDivElement>) =>
-        cardHandlers.current.onSessionContextMenu(sessionId, e),
-      pin: (sessionId: string, pinned: boolean) =>
-        cardHandlers.current.onPinSession?.(sessionId, pinned),
-      archive: (sessionId: string, archived: boolean) =>
-        cardHandlers.current.onArchiveSession?.(sessionId, archived),
-      rename: (sessionId: string) => cardHandlers.current.setRenamingSessionId(sessionId),
-      delete: (sessionId: string) => cardHandlers.current.onSessionCardDelete(sessionId),
-    }),
-    [],
-  );
+  const cardHandlers = useRef(handlers);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Mounted memoized cards dispatch through the latest committed handlers.
+  useLayoutEffect(() => {
+    cardHandlers.current = handlers;
+  }, [handlers]);
+  // Keep action props stable so memoized cards can skip unrelated Sidebar updates.
+  const [cardActions] = useState(() => ({
+    select: (
+      sessionId: string,
+      event: {
+        shiftKey: boolean;
+        ctrlKey: boolean;
+        metaKey: boolean;
+        detail?: number;
+      },
+    ) => cardHandlers.current.onSessionCardSelect(sessionId, event),
+    longPress: (sessionId: string) => cardHandlers.current.onSessionCardLongPress(sessionId),
+    openWorkItem: (item: LinkedWorkItem, sessionId: string) =>
+      cardHandlers.current.onOpenInboxItem?.(item, sessionId),
+    prefetch: (sessionId: string) => cardHandlers.current.onPrefetchSession?.(sessionId),
+    placeOnPane: (sessionId: string, targetId: string, edge: PaneEdge) =>
+      cardHandlers.current.onPlaceSessionOnPane?.(sessionId, targetId, edge),
+    popOut: (sessionId: string, position: WindowMovePosition) =>
+      cardHandlers.current.onPopOutSession?.(sessionId, position),
+    listDrop: (draggedId: string, target: SessionListDropTarget) =>
+      cardHandlers.current.onSessionListDrop(draggedId, target),
+    contextMenu: (sessionId: string, e: ReactMouseEvent<HTMLDivElement>) =>
+      cardHandlers.current.onSessionContextMenu(sessionId, e),
+    pin: (sessionId: string, pinned: boolean) =>
+      cardHandlers.current.onPinSession?.(sessionId, pinned),
+    archive: (sessionId: string, archived: boolean) =>
+      cardHandlers.current.onArchiveSession?.(sessionId, archived),
+    rename: (sessionId: string) => cardHandlers.current.setRenamingSessionId(sessionId),
+    delete: (sessionId: string) => cardHandlers.current.onSessionCardDelete(sessionId),
+  }));
 
-  const liveAgentsById = useMemo(
-    () => new Map(liveAgents.filter((agent) => !agent.done).map((agent) => [agent.id, agent])),
-    [liveAgents],
+  const liveAgentsById = new Map(
+    liveAgents.filter((agent) => !agent.done).map((agent) => [agent.id, agent]),
   );
 
   const renderTitleFeedback = (session: SessionSummary) =>
@@ -3219,7 +2936,7 @@ function SidebarComponent({
       settleable={!remoteProject}
       copyMachine={
         projectCopies.length > 0 && isRemoteProjectPath(session.cwd)
-          ? copyMachine(session.cwd)
+          ? copyCards.machine(session, copyMachine(session.cwd))
           : undefined
       }
       settleCommand={
@@ -3253,99 +2970,11 @@ function SidebarComponent({
     commitSessionFolders(next);
   };
 
-  // A folder header drags the folder with everything inside it: onto a
-  // folder (header middle or body) nests it, a header's top edge places it
-  // before that folder, the pinned header pins it, anywhere else lifts it to
-  // the top level. Moves into itself or past the depth limit are refused.
-  const startFolderDrag = (folderId: string, event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (event.button !== 0) return;
-    cancelFolderDrag.current?.();
-    const handle = event.currentTarget;
-    const source = handle.closest<HTMLElement>("[data-session-folder]");
-    const pointerId = event.pointerId;
-    const startX = event.clientX;
-    const startY = event.clientY;
-    let active = false;
-    let target: FolderMoveTarget | null = null;
-    let reported: { target: FolderMoveTarget | null; allowed: boolean } | undefined;
-    handle.setPointerCapture(pointerId);
-    const restoreSelection = suppressTextSelection();
-    const onMove = (ev: PointerEvent) => {
-      if (ev.pointerId !== pointerId) return;
-      if (!active) {
-        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < 5) return;
-        active = true;
-        setGrabbing(true);
-        source?.setAttribute("data-folder-dragging", "true");
-        source?.setAttribute("data-dragging", "true");
-        announceDrag(
-          t("Picked up folder {p0}. Escape cancels.", {
-            p0: sessionFoldersRef.current.find((item) => item.id === folderId)?.name ?? t("Folder"),
-          }),
-        );
-      }
-      target = folderMoveTargetAt(ev.clientX, ev.clientY, sessionsScrollRef.current);
-      const allowed = !!target && canMoveFolder(sessionFoldersRef.current, folderId, target);
-      const before = reported?.target;
-      const sameTarget =
-        before === target ||
-        (!!before &&
-          !!target &&
-          before.kind === target.kind &&
-          (!("id" in before) || ("id" in target && before.id === target.id)) &&
-          (!("place" in before) || ("place" in target && before.place === target.place)));
-      const folderName = sessionFoldersRef.current.find((item) => item.id === folderId)?.name;
-      if (!reported || reported.allowed !== allowed || !sameTarget) {
-        reported = { target, allowed };
-        markFolderMoveTarget(sessionsScrollRef.current, target, allowed);
-        // One sentence per change of target, never per pointer move.
-        announceDrag(
-          !target || !allowed
-            ? t("Cannot drop here")
-            : t("{p0}: {p1}", { p0: folderName ?? t("Folder"), p1: folderMoveLabel(target) }),
-        );
-      }
-      if (!target || !allowed) setDropFeedback("blocked", ev, t("Cannot drop here"), folderName);
-      else setDropFeedback("move", ev, folderMoveLabel(target), folderName);
-    };
-    const onUp = (ev: PointerEvent) => {
-      if (ev.pointerId === pointerId) finish(true);
-    };
-    const onCancel = () => finish(false);
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key !== "Escape") return;
-      ev.preventDefault();
-      finish(false);
-    };
-    function finish(commit: boolean) {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onCancel);
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("blur", onCancel);
-      restoreSelection();
-      // Also clears the cursor badge and the target mark, committed or not.
-      setGrabbing(false);
-      source?.removeAttribute("data-folder-dragging");
-      source?.removeAttribute("data-dragging");
-      cancelFolderDrag.current = null;
-      try {
-        handle.releasePointerCapture(pointerId);
-      } catch {
-        /* already released */
-      }
-      if (!active) return;
-      skipFolderClickUntil.current = performance.now() + 400;
-      if (commit && target) onFolderMove(folderId, target);
-      else announceDrag(t("Move cancelled"));
-    }
-    cancelFolderDrag.current = () => finish(false);
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-    window.addEventListener("pointercancel", onCancel);
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("blur", onCancel);
-  };
+  const { onStartFolderDrag, onSuppressFolderClick } = useSidebarFolderDrag(
+    sessionFoldersRef,
+    sessionsScrollRef,
+    onFolderMove,
+  );
 
   const renderFolderHeader = (
     entry: FolderEntry,
@@ -3376,10 +3005,10 @@ function SidebarComponent({
         }}
         onRenameCancel={() => setRenamingFolderId(null)}
         onPointerDown={
-          searchNarrowed ? undefined : (event) => startFolderDrag(entry.folder.id, event)
+          searchNarrowed ? undefined : (event) => onStartFolderDrag(entry.folder.id, event)
         }
         onToggle={() => {
-          if (performance.now() < skipFolderClickUntil.current || searchNarrowed) return;
+          if (onSuppressFolderClick() || searchNarrowed) return;
           commitSessionFolders(
             setFolderCollapsed(sessionFolders, entry.folder.id, !entry.folder.collapsed),
           );
@@ -3391,6 +3020,34 @@ function SidebarComponent({
       />
     );
   };
+
+  const [copyCards] = useState(() =>
+    createCopyCardProps<
+      ReactMouseEvent<HTMLDivElement>,
+      { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; detail?: number }
+    >(),
+  );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Copy cards dispatch against the owning session and the latest committed actions.
+  useLayoutEffect(() => {
+    copyCards.setActions({
+      contextMenu: (session, event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        closeSessionMenu();
+        setFilterMenu(null);
+        setGlobalSessionMenu({ x: event.clientX, y: event.clientY, session });
+      },
+      archive: (session, archived) => {
+        void runGlobalSessionAction(session, "archive", archived).catch(() => {});
+      },
+      delete: (session) => {
+        void runGlobalSessionAction(session, "delete").catch(() => {});
+      },
+      select: (session, id, event) => {
+        onSelectListedSession?.(id, session.cwd, { keepOpen: (event.detail ?? 0) > 1 });
+      },
+    });
+  }, [copyCards, closeSessionMenu, runGlobalSessionAction, onSelectListedSession]);
 
   const renderSessionListRow = (
     row: SessionListRow,
@@ -3438,24 +3095,11 @@ function SidebarComponent({
               density={listDisplay.density}
               showModel={listDisplay.showModel}
               showBranch={listDisplay.showBranch}
-              copyMachine={ownedRemotely ? copyMachine(session.cwd) : undefined}
-              settleable={!ownedRemotely}
-              onContextMenu={(_, event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                closeSessionMenu();
-                setFilterMenu(null);
-                setGlobalSessionMenu({ x: event.clientX, y: event.clientY, session });
-              }}
-              onArchive={(_, archived) => {
-                void runGlobalSessionAction(session, "archive", archived).catch(() => {});
-              }}
-              onDelete={() => {
-                void runGlobalSessionAction(session, "delete").catch(() => {});
-              }}
-              onSelect={(id, event) =>
-                onSelectListedSession?.(id, session.cwd, { keepOpen: (event.detail ?? 0) > 1 })
+              copyMachine={
+                ownedRemotely ? copyCards.machine(session, copyMachine(session.cwd)) : undefined
               }
+              settleable={!ownedRemotely}
+              {...copyCards.handlers(session)}
             />
           </div>
         </SessionListItem>
@@ -3690,215 +3334,13 @@ function SidebarComponent({
     </div>
   ) : null;
 
-  const onTabPick = (itemId: SidebarTabId) => {
-    onTabChange(itemId);
-  };
-
-  // The menu alternative to dragging a view tab, disabled at the ends of the row.
-  const viewTabIndex = viewTabMenu ? visibleTabs.indexOf(viewTabMenu.tabId) : -1;
-  const viewTabMenuItems: ExplorerMenuItem[] =
-    viewTabIndex < 0
-      ? EMPTY_MENU_ITEMS
-      : [
-          {
-            kind: "item",
-            id: "move-left",
-            get label() {
-              return t("Move left");
-            },
-            disabled: viewTabIndex === 0,
-          },
-          {
-            kind: "item",
-            id: "move-right",
-            get label() {
-              return t("Move right");
-            },
-            disabled: viewTabIndex === visibleTabs.length - 1,
-          },
-        ];
-  const onViewTabMenuPick = (id: string) => {
-    const tabId = viewTabMenu?.tabId;
-    setViewTabMenu(null);
-    if (tabId && (id === "move-left" || id === "move-right")) {
-      sortable.moveBy(tabId, id === "move-left" ? -1 : 1);
-    }
-  };
-
-  const changeAdditions = changeStats?.additions ?? 0;
-  const changeDeletions = changeStats?.deletions ?? 0;
-  // Two different measures: how many files changed, and how many lines (churn).
-  // Each is named wherever it is shown so the two are never read as one number.
-  const changeFileCount = changeStats?.files ?? 0;
-  const hasChangeStats = changeAdditions > 0 || changeDeletions > 0;
-  const changedFilesText =
-    changeFileCount > 0
-      ? changeFileCount === 1
-        ? t("{p0} changed file", {
-            p0: changeFileCount,
-          })
-        : t("{p0} changed files", {
-            p0: changeFileCount,
-          })
-      : "";
-  const changeChurnText = hasChangeStats
-    ? [
-        changeAdditions > 0 ? t("{p0} lines added", { p0: changeAdditions }) : "",
-        changeDeletions > 0 ? t("{p0} lines removed", { p0: changeDeletions }) : "",
-      ]
-        .filter(Boolean)
-        .join(", ")
-    : "";
-  const changesLabel = [tabLabels.changes, changeScopeLabel, changedFilesText, changeChurnText]
-    .filter(Boolean)
-    .join(", ");
-  // The Sessions badge counts working sessions, not all sessions.
-  const sessionsLabel = workingSessionCount
-    ? `${tabLabels.sessions}, ${
-        workingSessionCount === 1
-          ? t("{p0} working session", { p0: workingSessionCount })
-          : t("{p0} working sessions", { p0: workingSessionCount })
-      }`
-    : tabLabels.sessions;
-
-  const workspaceTabItems = visibleTabs.map((itemId) => {
-    const isChangesTab = itemId === "changes";
-    const Icon = COMPACT_TAB_ICONS[itemId];
-    const label = isChangesTab
-      ? changesLabel
-      : itemId === "sessions"
-        ? sessionsLabel
-        : tabLabels[itemId];
-    const tabDetails = isChangesTab
-      ? changesTooltipDetails({
-          translate: t,
-          format,
-          scope: changeScope,
-          path: lastSessionsOpen ? gitRoot : undefined,
-          files: changeFileCount,
-          additions: changeAdditions,
-          deletions: changeDeletions,
-        })
-      : itemId === "sessions" && workingSessionCount > 0
-        ? [
-            workingSessionCount === 1
-              ? t("{p0} working session", {
-                  p0: workingSessionCount,
-                })
-              : t("{p0} working sessions", {
-                  p0: workingSessionCount,
-                }),
-          ]
-        : [];
-    return (
-      <div
-        key={itemId}
-        ref={(el) => sortable.setItemRef(itemId, el)}
-        className={`reorder-item workspace-tab relative flex min-w-0 touch-none items-stretch ${(itemId === "sessions" && workingSessionsBadge) || (isChangesTab && hasChangeStats) ? "flex-[1.4]" : "flex-1"}`}
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          sortable.onItemPointerDown(itemId, event);
-        }}
-        onContextMenu={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          setViewTabMenu({ x: event.clientX, y: event.clientY, tabId: itemId });
-        }}
-      >
-        <Tab
-          value={itemId}
-          type="button"
-          // Alt+Arrow moves the view tab without dragging; the menu offers the same move.
-          onKeyDown={(event) => {
-            sortable.onItemKeyDown(itemId, event);
-          }}
-          data-workspace-tab-counted={
-            (itemId === "sessions" && workingSessionsBadge) ||
-            (isChangesTab && (changeFileCount > 0 || hasChangeStats))
-              ? ""
-              : undefined
-          }
-          data-workspace-tab-churn={isChangesTab && hasChangeStats ? "" : undefined}
-          aria-label={label}
-          tooltip={tabLabels[itemId]}
-          tooltipWhen="overflow"
-          tooltipDetails={tabDetails}
-          tooltipWide
-          data-usage-guide={isChangesTab ? "changes" : itemId === "files" ? "files-tab" : undefined}
-          data-tauri-drag-region="false"
-          onClick={(event) => {
-            event.preventDefault();
-            if (sortable.consumeClick()) return;
-            onTabPick(itemId);
-          }}
-          leading="none"
-          className="flex min-w-0 flex-1 items-center justify-center gap-1 self-center overflow-hidden px-1"
-        >
-          <Icon className="workspace-tab-icon" aria-hidden="true" />
-          <span className="workspace-tab-content flex min-w-0 items-center justify-center">
-            {/* The label is never clipped: the container steps in bycoda.css drop it, then the
-                churn, then the badge before any of them would need an ellipsis. */}
-            <Text
-              as="span"
-              size="inherit"
-              leading="snug"
-              className="workspace-tab-label block whitespace-nowrap"
-            >
-              {tabLabels[itemId]}
-            </Text>
-          </span>
-          {/* Outside the label so the churn outlives it: the icon already names the tab. */}
-          {isChangesTab && hasChangeStats ? (
-            <span className="workspace-tab-stats ms-1 min-w-0">
-              <SidebarDiffStat additions={changeAdditions} deletions={changeDeletions} />
-            </span>
-          ) : null}
-          {/* Outside .workspace-tab-content so they survive the icon-only widths. Wide and medium
-              tabs show the badge, narrow tabs a smaller one, the narrowest only a presence dot.
-              The file count is its own measure, with or without line churn (binary, mode-only,
-              conflict and count-only changes have no +/-). */}
-          {isChangesTab && changeFileCount > 0 ? (
-            <>
-              <span className="workspace-tab-badge">
-                <Badge
-                  variant="count"
-                  size="sm"
-                  tone="accent"
-                  appearance="subtle"
-                  max={999}
-                  data-workspace-tab-file-count=""
-                  role="img"
-                  label={[changeScopeLabel, changedFilesText].filter(Boolean).join(", ")}
-                  className="ms-1 shrink-0"
-                >
-                  {changeFileCount}
-                </Badge>
-              </span>
-              <StatusDot label={changedFilesText} aria-hidden className="workspace-tab-dot" />
-            </>
-          ) : isChangesTab && hasChangeStats ? (
-            <span
-              className="workspace-tab-stats-compact"
-              role="img"
-              aria-label={[changeScopeLabel, changeChurnText].filter(Boolean).join(", ")}
-            >
-              <StatusDot
-                label={changeChurnText}
-                tone="neutral"
-                aria-hidden
-                className="self-center"
-              />
-            </span>
-          ) : null}
-          {itemId === "sessions" && workingSessionsBadge ? (
-            <>
-              <span className="workspace-tab-badge">{workingSessionsBadge}</span>
-              <StatusDot label={t("Working")} aria-hidden className="workspace-tab-dot" />
-            </>
-          ) : null}
-        </Tab>
-      </div>
-    );
+  const { workspaceTabItems, workspaceTabMenu } = useSidebarTabs({
+    workingSessionCount,
+    changeStats,
+    changeScope,
+    changeScopeLabel,
+    changesPath: lastSessionsOpen ? gitRoot : undefined,
+    onTabChange,
   });
 
   // Back/Forward and the sidebar toggle live in the window title bar; this row holds the
@@ -4031,7 +3473,7 @@ function SidebarComponent({
         event.preventDefault();
         sessionSearchRef.current?.expand();
       }}
-      ref={resize.setPaneRef}
+      ref={attachSidebarPane}
       data-side-pane="workspace"
       {...surfaceAttributes(
         { frame: "pane", edge: "right", variant: "workspace-panel" },
@@ -4384,6 +3826,7 @@ function SidebarComponent({
                           isSelected={selectedSessionIds.has(globalSessionKey(session))}
                           selectionMode={showBulkBar}
                           onLongPress={() => {
+                            // oxlint-disable-next-line react-hooks-js/refs -- Long press closes the menu and invalidates pending copy only after a user gesture.
                             closeSessionMenu();
                             selection.longPress(globalSessionKey(session));
                           }}
@@ -4688,28 +4131,10 @@ function SidebarComponent({
                 ]
           }
           onClose={closeSessionMenu}
-          onPick={
-            globalActionMenu
-              ? onSessionMenuPick
-              : (id) => {
-                  setGlobalSessionMenu(null);
-                  if (isProjectPasswordLocked(globalMenuSession.cwd)) return;
-                  if (id === "settle" || id === "archive" || id === "delete")
-                    void runGlobalSessionAction(globalMenuSession, id).catch(() => {});
-                }
-          }
+          onPick={globalActionMenu ? onSessionMenuPick : onPickCopySessionMenu}
         />
       ) : null}
-      {viewTabMenu && viewTabIndex >= 0 ? (
-        <ExplorerMenu
-          x={viewTabMenu.x}
-          y={viewTabMenu.y}
-          items={viewTabMenuItems}
-          ariaLabel={`${tabLabels[viewTabMenu.tabId]} tab actions`}
-          onPick={onViewTabMenuPick}
-          onClose={() => setViewTabMenu(null)}
-        />
-      ) : null}
+      {workspaceTabMenu}
       {folderMenu ? (
         <ExplorerMenu
           x={folderMenu.x}
@@ -4791,18 +4216,16 @@ function SidebarComponent({
             const { session, global } = linkingSession;
             if (!global) {
               const pending = onSetSessionLinkedWorkItem?.(session.id, item);
-              if (pending) void pending.catch(reportGlobalActionFailure);
+              if (pending) void pending.catch(onGlobalActionFailure);
             } else if (!isProjectPasswordLocked(session.cwd)) {
               if (isRemoteProjectPath(session.cwd))
                 void changeGlobalMetadata(session, { linkedWorkItem: item ?? null }).catch(
-                  reportGlobalActionFailure,
+                  onGlobalActionFailure,
                 );
               else {
                 const pending = onSetLocalSessionLinkedWorkItem?.(session.id, item);
                 if (pending)
-                  void pending
-                    .then(() => lastSessionsData?.refresh())
-                    .catch(reportGlobalActionFailure);
+                  void pending.then(() => lastSessionsData?.refresh()).catch(onGlobalActionFailure);
                 else lastSessionsData?.refresh();
               }
             }
@@ -4848,7 +4271,7 @@ function SidebarComponent({
       ) : null}
       {/* useDragResize owns the drag (Escape cancels), keys and double-click reset through sashProps. */}
       <Sash
-        {...resize.sashProps}
+        {...sashProps}
         label={t("Resize sidebar")}
         appearance="hidden"
         className="absolute inset-y-0 end-0"
@@ -4871,6 +4294,7 @@ function SidebarComponent({
           recoveryControl={recoveryControl}
           cwd={cwd}
           workingSessions={workingSessionsRail}
+          hasWaitingProjects={hasWaitingProjects}
           recents={visibleRecents}
           tabShown={open}
           inboxUnseen={inboxUnseen}
@@ -4903,7 +4327,7 @@ function SidebarComponent({
           onSelectAgent={onSelectAgent}
         />
       ) : null}
-      {railMounted.current && onSelectProject && onOpenProject ? (
+      {railMounted && onSelectProject && onOpenProject ? (
         <ProjectRail
           notificationTriggerRef={railVisible ? notificationTriggerRef : undefined}
           onOpenNoProject={onOpenNoProject}
@@ -4919,6 +4343,7 @@ function SidebarComponent({
           recents={recents}
           inboxUnseen={inboxUnseen}
           busyPaths={busyProjectPaths}
+          waitingPaths={waitingProjectPaths}
           liveAgents={liveAgents}
           activeSessionId={activeSessionId}
           onSelectAgent={onSelectAgent}
@@ -5035,6 +4460,7 @@ function SidebarComponent({
                 showLiveAgents={!(sidebarVisible || drawerRendered)}
                 recentSessions={recentSessions}
                 busyPaths={busyProjectPaths}
+                waitingPaths={waitingProjectPaths}
                 onOpenSettings={closeProjectNavigationThen(onOpenSettings)}
                 onSelectSettingsSection={onSelectSettingsSection}
                 onOpenNotificationSettings={onOpenNotificationSettings}
@@ -5068,6 +4494,7 @@ function SidebarComponent({
   );
 }
 
+// oxlint-disable-next-line bycoda/compiler-owns-memo -- equal parent props still run the Sidebar body with the compiler alone
 export const Sidebar = memo(SidebarComponent);
 
 /**
@@ -5298,6 +4725,7 @@ function CompactProjectRail({
   recoveryControl,
   cwd,
   workingSessions,
+  hasWaitingProjects,
   recents,
   tabShown,
   inboxUnseen,
@@ -5325,6 +4753,7 @@ function CompactProjectRail({
   cwd: string;
   /** The working count on the Workspace action, and the localized total it stands for. */
   workingSessions?: { badge: ReactNode; label: string };
+  hasWaitingProjects: boolean;
   recoveryControl?: ReactNode;
   notificationTriggerRef?: (element: HTMLSpanElement | null) => void;
   recents: RecentProject[];
@@ -5423,6 +4852,12 @@ function CompactProjectRail({
             label={t("Projects and groups")}
             icon={FolderTree}
             active={projectNavigationOpen}
+            badge={
+              hasWaitingProjects ? (
+                <Clock aria-hidden className="icon-xs text-(--color-active)" strokeWidth={1.75} />
+              ) : undefined
+            }
+            badgeLabel={hasWaitingProjects ? t("Waiting") : undefined}
             popup
             onClick={onOpenProjectNavigation}
           />
@@ -5751,47 +5186,6 @@ type FolderEntry = Extract<SessionListEntry, { kind: "folder" }>;
 
 /** Runs once in the commit that follows a session-list drop (see the layout effect in Sidebar). */
 let afterSessionListCommit: (() => void) | null = null;
-
-function folderMoveLabel(target: FolderMoveTarget): string {
-  switch (target.kind) {
-    case "into":
-      return t("Release to add to the folder");
-    case "beside":
-      return t("Release to move here");
-    case "pinned":
-      return t("Release to pin");
-    case "root":
-      return t("Release to move to the top level");
-  }
-}
-
-/**
- * Marks where a dragged folder would land with the shared indicator: a line before or after a
- * folder, a frame on the folder (or pinned) header it would nest into, and a refused frame on the
- * header it cannot go into. The top level has no row to mark, so only the badge says it.
- */
-function markFolderMoveTarget(
-  root: HTMLElement | null,
-  target: FolderMoveTarget | null,
-  allowed: boolean,
-) {
-  const folder =
-    root && target && "id" in target
-      ? ([...root.querySelectorAll<HTMLElement>("[data-session-folder]")].find(
-          (el) => el.dataset.sessionFolder === target.id,
-        ) ?? null)
-      : null;
-  const header = (scope: HTMLElement | null | undefined) =>
-    scope?.querySelector<HTMLElement>("[data-folder-row]") ?? null;
-  if (!root || !target) clearDropIndicator();
-  else if (!allowed) setDropIndicator(header(folder), "blocked");
-  else if (target.kind === "beside") setDropIndicator(folder, target.place);
-  else if (target.kind === "into") setDropIndicator(header(folder), "inside");
-  else if (target.kind === "pinned")
-    setDropIndicator(header(root.querySelector<HTMLElement>("[data-pinned-sessions]")), "inside");
-  else clearDropIndicator();
-}
-
 function sameDropTarget(a: SessionListDropTarget | null, b: SessionListDropTarget | null): boolean {
   if (!a || !b) return a === b;
   if (a.kind !== b.kind) return false;
@@ -5847,31 +5241,6 @@ const SESSION_PREFETCH_DELAY_MS = 120;
 
 /** The inline filter text, so rows can highlight what matched without threading a prop through every group. */
 const SessionSearchQueryContext = createContext("");
-
-/** Every session inside a group (or a subgroup of one) whose name matches the filter. */
-function sessionIdsInMatchingFolders(folders: SessionFolder[], query: string): Set<string> {
-  const ids = new Set<string>();
-  const prepared = prepareFuzzyQuery(query);
-  const childrenOf = new Map<string, SessionFolder[]>();
-  for (const folder of folders) {
-    if (folder.parentId) {
-      const siblings = childrenOf.get(folder.parentId);
-      if (siblings) siblings.push(folder);
-      else childrenOf.set(folder.parentId, [folder]);
-    }
-  }
-  const addAll = (folder: SessionFolder, seen: Set<string>) => {
-    if (seen.has(folder.id)) return;
-    seen.add(folder.id);
-    for (const id of folder.sessionIds) ids.add(id);
-    for (const child of childrenOf.get(folder.id) ?? []) addAll(child, seen);
-  };
-  for (const folder of folders) {
-    if (fuzzyIncludes(prepared, folder.name)) addAll(folder, new Set());
-  }
-  return ids;
-}
-
 /** Plain text with the characters the inline session filter matched accented. */
 function SessionSearchText({ text }: { text: string }) {
   const query = useContext(SessionSearchQueryContext);
@@ -5891,6 +5260,9 @@ const YIELD_WIDTH = [
   "pointer-fine:w-20",
 ];
 
+// Rows are built inside SessionListWindow's render callback, which the compiler does not memoize,
+// so without this every visible card re-runs whenever the row renderer changes.
+// oxlint-disable-next-line bycoda/compiler-owns-memo -- rows come from a render callback the compiler does not memoize
 const SessionCard = memo(function SessionCard({
   remoteMachineName,
   copyMachine,
@@ -7258,26 +6630,5 @@ function SessionRenameRow({
       />
       {error ? <InlineError details={error}>{t("Could not rename session")}</InlineError> : null}
     </div>
-  );
-}
-
-function SidebarDiffStat({ additions, deletions }: { additions: number; deletions: number }) {
-  if (additions <= 0 && deletions <= 0) return null;
-
-  return (
-    <ScrollArea
-      as="span"
-      axis="x"
-      scrollbar="hidden"
-      className="flex h-full w-full min-w-0 items-center [justify-content:safe_center] overscroll-contain"
-    >
-      <DiffStat
-        additions={additions}
-        deletions={deletions}
-        size="micro"
-        weight="medium"
-        className="font-sans"
-      />
-    </ScrollArea>
   );
 }

@@ -26,6 +26,7 @@ it.each(["focus", "visibilitychange"])("revalidates indexes after %s", async (ev
   const changed = [...files, { name: "new.ts", relative: "new.ts", path: "/repo/new.ts" }];
   list.mockResolvedValue(changed);
   (event === "focus" ? window : document).dispatchEvent(new Event(event));
+  if (event === "focus") await vi.advanceTimersToNextFrame();
   expect(peekProjectFiles("/repo/first")).toBeNull();
   await vi.runAllTimersAsync();
   expect(peekProjectFiles("/repo/second")).toBe(changed);

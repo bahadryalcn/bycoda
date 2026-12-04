@@ -143,7 +143,7 @@ import { saveVoiceTurnEndChoice, voiceTurnChoiceFailedText } from "../model/voic
 import { createVoiceController } from "../model/voiceController";
 import { converseWithAssistant } from "../model/voiceAssistant";
 import { voiceTools } from "../model/realtimeVoice";
-import { installVoiceApprovalPort } from "./companion/voiceApprovalPort";
+import { installVoiceApprovalPort, useVoiceApprovals } from "./companion/voiceApprovalPort";
 import { voiceJobReceipt, voiceJobsAcceptedSpeech } from "../model/voiceJobReceipt";
 import {
   voiceTurnProjectPaths,
@@ -4413,6 +4413,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       )
     : [];
   // The overlay window mirrors the same call and owner-wait status.
+  const approvals = useVoiceApprovals(visibleToolActivities);
   const statusText = voiceStatusText({
     status,
     muted,
@@ -4564,13 +4565,13 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
   useVoiceOverlayHost({
     detached: open && detached,
     level: audioLevel,
+    outputLevel,
     state: {
       status,
       visualState,
       statusText,
       title: `${identity.title} · ${scopeTitle}`,
-      name: identity.name,
-      avatar: assistantSnapshot?.profile.avatar,
+      face: settings.speakingFace ?? true,
       chatTurns,
       choice: bodyVisible ? choice : null,
       jobReview: jobReviewVisible ? jobReview : null,
@@ -4578,6 +4579,7 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       speakerMuted,
       working: Boolean(target?.busy),
       workingStatus: sessionStatusText,
+      waitingApproval: approvals.waiting,
       activity: visibleToolActivities.map((entry) => ({
         ...entry,
         elapsedMs: entry.elapsedMs ?? elapsedSince(entry.startedAt),
@@ -4592,6 +4594,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
       manualTurnEnd: settings.manualTurnEnd === true,
     },
     onCommand: onOverlayCommand,
+    onReviewApproval: (id) => {
+      if (approvals.present(id)) dock();
+    },
     onChoice: (id, reply) => {
       if (pendingChoice.current?.choice.id === id) answerChoice(reply);
     },
@@ -4809,6 +4814,9 @@ export function VoiceCompanion(props: VoiceCompanionProps & { wakeControls?: Voi
         globalScope={globalScope}
         canDetach={canDetach && !fullScreen}
         toolActivities={visibleToolActivities}
+        onReviewApproval={
+          approvals.waiting ? () => approvals.present(approvals.waiting!) : undefined
+        }
         hasWork={visibleWork.length > 0}
         voiceWork={
           <VoiceWorkList

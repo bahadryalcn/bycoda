@@ -291,13 +291,11 @@ export function createTauriHostConnection(
       if (requestOptions.responseTimeoutMs !== undefined)
         responseTimeoutSchema.parse(requestOptions.responseTimeoutMs);
       try {
-        return JsonValueSchema.parse(
-          await invoke<unknown>("host_connection_bulk", {
-            machineId,
-            descriptor: parsed,
-            ...requestOptions,
-          }),
-        );
+        return await invoke<unknown>("host_connection_bulk", {
+          machineId,
+          descriptor: parsed,
+          ...requestOptions,
+        });
       } catch (error) {
         throw normalizeNativeHostFailure(error);
       }

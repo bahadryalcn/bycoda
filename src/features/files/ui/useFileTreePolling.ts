@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { useEffect, useRef } from "react";
 import { REMOTE_PATH_PREFIX } from "../../../shared/lib/remotePaths";
 import { remotePollDue } from "../../connections/public/remoteHealth";
@@ -13,12 +14,10 @@ export function useFileTreePolling(cwd: string, visible: boolean) {
       if (!document.hidden && readMachineAvailability(cwd).available)
         notifyDirsChanged(cwd, true, true);
     };
-    window.addEventListener("focus", onResume);
-    document.addEventListener("visibilitychange", onResume);
+    const stopAppForeground = subscribeAppForeground(onResume);
     return () => {
       unsub();
-      window.removeEventListener("focus", onResume);
-      document.removeEventListener("visibilitychange", onResume);
+      stopAppForeground();
     };
   }, [cwd]);
 

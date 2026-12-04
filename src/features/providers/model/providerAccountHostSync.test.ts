@@ -208,9 +208,13 @@ it("reads nothing while hidden and catches up on visibility and focus", async ()
   document.dispatchEvent(new Event("visibilitychange"));
   await flush();
   expect(hostReads()).toBe(1);
+  // Past the resume window, so the focus is not treated as part of showing the window.
+  await vi.advanceTimersByTimeAsync(300);
+  const shown = hostReads();
   window.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersToNextFrame();
   await flush();
-  expect(hostReads()).toBe(2);
+  expect(hostReads()).toBe(shown + 1);
 });
 
 it("stops reading after the sync is stopped", async () => {

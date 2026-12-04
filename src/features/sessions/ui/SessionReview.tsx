@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { LoadingText } from "../../../shared/ui/LoadingText";
 import { Tooltip } from "../../../shared/ui/Tooltip";
 import { DiffStat } from "../../../shared/ui/DiffStat";
@@ -223,14 +224,12 @@ function SessionReviewContent({
     const onResume = () => {
       if (filesRef.current.length > 0) schedule();
     };
-    window.addEventListener("focus", onResume);
-    document.addEventListener("visibilitychange", onResume);
+    const stopAppForeground = subscribeAppForeground(onResume);
     return () => {
       active = false;
       request.current += 1;
       if (timer != null) window.clearTimeout(timer);
-      window.removeEventListener("focus", onResume);
-      document.removeEventListener("visibilitychange", onResume);
+      stopAppForeground();
       unsubReview();
       unsubGit();
     };

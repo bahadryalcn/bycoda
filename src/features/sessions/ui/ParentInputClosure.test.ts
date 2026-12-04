@@ -155,12 +155,7 @@ afterEach(async () => {
 
 async function chooseUpload() {
   await act(async () =>
-    document.body.querySelector<HTMLButtonElement>('[aria-label="Add files or skills"]')!.click(),
-  );
-  await act(async () =>
-    [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
-      .find((item) => item.textContent?.includes("Upload file"))!
-      .click(),
+    document.body.querySelector<HTMLButtonElement>('[aria-label="Upload file"]')!.click(),
   );
 }
 
@@ -236,7 +231,7 @@ it("gates real queue save and picker admission while Escape/cancel remains usabl
       }),
     ),
   );
-  const add = document.body.querySelector<HTMLButtonElement>('[aria-label="Add files or skills"]')!;
+  const add = document.body.querySelector<HTMLButtonElement>('[aria-label="Upload file"]')!;
   expect(add.disabled || add.getAttribute("aria-disabled") === "true").toBe(true);
   await act(async () => add.click());
   expect(document.body.querySelector('[role="menuitem"]')).toBeNull();
@@ -479,12 +474,8 @@ it("keeps the real Raw attachment bridge owned until its Native draft ACK, beyon
   settleJobs.push(finishAck, () => finishPicker?.([]));
   await composer();
   await act(async () =>
-    container.querySelector<HTMLButtonElement>('button[aria-label="Add files or skills"]')!.click(),
+    container.querySelector<HTMLButtonElement>('button[aria-label="Upload file"]')!.click(),
   );
-  const upload = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-    button.textContent?.includes("Upload file"),
-  )!;
-  await act(async () => upload.click());
   const first = await closeInputs();
   hold = true;
   await act(async () =>
@@ -737,12 +728,8 @@ async function acceptedFileSend() {
   );
   settleJobs.push(() => finish?.([]));
   await act(async () =>
-    container.querySelector<HTMLButtonElement>('button[aria-label="Add files or skills"]')!.click(),
+    container.querySelector<HTMLButtonElement>('button[aria-label="Upload file"]')!.click(),
   );
-  const upload = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-    button.textContent?.includes("Upload file"),
-  )!;
-  await act(async () => upload.click());
   const field = container.querySelector("textarea")!;
   await act(async () =>
     field.dispatchEvent(

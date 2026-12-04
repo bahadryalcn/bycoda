@@ -26,17 +26,31 @@ type Target = { kind: TargetKind; value: string; bounds: Bounds[] };
 type Geometry = { parent: HTMLElement; targets: Target[] };
 type Selected = { target: Target; anchor: HTMLElement; key: string };
 
-function readGeometry(paint: HTMLElement, input: HTMLTextAreaElement): Geometry | null {
+const REFERENCE = "[data-composer-reference]";
+
+/** Walking every ancestor's style is costly; a zoom change also changes this box ratio. */
+type ZoomCache = { key: string; zoom: number };
+
+function readGeometry(
+  paint: HTMLElement,
+  input: HTMLTextAreaElement,
+  cache: ZoomCache,
+): Geometry | null {
   const parent = input.parentElement;
-  if (!parent) return null;
-  const zoom = cumulativeCssZoom(parent);
+  // A draft without references needs no layout reads at all.
+  if (!parent || !paint.querySelector(REFERENCE)) return null;
   const origin = parent.getBoundingClientRect();
+  const key = `${origin.width}:${parent.offsetWidth}`;
+  if (cache.key !== key) {
+    cache.key = key;
+    cache.zoom = cumulativeCssZoom(parent);
+  }
+  const { zoom } = cache;
   const viewport = input.getBoundingClientRect();
-  const selector = "[data-composer-reference]";
   const targets: Target[] = [];
-  for (const node of paint.querySelectorAll<HTMLElement>(selector)) {
+  for (const node of paint.querySelectorAll<HTMLElement>(REFERENCE)) {
     // Markdown links can enclose a separately formatted URL. One action owns the whole link.
-    if (node.parentElement?.closest(selector)) continue;
+    if (node.parentElement?.closest(REFERENCE)) continue;
     const kind = node.dataset.composerReference as TargetKind;
     const value = node.dataset.referenceValue;
     if (!value) continue;
@@ -88,12 +102,19 @@ export function ComposerReferenceActions({
     const scroll = mirror?.parentElement;
     if (!input || !mirror || !scroll) return;
     let last = "";
-    const sync = () => {
-      const next = readGeometry(mirror, input);
+    let frame = 0;
+    const zoom: ZoomCache = { key: "", zoom: 1 };
+    const measure = () => {
+      frame = 0;
+      const next = readGeometry(mirror, input, zoom);
       const key = JSON.stringify(next?.targets);
       if (last === key) return;
       last = key;
       setGeometry(next);
+    };
+    // One measurement per frame, however many mutations and scrolls arrive.
+    const sync = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
     };
     const observer = new MutationObserver(sync);
     observer.observe(mirror, {
@@ -103,9 +124,14 @@ export function ComposerReferenceActions({
       characterData: true,
     });
     scroll.addEventListener("scroll", sync, { passive: true });
-    const stopResize = observeResize(input, sync);
-    sync();
+    // A resize is already delivered once per frame, after layout; waiting another would lag.
+    const stopResize = observeResize(input, () => {
+      cancelAnimationFrame(frame);
+      measure();
+    });
+    measure();
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       scroll.removeEventListener("scroll", sync);
       stopResize();

@@ -364,7 +364,10 @@ it("refreshes only matching native source events, with visible bounded fallback"
   await emit("s1");
   expect(mocks.list).toHaveBeenCalledTimes(2);
   Object.defineProperty(document, "hidden", { configurable: true, value: false });
-  await act(async () => document.dispatchEvent(new Event("visibilitychange")));
+  await act(async () => {
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersToNextFrame();
+  });
   expect(mocks.list).toHaveBeenCalledTimes(3);
 });
 

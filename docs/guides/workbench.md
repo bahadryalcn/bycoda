@@ -386,6 +386,9 @@ the list across both machines, and a locked copy adds nothing to the list, its c
 keyboard steps.
 Once the remote workspace is available, its header opens the workspace on its owning machine.
 Activity sits below the project list and starts collapsed. Its header shows activity counts.
+Projects with a waiting conversation show a clock on the project row. A collapsed group
+shows the clock for the projects inside it. In the compact rail, the **Projects and groups**
+button also shows a clock. Waiting stays visible while another conversation is working.
 Expanding it leaves the project list scrollable. Recent rows under **All sessions**
 open conversations. The combined list has its own row actions.
 Crew Start stays at the right edge, with options to its left.

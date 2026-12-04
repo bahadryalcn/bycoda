@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { useCallback, useSyncExternalStore } from "react";
 import { createStore } from "../../../shared/lib/store";
 import {
@@ -33,6 +34,7 @@ type Entry = {
   timer: ReturnType<typeof setTimeout> | null;
   unsubscribeGit: (() => void) | null;
   onResume: (() => void) | null;
+  stopForeground: (() => void) | null;
   onGitChanged: (() => void) | null;
 };
 
@@ -76,6 +78,7 @@ function entryFor(cwd: string): Entry {
     timer: null,
     unsubscribeGit: null,
     onResume: null,
+    stopForeground: null,
     onGitChanged: null,
   };
   entries.set(cwd, entry);
@@ -211,7 +214,7 @@ function start(entry: Entry) {
     if (cached) applyProjectIndexStats(entry.cwd, cached.value, cached.at);
     else requestLoad(entry, true, hint?.refresh);
   };
-  window.addEventListener("focus", entry.onResume);
+  entry.stopForeground = subscribeAppForeground(entry.onResume);
   document.addEventListener("visibilitychange", entry.onResume);
   entry.unsubscribeGit = subscribeGitChanged(entry.onGitChanged, { cwd: entry.cwd });
   requestLoad(entry);
@@ -222,7 +225,8 @@ function stop(entry: Entry) {
   if (entry.timer !== null) clearTimeout(entry.timer);
   entry.timer = null;
   if (entry.onResume) {
-    window.removeEventListener("focus", entry.onResume);
+    entry.stopForeground?.();
+    entry.stopForeground = null;
     document.removeEventListener("visibilitychange", entry.onResume);
   }
   entry.unsubscribeGit?.();

@@ -26,6 +26,7 @@ import "./compact-navigation.css";
 
 // Browser-local fixture only. Actions record selections; no Host, filesystem or provider writes.
 const railPolish = new URLSearchParams(location.search).has("railPolish");
+const waitingRail = new URLSearchParams(location.search).has("waitingRail");
 const projects = [
   "/fixture/bycoda",
   "/fixture/mobile",
@@ -34,7 +35,7 @@ const projects = [
 ];
 if (new URLSearchParams(location.search).has("railPolish")) savePinnedProjects([projects[2]]);
 saveProjectGroups([
-  { id: "product", name: "Product team", collapsed: false },
+  { id: "product", name: "Product team", collapsed: waitingRail },
   ...(railPolish
     ? [
         {
@@ -251,6 +252,8 @@ function Fixture() {
           lastSessionsOpen={lastSessionsHeader && !projectHeader}
           sessions={history}
           liveAgents={railAgents}
+          busyProjectPaths={waitingRail ? [projects[0], projects[2]] : undefined}
+          waitingProjectPaths={waitingRail ? [projects[1], projects[2]] : undefined}
           recentSessions={
             railPolish
               ? {

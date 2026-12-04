@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useSyncExternalStore, type MutableRefObject } from "react";
 import { t } from "../../../shared/i18n";
@@ -971,7 +972,7 @@ export function useSharedLocalQueues(
       if (!document.hidden) onCatchUp();
     };
     document.addEventListener("visibilitychange", onVisible);
-    window.addEventListener("focus", onCatchUp);
+    const stopAppForeground = subscribeAppForeground(onCatchUp);
     window.addEventListener(LOCAL_HOST_REACHABLE_EVENT, onCatchUp);
     // A local queue edit, a turn that settled or started, or a conversation the
     // host took over: the session changed, so the dispatcher looks at its queue.
@@ -1012,7 +1013,7 @@ export function useSharedLocalQueues(
       runTick = undefined;
       windowSessions = undefined;
       document.removeEventListener("visibilitychange", onVisible);
-      window.removeEventListener("focus", onCatchUp);
+      stopAppForeground();
       window.removeEventListener(LOCAL_HOST_REACHABLE_EVENT, onCatchUp);
       for (const id of owned) localQueues.delete(id);
       notifyQueues();

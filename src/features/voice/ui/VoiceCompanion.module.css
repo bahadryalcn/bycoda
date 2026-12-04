@@ -77,19 +77,6 @@
     [question] auto [controls] auto minmax(0, 1fr);
   isolation: isolate;
 }
-.stageLight {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  inline-size: 100%;
-  block-size: 100%;
-  pointer-events: none;
-}
-@media (forced-colors: active) {
-  .stageLight {
-    visibility: hidden;
-  }
-}
 .panel:not([data-full-screen]):has(> .body[data-call-stage]) > .header {
   grid-row: header;
 }

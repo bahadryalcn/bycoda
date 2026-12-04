@@ -118,6 +118,20 @@ export function workingProjectPaths(agents: readonly LiveAgent[]): string[] {
   ];
 }
 
+/** Projects with a chat waiting on delegated tasks or a wake source. */
+export function waitingProjectPaths(agents: readonly LiveAgent[]): string[] {
+  return [
+    ...new Set(
+      agents
+        .filter(
+          (agent) =>
+            agent.waiting && !agent.done && !agent.needsApproval && !agent.issue && agent.cwd,
+        )
+        .map((agent) => agent.cwd),
+    ),
+  ];
+}
+
 function toLiveAgent(
   session: Session,
   unseenFinished: boolean,

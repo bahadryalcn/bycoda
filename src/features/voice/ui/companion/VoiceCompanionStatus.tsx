@@ -45,7 +45,7 @@ export function VoiceCompanionStatus({
   statusError?: boolean;
   /** The open full-screen drawer, which can cover the orb. */
   drawer?: string;
-  onStopWork: () => void;
+  onStopWork?: () => void;
 }) {
   const work = working ? sessionStatusText : "";
   return (
@@ -71,7 +71,7 @@ export function VoiceCompanionStatus({
               truncate={!fullScreen && !statusError}
               text={statusText}
             />
-            {working && (
+            {working && onStopWork && (
               <Button
                 iconOnly
                 size="sm"

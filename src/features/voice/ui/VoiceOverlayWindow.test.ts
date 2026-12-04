@@ -90,7 +90,11 @@ it("shares the expanded voice core and conversation while preserving header keyb
     ],
     transcript: "Do not duplicate this snapshot",
   });
-  expect(host.querySelectorAll("[data-spoke]")).toHaveLength(40);
+  expect(host.querySelector('[data-call-art="orb"][data-state="listening"]')).not.toBeNull();
+  expect(host.querySelector('[data-call-art="backdrop"]')).not.toBeNull();
+  expect(host.querySelectorAll('[role="listitem"]')).toHaveLength(0);
+  expect(host.textContent).toContain("Latest question");
+  act(() => host.querySelector<HTMLButtonElement>('button[aria-label="Conversation"]')?.click());
   // The native window is transparent, so the panel must paint an opaque floating fill:
   // the card fill is transparent on most canvases and let the desktop show through.
   expect(host.querySelector("main")?.getAttribute("data-surface-variant")).toBe("floating");
@@ -119,6 +123,24 @@ it("shares the expanded voice core and conversation while preserving header keyb
   expect(host.querySelector('[data-state="connected"]')).not.toBeNull();
   expect(host.textContent).toContain("Connected · Microphone off");
   expect(host.querySelectorAll('[role="listitem"]')).toHaveLength(0);
+});
+
+it("reveals the waiting approval from compact mode and returns to its owner", async () => {
+  const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
+  const { emitTo } = await import("@tauri-apps/api/event");
+  saveVoiceSettings({ ...loadVoiceSettings(), compact: true });
+  await act(async () => root.render(createElement(VoiceOverlayWindow, { owner: "main" })));
+  await show({ waitingApproval: "approval-a" });
+  expect(host.querySelector("main")?.hasAttribute("data-compact")).toBe(false);
+  const review = [...host.querySelectorAll("button")].find(
+    (button) => button.textContent === "Review",
+  );
+  expect(review).toBeDefined();
+  await act(async () => review?.click());
+  expect(calls.some(({ cmd }) => cmd === "voice_overlay_show_owner")).toBe(true);
+  expect(emitTo).toHaveBeenCalledWith("main", "voice_overlay_review_approval", "approval-a");
+  await show({ waitingApproval: undefined });
+  expect(host.querySelector("main")?.hasAttribute("data-compact")).toBe(true);
 });
 
 it("opens a question beside the detached companion on the side with room", async () => {

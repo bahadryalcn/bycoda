@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { CheckoutCache } from "../model/checkoutCache";
 import { useCallback, useSyncExternalStore } from "react";
 import { createStore } from "../../../shared/lib/store";
@@ -56,6 +57,7 @@ type Entry = {
   unsubscribeGit: (() => void) | null;
   unsubscribeDirs: (() => void) | null;
   onResume: (() => void) | null;
+  stopForeground: (() => void) | null;
 };
 
 const entries = new CheckoutCache<string, Entry>(
@@ -75,6 +77,7 @@ function entryFor(cwd: string): Entry {
     unsubscribeGit: null,
     unsubscribeDirs: null,
     onResume: null,
+    stopForeground: null,
   };
   entries.set(cwd, entry);
   return entry;
@@ -162,7 +165,7 @@ function start(entry: Entry) {
   entry.onResume = () => {
     if (!document.hidden) void load(entry, true, GIT_PANEL_FOCUS_FRESH_MS);
   };
-  window.addEventListener("focus", entry.onResume);
+  entry.stopForeground = subscribeAppForeground(entry.onResume);
   document.addEventListener("visibilitychange", entry.onResume);
   entry.unsubscribeGit = subscribeGitChanged(changed, { cwd: entry.cwd });
   // The explorer's own remote refresh fires this every few seconds; skip it
@@ -174,7 +177,8 @@ function start(entry: Entry) {
 
 function stop(entry: Entry) {
   if (entry.onResume) {
-    window.removeEventListener("focus", entry.onResume);
+    entry.stopForeground?.();
+    entry.stopForeground = null;
     document.removeEventListener("visibilitychange", entry.onResume);
   }
   entry.unsubscribeGit?.();

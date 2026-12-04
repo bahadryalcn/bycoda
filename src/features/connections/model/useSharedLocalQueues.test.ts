@@ -932,6 +932,7 @@ it("catches up the interactive queues on focus and when the window is shown agai
   await mount();
   const base = hostCalls(".get");
   window.dispatchEvent(new Event("focus"));
+  await act(async () => void (await vi.advanceTimersToNextFrame()));
   await flush();
   const focused = hostCalls(".get");
   expect(focused).toBeGreaterThan(base);

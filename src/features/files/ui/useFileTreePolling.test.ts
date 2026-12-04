@@ -41,14 +41,19 @@ function Tree() {
   return null;
 }
 
+const focusWindow = async () => {
+  window.dispatchEvent(new Event("focus"));
+  await new Promise((resolve) => requestAnimationFrame(resolve));
+};
+
 it("re-lists a retained tree on return only while its machine can be asked", async () => {
   await act(async () => root.render(createElement(Tree)));
   recordRemoteConnection("env", "Machine is unreachable");
 
-  window.dispatchEvent(new Event("focus"));
+  await focusWindow();
   expect(notifyDirsChanged).not.toHaveBeenCalled();
 
   recordRemoteConnection("env");
-  window.dispatchEvent(new Event("focus"));
+  await focusWindow();
   expect(notifyDirsChanged).toHaveBeenCalledWith(CWD, true, true);
 });

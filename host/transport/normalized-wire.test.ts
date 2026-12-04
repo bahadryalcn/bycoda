@@ -61,3 +61,7 @@ it("captures a private wire copy before later source mutation", () => {
   expect(capture.wire).toEqual({ nested: { value: "original" } });
   expect(JSON.parse(capture.serialized)).toEqual(capture.wire);
 });
+
+it("rejects an omitted root at the JSON capture boundary", () => {
+  expect(() => normalizeJsonWire({ toJSON: () => undefined })).toThrow("JSON value was omitted.");
+});

@@ -7950,8 +7950,8 @@ struct GitSyncKey {
 }
 
 /// Modification times of what a fetch, push or remote edit writes, plus the
-/// count and newest time of the loose remote-tracking refs.
-type GitRefsStamp = Option<([Option<SystemTime>; 3], usize, Option<SystemTime>)>;
+/// times of every directory under the remote-tracking refs.
+type GitRefsStamp = Option<([Option<SystemTime>; 4], Vec<(PathBuf, Option<SystemTime>)>)>;
 
 fn git_refs_stamp(root: &Path) -> GitRefsStamp {
     let git_dir = find_git_dir(root)?;
@@ -7965,31 +7965,34 @@ fn git_refs_stamp(root: &Path) -> GitRefsStamp {
             .and_then(|meta| meta.modified())
             .ok()
     };
-    let mut count = 0usize;
-    let mut newest = None;
-    let mut pending = vec![common.join("refs").join("remotes")];
+    // Git rewrites a loose ref by renaming `<ref>.lock` over it, which moves its directory's
+    // mtime, so directory times alone see every ref update without a stat per ref file.
+    let remotes = common.join("refs").join("remotes");
+    let mut remote_dirs = Vec::new();
+    let mut pending = vec![remotes.clone()];
     while let Some(dir) = pending.pop() {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             continue;
         };
         for entry in entries.flatten() {
-            let Ok(meta) = entry.metadata() else { continue };
-            if meta.is_dir() {
-                pending.push(entry.path());
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
                 continue;
             }
-            count += 1;
-            newest = newest.max(meta.modified().ok());
+            let path = entry.path();
+            let modified = entry.metadata().ok().and_then(|meta| meta.modified().ok());
+            pending.push(path.clone());
+            remote_dirs.push((path, modified));
         }
     }
+    remote_dirs.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     Some((
         [
             modified(common.join("packed-refs")),
             modified(common.join("config")),
             modified(git_dir.join("FETCH_HEAD")),
+            modified(remotes),
         ],
-        count,
-        newest,
+        remote_dirs,
     ))
 }
 
@@ -8036,18 +8039,10 @@ fn git_sync_uncached(root: &Path, status: &StatusSnapshot) -> GitSync {
         (Some(remote), Some(branch)) => Some(format!("{remote}/{branch}")),
         _ => None,
     };
-    let (ahead, behind) = if let Some(counts) = status.ahead_behind {
-        counts
-    } else if let Some(base) = default_ref.as_deref() {
-        git_ahead_behind(root, base)
-    } else {
-        (0, 0)
-    };
-    let ahead_of_default = if let Some(base) = default_ref.as_deref() {
-        git_ahead_behind(root, base).0
-    } else {
-        ahead
-    };
+    let ((ahead, behind), ahead_of_default) =
+        sync_counts(status.ahead_behind, default_ref.as_deref(), |base| {
+            git_ahead_behind(root, base)
+        });
     let head_pushed = git_stdout(
         root,
         &[
@@ -8068,6 +8063,16 @@ fn git_sync_uncached(root: &Path, status: &StatusSnapshot) -> GitSync {
         ahead_of_default,
         head_pushed,
     }
+}
+
+fn sync_counts(
+    upstream: Option<(i64, i64)>,
+    default_ref: Option<&str>,
+    query: impl FnOnce(&str) -> (i64, i64),
+) -> ((i64, i64), i64) {
+    let default_counts = default_ref.map(query);
+    let counts = upstream.or(default_counts).unwrap_or((0, 0));
+    (counts, default_counts.map_or(counts.0, |value| value.0))
 }
 
 fn git_remote_name(root: &Path) -> Option<String> {
@@ -12433,6 +12438,35 @@ mod tests {
         assert_eq!(range.base, "main");
         assert_eq!(range.head, "feature");
         assert!(range.commit_summary.contains("feature work"));
+    }
+
+    #[test]
+    fn git_refs_stamp_sees_nested_ref_renames_without_reading_ref_files() {
+        let repo = tmp("git-ref-stamp");
+        assert!(init_git_commit(&repo.0, &[("a.txt", "alpha\n")]));
+        let nested = repo.0.join(".git/refs/remotes/origin");
+        std::fs::create_dir_all(&nested).unwrap();
+        // A ref update the way Git writes it (lock file renamed over the ref) in a nested folder.
+        let feature = nested.join("feature");
+        std::fs::create_dir_all(&feature).unwrap();
+        let before = git_refs_stamp(&repo.0);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(feature.join("x.lock"), "third").unwrap();
+        // ast-grep-ignore: rust-rename-without-fsync -- Temporary test refs only exercise directory change detection.
+        std::fs::rename(feature.join("x.lock"), feature.join("x")).unwrap();
+        assert_ne!(git_refs_stamp(&repo.0), before);
+    }
+
+    #[test]
+    fn sync_counts_query_default_once_without_upstream() {
+        let mut calls = 0;
+        let result = sync_counts(None, Some("origin/main"), |base| {
+            calls += 1;
+            assert_eq!(base, "origin/main");
+            (3, 2)
+        });
+        assert_eq!(result, ((3, 2), 3));
+        assert_eq!(calls, 1);
     }
 
     #[test]

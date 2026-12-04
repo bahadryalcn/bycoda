@@ -5,7 +5,7 @@ export function isFenceBlock(content: string): boolean {
   return /^ {0,3}(?:`{3,}|~{3,})/.test(content);
 }
 
-// Inputs parsed whole: footnote definitions, reference definitions and CR line ends.
+// Inputs parsed whole: footnote definitions and reference definitions.
 // The footnote test is Streamdown's own: `[^label]:` anywhere, so a definition nested
 // in a quote or list item counts too.
 const FOOTNOTE_DEFINITION = /\[\^[\w-]{1,200}\]:/;
@@ -19,8 +19,8 @@ const STREAMS_MAX = 32;
 const FOOTNOTE_WINDOW = 210;
 
 /**
- * The last parse of one stream. `plain` means the input has no footnote definition,
- * reference definition or CR, so the incremental path may extend it.
+ * The last parse of one stream. `plain` means the input has no footnote definition
+ * or reference definition, so the incremental path may extend it.
  */
 type Stream = { input: string; blocks: string[]; plain: boolean };
 
@@ -32,9 +32,7 @@ type Stream = { input: string; blocks: string[]; plain: boolean };
 const streams = new Map<string, Stream>();
 
 function isPlain(text: string): boolean {
-  return (
-    !text.includes("\r") && !FOOTNOTE_DEFINITION.test(text) && !REFERENCE_DEFINITION.test(text)
-  );
+  return !FOOTNOTE_DEFINITION.test(text) && !REFERENCE_DEFINITION.test(text);
 }
 
 /**
@@ -57,13 +55,13 @@ export function splitMarkdownBlocks(text: string): string[] {
     blocks.push(text.slice(offset, offset + block.length));
     offset += block.length;
   }
-  // Blocks are slices of their input except after CR normalisation; keep Streamdown's split then.
+  // Blocks are slices of their input except after CR normalisation (a direct caller's CRLF
+  // input); keep Streamdown's split then.
   return offset === text.length ? blocks : [...parseMarkdownIntoBlocks(text)];
 }
 
 /** Whether `previous.input + appended` is still plain; scans only what a match can cross. */
 function staysPlain(previous: Stream, appended: string): boolean {
-  if (appended.includes("\r")) return false;
   if (FOOTNOTE_DEFINITION.test(previous.input.slice(-FOOTNOTE_WINDOW) + appended)) return false;
   // A reference label cannot contain "]", so a match crossing the old text starts after the
   // "]" before the last one (the last "]" may be the label's end with its ":" appended).
@@ -144,7 +142,10 @@ function extendBlocks(previous: Stream, text: string): string[] | undefined {
  * The same blocks as `splitMarkdownBlocks(text)`. When `stream` names a growing
  * text, the blocks that are provably unchanged are kept and only the rest is lexed.
  */
-export function markdownBlocks(text: string, stream?: string): string[] {
+export function markdownBlocks(source: string, stream?: string): string[] {
+  // Streamdown's blocks have LF line ends anyway; normalising first keeps CRLF replies on
+  // the incremental path. A trailing "\r" and a later "\r\n" give the same prefix.
+  const text = source.includes("\r") ? source.replace(/\r\n?/g, "\n") : source;
   const previous = stream === undefined ? undefined : streams.get(stream);
   let plain = false;
   let blocks: string[] | undefined;

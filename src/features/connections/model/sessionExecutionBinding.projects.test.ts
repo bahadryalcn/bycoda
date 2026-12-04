@@ -65,3 +65,26 @@ it("keeps an acknowledged session on its recorded project until the Host lists i
   });
   expect(binding.hostSessionBinding(saved)).toMatchObject({ projectId: "second", created: true });
 });
+
+it("re-saving the same owner neither notifies subscribers nor copies the session", async () => {
+  const { binding } = await load();
+  const owner = {
+    kind: "local-host" as const,
+    machineId: "m",
+    environmentId: "e",
+    projectId: "second",
+    sessionId: "sent",
+    authorityGeneration: 2,
+    created: true,
+  };
+  const listener = vi.fn();
+  binding.subscribeHostSessionBindings(listener);
+  const saved = binding.saveHostSessionBinding({ id: "sent", cwd: "G:/work/App" } as never, owner);
+  expect(listener).toHaveBeenCalledTimes(1);
+  const revision = binding.hostSessionBindingRevision();
+  expect(binding.saveHostSessionBinding(saved, { ...owner })).toBe(saved);
+  expect(listener).toHaveBeenCalledTimes(1);
+  expect(binding.hostSessionBindingRevision()).toBe(revision);
+  binding.saveHostSessionBinding(saved, { ...owner, authorityGeneration: 3 });
+  expect(listener).toHaveBeenCalledTimes(2);
+});

@@ -53,6 +53,9 @@ export async function createSessionListRuntime(
     get projectChangeSnapshot() {
       return projectChangeSnapshot;
     },
+    get unsubscribeCrewRuns() {
+      return unsubscribeCrewRuns;
+    },
   });
 
   const sessionListEpoch = randomUUID();
@@ -252,8 +255,7 @@ export async function createSessionListRuntime(
       const ids = [projectId, ...(siblingIds ?? (await siblingProjectIds(project)))];
       const [summaries, crews] = await Promise.all([
         Promise.all(ids.map((id) => store.summaries(id))),
-        // Read with the list, so a new crew assignment shows on the next rebuild (a session
-        // change or the PROJECT_LIST_SAFETY_MS refresh), like branch names.
+        // A committed crew run change evicts the cached list before the project stream reloads.
         store.readScope(() => crewSessionRuns(store, projectId)),
       ]);
       return { folderSessions: summaries.flat(), crews };
@@ -333,6 +335,9 @@ export async function createSessionListRuntime(
       promise: Promise<{ etag: string; list: HostSessionSummary[]; bytes: number }>;
     }
   >();
+  const unsubscribeCrewRuns = dependencies.engine.store.db.subscribeMutationTopics((topics) => {
+    if (topics.has("crewRuns")) projectChangeCache.clear();
+  });
   /** A rebuild is only needed when an input moved; the safety TTL bounds what no
    * signal reports (an unwatched checkout switching branch). */
   const PROJECT_LIST_SAFETY_MS = 30_000;
@@ -473,5 +478,6 @@ export async function createSessionListRuntime(
     taskChangeEtag,
     projectSessionList,
     projectChangeSnapshot,
+    unsubscribeCrewRuns,
   };
 }

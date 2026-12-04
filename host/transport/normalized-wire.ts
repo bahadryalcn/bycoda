@@ -17,9 +17,10 @@ export function readNormalizedJsonWire(token: NormalizedJsonWire): Capture {
   if (!capture) throw new Error("Unknown normalized JSON capture.");
   return capture;
 }
-/** Runs the real toJSON boundary exactly once, then captures those actual bytes. */
+/** Runs the real toJSON boundary once. The captured wire is JSON by construction. */
 export function normalizeJsonWire(value: unknown): NormalizedJsonWire {
   const serialized = JSON.stringify(value);
+  if (serialized === undefined) throw new Error("JSON value was omitted.");
   return retain(serialized, JSON.parse(serialized));
 }
 /** Preserve toJSON's actual enclosing-field key for transformed typed results. */

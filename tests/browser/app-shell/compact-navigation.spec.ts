@@ -1,5 +1,50 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
+test("project waits remain visible in expanded and compact navigation", async ({
+  page,
+}, testInfo) => {
+  await installNavigationFixture(page);
+  const fixture = "/tests/browser/app-shell/compact-navigation.html?waitingRail";
+  const evidenceDir = process.env.BYCODA_PROJECT_WAIT_EVIDENCE;
+  for (const theme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    for (const width of [1280, 800]) {
+      await page.setViewportSize({ width, height: 800 });
+      for (const mode of ["expanded", "compact"]) {
+        await page.goto(`${fixture}${mode === "expanded" ? "&expandedRail" : ""}`);
+        await page.evaluate(
+          (light) => document.documentElement.classList.toggle("theme-light", light),
+          theme === "light",
+        );
+        const compact = page.getByRole("button", { name: "Projects and groups", exact: true });
+        const rail =
+          mode === "expanded"
+            ? page.locator('[data-side-pane="rail"]')
+            : page.getByRole("dialog", { name: "Projects and groups" });
+        if (mode === "compact") {
+          await expect(compact).toHaveAccessibleDescription("Waiting");
+          await expect(compact.locator("svg.lucide-clock")).toBeVisible();
+          await compact.click();
+        }
+        const project = rail.locator('[data-project-path="/fixture/service"]');
+        const group = rail.locator('[data-project-group="product"] [data-group-row]');
+        for (const row of [project, group]) {
+          await expect(row.locator("[data-project-working-indicator]")).toBeVisible();
+          await expect(row.getByRole("img", { name: "Waiting" })).toBeVisible();
+        }
+        if (evidenceDir) {
+          const screenshot = `project-waiting-${mode}-${theme}-${width}.png`;
+          await page.screenshot({ path: `${evidenceDir}/${screenshot}` });
+          await testInfo.attach(screenshot, {
+            path: `${evidenceDir}/${screenshot}`,
+            contentType: "image/png",
+          });
+        }
+      }
+    }
+  }
+});
+
 test("sidebar toggle shows all three fitted pane states", async ({ page }, testInfo) => {
   await installNavigationFixture(page);
   await page.setViewportSize({ width: 1280, height: 900 });

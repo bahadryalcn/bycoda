@@ -301,7 +301,10 @@ export async function createHostServer(
       bulkTransfers: () => subscriptionsRuntime.bulkTransfers,
       closing: () => httpRuntime.closing,
       websocket: () => websocketRuntime.websocket,
-      unsubscribeChanges: () => subscriptionsRuntime.unsubscribeChanges,
+      unsubscribeChanges: () => () => {
+        subscriptionsRuntime.unsubscribeChanges();
+        sessionListRuntime.current.unsubscribeCrewRuns();
+      },
       unsubscribeAuthorization: () => subscriptionsRuntime.unsubscribeAuthorization,
       unsubscribeAuthority: () => subscriptionsRuntime.unsubscribeAuthority,
       taskDeleted: () => subscriptionsRuntime.taskDeleted,

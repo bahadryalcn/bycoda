@@ -114,6 +114,23 @@ describe("voice work admission", () => {
     ).toBeUndefined();
   });
 
+  it.each([
+    "Şu görevleri hazırlar mısın?",
+    "Bu işlerin görevlerini ayrı ayrı açar mısın?",
+    "İki görev başlatabilir misin?",
+  ])("recognizes the Turkish request %j for tracked work", (speech) => {
+    expect(voiceWorkRefusal(speech, "give_jobs")).toBeUndefined();
+    expect(voiceCarriedWorkSpeech(speech)).toBe(speech);
+  });
+
+  it.each(["Görevleri oluşturma", "Görevi başlatmayın", "Don't fix the login bug"])(
+    "keeps the negative request %j out of work",
+    (speech) => {
+      expect(voiceWorkRefusal(speech, "give_jobs")).toMatchObject({ accepted: false });
+      expect(voiceCarriedWorkSpeech(speech, "Create a task for the login bug")).toBe("");
+    },
+  );
+
   it("refuses a paraphrased brief for an ambiguous request without carried work", () => {
     expect(createSession("Pac-Man lazım bana", "Build a Pac-Man game.")).toMatchObject({
       intent: "ambiguous",

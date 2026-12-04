@@ -2422,13 +2422,10 @@
   "Add a note, or send to start…": "Bir not ekleyin veya başlamak için gönderin…",
   "Add a message, or send…": "Bir mesaj ekleyin veya gönderin…",
   "Add context, or send to continue…": "Bağlam ekleyin veya devam etmek için gönderin…",
-  "Add to message": "Mesaja ekle",
   "Upload file": "Dosya yükle",
   "Update this machine’s host to attach files": "Dosya eklemek için bu makinenin Host’unu güncelleyin",
   "{p0} does not support attachments": "{p0} ekleri desteklemiyor",
   "Skills": "Yetenekler",
-  "Choose a skill or type $name": "Bir beceri seçin veya $name yazın",
-  "Choose a skill or type /name": "Bir beceri seçin veya /name yazın",
   "Plan mode": "Plan modu",
   "Review a plan before building": "Uygulamaya geçmeden önce planı incele",
   "Operator": "Operatör",
@@ -6758,7 +6755,6 @@
   "Show background work": "Arka plan işlerini göster",
   "Stopping {p0}": "{p0} durduruluyor",
   "Stop {p0}": "{p0} durdur",
-  "Add files or skills": "Dosya veya yetenek ekleyin",
   "The last turn failed": "Son tur başarısız oldu",
   "How messaging works": "Mesajlaşma nasıl çalışır",
   "Could not complete this action. ": "Bu eylem tamamlanamadı. ",
@@ -15780,5 +15776,6 @@
   "Starting a chat…": "Sohbet başlatılıyor…",
   "Started by another session": "Başka bir oturum başlattı",
   "Announcement": "Duyuru",
-  "Critical": "Kritik"
+  "Critical": "Kritik",
+  "{p0}, {p1}, waiting": "{p0}, {p1}, bekliyor"
 }

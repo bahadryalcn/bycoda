@@ -135,6 +135,11 @@ pub(crate) fn complete(pending_id: &str, response: &Value) -> Result<(), String>
     pending.remove(pending_id);
     Ok(())
 }
+pub(crate) async fn complete_async(pending_id: String, response: Value) -> bool {
+    tauri::async_runtime::spawn_blocking(move || complete(&pending_id, &response).is_ok())
+        .await
+        .unwrap_or(false)
+}
 // This state means the current native process owns the exact operation. The
 // caller must retain its physical permit and start its worker before reporting
 // it. A restart has no live owner and therefore reads this state as unknown.
@@ -225,6 +230,37 @@ fn status_at(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn async_completion_persists_before_success() {
+        let dir = std::env::temp_dir().join(format!("workspace-async-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("state.db");
+        begin_at(&path, "original", "input").unwrap();
+        let pending_id = format!("async-{}", uuid::Uuid::new_v4());
+        entries().lock().unwrap().insert(
+            pending_id.clone(),
+            Pending {
+                path: path.clone(),
+                key: "original".into(),
+                fingerprint: "input".into(),
+            },
+        );
+        assert!(tauri::async_runtime::block_on(complete_async(
+            pending_id,
+            json!({"ok":true,"result":42})
+        )));
+        let db = open(&path).unwrap();
+        let state: String = db
+            .query_row(
+                "SELECT state FROM receipts WHERE id='original'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(state, "accepted");
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn pending_original_survives_reopen_and_changed_input_never_replays() {
         let dir = std::env::temp_dir().join(format!("workspace-receipt-{}", uuid::Uuid::new_v4()));

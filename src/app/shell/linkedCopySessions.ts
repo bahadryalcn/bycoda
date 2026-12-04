@@ -51,6 +51,12 @@ export type CopySessions = {
   needsInput: ReadonlySet<string>;
 };
 
+// Keep one projection per rail snapshot. Copy paths and local rows can change independently.
+const copyProjections = new WeakMap<
+  readonly RemoteRailSession[],
+  { key: string; localRows: readonly SessionSummary[]; result: CopySessions }
+>();
+
 /**
  * The other copies' conversations, drafts included like the open copy's list. A remote copy's
  * come from the list its machine last gave the rail, a local copy's from this computer's store.
@@ -61,6 +67,10 @@ export function copySessions(
   localRows: readonly SessionSummary[],
   showBackground = false,
 ): CopySessions {
+  const key = JSON.stringify([showBackground, copies]);
+  const previous = copyProjections.get(remoteRows);
+  if (previous?.key === key && previous.localRows === localRows) return previous.result;
+
   const sessions: SessionSummary[] = [];
   const stale = new Set<string>();
   const busy = new Set<string>();
@@ -94,5 +104,7 @@ export function copySessions(
       add(remoteSessionSummary(session, copy));
     }
   }
-  return { sessions: sessions.sort(compareSessionSummaries), stale, busy, needsInput };
+  const result = { sessions: sessions.sort(compareSessionSummaries), stale, busy, needsInput };
+  copyProjections.set(remoteRows, { key, localRows, result });
+  return result;
 }

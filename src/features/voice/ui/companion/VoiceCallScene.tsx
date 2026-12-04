@@ -34,7 +34,6 @@ export function VoiceCallScene({
   level,
   outputLevel,
   face = false,
-  className,
   expanded = false,
   size = "stage",
   drawer,
@@ -45,7 +44,6 @@ export function VoiceCallScene({
   outputLevel?: { readonly current: number };
   /** Whether the orb shows a face while the assistant speaks. */
   face?: boolean | "silhouette";
-  className?: string;
   expanded?: boolean;
   /** "small" is the stage orb making room for a notice; it scales, never reflows. */
   size?: "stage" | "small";
@@ -82,7 +80,11 @@ export function VoiceCallScene({
     let covered = getComputedStyle(canvas).visibility === "hidden";
     let input = 0;
     let heard = false;
-    let ink = getComputedStyle(canvas).color;
+    const readInk = () => {
+      const style = getComputedStyle(canvas);
+      return (isOrb ? "" : style.getPropertyValue("--ui-tone-accent-solid").trim()) || style.color;
+    };
+    let ink = readInk();
     let previous: HTMLCanvasElement | undefined;
     if (!isOrb && canAnimate && previousState.current && previousState.current !== state) {
       if (canvas.width && canvas.height) {
@@ -136,7 +138,7 @@ export function VoiceCallScene({
         else orb.paint(context, width, ink);
         return;
       }
-      paintCallBackdrop(context, width, height, state, time, input, expanded);
+      paintCallBackdrop(context, width, height, state, time, input, expanded, ink);
       if (!previous) return;
       const remaining = 1 - (time - RESTING_TIME) / STATE_FADE_SECONDS;
       if (cancelFrame && remaining > 0) {
@@ -212,7 +214,7 @@ export function VoiceCallScene({
     });
     intersection.observe(canvas);
     const theme = new MutationObserver(() => {
-      ink = getComputedStyle(canvas).color;
+      ink = readInk();
       draw();
     });
     theme.observe(document.documentElement, {
@@ -245,7 +247,7 @@ export function VoiceCallScene({
       data-state={state}
       data-expanded={expanded || undefined}
       data-size={part === "orb" ? size : undefined}
-      className={part === "orb" ? styles.callOrb : className}
+      className={part === "orb" ? styles.callOrb : styles.callBackdrop}
     />
   );
 }

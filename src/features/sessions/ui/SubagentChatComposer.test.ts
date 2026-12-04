@@ -41,7 +41,7 @@ it("shows real Steer and Queue controls and sends a pasted image with the skill 
         }),
       ),
     );
-    expect(container.querySelector('[aria-label="Add files or skills"]')).not.toBeNull();
+    expect(container.querySelector('[aria-label="Upload file"]')).not.toBeNull();
     const textarea = container.querySelector<HTMLTextAreaElement>(
       'textarea[aria-label="Message for Reviewer"]',
     )!;

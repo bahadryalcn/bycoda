@@ -43,9 +43,11 @@
   }
 }
 .panel {
+  position: relative;
+  isolation: isolate;
   display: grid;
   box-sizing: border-box;
-  inline-size: 100%;
+  inline-size: min(380px, 100%);
   max-block-size: 640px;
   overflow: hidden;
   user-select: none;
@@ -78,6 +80,8 @@
   min-inline-size: 0;
 }
 .body {
+  --voice-stage-height: 324px;
+  --voice-core-stage-size: 160px;
   max-block-size: 420px;
   overflow: auto;
   overscroll-behavior: contain;
@@ -93,17 +97,8 @@
 .caption {
   margin: 0;
 }
-/* A centred, phone-style dock, like the expanded companion in the app. */
 .actions {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: var(--ui-space-2, 0.5rem);
   padding: var(--ui-space-3, 0.75rem);
-}
-.actions > * {
-  flex-shrink: 0;
 }
 /* The side panel is the question's surface; drop the card frame inside it. */
 .side:has([data-question-form]) {

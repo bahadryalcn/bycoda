@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { Text } from "../../../shared/ui/Text";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { TextField } from "../../../shared/ui/TextField";
@@ -193,14 +194,12 @@ function AddRemoteProjectForm({
     const failures = browseFailures.current;
     const timer = setTimeout(wake, failures ? remoteBackoffDelay(failures) : 5_000);
     window.addEventListener("online", wake);
-    window.addEventListener("focus", wake);
-    document.addEventListener("visibilitychange", wake);
+    const stopAppForeground = subscribeAppForeground(wake);
     return () => {
       clearTimeout(timer);
       stopRecovered();
       window.removeEventListener("online", wake);
-      window.removeEventListener("focus", wake);
-      document.removeEventListener("visibilitychange", wake);
+      stopAppForeground();
     };
   }, [machine?.id, machine?.environmentId, browseError, loading]);
 

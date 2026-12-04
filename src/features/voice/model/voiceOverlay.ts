@@ -16,8 +16,6 @@ export type VoiceOverlayState = {
   visualState: VoiceVisualState;
   statusText: string;
   title: string;
-  name?: string;
-  avatar?: string;
   chatTurns?: readonly {
     id: number;
     role: "owner" | "assistant";
@@ -29,6 +27,9 @@ export type VoiceOverlayState = {
   working: boolean;
   workingStatus?: string;
   activity?: readonly VoiceToolActivityEntry[];
+  /** An existing workspace approval, surfaced without copying its decision controls. */
+  waitingApproval?: string;
+  face?: boolean | "silhouette";
   canStart: boolean;
   transcript: string;
   message: string;
@@ -69,6 +70,7 @@ export const VOICE_OVERLAY_COMMAND_EVENT = "voice_overlay_command";
 export const VOICE_OVERLAY_CHOICE_EVENT = "voice_overlay_choice";
 export const VOICE_OVERLAY_JOB_EVENT = "voice_overlay_job_review";
 export const VOICE_OVERLAY_ACTIVITY_EVENT = "voice_overlay_activity_stop_waiting";
+export const VOICE_OVERLAY_APPROVAL_EVENT = "voice_overlay_review_approval";
 /** Emitted by the native side when the overlay window is gone for any reason. */
 export const VOICE_OVERLAY_CLOSED_EVENT = "voice_overlay_closed";
 export const VOICE_OVERLAY_PREFIX = "voice-overlay-";

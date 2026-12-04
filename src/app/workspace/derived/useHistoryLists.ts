@@ -17,6 +17,7 @@ import {
   workingProjectPaths,
   type LiveAgent,
 } from "../../../features/sessions/model/liveAgents";
+import type { SessionWait } from "../../../features/sessions/model/sessionWait";
 import { remoteLiveAgents } from "../../../features/connections/model/remoteRailSessions";
 import { useProjectBranches } from "../../../features/source-control/hooks/useProjectBranches";
 import { sessionSummariesEqual, stringArraysEqual } from "../../model/sidebarEquality";
@@ -30,6 +31,8 @@ export interface HistoryListsDeps {
   unopenedRemote: Parameters<typeof remoteLiveAgents>[0];
   /** Conversations other windows run; their projects count as busy here too. */
   otherWindowAgents: readonly LiveAgent[];
+  /** The waiting map session rows read, Host waits included. */
+  sessionWaits: ReadonlyMap<string, SessionWait>;
 }
 
 export interface HistoryLists {
@@ -44,7 +47,7 @@ export interface HistoryLists {
 export function useHistoryLists(deps: HistoryListsDeps): HistoryLists {
   const { history, sessions, sidebarCwd, projectBranches, orchestrationRuns, unopenedRemote } =
     deps;
-  const { otherWindowAgents } = deps;
+  const { otherWindowAgents, sessionWaits } = deps;
   // `history` now spans every visited project; consumers that expect the
   // current project only get this slice.
   const projectHistory = useMemo(
@@ -111,20 +114,21 @@ export function useHistoryLists(deps: HistoryListsDeps): HistoryLists {
   }
   const openProjectSessions = openProjectSessionsRef.current;
 
+  // The waits map carries the Host's wait for a tab bound to a Host session, so a chat held by
+  // delegated tasks on another machine reads the same here as in its session row.
   const nextBusyProjectPaths = useMemo(
     () =>
       workingProjectPaths([
-        ...liveAgentsFromSessions(sessions),
+        ...liveAgentsFromSessions(sessions, undefined, sessionWaits),
         ...remoteLiveAgents(unopenedRemote),
         ...otherWindowAgents,
       ]),
-    [sessions, unopenedRemote, otherWindowAgents],
+    [sessions, sessionWaits, unopenedRemote, otherWindowAgents],
   );
   const busyProjectPathsRef = useRef(nextBusyProjectPaths);
   if (!stringArraysEqual(busyProjectPathsRef.current, nextBusyProjectPaths)) {
     busyProjectPathsRef.current = nextBusyProjectPaths;
   }
   const busyProjectPaths = busyProjectPathsRef.current;
-
   return { projectHistory, sidebarHistory, openProjectSessions, busyProjectPaths };
 }

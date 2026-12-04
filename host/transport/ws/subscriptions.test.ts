@@ -662,6 +662,38 @@ it("coalesces targeted invalidations for at least 250ms without loading another 
   expect(authorize).toHaveBeenCalledTimes(1);
 });
 
+it("refreshes a healthy stream before another stream's backoff expires", async () => {
+  vi.useFakeTimers();
+  try {
+    const load = vi.fn(async (selected: HostStreamTarget) => {
+      if (selected.kind === "session" && selected.sessionId === target.sessionId)
+        throw new Error("failed stream");
+      return { revision: 1, data: { revision: 1 } };
+    });
+    const healthy = { kind: "session", sessionId: "healthy" } as const;
+    const { hub } = fixture({ load });
+    subscribe(hub, client("failing").owner);
+    await vi.advanceTimersByTimeAsync(0); // The failing stream schedules its retry first.
+    subscribe(hub, client("healthy").owner, "healthy", healthy);
+    await vi.advanceTimersByTimeAsync(0);
+    hub.invalidate(healthy);
+    await vi.advanceTimersByTimeAsync(249);
+    expect(load.mock.calls.map(([selected]) => selected)).toEqual([target, healthy]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(load.mock.calls.map(([selected]) => selected)).toEqual([target, healthy, healthy]);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(load.mock.calls.map(([selected]) => selected)).toEqual([
+      target,
+      healthy,
+      healthy,
+      target,
+    ]);
+    hub.close();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("limits one connection without blocking another connection's physical read", async () => {
   const pending = deferred<HostStreamSnapshot | null>();
   const load = vi.fn((_target: HostStreamTarget) => pending.promise);

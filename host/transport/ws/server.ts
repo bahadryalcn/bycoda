@@ -640,35 +640,33 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
           for (const check of resultAuthorities)
             if (!(await check())) throw new HostBulkError(409, "Result authority expired.");
           const initial = normalizeJsonWire(result);
-          const checked = definition.resultSchema.safeParse(readNormalizedJsonWire(initial).wire);
-          if (!checked.success) {
-            // The caller only sees "Host read failed."; name the rejected fields (never values)
-            // so a Host/contract drift is findable from the log.
-            resultLog.warn("result rejected by contract", {
-              method: request.method,
-              paths: checked.error.issues
-                .slice(0, 5)
-                .map((issue) => [...issue.path, ...("keys" in issue ? issue.keys : [])].join("."))
-                .join(","),
-            });
-            throw checked.error;
+          let capture = initial;
+          // Untyped results already crossed the JSON boundary. Typed schemas still
+          // validate the actual wire and may transform it or strip fields.
+          if (definition.resultSchema !== JsonValueSchema) {
+            const checked = definition.resultSchema.safeParse(readNormalizedJsonWire(initial).wire);
+            if (!checked.success) {
+              // The caller only sees "Host read failed."; log field paths without values.
+              resultLog.warn("result rejected by contract", {
+                method: request.method,
+                paths: checked.error.issues
+                  .slice(0, 5)
+                  .map((issue) => [...issue.path, ...("keys" in issue ? issue.keys : [])].join("."))
+                  .join(","),
+              });
+              throw checked.error;
+            }
+            capture = normalizeJsonField(checked.data, "result");
           }
-          // Typed transforms may strip fields or construct new values; normalize
-          // that output with its real enclosing result key before reusing bytes.
-          const capture =
-            definition.resultSchema === JsonValueSchema
-              ? initial
-              : normalizeJsonField(checked.data, "result");
-          const delivered = lease
-            ? options.bulk!.encodeNormalized(lease, capture, WS_LIMITS.maxMessageBytes - 1024)
-            : readNormalizedJsonWire(capture).wire;
-          return {
-            value: delivered,
-            capture:
-              lease && delivered !== readNormalizedJsonWire(capture).wire
-                ? normalizeJsonField(delivered, "result")
-                : capture,
-          };
+          if (!lease) return capture;
+          const delivered = options.bulk!.encodeNormalized(
+            lease,
+            capture,
+            WS_LIMITS.maxMessageBytes - 1024,
+          );
+          return delivered === readNormalizedJsonWire(capture).wire
+            ? capture
+            : normalizeJsonField(delivered, "result");
         } finally {
           if (dispatchStarted) trace.handlerEndedAt ??= monotonicNow();
           if (lease) options.bulk!.release(lease);
@@ -698,11 +696,7 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
           if (!(await waitFor(check(), controller.signal)))
             throw new HostBulkError(409, "Result authority expired.");
         if (!controller.signal.aborted) {
-          const response = composeJsonWire(
-            { jsonrpc: "2.0", id: request.id },
-            "result",
-            result.capture,
-          );
+          const response = composeJsonWire({ jsonrpc: "2.0", id: request.id }, "result", result);
           // An oversized result fails this request with a typed error; closing the
           // socket would drop every other request and subscription and invite a retry loop.
           const bytes = readNormalizedJsonWire(response).byteLength;

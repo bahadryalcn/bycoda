@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { errorText } from "../../../shared/lib/errors";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "../../../shared/i18n";
@@ -201,7 +202,7 @@ export function useWorkspaceCreation(
     const onFocus = () => {
       if (!isGitWatched(cwd)) refresh();
     };
-    window.addEventListener("focus", onFocus);
+    const stopAppForeground = subscribeAppForeground(onFocus);
     // The preview reads refs; working-tree churn must not restart it.
     const unsubscribe = subscribeGitChanged(refresh, { cwd, refsOnly: true });
     // Index-only changes (edits, staging) refresh the cheap dirty-file count; every other change
@@ -223,7 +224,7 @@ export function useWorkspaceCreation(
       supersede();
     });
     return () => {
-      window.removeEventListener("focus", onFocus);
+      stopAppForeground();
       unsubscribe();
       unsubscribeIndex();
       unsubscribeRecovered();

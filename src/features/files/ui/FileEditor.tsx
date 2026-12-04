@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { errorText } from "../../../shared/lib/errors";
 import { isUnsupportedRemoteRoute } from "../../connections/public/remoteFailure";
 import { useGracedFailure } from "../../connections/public/transientFailure";
@@ -979,7 +980,7 @@ export function FileEditor({
         );
       }, 50);
     };
-    window.addEventListener("focus", onFocus);
+    const stopAppForeground = subscribeAppForeground(onFocus);
     document.addEventListener("visibilitychange", onFocus);
     const unsubGit = subscribeGitChanged(onGit, { cwd });
     // Watched from the first diff on, with the time of the bytes it read: the watcher's first
@@ -995,7 +996,7 @@ export function FileEditor({
       window.clearTimeout(timer);
       for (const ticket of queued) ticket();
       queued.clear();
-      window.removeEventListener("focus", onFocus);
+      stopAppForeground();
       document.removeEventListener("visibilitychange", onFocus);
       unsubGit();
       unsubWatch();

@@ -337,7 +337,7 @@ export class HostStore {
     work: (generation?: number) => Promise<T>,
     permit = true,
   ): Promise<T> {
-    if (!this.transactionActive)
+    if (permit && !this.transactionActive)
       throw new Error("Host authority write permits require an active storage transaction.");
     const contexts = this.authorityContexts.getStore();
     const inherited = contexts?.get(sessionId);
@@ -407,7 +407,8 @@ export class HostStore {
   private stateMetadata = new Map<string, SessionStateMetadata>();
   private receiptWrites = 0;
   // token -> data_version at the moment its device row was last seen.
-  private authCache = new Map<string, { version: number; expires: number }>();
+  private authCache = new Map<string, number>();
+  private authGeneration = 0;
   private deviceLastSeen = new Map<string, number>();
   private pendingBefore?: Map<string, PendingWrite | undefined>;
   /** Values taken from `pending` whose checkpoint has not committed yet. */
@@ -487,7 +488,11 @@ export class HostStore {
   }
   private clearAuthCache(): void {
     this.authCache.clear();
+    this.authGeneration++;
     this.afterCommit(() => {
+      // A reader may have checked the committed credential while its revocation was open.
+      this.authCache.clear();
+      this.authGeneration++;
       for (const listener of this.authorizationListeners) listener();
     });
   }
@@ -578,6 +583,7 @@ export class HostStore {
     this.summaryRowCount = 0;
   }
   /** A summary is derived from every block of its session; one save derives it once. */
+  // Persisted summary JSON comes from this memo, so saved session values must stay immutable.
   private readonly summaryMemo = new WeakMap<HostSession, HostSessionSummary>();
   private summaryOf(value: HostSession): HostSessionSummary {
     let derived = this.summaryMemo.get(value);
@@ -615,18 +621,24 @@ export class HostStore {
         this.expectSummaryPatch(value);
         if (this.closePromise) return this.settleSummaryPatch(value);
         return this.db
-          .scope(() => this.savedSummary(value))
+          .scope(() => {
+            if (this.unpatchedSummaries.get(value.projectId)?.get(value.session.id) === value)
+              return this.savedSummary(value);
+          })
           .finally(() => this.settleSummaryPatch(value));
       });
       return;
     }
+    if (this.summaryRows.has(value.projectId))
+      this.patchSavedSummary(value, await this.dataVersion());
+  }
+  private patchSavedSummary(value: HostSession, external: number): void {
     const entry = this.summaryRows.get(value.projectId);
-    const step = this.versions.lastStep(value.session.id);
     if (!entry) return;
+    const step = this.versions.lastStep(value.session.id);
     if (
-      this.inTransaction ||
       entry.version + step !== this.projectVersion(value.projectId) ||
-      entry.external !== (await this.dataVersion())
+      entry.external !== external
     ) {
       this.dropSummaryRows(value.projectId);
       return;
@@ -645,7 +657,12 @@ export class HostStore {
       (this.transactionActive ? (this.transactionProjectChanges.get(projectId) ?? 0) : 0)
     );
   }
-  private touchProject(projectId: string, sessionId?: string, moves = true): void {
+  private touchProject(
+    projectId: string,
+    sessionId?: string,
+    moves = true,
+    liveOnly = false,
+  ): void {
     if (sessionId === undefined) this.versions.addScope(projectId, this.transactionActive);
     if (this.transactionActive) {
       if (moves)
@@ -655,11 +672,12 @@ export class HostStore {
         );
     } else {
       if (moves) this.projectVersions.set(projectId, this.projectVersion(projectId) + 1);
+      if (liveOnly) this.publishLive();
+      else this.publishChanges();
       this.changes.notify();
-      this.publishChanges();
     }
   }
-  private touchSavedSession(value: HostSession): void {
+  private touchSavedSession(value: HostSession, liveOnly = false): void {
     const {
       revision: _r,
       updatedAt: _u,
@@ -667,13 +685,13 @@ export class HostStore {
       // Moves with `updatedAt` while a turn streams; the turn's end changes status anyway.
       lastActivityAt: _a,
       ...visible
-    } = sessionAttentionListFields(summary(value));
+    } = sessionAttentionListFields(this.summaryOf(value));
     const moves = this.versions.saved(
       value.session.id,
       JSON.stringify(visible),
       this.transactionActive,
     );
-    this.touchProject(value.projectId, value.session.id, moves);
+    this.touchProject(value.projectId, value.session.id, moves, liveOnly);
   }
   private readonly sessionReadSignals = new AsyncLocalStorage<AbortSignal>();
   private readonly sessionReadProcesses = new SessionReadProcesses();
@@ -2607,191 +2625,201 @@ export class HostStore {
     } = {},
   ): Promise<HostSession> {
     const buffered = options.deferred || options.journal || options.volatile;
-    return this.db.storeScope(() =>
-      this.transaction(
-        async () =>
-          this.sessionWrite(
+    const durability = buffered ? "checkpoint" : undefined;
+    const save = (): Promise<HostSession> =>
+      this.sessionWrite(
+        input.session.id,
+        input.authorityGeneration,
+        async (authorityGeneration) => {
+          const previous = await this.find(input.session.id);
+          // Refused before anything is buffered or written: a stale revision must
+          // never reach the pending rows, where every later write would replay it.
+          assertNextRevision(
             input.session.id,
-            input.authorityGeneration,
-            async (authorityGeneration) => {
-              const previous = await this.find(input.session.id);
-              // Refused before anything is buffered or written: a stale revision must
-              // never reach the pending rows, where every later write would replay it.
-              assertNextRevision(
-                input.session.id,
-                previous?.revision,
-                input.revision,
-                options.revisionGap,
+            previous?.revision,
+            input.revision,
+            options.revisionGap,
+          );
+          // Legacy mirrors may omit display provenance. They cannot erase
+          // or replace a Host-accepted author on the same block identity.
+          const previousIndex = previous ? indexBlocks(previous.session.blocks) : undefined;
+          let provenanceChanged = false;
+          let blocks = input.session.blocks;
+          const repaired = new Map<string, Block>();
+          let positions: Map<string, number> | undefined;
+          const positionOf = (id: string) => {
+            const oldPosition = previousIndex!.positions.get(id)!;
+            return blocks[oldPosition]?.id === id
+              ? oldPosition
+              : (positions ??= new Map(blocks.map((block, index) => [block.id, index]))).get(id);
+          };
+          const repair = (position: number, kept: Partial<Block>) => {
+            if (!provenanceChanged) blocks = blocks.slice();
+            provenanceChanged = true;
+            blocks[position] = { ...blocks[position], ...kept };
+            repaired.set(blocks[position].id, blocks[position]);
+          };
+          for (const [id, author] of previousIndex?.authors ?? []) {
+            const position = positionOf(id);
+            if (position === undefined) continue;
+            const block = blocks[position];
+            // By value, not by key order: native storage writes the same author sorted.
+            if (block.author && !isDeepStrictEqual(block.author, author))
+              throw new Error("Host message authorship cannot be replaced.");
+            if (!block.author) repair(position, { author });
+          }
+          // The same for the mark of text whose author is unknown.
+          for (const id of previousIndex?.marked ?? []) {
+            const position = positionOf(id);
+            if (position !== undefined && !blocks[position].agentText)
+              repair(position, { agentText: true });
+          }
+          let managedBy =
+            input.session.managedBy ??
+            input.managedBy ??
+            previous?.session.managedBy ??
+            previous?.managedBy;
+          const previousManagement = previous?.session.managedBy ?? previous?.managedBy;
+          if (
+            previousManagement?.detachedAt !== undefined &&
+            managedBy &&
+            ((previousManagement.jobId && previousManagement.jobId === managedBy.jobId) ||
+              (previousManagement.supervisionId &&
+                previousManagement.supervisionId === managedBy.supervisionId))
+          )
+            managedBy = { ...managedBy, detachedAt: previousManagement.detachedAt };
+          const accepted =
+            managedBy || provenanceChanged
+              ? {
+                  ...input,
+                  ...(managedBy ? { managedBy } : {}),
+                  session: {
+                    ...input.session,
+                    ...(managedBy ? { managedBy } : {}),
+                    blocks: provenanceChanged ? blocks : input.session.blocks,
+                  },
+                }
+              : input;
+          const canBuffer = buffered && previous && previous.projectId === input.projectId;
+          let changes = options.blockChanges;
+          if (provenanceChanged && changes)
+            changes = new Map([...changes].map(([id, block]) => [id, repaired.get(id) ?? block]));
+          if (canBuffer && !changes) {
+            changes = changedBlocks(previous.session.blocks, accepted.session.blocks);
+            if (!changes) {
+              const position = streamingTextUpdate(
+                previous.session.blocks,
+                accepted.session.blocks,
               );
-              this.bumpChangeVersion();
-              // Legacy mirrors may omit display provenance. They cannot erase
-              // or replace a Host-accepted author on the same block identity.
-              const previousIndex = previous ? indexBlocks(previous.session.blocks) : undefined;
-              let provenanceChanged = false;
-              let blocks = input.session.blocks;
-              const repaired = new Map<string, Block>();
-              let positions: Map<string, number> | undefined;
-              const positionOf = (id: string) => {
-                const oldPosition = previousIndex!.positions.get(id)!;
-                return blocks[oldPosition]?.id === id
-                  ? oldPosition
-                  : (positions ??= new Map(blocks.map((block, index) => [block.id, index]))).get(
-                      id,
-                    );
-              };
-              const repair = (position: number, kept: Partial<Block>) => {
-                if (!provenanceChanged) blocks = blocks.slice();
-                provenanceChanged = true;
-                blocks[position] = { ...blocks[position], ...kept };
-                repaired.set(blocks[position].id, blocks[position]);
-              };
-              for (const [id, author] of previousIndex?.authors ?? []) {
-                const position = positionOf(id);
-                if (position === undefined) continue;
-                const block = blocks[position];
-                // By value, not by key order: native storage writes the same author sorted.
-                if (block.author && !isDeepStrictEqual(block.author, author))
-                  throw new Error("Host message authorship cannot be replaced.");
-                if (!block.author) repair(position, { author });
+              if (position !== undefined) {
+                const block = accepted.session.blocks[position];
+                changes = new Map([[block.id, block]]);
               }
-              // The same for the mark of text whose author is unknown.
-              for (const id of previousIndex?.marked ?? []) {
-                const position = positionOf(id);
-                if (position !== undefined && !blocks[position].agentText)
-                  repair(position, { agentText: true });
-              }
-              let managedBy =
-                input.session.managedBy ??
-                input.managedBy ??
-                previous?.session.managedBy ??
-                previous?.managedBy;
-              const previousManagement = previous?.session.managedBy ?? previous?.managedBy;
-              if (
-                previousManagement?.detachedAt !== undefined &&
-                managedBy &&
-                ((previousManagement.jobId && previousManagement.jobId === managedBy.jobId) ||
-                  (previousManagement.supervisionId &&
-                    previousManagement.supervisionId === managedBy.supervisionId))
-              )
-                managedBy = { ...managedBy, detachedAt: previousManagement.detachedAt };
-              const accepted =
-                managedBy || provenanceChanged
-                  ? {
-                      ...input,
-                      ...(managedBy ? { managedBy } : {}),
-                      session: {
-                        ...input.session,
-                        ...(managedBy ? { managedBy } : {}),
-                        blocks: provenanceChanged ? blocks : input.session.blocks,
-                      },
-                    }
-                  : input;
-              if (provenanceChanged && options.blockChanges)
-                options = {
-                  ...options,
-                  blockChanges: new Map(
-                    [...options.blockChanges].map(([id, block]) => [id, repaired.get(id) ?? block]),
-                  ),
+            }
+          }
+          // Patch the index before asking for the new shell state or its summary.
+          const structural = canBuffer
+            ? patchBlockIndex(previous.session.blocks, accepted.session.blocks, changes)
+            : false;
+          const value = {
+            ...accepted,
+            ...sessionAttention(
+              accepted,
+              previous,
+              (event as { type?: string } | null)?.type === "session.metadata",
+              changes,
+              previousIndex?.positions,
+            ),
+            ...(authorityGeneration === undefined ? {} : { authorityGeneration }),
+            // Older snapshots have no creation time. Preserve their last recorded
+            // timestamp when they are first written by this version of the host.
+            createdAt:
+              input.createdAt ?? previous?.createdAt ?? previous?.updatedAt ?? input.updatedAt,
+            blockRevisions: blockRevisions(previous, accepted, changes),
+          };
+          const id = value.session.id;
+          const row = { revision: value.revision, event };
+          if (canBuffer) {
+            const unwritten = this.pending.get(id);
+            // Limit how many revisions recovery can lose. Flush the old entry before
+            // accepting another one at the limit, within the same SQL transaction.
+            const checkpointRequired =
+              unwritten && value.revision - unwritten.durableRevision > UNWRITTEN_REVISION_LIMIT;
+            // Whether work runs is read from `session_state` (lifecycle activity, the
+            // compaction's quiet check, workspace guards). A save that starts or ends a
+            // turn or a shell is written now, so SQLite never calls running work idle.
+            const lifecycleMoved =
+              previous.status !== value.status ||
+              previousIndex!.root.shell > 0 !== indexBlocks(value.session.blocks).root.shell > 0;
+            if (!lifecycleMoved) {
+              const buffer = () => {
+                this.db.assertWriteAdmission();
+                this.snapshotPending(id);
+                const pending = this.pending.get(id);
+                const entry = pending ?? {
+                  durableRevision: previous.revision,
+                  value,
+                  events: [],
+                  changed: new Map<string, Block>(),
+                  structural: false,
                 };
-              if (previous && previous.projectId !== input.projectId)
-                this.touchProject(previous.projectId);
-              const value = {
-                ...accepted,
-                ...sessionAttention(
-                  accepted,
-                  previous,
-                  (event as { type?: string } | null)?.type === "session.metadata",
-                  options.blockChanges,
-                  previousIndex?.positions,
-                ),
-                ...(authorityGeneration === undefined ? {} : { authorityGeneration }),
-                // Older snapshots have no creation time. Preserve their last recorded
-                // timestamp when they are first written by this version of the host.
-                createdAt:
-                  input.createdAt ?? previous?.createdAt ?? previous?.updatedAt ?? input.updatedAt,
-                blockRevisions: blockRevisions(previous, accepted, options.blockChanges),
+                entry.structural ||= structural;
+                if (changes)
+                  for (const [id, block] of changes) if (block) entry.changed.set(id, block);
+                entry.value = value;
+                if (!options.volatile) entry.events.push(row);
+                this.pending.set(id, entry);
+                this.updateStateMetadata(value);
+                if (!options.journal && !options.volatile) this.arm(id, entry);
+                this.bumpChangeVersion();
               };
-              this.touchSavedSession(value);
-              const id = value.session.id;
-              const row = { revision: value.revision, event };
-              if (buffered && previous && previous.projectId === input.projectId) {
-                // Crash recovery skips `RECOVERY_REVISION_GAP` revisions on the promise that
-                // memory never runs further ahead of SQLite than this. Past it the unwritten
-                // state is written first, and a failing write refuses this revision.
-                const unwritten = this.pending.get(id);
-                if (
-                  unwritten &&
-                  value.revision - unwritten.durableRevision > UNWRITTEN_REVISION_LIMIT
-                )
-                  await this.flushPending(id);
-                let changes =
-                  options.blockChanges ??
-                  changedBlocks(previous.session.blocks, value.session.blocks);
-                if (!changes) {
-                  const position = streamingTextUpdate(
-                    previous.session.blocks,
-                    value.session.blocks,
-                  );
-                  if (position !== undefined)
-                    changes = new Map([
-                      [value.session.blocks[position].id, value.session.blocks[position]],
-                    ]);
-                }
-                const structural = patchBlockIndex(
-                  previous.session.blocks,
-                  value.session.blocks,
-                  changes,
-                );
-                // Whether work runs is read from `session_state` (lifecycle activity, the
-                // compaction's quiet check, workspace guards). A save that starts or ends a
-                // turn or a shell is written now, so SQLite never calls running work idle.
-                const lifecycleMoved =
-                  previous.status !== value.status ||
-                  previousIndex!.root.shell > 0 !==
-                    indexBlocks(value.session.blocks).root.shell > 0;
-                if (!lifecycleMoved) {
-                  this.snapshotPending(id);
-                  const entry = this.pending.get(id) ?? {
-                    durableRevision: previous.revision,
-                    value,
-                    events: [],
-                    changed: new Map<string, Block>(),
-                    structural: false,
-                  };
-                  entry.structural ||= structural;
-                  if (changes)
-                    for (const [id, block] of changes) if (block) entry.changed.set(id, block);
-                  entry.value = value;
-                  if (!options.volatile) entry.events.push(row);
-                  this.pending.set(id, entry);
-                  this.updateStateMetadata(value);
-                  if (options.journal) await this.flushPending(id);
-                  else if (!options.volatile) this.arm(id, entry);
-                  await this.savedSummary(value);
-                  return value;
-                }
+              if (checkpointRequired && !this.transactionActive)
+                return this.transaction(save, durability);
+              if (this.transactionActive) {
+                if (checkpointRequired) await this.flushPending(id);
+                buffer();
+                this.touchSavedSession(value);
+                if (options.journal) await this.flushPending(id);
+                await this.savedSummary(value);
+              } else {
+                const external = this.summaryRows.has(value.projectId)
+                  ? await this.dataVersion()
+                  : undefined;
+                await assertHostAuthority(this.db, id, authorityGeneration);
+                this.summaryOf(value);
+                buffer();
+                this.expectSummaryPatch(value);
+                this.settleSummaryPatch(value);
+                this.touchSavedSession(value, true);
+                if (external !== undefined) this.patchSavedSummary(value, external);
+                else this.dropSummaryRows(value.projectId);
               }
-              // Pending soft state goes out in the same write, so the stored snapshot
-              // never goes backwards and event rows stay in revision order.
-              const entry = this.take(id);
-              try {
-                await this.write(value, [
-                  ...(entry?.events ?? []),
-                  ...(options.volatile ? [] : [row]),
-                ]);
-              } catch (error) {
-                if (entry) this.restore(entry);
-                throw error;
-              }
-              const remembered = this.remember(value);
-              this.updateStateMetadata(value);
-              await this.savedSummary(value);
-              return remembered;
-            },
-            false,
-          ),
-        buffered ? "checkpoint" : undefined,
-      ),
+              return value;
+            }
+          }
+          // Pending soft state goes out in the same write, so the stored snapshot
+          // never goes backwards and event rows stay in revision order.
+          if (!this.transactionActive) return this.transaction(save, durability);
+          this.bumpChangeVersion();
+          if (previous && previous.projectId !== input.projectId)
+            this.touchProject(previous.projectId);
+          this.touchSavedSession(value);
+          const entry = this.take(id);
+          try {
+            await this.write(value, [...(entry?.events ?? []), ...(options.volatile ? [] : [row])]);
+          } catch (error) {
+            if (entry) this.restore(entry);
+            throw error;
+          }
+          const remembered = this.remember(value);
+          this.updateStateMetadata(value);
+          await this.savedSummary(value);
+          return remembered;
+        },
+        false,
+      );
+    return this.db.storeScope(() =>
+      buffered && !options.journal ? save() : this.transaction(save, durability),
     );
   }
   /** Writes every session whose latest state is still only in memory. A session that
@@ -2894,7 +2922,7 @@ export class HostStore {
   ): Promise<void> {
     // session_state mirrors this row through session_state_update, so the save
     // writes `sessions` alone and the summary is serialized once.
-    const summaryJson = JSON.stringify(summary(value));
+    const summaryJson = JSON.stringify(this.summaryOf(value));
     const run = async () => {
       await this.db
         .prepare(
@@ -2961,7 +2989,7 @@ export class HostStore {
         revision,
         !!journal,
         changes,
-        () => JSON.stringify(summary(value)),
+        () => JSON.stringify(this.summaryOf(value)),
         () => indexBlocks(value.session.blocks).root.shell > 0,
       );
       await this.db.storeScope(() => this.db.batchWrites(operations));
@@ -3447,7 +3475,7 @@ export class HostStore {
     });
   }
   async revokeDevice(id: string): Promise<boolean> {
-    return this.db.storeScope(async () => {
+    return this.transaction(async () => {
       this.clearAuthCache();
       const revoked =
         Number((await this.db.prepare("DELETE FROM devices WHERE id=?").run(id)).changes) > 0;
@@ -3641,14 +3669,16 @@ export class HostStore {
       if (!Number(caller.management)) throw new Error("Device management permission required");
       const target = "WHERE id=? AND hash<>? AND management<>2";
       if (management === undefined) {
-        this.clearAuthCache();
-        const result = await this.db
-          .prepare(
-            `DELETE FROM devices ${target} AND EXISTS (SELECT 1 FROM devices WHERE hash=? AND management>0)`,
-          )
-          .run(id, hash, hash);
-        await this.dropOrphanedReplacements();
-        return Number(result.changes) > 0;
+        return this.transaction(async () => {
+          this.clearAuthCache();
+          const result = await this.db
+            .prepare(
+              `DELETE FROM devices ${target} AND EXISTS (SELECT 1 FROM devices WHERE hash=? AND management>0)`,
+            )
+            .run(id, hash, hash);
+          await this.dropOrphanedReplacements();
+          return Number(result.changes) > 0;
+        });
       }
       const result = await this.db
         .prepare(
@@ -3660,7 +3690,7 @@ export class HostStore {
   }
   /** Lets a desktop revoke only the credential it is using. */
   async revokeToken(token: string): Promise<boolean> {
-    return this.db.storeScope(async () => {
+    return this.transaction(async () => {
       this.clearAuthCache();
       const revoked =
         Number(
@@ -3670,28 +3700,8 @@ export class HostStore {
       return revoked;
     });
   }
-  /** Positive credentials are cached for 1.5s. Local authorization changes
-   * invalidate immediately; external SQLite changes are checked at expiry. */
-  async authenticateIncomingDevice(token: string): Promise<boolean> {
-    const cached = this.authCache.get(token);
-    if (!cached || cached.expires > Date.now()) return this.authenticated(token);
-    // Only the initial HTTP check uses its own committed snapshot. Cold credentials and
-    // checks inside an operation keep their existing writer/transaction ordering.
-    const expires = Date.now() + 1500;
-    const hash = this.hash(token);
-    const row = await this.db.readScope(() =>
-      this.db.prepare("SELECT id FROM devices WHERE hash=?").get(hash),
-    );
-    if (this.authCache.get(token) !== cached || Date.now() >= expires)
-      return this.authenticated(token);
-    if (!row) {
-      this.authCache.delete(token);
-      return false;
-    }
-    cached.expires = expires;
-    // Presence is best effort. The indexed UPDATE cannot recreate a revoked device.
-    void this.noteDeviceSeen(hash).catch(() => undefined);
-    return true;
+  authenticateIncomingDevice(token: string): Promise<boolean> {
+    return this.authenticated(token);
   }
 
   private async noteDeviceSeen(hash: string): Promise<void> {
@@ -3702,33 +3712,42 @@ export class HostStore {
     while (this.deviceLastSeen.size > 256)
       this.deviceLastSeen.delete(this.deviceLastSeen.keys().next().value!);
     try {
-      await this.db.prepare("UPDATE devices SET last_seen_at=? WHERE hash=?").run(now, hash);
+      await this.db.storeScope(() =>
+        this.db.prepare("UPDATE devices SET last_seen_at=? WHERE hash=?").run(now, hash),
+      );
     } catch {
       // Activity metadata is best effort; valid credentials still authenticate.
     }
   }
 
+  /** Positive credentials are cached for 1.5s. Reads use committed device rows unless
+   * the caller owns the writer, which must see its own transaction's changes. */
   async authenticated(token: string): Promise<boolean> {
-    const cached = this.authCache.get(token);
-    if (cached && cached.expires > Date.now()) return true;
-    return this.db.storeScope(async () => {
-      const version = await this.dataVersion();
-      const current = this.authCache.get(token);
-      if (current?.version === version) {
-        current.expires = Date.now() + 1500;
-        return true;
-      }
-      this.authCache.delete(token);
-      const hash = this.hash(token);
-      const known = !!(await this.db.prepare("SELECT id FROM devices WHERE hash=?").get(hash));
-      if (known) {
-        await this.noteDeviceSeen(hash);
-        this.authCache.set(token, { version, expires: Date.now() + 1500 });
+    const inTransaction = this.transactionActive;
+    if (!inTransaction && (this.authCache.get(token) ?? 0) > Date.now()) return true;
+    const hash = this.hash(token);
+    const lookup = () => this.db.prepare("SELECT id FROM devices WHERE hash=?").get(hash);
+    if (inTransaction) return !!(await lookup());
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const now = Date.now();
+      if ((this.authCache.get(token) ?? 0) > now) return true;
+      const generation = this.authGeneration;
+      // A surrounding reader may still be using a snapshot taken before a revocation.
+      const read = () => this.db.readScope(lookup);
+      const known = !!(await (this.db.ownsScope ? read() : this.db.outsideScope(read)));
+      if (this.authGeneration !== generation) continue;
+      if (known && this.closePromise === undefined) {
+        this.authCache.set(token, now + 1500);
         while (this.authCache.size > 256)
           this.authCache.delete(this.authCache.keys().next().value!);
+        // Presence is best effort and runs outside the credential's read snapshot.
+        this.db.outsideScope(() => {
+          void this.noteDeviceSeen(hash).catch(() => undefined);
+        });
       }
       return known;
-    });
+    }
+    return !!(await this.db.storeScope(lookup));
   }
   /**
    * What a paired device credential may do beyond authentication. Authority comes from the

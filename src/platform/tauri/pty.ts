@@ -80,6 +80,7 @@ function clearBuffered(id: string) {
 type AckSlot = {
   generation: number;
   chunks: { sequence: number; consumed: boolean }[];
+  head: number;
   sequence?: number;
   count: number;
   timer?: ReturnType<typeof setTimeout>;
@@ -92,18 +93,18 @@ function flushAck(id: string, slot: AckSlot) {
   const sequence = slot.sequence;
   slot.sequence = undefined;
   slot.count = 0;
-  if (slot.chunks.length === 0 && ackSlots.get(id) === slot) ackSlots.delete(id);
+  if (slot.head === slot.chunks.length && ackSlots.get(id) === slot) ackSlots.delete(id);
   if (sequence !== undefined) {
     void invoke("pty_output_ack", { id, generation: slot.generation, sequence }).catch(() => {});
   }
 }
 
-function pendingAck(id: string, flow: DataPayload["flow"]): () => void {
+export function pendingAck(id: string, flow: DataPayload["flow"]): () => void {
   if (!flow) return () => {};
   let slot = ackSlots.get(id);
   if (!slot || slot.generation !== flow.generation) {
     if (slot) flushAck(id, slot);
-    slot = { generation: flow.generation, chunks: [], count: 0 };
+    slot = { generation: flow.generation, chunks: [], head: 0, count: 0 };
     ackSlots.set(id, slot);
   }
   const current = slot;
@@ -114,13 +115,15 @@ function pendingAck(id: string, flow: DataPayload["flow"]): () => void {
     chunk.consumed = true;
     // Acknowledge the highest consumed sequence: the backend drains everything up to it, so one
     // chunk whose callback never runs cannot hold back every later acknowledgement.
-    const highest = Math.max(
-      ...current.chunks.filter((entry) => entry.consumed).map((entry) => entry.sequence),
-    );
-    while (current.chunks[0] && current.chunks[0].sequence <= highest) {
-      const settled = current.chunks.shift()!;
+    const highest = chunk.sequence;
+    while (current.chunks[current.head] && current.chunks[current.head].sequence <= highest) {
+      const settled = current.chunks[current.head++];
       settled.consumed = true;
       current.count += 1;
+    }
+    if (current.head >= 1024 && current.head * 2 >= current.chunks.length) {
+      current.chunks.splice(0, current.head);
+      current.head = 0;
     }
     if (current.sequence === undefined || highest > current.sequence) current.sequence = highest;
     if (current.sequence === undefined) return;

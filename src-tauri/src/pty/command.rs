@@ -1,9 +1,10 @@
 use super::LaunchShell;
 use crate::terminal_profiles::ShellProfile;
+use tauri::Manager;
 
 /// Dedicated IPC prevents older native builds from ignoring one-shot arguments.
-#[tauri::command(async)]
-pub fn pty_spawn_command(
+#[tauri::command]
+pub async fn pty_spawn_command(
     app: tauri::AppHandle,
     window: tauri::Window,
     host: tauri::State<'_, super::PtyHost>,
@@ -15,18 +16,23 @@ pub fn pty_spawn_command(
     command: String,
     shell_kind: String,
 ) -> Result<(), String> {
-    super::pty_spawn(
-        app,
-        window,
-        host,
-        id,
-        cwd,
-        cols,
-        rows,
-        Some(profile),
-        Some(command),
-        Some(shell_kind),
-    )
+    drop(host);
+    tauri::async_runtime::spawn_blocking(move || {
+        super::pty_spawn(
+            app.clone(),
+            window,
+            app.state(),
+            id,
+            cwd,
+            cols,
+            rows,
+            Some(profile),
+            Some(command),
+            Some(shell_kind),
+        )
+    })
+    .await
+    .map_err(|err| err.to_string())?
 }
 
 /// PowerShell's `-Command` turns a failing program's exit code into 1. Added only to the process
@@ -42,14 +48,23 @@ const STOP_DEADLINE: std::time::Duration = std::time::Duration::from_secs(8);
 /// Stops a command terminal and succeeds only once its process ended. Unlike `pty_kill`, the
 /// terminal stays registered until then, so its last output and exit still reach the window and
 /// a failed stop can be retried.
-#[tauri::command(async)]
-pub fn pty_stop_command(
+#[tauri::command]
+pub async fn pty_stop_command(
     window: tauri::Window,
     host: tauri::State<'_, super::PtyHost>,
     id: String,
 ) -> Result<(), String> {
+    let app = window.app_handle().clone();
+    let owner = window.label().to_owned();
+    drop(host);
+    tauri::async_runtime::spawn_blocking(move || stop_command(&app.state(), &owner, &id))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn stop_command(host: &super::PtyHost, owner: &str, id: &str) -> Result<(), String> {
     let (pid, process) = {
-        let live = host.get_for_window(&id, window.label())?;
+        let live = host.get_for_window(id, owner)?;
         #[cfg(windows)]
         let process = {
             // Opened before the kill, so a reused process id can never answer for this one.
@@ -68,7 +83,7 @@ pub fn pty_stop_command(
     // Leaving the registry means the output drain is over, but a close or a failed wait also
     // removes the terminal, so only the process itself proves that it ended.
     if ended_within(STOP_DEADLINE, || {
-        process.has_ended() && !host.get(&id).is_some_and(|live| live.pid == pid)
+        process.has_ended() && !host.get(id).is_some_and(|live| live.pid == pid)
     }) {
         Ok(())
     } else {

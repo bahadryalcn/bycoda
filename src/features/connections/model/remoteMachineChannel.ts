@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { errorText } from "../../../shared/lib/errors";
 import type {
   HostSession,
@@ -357,8 +358,9 @@ function startWake() {
   const onWake = () => wake();
   const onOnline = () => wake(undefined, false, true);
   const stopFocus = subscribeMachineFocused((environmentId) => wake(environmentId));
+  const stopAppForeground =
+    typeof window !== "undefined" ? subscribeAppForeground(onWake) : undefined;
   if (typeof window !== "undefined") {
-    window.addEventListener("focus", onWake);
     window.addEventListener("online", onOnline);
     document.addEventListener("visibilitychange", onVisibility);
   }
@@ -367,7 +369,7 @@ function startWake() {
     stopInvalidation();
     stopFocus();
     if (typeof window !== "undefined") {
-      window.removeEventListener("focus", onWake);
+      stopAppForeground?.();
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisibility);
     }
@@ -479,8 +481,16 @@ const projectSnapshotSchema = z.strictObject({
   etag: z.string(),
   sessions: z.array(SessionSummarySchema),
 });
+// The transport already validated JSON; retain the domain shape checks without
+// recursively walking opaque session and block extensions again.
+const streamObjectSchema = z.record(z.string(), z.unknown());
+const streamViewSchema = SessionViewSchema.extend({ session: streamObjectSchema });
+const streamDeltaSchema = SessionSyncSchema.options[2].extend({
+  value: SessionSyncSchema.options[2].shape.value.extend({ session: streamObjectSchema }),
+  blocks: z.array(streamObjectSchema),
+});
 function sessionSnapshot(data: unknown, sessionId: string, tail = false): HostSession {
-  const value = SessionViewSchema.parse(data);
+  const value = streamViewSchema.parse(data);
   const session = value.session;
   if (
     session.id !== sessionId ||
@@ -541,7 +551,10 @@ function sessionStreamUpdate(
     if (tail) rememberStreamSnapshot(tail, value.session.blocks);
     return { kind: "snapshot", value };
   }
-  const delta = SessionSyncSchema.parse(tail ? expandStreamDelta(data, tail) : data);
+  const delta = streamDeltaSchema.parse(tail ? expandStreamDelta(data, tail) : data) as Extract<
+    SessionSync,
+    { kind: "delta" }
+  >;
   if (
     delta.kind !== "delta" ||
     (delta.partial && !tail) ||

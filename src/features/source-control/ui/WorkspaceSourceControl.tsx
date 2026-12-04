@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { InlineError } from "../../../shared/ui/InlineError";
 import { Tooltip } from "../../../shared/ui/Tooltip";
@@ -195,10 +196,10 @@ export function WorkspaceSourceControl({
       if (!document.hidden) void confirmGone(checkedWorktree);
     };
     check();
-    window.addEventListener("focus", check);
+    const stopAppForeground = subscribeAppForeground(check);
     document.addEventListener("visibilitychange", check);
     return () => {
-      window.removeEventListener("focus", check);
+      stopAppForeground();
       document.removeEventListener("visibilitychange", check);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- confirmGone only closes over the latest list size and refresh callback.

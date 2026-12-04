@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { ErrorDetails } from "../../../shared/ui/ErrorDetails";
 import { SettingsFeedback } from "../../../shared/ui/settings";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -57,10 +58,10 @@ export function FileAccessSettings({ embedded = false }: { embedded?: boolean })
     active.current = true;
     const onFocus = () => void refresh();
     void refresh();
-    window.addEventListener("focus", onFocus);
+    const stopAppForeground = subscribeAppForeground(onFocus);
     return () => {
       active.current = false;
-      window.removeEventListener("focus", onFocus);
+      stopAppForeground();
     };
   }, [refresh]);
   // The notice is one-time: dismissing removes it, while its corrupt copy stays on disk.

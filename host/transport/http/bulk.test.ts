@@ -187,7 +187,8 @@ it("protects real HTTP chunk reads against Origin, scope replacement, expiry and
   expect(good.status).toBe(200);
   expect(good.headers.get("cache-control")).toBe("no-store");
   expect((await good.arrayBuffer()).byteLength).toBe(descriptor.chunkBytes);
-  revokeAt = authCalls + 2;
+  expect(authCalls).toBe(1);
+  revokeAt = authCalls + 1;
   expect((await fetch(url, { headers })).status).toBe(401);
   revokeAt = Infinity;
   pool.invalidate("session");

@@ -2244,13 +2244,10 @@
   "Add a note, or send to start…": "Agregar una nota, o enviar para comenzar…",
   "Add a message, or send…": "Agregar un mensaje, o enviar…",
   "Add context, or send to continue…": "Agregar contexto, o enviar para continuar…",
-  "Add to message": "Agregar al mensaje",
   "Upload file": "Subir archivo",
   "Update this machine’s host to attach files": "Actualice el host de esta máquina para adjuntar archivos",
   "{p0} does not support attachments": "{p0} no admite archivos adjuntos",
   "Skills": "Habilidades",
-  "Choose a skill or type $name": "Elige una habilidad o escribe $nombre",
-  "Choose a skill or type /name": "Elige una habilidad o tipo /nombre",
   "Plan mode": "Modo de planificación",
   "Review a plan before building": "Revisar un plano antes de construir",
   "Operator": "Operador",
@@ -6105,7 +6102,6 @@
   "Show background work": "Mostrar trabajo en segundo plano",
   "Stopping {p0}": "Deteniendo {p0}",
   "Stop {p0}": "Detener {p0}",
-  "Add files or skills": "Agregar archivos o habilidades",
   "The last turn failed": "El último turno falló",
   "How messaging works": "Cómo funciona la mensajería",
   "Could not complete this action. ": "No se pudo completar esta acción. ",
@@ -15780,5 +15776,6 @@
   "Starting a chat…": "Iniciando un chat…",
   "Started by another session": "Iniciada por otra sesión",
   "Announcement": "Anuncio",
-  "Critical": "Crítico"
+  "Critical": "Crítico",
+  "{p0}, {p1}, waiting": "{p0}, {p1}, en espera"
 }

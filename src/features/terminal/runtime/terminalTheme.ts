@@ -9,6 +9,24 @@ import { isLightScheme, SCHEME_CHANGE_EVENT } from "../../settings/model/appeara
 import { isOscColorQuery, oscColorReply } from "../model/terminalChrome";
 import { resolveTerminalCanvas, terminalRenderingPolicy } from "../model/terminalRenderingPolicy";
 
+/** sRGB form of each wide-gamut color read back from a canvas; the conversion never changes. */
+const srgbColors = new Map<string, string>();
+const SRGB_COLORS_MAX = 256;
+
+function toSrgb(color: string): string | undefined {
+  const known = srgbColors.get(color);
+  if (known) return known;
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return undefined;
+  context.fillStyle = color;
+  context.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+  const srgb = `rgba(${r}, ${g}, ${b}, ${a / 255})`;
+  if (srgbColors.size >= SRGB_COLORS_MAX) srgbColors.clear();
+  srgbColors.set(color, srgb);
+  return srgb;
+}
+
 function cssColor(expr: string, fallback: string, scope?: HTMLElement): string {
   const probe = document.createElement("span");
   probe.style.color = expr;
@@ -18,14 +36,7 @@ function cssColor(expr: string, fallback: string, scope?: HTMLElement): string {
   if (!color) return fallback;
   // xterm's parser and OSC replies need sRGB channels, including for modern
   // theme colors such as color-mix() and oklch().
-  if (/^(?:color|oklch|oklab|lab|lch)\(/.test(color)) {
-    const context = document.createElement("canvas").getContext("2d");
-    if (!context) return fallback;
-    context.fillStyle = color;
-    context.fillRect(0, 0, 1, 1);
-    const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
-    return `rgba(${r}, ${g}, ${b}, ${a / 255})`;
-  }
+  if (/^(?:color|oklch|oklab|lab|lch)\(/.test(color)) return toSrgb(color) ?? fallback;
   return color;
 }
 
@@ -86,6 +97,45 @@ const ANSI_LIGHT = {
   brightCyan: themePalette.hex1f9cc9,
   brightWhite: themePalette.solidInk,
 };
+
+/** Every custom property `terminalColors` resolves; extend it with a new token there. */
+const PALETTE_TOKENS = [
+  "--color-background-base",
+  "--ui-surface",
+  "--terminal-text",
+  "--color-content",
+  "--ui-text-selection-background",
+  "--ui-text-selection-foreground",
+  "--ui-scrollbar-thumb",
+  "--ui-scrollbar-thumb-hover",
+  "--ui-scrollbar-thumb-active",
+  "--ui-focus-ring-color",
+];
+
+/**
+ * Everything the palette is resolved from, read from computed styles only: no probe elements
+ * and no canvas readback. Equal keys resolve to equal colors.
+ */
+function paletteKey(light: boolean, scope: HTMLElement): string {
+  const style = getComputedStyle(scope);
+  const parts = [String(light), style.color, style.colorScheme];
+  for (const token of PALETTE_TOKENS) parts.push(style.getPropertyValue(token));
+  for (const query of ["(forced-colors: active)", "(prefers-reduced-transparency: reduce)"])
+    parts.push(String(window.matchMedia?.(query).matches));
+  // The painted canvas under the terminal (resolveTerminalCanvas).
+  for (let node: HTMLElement | null = scope; node; node = node.parentElement) {
+    const layer = getComputedStyle(node);
+    parts.push(
+      layer.backgroundColor,
+      layer.backgroundImage,
+      layer.opacity,
+      layer.filter,
+      layer.backdropFilter,
+      layer.mixBlendMode,
+    );
+  }
+  return parts.join("|");
+}
 
 export function terminalColors(light: boolean, scope: HTMLElement) {
   const fallbackCanvas = cssColor(
@@ -227,7 +277,8 @@ export function mayChangePalette(record: MutationRecord): boolean {
 
 /**
  * Live theme updates. Root class/style mutations (drag, resize, sliders) arrive
- * in bursts and mostly leave the palette alone: probe once per frame, assign
+ * in bursts and mostly leave the palette alone: compare the palette inputs once per
+ * frame, probe only when they changed, assign
  * only a change (it repaints and rebuilds the WebGL atlas), and defer hidden
  * terminals until they are visible again.
  */
@@ -239,12 +290,17 @@ export function createTerminalTheme(options: {
 }) {
   const { term, outer, canRender, onSearchDecorations } = options;
   let appliedTheme = "";
+  let appliedInputs = "";
   let stale = false;
   let frame = 0;
   let disposed = false;
   const apply = () => {
     stale = false;
-    const next = terminalColors(isLightScheme(), outer);
+    const light = isLightScheme();
+    const inputs = paletteKey(light, outer);
+    if (inputs === appliedInputs) return;
+    appliedInputs = inputs;
+    const next = terminalColors(light, outer);
     const key = JSON.stringify(next);
     if (key === appliedTheme) return;
     appliedTheme = key;

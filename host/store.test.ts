@@ -1872,6 +1872,7 @@ describe("HostStore device credentials", () => {
       const device = await store.issueDevice("cli-revoked");
       expect(await store.authenticated(device.token)).toBe(true);
       expect(await store.authenticated(device.token)).toBe(true);
+      await store.db.scope(() => undefined);
       const other = new DatabaseSync(path);
       try {
         other.prepare("DELETE FROM devices WHERE id=?").run(device.id);
@@ -1886,12 +1887,10 @@ describe("HostStore device credentials", () => {
       }
     },
   );
-  it("does not renew an incoming credential invalidated during its read", async () => {
+  it("does not cache a cold credential revoked during its committed read", async () => {
     const store = new HostStore(join(open(), "host.db"));
     cleanups.push(async () => await store.close());
     const device = await store.issueDevice("desktop");
-    await store.authenticated(device.token);
-    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 1501);
     const snapshot = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const readScope = store.db.readScope.bind(store.db);
@@ -1901,7 +1900,7 @@ describe("HostStore device credentials", () => {
       await release.promise;
       return value;
     });
-    const check = store.authenticateIncomingDevice(device.token);
+    const check = store.authenticated(device.token);
     try {
       await snapshot.promise;
       await store.revokeToken(device.token);
@@ -1910,7 +1909,31 @@ describe("HostStore device credentials", () => {
     } finally {
       release.resolve();
       paused.mockRestore();
-      clock.mockRestore();
+    }
+  });
+  it("uses one writer read after three cold credential snapshots race with revocations", async () => {
+    const store = new HostStore(join(open(), "host.db"));
+    cleanups.push(async () => await store.close());
+    const device = await store.issueDevice("desktop");
+    const otherTokens = [
+      (await store.issueDevice("desktop")).token,
+      (await store.issueDevice("desktop")).token,
+      device.token,
+    ];
+    const readScope = store.db.readScope.bind(store.db);
+    const reads = vi.spyOn(store.db, "readScope");
+    for (const token of otherTokens) {
+      reads.mockImplementationOnce(async (read) => {
+        const value = await readScope(read);
+        await store.revokeToken(token);
+        return value;
+      });
+    }
+    try {
+      expect(await store.authenticated(device.token)).toBe(false);
+      expect(reads).toHaveBeenCalledTimes(3);
+    } finally {
+      reads.mockRestore();
     }
   });
 });
@@ -2070,6 +2093,28 @@ describe("HostStore checkpointed streaming saves", () => {
       vi.useRealTimers();
     }
   });
+  it.each(["deferred", "volatile"] as const)(
+    "publishes %s saves without a SQLite transaction and persists them at the hard save",
+    async (mode) => {
+      const { store, path, project, base } = await setup();
+      cleanups.push(async () => await store.close());
+      await store.summaries(project.id);
+      const exec = vi.spyOn(store.db, "exec");
+      try {
+        await store.save(withText(base, 2, "streamed"), { type: "events" }, { [mode]: true });
+        expect(exec).not.toHaveBeenCalled();
+        expect(await store.summaries(project.id)).toEqual([
+          expect.objectContaining({ id: "s", revision: 2 }),
+        ]);
+        expect((await stored(path, "s")).state?.revision).toBe(1);
+        await store.save(withText(base, 3, "settled"), { type: "settled" });
+        expect((await stored(path, "s")).state?.revision).toBe(3);
+        expect((await stored(path, "s")).events).toEqual(mode === "deferred" ? [1, 2, 3] : [1, 3]);
+      } finally {
+        exec.mockRestore();
+      }
+    },
+  );
   it("a hard save flushes pending state at once and the row equals memory", async () => {
     vi.useFakeTimers();
     try {

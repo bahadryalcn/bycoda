@@ -2244,13 +2244,10 @@
   "Add a note, or send to start…": "添加注释，或发送以开始...",
   "Add a message, or send…": "添加消息，或发送...",
   "Add context, or send to continue…": "添加上下文，或发送以继续...",
-  "Add to message": "添加到消息",
   "Upload file": "上传文件",
   "Update this machine’s host to attach files": "更新此计算机的主机以附加文件",
   "{p0} does not support attachments": "{p0} 不支持附件",
   "Skills": "技能",
-  "Choose a skill or type $name": "选择一项技能或输入 $name",
-  "Choose a skill or type /name": "选择技能或类型/名称",
   "Plan mode": "计划模式",
   "Review a plan before building": "建造前审查计划",
   "Operator": "操作员",
@@ -6105,7 +6102,6 @@
   "Show background work": "显示后台工作",
   "Stopping {p0}": "正在停止 {p0}",
   "Stop {p0}": "停止 {p0}",
-  "Add files or skills": "添加文件或技能",
   "The last turn failed": "上一轮失败",
   "How messaging works": "消息传递的工作方式",
   "Could not complete this action. ": "无法完成此操作。",
@@ -15780,5 +15776,6 @@
   "Starting a chat…": "正在开始对话…",
   "Started by another session": "由另一个会话启动",
   "Announcement": "公告",
-  "Critical": "严重"
+  "Critical": "严重",
+  "{p0}, {p1}, waiting": "{p0}，{p1}，等待中"
 }

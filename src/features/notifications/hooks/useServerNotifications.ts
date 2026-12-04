@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { useEffect } from "react";
 import { announcementFeed, announcementIdOfFeedItem, useAccountContext } from "../../account";
 import { isLeadWindow } from "../../../platform/tauri/workspaceWindows";
@@ -76,11 +77,11 @@ export function useServerNotifications(): void {
     const onFocus = () => refresh().catch(() => undefined);
     refresh().catch(() => undefined);
     const timer = setInterval(() => refresh().catch(() => undefined), SERVER_POLL_MS);
-    window.addEventListener("focus", onFocus);
+    const stopAppForeground = subscribeAppForeground(onFocus);
     return () => {
       state.cancelled = true;
       clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
+      stopAppForeground();
       activateServerSync(null);
     };
   }, [userId]);

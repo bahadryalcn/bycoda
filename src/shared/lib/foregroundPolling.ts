@@ -118,6 +118,56 @@ export function subscribeForegroundPolling(listener: (wake: boolean) => void) {
   };
 }
 
+const foregroundListeners = new Set<() => void>();
+let stopForegroundWake: (() => void) | undefined;
+let cancelForegroundFrame: (() => void) | undefined;
+let pendingForeground: Array<() => void> = [];
+
+/**
+ * Runs on the next animation frame. A hidden document paints no frames, and WebKit can report
+ * hidden for a window that is back on screen, so a task stands in then.
+ */
+export function onNextFrame(callback: () => void): () => void {
+  if (typeof document !== "undefined" && document.hidden) {
+    const timer = setTimeout(callback, 0);
+    return () => clearTimeout(timer);
+  }
+  const frame = requestAnimationFrame(callback);
+  return () => cancelAnimationFrame(frame);
+}
+
+/** Refresh after the lifecycle accepts a foreground return, spread over frames. */
+export function subscribeAppForeground(listener: () => void) {
+  foregroundListeners.add(listener);
+  stopForegroundWake ??= subscribeForegroundPolling((wake) => {
+    if (!wake) return;
+    pendingForeground = [...foregroundListeners];
+    cancelForegroundFrame?.();
+    const flush = () => {
+      cancelForegroundFrame = undefined;
+      for (const next of pendingForeground.splice(0, 4)) {
+        if (!foregroundListeners.has(next)) continue;
+        try {
+          next();
+        } catch (error) {
+          console.warn("Foreground refresh failed", error);
+        }
+      }
+      if (pendingForeground.length) cancelForegroundFrame = onNextFrame(flush);
+    };
+    cancelForegroundFrame = onNextFrame(flush);
+  });
+  return () => {
+    foregroundListeners.delete(listener);
+    if (foregroundListeners.size) return;
+    stopForegroundWake?.();
+    stopForegroundWake = undefined;
+    cancelForegroundFrame?.();
+    cancelForegroundFrame = undefined;
+    pendingForeground = [];
+  };
+}
+
 export function foregroundPollingDelay(period: number, urgent = false) {
   return period * (inactive && !urgent ? INACTIVE_MULTIPLIER : 1);
 }

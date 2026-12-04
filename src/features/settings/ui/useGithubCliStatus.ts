@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { githubStatus, type GithubStatus } from "../../inbox/public/githubStatus";
 import { errorText } from "../../../shared/lib/errors";
@@ -50,10 +51,10 @@ export function useGithubCliStatus() {
   useEffect(() => {
     const onFocus = () => void read(false);
     void read(false);
-    window.addEventListener("focus", onFocus);
+    const stopAppForeground = subscribeAppForeground(onFocus);
     return () => {
       request.current += 1;
-      window.removeEventListener("focus", onFocus);
+      stopAppForeground();
     };
   }, [read]);
 

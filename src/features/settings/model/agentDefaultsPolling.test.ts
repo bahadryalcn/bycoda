@@ -74,12 +74,15 @@ it("hydrates while hidden, pauses polling, and catches up when shown or focused"
   document.dispatchEvent(new Event("visibilitychange"));
   await settle();
   expect(reads()).toHaveLength(2);
+  // Past the frame that follows showing and the resume window, so the focus counts on its own.
+  await settle(300);
+  const shown = reads().length;
   window.dispatchEvent(new Event("focus"));
-  await settle();
-  expect(reads()).toHaveLength(3);
+  await settle(100);
+  expect(reads()).toHaveLength(shown + 1);
   hidden.mockReturnValue(true);
   await settle(300_000);
-  expect(reads()).toHaveLength(3);
+  expect(reads()).toHaveLength(shown + 1);
   stop();
 });
 

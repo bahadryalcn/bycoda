@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { CheckoutCache } from "../model/checkoutCache";
 import { useCallback, useSyncExternalStore } from "react";
 import { createStore } from "../../../shared/lib/store";
@@ -34,6 +35,7 @@ type Entry = {
   unsubscribeGit: (() => void) | null;
   unsubscribeRecovery: (() => void) | null;
   onResume: (() => void) | null;
+  stopForeground: (() => void) | null;
 };
 
 const entries = new CheckoutCache<string, Entry>(
@@ -75,6 +77,7 @@ function entryFor(cwd: string): Entry {
     unsubscribeGit: null,
     unsubscribeRecovery: null,
     onResume: null,
+    stopForeground: null,
   };
   entries.set(cwd, entry);
   return entry;
@@ -148,7 +151,7 @@ function start(entry: Entry) {
     entry.missed = false;
     void load(entry, true);
   };
-  window.addEventListener("focus", entry.onResume);
+  entry.stopForeground = subscribeAppForeground(entry.onResume);
   document.addEventListener("visibilitychange", entry.onResume);
   // A machine that answers again replaces a last-known branch without user action.
   entry.unsubscribeRecovery = subscribeRemoteRecovered(() => {
@@ -165,7 +168,8 @@ function start(entry: Entry) {
 
 function stop(entry: Entry) {
   if (entry.onResume) {
-    window.removeEventListener("focus", entry.onResume);
+    entry.stopForeground?.();
+    entry.stopForeground = null;
     document.removeEventListener("visibilitychange", entry.onResume);
   }
   entry.unsubscribeGit?.();

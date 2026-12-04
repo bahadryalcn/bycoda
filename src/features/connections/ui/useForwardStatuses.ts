@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listenWindow } from "../../../platform/tauri/listenWindow";
@@ -90,8 +91,7 @@ export function useForwardStatuses(source: string, active: boolean) {
       : () => {};
     const timer = window.setInterval(() => refresh(source), 30_000);
     const onVisibility = () => {
-      if (!document.hidden) refresh(source);
-      else ++sequence.current;
+      if (document.hidden) ++sequence.current;
     };
     // Native restarts a dropped forward on its own ladder; these only end the wait early.
     const onWake = () => {
@@ -101,7 +101,7 @@ export function useForwardStatuses(source: string, active: boolean) {
     };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("online", onWake);
-    window.addEventListener("focus", onWake);
+    const stopAppForeground = subscribeAppForeground(onWake);
     return () => {
       disposed = true;
       ++sequence.current;
@@ -109,7 +109,7 @@ export function useForwardStatuses(source: string, active: boolean) {
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("online", onWake);
-      window.removeEventListener("focus", onWake);
+      stopAppForeground();
     };
   }, [source, active, refresh]);
   return {

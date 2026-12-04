@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import type { RemoteMachine } from "../../connections";
 import {
@@ -176,13 +177,13 @@ registerAgentDefaultsSync({
       void poll();
     };
     document.addEventListener("visibilitychange", catchUp);
-    window.addEventListener("focus", catchUp);
+    const stopAppForeground = subscribeAppForeground(catchUp);
     void poll();
     return () => {
       stopped = true;
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", catchUp);
-      window.removeEventListener("focus", catchUp);
+      stopAppForeground();
     };
   },
   save: saveAgentDefaultConfirmed,

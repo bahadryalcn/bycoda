@@ -2,7 +2,6 @@ import {
   BulkResultSchema,
   CommandReceiptSchema,
   IdentifierSchema,
-  SubscriptionEventSchema,
   SubscriptionOpenResultSchema,
   SubscriptionTargetSchema,
   WS_LIMITS,
@@ -673,15 +672,12 @@ export class EnvironmentRuntime {
       event.generation !== this.stateValue.generation
     )
       return;
-    const parsed = SubscriptionEventSchema.safeParse(event.event);
-    if (!parsed.success) return;
-    const entry = [...this.entries.values()].find(
-      (value) => value.id === parsed.data.params.subscriptionId,
-    );
+    const params = event.event.params;
+    const entry = [...this.entries.values()].find((value) => value.id === params.subscriptionId);
     if (!entry || entry.closed) return;
-    const kind = parsed.data.params.kind;
+    const kind = params.kind;
     if (kind === "closed" || kind === "resync-required") {
-      const control = parsed.data.params;
+      const control = params;
       if (entry.streamId !== undefined)
         this.applyControl(entry, kind, event.generation, control.subscriptionId, control.streamId);
       else if (entry.controls.size < WS_LIMITS.maxUnacknowledgedEvents) {
@@ -700,9 +696,7 @@ export class EnvironmentRuntime {
     const version = this.scopeVersion;
     const entryVersion = entry.version;
     const isEntryCurrent = () =>
-      !entry.closed &&
-      entry.version === entryVersion &&
-      entry.id === parsed.data.params.subscriptionId;
+      !entry.closed && entry.version === entryVersion && entry.id === params.subscriptionId;
     entry.queued++;
     entry.tail = entry.tail
       .then(async () => {
@@ -711,10 +705,10 @@ export class EnvironmentRuntime {
         if (
           !isEntryCurrent() ||
           entry.generation !== event.generation ||
-          parsed.data.params.streamId !== entry.streamId
+          params.streamId !== entry.streamId
         )
           return;
-        const update = parsed.data.params;
+        const update = params;
         const metadata: RuntimeStreamMetadata = {
           kind,
           baseRevision: update.baseRevision,

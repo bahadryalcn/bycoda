@@ -249,6 +249,16 @@ it("validates canonical subscription envelopes before forwarding", async () => {
   };
   emit(envelope);
   emit({ ...envelope, event: { ...envelope.event, event: { method: "subscription.event" } } });
+  emit({
+    ...envelope,
+    event: {
+      ...envelope.event,
+      event: {
+        ...envelope.event.event,
+        params: { ...envelope.event.event.params, data: { nested: undefined } },
+      },
+    },
+  });
   expect(listener).toHaveBeenCalledExactlyOnceWith(envelope.event);
   release();
 });
@@ -287,8 +297,9 @@ it("validates native replies and protected bulk descriptors, and exposes cancel/
     sha256: "a".repeat(64),
     expiresAt: 100,
   };
-  vi.mocked(invoke).mockResolvedValueOnce({ data: 1 }).mockResolvedValue(undefined);
-  expect(await connection.bulk(descriptor, { responseTimeoutMs: 15000 })).toEqual({ data: 1 });
+  const payload = { data: { nested: [1, 2] } };
+  vi.mocked(invoke).mockResolvedValueOnce(payload).mockResolvedValue(undefined);
+  expect(await connection.bulk(descriptor, { responseTimeoutMs: 15000 })).toBe(payload);
   await connection.cancel("r");
   await connection.detach();
   expect(invoke).toHaveBeenCalledWith("host_connection_bulk", {

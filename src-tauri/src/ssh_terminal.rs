@@ -108,12 +108,10 @@ pub(crate) fn validate_configuration_review(
 }
 
 #[allow(clippy::too_many_arguments)] // Tauri command arguments are its IPC contract.
-#[tauri::command(async)]
-pub fn ssh_terminal_spawn(
+#[tauri::command]
+pub async fn ssh_terminal_spawn(
     app: AppHandle,
     window: tauri::Window,
-    host: State<'_, crate::pty::PtyHost>,
-    reviews: State<'_, crate::ssh_agent_forwarding::AgentForwardingReviews>,
     id: String,
     connection_id: String,
     cols: u16,
@@ -124,98 +122,114 @@ pub fn ssh_terminal_spawn(
     http_proxy_ticket_id: Option<String>,
     project: Option<SshProjectTerminal>,
 ) -> Result<(), String> {
-    let owner_lease = crate::ssh_window_lifecycle::capture(window.label())?;
-    if let Some(project) = project {
-        if shell_integration.is_some()
-            || agent_forwarding_review_id.is_some()
-            || expected_configuration_digest.is_some()
-            || http_proxy_ticket_id.is_some()
-        {
-            return Err("A project terminal uses its paired machine's SSH connection".into());
-        }
-        let target = crate::remote::project_terminal_ssh_target(
-            &app,
-            &connection_id,
-            &project.environment_id,
-        )?;
-        let args = project_args(&target, &project.cwd)?;
-        let identity = terminal_identity(&id, &connection_id, &args)?;
-        return owner_lease.with_live(|| {
-            crate::pty::spawn_ssh(
-                app, window, host, id, identity, args, cols, rows, None, None, None,
-            )
-        });
-    }
-    let endpoint = if let Some(expected) = expected_configuration_digest.as_deref() {
-        crate::server_inventory::resolve_reviewed_ssh_endpoint(&app, &connection_id, expected)?
-    } else {
-        crate::server_inventory::resolve_ssh_endpoint(&app, &connection_id)?
-    };
-    let proxy_grant = http_proxy_ticket_id
-        .as_deref()
-        .map(|ticket| {
-            app.state::<crate::ssh_http_proxy_credentials::HttpProxyCredentials>()
-                .consume(
-                    window.label(),
-                    ticket,
-                    Some(&connection_id),
-                    &endpoint,
-                    &crate::ssh_http_proxy_credentials::ProxyOperation::Terminal {
-                        id: id.clone(),
-                        shell_integration: shell_integration.clone(),
-                    },
+    tauri::async_runtime::spawn_blocking(move || {
+        let host = app.state::<crate::pty::PtyHost>();
+        let reviews = app.state::<crate::ssh_agent_forwarding::AgentForwardingReviews>();
+        let owner_lease = crate::ssh_window_lifecycle::capture(window.label())?;
+        if let Some(project) = project {
+            if shell_integration.is_some()
+                || agent_forwarding_review_id.is_some()
+                || expected_configuration_digest.is_some()
+                || http_proxy_ticket_id.is_some()
+            {
+                return Err("A project terminal uses its paired machine's SSH connection".into());
+            }
+            let target = crate::remote::project_terminal_ssh_target(
+                &app,
+                &connection_id,
+                &project.environment_id,
+            )?;
+            let args = project_args(&target, &project.cwd)?;
+            let identity = terminal_identity(&id, &connection_id, &args)?;
+            return owner_lease.with_live(|| {
+                crate::pty::spawn_ssh(
+                    app.clone(),
+                    window,
+                    host,
+                    id,
+                    identity,
+                    args,
+                    cols,
+                    rows,
+                    None,
+                    None,
+                    None,
                 )
-        })
-        .transpose()?;
-    validate_configuration_review(
-        &endpoint,
-        expected_configuration_digest.as_deref(),
-        agent_forwarding_review_id.as_deref(),
-    )?;
-    let integration = crate::pty::integration_for_spawn(
-        &host,
-        &id,
-        window.label(),
-        crate::ssh_environment::integration_mode(&endpoint, shell_integration.as_deref()),
-    )?;
-    let mut args = reviewed_interactive_args(
-        &reviews,
-        window.label(),
-        agent_forwarding_review_id.as_deref(),
-        Some(&connection_id),
-        &endpoint,
-    )?;
-    let integration_guard = integration
-        .as_ref()
-        .map(|integration| integration.lock().unwrap_or_else(|e| e.into_inner()));
-    if let Some(command) =
-        crate::ssh_environment::remote_command(&endpoint, integration_guard.as_deref())?
-    {
-        args.push(command);
-    }
-    drop(integration_guard);
-    let identity = terminal_identity(
-        &id,
-        &connection_id,
-        &crate::ssh_security::stable_args(&endpoint, &args),
-    )?;
-    owner_lease.with_live(|| {
-        crate::pty::spawn_ssh(
-            app.clone(),
-            window,
-            host,
-            id,
-            identity,
-            args,
-            cols,
-            rows,
-            integration,
-            endpoint.prepared_jump_config.clone(),
-            crate::ssh_security::start_http_proxy_authorized(&endpoint, proxy_grant.as_ref())?,
-        )
-    })?;
-    let _ = crate::server_inventory::mark_used(&app, &connection_id);
-    Ok(())
+            });
+        }
+        let endpoint = if let Some(expected) = expected_configuration_digest.as_deref() {
+            crate::server_inventory::resolve_reviewed_ssh_endpoint(&app, &connection_id, expected)?
+        } else {
+            crate::server_inventory::resolve_ssh_endpoint(&app, &connection_id)?
+        };
+        let proxy_grant = http_proxy_ticket_id
+            .as_deref()
+            .map(|ticket| {
+                app.state::<crate::ssh_http_proxy_credentials::HttpProxyCredentials>()
+                    .consume(
+                        window.label(),
+                        ticket,
+                        Some(&connection_id),
+                        &endpoint,
+                        &crate::ssh_http_proxy_credentials::ProxyOperation::Terminal {
+                            id: id.clone(),
+                            shell_integration: shell_integration.clone(),
+                        },
+                    )
+            })
+            .transpose()?;
+        validate_configuration_review(
+            &endpoint,
+            expected_configuration_digest.as_deref(),
+            agent_forwarding_review_id.as_deref(),
+        )?;
+        let integration = crate::pty::integration_for_spawn(
+            &host,
+            &id,
+            window.label(),
+            crate::ssh_environment::integration_mode(&endpoint, shell_integration.as_deref()),
+        )?;
+        let mut args = reviewed_interactive_args(
+            &reviews,
+            window.label(),
+            agent_forwarding_review_id.as_deref(),
+            Some(&connection_id),
+            &endpoint,
+        )?;
+        let integration_guard = integration
+            .as_ref()
+            .map(|integration| integration.lock().unwrap_or_else(|e| e.into_inner()));
+        if let Some(command) =
+            crate::ssh_environment::remote_command(&endpoint, integration_guard.as_deref())?
+        {
+            args.push(command);
+        }
+        drop(integration_guard);
+        let identity = terminal_identity(
+            &id,
+            &connection_id,
+            &crate::ssh_security::stable_args(&endpoint, &args),
+        )?;
+        owner_lease.with_live(|| {
+            crate::pty::spawn_ssh(
+                app.clone(),
+                window,
+                host,
+                id,
+                identity,
+                args,
+                cols,
+                rows,
+                integration,
+                endpoint.prepared_jump_config.clone(),
+                crate::ssh_security::start_http_proxy_authorized(&endpoint, proxy_grant.as_ref())?,
+            )
+        })?;
+        let _ = crate::server_inventory::mark_used(&app, &connection_id);
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("SSH terminal spawn task failed: {e}"))?
 }
 
 #[tauri::command(async)]

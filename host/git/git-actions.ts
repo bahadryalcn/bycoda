@@ -404,6 +404,7 @@ function historyLimit(input: unknown): string {
 /** Current branch per folder for the polled session list: one `git` spawn per
  * folder per TTL, shared by concurrent callers. */
 export class BranchCache {
+  private readonly invalidationListeners = new Set<() => void>();
   private entries = new Map<string, { promise: Promise<string>; settledAt?: number }>();
   private aliases = new Map<
     string,
@@ -502,6 +503,11 @@ export class BranchCache {
   /** Bumped by `clear()`, so cached lists built from older branches rebuild. */
   version = 0;
 
+  subscribeInvalidation(listener: () => void): () => void {
+    this.invalidationListeners.add(listener);
+    return () => this.invalidationListeners.delete(listener);
+  }
+
   /** A branch change this host just made must show on the next list. */
   clear(cwd?: string): void {
     this.version++;
@@ -523,6 +529,7 @@ export class BranchCache {
         /* absent folder: the hint/raw entries above are still invalidated */
       }
     }
+    for (const listener of this.invalidationListeners) listener();
   }
 
   private prune(): void {

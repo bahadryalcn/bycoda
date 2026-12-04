@@ -70,7 +70,6 @@ import {
   removeCitation,
   serializeCitationDraft,
 } from "../model/citationTokens";
-import { HARNESS_TITLE } from "../model/session";
 import {
   expandSkillGroupTokens,
   skillGroupUnavailableMessage,
@@ -203,7 +202,6 @@ function QueueEditContent({
   const [inlineAttachments, setInlineAttachments] = useState<ReadonlySet<string> | null>(null);
   const inlineActive = inlineAttachments !== null;
   const menus = useRef<QueuedEditSuggestionsHandle>(null);
-  const [addOpen, setAddOpen] = useState(false);
   const [draft, setDraft] = useState<QueuedEditDraft>(() => queuedEditDraft(body));
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
   const [error, setError] = useState<string | EditFeedback | null>(null);
@@ -274,12 +272,6 @@ function QueueEditContent({
       : empty
         ? t("Write a message or keep an attachment.")
         : undefined;
-  const skillPrefix =
-    suggestions && (suggestions.runsHere ?? !suggestions.remote)
-      ? suggestions.harness === "codex"
-        ? ("$" as const)
-        : ("/" as const)
-      : undefined;
   const skillNames = references?.names ?? new Set<string>();
   const leadingMode = leadingModeCommand(draft.text, skillNames, { shell: true });
 
@@ -1065,23 +1057,11 @@ function QueueEditContent({
               ) : null
             }
             toolbarLeading={
-              canAttach || skillPrefix ? (
+              canAttach ? (
                 <ComposerAddMenu
-                  open={addOpen}
-                  onOpenChange={setAddOpen}
-                  align="start"
                   disabled={parentClosed}
                   disabledReason={t("This queued message is no longer available.")}
-                  uploadUnavailable={
-                    canAttach || !suggestions
-                      ? undefined
-                      : t("{p0} does not support attachments", {
-                          p0: HARNESS_TITLE[suggestions.harness],
-                        })
-                  }
-                  skillPrefix={skillPrefix}
                   onUpload={() => void collect((capacity) => pickAttachments(undefined, capacity))}
-                  onSkills={() => menus.current?.openSkills()}
                 />
               ) : undefined
             }

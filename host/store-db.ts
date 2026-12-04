@@ -19,6 +19,75 @@ import {
 import { fromStoredRow, toStoredParams } from "./storage/stored-epic-names";
 
 export type StoreRow = Record<string, any>;
+
+export type StoreMutationTopic =
+  | "projects"
+  | "crewRuns"
+  | "providerDefaults"
+  | "models"
+  | "sessionStorage";
+
+// Split at semicolons outside SQLite literals, identifiers and comments.
+const sqlStatement =
+  /(?:--[^\r\n]*|\/\*[\s\S]*?\*\/|'(?:''|[^'])*'|"(?:""|[^"])*"|\x60(?:\x60\x60|[^\x60])*\x60|\[[^\]]*\]|[^;'"[\x60/-]+|[^;])+/g;
+const leadingSqlTrivia = /^(?:\s+|--[^\r\n]*|\/\*[\s\S]*?\*\/)*/;
+const mutationTarget =
+  /^(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|REPLACE\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM|ALTER\s+TABLE|DROP\s+TABLE(?:\s+IF\s+EXISTS)?)\s+["'\x60[]?(projects|crew_runs_v2|host_settings|sessions|session_state|session_journal_blocks|session_journal)\b["'\x60\]]?/i;
+const settingsInsertKey = /^\s*(?:\(\s*key\s*,\s*value\s*\)\s*)?VALUES\s*\(\s*(\?|'[^']*')\s*,/i;
+
+function mutationTopics(
+  sql: string,
+  params: readonly unknown[],
+  external: boolean,
+): Set<StoreMutationTopic> {
+  const topics = new Set<StoreMutationTopic>();
+  for (const [rawStatement] of sql.matchAll(sqlStatement)) {
+    const statement = rawStatement.replace(leadingSqlTrivia, "");
+    if (/^WITH\b[\s\S]*\b(?:INSERT|REPLACE|UPDATE|DELETE)\b/i.test(statement)) {
+      // A CTE can put the write after nested queries. Conservatively wake every
+      // tracked topic instead of trying to infer a table from the CTE body.
+      topics.add("projects");
+      topics.add("crewRuns");
+      topics.add("providerDefaults");
+      topics.add("models");
+      if (external) topics.add("sessionStorage");
+      continue;
+    }
+    const match = mutationTarget.exec(statement);
+    if (!match) continue;
+    switch (match[1].toLowerCase()) {
+      case "projects":
+        topics.add("projects");
+        break;
+      case "crew_runs_v2":
+        topics.add("crewRuns");
+        break;
+      case "host_settings": {
+        const token = settingsInsertKey.exec(statement.slice(match[0].length))?.[1];
+        const key = token === "?" ? params[0] : token?.slice(1, -1);
+        // The Host stores each of these settings under a single key. A generic
+        // update or delete may touch any settings row.
+        if (key === undefined || key === "providerDefaults") topics.add("providerDefaults");
+        if (
+          key === undefined ||
+          key === "disabledModels" ||
+          key === "disabledProviders" ||
+          key === "providerAccountStyles"
+        )
+          topics.add("models");
+        break;
+      }
+      case "sessions":
+      case "session_state":
+      case "session_journal":
+      case "session_journal_blocks":
+        // Store-owned saves already publish precise session and project versions.
+        if (external) topics.add("sessionStorage");
+        break;
+    }
+  }
+  return topics;
+}
 /** Every Host read and write waits behind a scope this long; the owner names the holder. */
 const SLOW_SCOPE_MS = 1_000;
 const slowScopeWarn = createDedupedWarn({ windowMs: 10 * 60_000 });
@@ -186,6 +255,7 @@ export class StoreDatabase {
   admissionVersion = 0;
   dataMutationVersion = 0;
   unattributedMutationVersion = 0;
+  private readonly mutationListeners = new Set<(topics: ReadonlySet<StoreMutationTopic>) => void>();
   private failed?: Error;
   private closing = false;
   private closePromise?: Promise<void>;
@@ -206,6 +276,7 @@ export class StoreDatabase {
       owner: Owner;
       sql?: string;
       mutation: boolean;
+      topics?: ReadonlySet<StoreMutationTopic>;
       write: boolean;
       sentAt: number;
       commit: boolean;
@@ -286,6 +357,14 @@ export class StoreDatabase {
           }
           if (request.mutation && request.sql)
             this.owners.run(request.owner, () => this.onMutation?.(request.sql!));
+          const topics = request.topics;
+          if (topics?.size && reply.value?.changes !== 0 && reply.value?.changes !== 0n) {
+            this.owners.run(request.owner, () =>
+              this.afterCommit(() => {
+                for (const listener of this.mutationListeners) listener(topics);
+              }),
+            );
+          }
           request.resolve(reply.value);
         } catch (error) {
           // The write committed; a cache/listener fault must not kill storage.
@@ -664,6 +743,12 @@ export class StoreDatabase {
       });
   }
 
+  /** Notify observers of SQL topics after the enclosing Host transaction commits. */
+  subscribeMutationTopics(listener: (topics: ReadonlySet<StoreMutationTopic>) => void): () => void {
+    this.mutationListeners.add(listener);
+    return () => this.mutationListeners.delete(listener);
+  }
+
   /**
    * Runs `work` as the one owner of the database; later scopes queue FIFO behind it.
    * An owner still running after the deadline (default 5 minutes; `deadlineMs: Infinity`
@@ -965,6 +1050,19 @@ export class StoreDatabase {
     if (!owner || (owner.phase !== "open" && method !== "leave"))
       return Promise.reject(new Error("Database request has no live owner."));
     const id = ++this.sequence;
+    const external = !this.internal.getStore();
+    let topics: Set<StoreMutationTopic> | undefined;
+    if (writes && sql && this.mutationListeners.size) {
+      if (method === "runMany") {
+        topics = new Set();
+        for (const row of params)
+          if (Array.isArray(row))
+            for (const topic of mutationTopics(sql, row, external)) topics.add(topic);
+      } else if (method !== "batchWrites") {
+        // The store's batchWrites path is reserved for internal session checkpoints.
+        topics = mutationTopics(sql, params, external);
+      }
+    }
     return new Promise((resolve, reject) => {
       // Admission and release are instant for a healthy worker; no reply means it is lost.
       const boundary =
@@ -980,8 +1078,9 @@ export class StoreDatabase {
         },
         owner,
         sql,
+        topics,
         mutation:
-          !this.internal.getStore() &&
+          external &&
           (method === "runMany" ||
             method === "batchWrites" ||
             method === "run" ||

@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { invoke } from "@tauri-apps/api/core";
 import type { RemoteMachine } from "../../connections";
 import { loadRemoteCapabilities, remoteRequest } from "../../connections/public/connections";
@@ -248,7 +249,7 @@ export function startMachineProviderDefaultsSync(): () => void {
   };
   window.addEventListener(SESSION_DEFAULTS_CHANGE, schedulePush);
   window.addEventListener(PROJECT_PROVIDERS_CHANGE_EVENT, schedulePush);
-  window.addEventListener("focus", run);
+  const stopAppForeground = subscribeAppForeground(run);
   run();
   return () => {
     stopped = true;
@@ -256,7 +257,7 @@ export function startMachineProviderDefaultsSync(): () => void {
     window.clearTimeout(pushTimer);
     window.removeEventListener(SESSION_DEFAULTS_CHANGE, schedulePush);
     window.removeEventListener(PROJECT_PROVIDERS_CHANGE_EVENT, schedulePush);
-    window.removeEventListener("focus", run);
+    stopAppForeground();
     retry.stop();
   };
 }

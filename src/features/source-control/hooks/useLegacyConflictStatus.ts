@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { useCallback, useEffect, useState } from "react";
 import { gitOperationStatus, subscribeGitChanged } from "../../../platform/tauri/fs";
 import { isRemoteProjectPath } from "../../projects/public/recents";
@@ -44,11 +45,11 @@ export function useLegacyConflictStatus(cwd: string, active: boolean): LegacyCon
     const timer = window.setInterval(() => {
       if (!remote || remotePollDue(cwd)) load();
     }, POLL_MS);
-    window.addEventListener("focus", load);
+    const stopAppForeground = subscribeAppForeground(load);
     const unsubscribe = subscribeGitChanged(load, { cwd });
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener("focus", load);
+      stopAppForeground();
       unsubscribe();
     };
   }, [active, cwd, load, remote]);

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { JsonValueSchema, WS_LIMITS, type JsonValue } from "../../src/shared/model/host-contracts";
+import { WS_LIMITS, type JsonValue } from "../../src/shared/model/host-contracts";
 import { normalizeJsonWire, readNormalizedJsonWire } from "../transport/normalized-wire";
 import {
   HostBulkTransfers,
@@ -23,6 +23,7 @@ import { HostSubscriptionHub } from "../transport/ws/subscriptions";
 import type { ServerBindings } from "./bindings";
 import { onProviderAccountStatusChange } from "./native";
 import { readProviderDefaultsVersion } from "../provider-defaults/storage";
+import { branchCache } from "../git/git-actions";
 /** Quiet period that merges a burst of catalog or sign-in changes into one models reload. */
 const MODELS_INVALIDATE_DEBOUNCE_MS = 250;
 /** Well inside DESKTOP_BEAT_STALE_MS so a lapsed desktop snapshot reaches phones promptly. */
@@ -41,6 +42,7 @@ export function createSubscriptionsRuntime(
     | "hostNotes"
     | "projectsService"
     | "projectSessionList"
+    | "pullRequestWatch"
     | "desktop"
     | "sessionRead"
     | "sessionService"
@@ -139,11 +141,13 @@ export function createSubscriptionsRuntime(
           if (!chunk.base64 && context.revision === chunk.cursor)
             return { kind: "unchanged", revision: chunk.cursor };
           const baseline = chunk.reset || context.revision === undefined;
+          const capture = normalizeJsonWire({ ...chunk });
           return {
             kind: baseline ? "snapshot" : "delta",
             revision: chunk.cursor,
             ...(baseline ? {} : { baseRevision: context.revision }),
-            data: { ...chunk },
+            data: readNormalizedJsonWire(capture).wire as JsonValue,
+            capture,
           };
         }
         pruneStreamVersions();
@@ -292,24 +296,22 @@ export function createSubscriptionsRuntime(
             revision = sync.value.revision;
           }
           signal.throwIfAborted();
-          // One serialization: the schema check, the bulk size decision and the hub's
-          // fingerprint all read this capture instead of re-stringifying the snapshot.
+          // The bulk size decision and the hub's fingerprint reuse the captured JSON.
           const initial = normalizeJsonWire(value);
-          const wire = readNormalizedJsonWire(initial).wire as JsonValue;
-          JsonValueSchema.parse(wire);
+          const wire = readNormalizedJsonWire(initial).wire;
           const data = bulkTransfers.encodeNormalized(
             lease,
             initial,
             WS_LIMITS.streamChunkBytes - 1024,
-          ) as JsonValue;
+          );
+          const capture = data === wire ? initial : normalizeJsonWire(data);
           return {
             kind,
             revision,
             baseRevision,
             ...(sourceEpoch ? { sourceEpoch } : {}),
-            data,
-            // A bulk descriptor replaces the content, so only an inline snapshot has a capture.
-            ...(data === wire ? { capture: initial } : {}),
+            data: readNormalizedJsonWire(capture).wire as JsonValue,
+            capture,
           };
         } finally {
           bulkTransfers.release(lease);
@@ -348,7 +350,6 @@ export function createSubscriptionsRuntime(
     for (const id of streamProjectScopes.keys())
       if (!projects.has(id)) streamProjectScopes.delete(id);
   };
-  let unattributedVersion = dependencies.engine.store.unattributedChangeVersion;
   /** Session streams whose own save counter, or whose project scope, moved since their last load. */
   const wakeSessionStreams = () => {
     for (const [projectId, scope] of streamProjectScopes) {
@@ -366,9 +367,6 @@ export function createSubscriptionsRuntime(
     }
   };
   const unsubscribeStoreChanges = dependencies.engine.store.subscribeChanges(() => {
-    const globalChange =
-      unattributedVersion !== dependencies.engine.store.unattributedChangeVersion;
-    unattributedVersion = dependencies.engine.store.unattributedChangeVersion;
     for (const [projectId, version] of streamProjectVersions) {
       const current = dependencies.engine.store.projectVersion(projectId);
       if (current === version) continue;
@@ -376,11 +374,6 @@ export function createSubscriptionsRuntime(
       subscriptionHub.invalidate({ kind: "project", projectId });
     }
     wakeSessionStreams();
-    // Only SQL outside the session tables (queue, approval, settings…) has no version to
-    // explain it and still refreshes every stream. A commit whose session-table writes
-    // moved no streamed version changed nothing a project or session stream shows.
-    if (globalChange) subscriptionHub.invalidate();
-    else subscriptionHub.invalidate({ kind: "environment" });
   });
   // A streamed-text save changes memory, not SQL: its streams must not wait for the checkpoint.
   const unsubscribeLiveChanges = dependencies.engine.store.subscribeLiveChanges(wakeSessionStreams);
@@ -416,10 +409,23 @@ export function createSubscriptionsRuntime(
     dependencies.conversationDelegation.communication.subscribeMessageChanges((sessionId) => {
       subscriptionHub.invalidate({ kind: "delegationMessages", sessionId });
     });
+  const refreshProjectStreams = () => {
+    for (const target of subscriptionHub.targets())
+      if (target.kind === "project") subscriptionHub.invalidate(target);
+  };
+  const previousWatchChange = dependencies.pullRequestWatch.onChange;
+  dependencies.pullRequestWatch.onChange = () => {
+    previousWatchChange?.();
+    refreshProjectStreams();
+  };
+  const unsubscribeBranchChanges = branchCache.subscribeInvalidation(refreshProjectStreams);
   const unsubscribeChanges = () => {
     unsubscribeStoreChanges();
+    unsubscribeMutationTopics();
     unsubscribeLiveChanges();
     unsubscribeDelegationMessages();
+    unsubscribeBranchChanges();
+    dependencies.pullRequestWatch.onChange = previousWatchChange;
     clearInterval(agingTimer);
     clearTimeout(modelsTimer);
     modelsTimer = undefined;
@@ -467,6 +473,19 @@ export function createSubscriptionsRuntime(
   };
   dependencies.catalogs.onChange = invalidateModelCatalog;
   const unsubscribeAccountStatus = onProviderAccountStatusChange(invalidateModelCatalog);
+  const unsubscribeMutationTopics = dependencies.engine.store.db.subscribeMutationTopics(
+    (topics) => {
+      const projectsChanged = topics.has("projects");
+      if (projectsChanged || topics.has("providerDefaults")) refreshDirectoryStreams();
+      if (projectsChanged || topics.has("models")) invalidateModelCatalog();
+      const sessionsChanged = topics.has("sessionStorage");
+      if (projectsChanged || sessionsChanged || topics.has("crewRuns")) refreshProjectStreams();
+      if (sessionsChanged) {
+        for (const target of subscriptionHub.targets())
+          if (target.kind === "session") subscriptionHub.invalidate(target);
+      }
+    },
+  );
   const invalidateSessionCopies = (sessionId: string, projectId: string) => {
     subscriptionHub.forget({ kind: "session", sessionId });
     subscriptionHub.forget({ kind: "delegationMessages", sessionId });
@@ -499,12 +518,6 @@ export function createSubscriptionsRuntime(
     streamProjectScopes,
     streamSessionVersions,
     pruneStreamVersions,
-    get unattributedVersion() {
-      return unattributedVersion;
-    },
-    set unattributedVersion(value: typeof unattributedVersion) {
-      unattributedVersion = value;
-    },
     unsubscribeChanges,
     httpTokenHashes,
     heldPolls,
