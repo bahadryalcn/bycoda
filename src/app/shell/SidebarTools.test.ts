@@ -69,6 +69,19 @@ it("omits gated tools and missing optional actions, keeping a gated active tool 
   }
 });
 
+it("keeps the idle overflow trigger out of the tool grid", () => {
+  const html = renderToStaticMarkup(
+    createElement(() => {
+      const tools = useSidebarTools({ cwd: "project", onOpenInboxMenu: () => {} });
+      return createElement(SidebarToolRow, { tools, fill: true });
+    }),
+  );
+  const trigger = html.match(/<button[^>]+aria-label="More tools"[^>]*>/)?.[0] ?? "";
+  // Joined-group Buttons set an unlayered `position: relative`; a plain `absolute` loses to it
+  // and the hidden trigger opens an empty second grid row.
+  expect(trigger).toContain("absolute!");
+});
+
 it.each([
   [7, 8, 7],
   [7, 7, 7],
