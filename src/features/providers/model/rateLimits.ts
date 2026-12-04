@@ -1,4 +1,4 @@
-import { t } from "../../../shared/i18n/core";
+import { formatNumber, t } from "../../../shared/i18n/core";
 import { formatResetDuration } from "../../../shared/i18n/format";
 import type { BoundFormat } from "../../../shared/i18n/boundFormat";
 export { formatResetDuration } from "../../../shared/i18n/format";
@@ -12,8 +12,14 @@ import {
 } from "../../../shared/model/provider-quota";
 export * from "../../../shared/model/provider-quota";
 
-export function formatUsagePercent(usedPercent: number): string {
-  return `${Math.round(clampUsedPercent(usedPercent))}%`;
+export function formatUsagePercent(
+  usedPercent: number,
+  format: Pick<BoundFormat, "formatNumber"> = moduleFormat,
+): string {
+  return format.formatNumber(Math.round(clampUsedPercent(usedPercent)) / 100, {
+    style: "percent",
+    maximumFractionDigits: 0,
+  });
 }
 
 /**
@@ -47,8 +53,9 @@ export function formatWindowLabel(windowMinutes: number): string {
 }
 
 type Translate = (message: string, values?: Record<string, unknown>) => string;
-type ResetFormat = Pick<BoundFormat, "formatResetDuration">;
-const moduleFormat: ResetFormat = { formatResetDuration };
+type ResetFormat = Pick<BoundFormat, "formatResetDuration"> &
+  Partial<Pick<BoundFormat, "formatNumber">>;
+const moduleFormat: Required<ResetFormat> = { formatResetDuration, formatNumber };
 
 /** `formatResetCountdown` with the translator passed in, for render code that reads `useT()`. */
 export function formatResetCountdownWith(
@@ -103,9 +110,13 @@ export function rateLimitWindowTooltipWith(
   format: ResetFormat,
 ): string {
   const pct = clampUsedPercent(window.usedPercent);
-  const usage = `${formatUsagePercent(showRemaining ? 100 - pct : pct)} ${showRemaining ? "remaining" : "used"}`;
+  const percentText = formatUsagePercent(
+    showRemaining ? 100 - pct : pct,
+    format.formatNumber ? { formatNumber: format.formatNumber } : moduleFormat,
+  );
+  const usage = `${percentText} ${translate(showRemaining ? "remaining" : "used")}`;
   if (window.resetsAt == null) {
-    return `${usage} · ${formatWindowLabel(window.windowMinutes)} window`;
+    return `${usage} · ${translate("{p0} window", { p0: formatWindowLabel(window.windowMinutes) })}`;
   }
   return `${usage} · ${formatResetCountdownWith(window.resetsAt - now, translate, format)}`;
 }

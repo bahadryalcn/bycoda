@@ -638,7 +638,7 @@ function workItemStatus(
   if (!item) {
     return {
       Icon: kind === "pr" ? GitPullRequest : CircleDot,
-      label: kind === "pr" ? "Pull request" : "Issue",
+      label: kind === "pr" ? t("Pull request") : t("Issue"),
       tone: "secondary",
     };
   }

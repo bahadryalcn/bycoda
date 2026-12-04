@@ -56,6 +56,9 @@ it("localizes both local and hosted recovery explanations when the language chan
   await render({ message: "The host stopped this turn before it finished." });
   expect(container.textContent).toContain("Host bu turu tamamlanmadan durdurdu.");
   expect(container.textContent).not.toContain("The host stopped");
+  expect(container.querySelector("[data-interrupted-turn]")?.getAttribute("data-notice-kind")).toBe(
+    "warning",
+  );
 });
 
 async function render(extra: Partial<Parameters<typeof InterruptedNotice>[0]> = {}) {

@@ -1000,6 +1000,32 @@ describe("agents.wait", () => {
     });
   });
 
+  it("clears a failed turn's stored error when an owner follow-up succeeds", async () => {
+    setup({ subagents: [codexFive] });
+    const started = await delegate("req-retry-clear");
+    const childId = String(started.sessionId);
+    host.fail(childId, "Provider rate limit");
+    expect(await call("agents.wait", { runId: started.runId })).toMatchObject({
+      status: "failed",
+      error: "Provider rate limit",
+    });
+
+    await host.engine.command({
+      type: "send",
+      sessionId: childId,
+      text: "Retry the same task.",
+    });
+    host.finish(childId, "Succeeded on retry.");
+    const done = await call("agents.wait", { runId: started.runId });
+    expect(done).toMatchObject({
+      runId: started.runId,
+      status: "succeeded",
+      result: "Succeeded on retry.",
+      ownerFollowUp: true,
+    });
+    expect(done).not.toHaveProperty("error");
+  });
+
   it("does not expose a run that another conversation started", async () => {
     setup({ subagents: [codexFive] });
     host.add("other", { projectId: "p" });

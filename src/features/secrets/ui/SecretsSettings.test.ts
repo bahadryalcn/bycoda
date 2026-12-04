@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SecretsSettings } from "./SecretsSettings";
 import type { SecretsClient } from "../model/secretsClient";
 import { LOADING_DELAY_MS } from "../../../shared/hooks/useDelayedVisible";
+import { pathKey } from "../../../shared/lib/paths";
+import { NOTHING_LOCKED, type LockSnapshot } from "../../group-lock/model/lockState";
 
 const mocks = vi.hoisted(() => ({
   machines: [] as Record<string, unknown>[],
@@ -13,12 +15,22 @@ const mocks = vi.hoisted(() => ({
   /** The chosen machine when it is not connected; then nothing is selected. */
   entry: undefined as Record<string, unknown> | undefined,
   missing: false,
+  lock: {
+    lockedGroupIds: new Set<string>(),
+    lockedProjectKeys: new Set<string>(),
+  } as LockSnapshot,
   select: vi.fn(),
   refresh: vi.fn(),
   client: vi.fn(),
   invoke: vi.fn(),
 }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: mocks.invoke, isTauri: () => false }));
+vi.mock("../../group-lock/public/useGroupLock", () => ({
+  useLockSnapshot: () => mocks.lock,
+}));
+vi.mock("../../group-lock/public/projectLock", () => ({
+  getGroupLockView: () => ({ lock: mocks.lock }),
+}));
 vi.mock("../../connections/public/settingsHosts", async (importActual) => ({
   ...(await importActual<typeof import("../../connections/public/settingsHosts")>()),
   useSettingsHostScope: () => ({
@@ -69,6 +81,7 @@ beforeEach(() => {
   mocks.error = undefined;
   mocks.entry = undefined;
   mocks.missing = false;
+  mocks.lock = NOTHING_LOCKED;
   mocks.select.mockReset();
   mocks.refresh.mockReset();
   mocks.client.mockReset();
@@ -289,4 +302,50 @@ it("reports a removed machine and goes back to this computer only on request", a
   expect(mocks.select).not.toHaveBeenCalled();
   await act(async () => button("Use this computer").click());
   expect(mocks.select).toHaveBeenCalledWith(undefined);
+});
+
+it("hides secrets for locked, hidden and unresolved projects while any group is locked", async () => {
+  const api: SecretsClient = {
+    list: vi.fn(async () => ({
+      secrets: [
+        {
+          ...metadata,
+          secretRef: "ref-locked",
+          name: "ACME_PORTAL_STRIPE_KEY",
+          projectId: "p-locked",
+        },
+        { ...metadata, secretRef: "ref-open", name: "OPEN_APP_API_KEY", projectId: "p-open" },
+        { ...metadata, secretRef: "ref-unknown", name: "MYSTERY_TOKEN", projectId: "p-missing" },
+      ],
+    })),
+    projects: vi.fn(async () => [
+      { id: "p-locked", name: "acme-portal", cwd: "/work/acme-portal" },
+      { id: "p-open", name: "open-app", cwd: "/work/open-app" },
+    ]),
+    revoke: vi.fn(async () => ({ revoked: true as const })),
+  };
+  mocks.client.mockReturnValue(api);
+  mocks.lock = {
+    lockedGroupIds: new Set(["clients"]),
+    lockedProjectKeys: new Set([pathKey("/work/acme-portal")]),
+  };
+  await render();
+  expect(container.textContent).toContain("open-app");
+  expect(container.textContent).toContain("OPEN_APP_API_KEY");
+  expect(container.textContent).not.toContain("acme-portal");
+  expect(container.textContent).not.toContain("ACME_PORTAL_STRIPE_KEY");
+  expect(container.textContent).not.toContain("MYSTERY_TOKEN");
+
+  // Re-checks the lock before revoking if the project locks while confirmation is open.
+  await act(async () => button("Remove").click());
+  mocks.lock = {
+    lockedGroupIds: new Set(["clients"]),
+    lockedProjectKeys: new Set([pathKey("/work/acme-portal"), pathKey("/work/open-app")]),
+  };
+  await act(async () =>
+    [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+      .find((node) => node.textContent === "Remove")!
+      .click(),
+  );
+  expect(api.revoke).not.toHaveBeenCalled();
 });

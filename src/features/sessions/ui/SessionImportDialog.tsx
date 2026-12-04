@@ -59,7 +59,7 @@ type Load =
 type Run =
   | { status: "idle" }
   | { status: "running"; progress: ImportProgress }
-  | { status: "done"; summary: ImportSummary };
+  | { status: "done"; summary: ImportSummary; runError?: string };
 
 const ALL_PROVIDERS = new Set(IMPORT_PROVIDERS);
 /** With this many providers or fewer, every provider group starts open. */
@@ -95,32 +95,33 @@ async function performImport({
   onImported: () => void;
 }) {
   const toImport = candidates;
+  let lastProgress: ImportProgress | null = null;
   try {
     const summary = await runSessionImport({
       candidates: toImport,
       groupProjects,
       signal: controller.signal,
-      onProgress: (progress) => setRun({ status: "running", progress }),
+      onProgress: (progress) => {
+        lastProgress = progress;
+        setRun({ status: "running", progress });
+      },
     });
     setRun({ status: "done", summary });
   } catch (error) {
+    const reached = lastProgress as ImportProgress | null;
     setRun({
       status: "done",
       summary: {
-        imported: 0,
-        skipped: 0,
-        failed: [
-          {
-            candidate: toImport[0],
-            error: presentRemoteError(error, { explicit: true }),
-          },
-        ],
-        cancelled: false,
+        imported: reached?.imported ?? 0,
+        skipped: reached?.skipped ?? 0,
+        failed: reached ? [...reached.failed] : [],
+        cancelled: controller.signal.aborted,
         readOnly: 0,
         truncated: 0,
         projects: 0,
         groups: [],
       },
+      runError: presentRemoteError(error, { explicit: true }),
     });
   } finally {
     abort.current = null;
@@ -592,7 +593,7 @@ export function SessionImportDialog({ onClose, onImported, initialContext }: Pro
         ) : null}
 
         {run.status === "running" ? <RunningView progress={run.progress} /> : null}
-        {run.status === "done" ? <DoneView summary={run.summary} /> : null}
+        {run.status === "done" ? <DoneView summary={run.summary} runError={run.runError} /> : null}
       </div>
     </Modal>
   );

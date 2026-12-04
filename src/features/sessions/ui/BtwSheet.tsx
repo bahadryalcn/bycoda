@@ -664,6 +664,7 @@ export function BtwSheet({
             hideProjectPicker
             hideBranchPicker
             hideTopBar
+            allowAttachments={false}
             placeholder={t("Ask a side question…")}
             inputAriaLabel={t("Side question")}
             allowedModelHarnesses={[harness]}
@@ -677,7 +678,9 @@ export function BtwSheet({
             busy={running}
             allowBusySubmit={false}
             onStop={btw.stop}
-            onSubmit={(text, _attachments, _options, original) => btw.submit(text, original)}
+            onSubmit={(text, attachments, _options, original) =>
+              attachments.length > 0 ? false : btw.submit(text, original)
+            }
           />
         ) : null}
       </div>

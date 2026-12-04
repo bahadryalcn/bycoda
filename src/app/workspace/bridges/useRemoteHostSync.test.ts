@@ -219,14 +219,14 @@ it.each(["snapshot", "list"])(
             { ...otherRow, session: { ...otherRow.session, id: hostSessionId, harness: "claude" } },
           ]);
       });
-      expect(activity.nextLiveAgents.map((agent) => agent.id)).toEqual([first.id, creating.id]);
+      expect(activity.stableLiveAgents.map((agent) => agent.id)).toEqual([first.id, creating.id]);
       const firstProjection = getShellSessions().find((session) => session.id === first.id);
 
       await act(async () => rememberRemoteSession(second.id, hostSessionId));
-      expect(activity.nextLiveAgents.map((agent) => agent.id)).toEqual([creating.id]);
+      expect(activity.stableLiveAgents.map((agent) => agent.id)).toEqual([creating.id]);
 
       await act(async () => sync.onRemoteSnapshot(second.id, running("codex")));
-      expect(activity.nextLiveAgents.map((agent) => agent.id)).toEqual([second.id, creating.id]);
+      expect(activity.stableLiveAgents.map((agent) => agent.id)).toEqual([second.id, creating.id]);
       expect(activity.ownedLiveSessionKeys).not.toHaveProperty(first.id);
       expect(activity.ownedLiveSessionKeys).toHaveProperty(second.id, hostSessionId);
       expect(getShellSessions().find((session) => session.id === first.id)).toBe(firstProjection);
@@ -236,18 +236,18 @@ it.each(["snapshot", "list"])(
         sync.applyListedRunStates([otherRow]);
         root.render(createElement(Probe, { listed: [otherRow] }));
       });
-      expect(activity.nextLiveAgents.map(({ id }) => id)).toEqual([
+      expect(activity.stableLiveAgents.map(({ id }) => id)).toEqual([
         creating.id,
         otherHostSessionId,
       ]);
-      expect(activity.nextLiveAgents[1]).toMatchObject({
+      expect(activity.stableLiveAgents[1]).toMatchObject({
         harness: "grok",
         title: otherRow.session.title,
       });
       expect(activity.ownedLiveSessionKeys).not.toHaveProperty(second.id);
 
       await act(async () => sync.onRemoteSnapshot(second.id, running("grok", otherHostSessionId)));
-      expect(activity.nextLiveAgents.map((agent) => agent.id)).toEqual([second.id, creating.id]);
+      expect(activity.stableLiveAgents.map((agent) => agent.id)).toEqual([second.id, creating.id]);
       expect(activity.ownedLiveSessionKeys).toHaveProperty(second.id, otherHostSessionId);
     } finally {
       await act(async () => root.unmount());

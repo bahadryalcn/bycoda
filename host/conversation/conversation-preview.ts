@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { sharedBrowserUrl, sharedBrowserViewport } from "../browser/shared-browser";
 import { RetiredRequestFence } from "../storage/request-fence";
+import { isDesktopRelayPreDeliveryError } from "./conversation-desktop-relay";
 
 const RECEIPT_TTL = 10 * 60 * 1000;
 type PreviewReceipt = {
@@ -202,19 +203,14 @@ export class ConversationPreviewWorkflow {
           },
         },
       );
-      entry.value = current;
+      entry.value = current.then(({ result }) => result);
       void current
-        .then((result) => {
+        .then(({ result, settleable }) => {
           const compact = structuredClone(result);
           if (compact.evidence.browser) delete compact.evidence.browser.data;
           if (compact.evidence.frame) delete compact.evidence.frame.data;
           entry.value = Promise.resolve(compact);
-          if (
-            (result.execution.state === "succeeded" &&
-              (result.presentation.state === "mounted" ||
-                result.presentation.state === "not-requested")) ||
-            (result.execution.state === "blocked" && result.execution.stage === "status")
-          ) {
+          if (settleable) {
             entry.pending = false;
             entry.settledAt = this.now();
           }
@@ -249,13 +245,30 @@ export class ConversationPreviewWorkflow {
     input: ConversationPreviewInput,
     viewport: { width: number; height: number } | undefined,
     ports: ConversationPreviewPorts,
-  ): Promise<ConversationPreviewResult> {
+  ): Promise<{ result: ConversationPreviewResult; settleable: boolean }> {
     const result: ConversationPreviewResult = {
       requestId: input.requestId,
       observedAt: new Date().toISOString(),
       execution: { state: "blocked", stage: "status" },
       presentation: { state: input.show === false ? "not-requested" : "blocked" },
       evidence: {},
+    };
+    let claimDenied = false;
+    let presentationAttempted = false;
+    let presentationRefusedBeforeDelivery = false;
+    const isSettleable = () => {
+      const executionKnown =
+        result.execution.state === "succeeded" ||
+        (result.execution.state === "blocked" &&
+          (result.execution.stage === "status" ||
+            result.execution.stage === "frame" ||
+            claimDenied));
+      const presentationKnown =
+        result.presentation.state === "mounted" ||
+        result.presentation.state === "not-requested" ||
+        !presentationAttempted ||
+        presentationRefusedBeforeDelivery;
+      return executionKnown && presentationKnown;
     };
     const call = async (
       stage: ConversationPreviewResult["execution"]["stage"],
@@ -270,8 +283,10 @@ export class ConversationPreviewWorkflow {
       browser = await call("status");
       const availableProfiles = browser.profiles;
       if (!browser.controlling || !browser.leaseId) browser = await call("claim");
-      if (!browser.controlling || !browser.leaseId)
+      if (!browser.controlling || !browser.leaseId) {
+        claimDenied = true;
         throw new Error("Browser control was not granted. No preview navigation was attempted.");
+      }
       const leaseId = browser.leaseId;
       // Same-page requests keep the user's current page state and unsent form inputs.
       const profile = input.profile;
@@ -322,9 +337,10 @@ export class ConversationPreviewWorkflow {
         error instanceof Error ? error.message : "Preview could not be verified.";
       // An opened page can still be shown when its frame or resize failed.
       // Presentation must not silently inherit capture's success state.
-      if (!result.evidence.browser?.open) return result;
+      if (!result.evidence.browser?.open) return { result, settleable: isSettleable() };
     }
     if (input.show !== false) {
+      presentationAttempted = true;
       try {
         await ports.authorize();
         const ui = await ports.present();
@@ -339,6 +355,7 @@ export class ConversationPreviewWorkflow {
                 error: "Browser page is verified, but its project-Host panel is not mounted.",
               };
       } catch (error) {
+        if (isDesktopRelayPreDeliveryError(error)) presentationRefusedBeforeDelivery = true;
         result.presentation = {
           state: "unavailable",
           error:
@@ -348,6 +365,6 @@ export class ConversationPreviewWorkflow {
         };
       }
     }
-    return result;
+    return { result, settleable: isSettleable() };
   }
 }

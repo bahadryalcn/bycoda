@@ -2202,6 +2202,17 @@ it("keeps the uncertain note draft when exact lookup is missing and never recrea
   expect(localStorage.getItem("bycoda.assistant.note-draft:new:record")).toContain(
     "Keep this exact draft",
   );
+
+  // After lookup finds no note for a create intent, the owner can discard or save as a new note.
+  await click("Discard draft");
+  expect(localStorage.getItem("bycoda.assistant.note-draft:new:record")).toBeNull();
+  await click("New note");
+  expect(document.querySelector("[data-note-editor] .cm-content")?.textContent).not.toContain(
+    "Keep this exact draft",
+  );
+  expect(
+    document.querySelector<HTMLInputElement>('input[placeholder="Note title"]')?.disabled,
+  ).toBe(false);
 });
 
 it("marks the owner returned and prepares the current daily briefing without starting voice", async () => {

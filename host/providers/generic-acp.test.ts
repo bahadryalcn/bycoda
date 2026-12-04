@@ -77,4 +77,65 @@ describe("host-owned ACP configuration", () => {
       await rm(directory, { recursive: true, force: true });
     }
   });
+  it("preserves custom name, contextWindow, authMethodId and owner env on registry update", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "bycoda-acp-update-"));
+    try {
+      const service = new GenericAcpService(directory);
+      await service.save({
+        id: "auggie",
+        name: "Team agent",
+        command: process.execPath,
+        args: ["old-script.js"],
+        env: { API_KEY: "owner-secret", AUTO_UPDATE: "0" },
+        contextWindow: 200_000,
+        authMethodId: "oauth-device",
+      });
+      vi.spyOn(service, "registry").mockResolvedValueOnce([
+        {
+          id: "auggie",
+          name: "Auggie Registry Name",
+          version: "2.0.0",
+          description: "",
+          package: "@acme/auggie@2.0.0",
+          args: ["--stdio"],
+          env: { AUTO_UPDATE: "false", REGISTRY_FLAG: "1" },
+          supported: true,
+        },
+      ]);
+      vi.mocked(execFile).mockImplementationOnce(((
+        _cmd: unknown,
+        args: unknown,
+        _opts: unknown,
+        cb: unknown,
+      ) => {
+        const list = args as string[];
+        const prefix = list[list.indexOf("--prefix") + 1];
+        const pkgDir = join(prefix, "node_modules", "@acme", "auggie");
+        void mkdir(pkgDir, { recursive: true })
+          .then(() =>
+            Promise.all([
+              writeFile(join(pkgDir, "package.json"), JSON.stringify({ bin: "bin.js" })),
+              writeFile(join(pkgDir, "bin.js"), ""),
+            ]),
+          )
+          .then(() => (cb as (err: Error | null) => void)(null));
+        return {} as ReturnType<typeof execFile>;
+      }) as typeof execFile);
+
+      await service.install("auggie", "2.0.0");
+
+      const updated = await service.get("auggie");
+      expect(updated.name).toBe("Team agent");
+      expect(updated.contextWindow).toBe(200_000);
+      expect(updated.authMethodId).toBe("oauth-device");
+      expect(updated.env).toEqual({
+        REGISTRY_FLAG: "1",
+        AUTO_UPDATE: "0",
+        API_KEY: "owner-secret",
+      });
+      expect(updated.args[1]).toBe("--stdio");
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
 });

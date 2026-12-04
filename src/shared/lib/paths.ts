@@ -111,7 +111,24 @@ export function rebasePath(path: string, from: string, to: string): string {
   if (key === sourceKey) return /^[A-Za-z]:$/.test(dest) ? `${dest}/` : dest;
   const prefix = sourceKey === "/" ? "/" : `${sourceKey}/`;
   if (key.startsWith(prefix)) {
-    return joinPath(dest, normalized.slice(prefix.length));
+    // Map the lowercased key length back to `normalized` per UTF-16 unit because `İ` (U+0130)
+    // expands to 2 units under `toLowerCase()`.
+    let keyOffset = 0;
+    let origOffset = 0;
+    const remote = /^(remote:\/\/[^/]+\/)/.exec(normalized);
+    if (remote) {
+      keyOffset = remote[1].length;
+      origOffset = remote[1].length;
+    }
+    if (key === normalized) {
+      origOffset = prefix.length;
+    } else {
+      while (origOffset < normalized.length && keyOffset < prefix.length) {
+        keyOffset += normalized[origOffset].toLowerCase().length;
+        origOffset++;
+      }
+    }
+    return joinPath(dest, normalized.slice(origOffset));
   }
   return slash(path);
 }

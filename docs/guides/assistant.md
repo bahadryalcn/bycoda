@@ -561,6 +561,8 @@ Editing happens inside the Notes page using the main Notes editor: **Document**,
 **Source** and **Split**, with formatting controls and exact Markdown retained.
 **Save** commits the Assistant note; **Close** and tab changes preserve its draft.
 An uncertain save locks editing until the original write is checked, avoiding duplicates.
+If checking a new note finds no saved copy on the Host, use **Save as new note** to save
+the kept text under a new ID or **Discard draft** to clear it.
 Hover a note to show its checkbox, or use **Select all** above the list, then
 **Delete** removes every checked note after one confirmation. Each note keeps its
 own recovery copy, and one **Undo** restores them all. If a note changed or fails

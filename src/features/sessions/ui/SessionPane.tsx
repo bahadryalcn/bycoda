@@ -130,10 +130,10 @@ import { BtwSheet, useBtwConversation } from "./BtwSheet";
 import { ActivityDock } from "./ActivityDock";
 import { ApprovalDecisionProvider } from "./ApprovalDecisionContext";
 import { sessionSubagents } from "../model/sessionSubagents";
-import { InterruptedNotice } from "./InterruptedNotice";
+import { InterruptedNotice, isInterruptedNoticeVisible } from "./InterruptedNotice";
 import { claimAutoContinue } from "../model/autoContinue";
 import { CONTINUE_PROMPT, RESUME_PROMPT } from "../model/inFlight";
-import { isOwnerStoppedLatestTurn } from "../model/turnInterruption";
+import { isOwnerStoppedLatestTurn, isTurnInterruptionNotice } from "../model/turnInterruption";
 import { executionUserIndex } from "../model/executionTurn";
 import { useSubagentSheet } from "./SubagentSheet";
 import { SessionSubagentSheet, useDockActions } from "./SessionSubagentSheet";
@@ -1741,6 +1741,20 @@ const LocalSessionPane = memo(function LocalSessionPane({
       ) : null}
     </>
   );
+  const interruptedNoticeVisible =
+    !ownerStopped && isInterruptedNoticeVisible(stableSession, interruptedTurn);
+  // When the Interrupted warning card above the composer is already visible, omit the trailing
+  // duplicate red interruption line from the transcript (just like recoveryErrorId).
+  const interruptedBlockId = (() => {
+    if (!interruptedNoticeVisible) return undefined;
+    for (let index = stableSession.blocks.length - 1; index >= 0; index -= 1) {
+      const block = stableSession.blocks[index];
+      if (block.draft) continue;
+      if (block.role === "user" && !block.continuationOf) break;
+      if (isTurnInterruptionNotice(block)) return block.id;
+    }
+    return undefined;
+  })();
   const composerDisabled =
     rewindingMessage ||
     workspaceSwitchingSessionId === session.id ||
@@ -2216,6 +2230,7 @@ const LocalSessionPane = memo(function LocalSessionPane({
             key={`delivery:${session.id}`}
             sessionId={session.id}
             messages={session.queuedMessages ?? []}
+            suppressPausedBanner={interruptedNoticeVisible}
           />
         )}
         <div ref={transcriptScope} className="@container relative flex min-h-0 flex-1 flex-col">
@@ -2382,10 +2397,11 @@ const LocalSessionPane = memo(function LocalSessionPane({
                       sessionId={session.id}
                       delegatedRunOwner={session.id}
                       blocks={withWaitingSteers(
-                        projectedDraft || recoveryErrorId
+                        projectedDraft || recoveryErrorId || interruptedBlockId
                           ? liveBlocks.filter(
                               (block) =>
                                 block.id !== recoveryErrorId &&
+                                block.id !== interruptedBlockId &&
                                 (!projectedDraft || block.id !== draftBlock?.id),
                             )
                           : liveBlocks,

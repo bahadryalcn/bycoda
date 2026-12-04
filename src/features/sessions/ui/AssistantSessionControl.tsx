@@ -116,7 +116,7 @@ function LocalControl({
         value: (next) => {
           setPrepared(next);
           setDetached(next.detached);
-          if (next.detached) setUncertain(false);
+          setUncertain(false);
         },
         error: (cause) => {
           if (current()) setError(errorText(cause));

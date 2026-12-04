@@ -58,7 +58,11 @@ export class ActivityService {
       if (result.status === "ok") for (const day of result.value.days) days.set(keyOf(day), day);
       this.days = days;
       return days;
-    })();
+    })().catch((error: unknown) => {
+      // An unreadable file (not corrupt, not missing) is read again next time.
+      this.loading = null;
+      throw error;
+    });
     return this.loading;
   }
 

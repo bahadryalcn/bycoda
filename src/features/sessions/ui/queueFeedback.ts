@@ -7,6 +7,7 @@ export function activeQueueFeedback(
   status: MessageQueueStatus | undefined,
   heldByOtherWindow: boolean,
   messages: QueuedMessage[],
+  removalIds: readonly string[] = [],
 ) {
   if (!feedback?.error || feedback.actionId === "admission") return feedback;
   const resolved =
@@ -14,6 +15,10 @@ export function activeQueueFeedback(
       ? status === "active"
       : feedback.actionId === "takeover"
         ? !heldByOtherWindow
-        : !messages.some((message) => message.id === feedback.actionId);
+        : feedback.actionId.startsWith("undo:")
+          ? !removalIds.includes(feedback.actionId.slice("undo:".length))
+          : feedback.actionId.startsWith("remove:")
+            ? !messages.some((message) => message.id === feedback.actionId.slice("remove:".length))
+            : !messages.some((message) => message.id === feedback.actionId);
   return resolved ? undefined : feedback;
 }

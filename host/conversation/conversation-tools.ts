@@ -1285,7 +1285,7 @@ export async function runConversationMcp(
   input: NodeJS.ReadableStream = process.stdin,
   output: NodeJS.WritableStream = process.stdout,
   call = callConversationTool,
-  options?: { internalAction: string },
+  options?: { internalAction: string; codingSession?: boolean },
 ) {
   if (!options && call === callConversationTool && process.env.BYCODA_CONVERSATION_TOKEN)
     return await runMcpProxy("conversation", input as Readable, output as Writable);
@@ -1350,7 +1350,8 @@ export async function runConversationMcp(
             }
             if (!action)
               throw new Error("Unknown or unavailable tool. Use conversation_tools_search.");
-            validateConversationTool(action, args);
+            if (options?.codingSession) validateSessionConversationTool(action, args);
+            else validateConversationTool(action, args);
             const result: any = await call(action, args, undefined, undefined, signal);
             const externalResult =
               action === "mcp.tools.call" ? formatExternalMcpResult(result) : undefined;

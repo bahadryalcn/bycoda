@@ -1,4 +1,5 @@
-import { mkdir, open, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, realpath, rm } from "node:fs/promises";
+import { writeFileAtomic } from "../storage/atomic-write";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
@@ -238,9 +239,9 @@ export class GenericAcpService {
       if (configs.length > 256 || Buffer.byteLength(JSON.stringify(configs)) > CONFIG_BYTES)
         throw new Error("ACP configuration exceeds the write limit");
       await mkdir(this.directory, { recursive: true });
-      const temporary = join(this.directory, `generic-acp-${randomUUID()}.tmp`);
-      await writeFile(temporary, JSON.stringify(configs), { mode: 0o600 });
-      await rename(temporary, join(this.directory, "generic-acp.json"));
+      await writeFileAtomic(join(this.directory, "generic-acp.json"), JSON.stringify(configs), {
+        mode: 0o600,
+      });
     });
   }
   /**
@@ -379,13 +380,22 @@ export class GenericAcpService {
         throw new Error("Package command escapes install directory");
       controller.signal.throwIfAborted();
       // The previous generation stays on disk as the rollback target and for sessions still running it.
-      const previous = (await this.configs()).find((item) => item.id === id);
-      await this.save({
-        id,
-        name: entry.name,
-        command: process.execPath,
-        args: [script, ...entry.args],
-        env: entry.env,
+      let previous: GenericAcpConfig | undefined;
+      await this.mutate((configs) => {
+        previous = configs.find((item) => item.id === id);
+        const env = entry.env || previous?.env ? { ...entry.env, ...previous?.env } : undefined;
+        const next = validateGenericAcpConfig({
+          id,
+          name: previous?.name ?? entry.name,
+          command: process.execPath,
+          args: [script, ...entry.args],
+          ...(env ? { env } : {}),
+          ...(previous?.contextWindow !== undefined
+            ? { contextWindow: previous.contextWindow }
+            : {}),
+          ...(previous?.authMethodId !== undefined ? { authMethodId: previous.authMethodId } : {}),
+        });
+        return [...configs.filter((item) => item.id !== id), next];
       });
       committed = true;
       await this.pruneInstallGenerations(id, [

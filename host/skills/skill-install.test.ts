@@ -169,7 +169,10 @@ it("preserves restrictions, never runs disabled skills and rechecks disablement 
   const disabled = JSON.stringify({ disabledNames: ["test-skill"], disabledPaths: [] });
   await writeFile(policy, disabled);
   const dependencies = { home: root, ...upstream() };
-  await expect(installCatalogSkill(request, dependencies)).rejects.toThrow("disabled");
+  const refused = await installCatalogSkill(request, dependencies);
+  expect(refused.status).toBe("failed");
+  expect(refused.error).toContain("disabled");
+  expect((await skillInstallStatus(request, dependencies)).status).toBe("failed");
   expect(dependencies.fetch).not.toHaveBeenCalled();
   expect(dependencies.command).not.toHaveBeenCalled();
   expect(await readFile(policy, "utf8")).toBe(disabled);
@@ -179,7 +182,10 @@ it("preserves restrictions, never runs disabled skills and rechecks disablement 
     await generate(...args);
     await writeFile(policy, disabled);
   });
-  const result = await installCatalogSkill(request, dependencies);
+  const result = await installCatalogSkill(
+    { ...request, requestId: "installation-request-0002" },
+    dependencies,
+  );
   expect(result.status).toBe("failed");
   expect(result.error).toContain("disabled");
   expect(await readdir(join(root, ".agents/skills"))).toEqual([]);
@@ -233,7 +239,10 @@ it("retains pending crash receipts and linked installation roots", async () => {
   const separate = await home();
   const outside = await home();
   await symlink(outside, join(separate, ".agents"), "junction");
-  await expect(installCatalogSkill(request, { ...dependencies, home: separate })).rejects.toThrow(
+  const linked = await installCatalogSkill(request, { ...dependencies, home: separate });
+  expect(linked.status).toBe("failed");
+  expect(linked.error).toContain("linked");
+  expect((await skillInstallStatus(request, { ...dependencies, home: separate })).error).toContain(
     "linked",
   );
   expect(await readdir(outside)).toEqual([]);
@@ -245,6 +254,12 @@ it("rejects arbitrary URLs and incomplete scope/provider selections before insta
   await expect(
     installCatalogSkill({ ...request, skillId: "https://example.com/x" }, dependencies),
   ).rejects.toThrow("catalog");
+  const missing = await installCatalogSkill(
+    { ...request, skillId: "not-in-host-catalog" },
+    dependencies,
+  );
+  expect(missing.status).toBe("failed");
+  expect(missing.error).toContain("catalog");
   await expect(installCatalogSkill({ ...request, scope: "project" }, dependencies)).rejects.toThrow(
     "project folder",
   );

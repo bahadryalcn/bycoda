@@ -133,7 +133,13 @@ const cases: [string, ReactNode, string, string, string][] = [
     "data-tracking",
     "normal",
   ],
-  ["Motion linear", <Motion key="specimen" easing="linear" />, "div", "data-easing", "linear"],
+  [
+    "Motion linear",
+    <Motion key="specimen" easing="linear" />,
+    "div[data-easing]",
+    "data-easing",
+    "linear",
+  ],
   [
     "ScrollArea form",
     <ScrollArea key="specimen" as="form" gutter="stable" />,
@@ -237,7 +243,7 @@ const cases: [string, ReactNode, string, string, string][] = [
     <Heading key="specimen" leading="normal">
       Title
     </Heading>,
-    "h2",
+    "h3",
     "data-leading",
     "normal",
   ],
@@ -246,7 +252,7 @@ const cases: [string, ReactNode, string, string, string][] = [
     <Heading key="specimen" size="heading">
       Title
     </Heading>,
-    "h1",
+    "h2",
     "data-size",
     "heading",
   ],

@@ -14,18 +14,19 @@ export function notePlainLines(body: string): string[] {
 }
 
 /** A timed daily-note line: "HH:MM UTC · text". */
-const TIMED_LINE = /^(\d{1,2}:\d{2})(?:\s*UTC)?\s+·\s+(.+)$/;
+const TIMED_LINE = /^(\d{1,2}:\d{2})(\s*UTC)?\s+·\s+(.+)$/;
 
-/** Splits a leading clock time off a line; the " UTC" suffix is dropped from the time. */
+/** Splits a leading clock time off a line, preserving the "UTC" label when present. */
 export function timedNoteLine(line: string): { time?: string; text: string } {
   const match = TIMED_LINE.exec(line);
-  return match ? { time: match[1], text: match[2] } : { text: line };
+  if (!match) return { text: line };
+  return { time: match[2] ? `${match[1]} UTC` : match[1], text: match[3] };
 }
 
 export interface TodayNoteLine {
   key: string;
   title: string;
-  /** Clock time of a timed line, without " UTC". */
+  /** Clock time of a timed line, keeping "UTC" when present. */
   time?: string;
   text: string;
 }

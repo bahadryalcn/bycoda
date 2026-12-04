@@ -201,11 +201,13 @@ export function DeliveryProgressNotice({
   messages,
   inlineRowId,
   retryDisabled = false,
+  suppressPausedBanner = false,
 }: {
   sessionId?: string;
   messages: QueuedMessage[];
   inlineRowId?: string;
   retryDisabled?: boolean;
+  suppressPausedBanner?: boolean;
 }) {
   const t = useT();
   const {
@@ -257,7 +259,13 @@ export function DeliveryProgressNotice({
     }, 0);
     return () => window.clearTimeout(timer);
   }, [sessionId, progress, messages, client, clientState]);
-  if (!present || !key || (dismissed && !inlineRowId)) return null;
+  if (
+    !present ||
+    !key ||
+    (dismissed && !inlineRowId) ||
+    (suppressPausedBanner && stage === "paused")
+  )
+    return null;
   const noticeOnly = !!progress?.noticeOnly;
   // A recorded outcome is already a plain sentence; a failure keeps its raw text behind details.
   const raw =

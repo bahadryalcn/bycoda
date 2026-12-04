@@ -880,7 +880,7 @@ function Workspace({
   );
 
   const {
-    nextLiveAgents,
+    stableLiveAgents,
     liveAgents,
     otherWindowAgents,
     ownedLiveSessionKeys,
@@ -2886,7 +2886,7 @@ function Workspace({
   useTraySessions({
     history,
     live: railLiveSessions,
-    agents: nextLiveAgents,
+    agents: stableLiveAgents,
     projectKeys: trayProjectKeys,
     ownedKeys: ownedLiveSessionKeys,
     onSettings: () => openSettings("notifications"),

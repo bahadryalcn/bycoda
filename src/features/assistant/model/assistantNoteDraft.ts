@@ -13,7 +13,7 @@ type Intent = {
   expectedUpdatedAt: number;
   environmentId?: string;
 };
-type Draft = Intent & { version: 1; intent?: Intent };
+type Draft = Intent & { version: 1; intent?: Intent; missingAfterLookup?: boolean };
 type Storage = Pick<globalThis.Storage, "getItem" | "setItem" | "removeItem">;
 type Request = (
   input: AssistantRequest,
@@ -148,11 +148,20 @@ export class AssistantNoteDraft {
         const prior = inspected.note;
         // Null also covers an owner deleting a committed note after its reply was
         // lost. Native Notes has no creation tombstone receipt; never resurrect it.
-        if (!prior)
+        if (!prior) {
+          if (intent.expectedUpdatedAt === 0) {
+            this.draft = { ...this.draft, missingAfterLookup: true };
+            try {
+              this.persist();
+            } catch {
+              /* The release action still remains available in memory. */
+            }
+          }
           throw unconfirmedError(
             "The note save",
             "The note is no longer available. Keep this draft and review Notes before continuing.",
           );
+        }
         if (prior) {
           if (matches(prior, intent)) return prior;
           if (prior.updatedAt !== intent.expectedUpdatedAt || intent.expectedUpdatedAt === 0)
@@ -171,6 +180,23 @@ export class AssistantNoteDraft {
       this.pending = undefined;
     });
     return this.pending;
+  }
+  /** Releases a create intent that the Host never stored so the owner can save it under a new id. */
+  releaseAsNew(createId: () => string): void {
+    if (this.pending) return;
+    this.draft = {
+      version: 1,
+      id: createId(),
+      title: this.draft.title,
+      body: this.draft.body,
+      expectedUpdatedAt: 0,
+      environmentId: this.draft.environmentId,
+    };
+    try {
+      this.persist();
+    } catch {
+      /* Save reports any storage failure. */
+    }
   }
   clear(): void {
     for (const suffix of [":record", ":title", ":body"]) {

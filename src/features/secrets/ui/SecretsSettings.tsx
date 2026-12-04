@@ -12,6 +12,10 @@ import {
   useSettingsHostScope,
   type SettingsHostScope,
 } from "../../connections/public/settingsHosts";
+import { remotePath } from "../../connections/public/remoteProjects";
+import { isProjectLockedIn, type LockSnapshot } from "../../group-lock/public/lockState";
+import { getGroupLockView } from "../../group-lock/public/projectLock";
+import { useLockSnapshot } from "../../group-lock/public/useGroupLock";
 import { Group, Row, SettingsFeedback } from "../../../shared/ui/settings";
 import { useOwnerSecrets } from "../hooks/useOwnerSecrets";
 import { secretsClient, type OwnerSecret } from "../model/secretsClient";
@@ -35,19 +39,37 @@ export function SecretsSettings() {
   );
 }
 
+function isSecretConcealed(
+  snapshot: LockSnapshot,
+  machine: SettingsHostScope["selected"],
+  cwd: string | undefined,
+): boolean {
+  if (cwd) {
+    const path = machine && !machine.localHost ? remotePath(machine.environmentId, cwd) : cwd;
+    return isProjectLockedIn(snapshot, path);
+  }
+  // While any group is locked or hidden, unresolved projects cannot be proven visible.
+  return snapshot.lockedGroupIds.size > 0;
+}
+
 /** Host identity owns both inventory and any open removal confirmation. */
 function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: SettingsHostScope }) {
   const t = useT();
   const client = useMemo(() => secretsClient(hostId), [hostId]);
   const { state, reload } = useOwnerSecrets(client);
+  const lock = useLockSnapshot();
   const { confirm, dialog } = useConfirm();
-  const groups = useMemo(
-    () =>
-      state.status === "ready" ? groupSecretsByProject(state.secrets, state.projectNames) : [],
-    [state],
-  );
+  const machine = scope.selected;
+  const groups = useMemo(() => {
+    if (state.status !== "ready") return [];
+    const visible = state.secrets.filter(
+      (secret) => !isSecretConcealed(lock, machine, state.projectPaths.get(secret.projectId)),
+    );
+    return groupSecretsByProject(visible, state.projectNames);
+  }, [state, lock, machine]);
 
-  const remove = async (secret: OwnerSecret, project: string) => {
+  const remove = async (secret: OwnerSecret, project: string, projectCwd: string | undefined) => {
+    if (isSecretConcealed(getGroupLockView().lock, machine, projectCwd)) return;
     const removed = await confirm({
       title: t("Remove secret?"),
       message: t(
@@ -57,6 +79,9 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
       confirmLabel: t("Remove"),
       pendingLabel: t("Removing…"),
       onConfirm: async () => {
+        if (isSecretConcealed(getGroupLockView().lock, machine, projectCwd)) {
+          throw new Error(t("Could not remove the secret."));
+        }
         try {
           await client.revoke(secret.secretRef);
         } catch {
@@ -116,7 +141,11 @@ function OwnerSecretsInventory({ hostId, scope }: { hostId: string; scope: Setti
                 size="sm"
                 variant="ghost"
                 tone="danger"
-                onClick={() => remove(secret, group.title).catch(() => undefined)}
+                onClick={() =>
+                  remove(secret, group.title, state.projectPaths.get(secret.projectId)).catch(
+                    () => undefined,
+                  )
+                }
               >
                 {t("Remove")}
               </Button>

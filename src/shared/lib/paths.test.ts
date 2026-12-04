@@ -16,6 +16,23 @@ it("contains and rebases Unix root descendants", () => {
   expect(isEqualOrInside("relative/file.txt", "/")).toBe(false);
   expect(rebasePath("/tmp/file.txt", "/", "/new-root")).toBe("/new-root/tmp/file.txt");
   expect(rebasePath("/repo/file.txt", "/repo", "/")).toBe("/file.txt");
+  expect(
+    rebasePath(
+      "C:/Projeler/İstanbul/src/index.ts",
+      "C:/Projeler/İstanbul/src",
+      "C:/Projeler/İstanbul/lib",
+    ),
+  ).toBe("C:/Projeler/İstanbul/lib/index.ts");
+  expect(rebasePath("C:/Projeler/İş/app.code-workspace", "C:/Projeler/İş", "C:/Projeler/Is")).toBe(
+    "C:/Projeler/Is/app.code-workspace",
+  );
+  expect(rebasePath("C:/İ/src/a", "C:/İ/src", "C:/İ/lib")).toBe("C:/İ/lib/a");
+  expect(rebasePath("//server/İş/notlar/özet.md", "//server/İş", "//server/Is")).toBe(
+    "//server/Is/notlar/özet.md",
+  );
+  expect(rebasePath("remote://m1/C:/İş/notlar/özet.md", "remote://m1/C:/İş", "//NAS/is")).toBe(
+    "//NAS/is/notlar/özet.md",
+  );
   expect(resolveDocumentImage("image.png", "/tmp/document.md", "/")).toEqual({
     path: "/tmp/image.png",
     relative: "tmp/image.png",

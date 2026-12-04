@@ -12,6 +12,19 @@ import { remainingVoiceCallBudgetMs } from "../voice/voice-call-budget";
 import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps";
 
 const log = createLogger("host.desktop-relay");
+
+/** Raised when the relay rejects a request before any desktop has received or queued it. */
+export class DesktopRelayPreDeliveryError extends Error {
+  readonly preDelivery = true;
+  constructor(message: string) {
+    super(message);
+    this.name = "DesktopRelayPreDeliveryError";
+  }
+}
+
+export function isDesktopRelayPreDeliveryError(error: unknown): boolean {
+  return error instanceof DesktopRelayPreDeliveryError;
+}
 /** A capture that took longer than this end to end is reported with where the time went. */
 const SLOW_CAPTURE_MS = 1_000;
 
@@ -338,11 +351,11 @@ export class ConversationDesktopRelay {
     // can be claimed by any desktop, so any poll counts.
     const seen = expectedOwner ? (this.ownerSeen.get(expectedOwner) ?? 0) : this.lastSeen;
     if (this.clock.now() - seen > DESKTOP_RELAY_STALE_MS)
-      throw new Error(
+      throw new DesktopRelayPreDeliveryError(
         "Desktop relay is offline. Open the updated bycoda desktop connected to this host.",
       );
     this.failStaleClaims();
-    if (this.pending.size >= 64) throw new Error("Desktop relay is busy.");
+    if (this.pending.size >= 64) throw new DesktopRelayPreDeliveryError("Desktop relay is busy.");
     if (
       !policyPrepared &&
       source.threadId &&

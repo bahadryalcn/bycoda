@@ -117,26 +117,30 @@ export async function copyMessage(text: string, attachments: Attachment[] = []):
     const files = await loadCopiedFiles(fileAttachments);
     let plain = payload;
     if (typeof indexedDB !== "undefined") {
-      const ids = await saveCopiedAttachments(files);
-      const tokens = files.map(({ name, mimeType }, index) => {
-        const label =
-          name
-            .replace(/[[\]\r\n]/g, " ")
-            .trim()
-            .slice(0, 256) || "Attachment";
-        return `[${mimeType.startsWith("image/") ? "Image" : "File"}: ${label}; ref=${ids[index]}]`;
-      });
-      plain = textWithFolderPaths(
-        rewriteTokenMatches(text, matches, ({ index }) =>
-          fileSlots[index] < 0 ? (folderPaths[index] ?? "") : tokens[fileSlots[index]],
-        ),
-        [
-          ...loosePaths,
-          ...fileSlots.flatMap((slot, index) =>
-            slot >= 0 && !referenced.has(index) ? [tokens[slot]] : [],
+      try {
+        const ids = await saveCopiedAttachments(files);
+        const tokens = files.map(({ name, mimeType }, index) => {
+          const label =
+            name
+              .replace(/[[\]\r\n]/g, " ")
+              .trim()
+              .slice(0, 256) || "Attachment";
+          return `[${mimeType.startsWith("image/") ? "Image" : "File"}: ${label}; ref=${ids[index]}]`;
+        });
+        plain = textWithFolderPaths(
+          rewriteTokenMatches(text, matches, ({ index }) =>
+            fileSlots[index] < 0 ? (folderPaths[index] ?? "") : tokens[fileSlots[index]],
           ),
-        ],
-      );
+          [
+            ...loosePaths,
+            ...fileSlots.flatMap((slot, index) =>
+              slot >= 0 && !referenced.has(index) ? [tokens[slot]] : [],
+            ),
+          ],
+        );
+      } catch {
+        // IndexedDB failure or timeout must not block the clipboard copy; HTML still carries bytes.
+      }
     }
     return {
       files,

@@ -107,7 +107,11 @@ export function TranslationResultDialog({
     setElapsed(Math.max(0, Math.floor((now - runStarted.current) / 1000)));
   }, [now, pending]);
   useEffect(() => {
-    if (!routingReady || !requested || !runnable) return;
+    if (!routingReady || !requested) return;
+    if (!runnable) {
+      setPending(false);
+      return;
+    }
     const controller = new AbortController();
     setPending(true);
     setError(null);

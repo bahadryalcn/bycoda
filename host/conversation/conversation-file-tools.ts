@@ -159,11 +159,20 @@ export async function callFileConversationTool(
     const current = await readHostFile(root, input.path);
     if (createHash("sha256").update(current).digest("hex") !== input.expectedHash)
       throw new Error("File changed on the host; reload before saving");
+    const next = String(input.content);
+    const countRedacted = (value: string) => value.split("[REDACTED]").length - 1;
+    if (
+      scrubRuntimeLogText(current, Number.MAX_SAFE_INTEGER) !== current &&
+      countRedacted(next) > countRedacted(current)
+    )
+      throw new Error(
+        "Refused to save: files.read redacted spans in this file and the new content introduces [REDACTED] markers. Edit this file with your local file tools or ask the owner.",
+      );
     await writeHostFile(root, input.path, current, input.content, authorized);
     return {
       path: input.path,
       saved: true,
-      hash: createHash("sha256").update(String(input.content)).digest("hex"),
+      hash: createHash("sha256").update(next).digest("hex"),
     };
   }
   if (action === "files.list") return page(await listHostFiles(root, input.path ?? "."), input);

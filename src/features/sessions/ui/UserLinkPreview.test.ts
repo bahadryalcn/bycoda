@@ -357,6 +357,20 @@ describe("GitHub work item link preview", () => {
       expect(pr?.getAttribute("aria-label")).toBe(
         "GitHub · Öffnen Sie die Pull-Anfrage #73 in acme/widgets",
       );
+
+      // Opening the hover card before the item loads must also translate the status badge.
+      vi.useFakeTimers();
+      try {
+        act(() => pr?.dispatchEvent(new Event("pointerover", { bubbles: true })));
+        act(() => {
+          vi.advanceTimersByTime(450);
+        });
+        const card = document.querySelector("[data-hover-card]");
+        expect(card?.textContent).toContain("Pull-Anfrage");
+        expect(card?.textContent).not.toContain("Pull request");
+      } finally {
+        vi.useRealTimers();
+      }
     } finally {
       await act(async () => setLanguagePreference("en"));
     }

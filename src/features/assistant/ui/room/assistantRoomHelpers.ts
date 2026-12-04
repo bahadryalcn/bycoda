@@ -129,6 +129,8 @@ export function draftText(key: string) {
 
 /** Reviewed rows ready for the start path, with the Host they were frozen on (when frozen). */
 export type PreparedJobReview = {
+  source: string;
+  clearComposer?: boolean;
   rows: JobDraft[];
   frozen: boolean;
   environmentId?: string;

@@ -53,6 +53,9 @@ export function NoteEditor({
   const { detailRef, narrow, visibleMode, setMode, toolbarTarget, setToolbarTarget } =
     useNoteEditorMode(`assistant:${environmentId}:${draft.id}`, previewEditing);
   const locked = pending || Boolean(draft.intent);
+  const canReleaseMissingCreate = Boolean(
+    draft.intent && draft.intent.expectedUpdatedAt === 0 && draft.missingAfterLookup,
+  );
   const tooLong = body.length > MAX_BODY_LENGTH;
   const updateBody = (next: string) => {
     if (locked) return;
@@ -71,10 +74,22 @@ export function NoteEditor({
       await onSaved();
       onClose();
     } catch (cause) {
+      setDraft(controller.value);
       setProblem(describeRemoteError(cause));
     } finally {
       setPending(false);
     }
+  }
+  async function saveAsNew() {
+    if (pending || !title.trim() || tooLong) return;
+    controller.releaseAsNew(operationId);
+    setDraft(controller.value);
+    await save();
+  }
+  function discardDraft() {
+    if (pending) return;
+    controller.clear();
+    onClose();
   }
   return (
     <section
@@ -111,6 +126,20 @@ export function NoteEditor({
               }}
             />
             <div className="note-detail-actions">
+              {canReleaseMissingCreate && (
+                <>
+                  <Button variant="ghost" disabled={pending} onClick={discardDraft}>
+                    {t("Discard draft")}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    disabled={pending || !title.trim() || tooLong}
+                    onClick={() => void saveAsNew()}
+                  >
+                    {t("Save as new note")}
+                  </Button>
+                </>
+              )}
               <Button variant="ghost" disabled={pending} onClick={onClose}>
                 {t("Close")}
               </Button>

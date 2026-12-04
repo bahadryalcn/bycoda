@@ -232,7 +232,13 @@ export function MessageQueue({
       actionPending: actionRef.current,
     }),
   });
-  const activeFeedback = activeQueueFeedback(feedback, status, heldByOtherWindow, messages);
+  const activeFeedback = activeQueueFeedback(
+    feedback,
+    status,
+    heldByOtherWindow,
+    messages,
+    removals.map((entry) => entry.id),
+  );
   // Feedback about one row (a waiting Steer) shows on that row, not again in the summary.
   const rowNote =
     activeFeedback &&

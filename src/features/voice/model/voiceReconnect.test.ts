@@ -79,6 +79,10 @@ describe("dropped tool outcomes and the local fallback line", () => {
 describe("voice reconnection admission", () => {
   it.each([
     new DOMException("Capture blocked", "NotAllowedError"),
+    new DOMException("The selected microphone is unavailable.", "OverconstrainedError"),
+    new DOMException("The selected microphone is unavailable.", "ConstraintNotSatisfiedError"),
+    new DOMException("No microphone found.", "NotFoundError"),
+    new DOMException("No microphone found.", "DevicesNotFoundError"),
     new Error("API authentication failed"),
     new Error("Insufficient quota"),
     new Error("Please sign in. Sign in required"),

@@ -178,6 +178,8 @@ export class LocalVoice {
         stopMicrophone(this.stream);
         return;
       }
+      for (const track of this.stream.getAudioTracks()) track.onended = this.microphoneLost;
+      navigator.mediaDevices?.addEventListener?.("devicechange", this.deviceChanged);
       this.audio = new AudioContext({ sampleRate: 16000 });
       await this.audio.resume();
       await this.audio.audioWorklet.addModule(captureUrl);
@@ -753,6 +755,23 @@ export class LocalVoice {
       track.enabled = !value;
     });
   }
+  private swappingMicrophone = false;
+  private microphoneLost = () => {
+    if (this.closed) return;
+    this.close();
+    this.callbacks.error("Microphone lost.", true);
+  };
+  private deviceChanged = () => {
+    const tracks = this.stream?.getAudioTracks();
+    if (
+      !this.closed &&
+      !this.swappingMicrophone &&
+      tracks &&
+      (!tracks.length || tracks.every((track) => track.readyState === "ended"))
+    )
+      this.microphoneLost();
+  };
+
   /** Moves capture to another microphone without ending the conversation. */
   switchMicrophone(deviceId: string | undefined): Promise<void> {
     this.conversation.deviceId = deviceId;
@@ -780,6 +799,7 @@ export class LocalVoice {
       this.vad?.reset();
       this.clearPartial();
       this.level.current = 0;
+      this.swappingMicrophone = true;
       try {
         const next = await swapMicrophone({
           context: this.audio,
@@ -789,6 +809,7 @@ export class LocalVoice {
           deviceId: wanted,
           previousDeviceId: previous,
           muted: () => this.muted,
+          onEnded: this.microphoneLost,
           signal: this.lifetime.signal,
         });
         if (this.closed) {
@@ -804,6 +825,8 @@ export class LocalVoice {
         if (this.closed) return;
         this.close();
         this.callbacks.error("Microphone lost.", true);
+      } finally {
+        this.swappingMicrophone = false;
       }
     });
     return this.microphoneSwap;
@@ -875,6 +898,8 @@ export class LocalVoice {
     this.vad?.reset();
     this.clearPartial();
     if (this.heartbeat) clearInterval(this.heartbeat);
+    navigator.mediaDevices?.removeEventListener?.("devicechange", this.deviceChanged);
+    for (const track of this.stream?.getAudioTracks() ?? []) track.onended = null;
     stopMicrophone(this.stream);
     this.source?.disconnect();
     this.capture?.disconnect();
