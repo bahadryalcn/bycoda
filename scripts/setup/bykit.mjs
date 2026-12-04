@@ -11,25 +11,25 @@ import { closeSync, existsSync, openSync } from "node:fs";
  * A value that is not 64 hex characters fails packaging loudly.
  */
 export const BYKIT_PIN = Object.freeze({
-  version: "0.3.3",
+  version: "0.3.4",
   repository: "https://github.com/bahadryalcn/bykit",
   // Host target -> release target triple and the sha256 of the release archive.
   targets: {
     "darwin-arm64": {
       triple: "aarch64-apple-darwin",
-      sha256: "f5a5d7fcae9e8d56ceda5a68299a53fe8dd522a3d8626882f7a57651573fb7e4",
+      sha256: "3efd308800d17559f1a931cba6e5cb47ed7e91176dea409301b403906532a2c7",
     },
     "darwin-x64": {
       triple: "x86_64-apple-darwin",
-      sha256: "ea1cccfd450513fe12967e1f40fdc6938ff65ddf704baa3fca0d0c0b2758a874",
+      sha256: "ea308e9240752d15762b068b6ecd5ec508dfa0b8849d5c004710f3051a3684d1",
     },
     "linux-x64": {
       triple: "x86_64-unknown-linux-gnu",
-      sha256: "727dff105ff23d948cfc2e7712bded9410639de51a863bfcc05097d9a9c8e4ee",
+      sha256: "540d02353116f62bd84c1cfb7eda32fd6803d65883b6407180497c9041ff07ff",
     },
     "win32-x64": {
       triple: "x86_64-pc-windows-msvc",
-      sha256: "c7a3b2c49b966df2370eba3787aa35915a687d3cffb71749940b93d59a622a5f",
+      sha256: "69338767172ebb832850a6a59639e7501fe88a3e47fdcd0787b4348150788c5a",
     },
   },
 });
