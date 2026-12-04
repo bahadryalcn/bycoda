@@ -18,6 +18,18 @@ import { ReadPoolUnavailableError, StoreReadPool } from "./storage/store-read-po
 import type { HostSession } from "../src/features/connections/model/protocol";
 
 const cleanups: Array<() => void | Promise<void>> = [];
+it("does not count a write that matched no row as a data change", async () => {
+  const database = new StoreDatabase(":memory:");
+  await database.ready;
+  cleanups.push(() => database.close());
+  await database.exec("CREATE TABLE notes (id INTEGER)");
+  const before = database.dataMutationVersion;
+  await database.prepare("DELETE FROM notes WHERE id=?").run(1);
+  expect(database.dataMutationVersion).toBe(before);
+  await database.prepare("INSERT INTO notes VALUES (?)").run(1);
+  expect(database.dataMutationVersion).toBe(before + 1);
+});
+
 it("names the caller that held the store queue past a second, and how many waited behind it", async () => {
   const database = new StoreDatabase(":memory:");
   await database.ready;

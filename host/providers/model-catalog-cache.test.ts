@@ -332,13 +332,18 @@ it("serves a provisional list at once and retries it like a failure", async () =
 it("shows another folder's lists while a new folder's discovery runs", async () => {
   vi.useFakeTimers();
   const slow = deferred();
-  const cache = new ModelCatalogCache(["claude"], async () => "v1", (_provider, cwd) =>
-    cwd === "/a" ? Promise.resolve([model("claude:a")]) : slow.promise,
+  const cache = new ModelCatalogCache(
+    ["claude"],
+    async () => "v1",
+    (_provider, cwd) => (cwd === "/a" ? Promise.resolve([model("claude:a")]) : slow.promise),
   );
   await cache.read("/a");
   const read = cache.read("/b", true);
   await vi.advanceTimersByTimeAsync(150);
-  expect(await read).toMatchObject({ models: { claude: [model("claude:a")] }, pending: ["claude"] });
+  expect(await read).toMatchObject({
+    models: { claude: [model("claude:a")] },
+    pending: ["claude"],
+  });
   slow.resolve([model("claude:b")]);
   expect((await cache.read("/b")).models.claude).toEqual([model("claude:b")]);
 });

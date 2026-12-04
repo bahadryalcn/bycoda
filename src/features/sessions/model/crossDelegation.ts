@@ -420,8 +420,8 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
       if (!option && input.source.accountsKnown?.(ref.harness) !== false) return unavailable(ref);
       const chatAccountId = input.chatAccountKnown === false ? undefined : input.currentAccountId;
       const accountLabel =
-        knownAccounts(ref.harness, input)?.find((account) => account.id === chatAccountId)
-          ?.label ?? t("Chat's account");
+        knownAccounts(ref.harness, input)?.find((account) => account.id === chatAccountId)?.label ??
+        t("Chat's account");
       return {
         value: refValue(ref),
         label: `${HARNESS_TITLE[ref.harness]} · ${modelLabel} · ${accountLabel}`,

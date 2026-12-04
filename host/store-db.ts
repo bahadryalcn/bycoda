@@ -342,7 +342,10 @@ export class StoreDatabase {
         }
       } else {
         try {
+          // A write that matched no row (an idle retention pass) changed no data.
+          const unchanged = reply.value?.changes === 0 || reply.value?.changes === 0n;
           if (
+            !unchanged &&
             request.sql &&
             /\b(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP)\b/i.test(request.sql)
           ) {
@@ -358,7 +361,7 @@ export class StoreDatabase {
           if (request.mutation && request.sql)
             this.owners.run(request.owner, () => this.onMutation?.(request.sql!));
           const topics = request.topics;
-          if (topics?.size && reply.value?.changes !== 0 && reply.value?.changes !== 0n) {
+          if (topics?.size && !unchanged) {
             this.owners.run(request.owner, () =>
               this.afterCommit(() => {
                 for (const listener of this.mutationListeners) listener(topics);

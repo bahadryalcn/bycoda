@@ -2694,7 +2694,8 @@ describe("Host writer transfer after settled task review", () => {
 
 describe("managed turn boundaries", () => {
   it("waits for queued pre-edit capture before reusing a Claude workspace approval", async () => {
-    const { engine, store, provider, turns, id, directory, waitForTurnStart } = await setup("claude");
+    const { engine, store, provider, turns, id, directory, waitForTurnStart } =
+      await setup("claude");
     const path = join(directory, "edit.txt");
     writeFileSync(path, "before\n");
     const history = (
@@ -2781,7 +2782,13 @@ describe("managed turn boundaries", () => {
       releaseProof.resolve();
     }
     await vi.waitFor(() =>
-      expect(provider.approve).toHaveBeenLastCalledWith(id, 2, "allow", second, CLAUDE_WORKSPACE_GLOB),
+      expect(provider.approve).toHaveBeenLastCalledWith(
+        id,
+        2,
+        "allow",
+        second,
+        CLAUDE_WORKSPACE_GLOB,
+      ),
     );
     expect(captured).toBe("before\n");
     expect(readFileSync(path, "utf8")).toBe("after\n");
