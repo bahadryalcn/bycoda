@@ -1,4 +1,5 @@
-import { projectDisplayName } from "../../features/projects/model/projectNames";
+import { projectDisplayNameFrom } from "../../features/projects/model/projectNames";
+import { loadTabGroupLabels } from "../../features/workspace/model/tabGroups";
 import { pathKey } from "../../shared/lib/paths";
 import { truncateGraphemes } from "../../shared/lib/text/truncate";
 import { HARNESS_TITLE } from "../../features/sessions/model/session";
@@ -36,6 +37,17 @@ export function traySessions({
   ownedKeys: Record<string, string>;
 }): TraySession[] {
   const rows = new Map<string, TraySession>();
+  // The menu covers the whole history: read the labels once and name each project once.
+  const labels = loadTabGroupLabels();
+  const projects = new Map<string, string>();
+  const projectText = (cwd: string) => {
+    let text = projects.get(cwd);
+    if (text === undefined) {
+      text = menuText(projectDisplayNameFrom(cwd, labels), 24);
+      projects.set(cwd, text);
+    }
+    return text;
+  };
   const add = (
     row: Pick<LiveSessionInfo, "id" | "cwd" | "title" | "harness">,
     status: TraySession["status"] | "stopped" | "usage-limited",
@@ -44,7 +56,7 @@ export function traySessions({
     if (!projectKeys.has(pathKey(row.cwd))) return;
     const provider = HARNESS_TITLE[row.harness];
     const title = menuText(row.title ?? "", 48) || provider;
-    const project = menuText(projectDisplayName(row.cwd), 24);
+    const project = projectText(row.cwd);
     const settledLabel = {
       stopped: t("Stopped"),
       "usage-limited": t("Usage limit reached"),

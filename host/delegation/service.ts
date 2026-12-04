@@ -1197,6 +1197,7 @@ export class ConversationDelegation {
       ownerFollowUp: true,
       finishedAt: undefined,
       status: undefined,
+      error: undefined,
     });
     return (await this.store.find(record.runId)) ?? record;
   }

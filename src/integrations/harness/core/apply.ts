@@ -1858,9 +1858,7 @@ function capAgentPrompt(value: string | undefined): string | undefined {
 }
 
 function capAgentStepText(value: string): string {
-  const text = value.trim();
-  if (text.length <= MAX_AGENT_STEP_CHARS) return text;
-  return `${text.slice(0, MAX_AGENT_STEP_CHARS)}\u2026`;
+  return trimAndCapText(value, MAX_AGENT_STEP_CHARS, "\u2026");
 }
 
 function findToolIndex(session: Session, patch: { callId: string; title?: string }): number {

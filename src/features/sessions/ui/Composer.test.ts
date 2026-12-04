@@ -1012,6 +1012,93 @@ describe("Composer question focus", () => {
     expect(textarea.value).toBe("/btw");
   });
 
+  it("refuses /btw with an attached card and keeps the draft instead of sending to main chat", async () => {
+    const onBtwCommand = vi.fn(() => true);
+    const onSubmit = vi.fn();
+    await act(async () =>
+      root.render(
+        createElement(Composer, {
+          focused: true,
+          harness: "claude",
+          model: "claude-sonnet",
+          runtimeMode: "supervised",
+          executionCwd: "/repo",
+          hideProjectPicker: true,
+          hideBranchPicker: true,
+          initialDraft: "/btw is this related?",
+          inboxCard: {
+            kind: "issue",
+            provider: "github",
+            ref: "#42",
+            title: "Example issue",
+            url: "https://github.com/org/repo/issues/42",
+          } as any,
+          onBtwCommand,
+          onDraftChange: vi.fn(),
+          onFocus: vi.fn(),
+          onCwdChange: vi.fn(),
+          onModelChange: vi.fn(),
+          onRuntimeModeChange: vi.fn(),
+          onSubmit,
+        }),
+      ),
+    );
+    const textarea = document.querySelector("textarea")!;
+    await act(async () =>
+      textarea.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+        }),
+      ),
+    );
+    expect(onBtwCommand).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(textarea.value).toBe("/btw is this related?");
+    expect(document.body.textContent).toContain("Side questions take text only.");
+  });
+
+  it("refuses pasted files when allowAttachments is false", async () => {
+    await act(async () =>
+      root.render(
+        createElement(Composer, {
+          focused: true,
+          compact: true,
+          allowAttachments: false,
+          harness: "claude",
+          model: "claude-sonnet",
+          runtimeMode: "supervised",
+          executionCwd: "/repo",
+          hideProjectPicker: true,
+          hideBranchPicker: true,
+          onDraftChange: vi.fn(),
+          onFocus: vi.fn(),
+          onCwdChange: vi.fn(),
+          onModelChange: vi.fn(),
+          onRuntimeModeChange: vi.fn(),
+          onSubmit: vi.fn(),
+        }),
+      ),
+    );
+    const textarea = document.querySelector("textarea")!;
+    const image = new File(["png"], "shot.png", { type: "image/png" });
+    const event = new Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+    Object.defineProperty(event, "clipboardData", {
+      value: {
+        items: [{ kind: "file", type: "image/png", getAsFile: () => image }],
+        files: [image],
+        types: ["Files"],
+        getData: () => "",
+      },
+    });
+    await act(async () => {
+      textarea.dispatchEvent(event);
+    });
+    expect(textarea.value).toBe("");
+    expect(document.body.textContent).toContain("does not accept attachments");
+  });
+
   it("clears the draft when the reset token advances", async () => {
     const onDraftChange = vi.fn();
     const props = {

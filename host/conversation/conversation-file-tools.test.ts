@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { callFileConversationTool } from "./conversation-file-tools";
@@ -131,4 +131,32 @@ it("uses real workspace search, pagination and Git diff without changing the che
   const index = (await callFileConversationTool(cwd, "git.index", { limit: 1 })) as any;
   expect(index.items).toHaveLength(1);
   expect(git("status", "--porcelain")).toBe(before);
+});
+
+it("refuses files.write when writing back redacted text from files.read would corrupt the file", async () => {
+  const cwd = root();
+  const original = "## Basic usage\nconst token: string;\npassword: x\n";
+  const filePath = join(cwd, "setup.md");
+  writeFileSync(filePath, original);
+
+  const read = (await callFileConversationTool(cwd, "files.read", { path: "setup.md" })) as any;
+  expect(read.text).toContain("[REDACTED]");
+
+  await expect(
+    callFileConversationTool(cwd, "files.write", {
+      path: "setup.md",
+      expectedHash: read.hash,
+      content: `${read.text}appended line\n`,
+    }),
+  ).rejects.toThrow("redacted");
+  expect(readFileSync(filePath, "utf8")).toBe(original);
+
+  // A write that supplies real content without introducing [REDACTED] markers still succeeds.
+  const updated = `${original}appended line\n`;
+  await callFileConversationTool(cwd, "files.write", {
+    path: "setup.md",
+    expectedHash: read.hash,
+    content: updated,
+  });
+  expect(readFileSync(filePath, "utf8")).toBe(updated);
 });

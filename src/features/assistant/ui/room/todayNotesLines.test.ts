@@ -18,20 +18,20 @@ it("limits to three lines with the title on the first", () => {
   ]);
 });
 
-it("splits a leading time off a line and drops the UTC suffix", () => {
+it("splits a leading time off a line and keeps the UTC suffix", () => {
   expect(timedNoteLine("10:15 UTC · Started the review")).toEqual({
-    time: "10:15",
+    time: "10:15 UTC",
     text: "Started the review",
   });
   expect(timedNoteLine("Plain line · with a dot")).toEqual({ text: "Plain line · with a dot" });
 });
 
-it("gives timed note lines a time and strips the bullet and UTC", () => {
+it("gives timed note lines a time with UTC and strips the bullet", () => {
   const lines = todayNoteLines([
     { id: "n", title: "Arif · 2026-11-08", body: "- 09:05 UTC · Planned\n- 09:40 UTC · Shipped" },
   ]);
   expect(lines.map((line) => [line.title, line.time, line.text])).toEqual([
-    ["Arif · 2026-11-08", "09:05", "Planned"],
-    ["", "09:40", "Shipped"],
+    ["Arif · 2026-11-08", "09:05 UTC", "Planned"],
+    ["", "09:40 UTC", "Shipped"],
   ]);
 });

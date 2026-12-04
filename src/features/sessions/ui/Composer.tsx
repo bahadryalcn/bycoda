@@ -410,6 +410,8 @@ type Props = {
   machinePicker?: (locked: boolean) => ReactNode;
   machineEnvironmentId?: string;
   hideTopBar?: boolean;
+  /** Disables pasted, dropped and menu attachments for text-only surfaces such as side questions. */
+  allowAttachments?: boolean;
   /** Embedded conversations show their fixed execution identity in the panel header. */
   hideIdentityControls?: boolean;
   /** Keeps Orchestrator mode and /orchestrator out of conversations that cannot run it. */
@@ -669,6 +671,7 @@ export const Composer = memo(function Composer({
   machinePicker,
   machineEnvironmentId,
   hideTopBar = false,
+  allowAttachments = true,
   hideIdentityControls = false,
   hideOrchestrator = false,
   remoteSession = false,
@@ -1312,7 +1315,9 @@ export const Composer = memo(function Composer({
       ? !!parseRemotePath(cwd ?? executionCwd) && !!remoteDirsSupported
       : isLocalProject(cwd ?? executionCwd));
   const attachmentsSupported =
-    (!remote || !!remoteFeatures?.attachments) && harnessSupportsAttachments(harness);
+    allowAttachments &&
+    (!remote || !!remoteFeatures?.attachments) &&
+    harnessSupportsAttachments(harness);
   const leadingModeName = useDraftValue(
     draftText,
     (text) => leadingModeCommand(text, skillNames, { shell: true })?.name,
@@ -2736,14 +2741,15 @@ export const Composer = memo(function Composer({
     }
     const folderCommand = consumeSessionFolderCommand(expanded);
     const btwCommand = consumeBtwCommand(expanded);
-    if (
-      btwCommand.matched &&
-      onBtwCommand &&
-      attachmentsRef.current.length === 0 &&
-      !inboxCard &&
-      !noteCard &&
-      !handoffCard
-    ) {
+    if (btwCommand.matched && onBtwCommand) {
+      if (attachmentsRef.current.length > 0 || inboxCard || noteCard || handoffCard) {
+        setPasteError(
+          t(
+            "Side questions take text only. Remove the attachments or card, or send this without /btw.",
+          ),
+        );
+        return;
+      }
       const input = {
         source: "composer-btw-intent",
         composerSessionId: sessionId,
@@ -4562,7 +4568,19 @@ export const Composer = memo(function Composer({
                     );
                     return retained.length === current.length ? current : retained;
                   });
-                  setPasteError(null);
+                  const btwBlockedByAttachments =
+                    Boolean(onBtwCommand) &&
+                    consumeBtwPrefix(el.value) != null &&
+                    (Boolean(inboxCard || noteCard || handoffCard) ||
+                      attachmentsRef.current.length > 0 ||
+                      liveCitations(citationsRef.current).length > 0);
+                  setPasteError(
+                    btwBlockedByAttachments
+                      ? t(
+                          "Side questions take text only. Remove the attachments or card, or send this without /btw.",
+                        )
+                      : null,
+                  );
                   if (sessionFolderSelected && !consumeSessionFolderCommand(el.value).matched) {
                     setSessionFolderSelected(false);
                   }

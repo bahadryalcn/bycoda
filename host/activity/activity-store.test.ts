@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -217,5 +217,23 @@ describe("activity store", () => {
         extra: 1,
       }),
     ).rejects.toThrow();
+  });
+
+  it("retries reading activity.json after a transient read failure on the first load", async () => {
+    const file = join(directory, "activity.json");
+    // A directory at the target path causes EISDIR on readFile, which readStateFile rethrows.
+    mkdirSync(file);
+    const service = new ActivityService(directory);
+    await expect(service.summary({ today: "2026-11-08", timeZone: zone })).rejects.toThrow();
+
+    rmSync(file, { recursive: true, force: true });
+    expect(
+      await service.recordMinutes({
+        date: "2026-11-08",
+        timeZone: zone,
+        minutes: map(10),
+      }),
+    ).toBe(true);
+    expect((await service.summary({ today: "2026-11-08", timeZone: zone })).today).toBe(1);
   });
 });

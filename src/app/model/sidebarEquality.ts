@@ -106,6 +106,14 @@ export function worktreeTabStatsEqual(a: WorktreeTabStats, b: WorktreeTabStats):
   return true;
 }
 
+export function stringRecordsEqual(
+  a: Readonly<Record<string, string>>,
+  b: Readonly<Record<string, string>>,
+): boolean {
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => a[key] === b[key]);
+}
+
 export function stringArraysEqual(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((value, index) => value === b[index]);
 }

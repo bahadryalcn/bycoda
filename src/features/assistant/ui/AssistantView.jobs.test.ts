@@ -184,6 +184,7 @@ it("discusses a job through the durable thread and reviews one multiline brief b
       };
     return base(input);
   });
+  localStorage.setItem("bycoda.assistant.job-draft", "Keep my written brief");
   await render();
   // The discussion opens inline on Today.
   await click("Discuss a job");
@@ -242,6 +243,7 @@ it("discusses a job through the durable thread and reviews one multiline brief b
   const creates = mock.request.mock.calls.filter(([input]) => input.op === "jobs.create");
   expect(creates).toHaveLength(1);
   expect(creates[0][0].request).toBe(brief);
+  expect(localStorage.getItem("bycoda.assistant.job-draft")).toBe("Keep my written brief");
   unconfirmed = true;
   const currentComposer = document.querySelector<HTMLTextAreaElement>(
     'textarea[placeholder="What should this job achieve?"]',

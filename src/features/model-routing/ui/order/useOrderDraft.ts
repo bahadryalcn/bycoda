@@ -73,6 +73,7 @@ export function useOrderDraft(settings: Settings, initial: Baseline, machineId: 
   );
   const [saved, setSaved] = useRetainedTransaction(`order:${machineId}:saved`, false);
   const [invalidFields, setInvalidFields] = useState<ReadonlySet<string>>(new Set());
+  const [editError, setEditError] = useState("");
   const submitting = {
     get current() {
       return retainedTransactionValue<boolean>(`order:${machineId}:pending`) ?? false;
@@ -163,6 +164,7 @@ export function useOrderDraft(settings: Settings, initial: Baseline, machineId: 
     if (submitting.current) return;
     setDraft(next);
     setError("");
+    setEditError("");
     setSaved(false);
   }
 
@@ -173,7 +175,7 @@ export function useOrderDraft(settings: Settings, initial: Baseline, machineId: 
       change(operation(draft));
       return true;
     } catch (cause) {
-      setError(errorText(cause));
+      setEditError(errorText(cause));
       return false;
     }
   }
@@ -183,6 +185,7 @@ export function useOrderDraft(settings: Settings, initial: Baseline, machineId: 
     setBaseline({ routing: latestRouting, limits: latestLimits });
     setDraft(baselineDraft({ routing: latestRouting, limits: latestLimits }));
     setError("");
+    setEditError("");
     setSaveConflict(false);
     setSaved(false);
   }
@@ -275,6 +278,7 @@ export function useOrderDraft(settings: Settings, initial: Baseline, machineId: 
     conflict,
     validation,
     fieldInvalid,
+    editError,
     error,
     invalidEntryId: unavailable?.id ?? unavailableOrderEntryId(error),
     saved,

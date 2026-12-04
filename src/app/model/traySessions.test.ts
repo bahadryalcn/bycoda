@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { traySessions } from "./traySessions";
+import { loadTabGroupLabels } from "../../features/workspace/model/tabGroups";
+
+vi.mock("../../features/workspace/model/tabGroups", async (importActual) => ({
+  ...(await importActual<typeof import("../../features/workspace/model/tabGroups")>()),
+  loadTabGroupLabels: vi.fn(() => ({})),
+}));
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
 import type { LiveSessionInfo } from "../../features/sessions/model/recentSessions";
 
@@ -34,6 +40,17 @@ const options = {
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 describe("session menu rows", () => {
+  it("reads the project labels once per menu, not once per session", () => {
+    vi.mocked(loadTabGroupLabels).mockClear();
+    vi.mocked(loadTabGroupLabels).mockReturnValueOnce({ "/visible": "Renamed" });
+    const rows = traySessions({
+      ...options,
+      stored: Array.from({ length: 200 }, (_, index) => stored(`s${index}`)),
+    });
+    expect(rows).toHaveLength(200);
+    expect(rows[0]?.label).toContain("Renamed");
+    expect(loadTabGroupLabels).toHaveBeenCalledTimes(1);
+  });
   it("keeps interrupted conversations compatible with native tray status and activity order", () => {
     const rows = traySessions({
       ...options,

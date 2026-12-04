@@ -1615,7 +1615,7 @@ function StoppedTurnStatus({ embedded }: { embedded?: boolean }) {
     <Text
       as="p"
       size="secondary"
-      tone="secondary"
+      tone="danger"
       weight="medium"
       className={embedded ? "py-2 font-sans" : "px-4 py-2 font-sans"}
     >

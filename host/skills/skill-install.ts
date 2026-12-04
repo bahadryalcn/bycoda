@@ -434,6 +434,14 @@ async function receipt(home: string, request: SkillInstallRequest): Promise<Rece
 }
 
 async function verifiedResult(stored: Receipt): Promise<SkillInstallResult> {
+  if (!stored.destination) {
+    if (stored.result.status === "failed") return stored.result;
+    return {
+      ...stored.result,
+      status: "unknown",
+      error: "Installation outcome is unknown.",
+    };
+  }
   try {
     const marker = JSON.parse(
       await readFile(join(stored.destination, MARKER), "utf8"),
@@ -539,11 +547,31 @@ async function performInstall(
   dependencies: Dependencies & { home: string },
 ): Promise<SkillInstallResult> {
   const { home } = dependencies;
+  const failBeforeInstall = async (
+    error: unknown,
+    destination = "",
+  ): Promise<SkillInstallResult> => {
+    const result: SkillInstallResult = {
+      requestId: request.requestId,
+      skillId: request.skillId,
+      status: "failed",
+      error: error instanceof Error ? error.message : "Skill installation failed.",
+    };
+    try {
+      const operation = receiptPath(home, request.requestId);
+      await mkdir(dirname(operation), { recursive: true });
+      const stored: Receipt = { request, destination, result };
+      await writeFileAtomic(operation, JSON.stringify(stored));
+    } catch {
+      // Best-effort receipt: still return the definitive refusal to the caller.
+    }
+    return result;
+  };
   const skill = (dependencies.catalog ?? RECOMMENDED_SKILLS).find(
     (entry) => entry.id === request.skillId,
   );
   if (!skill || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(skill.name))
-    throw new Error("This skill is not in the recommended catalog.");
+    return await failBeforeInstall(new Error("This skill is not in the recommended catalog."));
   const source =
     request.provider === "all"
       ? ".agents"
@@ -551,7 +579,8 @@ async function performInstall(
         ? ".gemini/antigravity"
         : `.${request.provider}`;
   const base = request.scope === "project" ? request.cwd : home;
-  const destination = join(await realpath(base), source, "skills", skill.name);
+  let destination = "";
+  let root: string;
   const allowed = () => {
     if (
       skillDisabled(readSkillPolicy(home), {
@@ -561,8 +590,13 @@ async function performInstall(
     )
       throw new Error("This skill is disabled on this machine.");
   };
-  allowed();
-  const root = await safeRoot(base, `${source}/skills`);
+  try {
+    destination = join(await realpath(base), source, "skills", skill.name);
+    allowed();
+    root = await safeRoot(base, `${source}/skills`);
+  } catch (error) {
+    return await failBeforeInstall(error, destination);
+  }
   // Exclusive operation receipt across concurrent processes, then atomic state updates.
   const operation = receiptPath(home, request.requestId);
   await mkdir(dirname(operation), { recursive: true });

@@ -202,7 +202,6 @@ function JobDiscussionConversation({ thread }: { thread: AssistantThread }) {
                 if (!canReview) return;
                 try {
                   const prepared = room.prepareJobReview(latest.text, true);
-                  room.setJobText(latest.text);
                   room.openJobReview(prepared);
                 } catch (cause) {
                   fail(cause);

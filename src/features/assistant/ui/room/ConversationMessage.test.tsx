@@ -39,9 +39,9 @@ it("shows a localized unavailable label for a missing linked job and keeps valid
   document.body.append(container);
   await act(async () => root.render(createElement("div", null, item.body)));
 
-  const summary = [...container.querySelectorAll("button")].find((button) =>
-    button.textContent?.includes("Jobs"),
-  );
+  const summary = [...container.querySelectorAll("summary, button")].find((el) =>
+    el.textContent?.includes("Jobs"),
+  ) as HTMLElement | undefined;
   expect(summary).toBeDefined();
   await act(async () => summary!.click());
 

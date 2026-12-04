@@ -461,6 +461,17 @@ it("reports definitive denial separately and permits a fresh explicit attempt af
   expect(store.files.has(requests[1][2].image.file.path)).toBe(true);
 });
 
+it("allows re-adding the same unchanged marked screenshot after a confirmed add", async () => {
+  const receive = vi.fn(() => true);
+  const { detached } = await windows(receive);
+  await detached.attachDeviceImageAcrossWindows("/project", "session", image, "main");
+  await detached.attachDeviceImageAcrossWindows("/project", "session", image, "main");
+  const requests = transport.emit.mock.calls.filter((call) => call[1] === event);
+  expect(requests).toHaveLength(2);
+  expect(requests[0][2].operation.id).not.toBe(requests[1][2].operation.id);
+  expect(receive).toHaveBeenCalledTimes(2);
+});
+
 it("ignores acknowledgements bound to another source, destination, payload or attempt", async () => {
   const { detached } = await windows(() => true);
   transport.handlers.delete(`main:${event}`);

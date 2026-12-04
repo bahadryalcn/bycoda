@@ -423,7 +423,9 @@ export function RecommendedSkills({
                       {t("Installation result is not confirmed. Check status before retrying.")}
                     </InlineMessage>
                   ) : null}
-                  {result?.status === "failed" ? (
+                  {result?.status === "failed" ||
+                  (result?.status === "unknown" &&
+                    result.error?.includes("No installation receipt was found")) ? (
                     <Button
                       variant="ghost"
                       disabled={!!busy}

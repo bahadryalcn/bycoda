@@ -72,8 +72,10 @@ export function useComposerWorkItemMentions(input: {
       !connected?.length ||
       (!provider && !search.trim()) ||
       (provider && !connected.includes(provider))
-    )
+    ) {
+      setLoading(false);
       return;
+    }
     let cancelled = false;
     const controller = new AbortController();
     const timer = setTimeout(() => {

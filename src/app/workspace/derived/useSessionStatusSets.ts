@@ -43,7 +43,11 @@ import { parseRemotePath } from "../../../features/connections/model/remoteProje
 import { remoteExecutionEnvironment } from "../../../features/connections/model/sessionMachineTarget";
 import { isProjectLockedIn } from "../../../features/group-lock/model/lockState";
 import type { useLockSnapshot } from "../../../features/group-lock/hooks/useGroupLock";
-import { liveAgentsEqual, stringArraysEqual } from "../../model/sidebarEquality";
+import {
+  liveAgentsEqual,
+  stringArraysEqual,
+  stringRecordsEqual,
+} from "../../model/sidebarEquality";
 import { useWindowLiveAgents } from "../../model/useWindowLiveAgents";
 import { setsEqual } from "../helpers/appHelpers";
 import type { WorkspaceTab } from "../../../features/workspace/model/layout";
@@ -324,14 +328,18 @@ export function useLiveAgentStatus({
     ],
   );
   const stableLiveAgents = useStableState(nextLiveAgents, liveAgentsEqual);
-  const ownedLiveSessionKeys = useMemo(() => {
-    const mounted = new Set(activitySessions.map((session) => session.id));
-    return Object.fromEntries(
-      [...openSessionIds(tabs)]
-        .filter((id) => mounted.has(id))
-        .map((id) => [id, bindings.sessionFor(id) ?? id]),
-    );
-  }, [activitySessions, bindings, tabs]);
+  // Switching tabs rebuilds this record with the same entries; keep its identity for its readers.
+  const ownedLiveSessionKeys = useStableState(
+    useMemo(() => {
+      const mounted = new Set(activitySessions.map((session) => session.id));
+      return Object.fromEntries(
+        [...openSessionIds(tabs)]
+          .filter((id) => mounted.has(id))
+          .map((id) => [id, bindings.sessionFor(id) ?? id]),
+      );
+    }, [activitySessions, bindings, tabs]),
+    stringRecordsEqual,
+  );
   const windowLiveAgents = useWindowLiveAgents(stableLiveAgents, ownedLiveSessionKeys);
   // Conversations another window runs, including one whose tab closed there mid-turn. Unopened
   // Host summaries have their own rows; sessions mounted here already report their own status.
@@ -385,7 +393,7 @@ export function useLiveAgentStatus({
     stringArraysEqual,
   );
   return {
-    nextLiveAgents,
+    stableLiveAgents,
     liveAgents,
     otherWindowAgents,
     ownedLiveSessionKeys,

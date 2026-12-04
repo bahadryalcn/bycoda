@@ -459,8 +459,7 @@ export async function attachDeviceImageAcrossWindows(
           entry.operation.cwd === cwd &&
           entry.operation.sessionId === sessionId &&
           entry.operation.destinationWindow === destinationWindow &&
-          entry.result !== "rejected" &&
-          (entry.operation.fingerprint === payloadFingerprint || entry.result === "unknown"),
+          entry.result === "unknown",
       );
   if (retained && retained.operation.fingerprint !== payloadFingerprint)
     throw new DeviceImageDraftChangedError(retained.operation);

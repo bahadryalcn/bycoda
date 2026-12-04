@@ -1317,3 +1317,15 @@ it("restores Smart Turn when explicit silence is cleared and keeps manual mode m
   expect(backend.transcribe).not.toHaveBeenCalled();
   voice.close();
 });
+
+it("closes and reports Microphone lost when the active microphone track ends mid-call", async () => {
+  setup();
+  const cb = callbacks();
+  const voice = new LocalVoice(cb, "en");
+  await voice.connect();
+  const onended = (track as unknown as { onended: (() => void) | null }).onended;
+  expect(typeof onended).toBe("function");
+  Reflect.set(track, "readyState", "ended");
+  onended!();
+  expect(cb.error).toHaveBeenCalledWith("Microphone lost.", true);
+});

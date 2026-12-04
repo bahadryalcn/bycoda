@@ -44,10 +44,12 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
     selected,
     setSelected,
     detail,
-    jobText,
     setJobText,
     jobReview,
     setJobReview,
+    jobReviewSource,
+    setJobReviewSource,
+    jobReviewClearComposer,
     jobBatch,
     jobReviewFrozen,
     setJobReviewFrozen,
@@ -280,6 +282,8 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
           conflictingBatch = saved.frozen === true;
         } else
           return {
+            source,
+            clearComposer: !single,
             rows: saved.rows as JobDraft[],
             frozen: saved.frozen === true,
             environmentId:
@@ -292,6 +296,8 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
     if (conflictingBatch)
       throw new Error(t("Job status is unknown. Check the Room before retrying."));
     return {
+      source,
+      clearComposer: !single,
       rows: (single ? [source] : source.split(/\r?\n/))
         .filter((request) => request.trim())
         .map((request) => ({
@@ -309,6 +315,8 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
   /** Opens the review dialog on prepared rows. */
   function openJobReview(prepared: PreparedJobReview) {
     jobReviewEnvironment.current = prepared.environmentId;
+    jobReviewClearComposer.current = prepared.clearComposer !== false;
+    setJobReviewSource(prepared.source);
     setJobReviewFrozen(prepared.frozen);
     setJobReview(prepared.rows);
   }
@@ -319,6 +327,10 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
   async function submitJobs(prepared?: PreparedJobReview) {
     const rows = prepared ? prepared.rows : jobReview;
     const frozen = prepared ? prepared.frozen : jobReviewFrozen;
+    const reviewSource = prepared ? prepared.source : jobReviewSource;
+    const shouldClearComposer = prepared
+      ? prepared.clearComposer !== false
+      : jobReviewClearComposer.current;
     if (!rows?.length) return;
     const savedEnvironment = prepared ? prepared.environmentId : jobReviewEnvironment.current;
     const sourceEnvironment = frozen ? savedEnvironment : environmentId;
@@ -356,7 +368,7 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
       localStorage.setItem(
         "bycoda.assistant.job-review",
         JSON.stringify({
-          source: jobText,
+          source: reviewSource,
           rows,
           frozen: true,
           environmentId: sourceEnvironment,
@@ -380,9 +392,12 @@ export function useAssistantRoomJobs(core: AssistantRoomCore) {
       });
       jobBatch.current = null;
       jobReviewEnvironment.current = undefined;
+      jobReviewClearComposer.current = false;
       setJobReviewFrozen(false);
       setJobReview(null);
-      setJobText((current) => (current === jobText ? "" : current));
+      if (shouldClearComposer) {
+        setJobText((current) => (current === reviewSource ? "" : current));
+      }
     }
   }
   function bulk(action: "stop" | "delete") {

@@ -1062,6 +1062,7 @@ export class McpHttp {
               identity.grant,
               target,
               call,
+              identity.principal?.kind === "session",
             );
             if (
               !(await this.identity(groupToken, group)) ||
@@ -1142,6 +1143,7 @@ export class McpHttp {
     grant: McpGrant | undefined,
     target: ManagedTool,
     call: ReturnType<typeof hubCallArguments>,
+    codingSession = false,
   ): Promise<unknown> {
     const { input, requestId, timeoutSeconds } = call;
     const action = target.external ? "mcp.tools.call" : target.action;
@@ -1184,7 +1186,7 @@ export class McpHttp {
           ? await this.external(group, action, validatedInput, grant, token, callId)
           : await this.sessionRpc(server, token, group, action, validatedInput, callId);
       },
-      group === "conversation" ? { internalAction: action } : undefined,
+      group === "conversation" ? { internalAction: action, codingSession } : undefined,
     );
     const reply = JSON.parse(output);
     if (reply.error) throw new Error("Invalid MCP tool request.");

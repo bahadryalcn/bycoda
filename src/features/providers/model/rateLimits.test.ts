@@ -106,6 +106,44 @@ describe("formatUsagePercent", () => {
     expect(formatUsagePercent(58.6)).toBe("59%");
     expect(clampUsedPercent(140)).toBe(100);
   });
+
+  it("localizes tooltip labels and percentage format for non-English locales", () => {
+    const deFormat = {
+      formatResetDuration: boundFormat().formatResetDuration,
+      formatNumber: (value: number, options?: Intl.NumberFormatOptions) =>
+        new Intl.NumberFormat("de", options).format(value),
+    };
+    const trFormat = {
+      formatNumber: (value: number, options?: Intl.NumberFormatOptions) =>
+        new Intl.NumberFormat("tr", options).format(value),
+    };
+    const deT = (key: string, values?: Record<string, unknown>) => {
+      if (key === "used") return "verwendet";
+      if (key === "remaining") return "verbleibend";
+      if (key === "{p0} window") return `${values?.p0}-Fenster`;
+      return t(key, values);
+    };
+    const used = rateLimitWindowTooltipWith(
+      { usedPercent: 42, windowMinutes: 10_080, resetsAt: null },
+      0,
+      false,
+      deT,
+      deFormat,
+    );
+    expect(used).toContain("verwendet");
+    expect(used).toContain("wk-Fenster");
+    expect(used).not.toContain("used");
+    expect(used).not.toContain("window");
+    const remaining = rateLimitWindowTooltipWith(
+      { usedPercent: 42, windowMinutes: 300, resetsAt: null },
+      0,
+      true,
+      deT,
+      deFormat,
+    );
+    expect(remaining).toContain("verbleibend");
+    expect(formatUsagePercent(42, trFormat)).toBe("%42");
+  });
 });
 
 describe("exhaustedWindowResetAt", () => {

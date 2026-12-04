@@ -6,13 +6,13 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TranslationResultDialog } from "./TranslationResultDialog";
 import { HelperModelsSettings } from "../../settings/ui/HelperModelsSettings";
-import { translateSelection } from "../model/translation";
+import { canTranslate, translateSelection } from "../model/translation";
 import { defaultProviderAccountId } from "../../providers/model/providerAccounts";
 import { defaultTextActionChoice, type TranslationChoice } from "../model/translationPreferences";
 
 vi.mock("../model/translation", async (original) => ({
   ...(await original<typeof import("../model/translation")>()),
-  canTranslate: () => true,
+  canTranslate: vi.fn(() => true),
   translateSelection: vi.fn(async () => "Hello"),
 }));
 vi.mock("./ModelPicker", () => ({
@@ -199,6 +199,19 @@ it.each(["en", "reprompt"] as const)(
     expect(document.body.textContent).not.toContain(label);
   },
 );
+
+it("stops spinning and shows not-supported when routing picks a provider without text prompt support", async () => {
+  routing.resolve.mockResolvedValue({ harness: "hermes", model: "hermes-1" } as any);
+  vi.mocked(canTranslate).mockImplementation((ctx) => ctx.harness !== "hermes");
+  try {
+    await open("en");
+    expect(translateSelection).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain("Translating…");
+    expect(document.body.textContent).toContain("does not support translation");
+  } finally {
+    vi.mocked(canTranslate).mockReturnValue(true);
+  }
+});
 
 it("explains a slow request and ignores output after closing", async () => {
   vi.useFakeTimers();

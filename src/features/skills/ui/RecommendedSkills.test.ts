@@ -211,3 +211,19 @@ it("hides skills already installed on the selected computer and names other mach
       ?.getAttribute("aria-disabled"),
   ).toBe("true");
 });
+
+it("lets the user dismiss an unconfirmed attempt whose status read finds no receipt", async () => {
+  vi.mocked(installRecommendedSkill).mockResolvedValueOnce({
+    requestId: "req-missing",
+    skillId: "impeccable",
+    status: "unknown",
+    error: "No installation receipt was found. Do not resend an uncertain installation.",
+  });
+  await act(async () => installButton().click());
+  const dismiss = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find(
+    (item) => item.textContent === "Dismiss",
+  );
+  expect(dismiss).toBeDefined();
+  await act(async () => dismiss!.click());
+  expect(installButton().textContent).toBe("Install");
+});

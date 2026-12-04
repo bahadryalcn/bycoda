@@ -282,6 +282,8 @@ export function useAssistantRoomState(props: AssistantViewProps, lock: Assistant
   const [detail, setDetail] = useState<string | null>(null);
   const [jobText, setJobText] = useState(() => draftText("bycoda.assistant.job-draft"));
   const [jobReview, setJobReview] = useState<JobDraft[] | null>(null);
+  const [jobReviewSource, setJobReviewSource] = useState("");
+  const jobReviewClearComposer = useRef(false);
   const jobBatch = useRef<AssistantJobBatch | null>(null);
   const [jobReviewFrozen, setJobReviewFrozen] = useState(false);
   const jobReviewEnvironment = useRef<string | undefined>(undefined);
@@ -300,9 +302,9 @@ export function useAssistantRoomState(props: AssistantViewProps, lock: Assistant
       return;
     }
     jobReviewWriter.schedule(() =>
-      JSON.stringify({ source: jobText, rows: jobReview, frozen: false }),
+      JSON.stringify({ source: jobReviewSource, rows: jobReview, frozen: false }),
     );
-  }, [jobReview, jobText, jobReviewFrozen, jobReviewWriter]);
+  }, [jobReview, jobReviewSource, jobReviewFrozen, jobReviewWriter]);
   const jobIntents = useRef<Record<string, string>>(readJobIntents() ?? {});
   useEffect(() => {
     // Another window wrote the map: refresh the in-memory copy so new keys are reused here.
@@ -583,6 +585,9 @@ export function useAssistantRoomState(props: AssistantViewProps, lock: Assistant
     setJobText,
     jobReview,
     setJobReview,
+    jobReviewSource,
+    setJobReviewSource,
+    jobReviewClearComposer,
     jobBatch,
     jobReviewFrozen,
     setJobReviewFrozen,

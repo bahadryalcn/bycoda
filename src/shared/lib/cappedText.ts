@@ -3,7 +3,8 @@ import { graphemes } from "./text/truncate";
 /** Callers retain their empty/undefined policy; this only trims and caps text. */
 export function trimAndCapText(value: string, limit = 8_000, suffix = "\n…"): string {
   const text = value.trim();
-  return text.length <= limit ? text : text.slice(0, limit) + suffix;
+  if (text.length <= limit) return text;
+  return text.slice(0, graphemeBoundary(text, limit, false)) + suffix;
 }
 
 /** How far around a cut point `graphemeBoundary` looks for the edge of a grapheme cluster. */

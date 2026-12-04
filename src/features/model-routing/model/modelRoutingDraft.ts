@@ -1,3 +1,4 @@
+import { t } from "../../../shared/i18n";
 import {
   MODEL_ROUTING_DELEGATION_KEYS,
   MODEL_ROUTING_MAX_ENTRIES,
@@ -492,9 +493,9 @@ export function removeOrderPool(draft: OrderDraft, id: string): OrderDraft {
       (choice) => choice?.kind === "pool" && choice.poolId === id,
     )
   )
-    throw new Error("A job uses this group. Change it in Jobs before deleting the group.");
+    throw new Error(t("A job uses this group. Change it in Jobs before deleting the group."));
   if (draft.routing.pools.some((pool) => pool.poolIds?.includes(id)))
-    throw new Error("Another group includes this group. Remove it from that group first.");
+    throw new Error(t("Another group includes this group. Remove it from that group first."));
   return {
     ...draft,
     routing: {
@@ -511,11 +512,12 @@ export function setPoolMembers(
   members: { entryIds: string[]; poolIds: string[] },
 ): OrderDraft {
   if (!members.entryIds.length && !members.poolIds.length)
-    throw new Error("Keep at least one model or group in a group.");
+    throw new Error(t("Keep at least one model or group in a group."));
   const pools = draft.routing.pools.map((pool) =>
     pool.id === poolId ? withMembers(pool, members.entryIds, members.poolIds) : pool,
   );
-  if (modelRoutingPoolCycle(pools)) throw new Error("Groups cannot include each other in a loop.");
+  if (modelRoutingPoolCycle(pools))
+    throw new Error(t("Groups cannot include each other in a loop."));
   return { ...draft, routing: { ...draft.routing, pools } };
 }
 

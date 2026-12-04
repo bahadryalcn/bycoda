@@ -135,9 +135,14 @@ export function useComposerFileDrop({
 
     const overTarget = (x: number, y: number) => {
       const root = dropRoot();
-      if (!root) return false;
+      if (!root || root.closest("[inert]")) return false;
       const rect = root.getBoundingClientRect();
-      return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+      if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return false;
+      if (typeof document.elementFromPoint === "function") {
+        const top = document.elementFromPoint(x, y);
+        if (top && !root.contains(top)) return false;
+      }
+      return true;
     };
 
     const onDragOver = (event: DragEvent) => {

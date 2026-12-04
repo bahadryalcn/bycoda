@@ -931,9 +931,11 @@ new value. Existing unprefixed credentials keep their references and get the pro
 prefix when replaced. The agent receives only a `secretRef` and its name. If the owner cancels, or does
 not answer within about four minutes, the result is `cancelled`.
 
-Settings > Secrets lists metadata from this computer's local Host, grouped by
-project. It never displays saved values or edits them. An unknown project stays
-listed under its ID. **Retry** reloads a failed inventory or rediscovers an unavailable
+Settings > Secrets lists metadata from the selected Host, grouped by
+project. It never displays saved values or edits them. Projects in locked or hidden
+groups are omitted; while any group is locked or hidden, secrets whose project cannot
+be resolved are omitted too, and otherwise an unknown project stays listed under its ID.
+**Retry** reloads a failed inventory or rediscovers an unavailable
 local Host; a remote computer is not substituted. **Remove** asks for confirmation,
 and a failed removal keeps the entry available for another attempt.
 

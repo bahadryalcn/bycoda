@@ -1,5 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { ConversationPreviewWorkflow, type PreviewBrowserState } from "./conversation-preview";
+import { DesktopRelayPreDeliveryError } from "./conversation-desktop-relay";
 
 const scope = { projectId: "project", sessionId: "session", principalId: "principal" };
 function fixture(now?: () => number) {
@@ -486,4 +487,36 @@ it("preserves first caller frame while its authority check is delayed", async ()
   await frameReady;
   release();
   expect((await result).evidence.frame?.data).toBe("frame");
+});
+
+it("settles previews when the desktop relay refuses before delivery, and holds slots on post-delivery timeouts", async () => {
+  const { workflow, ports } = fixture();
+  ports.present.mockRejectedValue(
+    new DesktopRelayPreDeliveryError(
+      "Desktop relay is offline. Open the updated bycoda desktop connected to this host.",
+    ),
+  );
+  for (let i = 0; i < 20; i++) {
+    const result = await workflow.run(
+      { requestId: `offline-${i}`, url: "http://localhost:3000" },
+      scope,
+      ports,
+    );
+    expect(result.execution.state).toBe("succeeded");
+    expect(result.presentation.state).toBe("unavailable");
+  }
+
+  // A post-delivery timeout still holds its admission slot because the desktop may have acted.
+  ports.present.mockRejectedValue(new Error("Desktop relay timed out waiting for panel mount."));
+  for (let i = 0; i < 4; i++) {
+    const result = await workflow.run(
+      { requestId: `timeout-${i}`, url: "http://localhost:3000" },
+      scope,
+      ports,
+    );
+    expect(result.presentation.state).toBe("unavailable");
+  }
+  await expect(
+    workflow.run({ requestId: "timeout-4", url: "http://localhost:3000" }, scope, ports),
+  ).rejects.toThrow("busy");
 });

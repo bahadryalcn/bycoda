@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { remoteRequest } from "../../connections/model/connections";
 import type { RemoteMachine } from "../../connections/model/protocol";
+import { classifyCommandFailure } from "../../connections/public/connections";
 import { runMachineCommand } from "../../connections/model/remoteCommands";
 import { parseRemotePath } from "../../connections/model/remoteProjects";
 import { invalidateSkills, SKILLS_CHANGE_EVENT } from "./skills";
@@ -41,11 +42,22 @@ export async function recommendedSkillInstallStatus(
   return await installationRequest("skill_catalog_install_status", request, machineId);
 }
 
-export async function installRecommendedSkill(request: SkillInstallRequest, machineId?: string) {
+export async function installRecommendedSkill(
+  request: SkillInstallRequest,
+  machineId?: string,
+): Promise<SkillInstallResult> {
   let result: SkillInstallResult;
   try {
     result = await installationRequest("skill_catalog_install", request, machineId);
-  } catch {
+  } catch (error) {
+    if (classifyCommandFailure(error) !== "uncertain") {
+      return {
+        requestId: request.requestId,
+        skillId: request.skillId,
+        status: "failed",
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
     // Transport failure can occur after publication. A read resolves that ambiguity.
     try {
       result = await recommendedSkillInstallStatus(request, machineId);

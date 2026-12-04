@@ -252,6 +252,7 @@ function OrderSettingsForm({
         }}
       >
         {editor.validation ? <InlineError action={show}>{editor.validation}</InlineError> : null}
+        {editor.editError ? <InlineError action={show}>{editor.editError}</InlineError> : null}
         {editor.error ? (
           <InlineError action={show} details={editor.error}>
             {editor.error.startsWith("Models saved; work limits were not saved.")

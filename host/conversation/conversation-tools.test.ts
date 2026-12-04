@@ -1122,3 +1122,55 @@ it("publishes reply as a write action and validates delegation inputs", () => {
     validateConversationTool("agents.wait", { runIds: ["r", "s"], timeoutSeconds: 999 }),
   ).not.toThrow();
 });
+
+it("validates coding-session hub calls with the session schema so sessions.projects.list and projectId pass", async () => {
+  const { Readable, Writable } = await import("node:stream");
+  const invoke = async (action: string, args: Record<string, unknown>, codingSession: boolean) => {
+    let out = "";
+    const called = vi.fn(async () => ({ ok: true }));
+    await runConversationMcp(
+      Readable.from([
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: `conversation_${action.replaceAll(".", "_")}`, arguments: args },
+        }) + "\n",
+      ]),
+      new Writable({
+        write(chunk, _encoding, done) {
+          out += chunk.toString();
+          done();
+        },
+      }),
+      called as any,
+      { internalAction: action, codingSession },
+    );
+    return { reply: JSON.parse(out), called };
+  };
+
+  const projects = await invoke("sessions.projects.list", {}, true);
+  expect(projects.reply.result.isError).toBeUndefined();
+  expect(projects.called).toHaveBeenCalledWith(
+    "sessions.projects.list",
+    {},
+    undefined,
+    undefined,
+    expect.anything(),
+  );
+
+  const list = await invoke("sessions.list", { projectId: "project-b" }, true);
+  expect(list.reply.result.isError).toBeUndefined();
+  expect(list.called).toHaveBeenCalledWith(
+    "sessions.list",
+    { projectId: "project-b" },
+    undefined,
+    undefined,
+    expect.anything(),
+  );
+
+  // Non-session callers (Room/external) must still reject coding-session-only schema fields.
+  const rejected = await invoke("sessions.list", { projectId: "project-b" }, false);
+  expect(rejected.reply.result.isError).toBe(true);
+  expect(rejected.called).not.toHaveBeenCalled();
+});

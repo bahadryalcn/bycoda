@@ -87,3 +87,17 @@ it("status never starts an installation and absent local Host never reroutes to 
   await expect(recommendedSkillInstallStatus(request)).rejects.toThrow("not connected");
   expect(mocks.runMachineCommand).not.toHaveBeenCalled();
 });
+
+it("surfaces definitive Host refusals as failed without falling back to status", async () => {
+  mocks.remoteRequest.mockRejectedValueOnce(
+    new Error("Host rejected request: Skill installation folder is linked or unavailable."),
+  );
+  const result = await installRecommendedSkill(request);
+  expect(result).toEqual({
+    requestId: request.requestId,
+    skillId: request.skillId,
+    status: "failed",
+    error: "Host rejected request: Skill installation folder is linked or unavailable.",
+  });
+  expect(mocks.remoteRequest).toHaveBeenCalledOnce();
+});
