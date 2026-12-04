@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The Host ships with a pinned bykit 0.3.3. `bykit run` and `bykit check` lead with the short output and point to the saved log, `page` and `shot` timeouts name the step that ran out of time, SQLite lock waits share the query's five-second deadline, and `port --kill` tells a busy port from a failed check.
+- The Host ships with a pinned bykit 0.3.4. `bykit json --expect` and `--expect-each` write only while the old values are still there, so an agent does not overwrite a change made since it read the file. `bykit run` and `bykit check` lead with the short output and point to the saved log, `page` and `shot` timeouts name the step that ran out of time, SQLite lock waits share the query's five-second deadline, and `port --kill` tells a busy port from a failed check.
 
 ## [0.7.47]
 
