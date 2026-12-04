@@ -279,7 +279,7 @@ describe("cross-provider delegation rows", () => {
       });
       const advisors = await choices(await showAgents(), "Advisor");
       const saved = advisors.find((option) => option.getAttribute("aria-selected") === "true")!;
-      expect(saved.textContent).toContain("Chat's account");
+      expect(saved.textContent).toContain("Personal");
       expect(saved.getAttribute("aria-disabled")).toBe("true");
       expect(saved.textContent).toContain("Limit reached");
       await act(async () => saved.click());
@@ -295,7 +295,7 @@ describe("cross-provider delegation rows", () => {
       const advisors = await choices(await showAgents(), "Advisor");
       const selected = advisors.filter((option) => option.getAttribute("aria-selected") === "true");
       expect(selected).toHaveLength(1);
-      expect(selected[0]!.textContent).toContain("Chat's account");
+      expect(selected[0]!.textContent).toContain("Personal");
       expect(selected[0]!.getAttribute("aria-disabled")).toBe("true");
       const work = advisors.find((option) => option.textContent?.includes("Work"))!;
       expect(work.getAttribute("aria-disabled")).toBeNull();

@@ -205,7 +205,8 @@ describe("crossDelegationSettings", () => {
         );
         expect(selected).toHaveLength(1);
         expect(selected[0].label).toContain(
-          setting === advisor && model.harness === "claude" ? "Chat's account" : "Default",
+          // The advisor follows the chat, so it shows the chat's account by name.
+          setting === advisor && model.harness === "claude" ? "Work" : "Default",
         );
       }
       // Native selects compare serialized values; retain the saved wire reference.
@@ -268,15 +269,15 @@ describe("crossDelegationSettings", () => {
     const labels = advisor.options.map((option) => option.label);
     expect(labels.slice(0, 5)).toEqual([
       "Off",
-      "Claude Code · Opus 5.5 · Chat's account",
-      "Claude Code · Sonnet 5 · Chat's account",
+      "Claude Code · Opus 5.5 · Home",
+      "Claude Code · Sonnet 5 · Home",
       "Claude Code · Opus 5.5 · Work",
       "Claude Code · Sonnet 5 · Work",
     ]);
     expect(labels.filter((label) => label.startsWith("Codex"))).toHaveLength(4);
     expect(advisor.description).toContain("built-in advisor");
     // Nobody chose this saved account, so the advisor is on the chat's, and its value stays.
-    expect(selected).toBe("Claude Code · Sonnet 5 · Chat's account");
+    expect(selected).toBe("Claude Code · Sonnet 5 · Home");
     const [own, , named] = advisor.options.slice(1).map((option) => decodeAdvisor(option.value));
     expect(own).toEqual(ref("claude", CLAUDE_OPUS.id));
     expect(named).toEqual({
@@ -792,7 +793,7 @@ describe("the account an advisor is saved with", () => {
       menu(CLAUDE_OPUS, [work, main], { ...overrides, chatAccountKnown })
         .options.slice(1, 5)
         .map((option) => option.label);
-    expect(labels()[0]).toBe("Claude Code · Opus 5.5 · Chat's account · Not signed in");
+    expect(labels()[0]).toBe("Claude Code · Opus 5.5 · Main · Not signed in");
     expect(labels(false)).toEqual([
       "Claude Code · Opus 5.5 · Chat's account",
       "Claude Code · Sonnet 5 · Chat's account",

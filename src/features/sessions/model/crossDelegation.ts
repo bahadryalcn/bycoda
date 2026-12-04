@@ -299,7 +299,10 @@ function advisorRows(
       const copies = claude.filter((choice) => choice.ref.model === model);
       const listed = copies.find((choice) => own && choice.ref.providerAccountId === own);
       const { modelLabel } = listed ?? copies[0]!;
-      const accountLabel = onlyChatAccount ? undefined : t("Chat's account");
+      // The chat's account is shown by its own name; only an unknown one gets the generic label.
+      const accountLabel = onlyChatAccount
+        ? undefined
+        : (listed?.accountLabel ?? t("Chat's account"));
       return {
         // Never an account: chats with another provider also read an "All providers" default, and
         // there a saved account would be used.
@@ -307,6 +310,9 @@ function advisorRows(
         label: labelWith(modelLabel, accountLabel, listed?.detail),
         modelLabel,
         accountLabel,
+        ...(onlyChatAccount
+          ? {}
+          : { accountNumber: listed?.accountNumber, accountColor: listed?.accountColor }),
         followsChat: true,
         chatAccountId: own,
         detail: listed?.detail,
@@ -412,14 +418,17 @@ export function crossDelegationSettings(input: DelegationInput): ModelSetting[] 
       advisorFollowsChat(input.current.harness, ref)
     ) {
       if (!option && input.source.accountsKnown?.(ref.harness) !== false) return unavailable(ref);
-      const accountLabel = t("Chat's account");
+      const chatAccountId = input.chatAccountKnown === false ? undefined : input.currentAccountId;
+      const accountLabel =
+        knownAccounts(ref.harness, input)?.find((account) => account.id === chatAccountId)
+          ?.label ?? t("Chat's account");
       return {
         value: refValue(ref),
         label: `${HARNESS_TITLE[ref.harness]} · ${modelLabel} · ${accountLabel}`,
         modelLabel,
         accountLabel,
         followsChat: true,
-        chatAccountId: input.chatAccountKnown === false ? undefined : input.currentAccountId,
+        chatAccountId,
       };
     }
     const compact = subagent ? { modelLabel: subagentModelLabel(ref.harness, modelLabel) } : {};

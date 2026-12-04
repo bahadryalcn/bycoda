@@ -131,12 +131,13 @@ export function refreshLocalHostSessions(): Promise<void> {
     let dirty = replaceLocalHostProjects(projects);
     const scopes = [...projects, PROJECTLESS];
     const readProject = async (project: HostProject) => {
-      const known = etags.get(project.id);
       const reply = await readLocalIndex(() =>
         remoteRequest<SessionListReply>(
           host.machineId,
           "sessions.list",
-          { projectId: project.id, ...(known ? { known } : {}) },
+          // "" asks for an etag. Without `known` the Host answers the bare list, which names
+          // none, so every later read would transfer and replace the whole list again.
+          { projectId: project.id, known: etags.get(project.id) ?? "" },
           false,
           false,
           host.environmentId,
@@ -159,7 +160,10 @@ export function refreshLocalHostSessions(): Promise<void> {
       );
       // An incomplete read proves nothing about what is gone.
       if (failures.length) throw failures[0];
-      if (pruneLocalHostSessions(new Set(scopes.map((scope) => scope.id)))) dirty = true;
+      const listed = new Set(scopes.map((scope) => scope.id));
+      if (pruneLocalHostSessions(listed)) dirty = true;
+      // The rows of an unlisted project are gone: listed again, it is read in full.
+      for (const id of etags.keys()) if (!listed.has(id)) etags.delete(id);
     } finally {
       if (dirty) localHostChanged();
     }

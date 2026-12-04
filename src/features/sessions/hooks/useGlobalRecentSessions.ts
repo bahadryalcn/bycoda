@@ -123,7 +123,7 @@ export function useGlobalRecentSessions(
     query.archived,
   ]);
   const rows = useStableValue(merged, sameSummaryRows);
-  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Own the paged native catalog while the panel is open: it polls the store revision, refetches on focus and stops with the panel.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Own the paged native catalog while the panel is open: it follows the session list feed and stops with the panel.
   useEffect(() => {
     if (!enabled) return;
     const initial = latest();

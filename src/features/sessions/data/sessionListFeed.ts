@@ -1,7 +1,9 @@
+import { startForegroundPolling } from "../../../shared/lib/foregroundPolling";
 import {
   localHostRevision,
   localHostSessionRows,
   refreshLocalHostSessions,
+  subscribeLocalHost,
   whenLocalHostIndexed,
 } from "../../connections/public/localHost";
 import { isHiddenDiscussionRow } from "../model/discussionVisibility";
@@ -137,8 +139,58 @@ export async function countSessions(query: SessionListQuery): Promise<{
   };
 }
 
-/** Moves when a list-visible session field changes; re-reads the Host to find out. */
-export async function sessionListFeedRevision(): Promise<number> {
-  await refreshLocalHostSessions();
+/** Moves when a list-visible session field changes in this window's copy of the Host's lists. */
+export function sessionListRevision(): number {
   return localHostRevision();
+}
+
+/** How often the Host's lists are re-read while someone watches them. */
+const HOST_REREAD_MS = 2_000;
+const watchers = new Set<() => void>();
+let stopFeed: (() => void) | undefined;
+
+/** A turn that runs or waits for an answer changes its row soon. */
+function someoneWorks(): boolean {
+  for (const { summary } of localHostSessionRows().values())
+    if (summary.status === "running" || summary.needsInput) return true;
+  return false;
+}
+
+function startFeed(): () => void {
+  const tell = () => {
+    for (const watcher of Array.from(watchers)) watcher();
+  };
+  const polling = startForegroundPolling(
+    // A failed re-read tells nobody: the next one retries, and a watcher's own read reports it.
+    () => refreshLocalHostSessions().then(tell, () => undefined),
+    HOST_REREAD_MS,
+    { urgent: someoneWorks() },
+  );
+  const stopIndex = subscribeLocalHost(() => {
+    polling.setPeriod(HOST_REREAD_MS, someoneWorks());
+    tell();
+  });
+  return () => {
+    stopIndex();
+    polling.stop();
+  };
+}
+
+/**
+ * Calls `listener` when the session lists may have changed: at once when this window's copy
+ * changes, and after every re-read of the Host, so a watcher whose own read failed can retry.
+ * While anyone watches, the Host is re-read on the shared foreground schedule: at once when
+ * watching starts or the window returns, never while the window is hidden, and four times
+ * slower once the user has been away for a minute, unless a listed conversation is working or
+ * asking. Returns the function that stops watching.
+ */
+export function watchSessionListFeed(listener: () => void): () => void {
+  watchers.add(listener);
+  stopFeed ??= startFeed();
+  return () => {
+    watchers.delete(listener);
+    if (watchers.size) return;
+    stopFeed?.();
+    stopFeed = undefined;
+  };
 }

@@ -2,7 +2,8 @@ import { projectKey } from "../../../shared/lib/paths";
 import {
   countSessions,
   listSessionPage,
-  sessionListFeedRevision,
+  sessionListRevision,
+  watchSessionListFeed,
   SESSION_LIST_MAX_LIMIT,
   type SessionListCursor,
   type SessionListQuery,
@@ -11,7 +12,6 @@ import {
 import type { SessionSummary } from "./sessionStore";
 
 export const CATALOG_PAGE_SIZE = 30;
-const POLL_MS = 2000;
 const DEBOUNCE_MS = 500;
 const PINNED = "pinned";
 
@@ -99,7 +99,7 @@ type Listeners = {
 /**
  * Paged, change-fed view of the Host session list: the pinned rows, a flat list, the Settled
  * shelf and one segment per project, each a loaded prefix of the keyset-ordered Host list.
- * A revision poll re-queries the loaded prefixes from the top when the store changes.
+ * The list feed says when the lists changed; the loaded prefixes are then re-queried from the top.
  */
 export class SessionCatalog {
   private query: CatalogQuery;
@@ -117,9 +117,8 @@ export class SessionCatalog {
   private started = false;
   private running = false;
   private dirty = false;
-  private polling = false;
   private gen = 0;
-  private pollTimer: ReturnType<typeof setInterval> | undefined;
+  private stopFeed: (() => void) | undefined;
   private debounceTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
@@ -137,8 +136,7 @@ export class SessionCatalog {
     if (this.started) return;
     this.started = true;
     this.loading = true;
-    this.pollTimer = setInterval(() => this.poll(), POLL_MS);
-    document.addEventListener("visibilitychange", this.onVisibility);
+    this.stopFeed = watchSessionListFeed(this.onFeed);
     this.publish();
     this.requestRefresh();
   }
@@ -146,10 +144,10 @@ export class SessionCatalog {
   stop(): void {
     this.started = false;
     this.gen++;
-    clearInterval(this.pollTimer);
+    this.stopFeed?.();
+    this.stopFeed = undefined;
     clearTimeout(this.debounceTimer);
     this.debounceTimer = undefined;
-    document.removeEventListener("visibilitychange", this.onVisibility);
   }
 
   /** Changing the query resets every segment; the owner loads the ones it shows again. */
@@ -231,26 +229,16 @@ export class SessionCatalog {
     this.listeners.onError(cause);
   }
 
-  private readonly onVisibility = () => {
-    if (!document.hidden) this.refresh();
+  // A failed read retries with every word from the feed. A first read still in flight has no
+  // revision yet and already reads the newest lists.
+  private readonly onFeed = () => {
+    if (!this.started) return;
+    if (
+      this.failed ||
+      (this.knownRevision !== undefined && sessionListRevision() !== this.knownRevision)
+    )
+      this.scheduleRefresh();
   };
-
-  private poll(): void {
-    if (!this.started || document.hidden || this.polling) return;
-    this.polling = true;
-    void sessionListFeedRevision()
-      .then((revision) => {
-        if (!this.started) return;
-        // A failed first read has no revision yet; keep retrying it like a failed refresh.
-        if (this.knownRevision === undefined ? this.failed : revision !== this.knownRevision)
-          this.scheduleRefresh();
-        else if (this.failed) this.scheduleRefresh();
-      })
-      .catch(() => undefined) // -- the next tick retries; a failing refresh surfaces the error.
-      .finally(() => {
-        this.polling = false;
-      });
-  }
 
   private scheduleRefresh(): void {
     if (this.debounceTimer !== undefined) return;
