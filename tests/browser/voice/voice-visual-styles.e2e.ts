@@ -677,7 +677,12 @@ for (const theme of ["light", "dark"])
           await page.emulateMedia({ reducedMotion: "no-preference" });
         }
         await page.goto(`${base}voice-overlay.html?theme=${theme}&compact=0&high-refresh`);
-        await moving("[data-turn]");
+        // The expanded floating window draws the call stage, whose orb is a canvas.
+        const floating = page.locator('canvas[data-call-art="orb"]');
+        const floatingFrame = () =>
+          floating.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+        const first = await floatingFrame();
+        await expect.poll(floatingFrame).not.toBe(first);
       } finally {
         await context.close();
         await page.video()?.saveAs(join(output, `${theme}-${width}-motion.webm`));

@@ -392,11 +392,7 @@ for (const light of [false, true]) {
     await page.goto(`/tests/browser/sessions/session-usability.html${light ? "?light" : ""}`);
     const input = page.getByRole("textbox");
     const addTrigger = page.getByRole("button", {
-      name: "Add files or skills",
-      exact: true,
-    });
-    const addMenu = page.getByRole("menu", {
-      name: "Add files or skills",
+      name: "Upload file",
       exact: true,
     });
     const trigger = page.getByRole("button", { name: "Mode", exact: true });
@@ -422,20 +418,10 @@ for (const light of [false, true]) {
       });
     for (const width of [390, 1000]) {
       await page.setViewportSize({ width, height: 800 });
+      // The plus button opens the file picker directly; there is no add menu.
       await addTrigger.focus();
-      await addTrigger.press("ArrowDown");
-      await expect(
-        addMenu.getByRole("menuitem", { name: "Upload file", exact: true }),
-      ).toBeFocused();
-      await page.keyboard.press("ArrowDown");
-      await expect(addMenu.getByRole("menuitem", { name: "Skills", exact: true })).toBeFocused();
-      const addGeometry = await geometryOf(addMenu);
-      expect(addGeometry.inside).toBe(true);
-      expect(addGeometry.rows).toHaveLength(2);
-      expect(addGeometry.rows.every((row) => row.aligned && row.fits)).toBe(true);
-      await page.keyboard.press("Escape");
-      await expect(addMenu).toHaveCount(0);
       await expect(addTrigger).toBeFocused();
+      await expect(addTrigger).not.toHaveAttribute("aria-haspopup");
       // A narrow composer moves Mode into the model panel's Settings tab.
       if (width < 1000) {
         await expect(trigger).toHaveCount(0);

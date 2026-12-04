@@ -308,7 +308,8 @@ test("a local image named in a list uses the reply's folder for its preview and 
   await page.goto("/tests/browser/chat/artifact-formats.html?local-image&contextual-path");
   const image = page.getByRole("img", { name: "Ekran görüntüsü.png", exact: true });
   await expect(image).toHaveJSProperty("naturalWidth", 1440);
-  await expect(page.getByRole("link", { name: "Ekran görüntüsü.png", exact: true })).toHaveCount(0);
+  // The reference stays clickable; its preview sits on the shelf below the item.
+  await expect(page.getByRole("link", { name: "Ekran görüntüsü.png", exact: true })).toHaveCount(1);
   const missing = page.getByRole("link", { name: "missing.png", exact: true });
   await expect(missing).toBeVisible();
   await expect(missing.locator(".file-ref-label")).toHaveCSS(

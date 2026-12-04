@@ -2,7 +2,11 @@
 import { focusManager, onlineManager } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { BRIEF_BLUR_MS, installQueryLifecycle } from "./queryLifecycle";
-import { startForegroundPolling, subscribeAppForeground } from "../../shared/lib/foregroundPolling";
+import {
+  FOREGROUND_BATCH,
+  startForegroundPolling,
+  subscribeAppForeground,
+} from "../../shared/lib/foregroundPolling";
 
 const native = vi.hoisted(() => ({
   isVisible: vi.fn(async () => true),
@@ -126,7 +130,7 @@ it("staggered foreground subscribers skip brief blur and unsubscribe safely", as
   vi.useFakeTimers();
   stop = installQueryLifecycle();
   await settle();
-  const callbacks = Array.from({ length: 5 }, () => vi.fn());
+  const callbacks = Array.from({ length: FOREGROUND_BATCH + 1 }, () => vi.fn());
   const releases = callbacks.map(subscribeAppForeground);
   try {
     nativeFocus(focus, false);
@@ -139,11 +143,12 @@ it("staggered foreground subscribers skip brief blur and unsubscribe safely", as
     nativeFocus(focus, true);
     expect(callbacks.every((callback) => callback.mock.calls.length === 0)).toBe(true);
     await vi.advanceTimersToNextFrame();
-    expect(callbacks.slice(0, 4).every((callback) => callback.mock.calls.length === 1)).toBe(true);
-    expect(callbacks[4]).not.toHaveBeenCalled();
-    releases[4]();
+    const first = callbacks.slice(0, FOREGROUND_BATCH);
+    expect(first.every((callback) => callback.mock.calls.length === 1)).toBe(true);
+    expect(callbacks[FOREGROUND_BATCH]).not.toHaveBeenCalled();
+    releases[FOREGROUND_BATCH]();
     await vi.advanceTimersToNextFrame();
-    expect(callbacks[4]).not.toHaveBeenCalled();
+    expect(callbacks[FOREGROUND_BATCH]).not.toHaveBeenCalled();
   } finally {
     releases.forEach((release) => release());
     vi.useRealTimers();

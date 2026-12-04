@@ -189,7 +189,7 @@ for (const light of [false, true]) {
     const panel = page.getByRole("dialog", { name: "Model and settings" });
     const panelAccess = panel.locator("[data-access-picker-trigger]");
     const accessOptions = page.getByRole("dialog", { name: "Access options" });
-    const add = composer.getByRole("button", { name: "Add files or skills" });
+    const add = composer.getByRole("button", { name: "Upload file" });
     const steer = composer.getByText("Steer", { exact: true });
     const theme = light ? "light" : "dark";
 
@@ -1463,7 +1463,9 @@ test("the first click on a compact control opens its menu and the layout stays n
   expect((await fixtureEvents(page)).sends).toBe(0);
 });
 
-test("keyboard Tab through the composer and its add menu never compacts it", async ({ page }) => {
+test("keyboard Tab through the composer and its upload button never compacts it", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, { draft: "short" });
   await readHistory(page);
@@ -1474,13 +1476,9 @@ test("keyboard Tab through the composer and its add menu never compacts it", asy
     await page.waitForTimeout(120);
     await expect(reading(page)).toHaveCount(0);
   }
-  const add = page.getByRole("button", { name: "Add files or skills", exact: true });
+  const add = page.getByRole("button", { name: "Upload file", exact: true });
   await add.focus();
-  await add.press("ArrowDown");
-  await expect(page.getByRole("menu", { name: "Add files or skills", exact: true })).toBeVisible();
-  await page.waitForTimeout(250);
-  await expect(reading(page)).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await expect(add).toBeFocused();
   await page.waitForTimeout(250);
   await expect(reading(page)).toHaveCount(0);
   // Focus leaving the composer while still reading history compacts it again.
