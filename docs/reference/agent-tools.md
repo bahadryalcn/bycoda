@@ -64,7 +64,9 @@ configured path setting yet.
 Every Host package whose target has a bykit release (macOS arm64/x64, Linux x64, Windows
 x64) bundles the pinned bykit. `scripts/setup/bykit.mjs` is the one pin file (version and
 per-target sha256; a placeholder or mismatch fails `host/package.mjs` before any package is
-replaced); the binary is signed with the desktop helper's macOS identity or Windows
+replaced). `pnpm setup:bykit [version]` moves the pin to the latest or a given release
+after verifying every archive against its SHA256SUMS, and the daily `bykit update` workflow
+pushes that change to a `bykit/vX.Y.Z` branch for review; the binary is signed with the desktop helper's macOS identity or Windows
 certificate. `host/bykit/bykit-path.ts` finds it and `host/child-backend.ts` prepends its
 directory to the agent child's PATH (the existing `Path`/`PATH` key on Windows), so the
 bundled copy wins in agent sessions; terminals and the user's shell are untouched.
