@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import {
   describeRemoteError,
   presentRemoteError,
@@ -483,11 +484,11 @@ export function SkillsPage({
         requestRefresh();
       });
     };
-    window.addEventListener("focus", onFocus);
+    const stopAppForeground = subscribeAppForeground(onFocus);
     return () => {
       window.removeEventListener(SKILLS_CHANGE_EVENT, onChange);
       window.removeEventListener("storage", onChange);
-      window.removeEventListener("focus", onFocus);
+      stopAppForeground();
       cancelAnimationFrame(focusFrame);
     };
   }, []);

@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
 import { useMachineAvailability } from "../../connections/public/machineAvailability";
 import { CheckoutCache } from "../model/checkoutCache";
@@ -130,11 +131,11 @@ function start(entry: Entry) {
     },
     { cwd: entry.cwd, refsOnly: true },
   );
-  window.addEventListener("focus", resume);
+  const stopAppForeground = subscribeAppForeground(resume);
   document.addEventListener("visibilitychange", resume);
   entry.stop = () => {
     unsubscribe();
-    window.removeEventListener("focus", resume);
+    stopAppForeground();
     document.removeEventListener("visibilitychange", resume);
   };
 }

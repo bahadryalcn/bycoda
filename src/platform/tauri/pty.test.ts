@@ -1,7 +1,27 @@
-import { describe, expect, it } from "vitest";
-import { decodePtyChunk, trimReplay } from "./pty";
+import { describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { decodePtyChunk, pendingAck, trimReplay } from "./pty";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn().mockResolvedValue(undefined) }));
 
 const KB = 1024;
+
+describe("pendingAck", () => {
+  it("acknowledges later consumed chunks and ignores older callbacks", () => {
+    vi.useFakeTimers();
+    const first = pendingAck("ack-test", { generation: 1, sequence: 1 });
+    const second = pendingAck("ack-test", { generation: 1, sequence: 2 });
+    second();
+    first();
+    vi.advanceTimersByTime(32);
+    expect(invoke).toHaveBeenCalledWith("pty_output_ack", {
+      id: "ack-test",
+      generation: 1,
+      sequence: 2,
+    });
+    vi.useRealTimers();
+  });
+});
 
 describe("decodePtyChunk", () => {
   it("decodes a valid base64 payload", () => {

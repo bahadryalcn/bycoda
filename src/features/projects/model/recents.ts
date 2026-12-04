@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { useMemo, useSyncExternalStore } from "react";
 import {
   requirePrivacyMutationToken,
@@ -337,10 +338,10 @@ function requireArchivedProjects(): readonly ArchivedProject[] {
 export function subscribeArchivedProjects(onChange: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   const unsubscribe = subscribePreferenceChanges([ARCHIVED_KEY], ARCHIVED_CHANGED, onChange);
-  window.addEventListener("focus", onChange);
+  const stopAppForeground = subscribeAppForeground(onChange);
   return () => {
     unsubscribe();
-    window.removeEventListener("focus", onChange);
+    stopAppForeground();
   };
 }
 

@@ -131,13 +131,8 @@ async function draw(extra: Record<string, unknown> = {}) {
 }
 async function chooseFile() {
   await act(async () =>
-    container.querySelector<HTMLButtonElement>('button[aria-label="Add files or skills"]')!.click(),
+    container.querySelector<HTMLButtonElement>('button[aria-label="Upload file"]')!.click(),
   );
-  const button = [...document.querySelectorAll<HTMLButtonElement>("button")].find((entry) =>
-    entry.textContent?.includes("Upload file"),
-  );
-  expect(button).toBeDefined();
-  await act(async () => button!.click());
 }
 function close(timeoutMs = 30_000) {
   closed = beginComposerClosure([id], { owner, timeoutMs });
@@ -180,22 +175,6 @@ it("rejects an already open mention completion before changing its closed draft"
   await closure.captureAndFlush();
   await act(async () => option!.click());
   expect(input.value).toBe("@sel");
-  expect(() => closure.assertCurrent()).not.toThrow();
-});
-
-it("rejects insertion from an already open plus menu without dropping its draft", async () => {
-  await draw();
-  await act(async () =>
-    container.querySelector<HTMLButtonElement>('button[aria-label="Add files or skills"]')!.click(),
-  );
-  const option = [...document.querySelectorAll<HTMLButtonElement>("button")].find((button) =>
-    button.textContent?.includes("Skills"),
-  );
-  expect(option).toBeDefined();
-  const closure = close();
-  await closure.captureAndFlush();
-  await act(async () => option!.click());
-  expect(container.querySelector("textarea")!.value).toBe("Keep this draft");
   expect(() => closure.assertCurrent()).not.toThrow();
 });
 

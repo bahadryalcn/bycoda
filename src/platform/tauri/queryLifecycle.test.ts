@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 import { focusManager, onlineManager } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
-import { installQueryLifecycle } from "./queryLifecycle";
-import { startForegroundPolling } from "../../shared/lib/foregroundPolling";
+import { BRIEF_BLUR_MS, installQueryLifecycle } from "./queryLifecycle";
+import { startForegroundPolling, subscribeAppForeground } from "../../shared/lib/foregroundPolling";
 
 const native = vi.hoisted(() => ({
   isVisible: vi.fn(async () => true),
@@ -14,6 +14,11 @@ const native = vi.hoisted(() => ({
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true }));
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => native }));
 let stop: (() => void) | undefined;
+// The native read that follows a focus event must agree with it.
+const nativeFocus = (focus: (event: { payload: boolean }) => void, payload: boolean) => {
+  native.isFocused.mockResolvedValue(payload);
+  focus({ payload });
+};
 // Native reads are shared and coalesced, so drain the whole microtask queue.
 const settle = async () => {
   for (let tick = 0; tick < 20; tick++) await Promise.resolve();
@@ -22,6 +27,8 @@ afterEach(() => {
   stop?.();
   stop = undefined;
   onlineManager.setOnline(true);
+  native.isFocused.mockResolvedValue(true);
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
@@ -43,13 +50,16 @@ it("uses native focus when DOM visibility is stale and handles offline/online ev
   await settle();
   expect(focusManager.isFocused()).toBe(true);
   // Native hide/minimize can leave WebView visibilityState at visible.
-  focus({ payload: false });
+  vi.useFakeTimers();
+  nativeFocus(focus, false);
+  await vi.advanceTimersByTimeAsync(BRIEF_BLUR_MS);
   expect(focusManager.isFocused()).toBe(false);
+  vi.useRealTimers();
   visibility.mockReturnValue("hidden");
   document.dispatchEvent(new Event("visibilitychange"));
   expect(focusManager.isFocused()).toBe(false);
   // A focused native window wins over a stale hidden DOM snapshot as well.
-  focus({ payload: true });
+  nativeFocus(focus, true);
   window.dispatchEvent(new Event("focus"));
   expect(focusManager.isFocused()).toBe(true);
   visibility.mockReturnValue("visible");
@@ -65,6 +75,109 @@ it("uses native focus when DOM visibility is stale and handles offline/online ev
   stop = undefined;
   expect(releaseFocus).toHaveBeenCalledOnce();
   expect(releaseResize).toHaveBeenCalledOnce();
+});
+
+it("ignores a brief blur and refetches one frame after a long one", async () => {
+  let focus!: (event: { payload: boolean }) => void;
+  native.onFocusChanged.mockImplementation(async (listener) => {
+    focus = listener;
+    return () => undefined;
+  });
+  native.onResized.mockResolvedValue(() => undefined);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  vi.useFakeTimers();
+  stop = installQueryLifecycle();
+  await settle();
+  const refresh = vi.fn();
+  const polling = startForegroundPolling(refresh, 60_000);
+  const changes = vi.fn();
+  const unsubscribe = focusManager.subscribe(changes);
+  try {
+    nativeFocus(focus, false);
+    await vi.advanceTimersByTimeAsync(BRIEF_BLUR_MS - 1);
+    nativeFocus(focus, true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(changes).not.toHaveBeenCalled();
+    expect(refresh).toHaveBeenCalledOnce();
+
+    nativeFocus(focus, false);
+    await vi.advanceTimersByTimeAsync(BRIEF_BLUR_MS);
+    expect(focusManager.isFocused()).toBe(false);
+    nativeFocus(focus, true);
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(focusManager.isFocused()).toBe(false);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(focusManager.isFocused()).toBe(true);
+  } finally {
+    unsubscribe();
+    polling.stop();
+    vi.useRealTimers();
+  }
+});
+
+it("staggered foreground subscribers skip brief blur and unsubscribe safely", async () => {
+  let focus!: (event: { payload: boolean }) => void;
+  native.onFocusChanged.mockImplementation(async (listener) => {
+    focus = listener;
+    return () => undefined;
+  });
+  native.onResized.mockResolvedValue(() => undefined);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  vi.useFakeTimers();
+  stop = installQueryLifecycle();
+  await settle();
+  const callbacks = Array.from({ length: 5 }, () => vi.fn());
+  const releases = callbacks.map(subscribeAppForeground);
+  try {
+    nativeFocus(focus, false);
+    await vi.advanceTimersByTimeAsync(BRIEF_BLUR_MS - 1);
+    nativeFocus(focus, true);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(callbacks.every((callback) => callback.mock.calls.length === 0)).toBe(true);
+    nativeFocus(focus, false);
+    await vi.advanceTimersByTimeAsync(BRIEF_BLUR_MS);
+    nativeFocus(focus, true);
+    expect(callbacks.every((callback) => callback.mock.calls.length === 0)).toBe(true);
+    await vi.advanceTimersToNextFrame();
+    expect(callbacks.slice(0, 4).every((callback) => callback.mock.calls.length === 1)).toBe(true);
+    expect(callbacks[4]).not.toHaveBeenCalled();
+    releases[4]();
+    await vi.advanceTimersToNextFrame();
+    expect(callbacks[4]).not.toHaveBeenCalled();
+  } finally {
+    releases.forEach((release) => release());
+    vi.useRealTimers();
+  }
+});
+
+it("returns focus while WebKit still reports the document hidden", async () => {
+  let focus!: (event: { payload: boolean }) => void;
+  native.onFocusChanged.mockImplementation(async (listener) => {
+    focus = listener;
+    return () => undefined;
+  });
+  native.onResized.mockResolvedValue(() => undefined);
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+  vi.useFakeTimers();
+  stop = installQueryLifecycle();
+  await settle();
+  const callback = vi.fn();
+  const release = subscribeAppForeground(callback);
+  try {
+    nativeFocus(focus, false);
+    await vi.advanceTimersByTimeAsync(BRIEF_BLUR_MS);
+    // No frame is ever painted while the DOM snapshot stays hidden.
+    vi.stubGlobal("requestAnimationFrame", () => 1);
+    hidden.mockReturnValue(true);
+    nativeFocus(focus, true);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(focusManager.isFocused()).toBe(true);
+    expect(callback).toHaveBeenCalledOnce();
+  } finally {
+    release();
+    vi.useRealTimers();
+  }
 });
 
 it("restores focus on show when a resize burst supersedes the show read", async () => {

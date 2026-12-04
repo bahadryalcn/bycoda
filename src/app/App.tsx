@@ -879,20 +879,26 @@ function Workspace({
     activeSessionId ? remoteSessionFor(activeSessionId) : undefined,
   );
 
-  const { nextLiveAgents, liveAgents, otherWindowAgents, ownedLiveSessionKeys, sessionWaits } =
-    useLiveAgentStatus({
-      sessions,
-      tabs,
-      listedRemoteSessions,
-      listedLocalSessions,
-      listedInputs,
-      projectedRemoteHostIds,
-      unseenFinishedIds,
-      unopenedRemote,
-      remoteUnseenFinishedIds,
-      lockSnapshot,
-      liveAgentsEnabled,
-    });
+  const {
+    nextLiveAgents,
+    liveAgents,
+    otherWindowAgents,
+    ownedLiveSessionKeys,
+    sessionWaits,
+    waitingPaths,
+  } = useLiveAgentStatus({
+    sessions,
+    tabs,
+    listedRemoteSessions,
+    listedLocalSessions,
+    listedInputs,
+    projectedRemoteHostIds,
+    unseenFinishedIds,
+    unopenedRemote,
+    remoteUnseenFinishedIds,
+    lockSnapshot,
+    liveAgentsEnabled,
+  });
   const sessionRowStatus = useSessionRowStatus(
     busySessionIds,
     approvalSessionIds,
@@ -2293,6 +2299,7 @@ function Workspace({
       orchestrationRuns,
       unopenedRemote,
       otherWindowAgents,
+      sessionWaits,
     },
   );
   const {
@@ -3337,6 +3344,7 @@ function Workspace({
                       activeHarness={active?.harness}
                       recents={recents}
                       busyProjectPaths={busyProjectPaths}
+                      waitingProjectPaths={waitingPaths}
                       liveAgents={liveAgents}
                       onSelectAgent={sidebarActions.onSelectAgent}
                       onPreviewSession={sidebarActions.onPreviewSession}

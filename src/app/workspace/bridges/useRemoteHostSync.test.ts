@@ -12,7 +12,7 @@ import { rememberRemoteSession } from "../../../features/connections/model/conne
 import { projectlessMachineProject } from "../../../features/connections/model/sessionMachineTarget";
 import type { HostSession, HostSessionSummary } from "../../../features/connections/model/protocol";
 import { useLockSnapshot } from "../../../features/group-lock/hooks/useGroupLock";
-import { newTab } from "../../../features/workspace/model/layout";
+import { newTab, type WorkspaceTab } from "../../../features/workspace/model/layout";
 import { resetShownRunsForTests, shownRun } from "../control/shownRuns";
 import { useLiveAgentStatus } from "../derived/useSessionStatusSets";
 import { pruneClosedSnapshots, useRemoteHostSync } from "./useRemoteHostSync";
@@ -59,6 +59,62 @@ it("forgets the last host snapshot of a closed tab and keeps the open ones", () 
   ]);
   pruneClosedSnapshots(snapshots, [open]);
   expect([...snapshots.keys()]).toEqual([open.id]);
+});
+
+it("keeps Host waits in navigation with Activity hidden and clears them when the Host resumes", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const project = "remote://wait-host/shop";
+  const row = {
+    project,
+    fresh: true,
+    session: {
+      id: "wait-host-session",
+      title: "Review changes",
+      harness: "codex",
+      status: "running",
+      updatedAt: 1,
+    } as HostSessionSummary,
+  };
+  const empty = [] as const;
+  const emptySessions: ReturnType<typeof useShellSessions> = [];
+  const emptyTabs: WorkspaceTab[] = [];
+  const unseen = new Set<string>();
+  const listedInputs = new Map();
+  const projectedRemoteHostIds = new Map<string, string>();
+  let activity!: ReturnType<typeof useLiveAgentStatus>;
+  function Probe({ waiting }: { waiting: boolean }) {
+    const summary = waiting
+      ? {
+          ...row,
+          session: { ...row.session, waiting: { kind: "delegated" as const, count: 2, since: 1 } },
+        }
+      : row;
+    activity = useLiveAgentStatus({
+      sessions: emptySessions,
+      tabs: emptyTabs,
+      listedRemoteSessions: empty,
+      listedLocalSessions: empty,
+      listedInputs,
+      projectedRemoteHostIds,
+      unseenFinishedIds: unseen,
+      unopenedRemote: [summary],
+      remoteUnseenFinishedIds: unseen,
+      lockSnapshot: useLockSnapshot(),
+      liveAgentsEnabled: false,
+    });
+    return null;
+  }
+  const root = createRoot(document.createElement("div"));
+  try {
+    await act(async () => root.render(createElement(Probe, { waiting: true })));
+    expect(activity.liveAgents).toEqual([]);
+    expect(activity.waitingPaths).toEqual([project]);
+    await act(async () => root.render(createElement(Probe, { waiting: false })));
+    expect(activity.waitingPaths).toEqual([]);
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
 });
 
 it("remembers the run of a shown snapshot and of fresh list rows, but not of cached ones", async () => {

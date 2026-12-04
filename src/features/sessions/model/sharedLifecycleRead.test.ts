@@ -56,9 +56,11 @@ it("refreshes on focus while visible and skips focus while hidden", async () => 
   subscribe("list:a", read);
   await vi.advanceTimersByTimeAsync(0);
   window.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersToNextFrame();
   expect(read).toHaveBeenCalledTimes(2);
   setHidden(true);
   window.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersByTimeAsync(20);
   expect(read).toHaveBeenCalledTimes(2);
 });
 

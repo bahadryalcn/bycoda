@@ -200,7 +200,7 @@ function askingAgent(agent: LiveAgent, inputKind: "approval" | "question"): Live
   };
 }
 
-/** Sessions of this computer's Host that wait for the owner without an open tab here. */
+/** Unopened sessions of this computer's Host that need input or have a pending wait. */
 export function localWaitingAgents(
   listed: readonly RemoteRailSession[],
   openIds: ReadonlySet<string>,
@@ -209,14 +209,16 @@ export function localWaitingAgents(
     listed.filter(
       ({ session, fresh }) =>
         fresh &&
-        session.needsInput &&
+        (session.needsInput || session.waiting || session.wakeSources?.length) &&
         !session.archived &&
         !session.draft &&
         !session.orchestrationLeadId &&
         !openIds.has(session.id),
     ),
     // A local row opens through the ordinary session opener, not a remote project.
-  ).map(({ listedRemote: _remote, ...agent }) => agent);
+  )
+    .filter((agent) => agent.needsApproval || agent.waiting)
+    .map(({ listedRemote: _remote, ...agent }) => agent);
 }
 
 /** The rail's working card for host sessions that run without an open tab

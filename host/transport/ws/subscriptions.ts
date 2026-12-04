@@ -143,7 +143,7 @@ export class HostSubscriptionHub {
   private readonly connectionReads = new Map<string, number>();
   private lastScheduledKey?: string;
   private queued = false;
-  private refreshTimer?: ReturnType<typeof setTimeout>;
+  private refreshTimer?: { at: number; handle: ReturnType<typeof setTimeout> };
   private stopped = false;
   private readonly pruning: ReturnType<typeof setInterval>;
 
@@ -347,7 +347,7 @@ export class HostSubscriptionHub {
     if (this.stopped) return;
     this.stopped = true;
     clearInterval(this.pruning);
-    clearTimeout(this.refreshTimer);
+    clearTimeout(this.refreshTimer?.handle);
     for (const stream of this.streams.values()) stream.reading?.abort();
     this.subscriptions.clear();
     this.streams.clear();
@@ -544,14 +544,16 @@ export class HostSubscriptionHub {
           eligible[0]
         )?.owner;
         if (!owner) continue;
-        const delay = (stream.refreshAt ?? 0) - Date.now();
-        if (delay > 0) {
-          if (!this.refreshTimer) {
-            this.refreshTimer = setTimeout(() => {
+        const now = Date.now();
+        if (stream.refreshAt !== undefined && stream.refreshAt > now) {
+          if (!this.refreshTimer || stream.refreshAt < this.refreshTimer.at) {
+            clearTimeout(this.refreshTimer?.handle);
+            const handle = setTimeout(() => {
               this.refreshTimer = undefined;
               this.schedule();
-            }, delay);
-            this.refreshTimer.unref();
+            }, stream.refreshAt - now);
+            handle.unref();
+            this.refreshTimer = { at: stream.refreshAt, handle };
           }
           continue;
         }

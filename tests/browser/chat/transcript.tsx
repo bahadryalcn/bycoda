@@ -504,6 +504,7 @@ const rawTechnicalError = `API Error: HTTP 502 ${technicalError}`;
 Object.assign(window, { fixtureTechnicalError: rawTechnicalError });
 
 function TechnicalErrorsFixture() {
+  const weeklyLimit = "You've hit your weekly limit · resets Dec 5, 8am (Europe/Istanbul)";
   return (
     <div className="h-full min-w-0 overflow-auto">
       <AgentTranscript
@@ -514,7 +515,14 @@ function TechnicalErrorsFixture() {
             id: "usage-limit-error",
             role: "system",
             notice: "error",
-            text: 'API Error: HTTP 429 {"error":{"type":"rate_limit_error","message":"Weekly usage limit reached. Choose another account."}}',
+            text: weeklyLimit,
+          },
+          { id: "quota-retry", role: "user", text: "Try the review again" },
+          {
+            id: "repeated-usage-limit-error",
+            role: "system",
+            notice: "error",
+            text: `API Error: HTTP 429 ${JSON.stringify({ error: { message: weeklyLimit } })}`,
           },
           {
             id: "provider-error",

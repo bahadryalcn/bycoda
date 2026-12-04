@@ -1853,25 +1853,26 @@ pub(crate) fn replace_local_pairing(
     Ok(machine.public())
 }
 
-#[tauri::command(async)]
-pub fn remote_disconnect(
-    app: AppHandle,
-    state: State<'_, RemoteConnections>,
-    machine_id: String,
-) -> Result<(), String> {
-    let _guard = state
-        .store
-        .lock()
-        .map_err(|_| "Connection store is locked")?;
-    let path = store_path(&app)?;
-    disconnect_saved_machine(&state, &path, &machine_id)?;
-    // Only the old tunnel leaves the registry under the store lock. Ending its
-    // ssh can wait seconds, so that happens after the lock is released.
-    let retired = state.tunnels.detach(&machine_id);
-    folder_access::stop_machine(&machine_id);
-    drop(_guard);
-    drop(retired);
-    Ok(())
+#[tauri::command]
+pub async fn remote_disconnect(app: AppHandle, machine_id: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<RemoteConnections>();
+        let _guard = state
+            .store
+            .lock()
+            .map_err(|_| "Connection store is locked")?;
+        let path = store_path(&app)?;
+        disconnect_saved_machine(&state, &path, &machine_id)?;
+        // Only the old tunnel leaves the registry under the store lock. Ending its
+        // ssh can wait seconds, so that happens after the lock is released.
+        let retired = state.tunnels.detach(&machine_id);
+        folder_access::stop_machine(&machine_id);
+        drop(_guard);
+        drop(retired);
+        Ok(())
+    })
+    .await
+    .map_err(|e| format!("Remote disconnect task failed: {e}"))?
 }
 
 /// The owner turned a machine off: close its SSH tunnel and Host WebSocket now. The saved

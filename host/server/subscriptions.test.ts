@@ -1,15 +1,18 @@
 import { expect, it, vi } from "vitest";
+import type { StoreMutationTopic } from "../store-db";
+import { branchCache } from "../git/git-actions";
 import type { HostStreamTarget } from "../transport/ws/subscriptions";
 import { createSubscriptionsRuntime } from "./subscriptions";
 
 const conversationDelegation = { communication: { subscribeMessageChanges: () => () => {} } };
+const subscribeMutationTopics = () => () => undefined;
 
 it("does not refresh sibling session streams when another session of the project changes", () => {
   const versions = { project: 1, scope: 1, a: 1, b: 1 };
   let notify!: () => void;
   const store = {
     environmentId: "env",
-    unattributedChangeVersion: 0,
+    db: { subscribeMutationTopics },
     projectVersion: () => versions.project,
     versions: {
       scope: () => versions.scope,
@@ -26,6 +29,7 @@ it("does not refresh sibling session streams when another session of the project
   const noop = { onDelete: undefined, onChange: undefined };
   const runtime = createSubscriptionsRuntime({
     conversationDelegation,
+    pullRequestWatch: {},
     engine: { store },
     tasks: noop,
     epics: noop,
@@ -70,7 +74,7 @@ it("prunes stream version entries of retired targets on the aging timer, not onl
   try {
     const store = {
       environmentId: "env",
-      unattributedChangeVersion: 0,
+      db: { subscribeMutationTopics },
       projectVersion: () => 1,
       versions: { scope: () => 1, session: () => 1 },
       subscribeChanges: () => () => undefined,
@@ -81,6 +85,7 @@ it("prunes stream version entries of retired targets on the aging timer, not onl
     const noop = { onDelete: undefined, onChange: undefined };
     const runtime = createSubscriptionsRuntime({
       conversationDelegation,
+      pullRequestWatch: {},
       engine: { store },
       tasks: noop,
       epics: noop,
@@ -140,8 +145,8 @@ function environmentRuntime() {
   };
   const store = {
     environmentId: "env",
-    unattributedChangeVersion: 0,
     db: {
+      subscribeMutationTopics,
       outsideScope: async (run: () => unknown) => await run(),
       // The environment snapshot reads the provider defaults revision in a read scope.
       readScope: async (run: () => unknown) => await run(),
@@ -164,6 +169,7 @@ function environmentRuntime() {
   const runtime = createSubscriptionsRuntime({
     conversationDelegation,
     engine: { store },
+    pullRequestWatch: {},
     tasks: noop,
     epics: noop,
     automations: noop,
@@ -304,11 +310,21 @@ it("does not reload an open environment stream on the aging timer while no snaps
   }
 });
 
-it("refreshes every stream for SQL outside the session tables but only the environment for a commit no stream version explains", () => {
+it("routes registry, crew, watch and session storage changes", async ({ onTestFinished }) => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   let notify!: () => void;
+  let notifyTopics!: (topics: ReadonlySet<StoreMutationTopic>) => void;
   const store = {
     environmentId: "env",
-    unattributedChangeVersion: 0,
+    db: {
+      subscribeMutationTopics: (listener: typeof notifyTopics) => {
+        notifyTopics = listener;
+        return () => undefined;
+      },
+    },
     projectVersion: () => 1,
     versions: { scope: () => 1, session: () => 1 },
     subscribeChanges: (listener: () => void) => {
@@ -320,6 +336,8 @@ it("refreshes every stream for SQL outside the session tables but only the envir
     subscribeAuthorizationChanges: () => () => undefined,
   };
   const noop = { onDelete: undefined, onChange: undefined };
+  const notifyWatch = vi.fn();
+  const pullRequestWatch = { onChange: notifyWatch };
   const runtime = createSubscriptionsRuntime({
     conversationDelegation,
     engine: { store },
@@ -332,21 +350,51 @@ it("refreshes every stream for SQL outside the session tables but only the envir
     desktop: { live: noop },
     signal: { notify: () => undefined },
     catalogs: noop,
+    pullRequestWatch,
   } as never);
+  onTestFinished(() => runtime.unsubscribeChanges());
   const invalidate = vi.spyOn(runtime.subscriptionHub, "invalidate");
+  const project = { kind: "project", projectId: "p" } as const;
+  const session = { kind: "session", sessionId: "a" } as const;
+  const models = { kind: "models", projectId: "p" } as const;
+  vi.spyOn(runtime.subscriptionHub, "targets").mockReturnValue([
+    project,
+    session,
+    models,
+    { kind: "environment" },
+  ]);
   runtime.streamProjects.set("a", "p");
   runtime.streamProjectVersions.set("p", 1);
   runtime.streamProjectScopes.set("p", 1);
   runtime.streamSessionVersions.set("a", 1);
 
-  notify(); // session-table writes elsewhere: no streamed version moved
-  expect(invalidate.mock.calls).toEqual([[{ kind: "environment" }]]);
+  notify(); // A checkpoint or a write to an unrelated table.
+  expect(invalidate).not.toHaveBeenCalled();
 
+  notifyTopics(new Set(["providerDefaults"]));
+  expect(invalidate.mock.calls).toEqual([[{ kind: "environment" }]]);
   invalidate.mockClear();
-  store.unattributedChangeVersion = 1; // a queue, approval or settings write
-  notify();
-  expect(invalidate.mock.calls).toEqual([[]]);
-  runtime.unsubscribeChanges();
+
+  notifyTopics(new Set(["projects"]));
+  await vi.advanceTimersByTimeAsync(250);
+  expect(invalidate.mock.calls).toEqual([[{ kind: "environment" }], [project], [models]]);
+  invalidate.mockClear();
+
+  notifyTopics(new Set(["crewRuns"]));
+  expect(invalidate.mock.calls).toEqual([[project]]);
+  invalidate.mockClear();
+
+  pullRequestWatch.onChange();
+  expect(notifyWatch).toHaveBeenCalledOnce();
+  expect(invalidate.mock.calls).toEqual([[project]]);
+  invalidate.mockClear();
+
+  branchCache.clear();
+  expect(invalidate.mock.calls).toEqual([[project]]);
+  invalidate.mockClear();
+
+  notifyTopics(new Set(["sessionStorage"]));
+  expect(invalidate.mock.calls).toEqual([[project], [session]]);
 });
 
 it("replays a missed directory change to a reconnecting cursor", async () => {
@@ -422,7 +470,7 @@ it("wakes only session streams for a live save, without the environment or globa
   const versions = { a: 1, b: 1 };
   const store = {
     environmentId: "env",
-    unattributedChangeVersion: 0,
+    db: { subscribeMutationTopics },
     projectVersion: () => 1,
     versions: { scope: () => 1, session: (id: string) => (id === "a" ? versions.a : versions.b) },
     subscribeChanges: () => () => undefined,
@@ -436,6 +484,7 @@ it("wakes only session streams for a live save, without the environment or globa
   const noop = { onDelete: undefined, onChange: undefined };
   const runtime = createSubscriptionsRuntime({
     conversationDelegation,
+    pullRequestWatch: {},
     engine: { store },
     tasks: noop,
     epics: noop,

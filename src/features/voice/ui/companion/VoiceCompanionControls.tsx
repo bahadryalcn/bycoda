@@ -33,6 +33,8 @@ export function VoiceCompanionControls({
   onToggleChat,
   chatHidden,
   reconnect,
+  menuSurface,
+  onMenuError,
   onStart,
   onClose,
   onToggleMute,
@@ -55,6 +57,8 @@ export function VoiceCompanionControls({
   chatHidden?: boolean;
   /** A failure stands and the call can start again: the primary button reads Reconnect. */
   reconnect?: boolean;
+  menuSurface?: "native";
+  onMenuError?: () => void;
   onStart: () => void;
   onClose: () => void;
   onToggleMute: () => void;
@@ -134,6 +138,8 @@ export function VoiceCompanionControls({
       {status === "live" && (
         <div className={styles.callDock}>
           <VoiceTurnControl
+            menuSurface={menuSurface}
+            onMenuError={onMenuError}
             manual={manual}
             muted={muted}
             onManualChange={onManualChange}
@@ -154,11 +160,11 @@ export function VoiceCompanionControls({
           disabledReason={t("Voice is not connected yet.")}
           pressed={muted}
           onClick={onToggleMute}
-          {...microphoneMenu.trigger}
+          {...(menuSurface !== "native" ? microphoneMenu.trigger : undefined)}
         >
           {muted ? <MicOff className="icon-sm" /> : <Mic className="icon-sm" />}
         </Button>
-        {microphoneMenu.menu}
+        {menuSurface !== "native" && microphoneMenu.menu}
         <Button iconOnly shape="pill" size="lg" label={t("Stop speaking")} onClick={onSilence}>
           <Hand className="icon-sm" />
         </Button>
@@ -169,11 +175,11 @@ export function VoiceCompanionControls({
           label={t("Mute speaker")}
           pressed={speakerMuted}
           onClick={onToggleSpeaker}
-          {...outputMenu.trigger}
+          {...(menuSurface !== "native" ? outputMenu.trigger : undefined)}
         >
           {speakerMuted ? <VolumeX className="icon-sm" /> : <Volume2 className="icon-sm" />}
         </Button>
-        {outputMenu.menu}
+        {menuSurface !== "native" && outputMenu.menu}
         <Button
           iconOnly
           shape="pill"

@@ -46,6 +46,101 @@ it("waits for a busy session outside the global database writer", async () => {
   expect((await store.session(id)).session.runtimeMode).toBe("supervised");
 });
 
+it("keeps the writer free and the call order while queued work waits for a busy key", async () => {
+  const operations = new EngineOperations();
+  // A one-owner writer like the store's scope, without reentrancy.
+  let writer = Promise.resolve();
+  const scope = <R>(work: () => R | Promise<R>): Promise<R> => {
+    const result = writer.then(work);
+    writer = result.then(
+      () => {},
+      () => {},
+    );
+    return result;
+  };
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // A session operation that runs outside the writer, like a provider retirement.
+  const busy = operations.run("a", () => held);
+  const seen: string[] = [];
+  const first = operations.admit("a", scope, () => void seen.push("first"), true);
+  const rejected = operations.admit(
+    "a",
+    () => Promise.reject(new Error("Writer refused admission")),
+    () => void seen.push("rejected"),
+    true,
+  );
+  const second = operations.admit("a", scope, () => void seen.push("second"), true);
+  const unrelated = scope(() => "written");
+  try {
+    await expect(rejected).rejects.toThrow("Writer refused admission");
+    const outcome = await Promise.race([
+      unrelated,
+      new Promise((resolve) => setTimeout(resolve, 1_000, "blocked")),
+    ]);
+    expect(outcome).toBe("written");
+    expect(seen).toEqual([]);
+    release();
+    const drained = await operations.drain().then(() => [...seen]);
+    expect(drained).toEqual(["first", "second"]);
+  } finally {
+    release();
+    await Promise.all([busy, first, second]);
+  }
+});
+
+it("keeps consecutive event writes ahead of a later database read", async () => {
+  const { store } = await setup();
+  const operations = new EngineOperations();
+  const scope = <T>(work: () => T | Promise<T>) => store.db.scope(work);
+  const seen: string[] = [];
+  const first = operations.admit("a", scope, () => void seen.push("event"), true);
+  const second = operations.admit("a", scope, () => void seen.push("settlement"), true);
+  const read = scope(() => [...seen]);
+  await Promise.all([read, first, second]);
+  expect(await read).toEqual(["event", "settlement"]);
+});
+
+it("persists a provider's final output after a busy session releases without blocking the writer", async () => {
+  const { engine, store, turns, id, waitForTurnStart } = await setup();
+  const accepted = await engine.command({
+    type: "send",
+    commandId: "send-before-busy-session",
+    sessionId: id,
+    text: "Work",
+  });
+  await waitForTurnStart();
+
+  const operations = (engine as unknown as { operations: EngineOperations }).operations;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const busy = operations.run(id, () => held);
+  turns[0].input.onEvent({ type: "message.delta", text: "Final provider output" });
+  turns[0].finish();
+
+  try {
+    await expect(
+      Promise.race([
+        store.db.scope(() => "written"),
+        new Promise((resolve) => setTimeout(resolve, 1_000, "blocked")),
+      ]),
+    ).resolves.toBe("written");
+  } finally {
+    release();
+  }
+  await busy;
+  await engine.waitForRun(id, accepted.runId);
+  const settled = await store.session(id);
+  expect(settled.status).toBe("idle");
+  expect(settled.session.blocks).toContainEqual(
+    expect.objectContaining({ role: "assistant", text: "Final provider output" }),
+  );
+});
+
 it("reports whether a key would run now, including a reentrant owner", async () => {
   const operations = new EngineOperations();
   expect(operations.idle("a")).toBe(true);

@@ -508,7 +508,9 @@ with room; when it is answered the window returns to its size and place. While i
 floats, the app shows a **Return voice companion to this window** button in the
 same place.
 
-The floating window offers the same visual, session title, latest line,
+The floating window follows the app theme and accent. Its expanded view uses
+the same call stage and shows the latest line. Open **Conversation** to see the
+full transcript. The window also shows the session title and offers
 **Start voice**, **Mute microphone** (a toggle: its pressed state is the mute), **Mute speaker** (a toggle), **Stop speaking**, **Disconnect voice** and
 compact/expand actions. Its close button (**Return voice companion to the app**)
 puts the companion back in bycoda and brings the app forward; voice keeps running.
@@ -517,6 +519,10 @@ focus the visual and use arrow keys for keyboard movement. It stays inside the
 screen's work area. Choosing a session and Global/Project scope
 remain in the app panel; **Voice settings** in the app's **More voice options** menu opens
 Voice settings.
+
+When a voice operation reaches a pending app approval, the floating companion
+expands to show **Review**. Select it to return to the original approval in the
+app while the call stays connected.
 
 The microphone, recognition, speech playback and session tools stay in the bycoda
 window that started voice; the floating window only mirrors that state and sends

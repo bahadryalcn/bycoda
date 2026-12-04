@@ -548,8 +548,6 @@
   "Resume a Claude Code conversation": "Claude Code konuşmasına devam et",
   "{p0} messages": "{p0} mesaj",
   "Queue paused because you interrupted": "Yanıtı durdurduğunuz için kuyruk duraklatıldı",
-  "Choose a skill or type $name": "Bir beceri seçin veya $name yazın",
-  "Choose a skill or type /name": "Bir beceri seçin veya /name yazın",
   "Review a plan before building": "Uygulamaya geçmeden önce planı incele",
   "Give this thread access to": "Bu konuşmaya erişim izni ver:",
   "Plan and coordinate agent work": "Ajanların çalışmasını planla ve koordine et",

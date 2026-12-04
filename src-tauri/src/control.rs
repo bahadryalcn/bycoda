@@ -2064,72 +2064,81 @@ pub async fn app_cli_path() -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn control_reply(
+pub async fn control_reply(
     window: WebviewWindow,
     host: State<'_, ControlHost>,
     id: String,
     response: Value,
 ) -> Result<(), String> {
     let replying_issuer = receipts::capture(&window)?;
-    let mut inner = host
-        .inner
-        .lock()
-        .map_err(|_| "Control service unavailable")?;
-    if inner.pending.get(&id).is_some_and(|p| {
-        p.window == window.label()
-            && pending_window_issuer_matches(p.window_issuer.as_ref(), &replying_issuer)
-    }) {
-        if let Some(pending) = inner.pending.remove(&id) {
-            // Errors can represent an uncertain physical effect. Keep its privacy
-            // permit held until an explicit owner recovery establishes settlement.
-            let action = pending
-                .authority
-                .as_ref()
-                .map(|authority| authority.action.as_str());
-            let read_only = matches!(
-                action,
-                Some(
-                    "workspace.sessions.submit.status"
-                        | "ui.tools.status"
-                        | "ui.background.read"
-                        | "voice.generation.status"
-                        | "voice.generation.source"
-                        | "inbox.room.scope"
-                )
-            );
-            let workspace_effect = pending.assistant_source.is_some()
-                && action.is_some_and(|value| {
-                    value.starts_with("workspace.") || value == "organization.patch"
-                })
-                && !read_only;
-            let guarded_effect = workspace_effect || action == Some("ui.tools.open");
-            let receipt_saved =
-                if workspace_effect && response["ok"] == true && pending.effect_started {
-                    workspace_effect_receipts::complete(&id, &response).is_ok()
-                } else if guarded_effect && !pending.effect_started {
-                    false
-                } else {
-                    !workspace_effect
-                };
-            if workspace_effect && !receipt_saved {
-                workspace_effect_receipts::mark_unknown(&id);
-            }
-            if workspace_effect_settled(
-                read_only,
-                guarded_effect,
-                pending.effect_started,
-                response["ok"] == true,
-                receipt_saved,
-            ) {
-                crate::conversation_tools_bridge::privacy_scope_capture::settle_effect(&id);
-            }
-            let reply = if response["ok"] == true && !receipt_saved {
-                json!({"ok":false,"error":"Room effect receipt outcome is uncertain"})
-            } else {
-                response
-            };
-            let _ = pending.reply.send(reply);
+    let pending = {
+        let mut inner = host
+            .inner
+            .lock()
+            .map_err(|_| "Control service unavailable")?;
+        if inner.pending.get(&id).is_some_and(|p| {
+            p.window == window.label()
+                && pending_window_issuer_matches(p.window_issuer.as_ref(), &replying_issuer)
+        }) {
+            inner.pending.remove(&id)
+        } else {
+            None
         }
+    };
+    if let Some(pending) = pending {
+        // Errors can represent an uncertain physical effect. Keep its privacy
+        // permit held until an explicit owner recovery establishes settlement.
+        let action = pending
+            .authority
+            .as_ref()
+            .map(|authority| authority.action.as_str());
+        let read_only = matches!(
+            action,
+            Some(
+                "workspace.sessions.submit.status"
+                    | "ui.tools.status"
+                    | "ui.background.read"
+                    | "voice.generation.status"
+                    | "voice.generation.source"
+                    | "inbox.room.scope"
+            )
+        );
+        let workspace_effect = pending.assistant_source.is_some()
+            && action.is_some_and(|value| {
+                value.starts_with("workspace.") || value == "organization.patch"
+            })
+            && !read_only;
+        let guarded_effect = workspace_effect || action == Some("ui.tools.open");
+        let receipt_saved = if workspace_effect && response["ok"] == true && pending.effect_started
+        {
+            workspace_effect_receipts::complete_async(id.clone(), response.clone()).await
+        } else if guarded_effect && !pending.effect_started {
+            false
+        } else {
+            !workspace_effect
+        };
+        if workspace_effect && !receipt_saved {
+            let receipt_id = id.clone();
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                workspace_effect_receipts::mark_unknown(&receipt_id);
+            })
+            .await;
+        }
+        if workspace_effect_settled(
+            read_only,
+            guarded_effect,
+            pending.effect_started,
+            response["ok"] == true,
+            receipt_saved,
+        ) {
+            crate::conversation_tools_bridge::privacy_scope_capture::settle_effect(&id);
+        }
+        let reply = if response["ok"] == true && !receipt_saved {
+            json!({"ok":false,"error":"Room effect receipt outcome is uncertain"})
+        } else {
+            response
+        };
+        let _ = pending.reply.send(reply);
     }
     Ok(())
 }

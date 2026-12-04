@@ -55,6 +55,7 @@ struct OutputFlow {
     generation: u64,
     sequence: u64,
     pending: VecDeque<(u64, usize)>,
+    pending_bytes: usize,
     last_emit: Option<Instant>,
 }
 
@@ -121,6 +122,7 @@ impl OutputGate {
         flow.enabled = enabled;
         flow.generation = OUTPUT_GENERATION.fetch_add(1, Ordering::Relaxed);
         flow.pending.clear();
+        flow.pending_bytes = 0;
         flow.last_emit = None;
         self.available.notify_all();
     }
@@ -129,6 +131,7 @@ impl OutputGate {
         let mut flow = self.flow.lock().unwrap_or_else(|e| e.into_inner());
         flow.generation = OUTPUT_GENERATION.fetch_add(1, Ordering::Relaxed);
         flow.pending.clear();
+        flow.pending_bytes = 0;
         flow.last_emit = None;
         self.available.notify_all();
     }
@@ -140,8 +143,7 @@ impl OutputGate {
                 return None;
             }
             let full = !flow.pending.is_empty()
-                && flow.pending.iter().map(|(_, bytes)| bytes).sum::<usize>() + bytes
-                    > OUTPUT_WINDOW_BYTES;
+                && flow.pending_bytes.saturating_add(bytes) > OUTPUT_WINDOW_BYTES;
             let delay = flow
                 .last_emit
                 .map(|at| (at + PTY_COALESCE).saturating_duration_since(Instant::now()))
@@ -163,6 +165,7 @@ impl OutputGate {
         flow.sequence += 1;
         let sequence = flow.sequence;
         flow.pending.push_back((sequence, bytes));
+        flow.pending_bytes += bytes;
         flow.last_emit = Some(Instant::now());
         Some(PtyFlow {
             generation: flow.generation,
@@ -180,9 +183,29 @@ impl OutputGate {
             .iter()
             .position(|(pending, _)| *pending == sequence)
         {
-            flow.pending.drain(..=index);
+            let released: usize = flow.pending.drain(..=index).map(|(_, bytes)| bytes).sum();
+            flow.pending_bytes -= released;
             self.available.notify_all();
         }
+    }
+}
+
+#[cfg(test)]
+mod output_flow_tests {
+    use super::*;
+
+    #[test]
+    fn acknowledgement_and_reset_keep_pending_bytes_in_sync() {
+        let gate = OutputGate::for_desktop(true);
+        let first = gate.reserve(10).unwrap();
+        let second = gate.reserve(20).unwrap();
+        gate.acknowledge(first.generation + 1, first.sequence);
+        assert_eq!(gate.flow.lock().unwrap().pending_bytes, 30);
+        gate.acknowledge(second.generation, second.sequence);
+        assert_eq!(gate.flow.lock().unwrap().pending_bytes, 0);
+        gate.reserve(15).unwrap();
+        gate.reset();
+        assert_eq!(gate.flow.lock().unwrap().pending_bytes, 0);
     }
 }
 
@@ -279,16 +302,18 @@ impl PtyHost {
             .insert(id, live)
     }
 
-    /// Hand a live PTY to the window asking for it. The lookup, the owner
-    /// change and the redraw happen under the sessions lock, so a closing
-    /// window's `kill_window` cannot reap the terminal mid-transfer. `None`
+    /// Hand a live PTY to the window asking for it. Transfer ownership under
+    /// the sessions lock, then redraw without blocking other sessions. `None`
     /// when no PTY runs under `id`, and the caller spawns a fresh one.
     fn reattach(&self, id: &str, owner: &str, cols: u16, rows: u16) -> Option<Result<(), String>> {
-        let sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
-        let live = sessions.get(id)?;
-        live.set_owner(owner);
-        live.output.reset();
-        Some(reattach(live, cols, rows))
+        let live = {
+            let sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
+            let live = sessions.get(id)?.clone();
+            live.set_owner(owner);
+            live.output.reset();
+            live
+        };
+        Some(reattach(&live, cols, rows))
     }
 
     fn get(&self, id: &str) -> Option<Arc<LivePty>> {
@@ -1037,13 +1062,19 @@ fn resize_live(live: &LivePty, cols: u16, rows: u16) -> Result<(), String> {
 
 /// Off the main thread: process lookup can fall back to `ps`. Visible terminals
 /// poll once a second; Linux normally reads argv directly from `/proc`.
-#[tauri::command(async)]
-pub fn pty_status(
+#[tauri::command]
+pub async fn pty_status(
     window: tauri::Window,
     host: State<'_, PtyHost>,
     id: String,
 ) -> Result<PtyStatus, String> {
     let live = host.get_for_window(&id, window.label())?;
+    tauri::async_runtime::spawn_blocking(move || status_live(live))
+        .await
+        .map_err(|err| err.to_string())?
+}
+
+fn status_live(live: Arc<LivePty>) -> Result<PtyStatus, String> {
     if live.ssh_identity.is_some() {
         return Ok(PtyStatus {
             foreground: None,
@@ -1681,11 +1712,26 @@ fn terminate(pid: u32) {
     }
     let mut cmd = std::process::Command::new("taskkill");
     crate::hide_window_console(&mut cmd);
-    let _ = cmd
+    if let Ok(mut child) = cmd
         .args(["/PID", &pid.to_string(), "/T", "/F"])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
-        .status();
+        .spawn()
+    {
+        let started = Instant::now();
+        loop {
+            match child.try_wait() {
+                Ok(Some(_)) | Err(_) => break,
+                // Callers run on the blocking pool; a large tree under load can take seconds,
+                // and killing taskkill early leaves the rest of the tree running.
+                Ok(None) if started.elapsed() >= Duration::from_secs(8) => {
+                    let _ = child.kill();
+                    break;
+                }
+                Ok(None) => thread::sleep(Duration::from_millis(25)),
+            }
+        }
+    }
 }
 
 #[cfg(unix)]

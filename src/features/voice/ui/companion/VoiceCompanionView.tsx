@@ -98,6 +98,7 @@ export type VoiceCompanionViewProps = {
   globalScope: boolean;
   canDetach: boolean;
   toolActivities: VoiceToolActivityEntry[];
+  onReviewApproval?: () => void;
   /** Work the voice assistant started; renders nothing while there is none. */
   voiceWork?: ReactNode;
   /** Whether `voiceWork` lists any rows. */
@@ -214,7 +215,8 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
   // A question or review shows itself. Any other action that waits for the owner is announced and
   // stays on the call screen, whatever is open.
   const waiting =
-    canShowDrawers && p.toolActivities.some((entry) => entry.state === "waiting-owner");
+    canShowDrawers &&
+    (p.onReviewApproval || p.toolActivities.some((entry) => entry.state === "waiting-owner"));
   const waitingText = t("An action is waiting for you");
   const detailsPanel = details ? (
     <VoiceDetailsPanel
@@ -249,7 +251,7 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
         part="backdrop"
         state={artwork}
         level={audioLevel}
-        className={styles.stageLight}
+        outputLevel={p.outputLevel}
         expanded={p.fullScreen}
       />
       <header
@@ -579,9 +581,11 @@ export function VoiceCompanionView({ audioLevel, toggleRef, ...p }: VoiceCompani
                 live="assertive"
                 className="justify-self-center"
                 action={
-                  details?.tab === "actions"
-                    ? undefined
-                    : { label: t("Show actions"), onClick: () => showDetails("actions") }
+                  p.onReviewApproval
+                    ? { label: t("Review"), onClick: p.onReviewApproval }
+                    : details?.tab === "actions"
+                      ? undefined
+                      : { label: t("Show actions"), onClick: () => showDetails("actions") }
                 }
               >
                 {waitingText}

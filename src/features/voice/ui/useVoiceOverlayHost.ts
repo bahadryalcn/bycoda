@@ -5,6 +5,7 @@ import {
   VOICE_OVERLAY_CHOICE_EVENT,
   VOICE_OVERLAY_JOB_EVENT,
   VOICE_OVERLAY_ACTIVITY_EVENT,
+  VOICE_OVERLAY_APPROVAL_EVENT,
   VOICE_OVERLAY_LEVEL_EVENT,
   VOICE_OVERLAY_STATE_EVENT,
   closeVoiceOverlay,
@@ -28,6 +29,7 @@ export function useVoiceOverlayHost(options: {
   detached: boolean;
   state: VoiceOverlayState;
   level: { readonly current: number };
+  outputLevel?: { readonly current: number };
   onCommand: (command: VoiceOverlayCommand) => void;
   onChoice?: (id: string, reply: UserQuestionReply) => void;
   onChoiceRetry?: (id: string) => void;
@@ -35,8 +37,9 @@ export function useVoiceOverlayHost(options: {
   onClosed: () => void;
   onError?: (cause: unknown) => void;
   onStopWaiting?: (id: string) => void;
+  onReviewApproval?: (id: string) => void;
 }) {
-  const { detached, state, level } = options;
+  const { detached, state, level, outputLevel } = options;
   const handlers = useRef(options);
   useLayoutEffect(() => {
     handlers.current = options;
@@ -74,6 +77,10 @@ export function useVoiceOverlayHost(options: {
       // Scoped to this window: a global listener would also receive other
       // workspace windows' overlay traffic.
       await Promise.all([
+        listenWindowAsync<unknown>(VOICE_OVERLAY_APPROVAL_EVENT, ({ payload }) => {
+          if (typeof payload === "string" && payload.length <= 200)
+            handlers.current.onReviewApproval?.(payload);
+        }).then(keep),
         listenWindowAsync<string>(VOICE_OVERLAY_ACTIVITY_EVENT, ({ payload }) => {
           if (typeof payload === "string" && payload.length <= 200)
             handlers.current.onStopWaiting?.(payload);
@@ -111,12 +118,15 @@ export function useVoiceOverlayHost(options: {
       ]);
       if (disposed) return;
       send();
-      let last = -1;
+      let lastInput = -1;
+      let lastOutput = -1;
       timer = setInterval(() => {
-        const value = Math.round(Math.max(0, Math.min(1, level.current || 0)) * 100) / 100;
-        if (value === last) return;
-        last = value;
-        void emitTo(target, VOICE_OVERLAY_LEVEL_EVENT, value).catch(() => undefined);
+        const input = Math.round(Math.max(0, Math.min(1, level.current || 0)) * 100) / 100;
+        const output = Math.round(Math.max(0, Math.min(1, outputLevel?.current || 0)) * 100) / 100;
+        if (input === lastInput && output === lastOutput) return;
+        lastInput = input;
+        lastOutput = output;
+        void emitTo(target, VOICE_OVERLAY_LEVEL_EVENT, { input, output }).catch(() => undefined);
       }, LEVEL_INTERVAL_MS);
     })().catch((cause) => {
       for (const stop of unlisten.splice(0)) stop();
@@ -134,7 +144,7 @@ export function useVoiceOverlayHost(options: {
         void closeVoiceOverlay().catch((cause) => handlers.current.onError?.(cause));
       }, 0);
     };
-  }, [detached, level]);
+  }, [detached, level, outputLevel]);
 
   useEffect(() => {
     const target = label.current;

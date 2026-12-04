@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../shared/lib/foregroundPolling";
 import { surfaceAttributes } from "../../shared/ui/Surface";
 import { Text } from "../../shared/ui/Text";
 import {
@@ -368,14 +369,12 @@ export default function HostToolsWindow(props: HostToolsWindowProps) {
     const refreshVisible = () => {
       if (!document.hidden) refresh();
     };
-    window.addEventListener("focus", refresh);
-    document.addEventListener("visibilitychange", refreshVisible);
+    const stopAppForeground = subscribeAppForeground(refreshVisible);
     const timer = setInterval(refreshVisible, 10000);
     return () => {
       disposed = true;
       clearInterval(timer);
-      window.removeEventListener("focus", refresh);
-      document.removeEventListener("visibilitychange", refreshVisible);
+      stopAppForeground();
     };
   }, []);
   // Mount acknowledgement follows actual domain-view readiness, never window creation.

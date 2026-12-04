@@ -2882,6 +2882,11 @@ html.is-reordering {
   scrollbar-gutter: stable;
 }
 
+.composer-highlight {
+  @apply text-ui-body leading-5.5 text-(--ui-tone-neutral-fg) font-sans;
+  text-indent: var(--composer-highlight-indent, 0);
+}
+
 .composer-field {
   /* Match the absolute highlight layer without an inline textarea baseline gap. */
   display: block;

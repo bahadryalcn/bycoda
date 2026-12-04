@@ -271,6 +271,7 @@ describe("keeping a follow-up the host did not take", () => {
     };
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersToNextFrame();
     });
   }
 

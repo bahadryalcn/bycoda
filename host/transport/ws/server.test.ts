@@ -9,6 +9,7 @@ import { HostDispatchError, createHostDispatcher } from "../dispatch";
 import { HostDomainOutcomeError, HostDomainRefusalError } from "../../domains/context";
 import {
   HOST_SCHEMA_VERSION,
+  JsonValueSchema,
   RPC_ERROR_CODES,
   RpcResponseSchema,
   WS_LIMITS,
@@ -357,6 +358,8 @@ describe("WebSocket read admission and safe disclosure", () => {
   it.each([false, true])(
     "preserves normalized generic result bytes with bulk=%s",
     async (withBulk) => {
+      const validate = vi.spyOn(JsonValueSchema, "safeParse");
+      onTestFinished(() => validate.mockRestore());
       const toJSON = vi.fn((key: string) => ({
         key,
         missing: undefined,
@@ -376,6 +379,7 @@ describe("WebSocket read admission and safe disclosure", () => {
         result: { key: "", list: [null, null, null, 0], text: '"\\\n\u96ea' },
       });
       expect(toJSON).toHaveBeenCalledExactlyOnceWith("");
+      expect(validate).not.toHaveBeenCalled();
     },
   );
 

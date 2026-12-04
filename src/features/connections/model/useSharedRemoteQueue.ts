@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { classifyQueueReadFailure } from "./remoteQueueReadFailure";
 import { subscribeRemoteRecovered } from "./remoteHealth";
@@ -183,7 +184,7 @@ export function useSharedRemoteQueue(
     const stopRecovered = subscribeRemoteRecovered((recovered) => {
       if (!recovered || recovered === environmentId) wake();
     });
-    window.addEventListener("focus", wake);
+    const stopAppForeground = subscribeAppForeground(wake);
     window.addEventListener("online", wake);
     document.addEventListener("visibilitychange", visible);
     poll();
@@ -192,7 +193,7 @@ export function useSharedRemoteQueue(
       clearTimeout(timer);
       if (wakeRef.current === wake) wakeRef.current = undefined;
       stopRecovered();
-      window.removeEventListener("focus", wake);
+      stopAppForeground();
       window.removeEventListener("online", wake);
       document.removeEventListener("visibilitychange", visible);
       if (initializeRef.current === initialize) initializeRef.current = undefined;

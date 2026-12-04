@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { invokeWorkspace, isGitWatched, subscribeGitChanged } from "../../../platform/tauri/fs";
 import { joinPath, pathKey } from "../../../shared/lib/paths";
@@ -225,12 +226,12 @@ export function useGitSubmodules(
       schedule(0);
     };
     const stops = roots.map((cwd) => subscribeGitChanged(changed, { cwd }));
-    window.addEventListener("focus", resume);
+    const stopAppForeground = subscribeAppForeground(resume);
     document.addEventListener("visibilitychange", resume);
     return () => {
       clearTimeout(timer);
       stops.forEach((stop) => stop());
-      window.removeEventListener("focus", resume);
+      stopAppForeground();
       document.removeEventListener("visibilitychange", resume);
     };
   }, [enabled, rootsKey, reload]);

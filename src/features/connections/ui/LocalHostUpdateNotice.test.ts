@@ -153,6 +153,7 @@ it("refreshes compatibility on focus without polling the descriptor", async () =
     expect(status.requests).not.toHaveBeenCalled();
     await act(async () => {
       window.dispatchEvent(new Event("focus"));
+      await vi.advanceTimersToNextFrame();
     });
     expect(status.requests).toHaveBeenCalledTimes(1);
   } finally {

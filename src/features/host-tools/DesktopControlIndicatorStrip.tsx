@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../shared/lib/foregroundPolling";
 import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "../../shared/i18n";
@@ -84,13 +85,11 @@ export function DesktopControlStrip({
       if (!document.hidden) void refresh();
     };
     const timer = setInterval(reconcile, 30_000);
-    window.addEventListener("focus", reconcile);
-    document.addEventListener("visibilitychange", reconcile);
+    const stopAppForeground = subscribeAppForeground(reconcile);
     return () => {
       disposed = true;
       clearInterval(timer);
-      window.removeEventListener("focus", reconcile);
-      document.removeEventListener("visibilitychange", reconcile);
+      stopAppForeground();
       unlisten?.();
       shortcut?.();
     };

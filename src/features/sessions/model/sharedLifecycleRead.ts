@@ -1,3 +1,5 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
+
 export interface SharedReadPolicy {
   /** Repeats the read this often while the document is visible. */
   intervalMs: number;
@@ -34,13 +36,13 @@ function startShare(
   const timer = window.setInterval(() => {
     if (!document.hidden) void refresh();
   }, policy.intervalMs);
-  if (policy.refreshOnFocus) window.addEventListener("focus", onFocus);
+  const stopAppForeground = policy.refreshOnFocus ? subscribeAppForeground(onFocus) : undefined;
   const share: Share = {
     subscribers: 0,
     refresh,
     stop: () => {
       window.clearInterval(timer);
-      window.removeEventListener("focus", onFocus);
+      stopAppForeground?.();
     },
   };
   return share;

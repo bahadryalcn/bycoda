@@ -12,13 +12,11 @@ import {
   Minimize2,
   Mic,
   MicOff,
-  Hand,
   PhoneOff,
   AppWindow,
   TriangleAlert,
   VolumeX,
   Volume2,
-  X,
 } from "../../../shared/ui/icons";
 import { listenWindowAsync } from "../../../platform/tauri/listenWindow";
 import { t, useLocale } from "../../../shared/i18n";
@@ -27,6 +25,7 @@ import {
   VOICE_OVERLAY_CHOICE_EVENT,
   VOICE_OVERLAY_JOB_EVENT,
   VOICE_OVERLAY_ACTIVITY_EVENT,
+  VOICE_OVERLAY_APPROVAL_EVENT,
   VOICE_OVERLAY_COMPACT_SIZE,
   VOICE_OVERLAY_EXPANDED_WIDTH,
   VOICE_OVERLAY_LEVEL_EVENT,
@@ -42,12 +41,13 @@ import {
   voiceOverlaySide,
   type VoiceOverlaySide,
 } from "../model/voiceSidePanel";
-import { VoiceTurnControl } from "./VoiceTurnControl";
 import { VoiceOverlayMoreMenu } from "./VoiceOverlayMoreMenu";
 import { VoiceVisualizer } from "./VoiceVisualizer";
-import { VoiceCore } from "./companion/VoiceCore";
+import { VoiceCallScene } from "./companion/VoiceCallScene";
+import { VoiceCompanionControls } from "./companion/VoiceCompanionControls";
+import { VoiceCompanionStatus } from "./companion/VoiceCompanionStatus";
+import { callArtworkState } from "./companion/voiceCallArtwork";
 import { VoiceChatTranscript } from "./companion/VoiceChatTranscript";
-import parts from "./companion/VoiceCompanionParts.module.css";
 import styles from "./VoiceOverlayWindow.module.css";
 import { VoiceChoiceCard } from "./VoiceChoiceCard";
 import { VoiceJobReview } from "./VoiceJobReview";
@@ -79,7 +79,13 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
   const settings = useVoiceSettings();
   const [state, setState] = useState<VoiceOverlayState | null>(null);
   const [menuNotice, setMenuNotice] = useState("");
-  const compact = settings.compact && !state?.choice && !state?.jobReview && !menuNotice;
+  const [chatShown, setChatShown] = useState(false);
+  const compact =
+    settings.compact &&
+    !state?.choice &&
+    !state?.jobReview &&
+    !state?.waitingApproval &&
+    !menuNotice;
   function menuFailed() {
     setMenuNotice(t("The menu could not be opened. Try again."));
   }
@@ -88,6 +94,7 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
     send(manual ? "manualTurnEnd" : "automaticTurnEnd");
   }
   const level = useRef(0);
+  const outputLevel = useRef(0);
   const root = useRef<HTMLDivElement>(null);
   const sideScroller = useRef<HTMLElement>(null);
   const openKey = state?.choice?.id ?? state?.jobReview?.id ?? "";
@@ -140,9 +147,13 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
           })),
         }),
       ).then(keep),
-      listenWindowAsync<number>(VOICE_OVERLAY_LEVEL_EVENT, ({ payload }) => {
-        level.current = Number.isFinite(payload) ? payload : 0;
-      }).then(keep),
+      listenWindowAsync<{ input: number; output: number }>(
+        VOICE_OVERLAY_LEVEL_EVENT,
+        ({ payload }) => {
+          level.current = Number.isFinite(payload?.input) ? payload.input : 0;
+          outputLevel.current = Number.isFinite(payload?.output) ? payload.output : 0;
+        },
+      ).then(keep),
     ]);
     // Ask for the current state once both listeners exist.
     void subscriptions
@@ -216,8 +227,10 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
         : current,
     );
   }
-  function showApp() {
-    void invoke("voice_overlay_show_owner").catch(() => undefined);
+  function showApp(onShown: () => void) {
+    void invoke("voice_overlay_show_owner")
+      .then(onShown)
+      .catch(() => setMenuNotice(OWNER_UNREACHABLE()));
   }
   function setCompact(value: boolean) {
     saveVoiceSettings({ ...loadVoiceSettings(), compact: value });
@@ -229,7 +242,7 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
     void invoke("voice_overlay_nudge", { dx: move[0], dy: move[1] }).catch(() => undefined);
   }
 
-  const status = state?.status ?? "idle";
+  const status = state?.status ?? "connecting";
   const muted = state?.muted ?? false;
   useVoicePushToTalk({
     enabled: status === "live",
@@ -256,6 +269,12 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
   );
   const statusText = state?.statusText ?? t("Connecting voice…");
   const summary = state ? voiceSummaryLine(state) : statusText;
+  const artwork = callArtworkState(status, state?.visualState ?? "connecting");
+  const turns = state?.chatTurns ?? [
+    ...(state?.transcript ? [{ id: 0, role: "owner" as const, text: state.transcript }] : []),
+    ...(state?.message ? [{ id: 1, role: "assistant" as const, text: state.message }] : []),
+  ];
+  const lastTurn = turns[turns.length - 1];
   const moveName = t("Move voice window");
   const moveHint = t("Use arrow keys to reposition.");
   const canTalk = status === "idle" || status === "sleeping" || status === "ready";
@@ -271,8 +290,10 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
   // matching the native close. Disconnect stays an explicit body action.
   const backLabel = t("Return voice companion to the app");
   function returnToApp() {
-    send("dock");
-    showApp();
+    showApp(() => send("dock"));
+  }
+  function reviewApproval(id: string) {
+    showApp(() => emitOwner(VOICE_OVERLAY_APPROVAL_EVENT, id));
   }
   const sizeLabel = t("Compact voice companion");
 
@@ -360,6 +381,7 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
             .catch(() => undefined);
         }}
       >
+        <VoiceCallScene part="backdrop" state={artwork} level={level} outputLevel={outputLevel} />
         {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Native title bar supports dragging and arrow-key movement; nested buttons retain their own actions. */}
         <header
           className={styles.header}
@@ -379,7 +401,7 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
         >
           {compact && handle}
           {/* Popovers are clipped by this small window, so the mark expands it to the message. */}
-          {state?.error && (
+          {state?.error && compact && (
             <Button
               iconOnly
               variant="ghost"
@@ -477,8 +499,8 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
           weight="medium"
           leading="normal"
           text={[
-            compact && state?.error ? voiceErrorTitle(state.error) : statusText,
-            state?.working && (state.workingStatus || t("Session working")),
+            compact && (state?.error ? voiceErrorTitle(state.error) : statusText),
+            compact && state?.working && (state.workingStatus || t("Session working")),
             compact && state?.speechLossNotice,
             compact && state?.speakerNotice,
           ]
@@ -487,25 +509,37 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
         />
         {!compact && (
           <>
-            <div className={styles.body}>
-              <div className={parts.status}>
-                <VoiceCore
-                  state={state?.visualState ?? "connecting"}
-                  level={level}
-                  name={state?.name ?? ""}
-                  avatar={state?.avatar}
-                />
-                <div className={parts.statusText}>
-                  <Text size="secondary" weight="medium" leading="snug">
-                    {statusText}
-                  </Text>
-                  {state?.working && (
-                    <Text size="caption" tone="secondary" leading="snug">
-                      {state.workingStatus || t("Session working")}
-                    </Text>
-                  )}
-                </div>
-              </div>
+            <div
+              className={styles.body}
+              data-call-stage=""
+              data-call-live={status === "live" || undefined}
+            >
+              <VoiceCompanionStatus
+                artwork={artwork}
+                working={Boolean(state?.working)}
+                audioLevel={level}
+                outputLevel={outputLevel}
+                face={state?.face ?? true}
+                statusText={state?.error ? voiceErrorTitle(state.error) : statusText}
+                statusError={Boolean(state?.error)}
+                sessionStatusText={state?.workingStatus || t("Session working")}
+                yielding={status !== "live" && Boolean(state?.error)}
+                caption={chatShown ? "" : (lastTurn?.text ?? "")}
+                captionPartial={Boolean(lastTurn?.utterance)}
+              />
+              {state?.waitingApproval ? (
+                <InlineMessage
+                  tone="warning"
+                  live="assertive"
+                  className={styles.feedback}
+                  action={{
+                    label: t("Review"),
+                    onClick: () => reviewApproval(state.waitingApproval!),
+                  }}
+                >
+                  {t("An action is waiting for you")}
+                </InlineMessage>
+              ) : null}
               {menuNotice && (
                 <InlineError
                   className={styles.feedback}
@@ -516,18 +550,7 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
                 </InlineError>
               )}
               {side === "inline" ? questions : null}
-              <VoiceChatTranscript
-                turns={
-                  state?.chatTurns ?? [
-                    ...(state?.transcript
-                      ? [{ id: 0, role: "owner" as const, text: state.transcript }]
-                      : []),
-                    ...(state?.message
-                      ? [{ id: 1, role: "assistant" as const, text: state.message }]
-                      : []),
-                  ]
-                }
-              />
+              {chatShown ? <VoiceChatTranscript turns={turns} /> : null}
               {/* Always mounted so each reply is announced when it arrives. */}
               <LiveText
                 className="sr-only"
@@ -582,82 +605,25 @@ export function VoiceOverlayWindow({ owner }: { owner: string }) {
                 text={state?.notice ?? ""}
               />
             </div>
-            <div {...surfaceAttributes({ frame: "pane", edge: "block-start" }, styles.actions)}>
-              {status === "live" && (
-                <VoiceTurnControl
-                  menuSurface="native"
-                  onMenuError={menuFailed}
-                  manual={state?.manualTurnEnd === true}
-                  muted={muted}
-                  onManualChange={changeTurnMode}
-                  onFinish={() => send("finishTurn")}
-                />
-              )}
-              {canTalk ? (
-                <>
-                  <Button
-                    variant="primary"
-                    disabled={!state?.canStart}
-                    disabledReason={!state?.canStart ? startDisabledReason : undefined}
-                    onClick={() => send("start")}
-                    startIcon={<Mic className="icon-sm" />}
-                  >
-                    {status === "idle" ? t("Start voice") : t("Talk")}
-                  </Button>
-                  {status !== "idle" && (
-                    <Button
-                      iconOnly
-                      label={t("Disconnect voice")}
-                      onClick={() => send("disconnect")}
-                    >
-                      <PhoneOff className="icon-sm" />
-                    </Button>
-                  )}
-                </>
-              ) : status === "connecting" || status === "reconnecting" ? (
-                <Button
-                  label={t("Cancel")}
-                  startIcon={<X className="icon-sm" />}
-                  onClick={() => send("disconnect")}
-                >
-                  {t("Cancel")}
-                </Button>
-              ) : (
-                <>
-                  <Button
-                    iconOnly
-                    shape="pill"
-                    size="lg"
-                    label={t("Mute microphone")}
-                    variant={muted ? "secondary" : "primary"}
-                    tone={muted ? "danger" : undefined}
-                    pressed={muted}
-                    onClick={() => send("toggleMute")}
-                  >
-                    {muted ? <MicOff className="icon-sm" /> : <Mic className="icon-sm" />}
-                  </Button>
-                  <Button
-                    iconOnly
-                    shape="pill"
-                    size="lg"
-                    label={t("Stop speaking")}
-                    onClick={() => send("silence")}
-                  >
-                    <Hand className="icon-sm" />
-                  </Button>
-                  {speakerButton}
-                  <Button
-                    iconOnly
-                    shape="pill"
-                    size="lg"
-                    tone="danger"
-                    label={t("Disconnect voice")}
-                    onClick={() => send("disconnect")}
-                  >
-                    <PhoneOff className="icon-sm" />
-                  </Button>
-                </>
-              )}
+            <div {...surfaceAttributes({ frame: "none" }, styles.actions)} data-call-dock="">
+              <VoiceCompanionControls
+                status={status}
+                startDisabled={!state?.canStart}
+                muted={muted}
+                speakerMuted={speakerMuted}
+                manual={state?.manualTurnEnd === true}
+                chatShown={chatShown}
+                onToggleChat={() => setChatShown(!chatShown)}
+                menuSurface="native"
+                onMenuError={menuFailed}
+                onStart={() => send("start")}
+                onClose={() => send("disconnect")}
+                onToggleMute={() => send("toggleMute")}
+                onToggleSpeaker={() => send("toggleSpeaker")}
+                onSilence={() => send("silence")}
+                onFinish={() => send("finishTurn")}
+                onManualChange={changeTurnMode}
+              />
             </div>
           </>
         )}

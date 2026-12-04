@@ -978,6 +978,72 @@ it("attributes a full session save, including its event rows, to that session's 
   expect(store.unattributedChangeVersion).toBe(unattributed + 1);
 });
 
+it("publishes only affected SQL topics after commit and discards rolled-back topics", async () => {
+  const { store } = await fixture();
+  const observed = vi.fn();
+  const unsubscribe = store.db.subscribeMutationTopics(observed);
+  const saveSetting = (key: string) =>
+    store.db
+      .prepare(
+        "INSERT INTO host_settings VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+      )
+      .run(key, "{}");
+
+  await store.transaction(async () => {
+    await store.db.exec("UPDATE devices SET last_seen_at=last_seen_at");
+    await saveSetting("settings");
+  });
+  expect(observed).not.toHaveBeenCalled();
+
+  await expect(
+    store.transaction(async () => {
+      await saveSetting("providerDefaults");
+      expect(observed).not.toHaveBeenCalled();
+      throw new Error("roll back");
+    }),
+  ).rejects.toThrow("roll back");
+  expect(observed).not.toHaveBeenCalled();
+
+  await store.transaction(async () => {
+    await saveSetting("providerDefaults");
+    await saveSetting("disabledModels");
+    expect(observed).not.toHaveBeenCalled();
+  });
+  await store.addProject("C:/another-subscription-project", "Another project");
+  expect(observed.mock.calls).toEqual([
+    [new Set(["providerDefaults"])],
+    [new Set(["models"])],
+    [new Set(["projects"])],
+  ]);
+  unsubscribe();
+});
+
+it("routes commented and CTE writes after commit", async () => {
+  const { store } = await fixture();
+  const observed = vi.fn();
+  const unsubscribe = store.db.subscribeMutationTopics(observed);
+  try {
+    await store.db.exec(`
+      -- a comment containing a semicolon ;
+      /* a block comment */ UPDATE projects SET name='Commented ; UPDATE host_settings';
+      /* UPDATE host_settings SET value='ignored'; */ SELECT 1;
+    `);
+    expect(observed.mock.calls).toEqual([[new Set(["projects"])]]);
+    observed.mockClear();
+
+    await store.db
+      .prepare(`
+      WITH next_name(value) AS (SELECT 'From CTE')
+      UPDATE projects SET name=(SELECT value FROM next_name)
+    `)
+      .run();
+    expect(observed).toHaveBeenCalledOnce();
+    expect(observed.mock.calls[0][0]).toContain("projects");
+  } finally {
+    unsubscribe();
+  }
+});
+
 it("keeps a cold session read off the Host SQL queue and keeps a write made meanwhile", async () => {
   const { store: first, path, value } = await fixture();
   const snapshot = await first.session("session");

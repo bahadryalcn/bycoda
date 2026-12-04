@@ -18,9 +18,9 @@ import { ComposerAction } from "./ComposerAction";
 import { Text } from "../../../shared/ui/Text";
 export { ComposerAction } from "./ComposerAction";
 import { MessageQueue } from "./MessageQueue";
-import { ComposerHighlight } from "./ComposerHighlight";
+import { ComposerDraftPaint } from "./ComposerDraftPaint";
+import { createDraftTextStore, useDraftValue } from "./composerDraftText";
 import { ComposerAddMenu } from "./ComposerAddMenu";
-import { ComposerInlineEditor } from "./ComposerInlineEditor";
 import { ComposerDictationPreview } from "./ComposerDictationPreview";
 import { useComposerIntake } from "./useComposerIntake";
 import { composerInputFocused } from "./composerInlineInput";
@@ -348,7 +348,6 @@ import {
   serverMentionOf,
 } from "../model/serverMentions";
 import { rememberWorkItemMention } from "../../inbox/public/workItemMentions";
-import { WorkItemMentionCwd } from "./WorkItemMentionChip";
 import { keepEqualToken } from "./keepEqualToken";
 import { afterComposition } from "./afterComposition";
 import { pickedModeSinceSend, useComposerWorkMode } from "./useComposerWorkMode";
@@ -943,12 +942,19 @@ export const Composer = memo(function Composer({
     setCitationsState(next);
     mountedClosureRef.current?.changed();
   }, []);
-  const [draft, setDraftState] = useState(initial.text);
+  // Not React state: a keystroke must not re-render the whole composer.
+  const [draftText] = useState(() => createDraftTextStore(initial.text));
+  // Through a ref, so setDraft stays a stable callback for the React Compiler.
+  const writeDraftText = useRef(draftText.set);
   const setDraft = useCallback((update: SetStateAction<string>) => {
     const next = typeof update === "function" ? update(draftTextRef.current) : update;
-    if (next !== draftTextRef.current) mountedClosureRef.current?.changed();
+    const edited = next !== draftTextRef.current;
+    if (edited) mountedClosureRef.current?.changed();
     draftTextRef.current = next;
-    setDraftState(next);
+    writeDraftText.current(next);
+    // No commit follows a keystroke, so the parent input observer is told here; otherwise a
+    // later unrelated commit reports the typed text as a change and voids an open closure.
+    if (edited) parentInputRef.current?.();
   }, []);
   const publishedDraft = useRef<string | undefined>(undefined);
   const publishDraft = useCallback(
@@ -1029,7 +1035,6 @@ export const Composer = memo(function Composer({
   const [pasteError, setPasteError] = useState<ComposerFeedback>(
     () => (sessionId ? takeComposerNotice(sessionId) : undefined) ?? null,
   );
-  const [plusOpen, setPlusOpen] = useState(false);
   const [narrowSettings, setNarrowSettings] = useState(false);
   const [modeOpen, setModeOpen] = useState(false);
   // The model panel is portaled, so it needs the width decision from the composer container query.
@@ -1244,8 +1249,9 @@ export const Composer = memo(function Composer({
           serverMentionAliasHint(mention.query) !== undefined ||
           parseServerMentionQuery(mention.query) !== null)));
   const tokens = useMemo(() => attachmentDraftTokens(attachments), [attachments]);
+  const draftEmpty = useDraftValue(draftText, (text) => text.length === 0);
   const navigationEmpty =
-    draft.length === 0 &&
+    draftEmpty &&
     liveCitations(citations).length === 0 &&
     attachments.length === 0 &&
     !inboxCard &&
@@ -1289,8 +1295,10 @@ export const Composer = memo(function Composer({
     : slashInventory.filter(
         (skill) => skill.kind !== "builtin" || skill.name !== SESSION_FOLDER_COMMAND.name,
       );
-  const hasGroupToken =
-    skillGroups.length > 0 && expandSkillGroupTokens(draft, skillGroups) !== draft;
+  const hasGroupToken = useDraftValue(
+    draftText,
+    (text) => skillGroups.length > 0 && expandSkillGroupTokens(text, skillGroups) !== text,
+  );
   const sessionDirsHarness =
     harness === "claude" || harness === "codex" || harness === "antigravity";
   const remoteDirsSupported = useRemoteSupports(
@@ -1305,8 +1313,11 @@ export const Composer = memo(function Composer({
       : isLocalProject(cwd ?? executionCwd));
   const attachmentsSupported =
     (!remote || !!remoteFeatures?.attachments) && harnessSupportsAttachments(harness);
-  const leadingMode = leadingModeCommand(draft, skillNames, { shell: true });
-  const modeIndent = leadingMode ? MODE_COMMAND_INDENT : undefined;
+  const leadingModeName = useDraftValue(
+    draftText,
+    (text) => leadingModeCommand(text, skillNames, { shell: true })?.name,
+  );
+  const modeIndent = leadingModeName ? MODE_COMMAND_INDENT : undefined;
   const composerPlaceholder =
     worktreeRemoved && !(hasProject && onWorktreeChange)
       ? t("Select a branch or worktree to continue…")
@@ -1319,13 +1330,16 @@ export const Composer = memo(function Composer({
             : (placeholder ?? t("Message"));
   // No token can be styled without one of these introducers. Plain drafts use
   // the native text once, avoiding a second full wrapping layout in the overlay.
-  const plainDraft =
-    !leadingMode &&
-    !mayHaveComposerMarkdown(draft) &&
-    !/[/@$]/.test(draft) &&
-    !((attachments.length || citations.length) && draft.includes("["));
+  const plainText = useDraftValue(
+    draftText,
+    (text) =>
+      !mayHaveComposerMarkdown(text) &&
+      !/[/@$]/.test(text) &&
+      !((attachments.length || citations.length) && text.includes("[")),
+  );
+  const plainDraft = !leadingModeName && plainText;
   const showClearText =
-    (draft.length > 0 || attachments.length > 0) && !shell && !disabled && !parentClosed;
+    (!draftEmpty || attachments.length > 0) && !shell && !disabled && !parentClosed;
   useLayoutEffect(() => {
     // The indent can rewrap the first line after the input already resized.
     if (ref.current) resizeComposer(ref.current);
@@ -1401,15 +1415,15 @@ export const Composer = memo(function Composer({
     !!handoffCard;
   // A leading mode command in the text shows the same pill as picking the mode.
   const operatorActive =
-    operatorAvailable && (operatorSelected || leadingMode?.name === OPERATOR_COMMAND.name);
+    operatorAvailable && (operatorSelected || leadingModeName === OPERATOR_COMMAND.name);
   const orchestrationActive =
     orchestratorAvailable &&
-    (orchestrationSelected || leadingMode?.name === ORCHESTRATOR_COMMAND.name);
-  const draftActive = draftSelected || leadingMode?.name === DRAFT_COMMAND.name;
+    (orchestrationSelected || leadingModeName === ORCHESTRATOR_COMMAND.name);
+  const draftActive = draftSelected || leadingModeName === DRAFT_COMMAND.name;
   // Remote draft saving can also create a Host session, so it needs the same bridge.
   const workspaceActionBlocked =
     remoteWorkspaceCreationBlocked || (!draftActive && workspaceSendBlocked);
-  const planActive = planSelected || leadingMode?.name === PLAN_COMMAND.name;
+  const planActive = planSelected || leadingModeName === PLAN_COMMAND.name;
   /** Turning a mode off also drops its leading command from the text. */
   const clearLeadingMode = (name: string) => {
     if (!canMutateDraft()) return;
@@ -1783,9 +1797,10 @@ export const Composer = memo(function Composer({
     return () => cancelAnimationFrame(frame);
   }, [enabled]);
 
+  // Typed text is saved by ComposerDraftPaint; this saves the mounted draft and quote changes.
   useEffect(() => {
-    publishDraft(draft);
-  }, [draft, citations, publishDraft]);
+    publishDraft(draftText.get());
+  }, [draftText, citations, publishDraft]);
   useEffect(() => {
     if (draftResetToken == null || draftResetTokenRef.current === draftResetToken) {
       return;
@@ -1813,7 +1828,6 @@ export const Composer = memo(function Composer({
     setMcpPickerOpen(false);
     selectedMcpRef.current = [];
     setSelectedMcpState([]);
-    setPlusOpen(false);
     setModeOpen(false);
     setSlash(null);
     setMention(null);
@@ -1826,20 +1840,6 @@ export const Composer = memo(function Composer({
     highlight.scrollTop = el.scrollTop;
     highlight.scrollLeft = el.scrollLeft;
   }, []);
-
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-
-    // The textarea can scroll itself to keep the caret visible before React
-    // commits the updated highlight text. Sync again after that commit, when
-    // the overlay has enough scrollable content to accept the same offset.
-    syncHighlightScroll(el);
-    const frame = requestAnimationFrame(() => {
-      if (ref.current === el) syncHighlightScroll(el);
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [draft, syncHighlightScroll]);
 
   /**
    * `skipUnchanged` is for events that trail an input (select, keyup): the
@@ -2135,7 +2135,7 @@ export const Composer = memo(function Composer({
 
     // An open question keeps the keys, in the transcript or in this composer.
     if (questionShown) return;
-    if (composer?.querySelector(`${COMPOSER_PICKER_SELECTOR}, [data-composer-plus]`)) return;
+    if (composer?.querySelector(COMPOSER_PICKER_SELECTOR)) return;
     // Model/access/branch/settings/file pickers render through a portal into
     // document.body (see Popover.tsx), so they never appear under this
     // composer's own DOM subtree — check the whole document for those.
@@ -2234,7 +2234,6 @@ export const Composer = memo(function Composer({
     attachmentsRef.current = [];
     setAttachments([]);
     setResendEdited(false);
-    setPlusOpen(false);
     setModeOpen(false);
     setSlash(null);
     setMention(null);
@@ -2638,7 +2637,6 @@ export const Composer = memo(function Composer({
         return;
       }
       clearComposer();
-      setPlusOpen(false);
       setModeOpen(false);
       setSlash(null);
       setMention(null);
@@ -2721,7 +2719,6 @@ export const Composer = memo(function Composer({
         setAttachments([]);
         setDraftSelected(false);
         setSelectedMcp([]);
-        setPlusOpen(false);
         setModeOpen(false);
         setSlash(null);
         setMention(null);
@@ -2773,7 +2770,6 @@ export const Composer = memo(function Composer({
       retained.update({ ...input, disposition: "accepted-unknown" });
       pasteGenerationRef.current += 1;
       clearComposer();
-      setPlusOpen(false);
       setModeOpen(false);
       setSlash(null);
       setMention(null);
@@ -2798,7 +2794,6 @@ export const Composer = memo(function Composer({
           return;
         pasteGenerationRef.current += 1;
         clearComposer();
-        setPlusOpen(false);
         setModeOpen(false);
         setSlash(null);
         setMention(null);
@@ -3070,7 +3065,6 @@ export const Composer = memo(function Composer({
     setOrchestrationSelected(false);
     setSessionFolderSelected(false);
     setSessionFolderOpen(false);
-    setPlusOpen(false);
     setModeOpen(false);
     setSlash(null);
     setMention(null);
@@ -3936,6 +3930,20 @@ export const Composer = memo(function Composer({
     else publishDraft(el?.value ?? draftTextRef.current);
   };
 
+  const queueable = useDraftValue(draftText, (text) =>
+    queueShortcutApplies({
+      busy,
+      backgroundOnly,
+      subagentsRunning: localSubagentsRunning,
+      allowBusySubmit,
+      disabled: disabled || worktreeRemoved || workspaceSendBlocked,
+      popupOpen: false,
+      draftMode: draftActive,
+      text: serializeCitationDraft(text, citations),
+      attachmentCount: attachments.length,
+    }),
+  );
+
   const draftActions =
     showClearText || subagentList ? (
       <div className="ms-1 me-1.5 flex shrink-0 items-center gap-0.5">
@@ -4451,37 +4459,15 @@ export const Composer = memo(function Composer({
 
           <div className="flex items-start">
             <div className="relative min-w-0 flex-1">
-              {!plainDraft && !inlineActive ? (
-                <div
-                  ref={highlightRef}
-                  aria-hidden
-                  style={{ textIndent: modeIndent }}
-                  className={`composer-highlight pointer-events-none absolute inset-0 max-h-(--composer-draft-max-height) overflow-hidden whitespace-pre-wrap wrap-break-word px-3 text-ui-body leading-5.5 text-(--ui-tone-neutral-fg) font-sans ${
-                    shell ? "py-4" : "py-3"
-                  }`}
-                >
-                  <WorkItemMentionCwd value={cwd}>
-                    <ComposerHighlight
-                      text={draft}
-                      mode={leadingMode}
-                      names={skillNames}
-                      skillParts={skillTextParts}
-                      skillGroups={skillGroups}
-                      skillDetails={skillDetails}
-                      mentions={mentionIndex.labels}
-                      mcpTags={selectedMcp}
-                      attachments={attachments}
-                      citations={citations.length}
-                      citationSources={citations}
-                      field={ref}
-                      onOpenFile={onOpenFile}
-                    />
-                  </WorkItemMentionCwd>
-                </div>
-              ) : null}
-              <ComposerInlineEditor
+              <ComposerDraftPaint
+                draftText={draftText}
+                painted={!plainDraft && !inlineActive}
+                shell={!!shell}
+                cwd={cwd}
+                highlightRef={highlightRef}
+                syncHighlightScroll={syncHighlightScroll}
+                publishDraft={publishDraft}
                 field={ref}
-                text={draft}
                 attachmentProjectRoot={executionCwd}
                 references={{
                   names: skillNames,
@@ -4493,7 +4479,6 @@ export const Composer = memo(function Composer({
                   attachments,
                   citations: citations.length,
                   citationSources: citations,
-                  modeEnd: leadingMode?.end ?? 0,
                   onOpenFile,
                 }}
                 label={inputAriaLabel ?? t("Message")}
@@ -4670,8 +4655,6 @@ export const Composer = memo(function Composer({
                 actions instead of adding an extra row inside the writing surface. */}
             {hideTopBar || hideBranchPicker ? <ComposerTips active={focused && !disabled} /> : null}
             <ComposerAddMenu
-              open={plusOpen}
-              onOpenChange={setPlusOpen}
               className={compact ? "hidden" : undefined}
               usageGuide="composer-plus"
               uploadUnavailable={
@@ -4681,31 +4664,8 @@ export const Composer = memo(function Composer({
                     ? t("Update this machine’s host to attach files")
                     : t("{p0} does not support attachments", { p0: HARNESS_TITLE[harness] })
               }
-              skillPrefix={remote && !runsHere ? undefined : harness === "codex" ? "$" : "/"}
               onUpload={() => {
                 if (canMutateDraft()) attachFromPicker();
-              }}
-              onSkills={() => {
-                if (!canMutateDraft()) return;
-                const el = ref.current;
-                if (!el) return;
-                const prefix = harness === "codex" ? "$" : "/";
-                const lead = el.value && !/\s$/.test(el.value) ? " " : "";
-                const start = el.value.length + lead.length;
-                const next = el.value + lead + prefix;
-                el.value = next;
-                el.setSelectionRange(next.length, next.length);
-                resizeComposer(el);
-                setDraft(next);
-                syncHasText(next);
-                setSlash({
-                  start,
-                  end: next.length,
-                  query: "",
-                  ...(prefix === "$" ? { trigger: "$" as const } : {}),
-                });
-                setSkillActive(0);
-                el.focus();
               }}
             />
             {!compact && operatorActive ? (
@@ -4850,21 +4810,7 @@ export const Composer = memo(function Composer({
                 blockedReason={actionBlockedReason}
                 onSend={() => submit(ref.current?.value ?? "")}
                 onResume={showResume ? resumeTurn : undefined}
-                onQueue={
-                  queueShortcutApplies({
-                    busy,
-                    backgroundOnly,
-                    subagentsRunning: localSubagentsRunning,
-                    allowBusySubmit,
-                    disabled: disabled || worktreeRemoved || workspaceSendBlocked,
-                    popupOpen: false,
-                    draftMode: draftActive,
-                    text: serializeCitationDraft(draft, citations),
-                    attachmentCount: attachments.length,
-                  })
-                    ? () => submit(ref.current?.value ?? "", true)
-                    : undefined
-                }
+                onQueue={queueable ? () => submit(ref.current?.value ?? "", true) : undefined}
                 queueShortcut={queueShortcut}
                 stopShortcut={stopShortcut ? `${stopShortcut} / Ctrl+C` : "Ctrl+C"}
                 stopping={stopping}

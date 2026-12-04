@@ -322,7 +322,8 @@ it.each(["recovered", "focus", "online", "visibilitychange"])(
     if (event === "recovered") notifyRemoteRecovered("env");
     else if (event === "visibilitychange") document.dispatchEvent(new Event(event));
     else window.dispatchEvent(new Event(event));
-    await vi.advanceTimersByTimeAsync(0);
+    // A focus wake runs over the next frames.
+    await vi.advanceTimersByTimeAsync(100);
     expect(remoteRequest).toHaveBeenCalledTimes(2);
     // A wake while polling must not start another long-poll.
     window.dispatchEvent(new Event("online"));

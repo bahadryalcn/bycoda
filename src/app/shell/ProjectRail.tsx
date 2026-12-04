@@ -101,6 +101,7 @@ import {
   type RecentProject,
 } from "../../features/projects/model/recents";
 import { useProjectLinks } from "../../features/projects/hooks/useProjectLinks";
+import { remotePath } from "../../features/connections/model/remoteProjects";
 import { foldLinkedProjects } from "../../features/projects/model/projectRepositories";
 import {
   railBackgroundColor,
@@ -229,6 +230,8 @@ type Props = {
   recents: RecentProject[];
   inboxUnseen?: boolean;
   busyPaths?: Iterable<string>;
+  /** Projects whose chats wait on delegated tasks or a wake source. */
+  waitingPaths?: Iterable<string>;
   searchActive?: boolean;
   onOpenInbox?: () => void;
   inboxActive?: boolean;
@@ -295,6 +298,7 @@ export function ProjectRail({
   recents: allRecents,
   inboxUnseen = false,
   busyPaths,
+  waitingPaths,
   searchActive = false,
   onOpenInbox,
   inboxActive = false,
@@ -476,6 +480,15 @@ export function ProjectRail({
   // Projects in a locked group stay in `allProjects` so their saved order and
   // pins survive, but nothing below lists them while the group is locked.
   const { lock, hiddenGroupIds } = useGroupLock();
+  const waiting = useMemo(
+    () =>
+      new Set(
+        Array.from(waitingPaths ?? [])
+          .filter((path) => !isProjectLockedIn(lock, path))
+          .map((path) => pathKey(links.rowOf(path))),
+      ),
+    [waitingPaths, lock, links],
+  );
   const railProjectKeys = new Set(
     [...allProjects.keys()].filter((key) => !lock.lockedProjectKeys.has(key)),
   );
@@ -808,19 +821,22 @@ export function ProjectRail({
     socialActive ||
     assistantActive ||
     serversActive;
-  // A group is working when any project in it, its workspace root or a nested workspace is.
-  const groupWorking = (groupId: string): boolean => {
+  // A group is working (or waiting) when any project in it, its workspace root or a nested
+  // workspace is.
+  const groupHas = (groupId: string, paths: ReadonlySet<string>): boolean => {
     const entry = groupedProjectSections.grouped.find((item) => item.group.id === groupId);
     if (!entry || entry.locked) return false;
     const root = projectGroupWorkspaceRoot(entry.group);
     return (
-      (!!root && isBusyPath(root, busy)) ||
-      [...entry.items, ...entry.workspaceItems].some((item) => isBusyPath(item.path, busy)) ||
+      (!!root && isBusyPath(root, paths)) ||
+      [...entry.items, ...entry.workspaceItems].some((item) => isBusyPath(item.path, paths)) ||
+      entry.remoteItems.some((item) => syncedProjectHasActivity(item, paths)) ||
       groupedProjectSections.grouped.some(
-        (child) => child.parentId === groupId && groupWorking(child.group.id),
+        (child) => child.parentId === groupId && groupHas(child.group.id, paths),
       )
     );
   };
+  const groupWorking = (groupId: string) => groupHas(groupId, busy);
   const renderProjectGroup = (
     {
       group,
@@ -839,6 +855,7 @@ export function ProjectRail({
       onOpenSynced={onOpenSyncedProject}
       workspaceItems={workspaceItems}
       working={groupWorking(group.id)}
+      waiting={groupHas(group.id, waiting)}
       locked={locked}
       sortableGroups={sortableGroups}
       muteStatuses={muteStatuses}
@@ -1260,7 +1277,11 @@ export function ProjectRail({
       ) : null}
     </nav>
   );
-  return <ActiveCopyContext.Provider value={activeCopy}>{nav}</ActiveCopyContext.Provider>;
+  return (
+    <ActiveCopyContext.Provider value={activeCopy}>
+      <WaitingProjectsContext.Provider value={waiting}>{nav}</WaitingProjectsContext.Provider>
+    </ActiveCopyContext.Provider>
+  );
 }
 
 type SortableHandle = ReturnType<typeof useAnimatedReorder>;
@@ -1330,6 +1351,11 @@ function ProjectSection({
 }) {
   useLocale();
   const { setRef } = drag;
+  const waiting = useContext(WaitingProjectsContext);
+  const headerWaiting =
+    collapsed &&
+    (items.some((item) => waiting.has(pathKey(item.path))) ||
+      remoteOnly?.some((item) => syncedProjectHasActivity(item, waiting)));
   return (
     <div ref={setRef} className={RAIL_SECTION_BLOCK} data-collapsed={collapsed || undefined}>
       <ProjectSectionHeader
@@ -1337,6 +1363,7 @@ function ProjectSection({
         onAdd={onAdd}
         drag={drag}
         collapsed={collapsed}
+        waiting={headerWaiting}
         onToggleCollapsed={onToggleCollapsed}
       />
       <div
@@ -1500,8 +1527,12 @@ function RemoteProjectSuggestion({
   onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
 }) {
   const t = useT();
+  const waiting = syncedProjectHasActivity(project, useContext(WaitingProjectsContext));
   const openTargets = useRemoteOpenTargets();
   const match = remoteOpenMatchIn(project, openTargets);
+  const openLabel = match
+    ? t("{p0}, on {p1}. Open there", { p0: project.name, p1: match.target.name })
+    : t("{p0}, on a machine that is not connected", { p0: project.name });
   return (
     <>
       <Button
@@ -1512,14 +1543,10 @@ function RemoteProjectSuggestion({
         data-remote-project-id={project.projectId}
         data-multi-selected={selected || undefined}
         tooltip={project.name}
-        tooltipDetails={[remoteOnlyProjectHint(project, match)]}
+        tooltipDetails={[remoteOnlyProjectHint(project, match), waiting && t("Waiting")]}
         tooltipSide="right"
         tooltipWide
-        aria-label={
-          match
-            ? t("{p0}, on {p1}. Open there", { p0: project.name, p1: match.target.name })
-            : t("{p0}, on a machine that is not connected", { p0: project.name })
-        }
+        aria-label={waiting ? t("{p0}, {p1}", { p0: openLabel, p1: t("Waiting") }) : openLabel}
         onClick={(event) => {
           if (!onClick(event)) void onOpen(project.projectId, project.name);
         }}
@@ -1559,6 +1586,7 @@ function RemoteProjectSuggestion({
         >
           {project.name}
         </Text>
+        {waiting ? <ProjectWaitingMark /> : null}
       </Button>
     </>
   );
@@ -1568,6 +1596,7 @@ function ProjectSectionHeader({
   label,
   drag,
   collapsed = false,
+  waiting = false,
   onToggleCollapsed,
   onAdd,
   onAddGroup,
@@ -1575,6 +1604,7 @@ function ProjectSectionHeader({
   label: string;
   drag: RailSectionDrag;
   collapsed?: boolean;
+  waiting?: boolean;
   onToggleCollapsed?: () => void;
   onAdd?: () => void;
   onAddGroup?: (x: number, y: number) => void;
@@ -1588,6 +1618,7 @@ function ProjectSectionHeader({
       onToggleCollapsed={onToggleCollapsed}
       actions={
         <>
+          {waiting ? <ProjectWaitingMark /> : null}
           {onAddGroup ? (
             <InlineAction
               label={t("New project group")}
@@ -1620,6 +1651,7 @@ function ProjectGroupSection({
   onOpenSynced,
   workspaceItems,
   working,
+  waiting,
   muteStatuses,
   nameCollisions,
   focusHint,
@@ -1657,6 +1689,8 @@ function ProjectGroupSection({
   workspaceItems: RecentProject[];
   /** An agent works somewhere inside; the collapsed header carries the working decoration. */
   working: boolean;
+  /** A chat inside waits on delegated tasks or a wake source. */
+  waiting: boolean;
   muteStatuses: ReadonlyMap<string, string | null>;
   nameCollisions: ReadonlySet<string>;
   /** Rows show their full detail in the shared keyboard-focus hint (not inside the Projects flyout). */
@@ -1704,6 +1738,12 @@ function ProjectGroupSection({
   const collapsed = !expanded;
   // Open, the working rows show it themselves; collapsed, the header stands in for them.
   const headerWorking = collapsed && working;
+  const headerWaiting = collapsed && waiting;
+  const headerLabel = headerWorking
+    ? t("{p0}, {p1}, working", { p0: group.name, p1: countLabel })
+    : headerWaiting
+      ? t("{p0}, {p1}, waiting", { p0: group.name, p1: countLabel })
+      : t("{p0}, {p1}", { p0: group.name, p1: countLabel });
   // While any group is dragged, every group shows only its header: the reorder hook marks the
   // blocks and the stylesheet hides `data-reorder-fold-body`, with no re-render.
   const showBody = expanded;
@@ -1775,6 +1815,7 @@ function ProjectGroupSection({
         tone="primary"
         data-group-row
         data-project-working={headerWorking || undefined}
+        data-project-waiting={headerWaiting || undefined}
         data-group-overview-open={overviewOpen || undefined}
         interactionOpen={overviewOpen}
         {...surfaceAttributes(
@@ -1831,12 +1872,16 @@ function ProjectGroupSection({
           aria-label={
             locked
               ? t("{p0}, locked", { p0: group.name })
-              : headerWorking
-                ? t("{p0}, {p1}, working", { p0: group.name, p1: countLabel })
-                : t("{p0}, {p1}", { p0: group.name, p1: countLabel })
+              : headerWorking && headerWaiting
+                ? t("{p0}, {p1}", { p0: headerLabel, p1: t("Waiting") })
+                : headerLabel
           }
           tooltip={group.name}
-          tooltipDetails={[locked ? t("Locked") : countLabel, headerWorking && t("Working")]}
+          tooltipDetails={[
+            locked ? t("Locked") : countLabel,
+            headerWorking && t("Working"),
+            headerWaiting && t("Waiting"),
+          ]}
           onClick={onToggleCollapsed}
           iconTarget="compact"
           className="shrink-0 @max-[140px]/rail:flex-1"
@@ -1899,6 +1944,7 @@ function ProjectGroupSection({
               <TerminalSpinner />
             </span>
           ) : null}
+          {headerWaiting ? <ProjectWaitingMark /> : null}
           {group.workspaceFile && !locked && !linkStatus ? (
             <Tooltip label={t("Linked to {p0}", { p0: group.workspaceFile })}>
               <Text
@@ -2116,6 +2162,26 @@ const nameClassName = "min-w-0 flex-1 @max-[140px]/rail:hidden";
 /** The open copy of the selected row when it is not the row's own path, else "". */
 const ActiveCopyContext = createContext("");
 
+/** The waiting counterpart of the working spinner, the same clock the title bar tabs show. */
+function ProjectWaitingMark() {
+  const t = useT();
+  return (
+    <span data-project-waiting-indicator role="img" aria-label={t("Waiting")} className="shrink-0">
+      <Clock aria-hidden className="icon-sm text-(--color-active)" strokeWidth={1.75} />
+    </span>
+  );
+}
+
+/** Waiting project row keys, including folded copies. */
+const WaitingProjectsContext = createContext<ReadonlySet<string>>(new Set());
+
+function syncedProjectHasActivity(project: RemoteOnlyProject, paths: ReadonlySet<string>) {
+  return Boolean(
+    project.hostEnvironmentId &&
+    paths.has(pathKey(remotePath(project.hostEnvironmentId, project.path))),
+  );
+}
+
 function ProjectCard({
   item,
   muteStatus,
@@ -2175,6 +2241,8 @@ function ProjectCard({
   const color = resolveTabGroupColor(key, groupColors, groupCustomColors, seed);
   // A row open on another machine's copy shows that machine and its checkout.
   const activeCopy = useContext(ActiveCopyContext);
+  const waitingProjects = useContext(WaitingProjectsContext);
+  const waiting = waitingProjects.has(pathKey(item.path));
   const shownPath = selected && activeCopy ? activeCopy : item.path;
   const diffEnabled = statsEnabled && Boolean(item.path) && item.path !== "~";
   const stats = useProjectDiffStats(shownPath, diffEnabled, selected);
@@ -2222,7 +2290,8 @@ function ProjectCard({
       : context
         ? `${name} (${context})`
         : name,
-    busy ? t("Working") : "",
+    busy && t("Working"),
+    waiting && t("Waiting"),
     change ? projectGitChangeSpoken(change, t, format.formatNumber) : "",
     muteStatus,
   ]
@@ -2246,6 +2315,7 @@ function ProjectCard({
       data-project-path={item.path}
       ground={railBackgroundColor(headerBackground)}
       data-project-working={busy || undefined}
+      data-project-waiting={waiting || undefined}
       data-multi-selected={multiSelected || undefined}
       data-project-row=""
       {...surfaceAttributes(
@@ -2396,7 +2466,7 @@ function ProjectCard({
               <ErrorDetails title={connectionStatus} detail={connectionDetail} />
             </Text>
           ),
-          (connectionStatus || busy) && (
+          (connectionStatus || busy || waiting) && (
             <div
               key="status"
               {...surfaceAttributes(
@@ -2413,6 +2483,12 @@ function ProjectCard({
                 <Badge size="sm" tone="accent" appearance="subtle">
                   <WorkingIndicator />
                   {t("Working")}
+                </Badge>
+              ) : null}
+              {waiting ? (
+                <Badge size="sm" tone="accent" appearance="subtle">
+                  <Clock aria-hidden className="icon-sm" strokeWidth={1.75} />
+                  {t("Waiting")}
                 </Badge>
               ) : null}
             </div>
@@ -2481,6 +2557,7 @@ function ProjectCard({
             <TerminalSpinner />
           </span>
         ) : null}
+        {waiting ? <ProjectWaitingMark /> : null}
         <Text
           as="span"
           truncate

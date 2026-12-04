@@ -745,6 +745,7 @@ export class SessionFileRevert {
       // Host storage is never read here, even when a provider names it.
       if (await this.isHostOwned(active.cwd, normalized)) continue;
       const before = await image(active.cwd, normalized);
+      if (this.active.get(session) !== active) return;
       if (active.claimed.has(normalized) && !same(active.claimed.get(normalized)!, before))
         active.conflicts.add(normalized);
       if (!active.prepared.has(normalized)) active.prepared.set(normalized, before);
@@ -756,7 +757,9 @@ export class SessionFileRevert {
     for (const path of paths) {
       const normalized = relative(active.cwd, await filePath(active.cwd, path)).replace(/\\/g, "/");
       if (await this.isHostOwned(active.cwd, normalized)) continue;
-      active.claimed.set(normalized, await image(active.cwd, normalized));
+      const after = await image(active.cwd, normalized);
+      if (this.active.get(session) !== active) return;
+      active.claimed.set(normalized, after);
     }
   }
   /** Codex file notifications arrive after writes. Their proof replaces the late
@@ -770,7 +773,7 @@ export class SessionFileRevert {
   ) {
     const active = this.active.get(session);
     if (!active || active.turn.id !== turnId || active.cwd !== (await realpath(cwd))) return;
-    if (active.proofCalls.has(callId)) return;
+    if (this.active.get(session) !== active || active.proofCalls.has(callId)) return;
     if (
       typeof callId !== "string" ||
       !callId ||
@@ -864,6 +867,7 @@ export class SessionFileRevert {
         const nextSize = active.proofBytes - bytes(previous) + bytes(revision);
         if (nextSize > this.budget || (!previous && active.proofs.size >= 4096))
           throw new Error("Provider proof exceeded the turn history budget");
+        if (this.active.get(session) !== active) return;
         active.proofBytes = nextSize;
         active.proofs.set(path, revision);
       } catch {

@@ -3,6 +3,10 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { ProjectRail } from "./ProjectRail";
+import {
+  saveProjectGroupAssignments,
+  saveProjectGroups,
+} from "../../features/projects/model/projectGroups";
 import { SessionRecoveryControl } from "./SessionRecoveryControl";
 import { workingProjectPaths } from "../../features/sessions/model/liveAgents";
 import { readFileSync } from "node:fs";
@@ -151,6 +155,89 @@ it("shows project activity even without the Working preview and clears it on com
     await render(true);
     expect(project.hasAttribute("data-project-working")).toBe(false);
     expect(project.querySelector("[data-project-working-indicator]")).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps waiting visible alongside working and clears it when the wait ends", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  const render = async (busyPaths: string[], waitingPaths = ["/work/platform"]) => {
+    await act(async () =>
+      root.render(
+        createElement(ProjectRail, {
+          cwd: "/work/bycoda",
+          recents: [{ path: "/work/platform", openedAt: 1 }],
+          busyPaths,
+          waitingPaths,
+          liveAgents: [],
+          onSelectProject: vi.fn(),
+          onOpenProject: vi.fn(),
+        }),
+      ),
+    );
+  };
+  try {
+    await render([]);
+    const project = container.querySelector('[data-project-path="/work/platform"]')!;
+    expect(project.getAttribute("data-project-waiting")).toBe("true");
+    expect(
+      project.querySelector("[data-project-waiting-indicator]")?.getAttribute("aria-label"),
+    ).toBe("Waiting");
+    expect(project.querySelector("button")?.getAttribute("aria-label")).toContain("Waiting");
+    await render(["/work/platform"]);
+    expect(project.querySelector("[data-project-waiting-indicator]")).not.toBeNull();
+    expect(project.getAttribute("data-project-working")).toBe("true");
+    await render([], []);
+    expect(project.hasAttribute("data-project-waiting")).toBe(false);
+    expect(project.querySelector("[data-project-waiting-indicator]")).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+    localStorage.clear();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("shows waits on the collapsed group and moves the indicator to its project when expanded", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  localStorage.clear();
+  saveProjectGroups([{ id: "platform", name: "Platform", collapsed: true }]);
+  saveProjectGroupAssignments({ "/work/backend": "platform", "/work/web": "platform" });
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(ProjectRail, {
+          cwd: "/work/other",
+          recents: ["/work/backend", "/work/web"].map((path) => ({ path, openedAt: 1 })),
+          busyPaths: ["/work/backend"],
+          waitingPaths: ["/work/web"],
+          onSelectProject: vi.fn(),
+          onOpenProject: vi.fn(),
+        }),
+      ),
+    );
+    const header = container.querySelector<HTMLButtonElement>(
+      '[data-project-group="platform"] button[aria-expanded]',
+    )!;
+    const row = header.closest("[data-group-row]")!;
+    expect(row.querySelector("[data-project-working-indicator]")).not.toBeNull();
+    expect(row.querySelector("[data-project-waiting-indicator]")).not.toBeNull();
+    act(() => header.click());
+    expect(row.querySelector("[data-project-waiting-indicator]")).toBeNull();
+    expect(
+      container.querySelector('[data-project-path="/work/web"] [data-project-waiting-indicator]'),
+    ).not.toBeNull();
   } finally {
     act(() => root.unmount());
     container.remove();

@@ -2244,13 +2244,10 @@
   "Add a note, or send to start…": "メモを追加するか、送信して開始してください…",
   "Add a message, or send…": "メッセージを追加するか送信してください…",
   "Add context, or send to continue…": "コンテキストを追加するか、送信して続行してください…",
-  "Add to message": "メッセージに追加",
   "Upload file": "ファイルをアップロードする",
   "Update this machine’s host to attach files": "ファイルを添付できるようにこのマシンのホストを更新します",
   "{p0} does not support attachments": "{p0} は添付ファイルをサポートしていません",
   "Skills": "スキル",
-  "Choose a skill or type $name": "スキルを選択するか、「$name」と入力します",
-  "Choose a skill or type /name": "スキルを選択するか、/name を入力します",
   "Plan mode": "プランモード",
   "Review a plan before building": "建築前に計画を検討する",
   "Operator": "オペレーター",
@@ -6105,7 +6102,6 @@
   "Show background work": "バックグラウンド作業を表示",
   "Stopping {p0}": "{p0} を停止中",
   "Stop {p0}": "{p0} を停止",
-  "Add files or skills": "ファイルまたはスキルを追加",
   "The last turn failed": "前回のターンは失敗しました",
   "How messaging works": "メッセージ送信の仕組み",
   "Could not complete this action. ": "この操作を完了できませんでした。",
@@ -15780,5 +15776,6 @@
   "Starting a chat…": "チャットを開始中…",
   "Started by another session": "別のセッションが開始",
   "Announcement": "お知らせ",
-  "Critical": "重要"
+  "Critical": "重要",
+  "{p0}, {p1}, waiting": "{p0}、{p1}、待機中"
 }

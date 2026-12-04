@@ -7,10 +7,16 @@ const limit = "You've hit your weekly limit · resets 8am (Europe/Istanbul)";
 const error = (id: string, text = limit): Block => ({ id, role: "system", notice: "error", text });
 
 it("shows one equivalent failure per user attempt without changing stored blocks", () => {
-  const blocks = [user, error("one"), error("two", `${limit} (HTTP 429)`), error("three")];
+  const message = "Could not save conversation";
+  const blocks = [
+    user,
+    error("one", message),
+    error("two", `${message} (HTTP 500)`),
+    error("three", message),
+  ];
   expect(collapseTranscriptErrors(blocks)).toEqual([user, blocks[1]]);
   expect(blocks).toHaveLength(4);
-  expect(blocks[2].text).toBe(`${limit} (HTTP 429)`);
+  expect(blocks[2].text).toBe(`${message} (HTTP 500)`);
 });
 
 it("keeps separate failures and repeated failures in separate attempts", () => {
@@ -20,6 +26,26 @@ it("keeps separate failures and repeated failures in separate attempts", () => {
     error("different", "Could not save conversation"),
     { ...user, id: "retry" },
     error("retry-error"),
+  ];
+  expect(collapseTranscriptErrors(blocks)).toBe(blocks);
+});
+
+it("keeps the latest weekly-limit notice when another attempt hits the same reset", () => {
+  const first = error("one");
+  const retry = { ...user, id: "retry" };
+  const reply: Block = { id: "reply", role: "assistant", text: "Checked the changes." };
+  const latest = error("latest", `${limit} (HTTP 429)`);
+  const blocks = [user, first, retry, error("duplicate"), reply, latest];
+  expect(collapseTranscriptErrors(blocks)).toEqual([user, retry, reply, latest]);
+  expect(blocks).toHaveLength(6);
+});
+
+it("keeps weekly-limit notices from distinct providers even with the same reset text", () => {
+  const blocks: Block[] = [
+    { ...user, turnModel: { harness: "claude", id: "opus", name: "Opus" } },
+    error("one"),
+    { ...user, id: "retry", turnModel: { harness: "codex", id: "gpt", name: "GPT" } },
+    error("two"),
   ];
   expect(collapseTranscriptErrors(blocks)).toBe(blocks);
 });

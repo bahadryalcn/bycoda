@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { errorText } from "../../../shared/lib/errors";
 import { isMissingPathError } from "../model/checkoutSelection";
 import { presentRemoteError } from "../../connections/public/remoteFailure";
@@ -407,7 +408,7 @@ export function WorkingTreeDiff({ cwd, focusPath, focusKind, focusRequest }: Pro
     const onFocus = () => {
       if (!document.hidden) scheduleRun(null);
     };
-    window.addEventListener("focus", onFocus);
+    const stopAppForeground = subscribeAppForeground(onFocus);
     document.addEventListener("visibilitychange", onFocus);
     return () => {
       disposed = true;
@@ -416,7 +417,7 @@ export function WorkingTreeDiff({ cwd, focusPath, focusKind, focusRequest }: Pro
       reprioritizeRef.current = null;
       window.clearTimeout(refreshTimer);
       unsub();
-      window.removeEventListener("focus", onFocus);
+      stopAppForeground();
       document.removeEventListener("visibilitychange", onFocus);
     };
   }, [cwd, focusKind, retry]);

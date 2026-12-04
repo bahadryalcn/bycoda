@@ -17,6 +17,7 @@ import {
 } from "../../../features/sessions/model/sessionWait";
 import {
   liveAgentsFromSessions,
+  waitingProjectPaths,
   withoutSettledAgents,
   type LiveAgent,
 } from "../../../features/sessions/model/liveAgents";
@@ -42,7 +43,7 @@ import { parseRemotePath } from "../../../features/connections/model/remoteProje
 import { remoteExecutionEnvironment } from "../../../features/connections/model/sessionMachineTarget";
 import { isProjectLockedIn } from "../../../features/group-lock/model/lockState";
 import type { useLockSnapshot } from "../../../features/group-lock/hooks/useGroupLock";
-import { liveAgentsEqual } from "../../model/sidebarEquality";
+import { liveAgentsEqual, stringArraysEqual } from "../../model/sidebarEquality";
 import { useWindowLiveAgents } from "../../model/useWindowLiveAgents";
 import { setsEqual } from "../helpers/appHelpers";
 import type { WorkspaceTab } from "../../../features/workspace/model/layout";
@@ -342,20 +343,21 @@ export function useLiveAgentStatus({
     liveAgentsEqual,
   );
   // Settled records live on the Host that owns each session: this computer's or a remote one.
-  const { views: localLifecycle } = useSessionLifecycleList(liveAgentsEnabled);
+  const trackLifecycle = liveAgentsEnabled || windowLiveAgents.some((agent) => agent.waiting);
+  const { views: localLifecycle } = useSessionLifecycleList(trackLifecycle);
   const remoteMachineIds = [
     ...new Set(windowLiveAgents.flatMap((agent) => remoteLifecycleMachine(agent.cwd) ?? [])),
   ].sort();
   const { lists: remoteLifecycle } = useRemoteSessionLifecycleLists(
-    liveAgentsEnabled && remoteMachineIds.length ? JSON.stringify(remoteMachineIds) : "",
+    trackLifecycle && remoteMachineIds.length ? JSON.stringify(remoteMachineIds) : "",
   );
   // Another window keeps advertising a conversation it still holds after this one deleted it.
   const deletedRevision = useSyncExternalStore(
     subscribeDeletedSessions,
     getDeletedSessionsRevision,
   );
-  const liveAgents = useMemo(() => {
-    if (!liveAgentsEnabled) return [];
+  const visibleAgents = useMemo(() => {
+    if (!trackLifecycle) return [];
     const unlocked = windowLiveAgents.filter(
       (agent) => !isProjectLockedIn(lockSnapshot, agent.cwd) && !isSessionDeleted(agent.id),
     );
@@ -369,10 +371,25 @@ export function useLiveAgentStatus({
   }, [
     windowLiveAgents,
     lockSnapshot,
-    liveAgentsEnabled,
+    trackLifecycle,
     localLifecycle,
     remoteLifecycle,
     deletedRevision,
   ]);
-  return { nextLiveAgents, liveAgents, otherWindowAgents, ownedLiveSessionKeys, sessionWaits };
+  const liveAgents = useMemo(
+    () => (liveAgentsEnabled ? visibleAgents : []),
+    [liveAgentsEnabled, visibleAgents],
+  );
+  const waitingPaths = useStableState(
+    useMemo(() => waitingProjectPaths(visibleAgents), [visibleAgents]),
+    stringArraysEqual,
+  );
+  return {
+    nextLiveAgents,
+    liveAgents,
+    otherWindowAgents,
+    ownedLiveSessionKeys,
+    sessionWaits,
+    waitingPaths,
+  };
 }

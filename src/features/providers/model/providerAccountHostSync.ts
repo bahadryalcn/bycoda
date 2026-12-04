@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import {
   duplicateAccountSignIns,
   identityKey,
@@ -244,14 +245,14 @@ export function startProviderAccountHostSync(): () => void {
     push();
   });
   document.addEventListener("visibilitychange", catchUp);
-  window.addEventListener("focus", catchUp);
+  const stopAppForeground = subscribeAppForeground(catchUp);
   plan();
   return () => {
     stopped = true;
     retry.stop();
     clearTimeout(timer);
     document.removeEventListener("visibilitychange", catchUp);
-    window.removeEventListener("focus", catchUp);
+    stopAppForeground();
     unsubscribe();
   };
 }

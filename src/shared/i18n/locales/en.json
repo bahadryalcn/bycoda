@@ -2630,13 +2630,10 @@
   "Add a note, or send to start…": "Add a note, or send to start…",
   "Add a message, or send…": "Add a message, or send…",
   "Add context, or send to continue…": "Add context, or send to continue…",
-  "Add to message": "Add to message",
   "Upload file": "Upload file",
   "Update this machine’s host to attach files": "Update this machine’s host to attach files",
   "{p0} does not support attachments": "{p0} does not support attachments",
   "Skills": "Skills",
-  "Choose a skill or type $name": "Choose a skill or type $name",
-  "Choose a skill or type /name": "Choose a skill or type /name",
   "Plan mode": "Plan mode",
   "Review a plan before building": "Review a plan before building",
   "Operator": "Operator",
@@ -6978,7 +6975,6 @@
   "Show background work": "Show background work",
   "Stopping {p0}": "Stopping {p0}",
   "Stop {p0}": "Stop {p0}",
-  "Add files or skills": "Add files or skills",
   "The last turn failed": "The last turn failed",
   "How messaging works": "How messaging works",
   "Could not complete this action. ": "Could not complete this action. ",
@@ -15780,5 +15776,6 @@
   "Starting a chat…": "Starting a chat…",
   "Started by another session": "Started by another session",
   "Announcement": "Announcement",
-  "Critical": "Critical"
+  "Critical": "Critical",
+  "{p0}, {p1}, waiting": "{p0}, {p1}, waiting"
 }

@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
@@ -52,10 +53,10 @@ export function LocalHostUpdateNotice() {
     };
     void loadCompatibility();
     const onFocus = () => void loadCompatibility();
-    window.addEventListener("focus", onFocus);
+    const stopAppForeground = subscribeAppForeground(onFocus);
     return () => {
       cancelled = true;
-      window.removeEventListener("focus", onFocus);
+      stopAppForeground();
     };
   }, [status?.installed, status?.bundled]);
   const notice = localHostNotice(status, compatibility);

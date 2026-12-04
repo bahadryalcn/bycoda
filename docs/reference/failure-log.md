@@ -103,6 +103,14 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## Tests
 
+### A browser assertion expected icon metadata on a glyph
+
+- **What happened:** The compact project button showed its waiting clock, but a
+  test looked for `data-icon` on the shared `Clock` SVG.
+- **Rule:** Assert the control's accessible state. When a test also needs to
+  verify the glyph, use its rendered selector unless the caller supplies explicit
+  metadata.
+
 ### Settings layout sweep timed out
 
 - **What happened:** The row wrapping test sent two Playwright calls for each
@@ -272,6 +280,11 @@ comparing bounding boxes.
   with the call that started it. A UI test also waits for a control that appears
   only after a Host read resolves before it looks the control up. Do not fix
   these races with sleeps or longer timeouts.
+
+Host startup rejection and Stop tests can exceed the default polling window
+while checkpoint work settles. Use `engine.waitForRun` with the accepted run
+ID before checking the settled status or transcript. Keep assertions about
+immediate command acceptance before releasing any held startup work.
 
 ### Repeated full local runs
 

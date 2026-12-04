@@ -9,6 +9,7 @@ import * as accounts from "./providers/provider-accounts";
 import { withMachineSkillPolicy, type HostProvider } from "./providers/providers";
 import { HostEngine, parseCommand } from "./engine";
 import { HostStore } from "./store";
+import { CLAUDE_WORKSPACE_GLOB } from "../src/shared/model/sessionApprovalGrant";
 import { cleanups, managedHistory, setup } from "./engine-support/engine.test-support";
 
 it.each([
@@ -575,16 +576,15 @@ it("surfaces provider startup rejection as a failed turn outside folded activity
   provider.send = vi.fn(async () => {
     throw new Error("thread test already has an active writer");
   });
-  await engine.command({
+  const receipt = await engine.command({
     type: "send",
     commandId: "writer-conflict",
     sessionId: id,
     text: "Continue",
   });
-  await vi.waitFor(async () =>
-    expect((await store.session(id)).session.blocks.at(-1)?.notice).toBe("error"),
-  );
+  await engine.waitForRun(id, receipt.runId);
   const session = (await store.session(id)).session;
+  expect(session.blocks.at(-1)?.notice).toBe("error");
   expect(sessionIssue(session)).toBe("failed");
   expect(isNoticeBlock(session.blocks.at(-1)!)).toBe(true);
   expect(isActivityBlock(session.blocks.at(-1)!)).toBe(false);
@@ -1951,9 +1951,8 @@ it("acknowledges Stop during turn startup at once and settles without scanning t
       runId: started.runId,
     });
     releasePreparation();
-    await vi.waitFor(async () =>
-      expect((await store.session(started.sessionId)).status).toBe("idle"),
-    );
+    await engine.waitForRun(started.sessionId, started.runId);
+    expect((await store.session(started.sessionId)).status).toBe("idle");
     expect(provider.send).not.toHaveBeenCalled();
     // The provider never ran, so the turn is recorded untouched: no second scan holds the settle.
     expect(finish).toHaveBeenCalledTimes(1);
@@ -2694,7 +2693,103 @@ describe("Host writer transfer after settled task review", () => {
 });
 
 describe("managed turn boundaries", () => {
-  it("uses successful post-write Codex proof without late pre-edit capture", async () => {
+  it("waits for queued pre-edit capture before reusing a Claude workspace approval", async () => {
+    const { engine, store, provider, turns, id, directory, waitForTurnStart } = await setup("claude");
+    const path = join(directory, "edit.txt");
+    writeFileSync(path, "before\n");
+    const history = (
+      engine.checkpoints as unknown as {
+        fileHistory: { claimProof: () => Promise<void> };
+      }
+    ).fileHistory;
+    const proofStarted = Promise.withResolvers<void>();
+    const releaseProof = Promise.withResolvers<void>();
+    vi.spyOn(history, "claimProof").mockImplementationOnce(() => {
+      proofStarted.resolve();
+      return releaseProof.promise;
+    });
+    const prepare = engine.checkpoints.prepareFilesTurn.bind(engine.checkpoints);
+    let captured: string | undefined;
+    vi.spyOn(engine.checkpoints, "prepareFilesTurn").mockImplementation(async (...args) => {
+      await prepare(...args);
+      captured = readFileSync(path, "utf8");
+    });
+    vi.mocked(provider.approve).mockImplementation((_id, requestId) => {
+      if (requestId === 2) writeFileSync(path, "after\n");
+      return true;
+    });
+    const { runId } = await engine.command({
+      type: "send",
+      commandId: "queued-edit",
+      sessionId: id,
+      text: "Edit a file",
+    });
+    await waitForTurnStart();
+    const { onEvent } = turns[0].input;
+    const first = "7e1c4dc0-6f53-4a8c-b8d8-000000000001";
+    const second = "7e1c4dc0-6f53-4a8c-b8d8-000000000002";
+    onEvent({
+      type: "approval.requested",
+      requestId: 1,
+      occurrenceId: first,
+      title: "Allow workspace edit?",
+      sessionApprovalScope: CLAUDE_WORKSPACE_GLOB,
+    });
+    await engine.command({
+      type: "approve",
+      commandId: "allow-workspace-edit",
+      sessionId: id,
+      runId,
+      requestId: 1,
+      approvalOccurrenceId: first,
+      decision: "allow",
+      allowForSession: true,
+    });
+    await vi.waitFor(() => expect(provider.approve).toHaveBeenCalledTimes(1));
+    try {
+      onEvent({
+        type: "tool.updated",
+        callId: "earlier-edit",
+        kind: "write",
+        status: "completed",
+        fileChanges: [{ path: "earlier.txt", kind: "add", contents: "earlier\n" }],
+      });
+      await proofStarted.promise;
+      onEvent({
+        type: "tool.started",
+        callId: "queued-edit",
+        kind: "write",
+        paths: ["edit.txt"],
+        title: "Edit edit.txt",
+      });
+      onEvent({
+        type: "approval.requested",
+        requestId: 2,
+        occurrenceId: second,
+        callId: "queued-edit",
+        title: "Allow edit?",
+        sessionApprovalScope: CLAUDE_WORKSPACE_GLOB,
+      });
+      const writer = vi.fn();
+      const unrelatedWrite = store.db.scope(writer);
+      void unrelatedWrite.catch(() => undefined);
+      await vi.waitFor(() => expect(writer).toHaveBeenCalledOnce());
+      await unrelatedWrite;
+      expect(captured).toBeUndefined();
+      expect(provider.approve).toHaveBeenCalledTimes(1);
+    } finally {
+      releaseProof.resolve();
+    }
+    await vi.waitFor(() =>
+      expect(provider.approve).toHaveBeenLastCalledWith(id, 2, "allow", second, CLAUDE_WORKSPACE_GLOB),
+    );
+    expect(captured).toBe("before\n");
+    expect(readFileSync(path, "utf8")).toBe("after\n");
+    turns[0].finish();
+    await engine.waitForRun(id, runId);
+  });
+
+  it("records post-write Codex proof without holding the SQLite writer or capturing a late baseline", async () => {
     const { engine, store, id, directory, turns, waitForTurnStart } = await setup();
     const cwd = join(directory, "proof-repo");
     mkdirSync(cwd);
@@ -2712,6 +2807,13 @@ describe("managed turn boundaries", () => {
     );
     const prepare = vi.spyOn(engine.checkpoints, "prepareFilesTurn");
     const legacyClaim = vi.spyOn(engine.checkpoints, "claim");
+    const proofStarted = Promise.withResolvers<void>();
+    const releaseProof = Promise.withResolvers<void>();
+    const claimProof = engine.checkpoints.claimFilesProof.bind(engine.checkpoints);
+    vi.spyOn(engine.checkpoints, "claimFilesProof").mockImplementationOnce(async (...args) => {
+      proofStarted.resolve();
+      await Promise.all([claimProof(...args), releaseProof.promise]);
+    });
     const receipt = await engine.command({
       type: "send",
       commandId: "proof-message",
@@ -2766,6 +2868,19 @@ describe("managed turn boundaries", () => {
       status: "failed",
       fileChanges: [],
     });
+    try {
+      await proofStarted.promise;
+      // This writer must finish while the proof is still waiting on filesystem work.
+      let wrote = false;
+      const write = store.db.scope(() => {
+        wrote = true;
+      });
+      void write.catch(() => undefined);
+      await vi.waitFor(() => expect(wrote).toBe(true));
+      await write;
+    } finally {
+      releaseProof.resolve();
+    }
     turns[0].finish();
     await engine.waitForRun(id, receipt.runId);
     expect(prepare).not.toHaveBeenCalled();

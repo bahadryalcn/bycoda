@@ -3,6 +3,7 @@ import { invokeHostRequest } from "./tracedInvoke";
 import { withAccountTunnelRecovery } from "./accountTunnelRecovery";
 import {
   foregroundPollsVisible,
+  subscribeAppForeground,
   startForegroundPolling,
 } from "../../../shared/lib/foregroundPolling";
 import {
@@ -1385,12 +1386,12 @@ function startMachineInventory() {
     if (!inventoryPending && !document.hidden) refreshMachineInventory(false);
   };
   window.addEventListener(CHANGE, onChange);
-  window.addEventListener("focus", wake);
+  const stopAppForeground = subscribeAppForeground(wake);
   window.addEventListener("online", wake);
   document.addEventListener("visibilitychange", wake);
   stopInventoryWindowListeners = () => {
     window.removeEventListener(CHANGE, onChange);
-    window.removeEventListener("focus", wake);
+    stopAppForeground();
     window.removeEventListener("online", wake);
     document.removeEventListener("visibilitychange", wake);
   };

@@ -349,7 +349,8 @@ appears in the tooltip. In a narrow chat pane, the model, access, mode and Add
 controls sit close together beside the send controls when there is room.
 
 When a usage limit stops a conversation, use **Switch account**, **Switch model**
-or the reset controls in its usage-limit notice. The generic failed-turn Retry
+or the reset controls in its usage-limit notice. Repeated weekly-limit failures
+with the same reset time show the latest notice. The generic failed-turn Retry
 stays hidden while this notice is active. Repeated reports of the same Claude
 failure within one submitted attempt appear once; separate attempts keep their
 own errors in the conversation history.

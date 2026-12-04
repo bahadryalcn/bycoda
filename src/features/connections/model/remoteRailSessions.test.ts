@@ -106,7 +106,7 @@ it("clears a question answered on another device before the tab reads its transc
   expect(withListedInput([asked], inputs, [{ ...tab, busy: false }])).toEqual([]);
 });
 
-it("lists this computer's asking sessions without a tab as local rows", () => {
+it("lists this computer's asking and waiting sessions without a tab as local rows", () => {
   const local = (session: Partial<HostSessionSummary> & { id: string }, fresh = true) => ({
     ...listed({ status: "running", needsInput: true, inputKind: "question", ...session }),
     project: "C:/shop",
@@ -117,12 +117,20 @@ it("lists this computer's asking sessions without a tab as local rows", () => {
       local({ id: "asking" }),
       local({ id: "open" }),
       local({ id: "working", needsInput: false, inputKind: undefined }),
+      local({
+        id: "waiting",
+        needsInput: false,
+        waiting: { kind: "delegated", count: 2, since: 1 },
+      }),
       local({ id: "archived", archived: true }),
       local({ id: "cached" }, false),
     ],
     new Set(["open"]),
   );
-  expect(agents).toMatchObject([{ id: "asking", cwd: "C:/shop", inputKind: "question" }]);
+  expect(agents).toMatchObject([
+    { id: "asking", cwd: "C:/shop", inputKind: "question" },
+    { id: "waiting", cwd: "C:/shop", waiting: { kind: "delegated", count: 2 } },
+  ]);
   expect(agents[0].listedRemote).toBeUndefined();
 });
 

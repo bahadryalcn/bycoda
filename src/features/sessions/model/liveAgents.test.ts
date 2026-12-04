@@ -3,6 +3,7 @@ import {
   formatLiveElapsed,
   formatLiveMinutes,
   liveAgentsFromSessions,
+  waitingProjectPaths,
   withoutSettledAgents,
   workingProjectPaths,
   type LiveAgent,
@@ -65,6 +66,24 @@ it("marks local and adopted host projects working and clears completed turns", (
       ]),
     ),
   ).toEqual([]);
+});
+
+it("keeps projects whose chats wait on delegated tasks in sight without calling them working", () => {
+  const parent = chat("/waiting", { id: "parent" });
+  const held = chat("/both", { id: "held" });
+  const working = chat("/both", { id: "working", busy: true });
+  const delegated: SessionWait = { kind: "delegated", count: 3, since: 1_000 };
+  const waits = new Map([
+    ["parent", delegated],
+    ["held", delegated],
+  ]);
+  const agents = liveAgentsFromSessions([parent, held, working], new Set(), waits);
+  expect(workingProjectPaths(agents)).toEqual(["/both"]);
+  expect(waitingProjectPaths(agents)).toEqual(["/waiting", "/both"]);
+  expect(waitingProjectPaths(agents.map((agent) => ({ ...agent, done: true })))).toEqual([]);
+  expect(waitingProjectPaths(agents.map((agent) => ({ ...agent, needsApproval: true })))).toEqual(
+    [],
+  );
 });
 
 describe("liveAgentsFromSessions", () => {

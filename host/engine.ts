@@ -761,6 +761,7 @@ type ActiveHostTurn = {
   authorityGeneration?: number;
   approvalCwd?: string;
   grantableApprovals?: Set<string>;
+  filePreparation?: Promise<void>;
   resumeAtReset?: boolean;
   managedTurns: ManagedTurnBoundary[];
   filesTurn: boolean;
@@ -2359,48 +2360,46 @@ export class HostEngine {
   }
 
   private async flush(id: string): Promise<void> {
-    return this.store.db.scope(() =>
-      this.operations.run(id, async () => {
-        const live = this.live.get(id);
-        if (!live) return;
-        clearTimeout(live.timer);
-        live.timer = undefined;
-        if (!live.events.length) {
-          if (live.volatile) await this.publishLiveOutput(id, live);
-          return;
-        }
-        const events = live.events;
-        const deferred = events.every((event) => BATCHED.has(event.type));
-        // Only batched streaming deltas may wait for the store checkpoint; a batch
-        // holding anything else (tool start, approval, question, ...) is written now.
-        try {
-          live.value = await this.save(
-            live.value,
-            { type: "events", events },
-            deferred,
-            live.blockChanges,
-            !deferred,
-          );
-        } catch (error) {
-          if (!(error instanceof SessionRevisionConflictError)) throw error;
-          const written = await resolveRevisionConflict(
-            live,
-            await this.store.session(id),
-            dirname(this.store.attachmentDir),
-            (value, event) => this.save(value, event, false, undefined, true),
-          );
-          const original = this.running.get(id);
-          if (written || !original) return;
-          // The preserved batch is missing from the transcript: the turn ends interrupted.
-          original.persistenceFailed = true;
-          void this.retainTurnFailure(id, original, error).catch(() => {});
-          return;
-        }
-        live.events = [];
-        live.blockChanges = new Map();
-        live.volatile = false;
-      }),
-    );
+    return this.sessionScope(id, async () => {
+      const live = this.live.get(id);
+      if (!live) return;
+      clearTimeout(live.timer);
+      live.timer = undefined;
+      if (!live.events.length) {
+        if (live.volatile) await this.publishLiveOutput(id, live);
+        return;
+      }
+      const events = live.events;
+      const deferred = events.every((event) => BATCHED.has(event.type));
+      // Only batched streaming deltas may wait for the store checkpoint; a batch
+      // holding anything else (tool start, approval, question, ...) is written now.
+      try {
+        live.value = await this.save(
+          live.value,
+          { type: "events", events },
+          deferred,
+          live.blockChanges,
+          !deferred,
+        );
+      } catch (error) {
+        if (!(error instanceof SessionRevisionConflictError)) throw error;
+        const written = await resolveRevisionConflict(
+          live,
+          await this.store.session(id),
+          dirname(this.store.attachmentDir),
+          (value, event) => this.save(value, event, false, undefined, true),
+        );
+        const original = this.running.get(id);
+        if (written || !original) return;
+        // The preserved batch is missing from the transcript: the turn ends interrupted.
+        original.persistenceFailed = true;
+        void this.retainTurnFailure(id, original, error).catch(() => {});
+        return;
+      }
+      live.events = [];
+      live.blockChanges = new Map();
+      live.volatile = false;
+    });
   }
 
   /**
@@ -2700,24 +2699,10 @@ export class HostEngine {
       typeof raw === "object" && raw !== null && "sessionId" in raw
         ? String(raw.sessionId)
         : `create:${typeof raw === "object" && raw !== null && "commandId" in raw ? raw.commandId : newRequestId()}`;
-    // Every command keeps the engine's writer-then-session lock order. Events take both
-    // the same way, so the reverse order would make the two wait for each other.
-    // A command never waits for a busy session while owning the writer: a busy session
-    // releases the untouched scope, waits, and admits again. So an owner can also revoke
-    // the durable grant of guarded work while an earlier session operation is pending.
-    // Nested same-session calls remain reentrant inside their existing owner.
-    // `work` enters the session operation first, so it starts at once when idle.
-    const admittedScope = async (work: () => Promise<CommandReceipt>) => {
-      for (;;) {
-        const admitted = await this.store.db.scope(() =>
-          this.operations.idle(operationKey) ? work().then((receipt) => ({ receipt })) : undefined,
-        );
-        if (admitted) return admitted.receipt;
-        await this.operations.drain(operationKey);
-      }
-    };
-    return admittedScope(() =>
-      this.operations.run(operationKey, async () => {
+    return this.sessionScope(
+      operationKey,
+      // An owner can revoke a durable grant while an earlier session operation is pending.
+      async () => {
         if (admission && !stopping)
           await admission.check({
             phase: "command",
@@ -4045,7 +4030,11 @@ export class HostEngine {
                     decision: command.decision,
                   }),
                 };
-                effect = () => {
+                effect = async () => {
+                  if (command.decision === "allow" && active.filePreparation) {
+                    await active.filePreparation;
+                    await this.store.assertAuthority(command.sessionId, authorityGeneration);
+                  }
                   const current = this.live.get(command.sessionId);
                   const requests = current?.value.session.blocks.filter(
                     (block) =>
@@ -4258,7 +4247,7 @@ export class HostEngine {
           );
         }
         return receipt;
-      }),
+      },
     );
   }
 
@@ -5835,7 +5824,7 @@ export class HostEngine {
               markHint();
               endOperatorRun(this.store, session.id, runId);
               active.ending = true;
-              await this.store.db.scope(() => this.operations.run(session.id, acceptReplay));
+              await this.sessionScope(session.id, acceptReplay, true);
             }
           }
         } catch (reason) {
@@ -5953,8 +5942,9 @@ export class HostEngine {
             .finish(session.id, session.cwd, runId!)
             .catch((reason) => console.warn("Workspace checkpoint failed", reason));
         }
-        await this.store.db.scope(() =>
-          this.operations.enqueue(session.id, async () => {
+        await this.sessionScope(
+          session.id,
+          async () => {
             await this.flush(session.id);
             if (this.running.get(session.id) === active) this.live.delete(session.id);
             const latest = await this.store.session(session.id);
@@ -6061,7 +6051,9 @@ export class HostEngine {
                 this.running.delete(session.id);
               }
             }
-          }),
+          },
+          // Persist earlier provider events before clearing their live state.
+          true,
         );
         // The run itself ends only once its file history is complete.
         await fileHistoryCapture;
@@ -6105,14 +6097,17 @@ export class HostEngine {
     void active.done.catch(() => {});
   }
 
+  /** The writer scope for one session's work, never held while that session is busy. */
+  private sessionScope<T>(id: string, work: () => T | Promise<T>, queued = false): Promise<T> {
+    return this.operations.admit(id, (scoped) => this.store.db.scope(scoped), work, queued);
+  }
+
   private queueEvent(id: string, work: () => Promise<void>, original: ActiveHostTurn): void {
-    void this.store.db
-      .scope(() => this.operations.enqueue(id, work))
-      .catch(async (error) => {
-        original.persistenceFailed = true;
-        console.error("Session event persistence failed:", error);
-        await this.retainTurnFailure(id, original, error);
-      });
+    void this.sessionScope(id, work, true).catch(async (error) => {
+      original.persistenceFailed = true;
+      console.error("Session event persistence failed:", error);
+      await this.retainTurnFailure(id, original, error);
+    });
   }
 
   private event(
@@ -6120,10 +6115,11 @@ export class HostEngine {
     runId: string,
     event: HarnessEvent,
     before?: () => Promise<void>,
+    observedAt = Date.now(),
   ): void {
     const original = this.running.get(id);
     if (!original || original.runId !== runId) return;
-    if (this.pendingEvents.add(id, { runId, event, observedAt: Date.now(), before }))
+    if (this.pendingEvents.add(id, { runId, event, observedAt, before }))
       this.queueEvent(id, () => this.drainEvents(id), original);
   }
 
@@ -6159,41 +6155,12 @@ export class HostEngine {
     const live = this.live.get(id);
     if (!live || live.value.runId !== runId || live.value.status !== "running") return;
     await this.store.assertAuthority(id, live.value.authorityGeneration);
-    if (
-      event.type === "tool.started" &&
-      event.fileChanges === undefined &&
-      isEditTool(event.kind, event.title, event.preview)
-    ) {
-      const paths = [...(event.paths ?? []), ...(event.preview?.path ? [event.preview.path] : [])];
-      if (paths.length)
-        await this.checkpoints
-          .prepareFilesTurn(id, live.value.session.cwd, runId, paths)
-          .catch((error) => console.warn("File history edit preparation failed", error));
-    }
-    if (
-      event.type === "tool.updated" &&
-      (event.status === "completed" || event.status === "success") &&
-      (event.fileChanges !== undefined || isEditTool(event.kind, event.title, event.preview))
-    ) {
-      if (event.fileChanges !== undefined) {
-        await this.checkpoints
-          .claimFilesProof(id, live.value.session.cwd, runId, event.callId, event.fileChanges)
-          .catch((error) => console.warn("File history provider proof failed", error));
-      } else {
-        const paths = [
-          ...(event.paths ?? []),
-          ...(event.preview?.path ? [event.preview.path] : []),
-        ];
-        if (paths.length)
-          void this.checkpoints
-            .claim(id, live.value.session.cwd, runId, paths)
-            .catch((error) => console.warn("Checkpoint tool attribution failed", error));
-      }
-    }
+    this.captureEventFiles(id, live.value.session.cwd, runId, event);
     const automaticApproval =
       event.type === "approval.requested"
-        ? await this.sessionToolApproval(live.value, event)
+        ? await this.sessionToolApproval(live.value, event, observedAt)
         : undefined;
+    if (automaticApproval === "deferred") return;
     if (event.type === "approval.requested" && event.sessionApprovalScope && !automaticApproval) {
       if (
         !event.occurrenceId ||
@@ -6272,10 +6239,56 @@ export class HostEngine {
     else this.scheduleFlush(id, runId);
   }
 
+  // The checkpoint queue owns evidence and serializes it with finish/revert. Enqueue
+  // before persisting the event, then let the file reads run without a database owner.
+  private captureEventFiles(id: string, cwd: string, runId: string, event: HarnessEvent): void {
+    if (
+      event.type === "tool.started" &&
+      event.fileChanges === undefined &&
+      isEditTool(event.kind, event.title, event.preview)
+    ) {
+      const paths = [...(event.paths ?? []), ...(event.preview?.path ? [event.preview.path] : [])];
+      const active = this.running.get(id);
+      if (paths.length && active?.runId === runId) {
+        const preparation = this.store.db
+          .outsideScope(() => this.checkpoints.prepareFilesTurn(id, cwd, runId, paths))
+          .catch((error) => console.warn("File history edit preparation failed", error))
+          .finally(() => {
+            if (active.filePreparation === preparation) active.filePreparation = undefined;
+          });
+        active.filePreparation = preparation;
+      }
+    }
+    if (
+      event.type === "tool.updated" &&
+      (event.status === "completed" || event.status === "success") &&
+      (event.fileChanges !== undefined || isEditTool(event.kind, event.title, event.preview))
+    ) {
+      if (event.fileChanges !== undefined) {
+        const changes = event.fileChanges;
+        void this.store.db
+          .outsideScope(() =>
+            this.checkpoints.claimFilesProof(id, cwd, runId, event.callId, changes),
+          )
+          .catch((error) => console.warn("File history provider proof failed", error));
+      } else {
+        const paths = [
+          ...(event.paths ?? []),
+          ...(event.preview?.path ? [event.preview.path] : []),
+        ];
+        if (paths.length)
+          void this.store.db
+            .outsideScope(() => this.checkpoints.claim(id, cwd, runId, paths))
+            .catch((error) => console.warn("Checkpoint tool attribution failed", error));
+      }
+    }
+  }
+
   private async sessionToolApproval(
     value: HostSession,
     event: Extract<HarnessEvent, { type: "approval.requested" }>,
-  ): Promise<Extract<HarnessEvent, { type: "approval.resolved" }> | undefined> {
+    observedAt: number,
+  ): Promise<Extract<HarnessEvent, { type: "approval.resolved" }> | "deferred" | undefined> {
     const id = value.session.id;
     const active = this.running.get(id);
     const occurrence = event.occurrenceId;
@@ -6298,6 +6311,16 @@ export class HostEngine {
     if (!this.sessionApprovalGrants.allows(id, owner, CLAUDE_WORKSPACE_GLOB)) {
       (active.grantableApprovals ??= new Set()).add(occurrence);
       return undefined;
+    }
+    const preparation = active.filePreparation;
+    if (preparation) {
+      // Pause this approval outside the writer, then recheck the original run and grant.
+      this.store.db.outsideScope(() => {
+        void preparation
+          .then(() => this.event(id, active.runId, event, undefined, observedAt))
+          .catch((error) => console.warn("Could not resume deferred tool approval", error));
+      });
+      return "deferred";
     }
     // Use the same scheduling, authority and original-provider checks as an explicit approval.
     try {

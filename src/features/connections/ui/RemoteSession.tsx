@@ -30,6 +30,8 @@ import {
   saveHostSessionBinding,
 } from "../model/sessionExecutionBinding";
 import { applyStreamSync, providerSteerCapability } from "../model/protocol";
+import { RemoteSessionStream } from "../model/remoteSessionStream";
+import { useRemotePaneOverrides } from "./useRemotePaneOverrides";
 import { useHostSessionBinding } from "../model/useHostSessionBinding";
 import { isLocalProjectCwd } from "../model/localHostState";
 import { mergePreviewBlocks } from "../model/mergePreviewBlocks";
@@ -693,12 +695,21 @@ function ConnectedRemoteSession({
       ? localSessionPagePreview(shell.id, owner)?.page
       : undefined,
   );
-  const [snapshot, setSnapshot] = useState<HostSession | undefined>(() =>
-    sessionId
-      ? (cachedSessionSnapshots.get(snapshotKey(machine.id, sessionId)) ??
-        (initialPage as HostSession | undefined))
-      : undefined,
+  const [sessionStream] = useState(
+    () =>
+      new RemoteSessionStream(
+        sessionId
+          ? (cachedSessionSnapshots.get(snapshotKey(machine.id, sessionId)) ??
+              (initialPage as HostSession | undefined))
+          : undefined,
+      ),
   );
+  const snapshot = useSyncExternalStore(
+    sessionStream.subscribePane,
+    sessionStream.getPane,
+    sessionStream.getPane,
+  );
+  const setSnapshot = sessionStream.replace;
   const [pageCacheOnly, setPageCacheOnly] = useState(!!initialPage);
   const diskPage = useRef<HostSession | undefined>(initialPage as HostSession | undefined);
   const [remoteDeleted, setRemoteDeleted] = useState(false);
@@ -708,14 +719,24 @@ function ConnectedRemoteSession({
     !sessionId ? { phase: "empty" } : snapshot ? { phase: "refreshing" } : { phase: "loading" },
   );
   const remoteDataStateRef = useRef(remoteDataState);
-  remoteDataStateRef.current = remoteDataState;
   const contentRefreshInFlight = useRef(false);
   const publishRemoteDataState = (next: RemoteDataState) => {
     remoteDataStateRef.current = next;
     setRemoteDataState(next);
   };
-  const snapshotRef = useRef(snapshot);
-  snapshotRef.current = snapshot;
+  const markContentVerified = (next: HostSession | undefined, updatedAt?: number) => {
+    const phase = next?.session.blocks.length ? "ready" : "empty";
+    const verified = { phase, updatedAt } as const;
+    // Healthy text frames refresh the receipt time without updating the notice.
+    const previous = remoteDataStateRef.current;
+    if (
+      previous.phase !== phase ||
+      previous.error ||
+      Boolean(previous.updatedAt) !== Boolean(updatedAt)
+    )
+      publishRemoteDataState(verified);
+    else remoteDataStateRef.current = verified;
+  };
   const [remoteHistoryLoading, setRemoteHistoryLoading] = useState(false);
   const [remoteHistoryError, setRemoteHistoryError] = useState("");
   const historyPageRequest = useRef<{
@@ -730,7 +751,7 @@ function ConnectedRemoteSession({
     contentRefreshInFlight.current = true;
     const current = remoteDataStateRef.current;
     publishRemoteDataState({
-      phase: snapshotRef.current || current.updatedAt ? "refreshing" : "loading",
+      phase: sessionStream.current || current.updatedAt ? "refreshing" : "loading",
       error: isTransientTransportError(current.error) ? current.error : undefined,
       updatedAt: current.updatedAt,
     });
@@ -745,14 +766,13 @@ function ConnectedRemoteSession({
     sessionId,
     shellId: shell.id,
     owner,
-    hasSnapshot: () => !!snapshotRef.current,
+    hasSnapshot: () => !!sessionStream.current,
     isDeleted: () => bindingGen.currentDeleted(),
     restore: (cached) => {
       // The disk projection has a clipped block window. Only a live owner read
       // can be the baseline of a delta.
       forceTailRead.current = true;
       diskPage.current = cached;
-      snapshotRef.current = cached;
       setSnapshot(cached);
       setPageCacheOnly(true);
       publishRemoteDataState({ phase: "refreshing" });
@@ -1155,17 +1175,17 @@ function ConnectedRemoteSession({
               sessions: [
                 {
                   sessionId,
-                  revision: snapshotRef.current?.revision ?? 0,
-                  sourceEpoch: snapshotRef.current?.sourceEpoch,
+                  revision: sessionStream.current?.revision ?? 0,
+                  sourceEpoch: sessionStream.current?.sourceEpoch,
                 },
               ],
               inlineSync:
                 visibleRef.current &&
                 !document.hidden &&
                 host.capabilities.includes("machine.changes.inlineSync") &&
-                !!snapshotRef.current &&
-                !snapshotRef.current.history &&
-                !snapshotRef.current.historyLoading,
+                !!sessionStream.current &&
+                !sessionStream.current.history &&
+                !sessionStream.current.historyLoading,
             }),
             async (changes, application) => {
               if (stale() || application?.isCurrent() === false) return;
@@ -1174,9 +1194,10 @@ function ConnectedRemoteSession({
               const hint = changes.sessions.find((entry) => entry.sessionId === sessionId);
               const sourceChanged =
                 !!hint?.sourceEpoch &&
-                !!snapshotRef.current &&
-                hint.sourceEpoch !== snapshotRef.current.sourceEpoch;
+                !!sessionStream.current &&
+                hint.sourceEpoch !== sessionStream.current.sourceEpoch;
               if (hint?.deleted) {
+                sessionStream.invalidate();
                 deletedOnHost = true;
                 bindingGen.markDeleted(bindingKey);
                 clearTimeout(timer);
@@ -1192,13 +1213,13 @@ function ConnectedRemoteSession({
                 ownerResetGeneration++;
                 forceTailRead.current = true;
                 historyPageRequest.current = null;
-                snapshotRef.current = undefined;
+                sessionStream.invalidate();
                 cachedSessionSnapshots.delete(snapshotKey(machine.id, sessionId));
                 await deleteRemotePageCache({ environmentId: machine.environmentId, sessionId });
                 if (stale() || application?.isCurrent() === false) return;
                 setRemoteHistoryLoading(false);
               }
-              const current = snapshotRef.current;
+              const current = sessionStream.current;
               if (
                 !changes.reset &&
                 !sourceChanged &&
@@ -1232,21 +1253,30 @@ function ConnectedRemoteSession({
                     )
                       throw new Error("Inline sync does not match this host session");
                     observeRemoteApprovalResolutions(shell.id, current, next);
-                    snapshotRef.current = next;
-                    setSnapshot(next);
-                    rememberSessionSnapshot(
-                      snapshotKey(machine.id, sessionId),
-                      next,
-                      machine.environmentId,
-                    );
-                    onSnapshot?.(shell.id, next);
-                    setOnline(true);
-                    reportRemoteMachineStatus(machine.id, true);
-                    publishRemoteDataState({
-                      phase: next.session.blocks.length ? "ready" : "empty",
-                      updatedAt: Date.now(),
+                    sessionStream.stage(next, hint.sync.blocks, (published) => {
+                      if (stale()) return false;
+                      try {
+                        onSnapshot?.(shell.id, published);
+                      } catch {
+                        // A rejected owner projection needs a fresh read, not another inline delta.
+                        sessionStream.invalidate();
+                        forceTailRead.current = true;
+                        void poll();
+                        return false;
+                      }
+                      rememberSessionSnapshot(
+                        snapshotKey(machine.id, sessionId),
+                        published,
+                        machine.environmentId,
+                      );
+                      setOnline(true);
+                      reportRemoteMachineStatus(machine.id, true);
+                      markContentVerified(published, Date.now());
+                      return true;
                     });
-                    return { appliedRevision: next.revision };
+                    return sessionStream.current === next
+                      ? { appliedRevision: next.revision }
+                      : { deferred: true as const };
                   } catch {
                     /* A history/window mismatch uses the normal sync path. */
                   }
@@ -1259,19 +1289,20 @@ function ConnectedRemoteSession({
                 // A content request can fail while the control lane stays
                 // healthy. An unchanged host has no revision hint to wake us.
                 failed > 0 ||
-                (hint !== undefined && hint.revision !== snapshotRef.current?.revision);
+                (hint !== undefined && hint.revision !== sessionStream.current?.revision);
               if (ownerReadNeeded) {
                 const currentData = remoteDataStateRef.current;
                 if (failed === 0 && currentData.phase !== "refreshing")
                   publishRemoteDataState({
-                    phase: snapshotRef.current || currentData.updatedAt ? "refreshing" : "loading",
+                    phase:
+                      sessionStream.current || currentData.updatedAt ? "refreshing" : "loading",
                     updatedAt: currentData.updatedAt,
                   });
                 if (failed === 0) {
                   const hydration = poll(application);
                   if (hint?.sync)
                     return hydration.then(() => {
-                      const applied = snapshotRef.current;
+                      const applied = sessionStream.current;
                       if (
                         !stale() &&
                         application?.isCurrent() !== false &&
@@ -1290,7 +1321,7 @@ function ConnectedRemoteSession({
                       void poll();
                     },
                     remoteSessionPollDelay(
-                      snapshotRef.current?.status === "running",
+                      sessionStream.current?.status === "running",
                       visibleRef.current,
                       document.hidden,
                       failed,
@@ -1300,17 +1331,18 @@ function ConnectedRemoteSession({
               if (
                 hint?.sync &&
                 !stale() &&
-                snapshotRef.current?.session.id === sessionId &&
-                verifiedProjects.has(snapshotRef.current.projectId) &&
-                snapshotRef.current.revision >= hint.revision
+                sessionStream.current?.session.id === sessionId &&
+                verifiedProjects.has(sessionStream.current.projectId) &&
+                sessionStream.current.revision >= hint.revision
               )
-                return { appliedRevision: snapshotRef.current.revision };
+                return { appliedRevision: sessionStream.current.revision };
               // An in-flight read refused this delta; it was queued as a follow-up read.
               if (hint?.sync && !stale() && (polling || ownerReadNeeded))
                 return { deferred: true as const };
             },
             (reason) => {
               if (stale()) return;
+              sessionStream.flush();
               if (reason instanceof MachineChannelStreamError) {
                 // One stream refused this consumer; the machine still answers, so
                 // refresh over HTTP without reporting an outage.
@@ -1343,10 +1375,10 @@ function ConnectedRemoteSession({
         // A request that arrives while this read runs needs a newer one.
         const answers = asked.requested;
         const known = historyGeneration.known(
-          snapshotRef.current !== diskPage.current &&
+          sessionStream.current !== diskPage.current &&
             !forceTailRead.current &&
-            snapshotRef.current?.session.id === sessionId
-            ? snapshotRef.current
+            sessionStream.current?.session.id === sessionId
+            ? sessionStream.current
             : undefined,
         );
         readGeneration = ownerResetGeneration;
@@ -1379,7 +1411,7 @@ function ConnectedRemoteSession({
                   return;
                 // A changed revision restarts tail loading without overwriting
                 // the transcript that has already been displayed.
-                snapshotRef.current = undefined;
+                sessionStream.invalidate();
                 forceTailRead.current = true;
                 historyGeneration.failed();
                 setError(
@@ -1389,7 +1421,7 @@ function ConnectedRemoteSession({
                 );
               },
               onPreviews: (preview) => {
-                const current = snapshotRef.current;
+                const current = sessionStream.current;
                 if (
                   stale() ||
                   application?.isCurrent() === false ||
@@ -1402,7 +1434,6 @@ function ConnectedRemoteSession({
                 if (blocks === current.session.blocks) return;
                 const merged = { ...current, session: { ...current.session, blocks } };
                 observeRemoteApprovalSourceExpansion(shell.id, current, merged);
-                snapshotRef.current = merged;
                 rememberSessionSnapshot(
                   snapshotKey(machine.id, sessionId),
                   merged,
@@ -1435,7 +1466,7 @@ function ConnectedRemoteSession({
             return;
           verifiedProjects.add(next.projectId);
         }
-        const latest = snapshotRef.current;
+        const latest = sessionStream.current;
         if (
           latest !== diskPage.current &&
           known &&
@@ -1472,10 +1503,9 @@ function ConnectedRemoteSession({
         failed = 0;
         if (next && sessionId)
           rememberSessionSnapshot(snapshotKey(machine.id, sessionId), next, machine.environmentId);
-        if (next && snapshotRef.current && snapshotRef.current !== diskPage.current)
-          observeRemoteApprovalResolutions(shell.id, snapshotRef.current, next);
-        setSnapshot(next);
-        snapshotRef.current = next;
+        if (next && sessionStream.current && sessionStream.current !== diskPage.current)
+          observeRemoteApprovalResolutions(shell.id, sessionStream.current, next);
+        sessionStream.commit(next);
         diskPage.current = undefined;
         forceTailRead.current = false;
         setPageCacheOnly(false);
@@ -1487,11 +1517,7 @@ function ConnectedRemoteSession({
             sessionPerformanceTrace(shell.id),
           );
         if (next) onSnapshot?.(shell.id, next);
-        const verifiedAt = next ? Date.now() : remoteDataStateRef.current.updatedAt;
-        publishRemoteDataState({
-          phase: next?.session.blocks.length ? "ready" : "empty",
-          ...(verifiedAt ? { updatedAt: verifiedAt } : {}),
-        });
+        markContentVerified(next, next ? Date.now() : remoteDataStateRef.current.updatedAt);
         // A `!command` still running on the host changes the transcript too.
         active =
           !next?.historyLoading &&
@@ -1505,6 +1531,7 @@ function ConnectedRemoteSession({
         )
           return;
         failed++;
+        sessionStream.flush();
 
         // One timeout or busy reply proves nothing: the shared connection state ignores it,
         // so keep the last data and online status. Going offline on a blip would make the
@@ -1537,7 +1564,7 @@ function ConnectedRemoteSession({
             failed === 0
               ? 0
               : remoteSessionPollDelay(
-                  snapshotRef.current?.status === "running",
+                  sessionStream.current?.status === "running",
                   visibleRef.current,
                   document.hidden,
                   failed,
@@ -1549,6 +1576,7 @@ function ConnectedRemoteSession({
     };
     const onVisibility = () => {
       if (bindingGen.isDeleted(bindingKey)) return;
+      if (document.hidden) sessionStream.flush();
       clearTimeout(timer);
       if (visibleRef.current && !document.hidden) beginOwnerVerification();
       if (polling) {
@@ -1561,7 +1589,7 @@ function ConnectedRemoteSession({
         timer = setTimeout(
           () => void poll(),
           remoteSessionPollDelay(
-            snapshotRef.current?.status === "running",
+            sessionStream.current?.status === "running",
             visibleRef.current,
             true,
             failed,
@@ -1578,6 +1606,7 @@ function ConnectedRemoteSession({
     });
     return () => {
       unregisterStatusReader();
+      sessionStream.flush();
       disposed = true;
       wake.current = () => {};
       clearTimeout(timer);
@@ -2276,7 +2305,7 @@ function ConnectedRemoteSession({
       }
       if (command.type === "draft") {
         // Accepted drafts are actionable before the next snapshot arrives.
-        const current = snapshotRef.current;
+        const current = sessionStream.current;
         const created =
           !saved && createdWithRef.current?.sessionId === command.sessionId
             ? createdWithRef.current.configuration
@@ -2322,7 +2351,6 @@ function ConnectedRemoteSession({
           },
         };
         if (current) observeRemoteApprovalSourceExpansion(shell.id, current, next);
-        snapshotRef.current = next;
         setSnapshot(next);
         setStarting((current) => (current?.commandId === command.commandId ? undefined : current));
       }
@@ -3652,21 +3680,21 @@ function ConnectedRemoteSession({
   const sessionContext = (request: SessionContextRequest) =>
     requestSessionContext(request, {
       descriptor,
-      snapshot: pageCacheOnly ? undefined : snapshotRef.current,
+      snapshot: pageCacheOnly ? undefined : sessionStream.current,
       capability: contextCapability(request.mode),
       request: ownerRequest,
     });
   const branch = (turn: readonly Block[]) =>
     createBranchAttempt(turn, {
       descriptor,
-      snapshot: pageCacheOnly ? undefined : snapshotRef.current,
+      snapshot: pageCacheOnly ? undefined : sessionStream.current,
       machine,
       request: ownerRequest,
     });
   const subagentMessage = (message: SubagentMessageRequest) =>
     sendSubagentMessage(message, {
       descriptor,
-      snapshot: pageCacheOnly ? undefined : snapshotRef.current,
+      snapshot: pageCacheOnly ? undefined : sessionStream.current,
       request: ownerRequest,
     });
 
@@ -3813,7 +3841,7 @@ function ConnectedRemoteSession({
       return refuse(
         t("The latest messages have not loaded from the machine yet. Your message is kept."),
       );
-    if (snapshotRef.current?.historyLoading)
+    if (sessionStream.current?.historyLoading)
       return refuse(t("This conversation is still loading. Send again in a moment."));
     if (queue.error)
       return refuse(
@@ -5157,7 +5185,7 @@ function ConnectedRemoteSession({
     const runId = snapshot.runId;
     const commandId = newRequestId();
     const updateDelivery = (delivery: UserQuestionDelivery, error?: string) => {
-      const current = snapshotRef.current;
+      const current = sessionStream.current;
       if (
         current?.session.id !== sessionId ||
         current.runId !== runId ||
@@ -5172,12 +5200,11 @@ function ConnectedRemoteSession({
         },
       };
       observeRemoteApprovalSourceExpansion(shell.id, current, next);
-      snapshotRef.current = next;
       setSnapshot(next);
     };
     if (
       ["sending", "queued", "unknown"].includes(
-        snapshotRef.current?.session.pendingQuestion?.delivery ?? "",
+        sessionStream.current?.session.pendingQuestion?.delivery ?? "",
       )
     )
       return;
@@ -5215,7 +5242,7 @@ function ConnectedRemoteSession({
     const targetVersion = bindingGen.version;
     const targetMachine = machine.id;
     const authority = remoteIntentAuthority(snapshot);
-    const originalQuestion = snapshotRef.current?.session.pendingQuestion;
+    const originalQuestion = sessionStream.current?.session.pendingQuestion;
     const questionIdentity = JSON.stringify([
       originalQuestion?.occurrenceId,
       originalQuestion?.questions,
@@ -5240,12 +5267,12 @@ function ConnectedRemoteSession({
         if (
           !alive.current ||
           bindingGen.version !== targetVersion ||
-          snapshotRef.current?.session.id !== sessionId ||
-          snapshotRef.current.runId !== runId ||
-          snapshotRef.current.session.pendingQuestion?.requestId !== requestId ||
+          sessionStream.current?.session.id !== sessionId ||
+          sessionStream.current.runId !== runId ||
+          sessionStream.current.session.pendingQuestion?.requestId !== requestId ||
           JSON.stringify([
-            snapshotRef.current.session.pendingQuestion.occurrenceId,
-            snapshotRef.current.session.pendingQuestion.questions,
+            sessionStream.current.session.pendingQuestion.occurrenceId,
+            sessionStream.current.session.pendingQuestion.questions,
           ]) !== questionIdentity
         )
           throw new Error(t("The original question changed before the attachments were ready."));
@@ -5291,7 +5318,7 @@ function ConnectedRemoteSession({
     requestedSessionId: string,
     { workspaceId, operationId }: WorkspaceRewindUndoIdentity,
   ) => {
-    const current = snapshotRef.current;
+    const current = sessionStream.current;
     if (
       requestedSessionId !== shell.id ||
       !current ||
@@ -5333,8 +5360,8 @@ function ConnectedRemoteSession({
         async () => {
           if (
             !stillCurrent() ||
-            snapshotRef.current?.revision !== current.revision ||
-            snapshotRef.current?.authorityGeneration !== current.authorityGeneration
+            sessionStream.current?.revision !== current.revision ||
+            sessionStream.current?.authorityGeneration !== current.authorityGeneration
           )
             throw new Error(t("The conversation changed. Close this preview and try again."));
           await deleteRemotePageCache({
@@ -5348,7 +5375,6 @@ function ConnectedRemoteSession({
             throw new Error(
               t("The complete conversation could not be loaded. Retry the rewind preview."),
             );
-          snapshotRef.current = undone.snapshot;
           setSnapshot(undone.snapshot);
           rememberSessionSnapshot(
             snapshotKey(machine.id, targetSessionId),
@@ -5454,7 +5480,7 @@ function ConnectedRemoteSession({
         setRefresh((value) => value + 1);
         return false;
       }
-      const latest = snapshotRef.current;
+      const latest = sessionStream.current;
       if (
         latest?.session.id === targetSessionId &&
         latest.revision > updated.revision &&
@@ -5464,7 +5490,6 @@ function ConnectedRemoteSession({
       forceTailRead.current = false;
       setPageCacheOnly(false);
       setRemoteDeleted(false);
-      snapshotRef.current = updated;
       setSnapshot(updated);
       rememberSessionSnapshot(
         snapshotKey(machine.id, targetSessionId),
@@ -5587,9 +5612,12 @@ function ConnectedRemoteSession({
     };
     const source = () => {
       const value = current();
-      return value?.snapshot && !value.pageCacheOnly && snapshotRef.current === value.snapshot
-        ? { session: value.session, snapshot: value.snapshot }
-        : undefined;
+      const latest = sessionStream.actionSnapshot(value?.snapshot);
+      if (!value || value.pageCacheOnly || !latest) return undefined;
+      const blocks = sessionStream.transcript.getSnapshot()(value.session.blocks);
+      const session =
+        blocks === value.session.blocks ? value.session : { ...value.session, blocks };
+      return { session, snapshot: latest };
     };
     return {
       buildPlan: (...args: Parameters<typeof buildPlan>) => current()?.actions.buildPlan(...args),
@@ -5667,7 +5695,7 @@ function ConnectedRemoteSession({
 
   const outboxIssues = useDurableRemoteOutboxIssues(project.key, machine.environmentId);
   const loadEarlierRemote = async (): Promise<number> => {
-    const current = snapshotRef.current;
+    const current = sessionStream.current;
     if (!sessionId || !current?.history || historyPageRequest.current) return 0;
     const token = bindingGen.capture(remoteBindingKey, sessionId);
     const binding = token.version;
@@ -5677,8 +5705,8 @@ function ConnectedRemoteSession({
       alive.current &&
       bindingGen.isBound(token) &&
       historyPageRequest.current === request &&
-      snapshotRef.current?.revision === current.revision &&
-      snapshotRef.current?.history?.before === current.history?.before;
+      sessionStream.current?.revision === current.revision &&
+      sessionStream.current?.history?.before === current.history?.before;
     setRemoteHistoryLoading(true);
     setRemoteHistoryError("");
     try {
@@ -5699,7 +5727,6 @@ function ConnectedRemoteSession({
       }
       const added = Math.max(0, next.session.blocks.length - current.session.blocks.length);
       observeRemoteApprovalSourceExpansion(shell.id, current, next);
-      snapshotRef.current = next;
       setSnapshot(next);
       onSnapshot?.(shell.id, next);
       rememberSessionSnapshot(snapshotKey(machine.id, sessionId), next, machine.environmentId);
@@ -5720,7 +5747,7 @@ function ConnectedRemoteSession({
     }
   };
   const loadLargeRemoteBlock = async (blockId: string, previewRevision: number) => {
-    const current = snapshotRef.current;
+    const current = sessionStream.current;
     if (!sessionId || !current || loadingRemoteBlocks.current.has(blockId)) return;
     // The preview keeps its own revision across deltas; the read pins the session's.
     const revision = current.revision;
@@ -5731,7 +5758,7 @@ function ConnectedRemoteSession({
     loadingRemoteBlocks.current.add(blockId);
     try {
       const full = await loadRemoteBlock(machine.id, sessionId, blockId, revision, executionClient);
-      const latest = snapshotRef.current;
+      const latest = sessionStream.current;
       if (
         !alive.current ||
         !bindingGen.isBound(token) ||
@@ -5753,7 +5780,6 @@ function ConnectedRemoteSession({
         },
       };
       observeRemoteApprovalSourceExpansion(shell.id, latest, next);
-      snapshotRef.current = next;
       setSnapshot(next);
       onSnapshot?.(shell.id, next);
     } catch (reason) {
@@ -5780,9 +5806,10 @@ function ConnectedRemoteSession({
           uploadProgress.size ? (uploadProgress.offset / uploadProgress.size) * 100 : 100,
         )}%`
       : t("Sending…");
-  const overrides: RemoteSessionOverrides = {
+  const paneOverrides: RemoteSessionOverrides = {
     questionDraftScope,
     session,
+    remoteTranscript: sessionStream.transcript,
     remoteSession: true,
     remoteFeatures: {
       attachments: !!descriptor?.capabilities.includes("attachments.upload"),
@@ -6095,6 +6122,7 @@ function ConnectedRemoteSession({
     onBtwModelChange: undefined,
     ...(hasSideThreads ? sideQuestions : {}),
   };
+  const overrides = useRemotePaneOverrides(paneOverrides, actionOwnerKey);
 
   return (
     <ModelSourceContext.Provider value={modelSource}>

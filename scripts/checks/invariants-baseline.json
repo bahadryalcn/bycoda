@@ -332,8 +332,7 @@
       "bycoda/effect-names-its-sync": 1
     },
     "src/app/shell/Sidebar.tsx": {
-      "bycoda/compiler-owns-memo": 13,
-      "bycoda/effect-names-its-sync": 13,
+      "bycoda/effect-names-its-sync": 12,
       "jsx-a11y/no-noninteractive-element-interactions": 1,
       "oxlint/no-restricted-imports": 2
     },

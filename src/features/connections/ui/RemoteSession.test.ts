@@ -212,6 +212,27 @@ vi.mock("../../automations/public/proposal", async (original) => ({
 vi.mock("../model/sessionExecutionBinding", async (original) => ({
   ...(await original<typeof import("../model/sessionExecutionBinding")>()),
 }));
+const streamRenders = vi.hoisted(() => ({ pane: 0, composer: 0 }));
+vi.mock("../../../shared/lib/performanceTrace", async (original) => {
+  const real = await original<typeof import("../../../shared/lib/performanceTrace")>();
+  return {
+    ...real,
+    useSessionPerformanceTrace: (...args: Parameters<typeof real.useSessionPerformanceTrace>) => {
+      streamRenders.pane += 1;
+      return real.useSessionPerformanceTrace(...args);
+    },
+  };
+});
+vi.mock("../../settings/public/composerSpelling", async (original) => {
+  const real = await original<typeof import("../../settings/public/composerSpelling")>();
+  return {
+    ...real,
+    useComposerSpelling: () => {
+      streamRenders.composer += 1;
+      return real.useComposerSpelling();
+    },
+  };
+});
 vi.mock("../model/remoteOutboxDatabase", async (original) => ({
   ...(await original<typeof import("../model/remoteOutboxDatabase")>()),
   // Imported lazily: vi.mock factories are hoisted above this file's imports.
@@ -1887,13 +1908,8 @@ it("uses the normal composer with the host branch in its top row", async () => {
   // Nothing from the old standalone remote view or local-only tools.
   expect(document.body.textContent).not.toContain("New remote session");
   expect(document.body.textContent).not.toContain("Apply settings");
-  expect(byLabel("Add files or skills")?.closest(".hidden")).toBeNull();
+  expect(byLabel("Upload file")?.closest(".hidden")).toBeNull();
   expect(byLabel("Mode")?.closest(".hidden")).toBeNull();
-  await act(async () => byLabel("Add files or skills")!.click());
-  expect(document.body.textContent).toContain("Upload file");
-  // Skills are local-only; the remote add menu offers files alone.
-  expect(document.body.textContent).not.toContain("Skills");
-  await act(async () => byLabel("Add files or skills")!.click());
   await act(async () => byLabel("Mode")!.click());
   expect(document.body.textContent).toContain("Plan mode");
   expect(document.body.textContent).toContain("Draft");
@@ -8312,6 +8328,51 @@ it.each(["inline", "mismatched", "legacy"] as const)(
     }
   },
 );
+
+it("updates the Host transcript without replacing pane props for streamed words", async () => {
+  inlineSyncSupported = true;
+  openExistingChat({ status: "running", runId: "run" });
+  host!.session.blocks[1] = { ...host!.session.blocks[1], streaming: true };
+  const currentShell = shell();
+  await render(currentShell);
+  await conversationLoaded();
+  await settle();
+  expect(streamRenders.pane).toBeGreaterThan(0);
+  expect(streamRenders.composer).toBeGreaterThan(0);
+  const rendersBeforeDelta = { ...streamRenders };
+  const before = transportProbe.current!;
+  const base = host!.revision;
+  const reply = { ...host!.session.blocks[1], text: "Earlier reply with more words" };
+  const {
+    session: { blocks, ...session },
+    blockRevisions: _revisions,
+    ...value
+  } = host!;
+  host = {
+    ...host!,
+    revision: base + 1,
+    session: { ...session, blocks: [blocks[0], reply] },
+  };
+  inlineDelta = {
+    kind: "delta",
+    base,
+    value: { ...value, revision: host.revision, session },
+    blockIds: host.session.blocks.map((block) => block.id),
+    blocks: [reply],
+  };
+  machineSessionRevisionHint = host.revision;
+
+  await vi.waitFor(() => expect(container.textContent).toContain(reply.text));
+  expect(streamRenders).toEqual(rendersBeforeDelta);
+  expect(transportProbe.current?.session).toBe(before.session);
+  expect(transportProbe.current?.onSubmit).toBe(before.onSubmit);
+  expect(before.session?.blocks.at(-1)?.text).toBe("Earlier reply");
+
+  await render(currentShell, { focused: false });
+  expect(transportProbe.current?.onSubmit).toBe(before.onSubmit);
+  expect(transportProbe.current?.remoteFeatures).toBe(before.remoteFeatures);
+  expect(container.textContent).toContain(reply.text);
+});
 
 it("releases desktop attachment ownership only after a successful host handoff", async () => {
   attachmentOwnershipSupported = true;

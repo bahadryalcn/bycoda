@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { invoke } from "@tauri-apps/api/core";
 import {
   HOST_MODEL_ROUTING,
@@ -61,7 +62,7 @@ export function startDelegationProfileSync(): void {
       }, SYNC_INTERVAL_MS);
     }
   };
-  window.addEventListener("focus", () => {
+  subscribeAppForeground(() => {
     void tick();
   });
   void tick();

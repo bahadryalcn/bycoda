@@ -13,7 +13,7 @@ import { createSessionListRuntime } from "./session-list";
 
 vi.mock("../git/git-actions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../git/git-actions")>()),
-  branchCache: { get: async () => "main" },
+  branchCache: { get: async () => "main", subscribeInvalidation: () => () => undefined },
 }));
 
 // `sessions.sync` answers "unchanged" from the session's revision metadata alone, and the

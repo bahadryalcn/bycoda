@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { useMachineAvailability } from "../../connections/public/machineAvailability";
 import {
   classifyFailureLifetime,
@@ -243,15 +244,15 @@ export function useGitResource<T>(
       void load();
     };
     const unsubscribe = watch ? subscribeGitChanged(changed, { cwd, refsOnly: true }) : () => {};
+    const stopAppForeground = watch ? subscribeAppForeground(resume) : undefined;
     if (watch) {
-      window.addEventListener("focus", resume);
       document.addEventListener("visibilitychange", resume);
     }
     return () => {
       cancelled = true;
       retryRun.current = null;
       unsubscribe();
-      window.removeEventListener("focus", resume);
+      stopAppForeground?.();
       document.removeEventListener("visibilitychange", resume);
     };
   }, [cwd, key, enabled, read, watch, nonce, minRefreshMs, quiet]);

@@ -70,12 +70,7 @@ async function typeInto(field: HTMLTextAreaElement, text: string) {
 
 async function chooseUpload() {
   await act(async () =>
-    document.body.querySelector<HTMLButtonElement>('[aria-label="Add files or skills"]')!.click(),
-  );
-  await act(async () =>
-    [...document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')]
-      .find((item) => item.textContent?.includes("Upload file"))!
-      .click(),
+    document.body.querySelector<HTMLButtonElement>('[aria-label="Upload file"]')!.click(),
   );
 }
 

@@ -4,6 +4,10 @@ import { AsyncLocalStorage } from "node:async_hooks";
 export class EngineOperations {
   private readonly owners = new AsyncLocalStorage<{ key: string; active: boolean }>();
   private readonly tails = new Map<string, Promise<void>>();
+  private readonly admissions = new Map<
+    string,
+    { state: { entered: boolean }; done: Promise<void> }
+  >();
 
   run<T>(key: string, work: () => T | Promise<T>): Promise<T> {
     const owner = this.owners.getStore();
@@ -56,11 +60,57 @@ export class EngineOperations {
     return result;
   }
 
+  /**
+   * Takes the writer `scope`, then `key`, in the engine's writer-then-session order, but never
+   * keeps the writer while `key` is busy: it releases the untouched scope, waits for the key and
+   * admits again. Waiting for one busy session while owning the writer stalls every session.
+   * `queued` admissions of one key keep their call order, like `enqueue`; a reentrant owner
+   * does not count as idle for them, so they always run after it.
+   */
+  admit<T>(
+    key: string,
+    scope: <R>(work: () => R | Promise<R>) => Promise<R>,
+    work: () => T | Promise<T>,
+    queued = false,
+  ): Promise<T> {
+    const previous = queued ? this.admissions.get(key) : undefined;
+    const state = { entered: false };
+    const admitOnce = async (): Promise<T> => {
+      for (;;) {
+        const admitted = await scope(() => {
+          if (previous && !previous.state.entered) return undefined;
+          if (queued ? this.tails.has(key) : !this.idle(key)) return undefined;
+          state.entered = true;
+          const result = queued ? this.enqueue(key, work) : this.run(key, work);
+          return result.then((value) => ({ value }));
+        });
+        if (admitted) return admitted.value;
+        // Wait for predecessors only outside the writer. `drain` also sees this admission.
+        if (previous && !previous.state.entered) await previous.done;
+        await this.tails.get(key);
+      }
+    };
+    // Register with the writer now so a subsequent read sees the writes when the key is free.
+    const result = admitOnce();
+    if (!queued) return result;
+    const finish = async () => {
+      // A rejected scope may fail before it reaches the writer. Keep its predecessors visible.
+      if (!state.entered) await previous?.done;
+      state.entered = true;
+      if (this.admissions.get(key)?.state === state) this.admissions.delete(key);
+    };
+    this.admissions.set(key, { state, done: result.then(finish, finish) });
+    return result;
+  }
+
   async drain(key?: string): Promise<void> {
     if (key !== undefined) {
-      await this.tails.get(key);
+      await Promise.all([this.tails.get(key), this.admissions.get(key)?.done]);
     } else {
-      await Promise.all(this.tails.values());
+      await Promise.all([
+        ...this.tails.values(),
+        ...Array.from(this.admissions.values(), ({ done }) => done),
+      ]);
     }
   }
 }

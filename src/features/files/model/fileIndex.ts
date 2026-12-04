@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { listDir, listProjectFiles, statFiles, type ProjectFile } from "../../../platform/tauri/fs";
 import { dirBelongsToRoot, subscribeDirsChanged } from "./fileTree";
 import { MAX_RECENTS } from "./rankProjectFiles";
@@ -411,6 +412,6 @@ if (typeof document !== "undefined") {
     }
     scheduleIndexRefresh();
   };
-  window.addEventListener("focus", resume);
+  subscribeAppForeground(resume);
   document.addEventListener("visibilitychange", resume);
 }

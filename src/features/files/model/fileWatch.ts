@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { statFiles, statFilesSettled } from "../../../platform/tauri/fs";
 import { editorPathsEqual } from "../../search/model/search";
 
@@ -170,7 +171,7 @@ async function poll(paths: string[] | "all") {
 }
 
 if (typeof document !== "undefined") {
-  window.addEventListener("focus", () => {
+  subscribeAppForeground(() => {
     if (!document.hidden) nudgeWatchedFiles();
   });
   document.addEventListener("visibilitychange", () => {

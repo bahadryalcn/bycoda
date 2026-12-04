@@ -832,9 +832,11 @@ for (const theme of ["light", "dark"]) {
     const height = fits.at(-1).args.height;
     expect(height).toBeGreaterThan(120);
     await page.setViewportSize({ width: 380, height });
-    await expect(panel.getByText("Testler geçti mi")).toBeVisible();
-    await expect(panel.locator("[data-spoke]")).toHaveCount(40);
-    await expect(panel.getByRole("listitem")).toHaveCount(2);
+    await expect(panel.getByText("238 test", { exact: false }).first()).toBeVisible();
+    await expect(panel.locator('[data-call-art="orb"]')).toHaveAttribute("data-state", "assistant");
+    const backdrop = panel.locator('[data-call-art="backdrop"]');
+    await expect(backdrop).toBeVisible();
+    await expect(panel.getByRole("listitem")).toHaveCount(0);
     await expect(panel.locator("header button[aria-label^='Move voice']")).toHaveCount(0);
     await page.screenshot({ path: join(captures, `${theme}-expanded.png`) });
 
@@ -844,11 +846,23 @@ for (const theme of ["light", "dark"]) {
       await panel.screenshot({
         path: join(
           process.cwd(),
-          "temp/verification/2026-11-13-voice-detached",
+          "temp/verification/voice-overlay",
           `${theme}-${width}-expanded.png`,
         ),
       });
     }
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await expect(backdrop).toHaveAttribute("data-animating", "false");
+    const backdropPixels = () =>
+      backdrop.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+    const previousBackdrop = await backdropPixels();
+    await page.evaluate(() =>
+      document.documentElement.style.setProperty("--user-accent-solid", "rgb(198, 56, 120)"),
+    );
+    await expect.poll(backdropPixels).not.toBe(previousBackdrop);
+    await showConversation(panel);
+    await expect(panel.getByText("Testler geçti mi")).toBeVisible();
+    await expect(panel.getByRole("listitem")).toHaveCount(2);
 
     await panel.locator("header").press("ArrowRight");
     const nudges = await page.evaluate(() =>
@@ -859,6 +873,29 @@ for (const theme of ["light", "dark"]) {
     expect(nudges.at(-1).args).toEqual({ dx: 16, dy: 0 });
   });
 }
+
+test("floating approval opens the original review without replying to it", async ({ page }) => {
+  await page.goto("/tests/browser/voice/voice-overlay.html?compact=1");
+  const panel = page.getByRole("main", { name: "Voice companion" });
+  await expect(panel).toHaveAttribute("data-compact", "true");
+  await page.evaluate(() =>
+    (window as any).fixtureOverlay.emit({ waitingApproval: "owner-approval-a" }),
+  );
+  await expect(panel.getByText("An action is waiting for you")).toBeVisible();
+  await expect(panel).not.toHaveAttribute("data-compact");
+  await panel.getByRole("button", { name: "Review", exact: true }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as any).fixtureOverlay.calls
+          .filter((call: any) => call.cmd === "plugin:event|emit_to")
+          .map((call: any) => [call.args.event, call.args.payload]),
+      ),
+    )
+    .toContainEqual(["voice_overlay_review_approval", "owner-approval-a"]);
+  await page.evaluate(() => (window as any).fixtureOverlay.emit({ waitingApproval: undefined }));
+  await expect(panel).toHaveAttribute("data-compact", "true");
+});
 
 for (const theme of ["light", "dark"])
   for (const width of [1280, 800])

@@ -72,13 +72,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// A focus wake runs over the next frames, four subscribers per frame.
+const focusWindow = async () => {
+  window.dispatchEvent(new Event("focus"));
+  await vi.advanceTimersByTimeAsync(100);
+};
+
 describe("automatic recovery", () => {
   it("does not retry a refused host identity on timers, focus or network recovery", async () => {
     recordRemoteConnection(
       "env",
       "Host identity changed. Add this machine again before continuing.",
     );
-    window.dispatchEvent(new Event("focus"));
+    await focusWindow();
     window.dispatchEvent(new Event("online"));
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(request).not.toHaveBeenCalled();
@@ -161,7 +167,7 @@ describe("automatic recovery", () => {
     await vi.advanceTimersByTimeAsync(8_000);
     expect(request).toHaveBeenCalledTimes(3);
     // Focus and the network return do not add attempts beyond the quiet limit.
-    window.dispatchEvent(new Event("focus"));
+    await focusWindow();
     window.dispatchEvent(new Event("online"));
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(request).toHaveBeenCalledTimes(3);
@@ -204,7 +210,7 @@ describe("automatic recovery", () => {
     releaseFocus();
     request.mockRejectedValue(down);
     recordRemoteConnection("env", down);
-    window.dispatchEvent(new Event("focus"));
+    await focusWindow();
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(request).not.toHaveBeenCalled();
     releaseFocus = focusMachine("env");
@@ -223,7 +229,7 @@ describe("automatic recovery", () => {
   it("retries at once when the window gains focus or the network returns", async () => {
     request.mockRejectedValue(down);
     recordRemoteConnection("env", down);
-    window.dispatchEvent(new Event("focus"));
+    await focusWindow();
     await vi.advanceTimersByTimeAsync(0);
     expect(request).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(10);
@@ -235,7 +241,7 @@ describe("automatic recovery", () => {
   it("re-checks a machine waiting for sign-in on focus, without prompting", async () => {
     recordRemoteConnection("env", denied);
     request.mockResolvedValue({});
-    window.dispatchEvent(new Event("focus"));
+    await focusWindow();
     await vi.advanceTimersByTimeAsync(0);
     expect(readRemoteConnection("env").status).toBe("connected");
     expect(requestReconnect).not.toHaveBeenCalled();
@@ -244,9 +250,9 @@ describe("automatic recovery", () => {
   it("does not dial a down machine again for focus events within 15 seconds", async () => {
     request.mockRejectedValue(down);
     recordRemoteConnection("env", down);
-    window.dispatchEvent(new Event("focus"));
+    await focusWindow();
     await vi.advanceTimersByTimeAsync(1_000);
-    window.dispatchEvent(new Event("focus"));
+    await focusWindow();
     await vi.advanceTimersByTimeAsync(0);
     expect(request).toHaveBeenCalledTimes(1);
   });
@@ -254,13 +260,13 @@ describe("automatic recovery", () => {
   it("re-checks a machine waiting for sign-in on focus at most once in five minutes", async () => {
     recordRemoteConnection("env", denied);
     request.mockRejectedValue(denied);
-    window.dispatchEvent(new Event("focus"));
+    await focusWindow();
     await vi.advanceTimersByTimeAsync(60_000);
-    window.dispatchEvent(new Event("focus"));
+    await focusWindow();
     await vi.advanceTimersByTimeAsync(0);
     expect(request).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(4 * 60_000);
-    window.dispatchEvent(new Event("focus"));
+    await focusWindow();
     await vi.advanceTimersByTimeAsync(0);
     expect(request).toHaveBeenCalledTimes(2);
     expect(requestReconnect).not.toHaveBeenCalled();
@@ -293,7 +299,7 @@ describe("automatic recovery", () => {
     expect(request).toHaveBeenCalledTimes(3);
     online = false;
     window.dispatchEvent(new Event("offline"));
-    window.dispatchEvent(new Event("focus"));
+    await focusWindow();
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(request).toHaveBeenCalledTimes(3);
     online = true;
@@ -312,7 +318,7 @@ describe("with automatic reconnecting turned off", () => {
     request.mockRejectedValue(down);
     recordRemoteConnection("env", down);
     await vi.advanceTimersByTimeAsync(5 * 60_000);
-    window.dispatchEvent(new Event("focus"));
+    await focusWindow();
     window.dispatchEvent(new Event("online"));
     document.dispatchEvent(new Event("visibilitychange"));
     await vi.advanceTimersByTimeAsync(0);

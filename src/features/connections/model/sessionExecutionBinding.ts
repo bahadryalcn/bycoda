@@ -147,9 +147,25 @@ export function hostSessionBindingSnapshot(session: SessionScope): HostSessionBi
 
 /** Records a session's owner (a delegated child, a branch) before the Host index lists it. */
 export function saveHostSessionBinding(shell: Session, binding: HostSessionBinding): Session {
-  known.set(shell.id, binding);
-  publish();
-  return { ...shell, hostBinding: binding };
+  // Stream deltas re-save the same owner; publishing then re-renders every binding subscriber.
+  if (!sameBinding(known.get(shell.id), binding)) {
+    known.set(shell.id, binding);
+    publish();
+  }
+  return sameBinding(shell.hostBinding, binding) ? shell : { ...shell, hostBinding: binding };
+}
+
+function sameBinding(a: HostSessionBinding | undefined, b: HostSessionBinding): boolean {
+  return (
+    !!a &&
+    a.kind === b.kind &&
+    a.machineId === b.machineId &&
+    a.environmentId === b.environmentId &&
+    a.projectId === b.projectId &&
+    a.sessionId === b.sessionId &&
+    a.authorityGeneration === b.authorityGeneration &&
+    a.created === b.created
+  );
 }
 
 /**

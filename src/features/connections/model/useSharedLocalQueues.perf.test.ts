@@ -126,7 +126,8 @@ describe("shared local queue sync cost while idle", () => {
 
   it("holds a single timer once every idle queue has been looked at", async () => {
     await mountAndSettle();
-    expect(vi.getTimerCount()).toBeLessThanOrEqual(1);
+    // The queue's own safety timer plus the app-wide inactivity timer of foreground polling.
+    expect(vi.getTimerCount()).toBeLessThanOrEqual(2);
   });
 
   it("still delivers a woken queue while the document is hidden", async () => {

@@ -48,12 +48,14 @@ function creationRequested(speech: string) {
 const editSurface =
   /\b(?:update|change|modify|edit)\s+(?:the |this |that )?(?:page|screen|component|file|button|dashboard)\b/;
 const trackedHandoff =
-  /\b(?:(?:is|gorev|hedef|not|oturum)(?:i|ini|u|unu)? (?:ac|olustur\w*|baslat\w*|ver|kaydet)|(?:create|start|schedule|run|submit|review) (?:an? |the )?(?:\w+ )?(?:job|task|epic|build|automation|session)|(?:save|take|write) (?:a |the )?note|(?:work(?:ing)? on|hand off|delegate|let the agent|finish)|arastirt(?:ir|abilir|in|iniz)?)\b/;
+  /\b(?:(?:is|gorev|hedef|not|oturum)(?:ler|lar)?(?:i|ini|u|unu)? (?:ayri ayri )?(?:ac|ver|kaydet|olustur|baslat|hazirla)(?:[aiu]?r|[aiu]n(?:iz)?|y?[au]bilir|[aiu]m|yalim|yin(?:iz)?)?|(?:create|start|schedule|run|submit|review) (?:an? |the )?(?:\w+ )?(?:job|task|epic|build|automation|session)|(?:save|take|write) (?:a |the )?note|(?:work(?:ing)? on|hand off|delegate|let the agent|finish)|arastirt(?:ir|abilir|in|iniz)?)\b/;
 const asksHow =
   /\b(?:how (?:should|do|can|could) (?:i|we)|nasil (?:yaparim|duzeltirim|uygularim|yapilir))\b/;
 const amendWork = /\b(?:koru(?:yun)?|ve ekle|keep|preserve|retain|also check)\b/;
 const readOnlyCorrection =
   /\b(?:sadece goster\w*|yalnizca goster\w*|gostermen yeter|just show|only show|is acma|gorev acma|kod yazma|don.t create (?:a )?(?:job|task)|don.t write code)\b/;
+const noWorkRequested =
+  /\b(?:(?:is|gorev|hedef|oturum)(?:ler|lar)?(?:i|ini|u|unu)? (?:ayri ayri )?(?:ac|olustur|baslat|hazirla|ver)m[ae](?:y[ie]n(?:iz)?)?|(?:do not|don.t|never) (?:implement|fix|repair|patch|refactor|build|create|start|schedule|delegate|submit))\b/;
 const navigation =
   /\b(?:ayarlar\w*|kullanim\w*|dashboard\w*|logs?|loglar\w*|kayitlar\w*|sunucu\w*|cihaz\w*|panel\w*|ekran\w*|usage|settings|servers?|devices?|work tab|tools tab|sidebar)\b/;
 const navigationVerb = /\b(?:ac|acar|acabilir\w*|git|gec|open|switch|navigate)\b/;
@@ -82,6 +84,7 @@ const usageViewRequest =
 function sessionRequested(speech: string) {
   return (
     !readOnlyCorrection.test(speech) &&
+    !noWorkRequested.test(speech) &&
     !asksHow.test(speech) &&
     !doNotOpen.test(speech) &&
     ((normalSession.test(speech) && sessionAction.test(speech)) ||
@@ -101,7 +104,8 @@ export function voiceSessionOpenSurface(utterance: string, requested: unknown) {
 
 // Match requests and their objects. An app name or noun alone confers no work authority.
 function acceptedIntent(speech: string) {
-  if (readOnlyCorrection.test(speech) || asksHow.test(speech)) return "display";
+  if (readOnlyCorrection.test(speech) || noWorkRequested.test(speech) || asksHow.test(speech))
+    return "display";
   const read =
     readRequest.test(speech) ||
     (usageSubject.test(speech) && usageDimension.test(speech) && chartRequest.test(speech));

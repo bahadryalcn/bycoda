@@ -83,6 +83,33 @@ it("rebuilds a decorated session row when its branch or project name changes, an
   expect(renamed.list[0].repo).toBe("Renamed");
 });
 
+it("rebuilds a cached project list when a crew run gains a coordinator session", async () => {
+  const store = new HostStore(":memory:");
+  cleanups.push(() => store.close());
+  const project = await store.addProject("/crew-decoration", "Crew");
+  const runtime = await createSessionListRuntime(
+    {
+      engine: { store },
+      desktop: { samePath: (a: string, b: string) => a === b, pathKey: (path: string) => path },
+      pullRequestWatch: { wakeSources: () => new Map() },
+    } as never,
+    () => undefined,
+  );
+  await store.db.exec(
+    "CREATE TABLE crew_runs_v2 (run_id TEXT, project_id TEXT, coordinator_session_id TEXT)",
+  );
+  await store.db.prepare("INSERT INTO crew_runs_v2 VALUES (?, ?, NULL)").run("run", project.id);
+  await store.save(hostSession("s1", project, "Coordinator", 1), {});
+  const before = await runtime.projectSessionList(project.id);
+  expect(before.list[0]?.crewRunId).toBeUndefined();
+
+  await store.db.prepare("UPDATE crew_runs_v2 SET coordinator_session_id=?").run("s1");
+
+  const after = await runtime.projectSessionList(project.id);
+  expect(after.list[0]?.crewRunId).toBe("run");
+  expect(after.etag).not.toBe(before.etag);
+});
+
 /** A draft any paired device reports marks its row; the row drops the mark once it is sent. */
 it("marks rows whose unsent draft another device reported", async () => {
   const directory = mkdtempSync(join(tmpdir(), "bycoda-session-drafts-"));

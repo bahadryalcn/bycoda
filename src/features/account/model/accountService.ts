@@ -1,3 +1,4 @@
+import { subscribeAppForeground } from "../../../shared/lib/foregroundPolling";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { isAccountMockMode } from "./accountClient";
 import { createAccountController, type AccountController } from "./accountController";
@@ -55,7 +56,7 @@ export function startAccount(): Promise<void> {
         .revalidate()
         .catch(() => undefined); // -- failures are classified inside; the view stays as it was.
     };
-    window.addEventListener("focus", revalidate);
+    subscribeAppForeground(revalidate);
     window.addEventListener("online", revalidate);
   }
   started ??= accountController()

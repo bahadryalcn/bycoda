@@ -68,8 +68,6 @@ export type QueuedEditSuggestionsHandle = {
   sync: (field: HTMLTextAreaElement, skipUnchanged?: boolean) => void;
   /** True when an open menu consumed the key. */
   keyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
-  /** Starts a skill token at the end of the draft and opens the list. */
-  openSkills: () => void;
   /** Closes an open menu; false when none was open. */
   dismiss: () => boolean;
 };
@@ -295,24 +293,6 @@ export function QueuedEditSuggestions({
           mentions.fileRankingPending ? pickPendingMention : undefined,
         );
       return false;
-    },
-    openSkills: () => {
-      const el = field.current;
-      if (!el || !canEdit()) return;
-      const prefix = harness === "codex" ? "$" : "/";
-      const lead = el.value && !/\s$/.test(el.value) ? " " : "";
-      const start = el.value.length + lead.length;
-      const next = el.value + lead + prefix;
-      onEdit(next, next.length);
-      setMention(null);
-      setSlash({
-        start,
-        end: next.length,
-        query: "",
-        ...(prefix === "$" ? { trigger: "$" as const } : {}),
-      });
-      setSkillSelection({ query: "", index: 0 });
-      el.focus();
     },
     dismiss: () => {
       if (!slash && !mentionOpen) return false;
