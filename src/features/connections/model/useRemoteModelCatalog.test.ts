@@ -701,6 +701,20 @@ describe("useRemoteModelCatalog", () => {
       expect(() => consumer.parse(null)).toThrow();
     });
 
+    it("asks the Host to revalidate once per refresh and keeps the stream's catalog", async () => {
+      const request = vi.fn(async () => catalog("polled"));
+      await render({ scope: scopeA, enabled: true, request: asRequest(request) });
+      await act(async () => latest.refresh());
+      await flush();
+      expect(request).toHaveBeenCalledExactlyOnceWith("models.list", {
+        projectId: "project-a",
+        progressive: true,
+      });
+      // The read only makes the Host check its CLIs; the stream stays the source.
+      expect(host.retains).toHaveLength(2);
+      expect(ids(latest.catalog)).not.toEqual(["polled"]);
+    });
+
     it("releases the stream when disabled", async () => {
       await render({ scope: scopeA, enabled: true, request: asRequest(vi.fn()) });
       await render({ scope: scopeA, enabled: false, request: asRequest(vi.fn()) });

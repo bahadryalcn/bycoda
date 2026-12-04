@@ -287,6 +287,62 @@ it("lets a subscriber that re-reads on every change settle instead of looping", 
   expect(discover).toHaveBeenCalledTimes(1);
 });
 
+it("wakes subscribers when a failed provider is due, so an open stream retries it", async () => {
+  vi.useFakeTimers();
+  const onChange = vi.fn();
+  const discover = vi
+    .fn<() => Promise<AgentModel[]>>()
+    .mockRejectedValueOnce(new Error("probe timed out"))
+    .mockResolvedValue([model("claude:a")]);
+  const cache = new ModelCatalogCache(["claude"], async () => "v1", discover, onChange);
+  expect((await cache.read("/p")).errors.claude).toBe("probe timed out");
+  const before = onChange.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(29_000);
+  expect(onChange).toHaveBeenCalledTimes(before);
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(onChange.mock.calls.length).toBeGreaterThan(before);
+  expect(await cache.read("/p")).toMatchObject({ models: { claude: [model("claude:a")] } });
+  // A healthy catalog schedules no further wake.
+  const settled = onChange.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(10 * 60_000);
+  expect(onChange).toHaveBeenCalledTimes(settled);
+});
+
+it("serves a provisional list at once and retries it like a failure", async () => {
+  vi.useFakeTimers();
+  const onChange = vi.fn();
+  const discover = vi
+    .fn<() => Promise<AgentModel[] | { models: AgentModel[]; provisional: true }>>()
+    .mockResolvedValueOnce({ models: [model("claude:fallback")], provisional: true })
+    .mockResolvedValue([model("claude:live")]);
+  const cache = new ModelCatalogCache(["claude"], async () => "v1", discover, onChange);
+  const first = await cache.read("/p");
+  expect(first.models.claude).toEqual([model("claude:fallback")]);
+  expect(first.errors).toEqual({});
+  // Inside the backoff the fallback is served without another probe.
+  await cache.read("/p");
+  expect(discover).toHaveBeenCalledTimes(1);
+  const before = onChange.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(31_000);
+  expect(onChange.mock.calls.length).toBeGreaterThan(before);
+  expect((await cache.read("/p")).models.claude).toEqual([model("claude:live")]);
+  expect(discover).toHaveBeenCalledTimes(2);
+});
+
+it("shows another folder's lists while a new folder's discovery runs", async () => {
+  vi.useFakeTimers();
+  const slow = deferred();
+  const cache = new ModelCatalogCache(["claude"], async () => "v1", (_provider, cwd) =>
+    cwd === "/a" ? Promise.resolve([model("claude:a")]) : slow.promise,
+  );
+  await cache.read("/a");
+  const read = cache.read("/b", true);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(await read).toMatchObject({ models: { claude: [model("claude:a")] }, pending: ["claude"] });
+  slow.resolve([model("claude:b")]);
+  expect((await cache.read("/b")).models.claude).toEqual([model("claude:b")]);
+});
+
 it("keeps reading when the onChange listener throws", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   const cache = new ModelCatalogCache(

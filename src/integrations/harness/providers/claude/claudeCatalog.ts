@@ -267,7 +267,7 @@ export async function discoverClaudeModels(workingDirectory?: string): Promise<A
 }
 
 /** `live` is false when the version-gated fallback stands in for `list_models`. */
-async function discoverClaudeCatalog(
+export async function discoverClaudeCatalog(
   workingDirectory?: string,
 ): Promise<{ models: AgentModel[]; live: boolean }> {
   const fallback = async () => ({

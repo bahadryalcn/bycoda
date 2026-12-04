@@ -79,6 +79,14 @@ export class SessionReminders {
   async takeDue(): Promise<SessionRemindersTakeDueResult> {
     await this.ready;
     const now = this.now();
+    // The delivery timer asks every few seconds and almost never finds one: look beside the
+    // writer queue first, so an idle pass neither waits for a writer nor becomes one.
+    const waiting = await this.store.db.readScope(() =>
+      this.store.db
+        .prepare("SELECT 1 FROM session_reminders WHERE fired_at IS NULL AND due_at<=? LIMIT 1")
+        .get(now),
+    );
+    if (!waiting) return { due: [], revision: this.version };
     const due = await this.store.transaction(async () => {
       const rows = await this.store.db
         .prepare(

@@ -18,7 +18,15 @@ type Entry = {
   fingerprintRetryAt?: number;
   /** What the last read returned, so a refresh that changes nothing notifies nobody. */
   served?: string;
+  /** Fires when a failed or provisional provider is due, so subscribers read and retry it. */
+  wake?: ReturnType<typeof setTimeout>;
 };
+/** A provider's list; `provisional` marks a stand-in (static fallback) to retry like a failure. */
+export type DiscoveredModels = AgentModel[] | { models: AgentModel[]; provisional: true };
+/** A provider whose last discovery failed or returned a stand-in, with its backoff over. */
+const due = (entry: Entry, provider: RemoteProvider, now: number) =>
+  (entry.value.errors[provider] !== undefined || entry.failures[provider] !== undefined) &&
+  (entry.failures[provider]?.retryAt ?? 0) <= now;
 const signature = (entry: Entry) =>
   JSON.stringify([entry.value.models, entry.value.errors, [...entry.pending].sort()]);
 // Discovery spawns every provider CLI, so an unchanged CLI is re-probed hourly; a binary change,
@@ -38,7 +46,7 @@ export class ModelCatalogCache {
   constructor(
     private readonly providers: RemoteProvider[],
     private readonly fingerprint: () => Promise<string>,
-    private readonly discover: (provider: RemoteProvider, cwd: string) => Promise<AgentModel[]>,
+    private readonly discover: (provider: RemoteProvider, cwd: string) => Promise<DiscoveredModels>,
     /** Called when a catalog differs from what its last read returned; never alters read(). */
     public onChange?: () => void,
     private readonly codex?: {
@@ -59,8 +67,22 @@ export class ModelCatalogCache {
   }
 
   clear() {
+    for (const entry of this.entries.values()) clearTimeout(entry.wake);
     this.entries.clear();
     this.notify();
+  }
+
+  // Revalidation runs only inside read(), and a stream subscriber reads only when notified.
+  // Without this wake a failed or stand-in list would stay until something else read.
+  private scheduleWake(entry: Entry) {
+    clearTimeout(entry.wake);
+    const times = [
+      ...Object.values(entry.failures).map((failure) => failure.retryAt),
+      ...(entry.fingerprintRetryAt ? [entry.fingerprintRetryAt] : []),
+    ];
+    if (!times.length) return;
+    entry.wake = setTimeout(() => this.notify(), Math.max(1_000, Math.min(...times) - Date.now()));
+    entry.wake.unref?.();
   }
 
   async read(cwd: string, progressive = false, force = false): Promise<HostModelCatalog> {
@@ -75,8 +97,14 @@ export class ModelCatalogCache {
       const saved = identity ? await this.codex?.store.read(cwd, identity) : undefined;
       entry = this.entries.get(cwd);
       if (identity !== this.codexIdentity) return { models: { codex: [] }, errors: {} };
+      // Provider lists rarely differ between folders, so a new folder shows the most recently
+      // read folder's lists (all pending) until its own discovery lands. Codex has its own store.
+      const { codex: _codex, ...recent } = [...this.entries.values()].at(-1)?.value.models ?? {};
       entry ??= {
-        value: { models: this.codex ? { codex: saved ?? [] } : {}, errors: {} },
+        value: {
+          models: { ...recent, ...(this.codex ? { codex: saved ?? [] } : {}) },
+          errors: {},
+        },
         probed: 0,
         pending: new Set(this.providers),
         failures: {},
@@ -100,16 +128,13 @@ export class ModelCatalogCache {
         current.pending = new Set(
           current.probed === 0 || now - current.probed >= MAX_AGE_MS
             ? this.providers
-            : this.providers.filter(
-                (provider) =>
-                  current.value.errors[provider] !== undefined &&
-                  (current.failures[provider]?.retryAt ?? 0) <= now,
-              ),
+            : this.providers.filter((provider) => due(current, provider, now)),
         );
         current.running = this.refresh(cwd, current, force, identity).finally(() => {
           current.pending.clear();
           current.running = undefined;
           current.weight = Buffer.byteLength(JSON.stringify(current.value));
+          if (this.entries.get(cwd) === current) this.scheduleWake(current);
           this.prune();
           // A failed fingerprint publishes errors and clears pending without a provider landing.
           this.notify(current);
@@ -151,6 +176,7 @@ export class ModelCatalogCache {
       if (entry.running || entry.readers) continue;
       if (now - entry.accessed < IDLE_MS && this.entries.size <= MAX_ENTRIES && bytes <= MAX_BYTES)
         continue;
+      clearTimeout(entry.wake);
       this.entries.delete(cwd);
       bytes -= entry.weight;
     }
@@ -164,11 +190,7 @@ export class ModelCatalogCache {
       const fresh = !force && entry.binaries === binaries && Date.now() - entry.probed < MAX_AGE_MS;
       // Healthy providers keep their cached result when another provider fails.
       const providers = fresh
-        ? this.providers.filter(
-            (provider) =>
-              entry.value.errors[provider] !== undefined &&
-              (entry.failures[provider]?.retryAt ?? 0) <= Date.now(),
-          )
+        ? this.providers.filter((provider) => due(entry, provider, Date.now()))
         : this.providers;
       entry.pending = new Set(providers);
       if (!fresh) {
@@ -176,10 +198,18 @@ export class ModelCatalogCache {
         entry.binaries = binaries;
         entry.probed = Date.now();
       }
+      const backoff = (provider: RemoteProvider) => {
+        const attempts = (entry.failures[provider]?.attempts ?? 0) + 1;
+        entry.failures[provider] = {
+          attempts,
+          retryAt: Date.now() + Math.min(MAX_AGE_MS, RETRY_MS * 2 ** Math.min(attempts - 1, 4)),
+        };
+      };
       await Promise.all(
         providers.map(async (provider) => {
           try {
-            const models = await this.discover(provider, cwd);
+            const discovered = await this.discover(provider, cwd);
+            const models = Array.isArray(discovered) ? discovered : discovered.models;
             if (provider === "codex" && this.codex) {
               if (identity !== (await this.codex.identity()) || this.entries.get(cwd) !== entry) {
                 entry.value.models.codex = [];
@@ -193,14 +223,11 @@ export class ModelCatalogCache {
               }
             } else entry.value.models[provider] = models;
             delete entry.value.errors[provider];
-            delete entry.failures[provider];
+            if (Array.isArray(discovered)) delete entry.failures[provider];
+            else backoff(provider);
           } catch (error) {
             entry.value.errors[provider] = error instanceof Error ? error.message : String(error);
-            const attempts = (entry.failures[provider]?.attempts ?? 0) + 1;
-            entry.failures[provider] = {
-              attempts,
-              retryAt: Date.now() + Math.min(MAX_AGE_MS, RETRY_MS * 2 ** Math.min(attempts - 1, 4)),
-            };
+            backoff(provider);
           } finally {
             entry.pending.delete(provider);
             this.notify(entry);

@@ -147,6 +147,8 @@ export function useRemoteModelCatalog({
   }, [request]);
   // The refresh token whose forced read was already sent (answered or failed). A forced read is a one-shot argument.
   const spentRefresh = useRef(0);
+  // The refresh token for which a streaming Host was already asked to revalidate.
+  const revalidated = useRef(0);
 
   // Reason: opens the Host stream or the polling loop for this scope and tears it down on change.
   useEffect(() => {
@@ -172,6 +174,8 @@ export function useRemoteModelCatalog({
         settled: refreshToken,
       }));
     const poll = () => {
+      // Every polled read is a Host read, so this refresh needs no extra revalidation.
+      revalidated.current = refreshToken;
       // Consecutive failed reads, and consecutive answers that still listed pending providers.
       let failures = 0;
       let waits = 0;
@@ -253,6 +257,14 @@ export function useRemoteModelCatalog({
         route?.release();
         route = undefined;
         poll();
+      } else if (refreshToken !== revalidated.current) {
+        // A stream replays the Host's last snapshot without a Host read, and the Host checks
+        // for a changed CLI or an aged catalog only when read. A refresh asks once; what it
+        // finds arrives on the stream.
+        revalidated.current = refreshToken;
+        void requestRef
+          .current<HostModelCatalog>("models.list", { projectId, progressive: true })
+          .catch(() => undefined);
       }
     } else poll();
 
