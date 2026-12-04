@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The Host ships with a pinned bykit 0.3.3. `bykit run` and `bykit check` lead with the short output and point to the saved log, `page` and `shot` timeouts name the step that ran out of time, SQLite lock waits share the query's five-second deadline, and `port --kill` tells a busy port from a failed check.
+
 ## [0.7.47]
 
 ### Added
