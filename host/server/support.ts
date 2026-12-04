@@ -1,7 +1,6 @@
 import { realpath, stat } from "node:fs/promises";
 import { type IncomingMessage, type ServerResponse } from "node:http";
 import { type RemoteProvider } from "../../src/features/connections/model/protocol";
-import { type AgentModel } from "../../src/features/sessions/model/models";
 import {
   resolveAntigravityBinary,
   resolveClaudeBinary,
@@ -15,7 +14,8 @@ import {
   resolvePiBinary,
 } from "../../src/integrations/harness/core/child";
 import { discoverAntigravityModels } from "../../src/integrations/harness/providers/antigravity/antigravityCatalog";
-import { discoverClaudeModels } from "../../src/integrations/harness/providers/claude/claudeCatalog";
+import { discoverClaudeCatalog } from "../../src/integrations/harness/providers/claude/claudeCatalog";
+import type { DiscoveredModels } from "../providers/model-catalog-cache";
 import { discoverCodexModels } from "../../src/integrations/harness/providers/codex/codexCatalog";
 import { createLogger } from "../diagnostics/logger";
 import { discoverCursorModels } from "../../src/integrations/harness/providers/cursor/cursorCatalog";
@@ -69,9 +69,13 @@ export function boundRequestReceive(
   return () => clearTimeout(timer);
 }
 
-export const discoverModels: Record<RemoteProvider, (cwd: string) => Promise<AgentModel[]>> = {
+export const discoverModels: Record<RemoteProvider, (cwd: string) => Promise<DiscoveredModels>> = {
   codex: discoverCodexModels,
-  claude: discoverClaudeModels,
+  // The static list that stands in for a timed-out `list_models` is retried, not kept as final.
+  claude: async (cwd) => {
+    const { models, live } = await discoverClaudeCatalog(cwd);
+    return live ? models : { models, provisional: true };
+  },
   cursor: discoverCursorModels,
   grok: discoverGrokModels,
   opencode: discoverOpenCodeModels,

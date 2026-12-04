@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EDITOR_DRAFT_CONFLICT } from "../../src/shared/model/host-contracts/editor-drafts";
 import { AssistantDraftBackups } from "../drafts/assistant-draft-backups";
@@ -155,6 +158,38 @@ describe("reminders and their delivery timer", () => {
     expect((await reminders.list()).reminders.map((entry) => entry.sessionId)).toEqual(["b", "a"]);
     await reminders.clear(["b"], 2_000);
     expect((await reminders.list()).reminders.map((entry) => entry.sessionId)).toEqual(["a"]);
+  });
+
+  it("scans beside the writer queue and begins no transaction while nothing is due", async () => {
+    const root = await mkdtemp(join(tmpdir(), "reminder-scan-"));
+    const store = new HostStore(join(root, "host.db"));
+    try {
+      let clock = 1_000;
+      const reminders = new SessionReminders(store, () => clock);
+      await reminders.set(["later"], 2_000);
+      const exec = vi.spyOn(store.db, "exec");
+      expect((await reminders.takeDue()).due).toEqual([]);
+      expect(exec).not.toHaveBeenCalledWith("BEGIN IMMEDIATE");
+      // The timer's idle pass must answer while another writer still holds the queue.
+      let entered!: () => void;
+      let release!: () => void;
+      const holding = new Promise<void>((resolve) => (entered = resolve));
+      const held = new Promise<void>((resolve) => (release = resolve));
+      const writer = store.db.scope(async () => {
+        entered();
+        await held;
+      });
+      await holding;
+      expect((await reminders.takeDue()).due).toEqual([]);
+      release();
+      await writer;
+      clock = 2_000;
+      expect((await reminders.takeDue()).due.map((entry) => entry.sessionId)).toEqual(["later"]);
+      expect(exec).toHaveBeenCalledWith("BEGIN IMMEDIATE");
+    } finally {
+      await store.close();
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("delivers due reminders from the timer, skips stale ones and stops on close", async () => {

@@ -91,7 +91,8 @@ export function createProjectsRuntime(
               if (error instanceof CodexCatalogSignedOut) return [];
               throw error;
             });
-      if (discovered.length || provider === "acp") setHarnessModels(provider, discovered);
+      const models = Array.isArray(discovered) ? discovered : discovered.models;
+      if (models.length || provider === "acp") setHarnessModels(provider, models);
       return discovered;
     },
     undefined,
