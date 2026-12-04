@@ -103,6 +103,16 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
 
 ## Tests
 
+### A write made without waiting broke exact write and order assertions
+
+- **What happened:** Authentication stopped waiting for the device presence
+  write and moved to the read pool. Tests that snapshot `dataMutationVersion`
+  saw that write (or an idle retention `DELETE`) land late, and a load test
+  assumed that concurrent calls are admitted in the order they were sent.
+- **Rule:** A write that matches no row does not move `dataMutationVersion`.
+  Drain the writer with an empty `storeScope` before snapshotting it, and never
+  assert which of two concurrent identical calls wins.
+
 ### A browser assertion expected icon metadata on a glyph
 
 - **What happened:** The compact project button showed its waiting clock, but a

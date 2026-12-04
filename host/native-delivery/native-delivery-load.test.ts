@@ -34,16 +34,21 @@ it("admits concurrent deliveries without scanning retained receipt history", asy
         ),
       );
 
-      expect(results.slice(0, requests.length)).toEqual(
-        requests.map(({ originalId, sha256, byteLength }) => ({
-          originalId,
-          sha256,
-          byteLength,
-          target,
-          state: "recorded",
-          result: { accepted: true },
-        })),
-      );
+      const recorded = requests.map(({ originalId, sha256, byteLength }) => ({
+        originalId,
+        sha256,
+        byteLength,
+        target,
+        state: "recorded",
+        result: { accepted: true },
+      }));
+      // Concurrent admission has no arrival order: either copy of the duplicated
+      // first request may own the effect, and the other one may still see it running.
+      expect(results.slice(1, requests.length)).toEqual(recorded.slice(1));
+      const copies = [results[0], results[requests.length]];
+      expect(copies).toContainEqual(recorded[0]);
+      for (const copy of copies)
+        expect(["recorded", "unknown"]).toContain((copy as { state: string }).state);
       expect(fixture.counts.finish).toBe(requests.length);
       expect(
         prepare.mock.calls.filter(([sql]) =>

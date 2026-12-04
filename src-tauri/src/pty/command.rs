@@ -16,7 +16,7 @@ pub async fn pty_spawn_command(
     command: String,
     shell_kind: String,
 ) -> Result<(), String> {
-    drop(host);
+    let _ = host;
     tauri::async_runtime::spawn_blocking(move || {
         super::pty_spawn(
             app.clone(),
@@ -56,7 +56,7 @@ pub async fn pty_stop_command(
 ) -> Result<(), String> {
     let app = window.app_handle().clone();
     let owner = window.label().to_owned();
-    drop(host);
+    let _ = host;
     tauri::async_runtime::spawn_blocking(move || stop_command(&app.state(), &owner, &id))
         .await
         .map_err(|err| err.to_string())?

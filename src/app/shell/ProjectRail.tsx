@@ -480,14 +480,10 @@ export function ProjectRail({
   // Projects in a locked group stay in `allProjects` so their saved order and
   // pins survive, but nothing below lists them while the group is locked.
   const { lock, hiddenGroupIds } = useGroupLock();
-  const waiting = useMemo(
-    () =>
-      new Set(
-        Array.from(waitingPaths ?? [])
-          .filter((path) => !isProjectLockedIn(lock, path))
-          .map((path) => pathKey(links.rowOf(path))),
-      ),
-    [waitingPaths, lock, links],
+  const waiting = new Set(
+    Array.from(waitingPaths ?? [])
+      .filter((path) => !isProjectLockedIn(lock, path))
+      .map((path) => pathKey(links.rowOf(path))),
   );
   const railProjectKeys = new Set(
     [...allProjects.keys()].filter((key) => !lock.lockedProjectKeys.has(key)),

@@ -51,6 +51,8 @@ async function fixture() {
       store = new HostStore(path);
       journal = createNativeDeliveryStore(store);
       await store.authenticated(credential.token);
+      // Authentication records device presence without waiting for it; drain that write.
+      await store.db.storeScope(async () => {});
     },
     async close() {
       await store.close().catch(() => {});
