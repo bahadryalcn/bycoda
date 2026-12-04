@@ -883,8 +883,7 @@ test("composer blank space focuses the larger draft while controls remain operab
       expect((await input.boundingBox())!.height).toBeGreaterThanOrEqual(68);
     }
   }
-  await box.getByRole("button", { name: "Add files or skills", exact: true }).click();
-  await expect(page.locator("[data-composer-plus]")).toBeVisible();
+  await box.getByRole("button", { name: "Upload file", exact: true }).click({ trial: true });
 });
 
 test("reprompt previews, applies and reverses selected text in both themes", async ({ page }) => {
@@ -1099,7 +1098,7 @@ test("busy composer keeps Send, Queue and Stop visible with shortcut hints", asy
           bounds[index]!.x,
         );
       const plus = await page
-        .getByRole("button", { name: "Add files or skills", exact: true })
+        .getByRole("button", { name: "Upload file", exact: true })
         .boundingBox();
       const context = await page.locator(".context-meter-summary").boundingBox();
       const last = bounds.at(-1)!;
@@ -1727,7 +1726,7 @@ test("composer shows the account name when it fits and keeps narrow controls ali
       const trigger = box.locator("[data-composer-model-controls] button[aria-haspopup]").first();
       const access = box.locator("[data-access-picker-trigger]");
       const mode = box.locator("[data-composer-mode-trigger]");
-      const add = box.getByRole("button", { name: "Add files or skills" });
+      const add = box.getByRole("button", { name: "Upload file" });
       const send = box.getByRole("button", { name: "Send", exact: true });
       const selectWork = width === 420 || width === 800;
       if (selectWork) {
@@ -1821,7 +1820,7 @@ test("narrow composer keeps Add and Send on the model row when text is wider tha
     const box = page.locator("[data-composer-box]");
     const trigger = box.locator("[data-composer-model-controls] button[aria-haspopup]").first();
     await expect(trigger.locator("[data-model-trigger-name]")).toHaveText("Sonnet 5");
-    const add = box.getByRole("button", { name: "Add files or skills" });
+    const add = box.getByRole("button", { name: "Upload file" });
     const send = box.getByRole("button", { name: "Send", exact: true });
     await expect(send).toBeInViewport();
     const centers = async () =>
@@ -1868,7 +1867,7 @@ test("a long model name truncates without hiding or overlapping any narrow compo
     const controls = [
       trigger,
       ...(inToolbar ? [toolbarAccess, toolbarMode] : []),
-      box.getByRole("button", { name: "Add files or skills" }),
+      box.getByRole("button", { name: "Upload file" }),
       box.getByRole("button", { name: "Send", exact: true }),
     ];
     for (const control of controls) await expect(control).toBeInViewport({ ratio: 1 });
@@ -2816,7 +2815,8 @@ test("model picker shows account identity and applies subagent picks as a batch"
         });
       await expect(advisorRow("personal")).toHaveCount(1);
       await expect(advisorRow("Agency")).toHaveCount(1);
-      const advisorChoice = advisorRow("Chat's account");
+      // The advisor that follows the chat is named by the chat's own account.
+      const advisorChoice = advisorRow("work");
       await expect(advisorChoice.locator("img, svg").first()).toBeVisible();
       await panel.screenshot({
         path: `temp/verification/model-picker-rollout/advisor-${width}-${theme}.png`,
@@ -3578,13 +3578,7 @@ for (const theme of ["dark", "light"] as const) {
     await expect(dialog.locator("textarea")).toBeHidden();
     await page.screenshot({ path: `temp/verification/queue-edit/inline-${theme}.png` });
 
-    await dialog.getByRole("button", { name: "Add files or skills", exact: true }).click();
-    await expect(page.getByRole("menuitem", { name: /Upload file/ })).toBeVisible();
-    await expect(page.getByRole("menuitem", { name: /Skills/ })).toBeVisible();
-    await page.screenshot({ path: `temp/verification/queue-edit/add-menu-${theme}.png` });
-    await page.keyboard.press("Escape");
-    await expect(page.getByRole("menuitem", { name: /Upload file/ })).toHaveCount(0);
-    await expect(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Upload file", exact: true }).click({ trial: true });
 
     await inline.click();
     await page.keyboard.press("Control+End");

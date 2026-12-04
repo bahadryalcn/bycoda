@@ -7,7 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.48]
+
+### Added
+
+- Left and Right step through one message's images, video and audio in the preview, and video and audio play in the same viewer.
+- Projects with a conversation that waits for you show a clock on the project row, its collapsed group and the compact rail.
+- Announcements carry a severity and close on their own.
+
 ### Changed
+
+- The plus button in the message box opens the file picker directly. Type the skill trigger to choose a skill.
+- Image, video and audio previews in a reply sit below their paragraph or list item, and the file name stays clickable.
+- An advisor call that the conversation did not wait for reads Skipped.
+- An advisor that follows the chat shows the chat's account name.
+- The floating voice window follows the app theme and accent, and shows Review when a voice action waits for your approval.
+- Repeated weekly-limit failures with the same reset time show only the latest notice.
+- A busy conversation no longer holds up the Host's storage, and the session list is re-read on one shared schedule while the window is in front.
+- Returning to the window refreshes in small groups instead of all at once, and the working pulse draws with less work.
+- Model lists that failed to load or were provisional are retried while the app is open.
 
 - The Host ships with a pinned bykit 0.3.4. `bykit json --expect` and `--expect-each` write only while the old values are still there, so an agent does not overwrite a change made since it read the file. `bykit run` and `bykit check` lead with the short output and point to the saved log, `page` and `shot` timeouts name the step that ran out of time, SQLite lock waits share the query's five-second deadline, and `port --kill` tells a busy port from a failed check.
 

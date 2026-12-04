@@ -417,7 +417,7 @@ for (const theme of ["light", "dark"] as const) {
     await expect
       .poll(() => image.evaluate((element) => (element as HTMLImageElement).naturalWidth))
       .toBeGreaterThan(0);
-    await expect(transcript.getByRole("link", { name: "arayuz.png", exact: true })).toHaveCount(0);
+    await expect(transcript.getByRole("link", { name: "arayuz.png", exact: true })).toHaveCount(1);
     await expect(video).toHaveJSProperty("videoWidth", 384);
     await expect
       .poll(() => audio.evaluate((element) => (element as HTMLAudioElement).duration))

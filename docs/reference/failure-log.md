@@ -113,6 +113,17 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
   Drain the writer with an empty `storeScope` before snapshotting it, and never
   assert which of two concurrent identical calls wins.
 
+### UI and rendering changes reached `main` without their browser specs
+
+- **What happened:** The plus button, inline media, advisor labels and the
+  floating voice stage changed with updated unit tests only, so browser specs
+  failed on `main`. Spreading return-to-window refreshes four per frame also
+  broke the Sidebar `windowFocus` render budget, and a version bump without a
+  changelog section failed the release notes tests.
+- **Rule:** When a control, label or rendering schedule changes, search
+  `tests/browser/` for its old name and run the owning suites, including
+  `render-budget`. Add the version's changelog section in the bump commit.
+
 ### A browser assertion expected icon metadata on a glyph
 
 - **What happened:** The compact project button showed its waiting clock, but a

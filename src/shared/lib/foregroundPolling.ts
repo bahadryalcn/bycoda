@@ -119,6 +119,11 @@ export function subscribeForegroundPolling(listener: (wake: boolean) => void) {
 }
 
 const foregroundListeners = new Set<() => void>();
+/**
+ * Refreshes started per frame on return. Smaller groups settle in more separate commits and
+ * break the Sidebar's windowFocus render budget.
+ */
+export const FOREGROUND_BATCH = 8;
 let stopForegroundWake: (() => void) | undefined;
 let cancelForegroundFrame: (() => void) | undefined;
 let pendingForeground: Array<() => void> = [];
@@ -145,7 +150,7 @@ export function subscribeAppForeground(listener: () => void) {
     cancelForegroundFrame?.();
     const flush = () => {
       cancelForegroundFrame = undefined;
-      for (const next of pendingForeground.splice(0, 4)) {
+      for (const next of pendingForeground.splice(0, FOREGROUND_BATCH)) {
         if (!foregroundListeners.has(next)) continue;
         try {
           next();
