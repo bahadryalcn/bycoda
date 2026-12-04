@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The Host bundles Bykit 0.3.5, which adds repository skill installation, short browser element references, log waits and read-only CSV and JSONL queries.
+
 ## [0.7.48]
 
 ### Added
