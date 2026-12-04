@@ -231,7 +231,9 @@ export function SidebarToolRow({ tools, fill = false }: { tools: SidebarTool[]; 
             aria-haspopup="menu"
             aria-expanded={Boolean(open && overflow.length)}
             selected={overflow.some((tool) => tool.active)}
-            className={overflow.length ? "max-w-full justify-self-center" : "invisible absolute"}
+            // Joined-group Buttons set an unlayered `position: relative`; `!` keeps the idle
+            // trigger out of the grid so it never opens an empty second row.
+            className={overflow.length ? "max-w-full justify-self-center" : "invisible absolute!"}
             inert={!overflow.length}
             data-usage-guide-overflow={
               overflow
