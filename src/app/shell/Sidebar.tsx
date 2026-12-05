@@ -1809,7 +1809,8 @@ function SidebarComponent({
       draft:
         !!session.draft ||
         (!isGlobalSessionActive(session) &&
-          (!!session.unsentDraft || globalRank.draftIds.has(session.id))),
+          ((isRemoteProjectPath(session.cwd) && !!session.unsentDraft) ||
+            globalRank.draftIds.has(session.id))),
     });
   const activeSnoozedIds = new Set(
     reminders
@@ -5654,7 +5655,8 @@ const SessionCard = memo(function SessionCard({
   // row, on that machine) and left unsent. The session being typed in already shows its
   // composer, so only other rows are marked.
   const unsentComposerDraft = useUnsentComposerDraft(session.id, !isActive);
-  const draft = !!session.draft || unsentComposerDraft || (!isActive && !!session.unsentDraft);
+  const remoteUnsentDraft = isRemoteProjectPath(session.cwd) && !!session.unsentDraft;
+  const draft = !!session.draft || unsentComposerDraft || (!isActive && remoteUnsentDraft);
   const orchestrationExpanded = !!orchestration && (isActive || isSelected || busy);
   const orchestrationDone =
     orchestration?.tasks.filter((task) => task.status === "completed").length ?? 0;

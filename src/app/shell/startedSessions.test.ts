@@ -52,3 +52,11 @@ it("never remembers the starter as a model preference for the next session", () 
   saveLastModelSettings({ effort: "high", startedBy: "starter" });
   expect(loadLastModelSettings()).toEqual({ effort: "high" });
 });
+
+it("drops cross-device unsentDraft on local rows while keeping it on remote rows", () => {
+  const withUnsentDraft: HostSessionSummary = { ...hosted, unsentDraft: true };
+  expect(
+    hostRowSummary({ summary: withUnsentDraft, projectId: "project", cwd: "/repo" }).unsentDraft,
+  ).toBeUndefined();
+  expect(remoteSessionSummary(withUnsentDraft, "remote://mac/repo").unsentDraft).toBe(true);
+});

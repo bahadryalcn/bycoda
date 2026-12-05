@@ -252,6 +252,21 @@ it("keeps an unsent draft lifted when opened", () => {
   act(() => clearComposerDraft("typed"));
 });
 
+it("does not mark or lift a local row from another device's unsentDraft", () => {
+  props.sessions = [
+    session("newest", 300),
+    { ...session("mobile-draft", 100), unsentDraft: true },
+  ];
+  props = { ...props, activeSessionId: "mobile-draft" };
+  render();
+  expect(order()).toEqual(["newest", "mobile-draft"]);
+  // Switching away must not turn the empty local row into a Draft.
+  props = { ...props, activeSessionId: "newest" };
+  render();
+  expect(order()).toEqual(["newest", "mobile-draft"]);
+  expect(container.textContent).not.toContain("Draft");
+});
+
 it("keeps unpinned rows in recency order when one is dropped between them", () => {
   vi.useFakeTimers();
   // An order saved by an earlier drag no longer freezes the list.
