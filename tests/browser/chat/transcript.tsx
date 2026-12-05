@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { AgentTranscript } from "../../../src/features/sessions/ui/AgentTranscript";
 import { TranscriptSkillGroups } from "../../../src/features/sessions/ui/SkillTokenText";
 import { ActivityDock } from "../../../src/features/sessions/ui/ActivityDock";
+import { SubagentSheet } from "../../../src/features/sessions/ui/SubagentSheet";
 import { ComposerNoticeStack } from "../../../src/features/sessions/ui/ComposerNoticeStack";
 import { newSession, type Block } from "../../../src/features/sessions/model/session";
 import { withWaitingSteers } from "../../../src/features/sessions/model/messageQueue";
@@ -286,7 +287,12 @@ function Fixture() {
 }
 
 function ChatLayoutFixture() {
-  const backgroundWork = new URLSearchParams(location.search).has("background-work");
+  const params = new URLSearchParams(location.search);
+  const commandStates = params.has("background-work-states");
+  const backgroundWork = commandStates || params.has("background-work");
+  const commandCount = commandStates ? 5 : 10;
+  const runningCommand = commandCount - 1;
+  const [openCommand, setOpenCommand] = useState<string>();
   const dockInNotices = new URLSearchParams(location.search).has("dock-in-notices");
   const startedAt = Date.now() - 269_000;
   const layoutBlocks: Block[] = [
@@ -323,7 +329,7 @@ function ChatLayoutFixture() {
       role: "assistant",
       text: "Mesajları, ekleri ve çalışma durumunu ayrı bir hiyerarşide düzenliyorum. Komut ayrıntıları gerektiğinde açılabilir kalacak.",
     },
-    ...Array.from({ length: 10 }, (_, index): Block => ({
+    ...Array.from({ length: commandCount }, (_, index): Block => ({
       id: `layout-command-${index}`,
       role: "tool",
       text: backgroundWork
@@ -333,7 +339,11 @@ function ChatLayoutFixture() {
         kind: "shell",
         background: backgroundWork,
         callId: backgroundWork ? `layout-call-${index}` : undefined,
-        status: index === 9 ? "in_progress" : "completed",
+        status: commandStates
+          ? ["completed", "failed", "stopped", "interrupted", "in_progress"][index]
+          : index === runningCommand
+            ? "in_progress"
+            : "completed",
         detail: `Command result ${index}: readable-output-marker`,
       },
     })),
@@ -347,19 +357,20 @@ function ChatLayoutFixture() {
       sessionId="layout-session"
       blocks={layoutBlocks}
       busy
-      backgroundTasks={backgroundWork ? ["layout-command-9"] : undefined}
+      backgroundTasks={backgroundWork ? [`layout-command-${runningCommand}`] : undefined}
       backgroundAgents={backgroundWork ? 0 : undefined}
       perItemStop={backgroundWork}
       onStopAgent={backgroundWork ? async () => {} : undefined}
       onStopAll={backgroundWork ? async () => {} : undefined}
       pendingQuestion={false}
       atEnd
-      onOpenAgent={() => {}}
+      onOpenAgent={(agent) => setOpenCommand(agent.blockId)}
     />
   );
+  const selectedCommand = openCommand && layoutBlocks.find((block) => block.id === openCommand);
   return (
     <div
-      className="flex h-dvh min-w-0 flex-col bg-background-base text-content"
+      className="relative flex h-dvh min-w-0 flex-col bg-background-base text-content"
       style={{
         backgroundImage:
           "repeating-linear-gradient(0deg, transparent, transparent 7px, var(--color-stroke) 8px)",
@@ -377,6 +388,14 @@ function ChatLayoutFixture() {
       <div data-composer className="mx-auto w-full max-w-4xl px-4 py-2">
         {dockInNotices ? <ComposerNoticeStack>{dock}</ComposerNoticeStack> : dock}
       </div>
+      {selectedCommand ? (
+        <SubagentSheet
+          block={selectedCommand}
+          busy
+          visible
+          onClose={() => setOpenCommand(undefined)}
+        />
+      ) : null}
     </div>
   );
 }

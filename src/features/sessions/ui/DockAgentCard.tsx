@@ -3,15 +3,11 @@ import type { DockAgent } from "../model/activityDock";
 import { modelNameBesideIcon } from "../model/modelDisplayName";
 import type { HarnessId } from "../model/session";
 import { useSession } from "../model/sessionsStore";
-import type { SubagentStepStrip } from "../model/subagentStepStrip";
 import { delegationParentOf } from "../model/delegatedAgents";
 import { AdvisorBadge, SubagentRowContent } from "./SubagentRowContent";
-import { SubagentRunStatus } from "./SubagentRunStatus";
 import { useSubagentRunIdentity } from "./useSubagentRunIdentity";
 
-const NO_STEPS: SubagentStepStrip = { cells: [], total: 0, failed: 0 };
-
-/** A subagent's dock row, in the same card as its transcript row. */
+/** The provider and identity beside the dock's shared status column. */
 export function DockAgentCard({
   agent,
   provider,
@@ -36,8 +32,8 @@ export function DockAgentCard({
       harness={provider}
       account={account}
       name={builtInAdvisor ? (advisorModel ?? agent.name) : agent.name}
-      active={agent.status === "running"}
-      failed={agent.status === "failed"}
+      active={false}
+      failed={false}
       handle={agent.crewMember?.handle}
       badge={advisor ? <AdvisorBadge /> : undefined}
       details={[
@@ -49,15 +45,6 @@ export function DockAgentCard({
         effort,
         agent.nested ? t("Subagents: {p0}", { p0: agent.nested }) : undefined,
       ]}
-      status={
-        <SubagentRunStatus
-          status={agent.status}
-          needsInput={!!agent.needsInput}
-          startedAt={agent.startedAt}
-          endedAt={agent.endedAt}
-          strip={agent.stepStrip ?? NO_STEPS}
-        />
-      }
     />
   );
 }
