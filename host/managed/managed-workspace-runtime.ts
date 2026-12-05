@@ -191,7 +191,13 @@ export function createManagedWorkspaceRuntime(
     verifyReservation: (request) => activity.verifyReservation(request),
     beforeMaterialize: async (workspace) => {
       // Creation journals themselves are pending here; do not re-enter the writer fence.
-      const status = await storageStatus(workspace);
+      let status = await storageStatus(workspace);
+      if (status.materialization === "paused") {
+        const reclaimed = await retention
+          .onStoragePressure()
+          .catch(() => ({ removed: [], blocked: [] }));
+        if (reclaimed.removed.length > 0) status = await storageStatus(workspace);
+      }
       if (status.materialization !== "allowed") {
         const reason =
           status.materialization === "paused"
@@ -523,6 +529,7 @@ export function createManagedWorkspaceRuntime(
       activity,
       removal,
       delivery,
+      retention,
       environmentId: store.environmentId,
       retargetWorkspace: async (
         request: Parameters<typeof registry.retarget>[0],

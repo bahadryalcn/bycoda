@@ -67,8 +67,6 @@ export function WorkspacePolicySettings({
   hasWorktreeMatches?: (query: string) => boolean;
   renderWorktrees?: (query: string) => ReactNode;
   liveSessions?: Session[];
-  /** @deprecated no longer collapses */
-  policyCollapsed?: boolean;
   cwd: string;
   environmentId?: string;
   onInventory?: (
@@ -128,7 +126,7 @@ export function WorkspacePolicySettings({
   const draftRef = useRef<WorkspacePolicy | undefined>(undefined);
   const inventoryCallback = useRef(onInventory);
   const inventoryRead = useRef(0);
-  // Keep the active inventory read connected to the latest parent callback.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs in-flight async inventory reads with the latest parent callback ref
   useEffect(() => {
     inventoryCallback.current = onInventory;
   }, [onInventory]);
@@ -209,8 +207,7 @@ export function WorkspacePolicySettings({
         if (isCurrent()) setStageBusy((busy) => ({ ...busy, [stage]: false }));
       }
     },
-    // adoptPolicy only touches refs and state setters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- adoptPolicy only touches refs and state setters
     [scope],
   );
   const refresh = useCallback(async () => {
@@ -245,8 +242,9 @@ export function WorkspacePolicySettings({
     await runStage("inventory", requestEpoch);
     await runStage("storage", requestEpoch);
   }, [runStage]);
-  // Reset the policy and roster when this view switches projects.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs Host workspace inventory, policy and storage reads with the selected project cwd and invalidates stale async requests on unmount
   useEffect(() => {
+    const activeEpoch = epoch;
     setPolicy(undefined);
     policyRef.current = undefined;
     draftRef.current = undefined;
@@ -270,7 +268,7 @@ export function WorkspacePolicySettings({
     resolvedContext.current = undefined;
     if (cwd && cwd !== "~") void refresh();
     return () => {
-      ++epoch.current;
+      ++activeEpoch.current;
     };
   }, [cwd, refresh]);
 
@@ -500,46 +498,47 @@ export function WorkspacePolicySettings({
                   aria-label={t("Worktrees")}
                   {...surfaceAttributes({ separator: "block" }, "settings-collection-list")}
                 >
-                  {visibleWorkspaces.map((workspace) => (
-                    <WorkspaceManagedRow
-                      key={workspace.id}
-                      workspace={workspace}
-                      title={workspaceTitle(workspace)}
-                      {...rosterFacts(workspace)}
-                      reviewDisabledReason={
-                        loading
-                          ? t("Wait for managed workspaces to load.")
-                          : removing
-                            ? t("Another removal is open.")
-                            : !capabilities?.includes("workspaces.delivery.v1")
-                              ? t("Update bycoda Host to review and deliver workspace changes.")
-                              : undefined
-                      }
-                      pinning={pinning === workspace.id}
-                      pinError={pinError?.id === workspace.id ? pinError.message : undefined}
-                      removing={isBackgroundRemoval(backgroundRemovals, workspace.path)}
-                      onReview={() => setReview(workspace)}
-                      onReveal={() => {
-                        setRevealError(undefined);
-                        void revealPath(workspace.path).catch((failure) =>
-                          setRevealError(String(failure)),
-                        );
-                      }}
-                      pin={{
-                        disabledReason: !capabilities?.includes(WORKSPACE_PINNING_CAPABILITY)
-                          ? t("Update the execution Host to pin or unpin individual workspaces.")
-                          : loading || removing || !!pinning
-                            ? t("Wait for the current change to finish.")
-                            : undefined,
-                        onToggle: () => void pinWorkspace(workspace),
-                      }}
-                      remove={(() => {
-                        const action = workspaceRemovalAction(
-                          workspace,
-                          rosterFacts(workspace),
-                          !!capabilities?.includes("workspaces.lifecycle.v1"),
-                        );
-                        return {
+                  {visibleWorkspaces.map((workspace) => {
+                    const facts = rosterFacts(workspace);
+                    const action = workspaceRemovalAction(
+                      workspace,
+                      facts,
+                      !!capabilities?.includes("workspaces.lifecycle.v1"),
+                    );
+                    return (
+                      <WorkspaceManagedRow
+                        key={workspace.id}
+                        workspace={workspace}
+                        title={workspaceTitle(workspace)}
+                        {...facts}
+                        reviewDisabledReason={
+                          loading
+                            ? t("Wait for managed workspaces to load.")
+                            : removing
+                              ? t("Another removal is open.")
+                              : !capabilities?.includes("workspaces.delivery.v1")
+                                ? t("Update bycoda Host to review and deliver workspace changes.")
+                                : undefined
+                        }
+                        pinning={pinning === workspace.id}
+                        pinError={pinError?.id === workspace.id ? pinError.message : undefined}
+                        removing={isBackgroundRemoval(backgroundRemovals, workspace.path)}
+                        onReview={() => setReview(workspace)}
+                        onReveal={() => {
+                          setRevealError(undefined);
+                          void revealPath(workspace.path).catch((failure) =>
+                            setRevealError(String(failure)),
+                          );
+                        }}
+                        pin={{
+                          disabledReason: !capabilities?.includes(WORKSPACE_PINNING_CAPABILITY)
+                            ? t("Update the execution Host to pin or unpin individual workspaces.")
+                            : loading || removing || !!pinning
+                              ? t("Wait for the current change to finish.")
+                              : undefined,
+                          onToggle: () => void pinWorkspace(workspace),
+                        }}
+                        remove={{
                           label: action.label,
                           disabledReason:
                             action.disabledReason ??
@@ -547,14 +546,14 @@ export function WorkspacePolicySettings({
                           onRemove: () => {
                             setCleanupMode({
                               closeFirst: action.closeFirst,
-                              missing: rosterFacts(workspace).missing,
+                              missing: facts.missing,
                             });
                             setCleanup(workspace);
                           },
-                        };
-                      })()}
-                    />
-                  ))}
+                        }}
+                      />
+                    );
+                  })}
                   {showUnmanaged && renderWorktrees?.(query)}
                 </ScrollArea>
               )}

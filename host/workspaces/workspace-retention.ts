@@ -36,7 +36,7 @@ export function workspaceRetentionEligibility(
   if (workspace.state === "active") return { eligible: false, reason: "Workspace active" };
   const period = policy.retention[workspace.state];
   if (period === "never") return { eligible: false, reason: "Retention is Never" };
-  if (!Number.isFinite(period) || period <= 0)
+  if (!Number.isFinite(period) || period < 0)
     return { eligible: false, reason: "Invalid retention policy" };
   if (unused) return { eligible: true };
   const transition =

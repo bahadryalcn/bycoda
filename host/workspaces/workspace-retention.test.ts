@@ -124,11 +124,12 @@ describe("retention eligibility", () => {
   it.each([
     ["idle", 14],
     ["finished", 7],
-    ["merged", 1],
+    ["merged", 0],
     ["abandoned", 7],
   ] as const)("uses %s lifecycle duration and extends it on meaningful activity", (state, days) => {
     const value = workspace({ state, finishedAt: 0, mergedAt: 0, closedAt: 0 });
-    expect(workspaceRetentionEligibility(value, policy(), days * day - 1).eligible).toBe(false);
+    if (days > 0)
+      expect(workspaceRetentionEligibility(value, policy(), days * day - 1).eligible).toBe(false);
     expect(workspaceRetentionEligibility(value, policy(), days * day).eligible).toBe(true);
     expect(
       workspaceRetentionEligibility({ ...value, lastActivityAt: 2 * day }, policy(), days * day)

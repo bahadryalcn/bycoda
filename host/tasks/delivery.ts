@@ -473,7 +473,10 @@ export async function finishDeliveryReceipt(
       ...(artifactPaths.length ? { artifactPaths, artifactHashes: approved!.hashes } : {}),
     });
     await context.managed!.activity.stop(activityId);
-    return await write({ ...completed, artifactDeliveryActivityId: undefined });
+    const settled = await write({ ...completed, artifactDeliveryActivityId: undefined });
+    if (task.workspaceId)
+      void context.managed?.retention?.onLifecycle(task.workspaceId).catch(() => {});
+    return settled;
   } catch (error) {
     await write({
       ...delivered,

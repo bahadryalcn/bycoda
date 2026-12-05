@@ -39,7 +39,7 @@ export interface ManagedWorkspace {
   pinned: boolean;
 }
 
-/** A positive finite duration in milliseconds, or Never. Active work is never automatically removed. */
+/** Non-negative finite duration in milliseconds (`0` = immediately), or Never. Active work is never automatically removed. */
 export type WorkspaceRetentionPeriod = number | "never";
 export interface WorkspacePolicy {
   defaultMode: "worktree" | "current";
@@ -71,7 +71,7 @@ export const DEFAULT_WORKSPACE_POLICY = {
     active: "never",
     idle: 1_209_600_000,
     finished: 604_800_000,
-    merged: 86_400_000,
+    merged: 0,
     abandoned: 604_800_000,
   },
   disk: { budgetBytes: 53_687_091_200, warningRatio: 0.8, minimumFreeBytes: 21_474_836_480 },

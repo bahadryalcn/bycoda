@@ -422,6 +422,7 @@ export async function handleSessionsRpc(
         if (managedSession) await dependencies.managed.assertWritable(managedSession.id);
         await assertNoOpenOwnerEpic(dependencies.engine.store, sessionId);
       };
+      let sessionDeleted = false;
       try {
         request.result = await dependencies.engine.withRetiredProviderWriterForDeletion(
           sessionId,
@@ -457,9 +458,35 @@ export async function handleSessionsRpc(
           },
           admittedDelete,
         );
+        sessionDeleted = true;
         break;
       } finally {
         await release?.();
+        if (
+          sessionDeleted &&
+          managedSession &&
+          managedSession.owner.kind === "session" &&
+          managedSession.owner.id === sessionId &&
+          managedSession.directoryState === "present"
+        ) {
+          void dependencies.managed
+            .get(managedSession.id)
+            .then(async (latest) => {
+              if (
+                latest.directoryState === "present" &&
+                (latest.state === "idle" || latest.state === "finished")
+              ) {
+                await dependencies.managed.registry.close({
+                  workspaceId: latest.id,
+                  expectedRevision: latest.revision,
+                  idempotencyKey: `session-delete-close:${sessionId}:${latest.revision}`,
+                });
+              } else if (latest.directoryState === "present" && latest.state === "merged") {
+                await dependencies.managed.retention.onLifecycle(latest.id);
+              }
+            })
+            .catch((error) => console.warn("Deleted session managed workspace retained:", error));
+        }
       }
     }
     case "sessions.page":
