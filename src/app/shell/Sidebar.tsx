@@ -82,6 +82,7 @@ import { SidebarSessionSearch } from "./SidebarSessionSearch";
 import { MatchText } from "../../shared/ui/MatchText";
 import { fuzzyMatch } from "../../shared/lib/fuzzy";
 import { themePalette } from "../../shared/theme/palette";
+// oxlint-disable-next-line no-restricted-imports -- layoutScroll container coordinates Motion layout projection for session rows.
 import { motion as layoutMotion } from "motion/react";
 import { t, useFormat, useLocale, useT } from "../../shared/i18n";
 import { formatGitLabel } from "./sessionGitLabel";
@@ -109,7 +110,7 @@ import {
   setSessionLifecycle,
 } from "../../features/sessions/model/sessionLifecycleClient";
 import type { BackgroundSessionTarget } from "../../features/tasks/model/backgroundSession";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openExternal } from "../../platform/tauri/openExternal";
 import {
   Archive,
   Chatting,
@@ -481,6 +482,8 @@ type Props = {
   /** Open tabs, including blank ones not yet in history. */
   openSessions?: readonly SessionSummary[];
   status: "idle" | "error";
+  /** Retries loading this project's local session history after a Host read failure. */
+  onRetryHistory?: () => void;
   /** First listing for this project has not arrived yet. */
   pending: boolean;
   onSelectSession: (sessionId: string, options?: { keepOpen?: boolean }) => void | Promise<unknown>;
@@ -637,6 +640,7 @@ function SidebarComponent({
   activeSessionId,
   openSessions = EMPTY_SESSIONS,
   status,
+  onRetryHistory,
   pending,
   onSelectSession: onSelectLocalSession,
   onSelectRemoteSession,
@@ -1556,6 +1560,7 @@ function SidebarComponent({
   // local one, which lands within a frame or two.
   const remoteLoading = remoteProject && pendingFirstLoad;
   const focusedWorktree = useWorktreeFocus(cwd);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Schedules an idle/timer preload of lazy sidebar panels while the sidebar is mounted.
   useEffect(() => {
     const warm = () => {
       void preloadSidebarSurfaces().catch(() => {});
@@ -1740,6 +1745,7 @@ function SidebarComponent({
     .join("\u0001");
   // The workspace keeps this order in a ref for keyboard navigation between
   // sessions: an external sync that has to follow the committed list.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Syncs the committed session order into the workspace's keyboard-navigation ref.
   useEffect(() => {
     onSessionNavigationOrder?.(sessionNavigationItems);
   }, [onSessionNavigationOrder, sessionOrderKey]);
@@ -2046,6 +2052,7 @@ function SidebarComponent({
   } = selection;
   // A session drop lets the list settle first: the gap it opened is released here, in the commit
   // that reorders the list and before the motion hook measures where each card ended up.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Releases the post-drop list-reorder gap before Motion measures the settled row positions.
   useLayoutEffect(() => {
     const settle = afterSessionListCommit;
     afterSessionListCommit = null;
@@ -2127,10 +2134,12 @@ function SidebarComponent({
     setFolderMenu(null);
     setSessionDrop(null);
   }, [cwd]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Clears pending folder-assignment markers when switching to another project.
   useEffect(() => {
     pendingFolderSessionIds.current.clear();
   }, [cwd]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribes to folder store updates for the active project while mounted.
   useEffect(
     () =>
       subscribeSessionFolders(cwd, () => {
@@ -2138,6 +2147,7 @@ function SidebarComponent({
       }),
     [cwd],
   );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Listens to cross-window localStorage updates for project folder and order preferences.
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === "bycoda.sessionFolders")
@@ -2153,6 +2163,7 @@ function SidebarComponent({
     return () => window.removeEventListener("storage", onStorage);
   }, [cwd]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Migrates folder session IDs from shell IDs to Host IDs in persistent storage once remote listings settle.
   useEffect(() => {
     if (pending || status === "error") return;
     if (remoteProject && !remote.loaded) return;
@@ -2224,6 +2235,7 @@ function SidebarComponent({
     }
   }
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Dismisses open context/filter menus when the sidebar scroll container scrolls.
   useEffect(() => {
     if (!sessionMenu && !globalSessionMenu && !folderMenu && !filterMenu) return;
     const onScroll = () => {
@@ -3408,7 +3420,22 @@ function SidebarComponent({
           </Alert>
         );
       case "error":
-        return <Alert tone="danger">{t("Couldn’t load sessions")}</Alert>;
+        return (
+          <Alert tone="danger">
+            <p>{t("Couldn’t load sessions")}</p>
+            {onRetryHistory ? (
+              <Button
+                variant="ghost"
+                motion="none"
+                type="button"
+                onClick={onRetryHistory}
+                className="mt-2"
+              >
+                {t("Retry")}
+              </Button>
+            ) : null}
+          </Alert>
+        );
     }
   };
   const projectlessRemoteRows =
@@ -3648,6 +3675,7 @@ function SidebarComponent({
   };
 
   const sidebarContent = (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Panel-scoped "/" and Ctrl/Cmd+F shortcut listener for focused descendants.
     <aside
       onPointerEnter={() => {
         void preloadSidebarSurfaces().catch(() => {});
@@ -4155,7 +4183,10 @@ function SidebarComponent({
                 )}
                 {/* Loading and errors precede empty results, so an unfinished
                   request never claims this project has no conversations. */}
-                {ownListState && !otherCopiesShown ? (
+                {ownListState &&
+                !(ownListState === "unavailable"
+                  ? otherCopiesShown
+                  : visibleSessions.length > 0 || projectlessRemoteRows.length > 0) ? (
                   renderOwnListState(ownListState)
                 ) : visibleSessions.length === 0 && projectlessRemoteRows.length === 0 ? (
                   // A narrowed-down result is a transient answer to what the user
@@ -5625,6 +5656,7 @@ const SessionCard = memo(function SessionCard({
   const cancelLongPress = useRef<(() => void) | null>(null);
   const detailTimer = useRef<number | null>(null);
   const releaseDetailWatch = useRef<(() => void) | null>(null);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Cleans up drag, long-press, detail timer and detail watch resources on unmount.
   useEffect(
     () => () => {
       cancelSessionDrag.current?.();
@@ -5770,17 +5802,17 @@ const SessionCard = memo(function SessionCard({
         event.preventDefault();
         event.stopPropagation();
         if (event.metaKey || event.ctrlKey) {
-          void openUrl(linkedWorkItem.url).catch(() => undefined);
+          void openExternal(linkedWorkItem.url).catch(() => undefined);
           return;
         }
         if (onOpenWorkItem) onOpenWorkItem(linkedWorkItem, session.id);
-        else void openUrl(linkedWorkItem.url).catch(() => undefined);
+        else void openExternal(linkedWorkItem.url).catch(() => undefined);
       }}
       onAuxClick={(event) => {
         if (event.button !== 1) return;
         event.preventDefault();
         event.stopPropagation();
-        void openUrl(linkedWorkItem.url).catch(() => undefined);
+        void openExternal(linkedWorkItem.url).catch(() => undefined);
       }}
       className="flex shrink-0 items-center gap-0.5 tabular-nums"
     >
@@ -6130,6 +6162,7 @@ const SessionCard = memo(function SessionCard({
     setPressing(true);
   }
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Clears any pending hover-prefetch timer on unmount or session change.
   useEffect(
     () => () => {
       if (prefetchTimer.current != null) {
@@ -6792,10 +6825,12 @@ function SessionRenameRow({
   const [error, setError] = useState<string | null>(null);
   const [value, setValue] = useState(() => sessionDisplayTitle(session.title, session.harness));
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Returns DOM focus to the rename input when a rename attempt fails.
   useEffect(() => {
     if (error && !saving) inputRef.current?.focus();
   }, [error, saving]);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Focuses and selects the rename input DOM node on mount.
   useEffect(() => {
     const input = inputRef.current;
     if (!input) return;

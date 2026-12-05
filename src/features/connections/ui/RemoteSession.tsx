@@ -33,7 +33,7 @@ import { applyStreamSync, providerSteerCapability } from "../model/protocol";
 import { RemoteSessionStream } from "../model/remoteSessionStream";
 import { useRemotePaneOverrides } from "./useRemotePaneOverrides";
 import { useHostSessionBinding } from "../model/useHostSessionBinding";
-import { isLocalProjectCwd } from "../model/localHostState";
+import { isLocalProjectCwd, localHostMachine } from "../model/localHostState";
 import { mergePreviewBlocks } from "../model/mergePreviewBlocks";
 import { resolveQuestionDraft } from "../../sessions/public/questionDrafts";
 import {
@@ -417,12 +417,20 @@ export function RemoteSession({
         <LoadingText>{t("Connecting to the machine…")}</LoadingText>
       </div>
     );
+  const localMachine = localHostMachine();
   const machine = project
-    ? machines.find(
+    ? (machines.find(
         (entry) =>
           entry.environmentId === project.environmentId &&
           (!owner || (entry.id === owner.machineId && isLocalSyncMachine(entry))),
-      )
+      ) ??
+      (owner &&
+      localMachine &&
+      localMachine.id === owner.machineId &&
+      localMachine.environmentId === project.environmentId &&
+      isLocalSyncMachine(localMachine)
+        ? localMachine
+        : undefined))
     : undefined;
   if (!project)
     return (
@@ -485,6 +493,7 @@ function DurableRemoteSessionGate(props: Parameters<typeof ConnectedRemoteSessio
   });
   const [attempt, setAttempt] = useState(0);
   const issues = useDurableRemoteOutboxIssues(project.key, machine.environmentId);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Loads any saved durable outbox command from storage before mounting the session.
   useEffect(() => {
     let active = true;
     void Promise.resolve()
@@ -587,6 +596,7 @@ function ConnectedRemoteSession({
   const ownerRequest = <T,>(method: string, params: unknown = {}) =>
     remoteRequest<T>(machine.id, method, params, false, false, machine.environmentId);
   const wake = useRef<() => void>(() => {});
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keeps the stream poller's visibility ref in sync and wakes it when the tab becomes visible.
   useEffect(() => {
     visibleRef.current = visible;
     wake.current();
@@ -611,6 +621,7 @@ function ConnectedRemoteSession({
         : undefined,
     [ownsAttachments, machine.id, machine.environmentId, attachmentOwner],
   );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Acquires Host attachment ownership for draft attachments and tracks draft store changes while mounted.
   useEffect(() => {
     if (!ownership) return;
     // Restored drafts keep their references even before a new disk write occurs.
@@ -631,6 +642,7 @@ function ConnectedRemoteSession({
     });
   }, [ownership, shell.id]);
   const [online, setOnline] = useState(false);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Retries queued Host attachment ownership releases once the machine comes online.
   useEffect(() => {
     if (ownership && online)
       void retryAttachmentOwnershipReleases(machine.id, machine.environmentId, (method, params) =>
@@ -651,6 +663,7 @@ function ConnectedRemoteSession({
   const [bindingGen] = useState(() => new RemoteBindingGeneration(sessionId, remoteBindingKey));
   bindingGen.track(remoteBindingKey);
   const boundOwner = useRef(`${machine.id}:${machine.environmentId}`);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribes to tab-binding window events to keep the active Host session ID in sync.
   useEffect(() => {
     const changed = () => {
       const binding = hostSessionBinding(shell);
@@ -933,12 +946,14 @@ function ConnectedRemoteSession({
   >();
   const failedAccountConfiguration = useRef<Configuration | undefined>(undefined);
   const alive = useRef(true);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Tracks mounted lifetime for async Host RPC callbacks.
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
     };
   }, []);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Fetches the Host environment descriptor and refreshes it when connection/recovery events fire.
   useEffect(() => {
     let active = true;
     let generation = 0;
@@ -975,6 +990,7 @@ function ConnectedRemoteSession({
   const previousQuestions = useRef<{ scope: string; questions: UserQuestionPrompt[] } | undefined>(
     undefined,
   );
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Resolves persisted question drafts in storage once the Host confirms submitted/answered questions.
   useEffect(() => {
     if (!hostSession || pageCacheOnly) return;
     const questions = [
@@ -997,6 +1013,7 @@ function ConnectedRemoteSession({
     }
     previousQuestions.current = { scope: questionDraftScope, questions };
   }, [hostSession, pageCacheOnly, questionDraftScope]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Clears remembered pending worktree choice once the Host session exists.
   useEffect(() => {
     if (hostSession) rememberRemotePendingWorktree(shell.id);
   }, [hostSession?.id, shell.id]);
@@ -1037,6 +1054,7 @@ function ConnectedRemoteSession({
   // decides through the shared queue of this host, not through a store that does not own it.
   const resolveDeliveryRef = useRef(queue.resolveDelivery);
   resolveDeliveryRef.current = queue.resolveDelivery;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Registers this session's shared-queue delivery resolver while mounted.
   useEffect(
     () =>
       sharedQueueEnabled && activeSessionId
@@ -1093,6 +1111,7 @@ function ConnectedRemoteSession({
   // session and outlive a restart of the effect below; only an accepted read answers them.
   const statusReads = useRef({ key: "", requested: 0, answered: 0 });
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Owns the Host session stream subscription, polling timers and transcript sync while mounted.
   useEffect(() => {
     let disposed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1628,6 +1647,7 @@ function ConnectedRemoteSession({
 
   // When the machine comes back, the poll starts again at once instead of
   // waiting out its back-off, and re-attaches this session from its snapshot.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Subscribes to machine recovery notifications to wake polling and re-attach the session.
   useEffect(
     () =>
       subscribeRemoteRecovered((environmentId) => {
@@ -1750,6 +1770,7 @@ function ConnectedRemoteSession({
         (configuration.harness === saved?.harness
           ? (saved.providerAccountId ?? undefined)
           : undefined));
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Persists unsent draft harness/model settings to session storage before the Host creates the session.
   useEffect(() => {
     const binding = hostSessionBinding(shell);
     if (!binding || binding.created) return;
@@ -2622,6 +2643,7 @@ function ConnectedRemoteSession({
   const applying = useRef(false);
   // The last change the host accepted, until a sync reflects it.
   const applied = useRef<Configuration>(undefined);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Sends pending harness/model configuration updates to the Host when the draft or switch defaults settle.
   useEffect(() => {
     if (!changes || !saved || !hostSession) return;
     if (waitingForSwitchDefaults) {
@@ -3107,9 +3129,11 @@ function ConnectedRemoteSession({
   const leaseTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** The queue does not offer its head again before this time (a refused `LEASE_HELD`). */
   const leaseWait = useRef(0);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Clears the queue lease-retry timer on unmount.
   useEffect(() => () => clearTimeout(leaseTimer.current), []);
   // The turn the other computer runs shows in the snapshot as running; when that
   // changes, the queue looks again at once instead of waiting out the delay.
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Resets lease backoff timer when the Host run state changes.
   useEffect(() => {
     leaseWait.current = 0;
     leaseRetries.current = 0;
@@ -3389,6 +3413,7 @@ function ConnectedRemoteSession({
   const onlineRef = useRef(online);
   onlineRef.current = online;
   const onlineWaiters = useRef(new Set<() => void>());
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Wakes async operations waiting for the Host connection to come back online.
   useEffect(() => {
     if (!online) return;
     onlineWaiters.current.forEach((wake) => wake());
@@ -3496,6 +3521,7 @@ function ConnectedRemoteSession({
       },
     );
   };
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Cleans up finished shell follow-up authorities once their Host shell blocks stop running.
   useEffect(() => {
     for (const [id, authority] of Array.from(shellFollowUps.current)) {
       const block = hostSession?.blocks.find((entry) => entry.id === id);
@@ -4815,6 +4841,7 @@ function ConnectedRemoteSession({
       ? pendingMessage.id
       : commandMessageId(pending));
   const pendingHostBlock = !!pendingId && hasHostBlock(pendingId);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Drives durable command submission and backoff retry timers against the Host outbox.
   useEffect(() => {
     if (!pendingId || sending || sendingRef.current || pageCacheOnly || remoteDeleted) return;
     if (!online && !pendingHostBlock) return;
@@ -4869,6 +4896,7 @@ function ConnectedRemoteSession({
     focusTick,
     retryTick,
   ]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Listens for window focus events to re-check durable command retries.
   useEffect(() => {
     const focus = () => setFocusTick((value) => value + 1);
     window.addEventListener("focus", focus);
@@ -5424,6 +5452,7 @@ function ConnectedRemoteSession({
   };
   const undoManagedRef = useRef(undoManaged);
   undoManagedRef.current = undoManaged;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Registers the workspace rewind-undo handler for this session while mounted.
   useEffect(
     () =>
       registerWorkspaceRewindUndoHandler(shell.id, (id, identity) =>
@@ -5591,6 +5620,7 @@ function ConnectedRemoteSession({
       }
     | undefined
   >(undefined);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Publishes the latest committed action handlers to the module ref read by global session commands.
   useLayoutEffect(() => {
     committedActions.current = {
       key: actionOwnerKey,
@@ -5700,10 +5730,12 @@ function ConnectedRemoteSession({
       answer: (...args: Parameters<typeof answer>) => current()?.actions.answer(...args),
     };
   }, [shell.id, actionOwnerKey]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Registers and releases this session's remote action handlers in the global registry while mounted.
   useLayoutEffect(() => {
     const release = registerRemoteSessionActions(shell.id, registeredActions);
     return release;
   }, [shell.id, registeredActions]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Republishes the committed action source so global request handlers capture the latest callbacks.
   useLayoutEffect(() => {
     // Both the pane and global request center must recapture the committed source.
     publishRemoteSessionActionSource(shell.id, registeredActions);

@@ -2,6 +2,7 @@
 export {
   ensureLocalHost,
   ensureLocalHostProject,
+  localHostIndexed,
   localHostRequest,
   rebaseLocalHostProject,
   refreshLocalHostSessions,
