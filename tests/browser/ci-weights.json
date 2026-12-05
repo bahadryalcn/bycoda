@@ -217,12 +217,6 @@
       "chromium": 1,
       "webkit": 1
     },
-    "field-message": {
-      "chromium": 4
-    },
-    "assistant-room-remote": {
-      "chromium": 24
-    },
     "devices": {
       "chromium": 7
     },
@@ -255,9 +249,6 @@
     },
     "assistant-room": {
       "chromium": 429300
-    },
-    "assistant-room-remote": {
-      "chromium": 33900
     },
     "assistant-settings": {
       "chromium": 76400
@@ -337,9 +328,6 @@
     "external-mcp": {
       "webkit": 93400,
       "chromium": 62800
-    },
-    "field-message": {
-      "chromium": 13700
     },
     "folder-picker": {
       "chromium": 17400
@@ -449,9 +437,6 @@
     "settings-backgrounds": {
       "chromium": 110300
     },
-    "settings-collection-visual": {
-      "chromium": 45500
-    },
     "settings-library": {
       "chromium": 155500
     },
@@ -526,9 +511,6 @@
     },
     "voice-visual-styles": {
       "chromium": 510000
-    },
-    "working-project-summary": {
-      "chromium": 5300
     },
     "workspace-navigation": {
       "chromium": 74500

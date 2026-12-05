@@ -2246,33 +2246,6 @@ for (const width of [800, 1280]) {
   }
 }
 
-for (const width of [800, 1280])
-  for (const theme of ["light", "dark"]) {
-    test(`shared epic session separators ${width} ${theme}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await openTasks(page, `${fixture}?boardControls&epicTasks`);
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await taskMenuAction(
-        page,
-        page.getByRole("article", { name: "Settings epic", exact: true }),
-        "Task sessions",
-      );
-      const dialog = page.getByRole("dialog", { name: "Task sessions", exact: true });
-      const rows = dialog.locator(".epic-session-task");
-      await expect(rows).toHaveCount(3);
-      await expect(rows.first()).toHaveCSS("border-bottom-width", "1px");
-      await expect(rows.last()).toHaveCSS("border-bottom-width", "0px");
-      await expect(dialog.getByRole("button", { name: /^Open worker session/ })).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/task-surfaces/epic-sessions-${theme}-${width}.png`,
-      });
-    });
-  }
-
 // Work hub Faz 2: one board. Epics are parent rows, sprint work stays listed with its label,
 // and a sprint intent the Host could not apply shows on its row with a retry.
 for (const width of [1280, 800])

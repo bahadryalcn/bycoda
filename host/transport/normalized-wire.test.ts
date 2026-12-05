@@ -5,7 +5,9 @@ import {
   extendJsonWire,
   normalizeJsonField,
   normalizeJsonWire,
+  readNormalizedJsonEnvelope,
   readNormalizedJsonWire,
+  samePlainJson,
   type NormalizedJsonWire,
 } from "./normalized-wire";
 
@@ -64,4 +66,57 @@ it("captures a private wire copy before later source mutation", () => {
 
 it("rejects an omitted root at the JSON capture boundary", () => {
   expect(() => normalizeJsonWire({ toJSON: () => undefined })).toThrow("JSON value was omitted.");
+});
+
+it("composes RPC and subscription envelopes without parsing the captured payload", () => {
+  const payloadText = "payload-".repeat(200);
+  const parseSpy = vi.spyOn(JSON, "parse");
+  try {
+    const data = normalizeJsonWire({ body: payloadText });
+    const event = extendJsonWire(composeJsonWire({ kind: "snapshot", revision: 3 }, "data", data), {
+      subscriptionId: "sub-1",
+    });
+    const frame = composeJsonWire(
+      { jsonrpc: "2.0", method: "subscription.event" },
+      "params",
+      event,
+    );
+    const envelope = readNormalizedJsonEnvelope(frame);
+    expect(envelope).toEqual({
+      jsonrpc: "2.0",
+      method: "subscription.event",
+      params: { kind: "snapshot", revision: 3, data: null, subscriptionId: "sub-1" },
+    });
+
+    const rpcResult = normalizeJsonField({ body: payloadText }, "result");
+    const rpcFrame = composeJsonWire({ jsonrpc: "2.0", id: "req-1" }, "result", rpcResult);
+    expect(readNormalizedJsonEnvelope(rpcFrame)).toEqual({
+      jsonrpc: "2.0",
+      id: "req-1",
+      result: null,
+    });
+
+    const parsedPayloads = parseSpy.mock.calls.filter(([input]) =>
+      String(input).includes(payloadText),
+    );
+    expect(parsedPayloads).toHaveLength(0);
+    expect(readNormalizedJsonWire(rpcFrame).wire).toEqual({
+      jsonrpc: "2.0",
+      id: "req-1",
+      result: { body: payloadText },
+    });
+  } finally {
+    parseSpy.mockRestore();
+  }
+});
+
+it("samePlainJson reuses captures only for identical plain JSON without toJSON or key changes", () => {
+  const wire = JSON.parse(JSON.stringify({ a: 1, b: [true, "x", { c: null }] }));
+  expect(samePlainJson(wire, { a: 1, b: [true, "x", { c: null }] })).toBe(true);
+  expect(samePlainJson(wire, { b: [true, "x", { c: null }], a: 1 })).toBe(false);
+  expect(samePlainJson(wire, { a: 1, b: [true, "x", { c: null }], extra: undefined })).toBe(false);
+  expect(samePlainJson(wire, { a: 1, b: [true, "x", { c: null, toJSON: () => ({}) }] })).toBe(
+    false,
+  );
+  expect(samePlainJson(wire, { a: 2, b: [true, "x", { c: null }] })).toBe(false);
 });

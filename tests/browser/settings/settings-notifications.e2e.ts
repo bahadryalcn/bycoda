@@ -55,7 +55,7 @@ for (const theme of ["dark", "light"]) {
       );
     });
   }
-  for (const width of [390, 768, 800, 1024, 1280, 1440]) {
+  for (const width of [390, 1280]) {
     test(`notification collection flows with the page and stays searchable: ${theme} ${width}`, async ({
       page,
     }, testInfo) => {

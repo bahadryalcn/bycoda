@@ -16,6 +16,8 @@ import { RuntimeLogMonitors } from "../execution/runtime-log-monitors";
 import { RuntimeLogsService } from "../execution/runtime-logs";
 import { RuntimeLogWaiter } from "../execution/runtime-log-wait";
 import { RuntimeTerminalLogs } from "../execution/runtime-terminal-logs";
+import { setManagedBykitDataDir } from "../bykit/bykit-path";
+import { BykitUpdater } from "../bykit/bykit-updater";
 import { HeadlessPages } from "../headless/headless-pages";
 import { GenericAcpService } from "../providers/generic-acp";
 import { HandoffHistoryStore } from "../tasks/handoff-history";
@@ -85,6 +87,8 @@ export function createDevicesRuntime(
   // Best-effort startup prune of recordings older than 24 hours; a failure never blocks the Host.
   void sharedBrowser.recordings.pruneStale().catch(() => undefined);
   const conversationPreviews = new ConversationPreviewWorkflow();
+  setManagedBykitDataDir(featureDirectory);
+  const bykitUpdater = new BykitUpdater({ dataDir: featureDirectory });
   const headlessPages = new HeadlessPages();
   const devServers = new DevServersService({
     runtimeLogs,
@@ -108,6 +112,7 @@ export function createDevicesRuntime(
     logMonitors,
     sharedBrowser,
     conversationPreviews,
+    bykitUpdater,
     headlessPages,
     devServers,
   };

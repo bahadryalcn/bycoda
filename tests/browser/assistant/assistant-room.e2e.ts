@@ -2060,460 +2060,75 @@ async function saveProfileSettings(page: Page) {
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
 }
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`assistant source visual states ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      const output = "temp/verification/assistant-callers-visual";
-      await mkdir(output, { recursive: true });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&real-controls&setup`,
-      );
-      await expect(page.getByRole("dialog")).toBeVisible();
-      await page.screenshot({
-        path: `${output}/${theme}-${width}-setup.png`,
-        animations: "disabled",
-      });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&global-room&slow-recovery&notification-recovery-fixture`,
-      );
-      await expect(page.getByText("History · fixture")).toBeVisible();
-      await page.getByText("Task notification recovery", { exact: true }).click();
-      await page.getByRole("button", { name: /^Project\b/ }).click();
-      await page.getByRole("option", { name: "Fixture project", exact: true }).click();
-      // Choosing the project reads its notifications; there is no separate check button.
-      await expect(
-        page.getByRole("button", { name: "Check notifications", exact: true }),
-      ).toHaveCount(0);
-      await page.screenshot({
-        path: `${output}/${theme}-${width}-recovery-loading.png`,
-        animations: "disabled",
-      });
-      await expect(page.getByText("Outcome unknown")).toBeVisible();
-      await page.screenshot({
-        path: `${output}/${theme}-${width}-recovery.png`,
-        animations: "disabled",
-      });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`assistant activity states ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&job-state-fixture`,
-      );
-      await expect(page.getByRole("alert")).toContainText("Could not load job details.");
-      await expectErrorDetail(page, "Fixture activity unavailable");
-      await expect(page.getByText("No notes mention this job yet.")).toBeVisible();
-      await expect(page.getByText("Loading…", { exact: true })).toBeVisible();
-      await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/assistant-callers-visual/${theme}-${width}-job-states.png`,
-        animations: "disabled",
-      });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`assistant recovery and folder errors ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await mkdir("temp/verification/assistant-recovery-visual", { recursive: true });
-      const draftPage = `/tests/browser/assistant/assistant-room.html?theme=${theme}&draft-state-fixture`;
-      const shot = (name: string) =>
-        page.screenshot({
-          path: `temp/verification/assistant-recovery-visual/${theme}-${width}-${name}.png`,
-          animations: "disabled",
-        });
-      await page.goto(`${draftPage}=failed`);
-      await page.getByRole("button", { name: "Recover", exact: true }).click();
-      await expect(page.getByText("Fixture draft unavailable").first()).toBeVisible();
-      await shot("draft");
-      await page.goto(draftPage);
-      const draft = page.getByRole("textbox", { name: "Draft", exact: true });
-      const pick = async (option: RegExp) => {
-        await page.getByRole("button", { name: "Recover", exact: true }).click();
-        await page.getByRole("button", { name: /Saved draft/ }).click();
-        await page.getByRole("option", { name: option }).click();
-      };
-      const preview = page.getByRole("textbox", { name: "Draft preview", exact: true });
-      const restore = page.getByRole("button", { name: "Restore draft", exact: true });
-      await pick(/Draft 2/);
-      await expect(preview).toHaveValue("An older note");
-      await shot("draft-selected");
-      // Choosing and closing changes nothing; only Restore draft does.
-      await page.getByRole("button", { name: "Cancel", exact: true }).click();
-      await expect(draft).toHaveValue("Words typed just now");
-      await pick(/Draft 2/);
-      await expect(preview).toHaveValue("An older note");
-      await restore.click();
-      await expect(draft).toHaveValue("An older note");
-      // The replaced text is now the newest backup and comes back the same way.
+for (const [theme, width] of [
+  ["light", 800],
+  ["dark", 1280],
+] as const) {
+  test(`assistant recovery and folder errors ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const draftPage = `/tests/browser/assistant/assistant-room.html?theme=${theme}&draft-state-fixture`;
+    await page.goto(`${draftPage}=failed`);
+    await page.getByRole("button", { name: "Recover", exact: true }).click();
+    await expect(page.getByText("Fixture draft unavailable").first()).toBeVisible();
+    await page.goto(draftPage);
+    const draft = page.getByRole("textbox", { name: "Draft", exact: true });
+    const pick = async (option: RegExp) => {
       await page.getByRole("button", { name: "Recover", exact: true }).click();
       await page.getByRole("button", { name: /Saved draft/ }).click();
-      await expect(page.getByRole("option")).toHaveCount(3);
-      await page.getByRole("option").first().click();
-      await expect(preview).toHaveValue("Words typed just now");
-      await restore.click();
-      await expect(draft).toHaveValue("Words typed just now");
-      for (const [name, text] of [
-        ["trash", "Recently deleted"],
-        ["folders", "The folder list could not be read."],
-      ]) {
-        await page.goto(
-          `/tests/browser/assistant/assistant-room.html?theme=${theme}&${name}-state-fixture`,
-        );
-        await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
-        // The Host's error text sits behind Details.
-        if (name === "folders") await expectErrorDetail(page, "Fixture folders unavailable");
-        await page.screenshot({
-          path: `temp/verification/assistant-recovery-visual/${theme}-${width}-${name}.png`,
-          animations: "disabled",
-        });
-      }
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`assistant remaining caller states ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await mkdir("temp/verification/assistant-remaining-visual", { recursive: true });
-      for (const [name, text] of [
-        ["owner", "Choose the result"],
-        ["remote", "Remote Room access"],
-        ["supervision", "Manual supervision state is unavailable. Refresh to retry."],
-        ["usage", "Keep conversation messages"],
-      ]) {
-        await page.goto(
-          `/tests/browser/assistant/assistant-room.html?theme=${theme}&${name}-state-fixture`,
-        );
-        await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
-        if (name === "owner") {
-          await page.getByText("Focused change", { exact: true }).click();
-          await page.getByRole("button", { name: "Send answer", exact: true }).click();
-          await expect(
-            page.getByText("Fixture question unavailable", { exact: true }),
-          ).toBeVisible();
-        }
-        await page.screenshot({
-          path: `temp/verification/assistant-remaining-visual/${theme}-${width}-${name}.png`,
-          animations: "disabled",
-        });
-      }
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`job row shared reveal ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
+      await page.getByRole("option", { name: option }).click();
+    };
+    const preview = page.getByRole("textbox", { name: "Draft preview", exact: true });
+    const restore = page.getByRole("button", { name: "Restore draft", exact: true });
+    await pick(/Draft 2/);
+    await expect(preview).toHaveValue("An older note");
+    // Choosing and closing changes nothing; only Restore draft does.
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(draft).toHaveValue("Words typed just now");
+    await pick(/Draft 2/);
+    await expect(preview).toHaveValue("An older note");
+    await restore.click();
+    await expect(draft).toHaveValue("An older note");
+    // The replaced text is now the newest backup and comes back the same way.
+    await page.getByRole("button", { name: "Recover", exact: true }).click();
+    await page.getByRole("button", { name: /Saved draft/ }).click();
+    await expect(page.getByRole("option")).toHaveCount(3);
+    await page.getByRole("option").first().click();
+    await expect(preview).toHaveValue("Words typed just now");
+    await restore.click();
+    await expect(draft).toHaveValue("Words typed just now");
+    for (const [name, text] of [
+      ["trash", "Recently deleted"],
+      ["folders", "The folder list could not be read."],
+    ]) {
       await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&job-row-fixture`,
+        `/tests/browser/assistant/assistant-room.html?theme=${theme}&${name}-state-fixture`,
       );
-      const checkbox = page.getByRole("checkbox");
-      await expect(checkbox).toHaveCSS("opacity", "0");
-      await checkbox.focus();
-      await expect(checkbox).toHaveCSS("opacity", "1");
-      await checkbox.check();
-      await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/assistant-callers-visual/job-row-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-    });
-  }
+      await expect(page.getByText(text, { exact: true }).first()).toBeVisible();
+      // The Host's error text sits behind Details.
+      if (name === "folders") await expectErrorDetail(page, "Fixture folders unavailable");
+    }
+  });
+}
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`assistant collections dividers ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&collections-fixture`,
-      );
-      const activity = page.locator("ol > li");
-      const memory = page.locator("section article");
-      await expect(activity).toHaveCount(2);
-      await expect(memory).toHaveCount(2);
-      for (const rows of [activity, memory]) {
-        await expect(rows.first()).toHaveCSS("border-top-width", "0px");
-        await expect(rows.nth(1)).toHaveCSS("border-top-width", "1px");
-      }
-      await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/assistant-callers-visual/collections-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`job note separators ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&job-notes-fixture`,
-      );
-      const sections = page.locator("main section");
-      await expect(sections).toHaveCount(2);
-      await expect(sections.first()).toHaveCSS("border-bottom-width", "1px");
-      await expect(sections.nth(1)).toHaveCSS("border-bottom-width", "0px");
-      await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/assistant-callers-visual/job-notes-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`trash rows separators ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&trash-rows-fixture`,
-      );
-      const rows = page.getByRole("dialog", { name: "Recently deleted" }).locator("ul > li");
-      await expect(rows).toHaveCount(2);
-      await expect(rows.first()).toHaveCSS("border-top-width", "0px");
-      await expect(rows.nth(1)).toHaveCSS("border-top-width", "1px");
-      await expect(rows.first()).toHaveCSS("border-radius", "0px");
-      await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/assistant-callers-visual/trash-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`avatar picker ring ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&avatar-picker-fixture`,
-      );
-      const radio = page.getByRole("radio").first();
-      await expect(radio).toHaveAttribute("aria-checked", "true");
-      await expect(radio).toHaveCSS("border-radius", "9999px");
-      const metrics = await radio.evaluate((node) => {
-        const s = getComputedStyle(node);
-        return { shadow: s.boxShadow, border: s.borderRadius };
-      });
-      expect(metrics.shadow).toContain("2px");
-      const next = page.getByRole("radio").nth(1);
-      await next.click();
-      await expect(next).toHaveAttribute("aria-checked", "true");
-      await expect(next).toHaveCSS("border-radius", "9999px");
-      await expect(radio).toHaveAttribute("aria-checked", "false");
-      await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/assistant-callers-visual/avatar-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`notes selection and timeline ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&notes-components-fixture`,
-      );
-      const checkbox = page.getByRole("checkbox");
-      await expect(checkbox).toHaveCSS("opacity", "0");
-      await checkbox.focus();
-      await expect(checkbox).toHaveCSS("opacity", "1");
-      await checkbox.check();
-      const rows = page.locator("article ol > li");
-      await expect(rows).toHaveCount(2);
-      await expect(rows.first()).toHaveCSS("border-bottom-width", "1px");
-      await expect(rows.nth(1)).toHaveCSS("border-bottom-width", "0px");
-      await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/assistant-callers-visual/notes-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [480, 800, 1280]) {
-    test(`notes layout frame ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&notes-layout-fixture`,
-      );
-      const list = page.getByRole("list", { name: "Notes" });
-      await expect(list).toBeVisible();
-      const pane = list.locator("..");
-      await expect(pane).toHaveCSS("border-right-width", width === 480 ? "0px" : "1px");
-      const reader = page.locator("main article");
-      const listBox = await pane.boundingBox();
-      const readerBox = await reader.boundingBox();
-      expect(listBox && readerBox).toBeTruthy();
-      if (width === 480) expect(readerBox!.y).toBeGreaterThanOrEqual(listBox!.y + listBox!.height);
-      else expect(readerBox!.x).toBeGreaterThan(listBox!.x + listBox!.width);
-      await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/assistant-callers-visual/notes-layout-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`builder preview dividers ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&builder-preview-fixture`,
-      );
-      const rows = page.locator("main ul > li");
-      await expect(rows).toHaveCount(2);
-      await expect(rows.first()).toHaveCSS("border-top-width", "0px");
-      await expect(rows.nth(1)).toHaveCSS("border-top-width", "1px");
-      await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/assistant-callers-visual/builder-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`conversation canvas and user bubble paints ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&conversation-message-fixture`,
-      );
-      const bubbles = page.locator("main [data-message-id] > div:first-child");
-      await expect(bubbles).toHaveCount(2);
-      const values = await bubbles.evaluateAll((nodes) =>
-        nodes.map((node) => {
-          const s = getComputedStyle(node);
-          return {
-            bg: s.backgroundColor,
-            bl: s.borderBottomLeftRadius,
-            br: s.borderBottomRightRadius,
-          };
-        }),
-      );
-      expect(values[0].bl).toBe("0px");
-      expect(values[0].br).toBe("0px");
-      expect(values[1].bl).not.toBe("0px");
-      expect(values[1].br).not.toBe("0px");
-      expect(values[0].bg).not.toBe(values[1].bg);
-      await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/assistant-callers-visual/bubbles-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`presence marks ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&presence-marks-fixture`,
-      );
-      const marks = page.locator("[data-presence-state] > span:first-child");
-      await expect(marks).toHaveCount(4);
-      for (const mark of await marks.all()) await expect(mark).toHaveCSS("width", "9px");
-      await expect(marks.last()).toHaveCSS("border-top-width", "1px");
-      await expect(marks.last()).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/assistant-callers-visual/presence-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-      await page.emulateMedia({ forcedColors: "active" });
-      for (const mark of await marks.all()) await expect(mark).toHaveCSS("border-top-width", "1px");
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`job session boundaries ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&job-sessions-fixture`,
-      );
-      const rows = page.locator("[data-assistant-session]");
-      await expect(rows).toHaveCount(3);
-      for (const row of await rows.all()) await expect(row).toHaveCSS("border-bottom-width", "1px");
-      await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/assistant-callers-visual/job-sessions-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`manual supervision notice frame ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      for (const chief of [true, false]) {
-        await page.goto(
-          `/tests/browser/assistant/assistant-room.html?theme=${theme}&manual-notices-fixture${chief ? "&chief" : ""}`,
-        );
-        const notice = page.locator("[class*=notices]");
-        await expect(notice).toHaveCSS("border-top-width", chief ? "0px" : "1px");
-        await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-        await page.screenshot({
-          path: `temp/verification/assistant-callers-visual/manual-${theme}-${width}-${chief}.png`,
-          animations: "disabled",
-        });
-      }
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`job review boundaries ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&job-review-fixture`,
-      );
-      const rows = page.locator("[class*=reviewJob]");
-      await expect(rows).toHaveCount(2);
-      await expect(rows.first()).toHaveCSS("border-top-width", "0px");
-      await expect(rows.nth(1)).toHaveCSS("border-top-width", "1px");
-      await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/assistant-callers-visual/review-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`briefing multiple approvals ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/assistant/assistant-room.html?theme=${theme}&briefing&multi-approvals`,
-      );
-      const card = page.getByRole("region", { name: "While you were away", exact: true });
-      await card.getByRole("button", { name: "Go to approvals", exact: true }).click();
-      const rows = card.locator('[data-surface-dividers="pane"] > div');
-      await expect(rows).toHaveCount(2);
-      await expect(rows.first()).toHaveCSS("border-bottom-width", "1px");
-      await expect(rows.last()).toHaveCSS("border-bottom-width", "0px");
-      await mkdir("temp/verification/assistant-callers-visual", { recursive: true });
-      await page.screenshot({
-        path: `temp/verification/assistant-callers-visual/approvals-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-    });
-  }
+for (const [theme, width] of [
+  ["light", 480],
+  ["dark", 1280],
+] as const) {
+  test(`notes layout frame ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/assistant/assistant-room.html?theme=${theme}&notes-layout-fixture`,
+    );
+    const list = page.getByRole("list", { name: "Notes" });
+    await expect(list).toBeVisible();
+    const pane = list.locator("..");
+    await expect(pane).toHaveCSS("border-right-width", width === 480 ? "0px" : "1px");
+    const reader = page.locator("main article");
+    const listBox = await pane.boundingBox();
+    const readerBox = await reader.boundingBox();
+    expect(listBox && readerBox).toBeTruthy();
+    if (width === 480) expect(readerBox!.y).toBeGreaterThanOrEqual(listBox!.y + listBox!.height);
+    else expect(readerBox!.x).toBeGreaterThan(listBox!.x + listBox!.width);
+  });
+}

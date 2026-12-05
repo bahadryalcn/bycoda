@@ -8,6 +8,7 @@ import {
   mkdir,
   open,
   readFile,
+  readdir,
   readlink,
   realpath,
   rename,
@@ -1270,8 +1271,57 @@ export async function siblingBlocker(record: ExtraWorktreeRecord): Promise<strin
   return status ? `Repository worktree has uncommitted changes: ${record.path}` : null;
 }
 
-/** Startup, best effort: fetch landing refs a crash left behind. */
+const missing = (error: unknown) => (error as NodeJS.ErrnoException | null)?.code === "ENOENT";
+
+/**
+ * Whether the repository at `cwd` may hold a `refs/bycoda/fetch/` ref, read from its files without
+ * starting Git. `true` whenever unsure (no `.git` here, a reftable store, an unreadable file), so
+ * Git is asked then as before.
+ */
+async function mayHoldFetchRefs(cwd: string): Promise<boolean> {
+  if (process.env.GIT_DIR || process.env.GIT_COMMON_DIR) return true;
+  try {
+    const dotGit = join(cwd, ".git");
+    let commonDir = dotGit;
+    if (!(await stat(dotGit)).isDirectory()) {
+      // A linked worktree: `.git` points at its own Git folder, whose `commondir` names the shared one.
+      const pointer = /^gitdir:\s*(.+?)\s*$/m.exec(await readFile(dotGit, "utf8"));
+      if (!pointer) return true;
+      const gitDir = resolve(cwd, pointer[1]);
+      const common = await readFile(join(gitDir, "commondir"), "utf8").then(
+        (text) => text.trim(),
+        (error: unknown) => {
+          if (missing(error)) return "";
+          throw error;
+        },
+      );
+      commonDir = common ? resolve(gitDir, common) : gitDir;
+    }
+    if (
+      await stat(join(commonDir, "reftable")).then(
+        () => true,
+        (error) => !missing(error),
+      )
+    )
+      return true;
+    const loose = await readdir(join(commonDir, "refs", "bycoda", "fetch")).then(
+      (entries) => entries.length > 0,
+      (error: unknown) => !missing(error),
+    );
+    if (loose) return true;
+    return await readFile(join(commonDir, "packed-refs"), "utf8").then(
+      (text) => text.includes(" refs/bycoda/fetch/"),
+      (error: unknown) => !missing(error),
+    );
+  } catch {
+    return true;
+  }
+}
+
+/** Startup, best effort: fetch landing refs a crash left behind. Repositories without any skip Git,
+ * since one Git process per registered repository delays every Host start. */
 export async function deleteStaleFetchRefs(cwd: string): Promise<void> {
+  if (!(await mayHoldFetchRefs(cwd))) return;
   const refs = (
     await creationGit(cwd, ["for-each-ref", "--format=%(refname)", "refs/bycoda/fetch/"])
   ).stdout

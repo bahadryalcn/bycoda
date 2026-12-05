@@ -203,6 +203,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
   // Since when a dispatchable queue waits for the Host; the value is -1 once explained.
   const hostWaitSince = useRef(new Map<string, number>());
   const [retryTick, setRetryTick] = useState(0);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- clears the queue retry timer on unmount
   useEffect(() => () => window.clearTimeout(retryTimer.current), []);
 
   const scheduleRetry = useCallback((sessionId: string) => {
@@ -215,6 +216,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
     return attempt;
   }, []);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- schedules asynchronous queued-head dispatch and retry timers outside React
   useEffect(() => {
     const timers: number[] = [];
     const scheduled = new Set<string>();
@@ -444,6 +446,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
   }, [onSubmit, sessions, movingWindows, windowTransferPending, retryTick]);
 
   const undoOrders = useRef(new Map<string, ReturnType<typeof createQueuedUndoOrder>>());
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- prunes per-session undo-order ref entries for closed sessions
   useEffect(() => {
     const live = new Set(sessions.map((session) => session.id));
     for (const id of undoOrders.current.keys()) if (!live.has(id)) undoOrders.current.delete(id);
@@ -524,7 +527,7 @@ export function useQueuedMessageActions(deps: QueuedMessageActionDeps) {
   const onEditQueuedMessage = useCallback(
     (sessionId: string, messageId: string, text: string, attachments: Attachment[]) => {
       const progress = readDeliveryProgress(sessionId, messageId);
-      if (progress && !["accepted", "rejected", "unknown"].includes(progress.stage)) return;
+      if (progress && !["accepted", "rejected", "unknown"].includes(progress.stage)) return false;
       if (progress) clearDeliveryProgress(sessionId, progress);
       setSessions((prev) =>
         prev.map((session) =>

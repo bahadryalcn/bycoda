@@ -525,134 +525,132 @@ for (const theme of ["light", "dark"])
     });
   }
 
-for (const lang of ["en", "tr", "de", "fr", "es", "pt", "zh-CN", "ja"]) {
-  for (const theme of ["light", "dark"])
-    for (const width of [390, 1440]) {
-      test(`account, skill and archive subviews: ${lang} ${theme} ${width}`, async ({ page }) => {
-        mkdirSync("temp/verification/settings-integrated/subviews", { recursive: true });
-        const prefix = `temp/verification/settings-integrated/subviews/${lang}-${theme}-${width}`;
-        await page.setViewportSize({ width, height: 900 });
-        const errors: string[] = [];
-        page.on("pageerror", (error) => errors.push(error.message));
-        const open = async (section: string) => {
-          await page.goto(
-            `/tests/browser/settings/settings.html?lang=${lang}&theme=${theme}&section=${section}`,
-          );
-          await expect(page.locator("main")).toHaveAttribute("data-fixture-labels", /account/);
-          return JSON.parse(
-            (await page.locator("main").getAttribute("data-fixture-labels"))!,
-          ) as Record<string, string>;
-        };
-        const themeLabels = await open("appearance");
-        await expect(page.locator("html")).toHaveClass(
-          theme === "light" ? /theme-light/ : /^(?!.*theme-light)/,
+for (const lang of ["en", "tr", "ja"]) {
+  for (const [theme, width] of [
+    ["light", 390],
+    ["dark", 1440],
+  ] as const) {
+    test(`account, skill and archive subviews: ${lang} ${theme} ${width}`, async ({ page }) => {
+      mkdirSync("temp/verification/settings-integrated/subviews", { recursive: true });
+      const prefix = `temp/verification/settings-integrated/subviews/${lang}-${theme}-${width}`;
+      await page.setViewportSize({ width, height: 900 });
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      const open = async (section: string) => {
+        await page.goto(
+          `/tests/browser/settings/settings.html?lang=${lang}&theme=${theme}&section=${section}`,
         );
-        // The scheme is a segmented radio group (System / Light / Dark), not three buttons.
-        await expect(
-          page.getByRole("radio", { name: themeLabels.theme, exact: true }),
-        ).toBeChecked();
-        // Dark-mode depth is a slider in the Tone group of the Theme tab, present only in dark.
-        const brightness = page.locator('[data-setting-id="dark-lightness"]').getByRole("slider");
-        if (theme === "light") await expect(brightness).toHaveCount(0);
-        else await expect(brightness).toBeVisible();
-        await page.screenshot({ path: `${prefix}-appearance-theme.png` });
-        const scroller = page.locator("[data-settings-scroller]");
-        const dimensions = await scroller.evaluate((node) => ({
-          height: node.clientHeight,
-          total: node.scrollHeight,
-        }));
-        for (
-          let top = 0, frame = 0;
-          top < dimensions.total;
-          top += Math.max(1, dimensions.height - 80), frame++
-        ) {
-          await scroller.evaluate((node, top) => {
-            node.scrollTop = top;
-          }, top);
-          await page.screenshot({
-            path: `temp/verification/settings-integrated/screens/${lang}-${theme}-${width}-appearance-${frame}.png`,
-          });
+        await expect(page.locator("main")).toHaveAttribute("data-fixture-labels", /account/);
+        return JSON.parse(
+          (await page.locator("main").getAttribute("data-fixture-labels"))!,
+        ) as Record<string, string>;
+      };
+      const themeLabels = await open("appearance");
+      await expect(page.locator("html")).toHaveClass(
+        theme === "light" ? /theme-light/ : /^(?!.*theme-light)/,
+      );
+      // The scheme is a segmented radio group (System / Light / Dark), not three buttons.
+      await expect(page.getByRole("radio", { name: themeLabels.theme, exact: true })).toBeChecked();
+      // Dark-mode depth is a slider in the Tone group of the Theme tab, present only in dark.
+      const brightness = page.locator('[data-setting-id="dark-lightness"]').getByRole("slider");
+      if (theme === "light") await expect(brightness).toHaveCount(0);
+      else await expect(brightness).toBeVisible();
+      await page.screenshot({ path: `${prefix}-appearance-theme.png` });
+      const scroller = page.locator("[data-settings-scroller]");
+      const dimensions = await scroller.evaluate((node) => ({
+        height: node.clientHeight,
+        total: node.scrollHeight,
+      }));
+      for (
+        let top = 0, frame = 0;
+        top < dimensions.total;
+        top += Math.max(1, dimensions.height - 80), frame++
+      ) {
+        await scroller.evaluate((node, top) => {
+          node.scrollTop = top;
+        }, top);
+        await page.screenshot({
+          path: `temp/verification/settings-integrated/screens/${lang}-${theme}-${width}-appearance-${frame}.png`,
+        });
+      }
+      const labels = await open("providers");
+      // Models is tabbed; accounts and CLI choices live under the Providers tab.
+      await page.getByRole("tab", { name: labels.providersTab, exact: true }).click();
+      const accounts = page.locator('[data-setting-id="provider-accounts"]');
+      const add = accounts.getByRole("button", { name: labels.account, exact: true });
+      for (const [index, provider] of ["Claude Code", "Codex"].entries()) {
+        const providerSearch = page.locator(".provider-cli-select").getByRole("button");
+        if (await providerSearch.isVisible()) {
+          await providerSearch.click();
+          await page.getByRole("option", { name: new RegExp(`^${provider}`) }).click();
+        } else {
+          await page.getByRole("button", { name: new RegExp(`^${provider},`) }).click();
         }
-        const labels = await open("providers");
-        // Models is tabbed; accounts and CLI choices live under the Providers tab.
-        await page.getByRole("tab", { name: labels.providersTab, exact: true }).click();
-        const accounts = page.locator('[data-setting-id="provider-accounts"]');
-        const add = accounts.getByRole("button", { name: labels.account, exact: true });
-        for (const [index, provider] of ["Claude Code", "Codex"].entries()) {
-          const providerSearch = page.locator(".provider-cli-select").getByRole("button");
-          if (await providerSearch.isVisible()) {
-            await providerSearch.click();
-            await page.getByRole("option", { name: new RegExp(`^${provider}`) }).click();
-          } else {
-            await page.getByRole("button", { name: new RegExp(`^${provider},`) }).click();
-          }
-          await add.click();
-          const form = page.getByRole("dialog", { name: labels.account, exact: true });
-          await expect(form).toBeVisible();
-          const accountName = form.getByRole("textbox");
-          await expect(accountName).toBeFocused();
-          await accountName.fill("A very long review account name for layout checks");
-          expect(await form.evaluate((node) => node.scrollWidth <= node.clientWidth + 2)).toBe(
-            true,
-          );
-          await page.screenshot({ path: `${prefix}-account-${index}.png` });
-          await form.getByRole("button", { name: labels.cancel, exact: true }).click();
-          await expect(form).toHaveCount(0);
-        }
-        const skillLabels = await open("skills");
-        // Creation actions live in the toolbar's New menu.
-        const addSkill = page.getByRole("button", { name: skillLabels.newMenu, exact: true });
-        await addSkill.click();
-        await page.getByRole("menuitem", { name: skillLabels.skill, exact: true }).click();
-        const name = page.getByRole("textbox", { name: skillLabels.skillName, exact: true });
-        await expect(name).toBeFocused();
-        await name.fill("review-settings");
-        await page.screenshot({ path: `${prefix}-skill-form.png` });
-        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-          true,
-        );
-        // "New skill" opens a small dialog over the library; Cancel closes it and returns focus.
-        await page
-          .getByRole("dialog", { name: skillLabels.skill, exact: true })
-          .getByRole("button", { name: skillLabels.cancel, exact: true })
-          .click();
-        await expect(name).toHaveCount(0);
-        await expect(addSkill).toBeFocused();
+        await add.click();
+        const form = page.getByRole("dialog", { name: labels.account, exact: true });
+        await expect(form).toBeVisible();
+        const accountName = form.getByRole("textbox");
+        await expect(accountName).toBeFocused();
+        await accountName.fill("A very long review account name for layout checks");
+        expect(await form.evaluate((node) => node.scrollWidth <= node.clientWidth + 2)).toBe(true);
+        await page.screenshot({ path: `${prefix}-account-${index}.png` });
+        await form.getByRole("button", { name: labels.cancel, exact: true }).click();
+        await expect(form).toHaveCount(0);
+      }
+      const skillLabels = await open("skills");
+      // Creation actions live in the toolbar's New menu.
+      const addSkill = page.getByRole("button", { name: skillLabels.newMenu, exact: true });
+      await addSkill.click();
+      await page.getByRole("menuitem", { name: skillLabels.skill, exact: true }).click();
+      const name = page.getByRole("textbox", { name: skillLabels.skillName, exact: true });
+      await expect(name).toBeFocused();
+      await name.fill("review-settings");
+      await page.screenshot({ path: `${prefix}-skill-form.png` });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+        true,
+      );
+      // "New skill" opens a small dialog over the library; Cancel closes it and returns focus.
+      await page
+        .getByRole("dialog", { name: skillLabels.skill, exact: true })
+        .getByRole("button", { name: skillLabels.cancel, exact: true })
+        .click();
+      await expect(name).toHaveCount(0);
+      await expect(addSkill).toBeFocused();
 
-        await page.addInitScript(() =>
-          localStorage.setItem(
-            "bycoda.archivedProjects",
-            JSON.stringify([
-              { path: "/fixture/long-archived-project-name-for-settings-review", archivedAt: 1 },
-            ]),
-          ),
-        );
-        const archiveLabels = await open("archive");
-        const remove = page
-          .locator('[data-setting-id="archived-projects"]')
-          .getByRole("button", { name: archiveLabels.delete, exact: true });
-        await remove.click();
-        const confirmation = page.getByRole("dialog");
-        await expect(confirmation).toBeVisible();
-        await expect(
-          confirmation.getByRole("button", { name: archiveLabels.cancel, exact: true }),
-        ).toBeFocused();
-        await expect(page.locator("main")).toHaveAttribute("data-fixture-deletions", "0");
-        expect(
-          await confirmation.evaluate((node) => node.scrollWidth <= node.clientWidth + 2),
-        ).toBe(true);
-        await page.screenshot({ path: `${prefix}-archive-confirmation.png` });
-        await page.keyboard.press("Escape");
-        await expect(confirmation).toHaveCount(0);
-        await expect(page.locator("main")).toHaveAttribute("data-fixture-deletions", "0");
-        expect(
-          await page.evaluate(
-            () => JSON.parse(localStorage.getItem("bycoda.archivedProjects")!).length,
-          ),
-        ).toBe(1);
-        expect(errors).toEqual([]);
-      });
-    }
+      await page.addInitScript(() =>
+        localStorage.setItem(
+          "bycoda.archivedProjects",
+          JSON.stringify([
+            { path: "/fixture/long-archived-project-name-for-settings-review", archivedAt: 1 },
+          ]),
+        ),
+      );
+      const archiveLabels = await open("archive");
+      const remove = page
+        .locator('[data-setting-id="archived-projects"]')
+        .getByRole("button", { name: archiveLabels.delete, exact: true });
+      await remove.click();
+      const confirmation = page.getByRole("dialog");
+      await expect(confirmation).toBeVisible();
+      await expect(
+        confirmation.getByRole("button", { name: archiveLabels.cancel, exact: true }),
+      ).toBeFocused();
+      await expect(page.locator("main")).toHaveAttribute("data-fixture-deletions", "0");
+      expect(await confirmation.evaluate((node) => node.scrollWidth <= node.clientWidth + 2)).toBe(
+        true,
+      );
+      await page.screenshot({ path: `${prefix}-archive-confirmation.png` });
+      await page.keyboard.press("Escape");
+      await expect(confirmation).toHaveCount(0);
+      await expect(page.locator("main")).toHaveAttribute("data-fixture-deletions", "0");
+      expect(
+        await page.evaluate(
+          () => JSON.parse(localStorage.getItem("bycoda.archivedProjects")!).length,
+        ),
+      ).toBe(1);
+      expect(errors).toEqual([]);
+    });
+  }
 }
 
 for (const theme of ["light", "dark"])

@@ -651,3 +651,33 @@ it("does not mark a block as cut for a field that is only undefined", () => {
   const image = { ...block, tool: { callId: "call", data: "bytes" } } as unknown as Block;
   expect(previewBlock(image, 4).remoteContent).toBeDefined();
 });
+
+it("avoids redundant JSON.stringify passes on clean assistant and small tool blocks", () => {
+  const assistant: Block = {
+    id: "fast-assistant",
+    role: "assistant",
+    text: "Normal assistant reply ".repeat(400),
+  };
+  const smallTool = {
+    id: "fast-tool",
+    role: "tool",
+    text: "Read src/app.ts",
+    tool: {
+      name: "read_file",
+      status: "done",
+      input: { path: "src/app.ts" },
+      output: "export const ok = true;\n",
+    },
+  } as unknown as Block;
+  const stringifySpy = vi.spyOn(JSON, "stringify");
+  try {
+    expect(previewBlock(assistant, 1)).toEqual(assistant);
+    expect(stringifySpy).toHaveBeenCalledTimes(1);
+    stringifySpy.mockClear();
+
+    expect(previewBlock(smallTool, 1)).toEqual(smallTool);
+    expect(stringifySpy).toHaveBeenCalledTimes(1);
+  } finally {
+    stringifySpy.mockRestore();
+  }
+});

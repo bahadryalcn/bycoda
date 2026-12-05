@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bundled Bykit updated to 0.4.0 (`map`, `deps`, `env`, `history`, `http`, `batch`, `mcp`, project-wide `symbol`, SIMD `log` scanning, and single-call `page --evidence`).
+
 ## [0.7.49]
 
 ### Added

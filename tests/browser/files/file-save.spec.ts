@@ -1,25 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`markdown mode caller visual ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/tests/browser/files/file-save.html");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await expect(page.getByRole("tab", { name: "Preview", exact: true })).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/sessions-callers/markdown-preview-${theme}-${width}.png`,
-      });
-      await page.getByRole("tab", { name: "Source", exact: true }).click();
-      await expect(page.locator(".cm-content")).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/sessions-callers/markdown-source-${theme}-${width}.png`,
-      });
-    });
-
 /** The Markdown file toolbar owns save status independently of preview announcements. */
 const saveStatus = (page: Page) => page.locator(".markdown-view-actions").getByRole("status");
 

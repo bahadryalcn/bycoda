@@ -281,18 +281,66 @@ function shrinkBlockToPreview(
   return { value: result, bytes: fullBytes, remote: marker };
 }
 
+/**
+ * Fast conservative check for tool blocks that `shrinkBlockToPreview` would keep verbatim with no
+ * omitted fields, avoiding per-field `JSON.stringify` probes and a second whole-block stringify.
+ */
+function isCleanSmallToolBlock(block: Block, fullBytes: number): boolean {
+  if (fullBytes + 256 > TRANSCRIPT_BLOCK_PREVIEW_BYTES) return false;
+  if (block.remoteContent || block.attachments || block.image) return false;
+  if (typeof block.text !== "string" || block.text.length > 32 * 1024) return false;
+  if (("author" in block && !block.author) || ("agentText" in block && !block.agentText))
+    return false;
+  if (block.text.length > 8 * 1024 && Buffer.byteLength(JSON.stringify(block.text)) > 32 * 1024)
+    return false;
+  let nodes = 0;
+  const walk = (value: unknown, depth: number): boolean => {
+    if (typeof value === "undefined" || typeof value === "function") return false;
+    if (value === null || typeof value !== "object") return true;
+    if (depth >= 16) return false;
+    nodes++;
+    if (nodes > 2048) return false;
+    if (Array.isArray(value)) {
+      nodes += value.length;
+      if (nodes > 2048) return false;
+      for (let i = 0; i < value.length; i++) {
+        if (!walk(value[i], depth + 1)) return false;
+      }
+      return true;
+    }
+    for (const [key, item] of Object.entries(value)) {
+      if (item === undefined) return false;
+      if (key === "data" || key === "previewUrl" || key === "loadPreview") return false;
+      nodes++;
+      if (nodes > 2048) return false;
+      if (!walk(item, depth + 1)) return false;
+    }
+    return true;
+  };
+  if (!walk(block, 0)) return false;
+  return fullBytes + nodes * 4 + 256 <= TRANSCRIPT_BLOCK_PREVIEW_BYTES;
+}
+
 function buildBlockPreview(block: Block): {
   value: Block;
   bytes: number;
   remote: boolean;
 } {
   const fullBytes = Buffer.byteLength(JSON.stringify(block));
-  if (isToolPayloadBlock(block)) return shrinkBlockToPreview(block, fullBytes, false);
+  if (isToolPayloadBlock(block)) {
+    if (isCleanSmallToolBlock(block, fullBytes)) {
+      return { value: block, bytes: fullBytes, remote: false };
+    }
+    return shrinkBlockToPreview(block, fullBytes, false);
+  }
   const fields = prepareTransportFields(block);
   let omitted = fields.omitted;
-  const scrubbedRest = scrubWireValue(fields.rest, 0, () => {
-    omitted = true;
-  }) as Record<string, unknown>;
+  const scrubbedRest =
+    Object.keys(fields.rest).length === 0
+      ? {}
+      : (scrubWireValue(fields.rest, 0, () => {
+          omitted = true;
+        }) as Record<string, unknown>);
   const candidate = {
     id: fields.id,
     role: fields.role,
@@ -305,6 +353,17 @@ function buildBlockPreview(block: Block): {
     ...(fields.image ? { image: fields.image } : {}),
     ...scrubbedRest,
   } as Block;
+  // Stripping transport fields only removes bytes, so `candidateBytes <= fullBytes` always holds.
+  if (!omitted && fullBytes <= TRANSCRIPT_BLOCK_MAX_BYTES) {
+    return { value: candidate, bytes: fullBytes, remote: false };
+  }
+  if (omitted && fullBytes + 128 <= TRANSCRIPT_BLOCK_MAX_BYTES) {
+    return {
+      value: { ...candidate, remoteContent: { revision: 0, bytes: fullBytes } } as Block,
+      bytes: fullBytes,
+      remote: true,
+    };
+  }
   const candidateBytes = Buffer.byteLength(JSON.stringify(candidate));
   if (candidateBytes <= TRANSCRIPT_BLOCK_MAX_BYTES) {
     if (!omitted) return { value: candidate, bytes: fullBytes, remote: false };

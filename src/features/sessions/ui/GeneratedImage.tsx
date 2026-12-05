@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { readBinaryFile, saveFileCopy } from "../../../platform/tauri/fs";
 import { bytesToBase64, decodeBase64 } from "../../../shared/lib/base64";
 import { errorText } from "../../../shared/lib/errors";
+import { observeResize } from "../../../shared/lib/observeResize";
 import { Download } from "../../../shared/ui/icons";
 import { formatFileSize, sniffImageMime } from "../../files/public/filePreviewMetadata";
 import { ImageLightbox } from "../../../shared/ui/ImageLightbox";
@@ -29,11 +30,12 @@ function useAboveViewportCompensation(
   key: string,
   gallery: boolean,
 ) {
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- observes image container height changes to keep transcript scroll steady when above the viewport
   useEffect(() => {
     const element = ref.current;
-    if (gallery || !element || typeof ResizeObserver === "undefined") return;
+    if (gallery || !element) return;
     let previous = element.offsetHeight;
-    const observer = new ResizeObserver(() => {
+    return observeResize(element, () => {
       const height = element.offsetHeight;
       const delta = height - previous;
       const oldBottom = element.getBoundingClientRect().top + previous;
@@ -61,8 +63,6 @@ function useAboveViewportCompensation(
       )
         scroller.scrollTop += delta;
     });
-    observer.observe(element);
-    return () => observer.disconnect();
   }, [ref, key, gallery]);
 }
 
@@ -104,6 +104,7 @@ export function GeneratedImage({
 }) {
   const t = useT();
   const [state, setState] = useState<State>({ status: "loading" });
+  const [measured, setMeasured] = useState<{ url: string; width: number; height: number }>();
   const [open, setOpen] = useState(false);
   const [held, setHeld] = useState<{ owner: string; saving: boolean; error?: string }>();
   // A save result belongs to the image it was started for; a swapped image ignores it.
@@ -116,6 +117,7 @@ export function GeneratedImage({
   };
   useAboveViewportCompensation(box, generation?.itemId ?? image?.path ?? "", gallery);
 
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- loads generated image bytes near viewport and revokes the object URL on release or unmount
   useEffect(() => {
     // Read only after the provider publishes the asset and the frame nears the viewport.
     if (!near || !image) return;
@@ -149,6 +151,23 @@ export function GeneratedImage({
 
   const ready = image && state.status === "ready";
   const alt = image?.alt || image?.name || "";
+  const activeMeasured =
+    ready && measured?.url === state.url && measured.width > 0 && measured.height > 0
+      ? measured
+      : undefined;
+  const aspectRatio = activeMeasured
+    ? activeMeasured.width / activeMeasured.height
+    : generation?.aspectRatio;
+  const frameStyle =
+    !gallery && (aspectRatio !== undefined || activeMeasured)
+      ? ({
+          ...(aspectRatio !== undefined ? { "--generated-image-aspect": aspectRatio } : {}),
+          ...(activeMeasured
+            ? { "--generated-image-natural-width": `${activeMeasured.width}px` }
+            : {}),
+        } as CSSProperties)
+      : undefined;
+  const fillFrame = Boolean(generation || gallery || activeMeasured);
   const loadingHeight =
     !gallery && !generation && image && state.status === "loading"
       ? knownHeights.get(image.path)
@@ -176,19 +195,18 @@ export function GeneratedImage({
               { frame: "card", radius: "card" },
               gallery
                 ? "relative aspect-video w-full overflow-hidden"
-                : generation
+                : generation || activeMeasured
                   ? "relative overflow-hidden"
                   : ready
                     ? "w-fit max-w-full overflow-hidden"
                     : "aspect-video w-[min(100%,32.5rem)] overflow-hidden",
             )}
             data-generated-image-fixed-frame={generation && !gallery ? "" : undefined}
-            data-generated-image-placeholder={ready ? undefined : ""}
-            style={
-              generation?.aspectRatio === undefined
-                ? undefined
-                : ({ "--generated-image-aspect": generation.aspectRatio } as CSSProperties)
+            data-generated-image-fitted-frame={
+              !generation && !gallery && activeMeasured ? "" : undefined
             }
+            data-generated-image-placeholder={ready ? undefined : ""}
+            style={frameStyle}
           >
             {ready ? (
               <Button
@@ -198,7 +216,7 @@ export function GeneratedImage({
                 variant="item"
                 type="button"
                 onClick={() => setOpen(true)}
-                className={generation || gallery ? "absolute inset-0 max-w-full" : "max-w-full"}
+                className={fillFrame ? "absolute inset-0 max-w-full" : "max-w-full"}
               >
                 <img
                   src={state.url}
@@ -206,8 +224,13 @@ export function GeneratedImage({
                   loading="lazy"
                   decoding="async"
                   draggable={false}
+                  onLoad={(event) => {
+                    const width = event.currentTarget.naturalWidth;
+                    const height = event.currentTarget.naturalHeight;
+                    if (width > 0 && height > 0) setMeasured({ url: state.url, width, height });
+                  }}
                   className={
-                    generation || gallery
+                    fillFrame
                       ? "block size-full object-contain"
                       : "mx-auto block h-auto w-auto max-h-[min(45dvh,22rem)] max-w-full object-contain"
                   }

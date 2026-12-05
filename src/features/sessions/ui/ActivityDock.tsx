@@ -7,7 +7,6 @@ import { Button } from "../../../shared/ui/Button";
 import { useLocale, useT } from "../../../shared/i18n";
 import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useLockOverscroll } from "../../../shared/hooks/useLockOverscroll";
-import { ClampText } from "../../../shared/ui/ClampText";
 import { WorkingIndicator } from "../../../shared/ui/WorkingIndicator";
 import { useDelegatedRunDiscovery } from "../../connections/public/delegatedRuns";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -17,7 +16,14 @@ import {
   supportsProviderAccounts,
   type ProviderAccount,
 } from "../../providers/public/providerAccounts";
-import { Check, ChevronRight, CircleAlert, Square } from "../../../shared/ui/icons";
+import {
+  Check,
+  ChevronRight,
+  CircleAlert,
+  RotateCcw,
+  Square,
+  Terminal,
+} from "../../../shared/ui/icons";
 import {
   useActivityDock,
   useAdvisorModelName,
@@ -34,12 +40,10 @@ import { canStopAgent } from "../model/backgroundStop";
 import { hasPendingApproval, type Block, type HarnessId } from "../model/session";
 import { executionUserIndex } from "../model/executionTurn";
 import { useTurnClockInTranscript, useTurnClockOrigin } from "../model/turnActivity";
-import { AgentClock } from "./AgentClock";
 import { AgentStatusDot } from "./AgentStatusDot";
 import { DockAgentCard } from "./DockAgentCard";
-import rowStyles from "./SubagentRow.module.css";
+import { lifecycleLabel } from "./SubagentAnatomy";
 import { HarnessIcon } from "./HarnessIcon";
-import type { TextTone } from "../../../shared/ui/Text";
 import { formatElapsed, useElapsedFrom } from "./useElapsedFrom";
 import { STOP_ALL, useStopRequests } from "./useStopRequests";
 import { PacingUncle } from "./PacingUncle";
@@ -391,7 +395,7 @@ function DockBody({
       {/* Announces a failed stop; the button itself only reads "Retry stop". */}
       <LiveText
         className="sr-only"
-        text={stop.failed.size ? t("Could not stop it. Try again.") : ""}
+        text={stop.failed.has(STOP_ALL) ? t("Could not stop it. Try again.") : ""}
       />
       <Text as="div" size="inherit" tone="secondary" className="relative" data-activity-status-row>
         <div className="relative flex min-h-8 min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-1">
@@ -493,15 +497,6 @@ function DockMark({ state }: { state: ActivityDockModel["state"] }) {
   );
 }
 
-const STATUS_TONE = {
-  running: "accent",
-  done: "secondary",
-  failed: "danger",
-  stopped: "warning",
-  interrupted: "warning",
-  unanswered: "secondary",
-} as const satisfies Record<DockAgent["status"], TextTone>;
-
 /** Each provider running the listed work, once. */
 function dockProviders(agents: readonly DockAgent[], fallback?: HarnessId): HarnessId[] {
   return [
@@ -545,14 +540,16 @@ function DockAgentRow({
   stop: DockStop;
 }) {
   const t = useT();
-  const statusWord = {
-    running: t("Running"),
-    done: t("Done"),
-    failed: t("Failed"),
-    stopped: t("Stopped by you"),
-    interrupted: t("Interrupted"),
-    unanswered: t("Skipped"),
-  }[agent.status];
+  const needsInput = agent.status === "running" && agent.needsInput;
+  const statusWord = needsInput ? t("Needs input") : lifecycleLabel(agent.status, t);
+  const statusTone = {
+    running: "accent",
+    done: "success",
+    failed: "danger",
+    stopped: "warning",
+    interrupted: "warning",
+    unanswered: "muted",
+  } as const;
   const provider = agent.harness ?? harness;
   // The account list lives in storage; a string snapshot keeps the subscription value-stable.
   const accountJson = useSyncExternalStore(subscribeProviderAccounts, () =>
@@ -569,7 +566,7 @@ function DockAgentRow({
     name,
     advisor ? t("Advisor") : agent.model,
     accountLabel,
-    agent.detail,
+    card ? agent.detail : undefined,
     statusWord,
   ]
     .filter(Boolean)
@@ -577,12 +574,11 @@ function DockAgentRow({
   const key = agent.callId ?? agent.blockId;
   const stoppable = canStopAgent(agent, stop.perItem) && !!stop.onAgent;
   const stopping = stop.stopping.has(key);
+  const stopFailed = stoppable && stop.failed.has(key);
   return (
     // One grid row: the row button spans it, Stop and the chevron sit on its end in their own
     // columns, so every Stop stands just left of its arrow and the whole row still opens the item.
-    <div
-      className={`activity-dock-item grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] py-0.5 ${card ? "items-center" : "items-start"}`}
-    >
+    <div className="activity-dock-item grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center py-0.5">
       <Button
         variant="item"
         type="button"
@@ -605,93 +601,58 @@ function DockAgentRow({
         data-dock-agent-kind={agent.kind}
         data-dock-agent-state={agent.status}
         onClick={() => onOpen(agent)}
-        className={`activity-dock-agent col-span-full row-start-1 min-w-0 items-center text-start ${card ? rowStyles.row : ""}`}
+        className="activity-dock-agent col-span-full row-start-1 min-w-0 items-center text-start"
       >
         {card ? (
           <DockAgentCard agent={agent} provider={provider} advisorModel={advisorModel} />
         ) : (
           <>
-            {/* A command has no provider and keeps its state mark. */}
-            <span
-              className="flex shrink-0 self-start pt-0.5"
-              aria-hidden="true"
-              data-dock-agent-lead
-            >
-              <AgentStatusDot status={agent.status} size="md" />
-            </span>
-            <span className="activity-dock-agent-identity flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="flex min-w-0 items-start gap-1.5" data-dock-agent-title>
-                <ClampText
-                  as="span"
-                  lines={2}
-                  expandable={false}
-                  size="inherit"
-                  tone="neutral"
-                  weight="medium"
-                  className="whitespace-pre-wrap [overflow-wrap:anywhere]"
-                >
-                  {agent.name}
-                </ClampText>
-              </span>
+            <span className="flex w-6 shrink-0" aria-hidden="true" data-dock-agent-lead>
+              <Terminal className="icon-md" tone="secondary" />
             </span>
             <Text
+              as="span"
               size="inherit"
-              tone="secondary"
-              className="activity-dock-agent-metrics flex shrink-0 flex-wrap items-center justify-end gap-x-2"
+              tone="neutral"
+              weight="medium"
+              truncate
+              className="min-w-0 flex-1"
+              data-dock-agent-title
             >
-              {agent.detail ? (
-                <Text
-                  size="inherit"
-                  tone={
-                    agent.status === "failed"
-                      ? "danger"
-                      : agent.status === "stopped" || agent.status === "interrupted"
-                        ? "warning"
-                        : "inherit"
-                  }
-                  className="min-w-0"
-                >
-                  {agent.detail}
-                </Text>
-              ) : null}
-              {/* A detail that already names the state ("stopped by you") keeps it once. */}
-              {agent.detail?.toLocaleLowerCase().includes(statusWord.toLocaleLowerCase()) ? null : (
-                <Text
-                  size="inherit"
-                  tone={STATUS_TONE[agent.status]}
-                  weight={agent.status === "failed" ? "medium" : undefined}
-                  className="inline-flex shrink-0 items-center gap-1"
-                  data-dock-agent-status
-                >
-                  <AgentStatusDot status={agent.status} />
-                  {statusWord}
-                </Text>
-              )}
-              <AgentClock
-                startedAt={agent.startedAt}
-                endedAt={agent.endedAt}
-                live={agent.status === "running"}
-              />
+              {agent.name}
             </Text>
           </>
         )}
+        <span
+          className="activity-dock-agent-status flex min-w-0 shrink-0 items-center gap-1"
+          data-dock-agent-status
+        >
+          {needsInput ? (
+            <CircleAlert className="icon-xs shrink-0" tone="warning" />
+          ) : (
+            <AgentStatusDot status={agent.status} />
+          )}
+          <Text size="inherit" tone={needsInput ? "warning" : statusTone[agent.status]} truncate>
+            {statusWord}
+          </Text>
+        </span>
         {/* Keeps the row's text clear of the Stop and arrow that sit over its end. */}
-        <span aria-hidden="true" className={`shrink-0 ${stoppable ? "w-11" : "w-3"}`} />
+        <span aria-hidden="true" className="w-11 shrink-0" />
       </Button>
       {stoppable ? (
         <Button
           className="col-start-2 row-start-1 me-1 shrink-0 self-center"
           iconOnly
           variant="ghost"
-          tone={stop.failed.has(key) ? "danger" : "neutral"}
+          tone={stopFailed ? "danger" : "neutral"}
           type="button"
           loading={stopping}
           label={
             stopping ? t("Stopping {p0}", { p0: agent.name }) : t("Stop {p0}", { p0: agent.name })
           }
           tooltip={
-            stop.failed.has(key)
-              ? t("Could not stop it. Try again.")
+            stopFailed
+              ? t("Retry stop")
               : stopping
                 ? t("Stopping…")
                 : agent.kind === "agent"
@@ -700,8 +661,17 @@ function DockAgentRow({
           }
           onClick={() => stop.request(key, () => stop.onAgent!(agent))}
         >
-          <Square className="icon-xs" strokeWidth={1.75} aria-hidden />
+          {stopFailed ? (
+            <RotateCcw className="icon-xs" aria-hidden />
+          ) : (
+            <Square className="icon-xs" strokeWidth={1.75} aria-hidden />
+          )}
         </Button>
+      ) : null}
+      {stopFailed ? (
+        <InlineError className="col-span-full justify-end mx-2">
+          {t("Could not stop it. Try again.")}
+        </InlineError>
       ) : null}
       {openable ? (
         <ChevronRight
