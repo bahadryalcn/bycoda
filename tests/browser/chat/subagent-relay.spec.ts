@@ -239,29 +239,25 @@ for (const theme of ["dark", "light"]) {
           };
         });
         expect(geometry).toEqual({ size: 24, beforeTitle: true, centered: true });
-        // Routine states use the glyph. Other outcomes state what happened.
-        const metrics = (await row.locator("[data-subagent-state]").innerText()).toLowerCase();
-        expect(metrics.split(state).length - 1).toBe(
-          state === "running" || state === "done" ? 0 : 1,
+        await expect(row.locator("[data-dock-agent-status]")).toHaveText(
+          state === "stopped" ? "Stopped by you" : state[0].toUpperCase() + state.slice(1),
         );
       }
       const running = dock.locator('[data-dock-agent="status-running"]');
       const geometry = await running.evaluate((node) => {
-        // The title leads; the model line (marks, model, account) sits beneath it.
         const model = node.querySelector("[data-subagent-identity] > span:last-child")!;
-        const metrics = node.querySelector("[data-subagent-state]")!.getBoundingClientRect();
+        const metrics = node.querySelector("[data-dock-agent-status]")!.getBoundingClientRect();
         const title = node.querySelector("[data-subagent-title]")!.getBoundingClientRect();
         const arrow = node.lastElementChild!;
         return {
-          modelBelowTitle: model.getBoundingClientRect().top >= title.bottom - 1,
-          // Beside the title, or on its own line in a narrow dock.
-          metricsClearOfTitle: metrics.left >= title.right || metrics.top >= title.bottom,
+          modelBesideTitle: model.getBoundingClientRect().left >= title.right,
+          metricsClearOfTitle: metrics.left >= title.right,
           metricsBeforeArrow: metrics.right <= arrow.getBoundingClientRect().left,
           fits: node.scrollWidth <= node.clientWidth,
         };
       });
       expect(geometry).toEqual({
-        modelBelowTitle: true,
+        modelBesideTitle: true,
         metricsClearOfTitle: true,
         metricsBeforeArrow: true,
         fits: true,
@@ -269,7 +265,6 @@ for (const theme of ["dark", "light"]) {
       await expect(running.locator("[data-subagent-identity] > span").last()).toContainText(
         /gpt-6.1-sol/i,
       );
-      await expect(running.locator("[data-subagent-state]")).toContainText("×1");
       await expect(running).toHaveAttribute("aria-label", /3 steps, 1 failed/);
       await running.focus();
       await expect(running).toBeFocused();

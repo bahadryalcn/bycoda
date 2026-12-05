@@ -71,7 +71,7 @@ Command details and Copy preserve retained output indentation, blank output and 
 
 Repeated Stop clicks share one pending request per target. After its unconfirmed timeout, another attempt is allowed; an older attempt's late error cannot change the newer attempt's feedback. A Stop acknowledgement alone does not confirm that the command ended.
 
-Subagent rows show status, elapsed time and step counts beside the name. Running and completed runs use a working mark or checkmark with progress. Runs that need input, fail, stop or are interrupted also show a text status. The status remains available to screen readers. Failed-step counts appear in red, independently of the run's outcome.
+Subagent rows in the transcript show status, elapsed time and step counts beside the name. Running and completed runs use a working mark or checkmark with progress. Runs that need input, fail, stop or are interrupted also show a text status. The status remains available to screen readers. Failed-step counts appear in red, independently of the run's outcome.
 
 Two or three subagents show as cards in a row. Select a card's title to open that run's work below the cards. A failed card shows its reason and opens itself. One subagent keeps its own row, and more than three show as aligned rows under a counter of how many are done.
 
@@ -297,19 +297,21 @@ When the AI asks a question with a free-text answer, use the **Attach files** ic
 Question attachments are saved as files on the computer running the conversation. The AI receives file references and reads them with its tools. Structured forms that require exact typed values do not accept attachments in those fields.
 
 Sending a follow-up while the agent is working keeps the current execution's
-subagents and background commands in **Working**, including their progress and
-original elapsed time. It does not start a separate activity list. Their rows
-continue to reflect provider updates; a genuinely new execution starts its own list.
+subagents and background commands in **Working**. The rows continue to reflect
+provider updates, and a new execution starts its own list.
 
 The lead agent finishing its reply does not finish the session while its subagents
-are still running. **Working** keeps their rows and progress visible and shows the
-remaining work. You can send another message to the same conversation or use
+are still running. **Working** keeps their rows and current statuses visible.
+You can send another message to the same conversation or use
 **Stop all**. A child is finished only when its provider reports a terminal outcome;
 an interrupted or failed child is not shown as successfully completed.
 
-Failed step counts appear in red in the activity list and agent details. A failed
-step does not mean the whole agent failed: running agents keep their active status,
-completed agents use green, and stopped or interrupted agents use warning colors.
+In **Working**, commands, subagents and advisors use the same status icons and
+labels. A terminal icon identifies a command. A provider icon identifies a
+subagent or advisor. Select a row to open its details, including subagent timing
+and failed steps where available. Use the square beside a running item to request
+a stop. If the request fails, the row shows the failure and the same control
+retries it. **Stop all** asks for a second press before sending the request.
 
 ## Earlier conversation after a provider or model change
 
