@@ -29985,7 +29985,10 @@
           "server": {
             "additionalProperties": false,
             "properties": {
-              "association": { "enum": ["managed", "cwd", "uncertain"], "type": "string" },
+              "association": {
+                "enum": ["managed", "session", "cwd", "uncertain"],
+                "type": "string"
+              },
               "command": { "type": "string" },
               "cwd": { "type": "string" },
               "endpoints": {
@@ -30021,6 +30024,8 @@
               },
               "projectId": { "type": "string" },
               "projectName": { "type": "string" },
+              "sessionId": { "type": "string" },
+              "sessionTitle": { "type": "string" },
               "state": {
                 "enum": ["starting", "running", "stopping", "stopped", "error"],
                 "type": "string"
@@ -30128,7 +30133,10 @@
             "items": {
               "additionalProperties": false,
               "properties": {
-                "association": { "enum": ["managed", "cwd", "uncertain"], "type": "string" },
+                "association": {
+                  "enum": ["managed", "session", "cwd", "uncertain"],
+                  "type": "string"
+                },
                 "command": { "type": "string" },
                 "cwd": { "type": "string" },
                 "endpoints": {
@@ -30164,6 +30172,8 @@
                 },
                 "projectId": { "type": "string" },
                 "projectName": { "type": "string" },
+                "sessionId": { "type": "string" },
+                "sessionTitle": { "type": "string" },
                 "state": {
                   "enum": ["starting", "running", "stopping", "stopped", "error"],
                   "type": "string"
@@ -30351,7 +30361,10 @@
                 "items": {
                   "additionalProperties": false,
                   "properties": {
-                    "association": { "enum": ["managed", "cwd", "uncertain"], "type": "string" },
+                    "association": {
+                      "enum": ["managed", "session", "cwd", "uncertain"],
+                      "type": "string"
+                    },
                     "command": { "type": "string" },
                     "cwd": { "type": "string" },
                     "endpoints": {
@@ -30391,6 +30404,8 @@
                     },
                     "projectId": { "type": "string" },
                     "projectName": { "type": "string" },
+                    "sessionId": { "type": "string" },
+                    "sessionTitle": { "type": "string" },
                     "state": {
                       "enum": ["starting", "running", "stopping", "stopped", "error"],
                       "type": "string"
@@ -30416,7 +30431,10 @@
           "server": {
             "additionalProperties": false,
             "properties": {
-              "association": { "enum": ["managed", "cwd", "uncertain"], "type": "string" },
+              "association": {
+                "enum": ["managed", "session", "cwd", "uncertain"],
+                "type": "string"
+              },
               "command": { "type": "string" },
               "cwd": { "type": "string" },
               "endpoints": {
@@ -30452,6 +30470,8 @@
               },
               "projectId": { "type": "string" },
               "projectName": { "type": "string" },
+              "sessionId": { "type": "string" },
+              "sessionTitle": { "type": "string" },
               "state": {
                 "enum": ["starting", "running", "stopping", "stopped", "error"],
                 "type": "string"
@@ -30512,7 +30532,7 @@
                       "additionalProperties": false,
                       "properties": {
                         "association": {
-                          "enum": ["managed", "cwd", "uncertain"],
+                          "enum": ["managed", "session", "cwd", "uncertain"],
                           "type": "string"
                         },
                         "command": { "type": "string" },
@@ -30554,6 +30574,8 @@
                         },
                         "projectId": { "type": "string" },
                         "projectName": { "type": "string" },
+                        "sessionId": { "type": "string" },
+                        "sessionTitle": { "type": "string" },
                         "state": {
                           "enum": ["starting", "running", "stopping", "stopped", "error"],
                           "type": "string"
@@ -30579,7 +30601,10 @@
               "server": {
                 "additionalProperties": false,
                 "properties": {
-                  "association": { "enum": ["managed", "cwd", "uncertain"], "type": "string" },
+                  "association": {
+                    "enum": ["managed", "session", "cwd", "uncertain"],
+                    "type": "string"
+                  },
                   "command": { "type": "string" },
                   "cwd": { "type": "string" },
                   "endpoints": {
@@ -30615,6 +30640,8 @@
                   },
                   "projectId": { "type": "string" },
                   "projectName": { "type": "string" },
+                  "sessionId": { "type": "string" },
+                  "sessionTitle": { "type": "string" },
                   "state": {
                     "enum": ["starting", "running", "stopping", "stopped", "error"],
                     "type": "string"
@@ -30669,7 +30696,7 @@
                           "additionalProperties": false,
                           "properties": {
                             "association": {
-                              "enum": ["managed", "cwd", "uncertain"],
+                              "enum": ["managed", "session", "cwd", "uncertain"],
                               "type": "string"
                             },
                             "command": { "type": "string" },
@@ -30715,6 +30742,8 @@
                             },
                             "projectId": { "type": "string" },
                             "projectName": { "type": "string" },
+                            "sessionId": { "type": "string" },
+                            "sessionTitle": { "type": "string" },
                             "state": {
                               "enum": ["starting", "running", "stopping", "stopped", "error"],
                               "type": "string"
@@ -30740,7 +30769,10 @@
                   "server": {
                     "additionalProperties": false,
                     "properties": {
-                      "association": { "enum": ["managed", "cwd", "uncertain"], "type": "string" },
+                      "association": {
+                        "enum": ["managed", "session", "cwd", "uncertain"],
+                        "type": "string"
+                      },
                       "command": { "type": "string" },
                       "cwd": { "type": "string" },
                       "endpoints": {
@@ -30780,6 +30812,8 @@
                       },
                       "projectId": { "type": "string" },
                       "projectName": { "type": "string" },
+                      "sessionId": { "type": "string" },
+                      "sessionTitle": { "type": "string" },
                       "state": {
                         "enum": ["starting", "running", "stopping", "stopped", "error"],
                         "type": "string"
@@ -102895,5 +102929,5 @@
   },
   "subprotocol": "bycoda.rpc.v2",
   "wireVersion": 2,
-  "schemaHash": "6f91098fa9fbe48037c54808bc99c01938b3dee6f56df0b6c39afe92c926841c"
+  "schemaHash": "eddd54a7e991542768ac2d883242c18515b09e9a204af405d011e0169e8336ca"
 }

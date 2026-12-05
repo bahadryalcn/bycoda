@@ -37,6 +37,13 @@ import {
 } from "../execution/runtime-logs";
 
 export type DevServerProject = { id: string; name: string; path: string };
+export type DevServerSessionAttribution = {
+  sessionId: string;
+  sessionTitle?: string;
+  projectId?: string;
+  projectName?: string;
+  cwd?: string;
+};
 export type WorkspaceDevServerRequest = {
   workspaceId: string;
   runId: string;
@@ -92,6 +99,8 @@ export type DevServersOptions = {
   portLeases?: DevPortLeases;
   startActivity?(cwd: string, ownerId: string): Promise<() => Promise<void>>;
   workspaceIdForDirectory?(cwd: string): Promise<string | undefined>;
+  /** Maps live provider child PIDs to their owning Host session and project metadata. */
+  sessionOwners?(): Promise<ReadonlyMap<number, DevServerSessionAttribution>>;
 };
 
 const same = (a: DevProcessIdentity | undefined, b: DevProcessIdentity | undefined) =>
@@ -221,6 +230,47 @@ function birthOrder(value: string): { namespace: string; time: bigint } | undefi
   if (mac) return { namespace: "mac", time: BigInt(mac[1]) * 1_000_000n + BigInt(mac[2]) };
   const linux = /^(.+):(\d+)$/.exec(value);
   if (linux) return { namespace: linux[1], time: BigInt(linux[2]) };
+  return undefined;
+}
+
+/**
+ * Walks a process's parent chain up to an active Host provider child PID, respecting
+ * birth timestamps so a reused Windows PID can never spoof a session ancestor.
+ */
+export function devServerSessionOwner(
+  target: DevProcess,
+  processes: readonly DevProcess[],
+  owners: ReadonlyMap<number, DevServerSessionAttribution>,
+): DevServerSessionAttribution | undefined {
+  if (!owners.size || target.pid <= 0) return undefined;
+  const byPid = new Map(processes.map((process) => [process.pid, process]));
+  let current: DevProcess | undefined = byPid.get(target.pid) ?? target;
+  const seen = new Set<number>([current.pid]);
+  for (let depth = 0; depth < 64 && current; depth++) {
+    const owner = owners.get(current.pid);
+    if (owner) return owner;
+    if (current.parentPid === undefined || current.parentPid <= 0 || seen.has(current.parentPid))
+      break;
+    const parent = byPid.get(current.parentPid);
+    if (!parent) {
+      // The provider child itself may not appear in a filtered snapshot; only match directly
+      // when we have no conflicting birth timestamp.
+      const directOwner = owners.get(current.parentPid);
+      if (directOwner) return directOwner;
+      break;
+    }
+    const parentBirth = birthOrder(parent.startedAt);
+    const childBirth = birthOrder(current.startedAt);
+    if (
+      parentBirth &&
+      childBirth &&
+      parentBirth.namespace === childBirth.namespace &&
+      childBirth.time < parentBirth.time
+    )
+      break;
+    seen.add(parent.pid);
+    current = parent;
+  }
   return undefined;
 }
 
@@ -713,6 +763,11 @@ export class DevServersService {
         record.server.endpoints = this.endpoints(endpoints);
         servers.push({ ...record.server, endpoints: [...record.server.endpoints] });
       }
+      const sessionOwners = this.options.sessionOwners
+        ? await this.options
+            .sessionOwners()
+            .catch(() => new Map<number, DevServerSessionAttribution>())
+        : undefined;
       const external = new Map<string, DevServer>();
       for (const listener of listeners) {
         const id =
@@ -720,7 +775,14 @@ export class DevServersService {
             ? externalId(listener.process)
             : `unidentified:${listener.endpoints[0]?.address}:${listener.endpoints[0]?.port}`;
         if (used.has(id)) continue;
-        const project = devServerProject(listener.process.cwd, projects);
+        const sessionOwner = sessionOwners?.size
+          ? devServerSessionOwner(listener.process, processes, sessionOwners)
+          : undefined;
+        const effectiveCwd = listener.process.cwd ?? sessionOwner?.cwd;
+        const project =
+          (sessionOwner?.projectId
+            ? projects.find((entry) => entry.id === sessionOwner.projectId)
+            : undefined) ?? devServerProject(effectiveCwd, projects);
         const previous = external.get(id);
         if (previous)
           previous.endpoints = this.endpoints([...previous.endpoints, ...listener.endpoints]);
@@ -733,10 +795,16 @@ export class DevServersService {
             state: "running",
             name: listener.process.name,
             command: listener.process.command,
-            cwd: listener.process.cwd,
-            projectId: project?.id,
-            projectName: project?.name,
-            association: project ? "cwd" : "uncertain",
+            cwd: effectiveCwd,
+            projectId: project?.id ?? sessionOwner?.projectId,
+            projectName: project?.name ?? sessionOwner?.projectName,
+            ...(sessionOwner
+              ? {
+                  sessionId: sessionOwner.sessionId,
+                  ...(sessionOwner.sessionTitle ? { sessionTitle: sessionOwner.sessionTitle } : {}),
+                }
+              : {}),
+            association: sessionOwner ? "session" : project ? "cwd" : "uncertain",
             logsAvailable: false,
           });
       }

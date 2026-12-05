@@ -5,6 +5,17 @@
   gap: 4px;
   min-inline-size: 0;
 }
+.dev-servers-scope {
+  display: flex;
+  align-items: center;
+  min-inline-size: 0;
+}
+.dev-server-title-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-inline-size: 0;
+}
 .dev-server-search {
   flex: 1 1 0;
   min-inline-size: 0;

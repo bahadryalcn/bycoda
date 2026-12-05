@@ -15803,5 +15803,7 @@
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "Nebenfragen akzeptieren nur Text. Entferne die Anhänge oder die Karte, oder sende dies ohne /btw.",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "Importierte Unterhaltungen wurden gespeichert, aber ihre Ordner konnten nicht zur Seitenleiste hinzugefügt werden.",
   "The import could not be completed.": "Der Import konnte nicht abgeschlossen werden.",
-  "Import error": "Importfehler"
+  "Import error": "Importfehler",
+  "Server scope": "Serverbereich",
+  "Show all servers": "Alle Server anzeigen"
 }

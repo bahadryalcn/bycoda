@@ -31,7 +31,9 @@ export const HostDevServerSchema = z.strictObject({
   cwd: z.string().optional(),
   projectId: z.string().optional(),
   projectName: z.string().optional(),
-  association: z.enum(["managed", "cwd", "uncertain"]),
+  sessionId: z.string().optional(),
+  sessionTitle: z.string().optional(),
+  association: z.enum(["managed", "session", "cwd", "uncertain"]),
   logsAvailable: z.boolean(),
   error: z.string().optional(),
 });

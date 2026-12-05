@@ -1,10 +1,12 @@
 /** Public sessions contract; exports stay explicit to preserve load isolation. */
 export {
   canDispatchQueuedHead,
+  canSteerQueuedHeadIntoBackground,
   liveTurnHarness,
   queuedHandoffWaitsForTurn,
   queuedNoteWaitsForTurn,
   queuedRowWaitsForTurn,
+  queuedSteerRoute,
   reorderQueuedMessages,
   restoreQueuedMessage,
   sameQueuedModelTarget,

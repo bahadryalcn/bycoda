@@ -194,6 +194,71 @@ describe("nextRemoteQueuedMessage", () => {
     expect(nextRemoteQueuedMessage({ session: session({ busy: true }), ...ready })).toBeUndefined();
   });
 
+  it("steers a compatible head when only background commands hold the turn open", () => {
+    const backgroundOnly = (overrides: Partial<Session> = {}, queue: RemoteQueue = queueOf("a")) =>
+      session(
+        {
+          busy: true,
+          backgroundTasks: ["npx next dev -p 3017"],
+          backgroundAgents: 0,
+          ...overrides,
+        },
+        queue,
+      );
+    expect(
+      nextRemoteQueuedMessage({ session: backgroundOnly(), ...ready, canSteer: true })?.id,
+    ).toBe("a");
+    expect(
+      nextRemoteQueuedMessage({ session: backgroundOnly(), ...ready, canSteer: false }),
+    ).toBeUndefined();
+    expect(
+      nextRemoteQueuedMessage({
+        session: backgroundOnly({ backgroundAgents: 1 }),
+        ...ready,
+        canSteer: true,
+      }),
+    ).toBeUndefined();
+    expect(
+      nextRemoteQueuedMessage({
+        session: backgroundOnly({ backgroundAgents: undefined }),
+        ...ready,
+        canSteer: true,
+      }),
+    ).toBeUndefined();
+    expect(
+      nextRemoteQueuedMessage({
+        session: backgroundOnly({ queuedSteerIds: ["a"] }),
+        ...ready,
+        canSteer: true,
+      }),
+    ).toBeUndefined();
+    const slash: RemoteQueue = {
+      messages: [{ id: "a", text: "/compact", attachments: [] }],
+      status: "active",
+    };
+    expect(
+      nextRemoteQueuedMessage({ session: backgroundOnly({}, slash), ...ready, canSteer: true }),
+    ).toBeUndefined();
+    const otherModel: RemoteQueue = {
+      messages: [
+        {
+          id: "a",
+          text: "use another model",
+          attachments: [],
+          modelTarget: { harness: "codex", model: "gpt-other", modelSettings: {} },
+        },
+      ],
+      status: "active",
+    };
+    expect(
+      nextRemoteQueuedMessage({
+        session: backgroundOnly({}, otherModel),
+        ...ready,
+        canSteer: true,
+      }),
+    ).toBeUndefined();
+  });
+
   it("holds the queue while the machine is unreachable, instead of sending into the void", () => {
     expect(
       nextRemoteQueuedMessage({ session: session(), ...ready, online: false }),
