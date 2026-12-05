@@ -64,7 +64,8 @@ export async function handleUsageRpc(
         !isQuotaSource(provider) ||
         typeof accountId !== "string" ||
         !/^[A-Za-z0-9_-]{1,80}$/.test(accountId) ||
-        ((!isQuotaProvider(provider) || provider === "opencode") && accountId !== "default") ||
+        ((!isQuotaProvider(provider) || provider === "opencode" || provider === "antigravity") &&
+          accountId !== "default") ||
         (intent !== "read" &&
           intent !== "refresh" &&
           !(intent === "approved" && provider === "claude")) ||

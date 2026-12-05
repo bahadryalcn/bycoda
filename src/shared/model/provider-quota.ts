@@ -4,13 +4,14 @@ const asRecord = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null;
 
-export type RateLimitProvider = "claude" | "codex" | "opencode" | "grok";
+export type RateLimitProvider = "claude" | "codex" | "opencode" | "grok" | "antigravity";
 export type QuotaSource = RateLimitProvider | "pi-anthropic" | "pi-openai-codex";
 export const QUOTA_POLL_MS: Readonly<Record<QuotaSource, number>> = {
   claude: 120_000,
   codex: 600_000,
   opencode: 120_000,
   grok: 600_000,
+  antigravity: 600_000,
   "pi-anthropic": 900_000,
   "pi-openai-codex": 900_000,
 };

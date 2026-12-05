@@ -129,7 +129,8 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
         ref={trigger}
         type="button"
         size="sm"
-        className="min-w-0 shrink-0 gap-1.5 whitespace-nowrap"
+        padding={{ inline: "xs" }}
+        className="min-w-0 shrink-0 gap-1 whitespace-nowrap"
         aria-label={t("{p0} usage details", { p0: providerLabel })}
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -158,7 +159,7 @@ export function UsageProviderChip(props: UsageProviderChipProps) {
         ) : windows.length === 0 ? (
           <UnknownUsageBar label={t("Usage unavailable")} detail={errorNote || undefined} />
         ) : (
-          <span className="flex min-w-0 items-center gap-2 tabular-nums @max-[25rem]/usage:hidden">
+          <span className="flex min-w-0 items-center gap-1 tabular-nums @max-[25rem]/usage:hidden">
             {windows.map((entry) => (
               <UsageWindowStat key={entry.key} window={entry.window} now={now} />
             ))}

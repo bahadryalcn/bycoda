@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fetchAntigravityLimits } from "../usage/limits-antigravity";
 import { fetchClaudeLimits, fetchCodexLimits } from "../usage/limits-fetch";
 import { fetchOpencodeLimits } from "../usage/limits-opencode";
 import { fetchPiLimits } from "../usage/limits-pi";
@@ -24,11 +25,13 @@ export function hostUsageLimitsDeps(environmentId: string): LimitsDeps {
     accounts: async () => ({
       ...(await hostProviderAccounts()),
       opencode: [{ id: "default", label: "OpenCode Go", color: "#6b7280" }],
+      antigravity: [{ id: "default", label: "Antigravity", color: "#4285f4" }],
     }),
     fetchAccount: async (provider, id) => {
       if (provider === "pi-anthropic" || provider === "pi-openai-codex")
         return fetchPiLimits(provider);
       if (provider === "opencode") return fetchOpencodeLimits();
+      if (provider === "antigravity") return fetchAntigravityLimits(resolveBinary.antigravity);
       if (provider === "codex") return fetchCodexLimits(id, resolveBinary.codex);
       if (provider === "grok") {
         const desktop = await fetchGrokRateLimits(id, homedir());

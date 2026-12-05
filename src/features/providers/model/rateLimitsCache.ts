@@ -14,6 +14,7 @@ import {
   mergeCodexQuotaWindows,
   QUOTA_POLL_MS,
   QUOTA_RETRY_MS,
+  unavailableRateLimits,
   type ProviderRateLimits,
   type RateLimitProvider,
   type QuotaSource,
@@ -72,6 +73,7 @@ const idle: Record<QuotaSource, ProviderRateLimits> = {
   codex: idleRateLimits("codex"),
   opencode: idleRateLimits("opencode"),
   grok: idleRateLimits("grok"),
+  antigravity: idleRateLimits("antigravity"),
   "pi-anthropic": idleRateLimits("claude"),
   "pi-openai-codex": idleRateLimits("codex"),
 };
@@ -93,6 +95,23 @@ export function setCachedRateLimits(
   value: ProviderRateLimits,
 ): void {
   publish(keyFor(provider, accountId), value);
+}
+
+function fetchDesktopFallback(
+  provider: QuotaSource,
+  accountId: string,
+  oneShot: boolean,
+): Promise<ProviderRateLimits> {
+  if (provider === "claude") return fetchClaudeRateLimits(accountId, oneShot);
+  if (provider === "codex") return fetchCodexRateLimits(accountId);
+  if (provider === "grok") return fetchGrokRateLimits(accountId);
+  if (provider === "opencode") return fetchOpencodeGoRateLimits();
+  if (provider === "antigravity") {
+    return Promise.resolve(
+      unavailableRateLimits("antigravity", "Antigravity usage requires the local host"),
+    );
+  }
+  return fetchPiUsage(provider === "pi-anthropic" ? "anthropic" : "openai-codex");
 }
 
 /** Fetch an account once per window lifetime, or again on explicit refresh. */
@@ -125,15 +144,7 @@ export function loadRateLimits(
       if (hostRead) void handOverLegacyQuotaHistory().catch(console.warn);
       result =
         (hostRead ? await hostRead : undefined) ??
-        (provider === "claude"
-          ? await fetchClaudeRateLimits(accountId, oneShot)
-          : provider === "codex"
-            ? await fetchCodexRateLimits(accountId)
-            : provider === "grok"
-              ? await fetchGrokRateLimits(accountId)
-              : provider === "opencode"
-                ? await fetchOpencodeGoRateLimits()
-                : await fetchPiUsage(provider === "pi-anthropic" ? "anthropic" : "openai-codex"));
+        (await fetchDesktopFallback(provider, accountId, oneShot));
     } catch (error) {
       result = errorRateLimits(idle[provider].provider, errorText(error));
     } finally {
