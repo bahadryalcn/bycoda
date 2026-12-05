@@ -251,8 +251,22 @@ html[data-performance-no-blur] [data-transcript-preview] {
 
 /* Reserve one frame through generation, preview loading and display. */
 [data-generated-image-fixed-frame] {
-  inline-size: min(100%, 32.5rem, calc(min(50dvh, 480px) * var(--generated-image-aspect, 16 / 9)));
+  inline-size: min(
+    100%,
+    var(--generated-image-natural-width, 32.5rem),
+    32.5rem,
+    calc(min(50dvh, 480px) * var(--generated-image-aspect, 16 / 9))
+  );
   aspect-ratio: var(--generated-image-aspect, 16 / 9);
+}
+
+[data-generated-image-fitted-frame] {
+  inline-size: min(
+    100%,
+    var(--generated-image-natural-width, 100%),
+    calc(min(45dvh, 22rem) * var(--generated-image-aspect))
+  );
+  aspect-ratio: var(--generated-image-aspect);
 }
 
 [data-generated-image-caption] {

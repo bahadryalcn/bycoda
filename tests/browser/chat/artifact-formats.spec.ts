@@ -365,6 +365,8 @@ for (const [shape, ratio] of [
         const buttonBox = (await trigger.boundingBox())!;
         const imageBox = (await image.boundingBox())!;
         expect(buttonBox.width).toBeLessThanOrEqual(Math.min(width, 600));
+        expect(Math.abs(buttonBox.width - imageBox.width)).toBeLessThanOrEqual(2);
+        expect(Math.abs(buttonBox.height - imageBox.height)).toBeLessThanOrEqual(2);
         expect(imageBox.x).toBeGreaterThanOrEqual(buttonBox.x);
         expect(imageBox.x + imageBox.width).toBeLessThanOrEqual(buttonBox.x + buttonBox.width + 1);
         expect(imageBox.y + imageBox.height).toBeLessThanOrEqual(
@@ -397,6 +399,33 @@ for (const [shape, ratio] of [
     await page.screenshot({ path: info.outputPath("generated-image-fitted.png") });
   });
 }
+
+test("generated image with generation metadata shrinks its frame to the loaded portrait image", async ({
+  page,
+}, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(
+    "/tests/browser/chat/artifact-formats.html?generated-images&shape=tall&generation=1",
+  );
+  const trigger = page.getByRole("button", { name: "Open wide.png full screen", exact: true });
+  const image = trigger.locator("img");
+  await expect(image).toBeVisible();
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    for (const width of [800, 1280]) {
+      await page.setViewportSize({ width, height: 714 });
+      const buttonBox = (await trigger.boundingBox())!;
+      const imageBox = (await image.boundingBox())!;
+      expect(Math.abs(buttonBox.width - imageBox.width)).toBeLessThanOrEqual(2);
+      expect(Math.abs(buttonBox.height - imageBox.height)).toBeLessThanOrEqual(2);
+      expect(imageBox.width / imageBox.height).toBeCloseTo(900 / 2400, 1);
+    }
+  }
+  await page.screenshot({ path: info.outputPath("generated-image-generation-fitted.png") });
+});
 
 test("PDF attachment uses the real parser, text layer and rendered canvas", async ({
   page,
