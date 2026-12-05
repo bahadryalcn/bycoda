@@ -7,6 +7,7 @@ import {
   codexSkillMentions,
   codexSkillsFromList,
   codexSubagentStates,
+  formatCodexDeveloperInstructions,
   isRecoverableThreadResumeError,
   mapApprovalRequest,
   mapCodexNotification,
@@ -1582,6 +1583,13 @@ describe("mapCodexNotification thread/tokenUsage/updated", () => {
       },
       { type: "text", text: "Also check tests" },
     ]);
+  });
+
+  it("terminates developerInstructions with a blank line so appended sections stay separate", () => {
+    expect(formatCodexDeveloperInstructions(undefined)).toBeUndefined();
+    expect(formatCodexDeveloperInstructions("   ")).toBeUndefined();
+    expect(formatCodexDeveloperInstructions("Use bykit.")).toBe("Use bykit.\n\n");
+    expect(formatCodexDeveloperInstructions("Use bykit.\n\n")).toBe("Use bykit.\n\n");
   });
 
   it("never uses `total`, which keeps climbing past the window", () => {
