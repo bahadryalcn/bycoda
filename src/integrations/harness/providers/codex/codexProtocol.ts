@@ -87,6 +87,14 @@ export type CodexAdditionalContextEntry = {
   value: string;
 };
 
+/** Ends developerInstructions with a blank line so Codex-appended sections (e.g. `## Memory`) do not glue onto the last sentence. */
+export function formatCodexDeveloperInstructions(
+  instructions: string | undefined,
+): string | undefined {
+  const trimmed = instructions?.trim();
+  return trimmed ? `${trimmed}\n\n` : undefined;
+}
+
 /** Lists extra workspace folders when a session spans multiple directories. Empty for single-folder sessions. */
 export function buildCodexWorkspaceInstructions(
   cwd: string | undefined,

@@ -117,7 +117,7 @@ describe("Codex native commands and cancellation ownership", () => {
     await handshake();
     expect(
       frames().find((frame) => frame.method === "thread/start").params.developerInstructions,
-    ).toBe(hint);
+    ).toBe(`${hint}\n\n`);
     await waitFor("turn/start");
     const turn = frames().find((frame) => frame.method === "turn/start");
     expect(JSON.stringify(turn.params.input)).toContain(request.text);
@@ -181,9 +181,12 @@ describe("Codex native commands and cancellation ownership", () => {
       expect(frames().some((frame) => frame.method === "turn/start")).toBe(false);
       reply("thread/goal/set", { goal: { objective: "Finish review", status: "active" } });
       await waitFor("turn/start");
-      expect(frames().find((frame) => frame.method === "turn/start").params.input).toEqual([
-        { type: "text", text: `Trusted policy and log guidance.\n\n${prompt}` },
-      ]);
+      const turn = frames().find((frame) => frame.method === "turn/start");
+      expect(turn.params.input).toEqual([{ type: "text", text: prompt }]);
+      expect(turn.params.additionalContext.bycoda_guidance).toEqual({
+        kind: "application",
+        value: "Trusted policy and log guidance.",
+      });
       reply("turn/start", { turn: { id: "turn_goal" } });
       complete("turn_goal");
       await run;
@@ -210,12 +213,17 @@ describe("Codex native commands and cancellation ownership", () => {
         ],
       });
       await waitFor("turn/start");
-      expect(frames().find((frame) => frame.method === "turn/start").params.input).toEqual([
-        { type: "text", text: `Trusted policy and log guidance.\n\n${text}` },
+      const turn = frames().find((frame) => frame.method === "turn/start");
+      expect(turn.params.input).toEqual([
+        { type: "text", text },
         ...(text.startsWith("$review")
           ? [{ type: "skill", name: "review", path: "/repo/.agents/skills/review/SKILL.md" }]
           : []),
       ]);
+      expect(turn.params.additionalContext.bycoda_guidance).toEqual({
+        kind: "application",
+        value: "Trusted policy and log guidance.",
+      });
       expect(frames().some((frame) => frame.method.startsWith("thread/goal/"))).toBe(false);
       reply("turn/start", { turn: { id: "turn_prompt" } });
       complete("turn_prompt");
