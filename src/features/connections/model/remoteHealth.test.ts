@@ -112,6 +112,19 @@ it("does not read a refusal of a turned-off machine as an answer", () => {
   unsubscribe();
 });
 
+it("never marks a machine unreachable while this app updates its Host", () => {
+  const updating =
+    "Machine is unreachable. This app is updating bycoda Host on this computer; it answers again in about a minute.";
+  reportRemoteLoad(project, "files");
+  const before = readRemoteConnection("env");
+  expect(before.status).toBe("connected");
+  recordRemoteConnection("env", updating);
+  reportRemoteLoad(project, "graph", updating);
+  reportRemoteConnection(project, "status", updating);
+  expect(readRemoteConnection("env").status).toBe("connected");
+  expect(remotePollDue(project)).toBe(true);
+});
+
 it("keeps an unknown machine connecting when its requests are refused as turned off", () => {
   recordRemoteConnection("env", "RPC_WS_DISABLED: Machine connection is disabled");
   reportRemoteConnection(project, "status", "Machine connection is disabled");

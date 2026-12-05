@@ -3,7 +3,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { bykitAvailable, resetBykitCache } from "./bykit-hint";
-import { bundledBykitPath, bundledBykitVersion, withBundledBykit } from "./bykit-path";
+import {
+  bundledBykitPath,
+  bundledBykitVersion,
+  compareBykitVersions,
+  managedBykitPath,
+  managedBykitVersion,
+  setManagedBykitDataDir,
+  withBundledBykit,
+} from "./bykit-path";
 
 const folders: string[] = [];
 function hostFolder(bundled: boolean, name = process.platform === "win32" ? "bykit.exe" : "bykit") {
@@ -18,6 +26,7 @@ function hostFolder(bundled: boolean, name = process.platform === "win32" ? "byk
 }
 beforeEach(resetBykitCache);
 afterEach(() => {
+  setManagedBykitDataDir(undefined);
   for (const folder of folders.splice(0)) rmSync(folder, { recursive: true, force: true });
 });
 
@@ -80,4 +89,23 @@ it("keeps Windows Path spelling and merges duplicates case-insensitively", () =>
 it("leaves the environment alone without a bundle", () => {
   const env = withBundledBykit({ PATH: "/usr/bin" }, hostFolder(false), "linux");
   expect(env).toEqual({ PATH: "/usr/bin" });
+});
+
+it("resolves the fixed-path managed binary when registered", () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "bykit-managed-"));
+  folders.push(dataDir);
+  mkdirSync(join(dataDir, "bin"));
+  const name = process.platform === "win32" ? "bykit.exe" : "bykit";
+  writeFileSync(join(dataDir, "bin", name), "");
+  writeFileSync(
+    join(dataDir, "bin", "bykit-version.json"),
+    JSON.stringify({ version: "0.4.0", source: "release" }),
+  );
+  setManagedBykitDataDir(dataDir);
+
+  expect(managedBykitPath(dataDir)).toBe(join(dataDir, "bin", name));
+  expect(managedBykitVersion(dataDir)).toBe("0.4.0");
+  expect(bundledBykitPath()).toBe(join(dataDir, "bin", name));
+  expect(bundledBykitVersion()).toBe("0.4.0");
+  expect(compareBykitVersions("0.3.10", "0.3.9")).toBe(1);
 });

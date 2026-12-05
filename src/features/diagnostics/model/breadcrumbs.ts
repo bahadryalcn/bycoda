@@ -27,6 +27,17 @@ export function rpcErrorCode(error: unknown): string {
     // storage reasons, since an arbitrary prefix or message can contain user data.
     if (error === "Machine is unreachable right now: a connection attempt is in progress.")
       return "SSH_CONNECTING";
+    // Fixed refusals for the Host on this computer (`transport_health.rs`).
+    if (
+      error ===
+      "Machine is unreachable. This app is updating bycoda Host on this computer; it answers again in about a minute."
+    )
+      return "HOST_UPDATING";
+    if (
+      error ===
+      "Machine is unreachable. bycoda Host on this computer is not answering; it may still be starting or it is stopped."
+    )
+      return "LOCAL_HOST_REFUSED";
     if (error === "Host rejected request: Attachment file is missing on this machine.")
       return "ATTACHMENT_MISSING";
     if (error === "Host rejected request: Invalid attachment ID") return "ATTACHMENT_INVALID_ID";

@@ -11,13 +11,14 @@ HOST_PORT=${BYCODA_HOST_PORT:-3776}
 # A package shipped inside the desktop installer, verified like a download.
 ARCHIVE=${BYCODA_HOST_ARCHIVE:-}
 NO_SERVICE=${BYCODA_HOST_NO_SERVICE:-0}
+STAGE_ONLY=${BYCODA_HOST_STAGE_ONLY:-0}
 
-if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ]; then
+if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ] || [ "$STAGE_ONLY" = 1 ]; then
   [ -n "$ARCHIVE" ] || [ -n "$RELEASE" ] || { echo 'bycoda host distribution is not configured. Set BYCODA_HOST_RELEASE_URL when building the desktop, or install an bycoda host package manually.' >&2; exit 1; }
   case "$(uname -s)" in Darwin) OS=darwin ;; Linux) OS=linux ;; *) echo 'bycoda Host supports Linux and macOS.' >&2; exit 1 ;; esac
   case "$(uname -m)" in arm64|aarch64) ARCH=arm64 ;; x86_64|amd64) ARCH=x64 ;; *) echo 'Unsupported host architecture.' >&2; exit 1 ;; esac
   FILE="bycoda-host-$OS-$ARCH.tar.gz"
-  mkdir -p "$BASE/runtime" "$BASE/bin"
+  mkdir -p "$BASE/runtime"
   TMP=$(mktemp -d "$BASE/runtime/.install.XXXXXXXX")
   trap 'rm -rf "$TMP"' EXIT
   trap 'exit 130' HUP INT TERM
@@ -47,7 +48,7 @@ if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ]; then
   fi
   [ "$EXPECTED" = "$ACTUAL" ] || { echo 'bycoda Host package checksum mismatch.' >&2; exit 1; }
   DEST="$BASE/runtime/$VERSION-$OS-$ARCH-$(basename "$TMP")"
-  if [ "${BYCODA_HOST_REUSE_PACKAGE:-0}" = 1 ]; then
+  if [ "${BYCODA_HOST_REUSE_PACKAGE:-0}" = 1 ] || [ "$STAGE_ONLY" = 1 ]; then
     DEST="$BASE/runtime/$VERSION-$OS-$ARCH-package-$EXPECTED"
   fi
   if [ -e "$DEST" ]; then
@@ -64,7 +65,7 @@ if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ]; then
     mkdir "$TMP/unpacked"
     tar -xzf "$TMP/$FILE" -C "$TMP/unpacked"
     [ "$("$TMP/unpacked/bycoda-host" --version)" = "$VERSION" ] || { echo 'bycoda Host version mismatch.' >&2; exit 1; }
-    if [ "${BYCODA_HOST_REUSE_PACKAGE:-0}" = 1 ]; then
+    if [ "${BYCODA_HOST_REUSE_PACKAGE:-0}" = 1 ] || [ "$STAGE_ONLY" = 1 ]; then
       if command -v shasum >/dev/null 2>&1; then
         (cd "$TMP/unpacked" && find . -type f -exec shasum -a 256 {} +) > "$TMP/package-files.sha256"
       else
@@ -76,6 +77,8 @@ if [ ! -x "$ENTRY" ] || [ "$FORCE_UPGRADE" = 1 ]; then
     mv "$TMP/unpacked" "$DEST"
   fi
   [ "$("$DEST/bycoda-host" --version)" = "$VERSION" ] || exit 1
+  [ "$STAGE_ONLY" != 1 ] || exit 0
+  mkdir -p "$BASE/bin"
   # Keep a real wrapper (rather than a symlink): it resolves the packaged Node
   # relative to the versioned executable, not this bin directory.
   # The replaced runtime stays one install longer: sessions started from it

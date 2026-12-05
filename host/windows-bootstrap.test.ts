@@ -76,15 +76,7 @@ function Download-Bycoda([string] $Url, [string] $Destination) {
   Copy-Item -LiteralPath $source -Destination $Destination
   Add-Content -LiteralPath ${psQuote(downloads)} -Value 'download'
 }
-${
-  windows
-    ? ""
-    : `function Protect-BycodaDirectory([string] $Path) { }
-function Expand-Archive([string] $LiteralPath, [string] $DestinationPath) {
-  Microsoft.PowerShell.Archive\\Expand-Archive -LiteralPath $LiteralPath -DestinationPath $DestinationPath
-  & chmod +x (Join-Path $DestinationPath 'node.exe')
-}`
-}
+${windows ? "" : `function Protect-BycodaDirectory([string] $Path) { }`}
 `;
   const script = readFileSync("src-tauri/src/remote_bootstrap.ps1", "utf8")
     .replace(
@@ -94,6 +86,9 @@ function Expand-Archive([string] $LiteralPath, [string] $DestinationPath) {
     .replace("@@VERSION@@", psQuote(version))
     .replace("@@RELEASE@@", "'https://example.invalid'")
     .replace("@@ACL@@", readFileSync("host/windows-acl.ps1", "utf8"))
+    .replace("[IO.Compression.ZipFile]::ExtractToDirectory($archiveSource, $unpacked)", (extract) =>
+      windows ? extract : `${extract}\n      & chmod +x (Join-Path $unpacked 'node.exe')`,
+    )
     .replace(
       "New-Item -ItemType Directory -Force -Path $base | Out-Null",
       overrides + "\nNew-Item -ItemType Directory -Force -Path $base | Out-Null",
@@ -209,9 +204,21 @@ it.skipIf(!shell)(
     // Preserve an independently installed runtime and its rollback copy.
     await fixture.run(false, true);
     const previous = readFileSync(join(fixture.base, "runtime-path"), "utf8");
+    const launcher = join(fixture.base, "bin/bycoda-host.cmd");
+    const originalLauncher = readFileSync(launcher, "utf8");
+    const originalEvents = readFileSync(fixture.events, "utf8");
+    const stage = { BYCODA_HOST_STAGE_ONLY: "1", BYCODA_HOST_REUSE_PACKAGE: "1" };
+    await fixture.run(false, true, stage);
+    const stagedFolders = readdirSync(join(fixture.base, "runtime")).sort();
+    expect(stagedFolders).toHaveLength(2);
+    expect(readFileSync(join(fixture.base, "runtime-path"), "utf8")).toBe(previous);
+    expect(readFileSync(launcher, "utf8")).toBe(originalLauncher);
+    expect(readFileSync(fixture.events, "utf8")).toBe(originalEvents);
+    expect(existsSync(join(fixture.base, "previous-runtime-path"))).toBe(false);
     const env = { BYCODA_HOST_REUSE_PACKAGE: "1", BYCODA_TEST_FAIL_INSTALL: "1" };
     await expect(fixture.run(true, true, env)).rejects.toThrow("Host service setup failed");
     const folders = readdirSync(join(fixture.base, "runtime")).sort();
+    expect(folders).toEqual(stagedFolders);
     const cached = folders.find((name) => name.includes("-package-"))!;
     expect(folders).toHaveLength(2);
     expect(readFileSync(join(fixture.base, "runtime-path"), "utf8")).toBe(previous);
@@ -228,6 +235,7 @@ it.skipIf(!shell)(
       "throw new Error('must not execute')",
     );
     await expect(fixture.run(true, true, env)).rejects.toThrow("cached host package changed");
+    await expect(fixture.run(false, true, stage)).rejects.toThrow("cached host package changed");
     expect(readdirSync(join(fixture.base, "runtime")).sort()).toEqual(folders);
   },
   90_000,

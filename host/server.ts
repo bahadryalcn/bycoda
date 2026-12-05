@@ -177,6 +177,7 @@ export async function createHostServer(
       approveManagementOperation: () => managementRuntime.approveManagementOperation,
       sharedBrowser: () => devicesRuntime.sharedBrowser,
       conversationPreviews: () => devicesRuntime.conversationPreviews,
+      bykitUpdater: () => devicesRuntime.bykitUpdater,
       headlessPages: () => devicesRuntime.headlessPages,
       browserRuntime: () => devicesRuntime.browserRuntime,
       nativeAdmissionOwner: () => assistantNativeRuntime.nativeAdmissionOwner,

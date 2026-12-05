@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { WS_LIMITS, type JsonValue } from "../../src/shared/model/host-contracts";
-import { normalizeJsonWire, readNormalizedJsonWire } from "../transport/normalized-wire";
+import { WS_LIMITS } from "../../src/shared/model/host-contracts";
+import { normalizeJsonWire } from "../transport/normalized-wire";
 import {
   TranscriptImageGrants,
   createTranscriptImageHandler,
@@ -161,7 +161,6 @@ export function createSubscriptionsRuntime(
             kind: baseline ? "snapshot" : "delta",
             revision: chunk.cursor,
             ...(baseline ? {} : { baseRevision: context.revision }),
-            data: readNormalizedJsonWire(capture).wire as JsonValue,
             capture,
           };
         }
@@ -311,21 +310,19 @@ export function createSubscriptionsRuntime(
             revision = sync.value.revision;
           }
           signal.throwIfAborted();
-          // The bulk size decision and the hub's fingerprint reuse the captured JSON.
+          // The bulk size decision and the hub's fingerprint reuse the captured JSON without
+          // parsing it back into objects on the inline path.
           const initial = normalizeJsonWire(value);
-          const wire = readNormalizedJsonWire(initial).wire;
-          const data = bulkTransfers.encodeNormalized(
+          const capture = bulkTransfers.encodeNormalizedCapture(
             lease,
             initial,
             WS_LIMITS.streamChunkBytes - 1024,
           );
-          const capture = data === wire ? initial : normalizeJsonWire(data);
           return {
             kind,
             revision,
             baseRevision,
             ...(sourceEpoch ? { sourceEpoch } : {}),
-            data: readNormalizedJsonWire(capture).wire as JsonValue,
             capture,
           };
         } finally {
