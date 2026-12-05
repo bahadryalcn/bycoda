@@ -3,6 +3,7 @@ import { useT } from "../../../shared/i18n";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { Button } from "../../../shared/ui/Button";
 import { ImageLightbox } from "../../../shared/ui/ImageLightbox";
+import { ImageReveal } from "../../../shared/ui/ImageReveal";
 import { MediaToolbarButton } from "../../../shared/ui/MediaToolbar";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
@@ -117,7 +118,7 @@ export function RemoteImage({
         style={gallery ? undefined : frame}
         {...surfaceAttributes(
           { variant: "card", radius: "popup" },
-          `${gallery ? "grid w-full" : `my-2 inline-grid max-w-full align-top${frame ? "" : " aspect-video w-80"}`} grid-cols-[minmax(0,1fr)] overflow-clip`,
+          `relative ${gallery ? "grid w-full" : `my-2 inline-grid max-w-full align-top${frame ? "" : " aspect-video w-80"}`} grid-cols-[minmax(0,1fr)] overflow-clip`,
         )}
       >
         <Tooltip label={t("Open {p0}", { p0: label })}>
@@ -155,6 +156,7 @@ export function RemoteImage({
             />
           </Button>
         </Tooltip>
+        <ImageReveal loading={measured?.url !== url} />
         {caption ? (
           <Text size="caption" tone="muted" truncate className="px-2.5 py-1.5">
             {caption}

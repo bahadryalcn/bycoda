@@ -1,4 +1,4 @@
-import { Skeleton, SkeletonBar } from "../../../shared/ui/Skeleton";
+import { ImageReveal } from "../../../shared/ui/ImageReveal";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Text } from "../../../shared/ui/Text";
 import { InlineError, InlineMessage } from "../../../shared/ui/InlineError";
@@ -198,8 +198,8 @@ export function GeneratedImage({
                 : generation || activeMeasured
                   ? "relative overflow-hidden"
                   : ready
-                    ? "w-fit max-w-full overflow-hidden"
-                    : "aspect-video w-[min(100%,32.5rem)] overflow-hidden",
+                    ? "relative w-fit max-w-full overflow-hidden"
+                    : "relative aspect-video w-[min(100%,32.5rem)] overflow-hidden",
             )}
             data-generated-image-fixed-frame={generation && !gallery ? "" : undefined}
             data-generated-image-fitted-frame={
@@ -236,16 +236,12 @@ export function GeneratedImage({
                   }
                 />
               </Button>
-            ) : generation || gallery ? (
-              <Skeleton
-                delay={false}
-                label={generation?.status === "running" ? t("Generating image…") : undefined}
-                className="absolute inset-0"
-                placeholder={<SkeletonBar height="100%" className="absolute inset-0" />}
-              />
-            ) : (
-              <Skeleton delay={false} className="h-full w-full" />
-            )}
+            ) : null}
+            <ImageReveal
+              loading={!ready || (!gallery && !activeMeasured)}
+              label={generation?.status === "running" ? t("Generating image…") : undefined}
+              caption={generation?.status === "running" ? t("Generating image…") : undefined}
+            />
           </div>
           {ready ? (
             <>
