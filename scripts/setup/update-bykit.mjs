@@ -5,6 +5,7 @@
  *   node scripts/setup/update-bykit.mjs            latest release
  *   node scripts/setup/update-bykit.mjs 0.3.3      that release
  *   node scripts/setup/update-bykit.mjs --check    exit 1 when a newer release exists
+ *   node scripts/setup/update-bykit.mjs --changelog  also add an [Unreleased] entry
  *
  * The new checksums come from the release's SHA256SUMS, and every archive is downloaded
  * and verified against them before the pin file changes.
@@ -14,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { BYKIT_PIN, readBykitArchive } from "./bykit.mjs";
 
 const PIN_FILE = fileURLToPath(new URL("./bykit.mjs", import.meta.url));
+const CHANGELOG_FILE = fileURLToPath(new URL("../../CHANGELOG.md", import.meta.url));
 const VERSION = /^\d+\.\d+\.\d+$/;
 
 /** Splits a version into numbers; a later release compares greater. */
@@ -68,6 +70,35 @@ export function rewritePin(source, pin) {
   return next;
 }
 
+/** Inserts a concise Unreleased -> Changed entry for the bundled bykit version, if absent. */
+export function updateChangelog(source, version) {
+  const eol = source.includes("\r\n") ? "\r\n" : "\n";
+  const lines = source.split(/\r?\n/);
+  const unreleasedIndex = lines.findIndex((line) => line.trim() === "## [Unreleased]");
+  if (unreleasedIndex === -1) return source;
+  let nextReleaseIndex = lines.findIndex(
+    (line, index) => index > unreleasedIndex && line.startsWith("## ["),
+  );
+  if (nextReleaseIndex === -1) nextReleaseIndex = lines.length;
+  const entry = `- The Host bundles Bykit ${version}.`;
+  const section = lines.slice(unreleasedIndex + 1, nextReleaseIndex);
+  if (
+    section.some((line) => line.includes(`Bykit ${version}`) || line.includes(`bykit ${version}`))
+  )
+    return source;
+  const changedOffset = section.findIndex((line) => line.trim() === "### Changed");
+  if (changedOffset !== -1) {
+    let insertAt = unreleasedIndex + 1 + changedOffset + 1;
+    while (insertAt < nextReleaseIndex && lines[insertAt].trim() === "") insertAt++;
+    lines.splice(insertAt, 0, entry);
+  } else {
+    let insertAt = nextReleaseIndex;
+    while (insertAt > unreleasedIndex + 1 && lines[insertAt - 1].trim() === "") insertAt--;
+    lines.splice(insertAt, 0, "", "### Changed", "", entry);
+  }
+  return lines.join(eol);
+}
+
 function headers() {
   const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
   return {
@@ -101,6 +132,7 @@ async function checksums(version, fetcher) {
 
 export async function main(args = process.argv.slice(2), fetcher = fetch) {
   const check = args.includes("--check");
+  const changelog = args.includes("--changelog");
   const requested = args.find((arg) => !arg.startsWith("--"));
   const version = requested?.replace(/^v/, "") ?? (await latestVersion(fetcher));
   if (!VERSION.test(version)) throw new Error(`Not a bykit version: ${requested}`);
@@ -123,8 +155,15 @@ export async function main(args = process.argv.slice(2), fetcher = fetch) {
   }
   const source = await readFile(PIN_FILE, "utf8");
   await writeFile(PIN_FILE, rewritePin(source, pin));
+  if (changelog) {
+    const log = await readFile(CHANGELOG_FILE, "utf8");
+    const updated = updateChangelog(log, version);
+    if (updated !== log) await writeFile(CHANGELOG_FILE, updated);
+  }
   console.log(
-    `bykit pin: ${current} -> ${version}. Describe the change under [Unreleased] in CHANGELOG.md.`,
+    changelog
+      ? `bykit pin: ${current} -> ${version} (CHANGELOG.md updated).`
+      : `bykit pin: ${current} -> ${version}. Describe the change under [Unreleased] in CHANGELOG.md.`,
   );
   return { current, version, changed: true };
 }

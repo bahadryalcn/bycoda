@@ -1217,3 +1217,60 @@ it("reads and changes a queue without another change in between", async () => {
   expect(added.status).toBe("active");
   expect(await queues.update("chat", () => undefined)).toEqual(added);
 });
+
+it("clears stale editingId on Host restart, lease release, and expired editor lease", async () => {
+  // 1. Host restart clears persisted editingId.
+  const { db, queues } = setup();
+  const initial = await queues.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    {
+      before: { messages: [] },
+      after: { messages: [message("m")], status: "paused", editingId: "m" },
+    },
+  );
+  expect(initial.editingId).toBe("m");
+  expect("editingClientId" in initial).toBe(false);
+
+  const restarted = new SessionQueues(db);
+  expect((await restarted.get("chat")).editingId).toBeUndefined();
+
+  // 2. Releasing the editor's lease clears editingId; another client's release does not.
+  const leased = await restarted.serve("lease", "chat", "desktop:a", { leaseAware: true });
+  const editingA = await restarted.serve(
+    "change",
+    "chat",
+    "desktop:a",
+    { leaseAware: true },
+    { before: leased, after: { ...leased, editingId: "m" } },
+  );
+  expect(editingA.editingId).toBe("m");
+  await restarted.serve("release", "chat", "desktop:other", {
+    leaseAware: true,
+    epoch: leased.drain!.epoch,
+  });
+  expect((await restarted.get("chat")).editingId).toBe("m");
+  await restarted.serve("release", "chat", "desktop:a", {
+    leaseAware: true,
+    epoch: leased.drain!.epoch,
+  });
+  expect((await restarted.get("chat")).editingId).toBeUndefined();
+
+  // 3. When the editing window's lease expires without release, acquiring the queue clears its stale editingId.
+  let clock = 10_000;
+  const timed = new SessionQueues(db, () => clock);
+  const owned = await timed.serve("lease", "chat", "desktop:dead", { leaseAware: true });
+  const editingDead = await timed.serve(
+    "change",
+    "chat",
+    "desktop:dead",
+    { leaseAware: true },
+    { before: owned, after: { ...owned, editingId: "m" } },
+  );
+  expect(editingDead.editingId).toBe("m");
+  clock += 120_000;
+  const taken = await timed.serve("lease", "chat", "desktop:fresh", { leaseAware: true });
+  expect(taken.editingId).toBeUndefined();
+});
