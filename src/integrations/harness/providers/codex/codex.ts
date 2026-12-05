@@ -72,6 +72,7 @@ import {
   codexMode,
   codexSkillsFromList,
   codexSkillStatesFromList,
+  formatCodexDeveloperInstructions,
   mapApprovalRequest,
   codexSubagentStates,
   codexSubagentThreadIds,
@@ -1212,6 +1213,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
     let threadModel = model;
     let didResume = false;
 
+    const developerInstructions = formatCodexDeveloperInstructions(input.launchInstructions);
     if (canResume && resume) {
       const opened = await resumeCodexThread<{ thread?: { id?: string }; model?: string }>(
         startupRpc,
@@ -1221,7 +1223,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
           // Bycoda already owns the transcript. Avoid retransmitting the
           // full history (including base64 images); Codex keeps its context.
           excludeTurns: true,
-          ...(input.launchInstructions ? { developerInstructions: input.launchInstructions } : {}),
+          ...(developerInstructions ? { developerInstructions } : {}),
           ...(threadConfig ? { config: threadConfig } : {}),
           ...buildThreadStartParams({
             cwd: input.cwd,
@@ -1244,7 +1246,7 @@ async function ensureLive(input: HarnessSessionInput): Promise<Live> {
         thread?: { id?: string; ephemeral?: boolean };
         model?: string;
       }>("thread/start", {
-        ...(input.launchInstructions ? { developerInstructions: input.launchInstructions } : {}),
+        ...(developerInstructions ? { developerInstructions } : {}),
         ...(privateDelegateHistory ? { ephemeral: true } : {}),
         ...(threadConfig ? { config: threadConfig } : {}),
         threadSource: input.modelSettings?.[DELEGATION_PARENT_KEY] ? "subagent" : "user",
@@ -1474,21 +1476,22 @@ async function startParentTurn(
   const serviceTier = input.modelSettings?.serviceTier;
   const replay = live.privateDelegateReplayPending ? input.privateDelegateReplay : undefined;
 
-  const guidance =
+  const pendingLaunchGuidance =
     input.launchInstructions &&
     (live.compacted ||
       (input.launchInstructionsPending !== false &&
         input.launchInstructions !== live.launchInstructions))
       ? input.launchInstructions
       : undefined;
+  const guidance =
+    [pendingLaunchGuidance, input.runtimeInstructions].filter(Boolean).join("\n\n").trim() ||
+    undefined;
   const ownerInstructions = input.ownerInstructions?.trim() || undefined;
   const params = buildTurnStartParams({
     threadId: live.threadId,
     cwd: live.cwd,
     ...codexMode(input),
-    prompt:
-      [input.runtimeInstructions, replay, input.text].filter(Boolean).join("\n\n").trim() ||
-      undefined,
+    prompt: [replay, input.text].filter(Boolean).join("\n\n").trim() || undefined,
     guidance,
     ownerInstructions,
     attachments: input.attachments,
@@ -1500,7 +1503,7 @@ async function startParentTurn(
     intent: input.intent,
     additionalDirs: additionalDirsFor(input.sessionId),
   });
-  if (guidance) {
+  if (pendingLaunchGuidance) {
     live.launchInstructions = input.launchInstructions;
     live.compacted = false;
   }
