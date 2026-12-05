@@ -113,6 +113,7 @@ import {
   planTurnPrompt,
 } from "../src/features/sessions/model/plan";
 import { changedBlocks, type BlockChanges } from "../src/features/sessions/model/blockChanges";
+import { isBackgroundOnly } from "../src/features/sessions/model/activityDock";
 import {
   modelBelongsToHarness,
   modelContextWindow,
@@ -4590,6 +4591,48 @@ export class HostEngine {
     }
   }
 
+  /**
+   * Returns the active run and session when only background commands hold the turn open and the
+   * provider can take a steer, so the Host queue drainer can steer a waiting follow-up into it.
+   */
+  async backgroundSteerRun(id: string): Promise<{ runId: string; session: Session } | undefined> {
+    const active = this.running.get(id);
+    if (
+      !active ||
+      active.cancelled ||
+      active.ending ||
+      !active.provider.steer ||
+      this.rewinding.has(id)
+    )
+      return undefined;
+    const session = this.live.get(id)?.value.session ?? (await this.store.session(id)).session;
+    if (
+      !isBackgroundOnly(true, session.backgroundTasks, session.backgroundAgents) ||
+      session.usageLimit ||
+      session.pendingQuestion
+    )
+      return undefined;
+    return { runId: active.runId, session };
+  }
+
+  /** Marks an existing queued row to steer the active run and wakes steer promotion. */
+  async steerQueuedRow(id: string, runId: string, rowId: string): Promise<boolean> {
+    const active = this.running.get(id);
+    if (
+      !active ||
+      active.runId !== runId ||
+      active.cancelled ||
+      active.ending ||
+      !active.provider.steer ||
+      !this.steerQueue
+    )
+      return false;
+    await this.steerQueue.markSteer(id, rowId, runId);
+    this.parkedRuns.set(id, runId);
+    this.kickSteers(id);
+    return true;
+  }
+
   /** Wakes the promotion of steers waiting for this session's turn; cheap when none wait. */
   kickSteers(id: string): void {
     const active = this.running.get(id);
@@ -6281,6 +6324,8 @@ export class HostEngine {
     if (automaticApproval) live.events.push(automaticApproval);
     if (!BATCHED.has(event.type)) await this.flush(id);
     else this.scheduleFlush(id, runId);
+    if (event.type === "background.updated" && event.tasks.length > 0 && event.agents === 0)
+      this.onUnblocked?.();
   }
 
   // The checkpoint queue owns evidence and serializes it with finish/revert. Enqueue

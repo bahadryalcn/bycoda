@@ -43,6 +43,8 @@ export function useQueuedSendDrain(input: {
   /** `next` is a row the owner picked with Steer: it goes out even while the queue is
    * paused and wherever it sits, and only that row (the rest keeps its status). */
   selected?: boolean;
+  /** `next` steers into an open background-only turn instead of starting a new one. */
+  steer?: boolean;
   /** The snapshot is a page-cache copy or the conversation is gone: never drain. */
   pageCacheOnly: boolean;
   remoteDeleted: boolean;
@@ -90,6 +92,7 @@ export function useQueuedSendDrain(input: {
     remoteDeleted,
     input.authorityGeneration,
   ]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Schedules queued-head submission and backoff retries on the Host connection.
   useEffect(() => {
     if (!next || pageCacheOnly || remoteDeleted) return;
     if (!remoteIntentAuthorityMatches(next, { authorityGeneration: input.authorityGeneration })) {
@@ -111,6 +114,7 @@ export function useQueuedSendDrain(input: {
     // conversation's current account wins: the owner may have switched after a usage limit.
     const switchesProvider = !!target && !!saved && target.harness !== saved.harness;
     if (
+      !input.steer &&
       target &&
       saved &&
       !sameQueuedModelTarget(target, {
@@ -158,7 +162,10 @@ export function useQueuedSendDrain(input: {
       const accepted = submitRef.current(
         next.text,
         next.attachments,
-        { intent: next.intent, ...(input.selected ? { followUpBehavior: "steer" } : {}) },
+        {
+          intent: next.intent,
+          ...(input.selected || input.steer ? { followUpBehavior: "steer" } : {}),
+        },
         false,
         undefined,
         next.id,
@@ -179,6 +186,7 @@ export function useQueuedSendDrain(input: {
   }, [
     next,
     input.selected,
+    input.steer,
     drainRetry,
     saved?.harness,
     saved?.model,
