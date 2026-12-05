@@ -33,6 +33,8 @@ export type SplitButtonProps = Omit<ButtonProps, "children" | "iconOnly" | "labe
   menuSurface?: "popover" | "native";
   /** A native popup failure is not a choice; the owning surface supplies recovery. */
   onMenuError?: (cause: unknown) => void;
+  /** Draw a hairline divider between the primary and menu halves on ghost variants. */
+  divided?: boolean;
 };
 
 /**
@@ -55,6 +57,7 @@ export function SplitButton({
   onMenuOpenChange,
   menuSurface = "popover",
   onMenuError,
+  divided = false,
   disabled,
   loading,
   ...buttonProps
@@ -116,14 +119,16 @@ export function SplitButton({
       retired = true;
     };
   }, [open, hasMenu, blocked, menuSurface]);
-  // Solid actions separate with a gap, outlined ones share a border, quiet ones need no seam.
+  // Solid actions separate with a gap, outlined ones share a border, ghost ones stay quiet unless divided.
   const hierarchy = buttonProps.variant ?? "secondary";
   const seam =
     hierarchy === "primary"
       ? "gap"
       : hierarchy === "secondary" || hierarchy === "outline"
         ? "shared"
-        : "none";
+        : hierarchy === "ghost" && divided
+          ? "divider"
+          : "none";
   return (
     <div
       ref={groupRef}

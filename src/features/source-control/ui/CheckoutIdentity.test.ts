@@ -29,6 +29,11 @@ it("draws exactly one leading icon: branch for worktrees, repository for reposit
   );
   expect(repository.match(/<svg/g)).toHaveLength(1);
   expect(repository).toContain("lucide-folder-git-2");
+  const secondaryWorktree = renderToStaticMarkup(
+    createElement(CheckoutIdentity, { title: "wt-quota", worktree: true }),
+  );
+  expect(secondaryWorktree.match(/<svg/g)).toHaveLength(1);
+  expect(secondaryWorktree).toContain("lucide-folder-tree");
   expect(
     renderToStaticMarkup(createElement(CheckoutIdentity, { title: "x", icon: false })),
   ).not.toContain("<svg");

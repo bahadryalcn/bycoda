@@ -149,9 +149,11 @@ export function BranchPicker({
   onChangeRef.current = onChange;
 
   const surfaceOpen = open || creating || blocked !== null;
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- syncs the picker's open surface state with the parent's onOpenChange callback.
   useEffect(() => {
     onOpenChange?.(surfaceOpen);
   }, [surfaceOpen, onOpenChange]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- notifies the parent on unmount if the picker disappears while open.
   useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
 
   const inProject = Boolean(cwd) && cwd !== "~";
@@ -366,7 +368,7 @@ export function BranchPicker({
       ? t("This machine is unreachable")
       : missingGit
         ? t("No git repository")
-        : t("Switch branch in this worktree…");
+        : `${label} · ${t("Switch branch in this worktree…")}`;
   const interactive = enabled && !checkoutBusy && !awaitingBranch && !missingGit && !stale;
 
   return (
