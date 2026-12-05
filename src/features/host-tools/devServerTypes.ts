@@ -19,7 +19,9 @@ export type DevServer = {
   cwd?: string;
   projectId?: string;
   projectName?: string;
-  association: "managed" | "cwd" | "uncertain";
+  sessionId?: string;
+  sessionTitle?: string;
+  association: "managed" | "session" | "cwd" | "uncertain";
   logsAvailable: boolean;
   error?: string;
 };

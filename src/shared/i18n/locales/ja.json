@@ -15803,5 +15803,7 @@
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "サイド質問はテキストのみ受け付けます。添付ファイルまたはカードを削除するか、/btw を付けずに送信してください。",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "インポートした会話は保存されましたが、そのフォルダーをサイドバーに追加できませんでした。",
   "The import could not be completed.": "インポートを完了できませんでした。",
-  "Import error": "インポートエラー"
+  "Import error": "インポートエラー",
+  "Server scope": "サーバーの範囲",
+  "Show all servers": "すべてのサーバーを表示"
 }

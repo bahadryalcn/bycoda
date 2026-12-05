@@ -713,3 +713,46 @@ it("drops a pending confirmation when another server is selected", async () => {
   expect(container.querySelector(".dev-server-selection h4")!.textContent).toBe("Payments API");
   expect(button("Confirm graceful stop")).toBeUndefined();
 });
+
+it("defaults to the active session scope when session-linked servers exist and switches to All on demand", async () => {
+  const sessionServer: DevServer = {
+    ...server,
+    id: "external:502:1020",
+    process: { pid: 502, startedAt: "1020", name: "node.exe", command: "next dev -p 3017" },
+    endpoints: [{ address: "127.0.0.1", port: 3017, url: "http://127.0.0.1:3017/" }],
+    name: "node.exe",
+    projectId: "clinic",
+    projectName: "clinic",
+    sessionId: "sess-active",
+    sessionTitle: "HealthSurveyEntryCard",
+    association: "session",
+  };
+  const externalServer: DevServer = {
+    ...server,
+    id: "external:900:100",
+    process: { pid: 900, startedAt: "100", name: "postgres.exe" },
+    endpoints: [{ address: "127.0.0.1", port: 5432, url: "http://127.0.0.1:5432/" }],
+    name: "postgres.exe",
+    association: "uncertain",
+  };
+  vi.mocked(hostFeatureRequest).mockResolvedValue({
+    status: "ok",
+    servers: [externalServer, sessionServer],
+    scannedAt: 1,
+  });
+  await act(async () =>
+    root.render(
+      createElement(DevServersPanel, {
+        cwd: "/repo",
+        transferScope: { cwd: "/repo", sessionId: "sess-active", targetValue: "project" },
+      }),
+    ),
+  );
+  expect(container.querySelectorAll(".dev-server-row")).toHaveLength(1);
+  expect(container.textContent).toContain("This session");
+  expect(container.textContent).toContain("HealthSurveyEntryCard");
+  expect(container.textContent).not.toContain("postgres.exe");
+  await act(async () => button("All").click());
+  expect(container.querySelectorAll(".dev-server-row")).toHaveLength(2);
+  expect(container.textContent).toContain("postgres.exe");
+});

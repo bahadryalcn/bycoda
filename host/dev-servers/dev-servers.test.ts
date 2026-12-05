@@ -541,6 +541,73 @@ describe("host dev server management", () => {
     ).toBe("right");
   });
 
+  it("attributes external listeners spawned under a Host provider child to its session and project, guarding against PID reuse", async () => {
+    const { discovery } = fixture();
+    discovery.live.clear();
+    discovery.ports.clear();
+    discovery.live.set(500, {
+      pid: 500,
+      startedAt: "1000",
+      name: "claude.exe",
+      command: "claude",
+    });
+    discovery.live.set(501, {
+      pid: 501,
+      parentPid: 500,
+      startedAt: "1010",
+      name: "bash.exe",
+      command: "bash -c next dev -p 3017",
+    });
+    discovery.live.set(502, {
+      pid: 502,
+      parentPid: 501,
+      startedAt: "1020",
+      name: "node.exe",
+      command: "node start-server.js",
+    });
+    discovery.ports.set(502, [endpoint(3017)]);
+    // Reused PID: older child pointing to a younger parent must not be attributed to the session.
+    discovery.live.set(600, {
+      pid: 600,
+      parentPid: 500,
+      startedAt: "900",
+      name: "node.exe",
+      command: "node unrelated.js",
+    });
+    discovery.ports.set(600, [endpoint(3099)]);
+    const service = new DevServersService({
+      discovery,
+      sessionOwners: async () =>
+        new Map([
+          [
+            500,
+            {
+              sessionId: "sess-clinic",
+              sessionTitle: "HealthSurveyEntryCard",
+              projectId: "project",
+              projectName: "Demo",
+              cwd: process.cwd(),
+            },
+          ],
+        ]),
+    });
+    const scan = await service.list(projects, true);
+    expect(scan.status).toBe("ok");
+    const owned = scan.servers.find((item) => item.process?.pid === 502);
+    const spoofed = scan.servers.find((item) => item.process?.pid === 600);
+    expect(owned).toMatchObject({
+      association: "session",
+      sessionId: "sess-clinic",
+      sessionTitle: "HealthSurveyEntryCard",
+      projectId: "project",
+      projectName: "Project",
+      cwd: process.cwd(),
+    });
+    expect(spoofed).toMatchObject({ association: "uncertain" });
+    expect(spoofed?.sessionId).toBeUndefined();
+    expect(spoofed?.projectId).toBeUndefined();
+  });
+
   it("distinguishes an empty scan from a failed scan and bounds/cache-coalesces discovery", async () => {
     const { discovery, service } = fixture();
     discovery.live.clear();
