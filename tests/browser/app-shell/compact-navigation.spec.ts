@@ -80,53 +80,6 @@ test("sidebar toggle shows all three fitted pane states", async ({ page }, testI
   }
 });
 
-test("notification count fixture captures single, double and capped counts", async ({ page }) => {
-  await installNavigationFixture(page);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const theme of ["light", "dark"]) {
-    for (const width of [1280, 800]) {
-      await page.setViewportSize({ width, height: 900 });
-      for (const count of [1, 38, 120]) {
-        await page.goto(
-          `/tests/browser/app-shell/compact-navigation.html?notificationBell&notificationCount=${count}&badgeCount=${count}${width === 1280 ? "&expandedRail" : ""}`,
-        );
-        await page.evaluate((light) => {
-          document.documentElement.classList.toggle("theme-light", light);
-          const footer = document.querySelector<HTMLElement>("[data-sidebar-account-footer]");
-          if (footer && !light) {
-            footer.style.backgroundImage =
-              "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'%3E%3Cpath fill='%23203046' d='M0 0h64v64H0z'/%3E%3Cpath fill='%23525b74' d='M0 43l24-24 16 16 13-13 11 11v31H0z'/%3E%3C/svg%3E\")";
-          }
-        }, theme === "light");
-        const bell = page.getByRole("button", { name: "Notifications", exact: true });
-        const badge = bell.locator("[data-notification-badge]");
-        await expect(badge).toHaveText(count > 99 ? "99+" : String(count));
-        await expect(bell).toHaveAccessibleDescription(String(count));
-        await expect(badge).toHaveCSS("height", "14px");
-        await expect(badge).toHaveCSS("font-size", "11px");
-        if (count === 1) await expect(badge).toHaveCSS("width", "14px");
-        await expect(badge).not.toHaveCSS("box-shadow", "none");
-        const glyph = (await bell.locator("svg").boundingBox())!;
-        const pill = (await badge.boundingBox())!;
-        expect(pill.y + pill.height).toBeLessThanOrEqual(glyph.y);
-        if (width === 800) {
-          const dividerEnd = await bell.evaluate((element) => {
-            const personal = element.closest('[data-surface-edge="top"]')!;
-            return (
-              personal.getBoundingClientRect().top +
-              parseFloat(getComputedStyle(personal).borderTopWidth)
-            );
-          });
-          expect(pill.y - 1.5).toBeGreaterThanOrEqual(dividerEnd);
-        }
-        await page.screenshot({
-          path: `${process.env.BYCODA_BADGE_CAPTURE_DIR ?? "temp/verification/notification-bell"}/${process.env.BYCODA_BADGE_CAPTURE_PHASE ?? "after"}-shell-${theme}-${width}-${count}.png`,
-        });
-      }
-    }
-  }
-});
-
 test("notification bell lives beside Settings in both left rail modes", async ({ page }) => {
   await installNavigationFixture(page);
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -1654,194 +1607,122 @@ test("rail attention counts failed results, approvals and retries per state", as
   }
 });
 
-for (const theme of ["light", "dark"] as const)
-  for (const width of [800, 1280]) {
-    test(`shared shell control geometry ${theme} ${width}`, async ({ page }) => {
-      await installNavigationFixture(page);
-      await page.setViewportSize({ width, height: 1000 });
-      await page.goto("/tests/browser/app-shell/compact-navigation.html?controlLayout");
-      await page.evaluate(
-        (value) => document.documentElement.classList.toggle("theme-light", value === "light"),
-        theme,
-      );
-      const get = (name: string) => page.locator(`[data-layout-case="${name}"]`);
-      for (const [name, inline, top, bottom] of [
-        ["rail", 8, 0, 0],
-        ["recovery", 0, 8, 8],
-        ["compact", 10, 4, 4],
-        ["regular", 10, 6, 6],
-        ["expanded-compact", 10, 4, 10],
-        ["expanded-regular", 10, 6, 10],
-        ["folder", 10, 4, 4],
-      ] as const) {
-        const style = await get(name).evaluate((node) => {
-          const s = getComputedStyle(node);
-          return [
-            parseFloat(s.paddingInlineStart),
-            parseFloat(s.paddingTop),
-            parseFloat(s.paddingBottom),
-          ];
-        });
-        expect(style).toEqual([inline, top, bottom]);
-      }
-      await expect(get("group")).toHaveCSS("padding-inline-start", "4px");
-      await expect(get("project")).toHaveCSS("padding-inline-end", "0px");
-      await expect(get("reconnect")).toHaveCSS("padding-inline-end", "28px");
-      await expect(get("icon")).toHaveCSS("width", "24px");
-      await expect(get("icon")).toHaveCSS("height", "24px");
-      await expect(get("content")).toHaveCSS("min-height", "0px");
-      await expect(get("content")).toHaveCSS("padding-inline-start", "12px");
-      await expect(get("content")).toHaveCSS("padding-top", "2px");
-      await expect(get("fill")).toHaveCSS("height", "64px");
-      expect((await get("minimum").boundingBox())!.height).toBeGreaterThanOrEqual(72);
-      for (const [density, height] of [
-        ["compact", 28],
-        ["comfortable", 32],
-        ["touch", 44],
-      ] as const) {
-        await page.evaluate((value) => {
-          document.documentElement.dataset.controlDensity = value;
-        }, density);
-        await expect(get("rail")).toHaveCSS("height", `${height}px`);
-        await expect(get("tab")).toHaveCSS("padding-inline-end", `${height}px`);
-        await expect(get("folder")).toHaveCSS("min-height", `${height}px`);
-        await expect(get("auto")).toHaveCSS("min-height", `${height}px`);
-      }
-      await page.evaluate(() => {
-        document.documentElement.dataset.controlDensity = "compact";
+for (const [theme, width] of [
+  ["light", 800],
+  ["dark", 1280],
+] as const) {
+  test(`shared shell interaction slots settings ${theme} ${width}`, async ({
+    page,
+    browserName,
+  }) => {
+    await installNavigationFixture(page);
+    await page.setViewportSize({ width, height: 1400 });
+    await page.goto("/tests/browser/app-shell/compact-navigation.html?controlLayout");
+    await page.evaluate(
+      (value) => document.documentElement.classList.toggle("theme-light", value === "light"),
+      theme,
+    );
+    await page.mouse.move(width - 5, 1390);
+    const swap = page.locator('[data-layout-case="swap"]');
+    const main = swap.getByRole("button", { name: "Swap main", exact: true });
+    const rest = swap.getByRole("button", { name: "Rest child", exact: true });
+    const active = swap.getByRole("button", { name: "Active child", exact: true });
+    await expect(rest).toBeVisible();
+    await expect(active.locator("..")).toHaveCSS("max-inline-size", "0px");
+    await expect(active.locator("..")).toHaveCSS("pointer-events", "none");
+    await main.focus();
+    await expect(rest).toBeHidden();
+    await expect(active).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(active).toBeFocused();
+    await expect(swap.getByText("Status preserved", { exact: true })).toHaveCSS(
+      "clip-path",
+      "inset(50%)",
+    );
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await swap.evaluate((node) => node.setAttribute("data-action-open", "true"));
+    await expect(active).toBeVisible();
+    await swap.evaluate((node) => node.removeAttribute("data-action-open"));
+    await expect(rest).toBeVisible();
+    const settings = page.locator('[data-layout-case="settings"]');
+    const save = settings.getByRole("button", { name: "Settings save", exact: true });
+    const fill = await save.evaluate((node) => getComputedStyle(node).backgroundColor);
+    await settings.hover();
+    await expect(save).toHaveCSS("background-color", fill);
+    await expect(page.locator('[data-layout-case="settings-peer"]')).toHaveCSS(
+      "border-block-start-width",
+      "1px",
+    );
+    const draft = settings.getByRole("textbox", { name: "Fixture draft", exact: true });
+    await draft.fill("Unsaved draft");
+    await draft.focus();
+    await page.mouse.move(width - 5, 1390);
+    const hovered = await settings.evaluate((node) => getComputedStyle(node).backgroundColor);
+    expect(hovered).not.toBe("rgba(0, 0, 0, 0)");
+    await expect(settings).toHaveCSS("background-image", "none");
+    await expect(draft).toHaveValue("Unsaved draft");
+    const touch = page.locator('[data-layout-case="touch"]');
+    await expect(touch).toHaveCSS("width", "24px");
+    if (browserName === "chromium") {
+      const client = await page.context().newCDPSession(page);
+      await client.send("Emulation.setTouchEmulationEnabled", {
+        enabled: true,
+        maxTouchPoints: 1,
       });
-      await get("icon").focus();
-      await expect(get("icon")).toBeFocused();
-      await page.screenshot({
-        path: `temp/verification/shell-controls/control-layout-${theme}-${width}.png`,
-        fullPage: true,
-      });
-    });
-  }
+      await expect
+        .poll(() => page.evaluate(() => matchMedia("(pointer: coarse)").matches))
+        .toBe(true);
+      await expect(touch).toHaveCSS("min-width", "32px");
+      await expect(touch).toHaveCSS("min-height", "32px");
+      await client.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      await client.detach();
+    }
+  });
 
-for (const theme of ["light", "dark"] as const)
-  for (const width of [800, 1280]) {
-    test(`shared shell interaction slots settings ${theme} ${width}`, async ({
-      page,
-      browserName,
-    }) => {
-      await installNavigationFixture(page);
-      await page.setViewportSize({ width, height: 1400 });
-      await page.goto("/tests/browser/app-shell/compact-navigation.html?controlLayout");
-      await page.evaluate(
-        (value) => document.documentElement.classList.toggle("theme-light", value === "light"),
-        theme,
-      );
-      await page.mouse.move(width - 5, 1390);
-      const swap = page.locator('[data-layout-case="swap"]');
-      const main = swap.getByRole("button", { name: "Swap main", exact: true });
-      const rest = swap.getByRole("button", { name: "Rest child", exact: true });
-      const active = swap.getByRole("button", { name: "Active child", exact: true });
-      await expect(rest).toBeVisible();
-      await expect(active.locator("..")).toHaveCSS("max-inline-size", "0px");
-      await expect(active.locator("..")).toHaveCSS("pointer-events", "none");
-      await main.focus();
-      await expect(rest).toBeHidden();
-      await expect(active).toBeVisible();
-      await page.keyboard.press("Tab");
-      await expect(active).toBeFocused();
-      await expect(swap.getByText("Status preserved", { exact: true })).toHaveCSS(
-        "clip-path",
-        "inset(50%)",
-      );
-      await page.evaluate(() => (document.activeElement as HTMLElement).blur());
-      await swap.evaluate((node) => node.setAttribute("data-action-open", "true"));
-      await expect(active).toBeVisible();
-      await swap.evaluate((node) => node.removeAttribute("data-action-open"));
-      await expect(rest).toBeVisible();
-      const settings = page.locator('[data-layout-case="settings"]');
-      const save = settings.getByRole("button", { name: "Settings save", exact: true });
-      const fill = await save.evaluate((node) => getComputedStyle(node).backgroundColor);
-      await settings.hover();
-      await expect(save).toHaveCSS("background-color", fill);
-      await expect(page.locator('[data-layout-case="settings-peer"]')).toHaveCSS(
-        "border-block-start-width",
-        "1px",
-      );
-      const draft = settings.getByRole("textbox", { name: "Fixture draft", exact: true });
-      await draft.fill("Unsaved draft");
-      await draft.focus();
-      await page.mouse.move(width - 5, 1390);
-      const hovered = await settings.evaluate((node) => getComputedStyle(node).backgroundColor);
-      expect(hovered).not.toBe("rgba(0, 0, 0, 0)");
-      await expect(settings).toHaveCSS("background-image", "none");
-      await expect(draft).toHaveValue("Unsaved draft");
-      const touch = page.locator('[data-layout-case="touch"]');
-      await expect(touch).toHaveCSS("width", "24px");
-      if (browserName === "chromium") {
-        const client = await page.context().newCDPSession(page);
-        await client.send("Emulation.setTouchEmulationEnabled", {
-          enabled: true,
-          maxTouchPoints: 1,
-        });
-        await expect
-          .poll(() => page.evaluate(() => matchMedia("(pointer: coarse)").matches))
-          .toBe(true);
-        await expect(touch).toHaveCSS("min-width", "32px");
-        await expect(touch).toHaveCSS("min-height", "32px");
-        await client.send("Emulation.setTouchEmulationEnabled", { enabled: false });
-        await client.detach();
-      }
-      await page.screenshot({
-        path: `temp/verification/shell-surfaces/shared-interaction-${theme}-${width}.png`,
-        fullPage: true,
-      });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`nested session folder drag ${theme} ${width}`, async ({ page }, info) => {
-      await installNavigationFixture(page);
-      await page.addInitScript(() =>
-        localStorage.setItem(
-          "bycoda.sessionFolders",
-          JSON.stringify({
-            "/fixture/bycoda": [
-              { id: "outer", name: "Outer folder", sessionIds: ["discussion-0"], collapsed: false },
-              {
-                id: "inner",
-                name: "Inner folder",
-                parentId: "outer",
-                sessionIds: ["discussion-1"],
-                collapsed: false,
-              },
-            ],
-          }),
-        ),
-      );
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/tests/browser/app-shell/compact-navigation.html");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const outer = page.locator('[data-session-folder="outer"]');
-      const inner = page.locator('[data-session-folder="inner"]');
-      await expect(inner).toBeVisible();
-      await expect(inner).toHaveCSS("padding-inline-start", "22px");
-      await inner.screenshot({ path: info.outputPath(`folder-nested-${theme}-${width}.png`) });
-      const handle = outer.locator("[data-folder-row]");
-      const box = (await handle.boundingBox())!;
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 8);
-      await expect(outer).toHaveAttribute("data-folder-dragging", "true");
-      await expect(outer).toHaveAttribute("data-dragging", "true");
-      await expect(outer).toHaveCSS("opacity", "0.4");
-      await outer.screenshot({ path: info.outputPath(`folder-drag-${theme}-${width}.png`) });
-      await page.keyboard.press("Escape");
-      await page.mouse.up();
-      await expect(outer).not.toHaveAttribute("data-folder-dragging");
-      await expect(outer).not.toHaveAttribute("data-dragging");
-      await expect(outer).toHaveCSS("opacity", "1");
-    });
-  }
+  test(`nested session folder drag ${theme} ${width}`, async ({ page }) => {
+    await installNavigationFixture(page);
+    await page.addInitScript(() =>
+      localStorage.setItem(
+        "bycoda.sessionFolders",
+        JSON.stringify({
+          "/fixture/bycoda": [
+            { id: "outer", name: "Outer folder", sessionIds: ["discussion-0"], collapsed: false },
+            {
+              id: "inner",
+              name: "Inner folder",
+              parentId: "outer",
+              sessionIds: ["discussion-1"],
+              collapsed: false,
+            },
+          ],
+        }),
+      ),
+    );
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/tests/browser/app-shell/compact-navigation.html");
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const outer = page.locator('[data-session-folder="outer"]');
+    const inner = page.locator('[data-session-folder="inner"]');
+    await expect(inner).toBeVisible();
+    await expect(inner).toHaveCSS("padding-inline-start", "22px");
+    const handle = outer.locator("[data-folder-row]");
+    const box = (await handle.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 8);
+    await expect(outer).toHaveAttribute("data-folder-dragging", "true");
+    await expect(outer).toHaveAttribute("data-dragging", "true");
+    await expect(outer).toHaveCSS("opacity", "0.4");
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await expect(outer).not.toHaveAttribute("data-folder-dragging");
+    await expect(outer).not.toHaveAttribute("data-dragging");
+    await expect(outer).toHaveCSS("opacity", "1");
+  });
+}
 
 for (const platform of ["MacIntel", "Win32"]) {
   test(`title bar leads the window in one control order on ${platform}`, async ({

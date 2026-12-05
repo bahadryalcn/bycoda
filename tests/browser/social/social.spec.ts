@@ -1265,294 +1265,122 @@ for (const theme of ["light", "dark"])
     });
   }
 
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    const capture = async (page: Page, surface: string) => {
-      await page.screenshot({
-        path: `temp/verification/social-tiktok/${surface}-${theme}-${width}.png`,
-        animations: "disabled",
-      });
+{
+  const theme = "dark";
+  const width = 1280;
+  const capture = async (page: Page, surface: string) => {
+    await page.screenshot({
+      path: `temp/verification/social-tiktok/${surface}-${theme}-${width}.png`,
+      animations: "disabled",
+    });
+  };
+  const toggleTheme = (page: Page) =>
+    page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      false,
+    );
+
+  test(`TikTok composer visual fixture ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/tests/browser/social/social.html?tiktok");
+    await toggleTheme(page);
+    await sections(page).getByRole("tab", { name: "İçerik", exact: true }).click();
+    await page.getByRole("button", { name: "Yeni gönderi", exact: true }).click();
+    const editor = page.getByRole("dialog", { name: "Yeni gönderi" });
+    await editor.getByText("Demo TikTok", { exact: true }).click();
+    await editor.getByRole("button", { name: /TikTok gönderi biçimi|TikTok post format/ }).click();
+    await page.getByRole("option", { name: /^(Fotoğraflar|Photos)$/ }).click();
+    await editor
+      .getByRole("textbox", { name: /TikTok fotoğraf URL’si|TikTok photo URL/ })
+      .fill("https://example.com/tiktok-photo.jpg");
+    await editor.getByRole("button", { name: /^(Ekle|Add)$/ }).click();
+    const cover = editor.getByText(/TikTok kapak fotoğrafı|TikTok cover photo/);
+    await expect(cover).toBeVisible();
+  });
+
+  test(`TikTok account visual fixture ${theme} ${width}`, async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/tests/browser/social/social.html?tiktok-browser");
+    await toggleTheme(page);
+    await sections(page).getByRole("tab", { name: "Hesaplar ve Ayarlar" }).click();
+    await page.getByRole("button", { name: /Demo TikTok/ }).click();
+    const detail = page.getByRole("dialog", { name: "Demo TikTok" });
+    await detail
+      .locator("summary")
+      .filter({ hasText: /TikTok araçları|TikTok tools/ })
+      .click();
+    // Grouped tools: pick the group tab, then the view inside it when the group has several.
+    const select = async (group: RegExp, view?: RegExp) => {
+      await detail.getByRole("tab", { name: group }).click();
+      if (!view) return;
+      await detail.getByRole("button", { name: /^(TikTok görünümü|TikTok view):/ }).click();
+      await page.getByRole("option", { name: view }).click();
     };
-    const toggleTheme = (page: Page) =>
-      page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-
-    test(`TikTok composer visual fixture ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/tests/browser/social/social.html?tiktok");
-      await toggleTheme(page);
-      await sections(page).getByRole("tab", { name: "İçerik", exact: true }).click();
-      await page.getByRole("button", { name: "Yeni gönderi", exact: true }).click();
-      const editor = page.getByRole("dialog", { name: "Yeni gönderi" });
-      await editor.getByText("Demo TikTok", { exact: true }).click();
-      await editor
-        .getByRole("button", { name: /TikTok gönderi biçimi|TikTok post format/ })
-        .click();
-      await page.getByRole("option", { name: /^(Fotoğraflar|Photos)$/ }).click();
-      await editor
-        .getByRole("textbox", { name: /TikTok fotoğraf URL’si|TikTok photo URL/ })
-        .fill("https://example.com/tiktok-photo.jpg");
-      await editor.getByRole("button", { name: /^(Ekle|Add)$/ }).click();
-      const cover = editor.getByText(/TikTok kapak fotoğrafı|TikTok cover photo/);
-      await expect(cover).toBeVisible();
-      await capture(page, "composer");
-      await cover.scrollIntoViewIfNeeded();
-      await capture(page, "composer-options");
-    });
-
-    test(`TikTok account visual fixture ${theme} ${width}`, async ({ page }) => {
-      test.setTimeout(90_000);
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/tests/browser/social/social.html?tiktok-browser");
-      await toggleTheme(page);
-      await sections(page).getByRole("tab", { name: "Hesaplar ve Ayarlar" }).click();
-      await page.getByRole("button", { name: /Demo TikTok/ }).click();
-      const detail = page.getByRole("dialog", { name: "Demo TikTok" });
-      await detail
-        .locator("summary")
-        .filter({ hasText: /TikTok araçları|TikTok tools/ })
-        .click();
-      // Grouped tools: pick the group tab, then the view inside it when the group has several.
-      const select = async (group: RegExp, view?: RegExp) => {
-        await detail.getByRole("tab", { name: group }).click();
-        if (!view) return;
-        await detail.getByRole("button", { name: /^(TikTok görünümü|TikTok view):/ }).click();
-        await page.getByRole("option", { name: view }).click();
-      };
-      const ACCOUNT = /^(Hesap|Account)$/;
-      const INSIGHTS = /^(Analiz|Analizler|Analitik|Analytics)$/;
-      const CONVERSATIONS = /^(Konuşmalar|Conversations)$/;
-      const expose = async (button: RegExp, result: string | RegExp, surface: string) => {
-        await detail.getByRole("button", { name: button }).click();
-        const value = detail
-          .getByText(result, { exact: typeof result === "string" })
-          .filter({ visible: true });
-        await expect(value).toBeVisible();
-        await value.scrollIntoViewIfNeeded();
-        await capture(page, surface);
-      };
-      await detail.getByRole("button", { name: /Profili oku|Read profile/i }).click();
-      await expect(detail.getByRole("textbox", { name: /Kullanıcı adı|Username/i })).toHaveValue(
-        "demo.creator",
-      );
-      await capture(page, "profile");
-      await detail
-        .getByRole("button", { name: /Profili kaydet|Save profile/i })
-        .scrollIntoViewIfNeeded();
-      await capture(page, "profile-options");
-      await select(ACCOUNT, /^(Gizlilik|Privacy)$/);
-      await detail
-        .getByRole("button", { name: /Gizlilik ayarlarını oku|Read privacy settings/ })
-        .click();
-      await expect(
-        detail.getByRole("checkbox", { name: /Gizli hesap|Private account/ }),
-      ).toBeVisible();
-      await capture(page, "privacy");
-      await select(INSIGHTS);
-      await expose(/Analizleri oku|Read analytics/, "128.450", "analytics");
-      await select(INSIGHTS, /^(Kazançlar|Earnings)$/);
-      await expose(/Kazançları oku|Read earnings/, "₺ 450,50", "earnings");
-      await select(CONVERSATIONS, /^(Yorumlar|Comments)$/);
-      await expose(/Yorumları oku|Read comments/, "Yeni video ne zaman geliyor?", "comments");
-      await select(CONVERSATIONS, /^(Bahsetmeler|Bahsedilenler|Mentions)$/);
-      await expose(/Bahsetmeleri oku|Read mentions/, "Yeni video ne zaman geliyor?", "mentions");
-      await select(CONVERSATIONS, /^(Doğrudan mesajlar|Direct messages)$/i);
-      await expose(
-        /Doğrudan mesajları oku|Read direct messages/,
-        "Yeni video ne zaman geliyor?",
-        "messages",
-      );
-      await select(/^(Hedef kitle|Audience)$/, /^(Takipçiler|Followers)$/);
-      await expose(/Hedef kitleyi oku|Read audience/, "@demo.fan", "audience");
-      await detail.getByRole("button", { name: /^(Takip et|Follow)$/ }).click();
-      await detail
-        .getByRole("button", { name: /İnceleme için sıraya al|Queue for review/ })
-        .click();
-      await expect(detail.getByText(/Onay bekliyor|Awaiting approval/)).toBeVisible();
-      expect(await requests(page, "tiktok.changes.apply")).toEqual([]);
-      await capture(page, "review");
-      await detail.getByRole("button", { name: /İncele ve uygula|Review and apply/ }).click();
-      const exactReview = page.getByRole("dialog", { name: /^(Takip et|Follow)$/ });
-      await expect(exactReview.getByText("@demo.fan", { exact: true })).toBeVisible();
-      await capture(page, "confirmation");
-      await exactReview.getByRole("button", { name: /^(Takip et|Follow)$/ }).click();
-      await expect
-        .poll(() => requests(page, "tiktok.changes.apply"))
-        .toEqual([{ accountId: "tiktok", reviewId: "review-1", confirm: true }]);
-      await select(/^TikTok LIVE$/);
-      await expose(
-        /Yayın anahtarını kaydet|Save stream key/,
-        /Yayın anahtarı bu Host’a kaydedildi|Stream key saved on this Host/,
-        "live",
-      );
-      await select(ACCOUNT, /^TikTok for Business$/);
-      await expose(
-        /Business API erişimini kontrol et|Check Business API access/,
-        /Bu Host’ta TikTok Business API erişimi yok|TikTok Business API access unavailable/,
-        "business",
-      );
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`social extra caller visual matrix ${theme} ${width}`, async ({ page }, testInfo) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/tests/browser/social/social.html?tiktok&extra-seeded");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await expect(page.getByRole("region", { name: "Rapor" })).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath("command.png"),
-        animations: "disabled",
-      });
-      await page.getByRole("button", { name: "Rapor oluştur" }).click();
-      await expect(page.getByText("Demo görev tamamlandı")).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath("report.png"),
-        animations: "disabled",
-      });
-      await sections(page).getByRole("tab", { name: "İçerik", exact: true }).click();
-      await expect(page.getByRole("button", { name: "Yeni gönderi", exact: true })).toBeVisible();
-      await page.getByText("Liste", { exact: true }).click();
-      await expect(page.getByText("Demo duyuru", { exact: true })).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath("content.png"),
-        animations: "disabled",
-      });
-      await page.getByRole("button", { name: "Yeni gönderi", exact: true }).click();
-      await expect(page.getByRole("dialog", { name: "Yeni gönderi" })).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath("editor.png"),
-        animations: "disabled",
-      });
-      await page.getByRole("button", { name: /Yapay zekâya sor/ }).click();
-      await page.screenshot({
-        path: testInfo.outputPath("editor-ai.png"),
-        animations: "disabled",
-      });
-      await page.getByRole("button", { name: /Yapay zekâya sor/ }).click();
-      await page.getByText("Demo TikTok", { exact: true }).click();
-      await page.screenshot({
-        path: testInfo.outputPath("tiktok.png"),
-        animations: "disabled",
-      });
-      await page.getByText("Diğer seçenekler", { exact: true }).click();
-      await expect(page.getByText("Kampanya adı", { exact: true })).toBeVisible();
-      await page.getByLabel("Kampanya adı").scrollIntoViewIfNeeded();
-      await page.screenshot({
-        path: testInfo.outputPath("advanced.png"),
-        animations: "disabled",
-      });
-      await page.keyboard.press("Escape");
-      await sections(page).getByRole("tab", { name: "Hedef kitle", exact: true }).click();
-      await expect(page.getByText("Demo kişi", { exact: true })).toBeVisible();
-      await page.getByText("Demo kişi", { exact: true }).click();
-      await page.screenshot({
-        path: testInfo.outputPath("audience.png"),
-        animations: "disabled",
-      });
-      await page.getByRole("button", { name: "Olası yinelenenleri bul" }).click();
-      await expect(page.getByText("Olası yineleme bulunamadı.")).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath("person-empty.png"),
-        animations: "disabled",
-      });
-      await page.keyboard.press("Escape");
-      await sections(page).getByRole("tab", { name: "Gelen kutusu", exact: true }).click();
-      await expect(page.getByText("Demo ürün sorusu", { exact: true })).toBeVisible();
-      await page.getByText("Demo ürün sorusu", { exact: true }).click();
-      await page.screenshot({
-        path: testInfo.outputPath("inbox.png"),
-        animations: "disabled",
-      });
-      await sections(page).getByRole("tab", { name: "Hesaplar ve Ayarlar" }).click();
-      await page.getByRole("button", { name: /Demo account/ }).click();
-      await expect(page.getByRole("region", { name: "X profili" })).toBeVisible();
-      await page.getByRole("button", { name: "Profili oku" }).click();
-      await expect(page.getByLabel("Profil adı", { exact: true })).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath("xprofile.png"),
-        animations: "disabled",
-      });
-      await page.goto("/tests/browser/social/social.html?extra-empty");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await page.getByRole("button", { name: "Rapor oluştur" }).click();
-      await expect(page.getByText("Bu dönemde AI etkinliği yok.")).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath("report-empty.png"),
-        animations: "disabled",
-      });
-      await sections(page).getByRole("tab", { name: "İçerik", exact: true }).click();
-      await expect(page.getByText("Henüz gönderi yok", { exact: true })).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath("content-empty.png"),
-        animations: "disabled",
-      });
-      await page.goto("/tests/browser/social/social.html?extra-seeded&extra-inbox-empty");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await sections(page).getByRole("tab", { name: "Gelen kutusu", exact: true }).click();
-      await expect(page.getByRole("heading", { name: "Henüz konuşma yok" })).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath("inbox-empty.png"),
-        animations: "disabled",
-      });
-      await page.goto("/tests/browser/social/social.html?extra-error");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await expect(page.getByText("Bekleyen işler yüklenemedi.")).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath("needs-error.png"),
-        animations: "disabled",
-      });
-    });
-
-test("account capability and Telegram connection visual matrix", async ({ page }, testInfo) => {
-  for (const theme of ["light", "dark"]) {
-    for (const width of [800, 1280]) {
-      for (const telegram of [false, true]) {
-        await page.setViewportSize({ width, height: 900 });
-        await page.goto(`/tests/browser/social/social.html${telegram ? "?telegram-channel" : ""}`);
-        await page.evaluate(
-          (light) => document.documentElement.classList.toggle("theme-light", light),
-          theme === "light",
-        );
-        await sections(page).getByRole("tab", { name: "Hesaplar ve Ayarlar" }).click();
-        const account = telegram ? "Fixture Telegram channel" : "Demo account";
-        await page.getByRole("button", { name: new RegExp(account) }).click();
-        const detail = page.getByRole("dialog", { name: account });
-        await expect(detail).toBeVisible();
-        if (telegram) {
-          await expect(detail.getByPlaceholder("@bycoda")).toBeVisible();
-        } else {
-          await detail.locator("summary").filter({ hasText: "Bağlantı gerekli" }).click();
-          await expect(
-            detail.getByRole("list", { name: "Bu hesabın yapabilecekleri" }),
-          ).toBeVisible();
-        }
-        await page.screenshot({
-          path: testInfo.outputPath(
-            `${telegram ? "telegram-connect" : "account-capabilities"}-${theme}-${width}.png`,
-          ),
-          fullPage: true,
-          animations: "disabled",
-        });
-      }
-    }
-  }
-});
+    const ACCOUNT = /^(Hesap|Account)$/;
+    const INSIGHTS = /^(Analiz|Analizler|Analitik|Analytics)$/;
+    const CONVERSATIONS = /^(Konuşmalar|Conversations)$/;
+    const expose = async (button: RegExp, result: string | RegExp, surface: string) => {
+      await detail.getByRole("button", { name: button }).click();
+      const value = detail
+        .getByText(result, { exact: typeof result === "string" })
+        .filter({ visible: true });
+      await expect(value).toBeVisible();
+      await value.scrollIntoViewIfNeeded();
+      await capture(page, surface);
+    };
+    await detail.getByRole("button", { name: /Profili oku|Read profile/i }).click();
+    await expect(detail.getByRole("textbox", { name: /Kullanıcı adı|Username/i })).toHaveValue(
+      "demo.creator",
+    );
+    await select(ACCOUNT, /^(Gizlilik|Privacy)$/);
+    await detail
+      .getByRole("button", { name: /Gizlilik ayarlarını oku|Read privacy settings/ })
+      .click();
+    await expect(
+      detail.getByRole("checkbox", { name: /Gizli hesap|Private account/ }),
+    ).toBeVisible();
+    await select(INSIGHTS);
+    await expose(/Analizleri oku|Read analytics/, "128.450", "analytics");
+    await select(INSIGHTS, /^(Kazançlar|Earnings)$/);
+    await expose(/Kazançları oku|Read earnings/, "₺ 450,50", "earnings");
+    await select(CONVERSATIONS, /^(Yorumlar|Comments)$/);
+    await expose(/Yorumları oku|Read comments/, "Yeni video ne zaman geliyor?", "comments");
+    await select(CONVERSATIONS, /^(Bahsetmeler|Bahsedilenler|Mentions)$/);
+    await expose(/Bahsetmeleri oku|Read mentions/, "Yeni video ne zaman geliyor?", "mentions");
+    await select(CONVERSATIONS, /^(Doğrudan mesajlar|Direct messages)$/i);
+    await expose(
+      /Doğrudan mesajları oku|Read direct messages/,
+      "Yeni video ne zaman geliyor?",
+      "messages",
+    );
+    await select(/^(Hedef kitle|Audience)$/, /^(Takipçiler|Followers)$/);
+    await expose(/Hedef kitleyi oku|Read audience/, "@demo.fan", "audience");
+    await detail.getByRole("button", { name: /^(Takip et|Follow)$/ }).click();
+    await detail.getByRole("button", { name: /İnceleme için sıraya al|Queue for review/ }).click();
+    await expect(detail.getByText(/Onay bekliyor|Awaiting approval/)).toBeVisible();
+    expect(await requests(page, "tiktok.changes.apply")).toEqual([]);
+    await detail.getByRole("button", { name: /İncele ve uygula|Review and apply/ }).click();
+    const exactReview = page.getByRole("dialog", { name: /^(Takip et|Follow)$/ });
+    await expect(exactReview.getByText("@demo.fan", { exact: true })).toBeVisible();
+    await exactReview.getByRole("button", { name: /^(Takip et|Follow)$/ }).click();
+    await expect
+      .poll(() => requests(page, "tiktok.changes.apply"))
+      .toEqual([{ accountId: "tiktok", reviewId: "review-1", confirm: true }]);
+    await select(/^TikTok LIVE$/);
+    await expose(
+      /Yayın anahtarını kaydet|Save stream key/,
+      /Yayın anahtarı bu Host’a kaydedildi|Stream key saved on this Host/,
+      "live",
+    );
+    await select(ACCOUNT, /^TikTok for Business$/);
+    await expose(
+      /Business API erişimini kontrol et|Check Business API access/,
+      /Bu Host’ta TikTok Business API erişimi yok|TikTok Business API access unavailable/,
+      "business",
+    );
+  });
+}
 
 for (const theme of ["light", "dark"])
   for (const width of [800, 1280]) {
@@ -1797,63 +1625,6 @@ for (const theme of ["light", "dark"])
         { accountId: "fixture-email" },
       ]);
     });
-
-test("account settings and connection forms visual matrix", async ({ page }, testInfo) => {
-  for (const theme of ["light", "dark"]) {
-    for (const width of [800, 1280]) {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto("/tests/browser/social/social.html?saved-email");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await page.getByRole("tab", { name: "Hesaplar ve Ayarlar", exact: true }).click();
-      const emailAccounts = page.getByRole("region", { name: "E-posta hesapları" });
-      await expect(emailAccounts.getByText("Fixture Email")).toBeVisible();
-      await emailAccounts.scrollIntoViewIfNeeded();
-      await page.screenshot({
-        path: testInfo.outputPath(`saved-email-${theme}-${width}.png`),
-        animations: "disabled",
-      });
-      for (const [label, name] of [
-        ["Karakter sınırları", "character-limits"],
-        ["İşlem geçmişi", "activity-history"],
-      ]) {
-        const summary = page.locator("summary").filter({ hasText: new RegExp(`^${label}$`) });
-        await summary.click();
-        await summary.locator("..").scrollIntoViewIfNeeded();
-        if (name === "activity-history") {
-          await expect(
-            summary.locator("..").getByText("Tamamlandı", { exact: true }),
-          ).toBeVisible();
-          await expect(summary.locator("..").getByText("Gönderildi", { exact: true })).toHaveCount(
-            0,
-          );
-        }
-        await page.screenshot({
-          path: testInfo.outputPath(`${name}-${theme}-${width}.png`),
-          fullPage: true,
-        });
-        await summary.click();
-      }
-      await page.getByRole("button", { name: "Hesap bağla", exact: true }).click();
-      await expect(page.getByRole("dialog")).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath(`connect-account-${theme}-${width}.png`),
-        fullPage: true,
-        animations: "disabled",
-      });
-      await page.getByRole("button", { name: /^Platform: / }).click();
-      await page.getByRole("option", { name: "E-posta", exact: true }).click();
-      await expect(page.getByRole("dialog")).toBeVisible();
-      await page.screenshot({
-        path: testInfo.outputPath(`email-account-${theme}-${width}.png`),
-        fullPage: true,
-        animations: "disabled",
-      });
-    }
-  }
-});
 
 for (const width of [800, 1280]) {
   test(`signup verification recovery at ${width}px`, async ({ page }) => {

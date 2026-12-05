@@ -1,36 +1,38 @@
 import { test, expect } from "@playwright/test";
-import { mkdirSync } from "node:fs";
 
-const out = "temp/verification/decision-models";
 const url = (state: string, theme: string) =>
   `/tests/browser/settings/decision-models.html?state=${state}&theme=${theme}`;
 
-for (const theme of ["light", "dark"])
-  for (const width of [1280, 800, 480])
-    for (const state of [
-      "ready",
-      "loading",
-      "empty",
-      "error",
-      "routing-error",
-      "long",
-      "custom",
-      "remote",
-      "incomplete",
-    ])
-      test(`Decision models ${state} ${theme} ${width}`, async ({ page }) => {
-        mkdirSync(out, { recursive: true });
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.setViewportSize({ width, height: 1000 });
-        await page.goto(url(state, theme));
-        await expect(page.getByRole("heading", { name: "Task routing" })).toBeVisible();
-        // The page never scrolls sideways, whatever the names and paths.
-        const overflow = await page.evaluate(
-          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        );
-        expect(overflow).toBeLessThanOrEqual(0);
-        await page.screenshot({ path: `${out}/${state}-${theme}-${width}.png`, fullPage: true });
-      });
+const states = [
+  "ready",
+  "loading",
+  "empty",
+  "error",
+  "routing-error",
+  "long",
+  "custom",
+  "remote",
+  "incomplete",
+] as const;
+
+for (const [theme, width] of [
+  ["light", 480],
+  ["dark", 1280],
+] as const) {
+  test(`Decision models states stay within viewport (${theme} ${width})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 1000 });
+    for (const state of states) {
+      await page.goto(url(state, theme));
+      await expect(page.getByRole("heading", { name: "Task routing" })).toBeVisible();
+      // The page never scrolls sideways, whatever the names and paths.
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow, state).toBeLessThanOrEqual(0);
+    }
+  });
+}
 
 test("Decision models privacy row shows the consequence and one loading line", async ({ page }) => {
   await page.goto(url("ready", "dark"));

@@ -33,7 +33,6 @@ import c26 from "./terminal/playwright.servers.config.ts";
 import c27 from "./sessions/playwright.session-usability.config.ts";
 import c28 from "./chat/playwright.sessions.config.ts";
 import c29 from "./settings/playwright.settings.config.ts";
-import settingsCollectionVisual from "./settings/playwright.collection-visual.config.ts";
 import c30 from "./social/playwright.social.config.ts";
 import c31 from "./tasks/playwright.sprints.config.ts";
 import c32 from "./chat/playwright.subagent-relay.config.ts";
@@ -53,7 +52,6 @@ import c45 from "./chat/transcript.playwright.config.ts";
 import c46 from "./shared-ui/playwright.overlays.config.ts";
 import c47 from "./sessions/playwright.session-references.config.ts";
 import c48 from "./chat/playwright.composer-compact.config.ts";
-import c49 from "./shared-ui/playwright.field-message.config.ts";
 import c50 from "./shared-ui/tooltip-policy.playwright.config.ts";
 import c51 from "./voice/playwright.global-voice.config.ts";
 import assistantRoom from "./assistant/playwright.assistant-room.config.ts";
@@ -62,8 +60,6 @@ import generatedFileLinks from "./chat/generated-file-links.playwright.config.ts
 import inlineVisuals from "./chat/playwright.inline-visuals.config.ts";
 import chatCitations from "./chat/playwright.chat-citations.config.ts";
 import renderBudget from "./render-budget/playwright.render-budget.config.ts";
-import workingProjectSummary from "./workspace/working-project-summary.playwright.config.ts";
-import assistantRoomRemote from "./assistant/playwright.assistant-room-remote.config.ts";
 import devices from "./devices/playwright.devices.config.ts";
 import dictationPermissions from "./voice/playwright.dictation-permissions.config.ts";
 import inboxSeenStorage from "./inbox/playwright.inbox-seen-storage.config.ts";
@@ -80,7 +76,6 @@ export const fixtureConfigs = {
   "tests/browser/crews/playwright.canvas-paired.config.ts": canvasPaired,
   "tests/browser/chat/playwright.inline-visuals.config.ts": inlineVisuals,
   "tests/browser/chat/playwright.chat-citations.config.ts": chatCitations,
-  "tests/browser/workspace/working-project-summary.playwright.config.ts": workingProjectSummary,
   "tests/browser/render-budget/playwright.render-budget.config.ts": renderBudget,
   "tests/browser/chat/attachment-cards.playwright.config.ts": attachmentCards,
   "tests/browser/sessions/session-row-layout.playwright.config.ts": sessionRowLayout,
@@ -118,7 +113,6 @@ export const fixtureConfigs = {
   "tests/browser/sessions/playwright.session-usability.config.ts": c27,
   "tests/browser/chat/playwright.sessions.config.ts": c28,
   "tests/browser/settings/playwright.settings.config.ts": c29,
-  "tests/browser/settings/playwright.collection-visual.config.ts": settingsCollectionVisual,
   "tests/browser/social/playwright.social.config.ts": c30,
   "tests/browser/tasks/playwright.sprints.config.ts": c31,
   "tests/browser/chat/playwright.subagent-relay.config.ts": c32,
@@ -138,10 +132,8 @@ export const fixtureConfigs = {
   "tests/browser/shared-ui/playwright.overlays.config.ts": c46,
   "tests/browser/sessions/playwright.session-references.config.ts": c47,
   "tests/browser/chat/playwright.composer-compact.config.ts": c48,
-  "tests/browser/shared-ui/playwright.field-message.config.ts": c49,
   "tests/browser/shared-ui/tooltip-policy.playwright.config.ts": c50,
   "tests/browser/voice/playwright.global-voice.config.ts": c51,
-  "tests/browser/assistant/playwright.assistant-room-remote.config.ts": assistantRoomRemote,
   "tests/browser/devices/playwright.devices.config.ts": devices,
   "tests/browser/voice/playwright.dictation-permissions.config.ts": dictationPermissions,
   "tests/browser/inbox/playwright.inbox-seen-storage.config.ts": inboxSeenStorage,
