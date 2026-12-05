@@ -464,7 +464,11 @@ for (let index = 0; index < (pagedProjects.length ? 3000 : 0); index += 1) {
 const pagedLoading = new Set<string>();
 const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 function Fixture() {
-  const [pagedLoaded, setPagedLoaded] = useState<Record<string, number>>({});
+  // The catalog loads every active row up front (the flat segment is read in full); only the
+  // Settled shelf pages on demand, so the large history starts fully loaded.
+  const [pagedLoaded, setPagedLoaded] = useState<Record<string, number>>(() =>
+    Object.fromEntries(pagedProjects.map((project) => [project.key, project.sessions.length])),
+  );
   const [history, setHistory] = useState(
     params.has("statuses")
       ? statusRows
