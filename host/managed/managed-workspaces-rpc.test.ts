@@ -543,6 +543,14 @@ it("dispatches revision-bound pin, host rewind/Undo, approved delivery and clean
     action: "merge",
   });
   expect(review.blockers).toEqual([]);
+  const currentPolicy = await f.call("projects.workspacePolicy.get", f.projectScope);
+  // Keep merged directories on disk in this test so the explicit manual cleanup RPC below runs deterministically.
+  await f.call("projects.workspacePolicy.update", {
+    ...f.projectScope,
+    expectedRevision: currentPolicy.revision,
+    idempotencyKey: "rpc-keep-merged-for-manual-cleanup",
+    policy: { retention: { merged: "never" } },
+  });
   const merged = await f.call("workspaces.delivery.merge", {
     workspaceId,
     expectedRevision: review.expectedRevision,

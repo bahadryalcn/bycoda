@@ -9,8 +9,8 @@ import {
   renameSync,
   rmdirSync,
   unlinkSync,
-  writeFileSync,
 } from "node:fs";
+import { writeFileAtomic } from "./storage/atomic-write";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { runGitText } from "../src/shared/lib/processExecution.node";
 import { UNSAVED_EDITORS_MESSAGE } from "./editor-drafts/worktree-drafts";
@@ -101,6 +101,43 @@ async function registrations(cwd: string) {
   });
 }
 
+/** Reproducible gitignored build, dependency and tool-cache outputs that do not hold private inputs. */
+const DISPOSABLE_IGNORED_SEGMENTS = new Set([
+  "node_modules",
+  "temp",
+  "dist",
+  "build",
+  "out",
+  "target",
+  "coverage",
+  ".vite",
+  ".next",
+  ".nuxt",
+  ".turbo",
+  ".cache",
+  ".parcel-cache",
+  ".svelte-kit",
+  ".astro",
+  ".expo",
+  ".webpack",
+  ".rollup.cache",
+  ".eslintcache",
+  "__pycache__",
+  ".pytest_cache",
+  ".mypy_cache",
+  ".ruff_cache",
+  ".gradle",
+  ".venv",
+  "venv",
+]);
+
+export function isDisposableIgnoredEntry(file: string): boolean {
+  const normalized = file.replace(/\\/g, "/").replace(/\/+$/, "");
+  if (!normalized) return true;
+  if (normalized.endsWith(".tsbuildinfo")) return true;
+  return normalized.split("/").some((segment) => DISPOSABLE_IGNORED_SEGMENTS.has(segment));
+}
+
 /** A negative result only rejects automatic retention; it never authorizes removal. */
 export async function retentionSourceClean(path: string): Promise<boolean> {
   const status = await git(path, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
@@ -116,12 +153,7 @@ export async function retentionSourceClean(path: string): Promise<boolean> {
   return !ignored
     .split("\0")
     .filter(Boolean)
-    .some(
-      (file) =>
-        !file.split(/[\\/]/).includes("node_modules") &&
-        file !== "temp/" &&
-        !file.startsWith("temp/"),
-    );
+    .some((file) => !isDisposableIgnoredEntry(file));
 }
 
 // Serialize CPU/IO-heavy scans and bound both worker lifetime and queued admission.
@@ -193,12 +225,7 @@ async function sourceState(path: string, detachedLinks = new Map<string, string>
   )
     .split("\0")
     .filter(Boolean)
-    .filter(
-      (file) =>
-        !file.split(/[\\/]/).includes("node_modules") &&
-        file !== "temp/" &&
-        !file.startsWith("temp/"),
-    );
+    .filter((file) => !isDisposableIgnoredEntry(file));
   const index = resolve(path, (await git(path, ["rev-parse", "--git-path", "index"])).trim());
   const fingerprint = await fingerprintSource({
     path,
@@ -603,7 +630,7 @@ export async function guardedRemoveWorkspace(
         })
       ).trim();
       await git(input.projectCwd, ["update-ref", indexRef, indexTree]);
-      writeFileSync(
+      await writeFileAtomic(
         join(input.archiveRoot, "source-state.json"),
         JSON.stringify({
           head: registered.head,

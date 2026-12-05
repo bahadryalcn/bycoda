@@ -174,7 +174,7 @@ Lifecycle and directory existence are independent:
 | `active`        | Execution, writer or mutation in progress         | Never                                 |
 | `idle`          | Unfinished, without active execution              | 14 days since meaningful activity     |
 | `finished`      | Implementation/checks finished, awaiting delivery | 7 days                                |
-| `merged`        | Delivery verified and recorded                    | 24 hours                              |
+| `merged`        | Delivery verified and recorded                    | Immediately (`0`)                     |
 | `abandoned`     | Explicitly closed without delivery                | 7 days                                |
 
 Directory states are `present`, `pendingRemoval`, `removing`, `removed` and

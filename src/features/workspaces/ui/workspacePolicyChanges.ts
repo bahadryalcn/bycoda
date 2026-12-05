@@ -8,7 +8,13 @@ const DAY = 86_400_000;
 const RETENTION_STATES = ["idle", "finished", "merged", "abandoned"] as const;
 
 const retention = (period: number | "never") =>
-  period === "never" ? t("Never") : t("{p0} days", { p0: period / DAY });
+  period === "never"
+    ? t("Never")
+    : period === 0
+      ? t("Immediately")
+      : period === DAY
+        ? t("24 hours")
+        : t("{p0} days", { p0: Math.round((period / DAY) * 100) / 100 });
 const same = (a: unknown, b: unknown) => Object.is(a, b) || (a !== a && b !== b);
 
 /** Every unsaved field of the workspace policy draft, each revertible alone. */

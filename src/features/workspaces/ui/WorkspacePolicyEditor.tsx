@@ -4,7 +4,6 @@ import { Button } from "../../../shared/ui/Button";
 import { Switch } from "../../../shared/ui/Switch";
 import { NumberField } from "../../../shared/ui/NumberField";
 import { Select } from "../../../shared/ui/Select";
-import { FieldGroup } from "../../../shared/ui/FieldGroup";
 import { Group, Row, SettingsFeedback, SettingsSaveBar } from "../../../shared/ui/settings";
 import { workspacePolicyChanges } from "./workspacePolicyChanges";
 import type {
@@ -17,7 +16,7 @@ import { lifecycleLabel, type PolicyDiskErrors } from "../model/workspacePresent
 const GIB = 1_073_741_824;
 const DAY = 86_400_000;
 const retentionStates = ["idle", "finished", "merged", "abandoned"] as const;
-const retentionChoices = [DAY, 7 * DAY, 14 * DAY, 30 * DAY, "never"] as const;
+const retentionChoices = [0, DAY, 7 * DAY, 14 * DAY, 30 * DAY, "never"] as const;
 const fieldValue = (value: number) => (Number.isFinite(value) ? value : "");
 
 export function WorkspacePolicyEditor({
@@ -87,23 +86,22 @@ export function WorkspacePolicyEditor({
         label={t("Default workspace")}
         description={t("Worktree gives each session its own folder and branch.")}
       >
-        <FieldGroup legend={t("Default workspace")} hideLegend disabled={saving}>
-          <Select
-            hideLabel
-            label={t("Default workspace")}
-            value={draft.defaultMode}
-            options={[
-              { value: "worktree", label: t("Worktree") },
-              { value: "current", label: t("Current checkout") },
-            ]}
-            onValueChange={(defaultMode) =>
-              update({
-                ...draft,
-                defaultMode: defaultMode as WorkspacePolicy["defaultMode"],
-              })
-            }
-          />
-        </FieldGroup>
+        <Select
+          hideLabel
+          label={t("Default workspace")}
+          disabled={saving}
+          value={draft.defaultMode}
+          options={[
+            { value: "worktree", label: t("Worktree") },
+            { value: "current", label: t("Current checkout") },
+          ]}
+          onValueChange={(defaultMode) =>
+            update({
+              ...draft,
+              defaultMode: defaultMode as WorkspacePolicy["defaultMode"],
+            })
+          }
+        />
       </Row>
       <Row id="workspace-pinning" label={t("Pin workspaces")}>
         <Switch
@@ -140,15 +138,19 @@ export function WorkspacePolicyEditor({
                       label:
                         value === "never"
                           ? t("Never")
-                          : value === DAY
-                            ? t("24 hours")
-                            : t("{p0} days", { p0: value / DAY }),
+                          : value === 0
+                            ? t("Immediately")
+                            : value === DAY
+                              ? t("24 hours")
+                              : t("{p0} days", { p0: value / DAY }),
                     })),
                     ...(!retentionChoices.includes(period as (typeof retentionChoices)[number])
                       ? [
                           {
                             value: String(period),
-                            label: t("{p0} days", { p0: Number(period) / DAY }),
+                            label: t("{p0} days", {
+                              p0: Math.round((Number(period) / DAY) * 100) / 100,
+                            }),
                           },
                         ]
                       : []),
@@ -170,79 +172,61 @@ export function WorkspacePolicyEditor({
       </Row>
       <Row id="workspace-disk-policy" label={t("Limits")} stacked>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-2">
-          <div className="flex min-w-0 flex-col gap-1">
-            <Text size="caption" tone="secondary" leading="inherit">
-              {t("Directory budget (GiB)")}
-            </Text>
-            <NumberField
-              className="w-full"
-              label={t("Directory budget (GiB)")}
-              hideLabel
-              min={1}
-              step={1}
-              disabled={saving}
-              error={diskErrors.budget}
-              value={fieldValue(draft.disk.budgetBytes / GIB)}
-              onChange={(event) =>
-                update({
-                  ...draft,
-                  disk: {
-                    ...draft.disk,
-                    budgetBytes: event.target.valueAsNumber * GIB,
-                  },
-                })
-              }
-            />
-          </div>
-          <div className="flex min-w-0 flex-col gap-1">
-            <Text size="caption" tone="secondary" leading="inherit">
-              {t("Warn at (%)")}
-            </Text>
-            <NumberField
-              className="w-full"
-              label={t("Warn at (%)")}
-              hideLabel
-              min={1}
-              max={100}
-              step={1}
-              disabled={saving}
-              error={diskErrors.warning}
-              value={fieldValue(draft.disk.warningRatio * 100)}
-              onChange={(event) =>
-                update({
-                  ...draft,
-                  disk: {
-                    ...draft.disk,
-                    warningRatio: event.target.valueAsNumber / 100,
-                  },
-                })
-              }
-            />
-          </div>
-          <div className="flex min-w-0 flex-col gap-1">
-            <Text size="caption" tone="secondary" leading="inherit">
-              {t("Minimum free space (GiB)")}
-            </Text>
-            <NumberField
-              className="w-full"
-              label={t("Minimum free space (GiB)")}
-              hideLabel
-              min={1}
-              step={1}
-              disabled={saving}
-              error={diskErrors.minimumFree}
-              value={fieldValue(draft.disk.minimumFreeBytes / GIB)}
-              onChange={(event) =>
-                update({
-                  ...draft,
-                  disk: {
-                    ...draft.disk,
-                    minimumFreeBytes: event.target.valueAsNumber * GIB,
-                  },
-                })
-              }
-            />
-          </div>
+          <NumberField
+            className="w-full"
+            label={t("Directory budget (GiB)")}
+            min={1}
+            step={1}
+            disabled={saving}
+            error={diskErrors.budget}
+            value={fieldValue(draft.disk.budgetBytes / GIB)}
+            onChange={(event) =>
+              update({
+                ...draft,
+                disk: {
+                  ...draft.disk,
+                  budgetBytes: event.target.valueAsNumber * GIB,
+                },
+              })
+            }
+          />
+          <NumberField
+            className="w-full"
+            label={t("Warn at (%)")}
+            min={1}
+            max={100}
+            step={1}
+            disabled={saving}
+            error={diskErrors.warning}
+            value={fieldValue(draft.disk.warningRatio * 100)}
+            onChange={(event) =>
+              update({
+                ...draft,
+                disk: {
+                  ...draft.disk,
+                  warningRatio: event.target.valueAsNumber / 100,
+                },
+              })
+            }
+          />
+          <NumberField
+            className="w-full"
+            label={t("Minimum free space (GiB)")}
+            min={1}
+            step={1}
+            disabled={saving}
+            error={diskErrors.minimumFree}
+            value={fieldValue(draft.disk.minimumFreeBytes / GIB)}
+            onChange={(event) =>
+              update({
+                ...draft,
+                disk: {
+                  ...draft.disk,
+                  minimumFreeBytes: event.target.valueAsNumber * GIB,
+                },
+              })
+            }
+          />
         </div>
       </Row>
       <SettingsSaveBar

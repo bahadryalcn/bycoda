@@ -40,10 +40,24 @@ it("rejects dirty and ignored private inputs before retention planning", async (
   writeFileSync(join(s.path, "source.txt"), "changed");
   expect(await retentionSourceClean(s.path)).toBe(false);
   writeFileSync(join(s.path, "source.txt"), "initial");
-  writeFileSync(join(s.path, ".gitignore"), "/temp/\n/node_modules\n/private.bin\n");
+  writeFileSync(
+    join(s.path, ".gitignore"),
+    "/temp/\n/node_modules\n/dist/\n/target/\n/.vite/\n/*.tsbuildinfo\n/private.bin\n/.env\n",
+  );
   git(s.path, "add", ".gitignore");
-  git(s.path, "commit", "-q", "-m", "ignore private");
+  git(s.path, "commit", "-q", "-m", "ignore build outputs and private inputs");
+  mkdirSync(join(s.path, "dist"));
+  writeFileSync(join(s.path, "dist", "bundle.js"), "built");
+  mkdirSync(join(s.path, "target"));
+  writeFileSync(join(s.path, "target", "artifact"), "rust");
+  mkdirSync(join(s.path, ".vite"));
+  writeFileSync(join(s.path, ".vite", "deps.json"), "{}");
+  writeFileSync(join(s.path, "tsconfig.tsbuildinfo"), "{}");
+  expect(await retentionSourceClean(s.path)).toBe(true);
   writeFileSync(join(s.path, "private.bin"), Buffer.alloc(1024 * 1024));
+  expect(await retentionSourceClean(s.path)).toBe(false);
+  rmSync(join(s.path, "private.bin"));
+  writeFileSync(join(s.path, ".env"), "SECRET=1\n");
   expect(await retentionSourceClean(s.path)).toBe(false);
 });
 
