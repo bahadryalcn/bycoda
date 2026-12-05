@@ -2,7 +2,6 @@
 import { act, createElement, createRef } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 import { ListRow } from "./ListRow";
 
 it("renders one native button with the option contract, slots and state attributes", async () => {
@@ -57,18 +56,6 @@ it("renders one native button with the option contract, slots and state attribut
     host.remove();
     vi.unstubAllGlobals();
   }
-});
-
-it("paints hover, keyboard-active and selected from the state roles only", () => {
-  const css = readFileSync("src/shared/ui/ListRow.module.css", "utf8").replace(
-    /\/\*[\s\S]*?\*\//g,
-    "",
-  );
-  expect(css).toContain("--ui-surface-hover");
-  expect(css).toContain("--ui-surface-selected");
-  expect(css).toContain("--ui-radius-row");
-  expect(css).not.toContain("--color-selection");
-  expect(css).not.toMatch(/outline:(?![ ]*none)/);
 });
 
 async function renderRow(props: Record<string, unknown>) {

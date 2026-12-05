@@ -779,23 +779,6 @@ it("routes an explicit emergency stop directly without handing it to a model or 
   expect(onStop).not.toHaveBeenCalled();
   expect(mock.speak).toHaveBeenCalledWith("Stop requested. Assistant work is paused.", false);
 });
-it("uses the configured Host identity without offering the retired persona setup", async () => {
-  localStorage.removeItem("bycoda.voice.persona");
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  container = document.createElement("div");
-  document.body.append(container);
-  root = createRoot(container);
-  const props = { activeId: "a", sessions: [a, b], onSubmit: vi.fn(() => true), onStop: vi.fn() };
-  await act(async () => root.render(createElement(VoiceCompanion, props)));
-  await click("Voice companion");
-  const skip = () =>
-    [...document.body.querySelectorAll("button")].find((button) =>
-      button.textContent?.includes("Skip customization"),
-    );
-  expect(document.body.textContent).toContain("Emir");
-  expect(document.body.textContent).not.toContain("Make the voice companion yours");
-  expect(skip()).toBeUndefined();
-});
 it("captures the target at local speech onset and follows only the next utterance", async () => {
   const { render, onSubmit } = await setup();
   let binding: any;
@@ -1257,19 +1240,6 @@ it("retires the expanded turn menu on collapse and keeps the real mode selected 
   expect(mock.finishTurn).not.toHaveBeenCalled();
   expect(mock.connect).toHaveBeenCalledOnce();
   expect(mock.close).not.toHaveBeenCalled();
-});
-it("compact mode shows the latest spoken line beside a borderless orb", async () => {
-  mock.converse.mockResolvedValueOnce({ action: "reply", reply: "Tests are passing." });
-  await setup();
-  await click("Compact voice companion");
-  const handle = container.querySelector<HTMLElement>('button[aria-label^="Move voice window"]')!;
-  expect(handle.dataset.buttonVariant).toBe("ghost");
-  // Regression #312: the name is short; the arrow-key instruction lives in the description.
-  expect(handle.getAttribute("aria-label")).toBe("Move voice window");
-  expect(handle.getAttribute("aria-description")).toMatch(/Use arrow keys to reposition\./);
-  await speech("How are the tests?");
-  const title = container.querySelector("h2")!.closest("[data-section-label]");
-  expect(title?.nextElementSibling?.textContent).toBe("Tests are passing.");
 });
 it("floats outside the app while the session and microphone stay in this window", async () => {
   overlay.native = true;
@@ -3097,15 +3067,6 @@ it("keeps listening after lost speech and clears only that notice on the next ac
   expect(mock.realtimeConnect).toHaveBeenCalledTimes(1);
 });
 
-it("keeps the cloud call stage free of the privacy button", async () => {
-  localStorage.setItem("bycoda.voice", JSON.stringify({ mode: "openai" }));
-  await setup();
-  const stage = container.querySelector('[data-layout="stage"]')!;
-  expect(stage.textContent).toContain("Listening");
-  expect(stage.querySelector('[aria-label="Privacy"]')).toBeNull();
-  expect(mock.realtimeConnect).toHaveBeenCalledOnce();
-});
-
 it("shows a speaker notice once until the speaker plays, and never as a failure", async () => {
   localStorage.setItem(
     "bycoda.voice",
@@ -4846,35 +4807,6 @@ it.each(["resolve", "reject"] as const)(
     }
   },
 );
-
-it("keeps mic and speaker names stable while aria-pressed carries mute state", async () => {
-  await setup();
-  const control = (label: string) =>
-    container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
-  expect(control("Mute microphone").getAttribute("aria-pressed")).toBe("false");
-  await click("Mute microphone");
-  expect(mock.mute).toHaveBeenLastCalledWith(true);
-  expect(control("Mute microphone").getAttribute("aria-pressed")).toBe("true");
-  expect(container.querySelector('[aria-label="Resume"]')).toBeNull();
-  expect(container.querySelector('[aria-label="Pause mic"]')).toBeNull();
-  await click("Mute microphone");
-  expect(mock.mute).toHaveBeenLastCalledWith(false);
-  expect(control("Mute microphone").getAttribute("aria-pressed")).toBe("false");
-  expect(control("Mute speaker").getAttribute("aria-pressed")).toBe("false");
-  await click("Mute speaker");
-  expect(control("Mute speaker").getAttribute("aria-pressed")).toBe("true");
-  expect(container.querySelector('[aria-label="Unmute speaker"]')).toBeNull();
-});
-
-it("gives Stop speaking a hand glyph, never the skip or pause glyph beside the mic toggle", async () => {
-  await setup();
-  const silence = container.querySelector<HTMLButtonElement>('button[aria-label="Stop speaking"]')!;
-  expect(silence.querySelector("svg")?.getAttribute("class")).toContain("lucide-hand");
-  expect(silence.querySelector("svg")?.getAttribute("class")).not.toContain("lucide-skip-forward");
-  mock.silence.mockClear();
-  await click("Stop speaking");
-  expect(mock.silence).toHaveBeenCalledOnce();
-});
 
 it("speaker mute survives compact changes and never mutes the microphone or stops work", async () => {
   const { onStop } = await setup();

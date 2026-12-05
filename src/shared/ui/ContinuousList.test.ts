@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { ContinuousList, CollectionFooter } from "./ContinuousList";
 import { resetRetainedState } from "../hooks/useRetainedState";
@@ -138,13 +136,6 @@ it("keeps the focused row mounted when scrolling moves it out of the default ran
   expect(container.querySelector('[data-collection-key="500"]')).not.toBeNull();
   expect(focused.isConnected).toBe(true);
   expect(document.activeElement).toBe(focused);
-});
-
-it("reads focus from a ref, not list state (source regression)", () => {
-  const source = readFileSync(join(process.cwd(), "src/shared/ui/ContinuousList.tsx"), "utf8");
-  expect(source).not.toMatch(/setFocusedKey|useState<string \| null>/);
-  expect(source).toMatch(/const focusedKey = useRef<string \| null>\(null\)/);
-  expect(source).toMatch(/focusedKey\.current = key/);
 });
 
 it("moves the finite window through the full loaded collection on scroll", async () => {

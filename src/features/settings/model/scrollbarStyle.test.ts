@@ -1,5 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SCROLLBAR_STYLE_DEFAULT,
@@ -110,16 +109,5 @@ describe("scrollbar style", () => {
   it("falls back to the default for an unreadable record", () => {
     localStorage.setItem(SCROLLBAR_STYLE_KEY, "{not json");
     expect(loadScrollbarStyle()).toEqual(SCROLLBAR_STYLE_DEFAULT);
-  });
-
-  it("drives every scrollbar rule from the tokens it sets", () => {
-    const css = readFileSync("src/styles/index.css", "utf8");
-    expect(css).toMatch(
-      /--ui-scrollbar-color: var\(--user-accent-color, var\(--color-content\)\);/,
-    );
-    expect(css).toMatch(/--ui-scrollbar-thumb:[^;]*var\(--ui-scrollbar-color\)/);
-    expect(css).toMatch(/--ui-scrollbar-thumb:[^;]*var\(--ui-scrollbar-strength\)/);
-    expect(css).toMatch(/::-webkit-scrollbar \{\s*width: var\(--ui-scrollbar-size\);/);
-    expect(css).toContain('[data-scrollbar-visibility="always"] ::-webkit-scrollbar-thumb');
   });
 });

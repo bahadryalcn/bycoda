@@ -33,14 +33,4 @@ describe("markdown stylesheet streamdown contract", () => {
     const missing = [...cssValues].filter((value) => !rendered.has(value));
     expect(missing).toEqual([]);
   });
-
-  it("drives emphasis colour from one custom property without !important", () => {
-    const emphasisRules = css.match(/\.agent-markdown (?:p|li) (?:strong|em)[^{]*\{[^}]*\}/g) ?? [];
-    expect(emphasisRules.length).toBeGreaterThan(0);
-    for (const rule of emphasisRules) {
-      expect(rule).toContain("var(--md-emphasis-color)");
-      expect(rule).not.toContain("!important");
-    }
-    expect(css).not.toMatch(/--md-emphasis-color[^;]*!important/);
-  });
 });

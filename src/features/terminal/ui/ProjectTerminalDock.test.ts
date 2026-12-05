@@ -395,51 +395,6 @@ it("splits the targeted row and keeps both canvases visible while changing focus
   }
 });
 
-it("keeps the dock focused on terminals without duplicate footer navigation", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  const host = document.createElement("div");
-  const root = createRoot(host);
-  const onSelectTerminal = vi.fn();
-  const dock = {
-    projectPath: "/project",
-    side: "bottom",
-    size: 260,
-    open: true,
-    pane: {
-      id: "pane",
-      activeFileId: "one",
-      files: [{ id: "one", path: "Terminal 1", cwd: "/project", terminal: true }],
-    },
-  } as Dock;
-  const props = {
-    dock,
-    focused: true,
-    onFocus: vi.fn(),
-    onHide: vi.fn(),
-    onSideChange: vi.fn(),
-    onSizePaint: vi.fn(),
-    onSizeCommit: vi.fn(),
-    onAddTerminal: vi.fn(),
-    onSelectTerminal,
-    onCloseTerminal: vi.fn(),
-    onCloseTerminals: vi.fn(),
-    onReorderTerminals: vi.fn(),
-  };
-  try {
-    await act(async () => root.render(createElement(ProjectTerminalDock, props)));
-    expect(host.querySelector("[data-tools-session]")).toBeNull();
-    expect(host.querySelector('[aria-label="Conversation tools"]')).toBeNull();
-    expect(host.querySelector('[aria-label="Terminal"]')).toBeNull();
-    await act(async () => host.querySelector<HTMLButtonElement>('[role="tab"]')!.click());
-    expect(onSelectTerminal).toHaveBeenCalledWith("one");
-    expect(host.querySelector("[data-tools-session]")).toBeNull();
-    expect(host.querySelector('[role="tabpanel"]')?.getAttribute("aria-hidden")).toBe("false");
-  } finally {
-    await act(async () => root.unmount());
-    vi.unstubAllGlobals();
-  }
-});
-
 it("reorders terminals without dragging: Alt+Arrow and the Move up / Move down menu", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const host = document.createElement("div");

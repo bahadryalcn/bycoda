@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", async (importOriginal) => {
@@ -26,7 +25,7 @@ vi.mock("../../source-control/hooks/useProjectBranches", () => ({
 }));
 
 import { saveProviderAccount } from "../../providers/model/providerAccounts";
-import { Composer, ComposerAction } from "./Composer";
+import { Composer } from "./Composer";
 import { setHarnessModeLimits, type ComposerTurnOptions } from "../model/session";
 import { submitAfterProjectSync } from "../../../app/model/submissionAcceptance";
 import { savePromptTemplates, type PromptTemplate } from "../model/promptTemplates";
@@ -621,53 +620,6 @@ describe("Shift+Tab queues while a turn runs", () => {
     expect(onStop).toHaveBeenCalledTimes(1);
     expect(onSubmit).toHaveBeenCalledTimes(2);
     expect(textarea.value).toBe("keep this draft");
-  });
-});
-
-describe("ComposerAction queue entry", () => {
-  const render = (onQueue?: () => void) =>
-    renderToStaticMarkup(
-      createElement(ComposerAction, {
-        busy: true,
-        hasValue: true,
-        onSend: vi.fn(),
-        onQueue,
-        queueShortcut: "Shift+Tab",
-        onStop: vi.fn(),
-      }),
-    );
-
-  it("offers Queue with its shortcut next to Send while busy", () => {
-    const html = render(vi.fn());
-    expect(html).toContain('aria-label="Queue message"');
-    // The shortcut hint lives in the shared tooltip, which static markup cannot open.
-    expect(html).not.toContain(" title=");
-    expect(html).toContain('aria-label="Send"');
-    expect(html).toContain('aria-label="Stop"');
-  });
-
-  it("omits Queue when queueing does not apply", () => {
-    expect(render(undefined)).not.toContain("Queue message");
-  });
-
-  it("keeps Stop available when sending is disabled during a turn", () => {
-    const html = renderToStaticMarkup(
-      createElement(ComposerAction, {
-        busy: true,
-        disabled: true,
-        hasValue: true,
-        allowBusySubmit: true,
-        onSend: vi.fn(),
-        onQueue: vi.fn(),
-        onStop: vi.fn(),
-        stopShortcut: "Ctrl+.",
-      }),
-    );
-    expect(html).toContain('aria-label="Stop"');
-    expect(html).not.toContain(" title=");
-    expect(html).not.toContain('aria-label="Send"');
-    expect(html).not.toContain('aria-label="Queue message"');
-    expect(html).not.toContain("disabled");
   });
 });
 

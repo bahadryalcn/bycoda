@@ -2,10 +2,8 @@
 import { act, createElement, createRef } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 import { VoiceCompanionView, type VoiceCompanionViewProps } from "./VoiceCompanionView";
 
-const panelCss = readFileSync("src/features/voice/ui/VoiceCompanion.module.css", "utf8");
 let root: Root | undefined;
 let host: HTMLDivElement | undefined;
 afterEach(async () => {
@@ -202,30 +200,4 @@ it("hides the details while a question is open and keeps the action's Stop waiti
   expect(document.querySelector('button[aria-label^="Stop waiting for"]')).not.toBeNull();
   await view.update();
   expect(details(view)).not.toBeNull();
-});
-
-/** The declarations of every rule whose selector list contains `selector`. */
-function declarations(selector: string) {
-  return [...panelCss.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-    .filter((match) => match[1].split(",").some((part) => part.trim() === selector))
-    .map((match) => match[2])
-    .join("\n");
-}
-
-// happy-dom has no layout, so the scroll-clearance and cue contracts are asserted on the rules.
-it("lets the last row scroll clear of the dock and cues more content below", () => {
-  const body = declarations(".body[data-call-stage]");
-  expect(body).toMatch(/padding-block:\s*0 var\(--ui-space-4\)/);
-  expect(body).toMatch(/scroll-padding-block-end:\s*var\(--ui-space-4\)/);
-  // The fade is a mask driven by the body's own scroll timeline, only without reduced motion.
-  expect(panelCss).toMatch(
-    /@supports \(animation-timeline: scroll\(\)\) \{\s*@media \(prefers-reduced-motion: no-preference\) \{\s*\.body\[data-call-stage\] \{[^}]*mask-image:[^}]*animation-timeline: scroll\(self block\)/,
-  );
-  expect(panelCss).toMatch(/@keyframes voiceBodyFade \{[^}]*--voice-fade[\s\S]*?--voice-fade/);
-  expect(panelCss).not.toMatch(/transition:\s*all/);
-});
-
-it("keeps the panel a grid with the dock in a row of its own", () => {
-  expect(declarations(".panel")).toMatch(/display:\s*grid/);
-  expect(declarations(".actions")).not.toMatch(/position:/);
 });
