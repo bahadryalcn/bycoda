@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bundled Bykit updated to 0.4.0 (`map`, `deps`, `env`, `history`, `http`, `batch`, `mcp`, project-wide `symbol`, SIMD `log` scanning, and single-call `page --evidence`).
+- Bundled Bykit updated to 0.4.1 (multi-file `read`, `refs`, `deps` tsconfig aliases & dynamic imports, `read --rev`, `diff A..B`/`--conflicts`, `history -S`, `run --grep`/`--tail`/`--detach`, `check --changed`, `wait --match`/`pid:N`, 6-agent hooks, C#/Kotlin/Swift/SQL/CSS outlines, `doctor`, `capabilities`, and `BYKIT_SESSION`/`BYKIT_EVENTS`/`BYKIT_READ_ONLY` governance).
 
 ## [0.7.49]
 
