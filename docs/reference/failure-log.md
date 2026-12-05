@@ -142,7 +142,10 @@ failed, why, and what to do. No session logs, SHAs or run IDs.
   change (`pnpm check:rules`, `check:types:tests`, `check:locales`,
   `check:host-contracts`) and regenerate the contract manifest with
   `check:host-contracts:write`. Inject failures at an I/O boundary
-  (`writeFileAtomic`), never by mocking a method of the unit under test.
+  (`writeFileAtomic`), never by mocking a method of the unit under test. A
+  deliberate default or timing change (an error quiet window, ungrouped All
+  sessions, a renamed fixture) updates the unit tests and browser specs that
+  pinned the old behavior in the same change.
 
 ### A browser assertion expected icon metadata on a glyph
 

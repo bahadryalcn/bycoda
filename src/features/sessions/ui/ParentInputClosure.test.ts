@@ -992,7 +992,33 @@ it("finishes an original delayed Btw child Send but refuses new closed work with
       onSubmit: sent,
       onRetry: vi.fn(),
     });
-    return createElement(BtwSheet, { btw, cwd: "/fixture", visible: true });
+    // The side-question Composer no longer accepts files, so a delayed original Send
+    // comes from a file-capable Composer whose submit feeds the same Btw conversation.
+    return createElement(
+      "div",
+      null,
+      btw.activeTabId
+        ? createElement(Composer, {
+            key: "delayed-btw-source",
+            sessionId: btw.activeTabId,
+            parentSessionId: id,
+            focused: false,
+            harness: "codex",
+            model: "",
+            runtimeMode: "supervised",
+            executionCwd: "/fixture",
+            initialDraft: "  retained side question  ",
+            hideTopBar: true,
+            onFocus: vi.fn(),
+            onCwdChange: vi.fn(),
+            onModelChange: vi.fn(),
+            onRuntimeModeChange: vi.fn(),
+            onSubmit: (text: string, _files: unknown, _options: unknown, original: unknown) =>
+              btw.submit(text, original as Parameters<BtwConversation["submit"]>[1]),
+          })
+        : null,
+      createElement(BtwSheet, { btw, cwd: "/fixture", visible: true }),
+    );
   }
   await act(async () => root.render(createElement(Owner)));
   await act(async () => btw.openWith("  retained side question  ", { draft: true }));

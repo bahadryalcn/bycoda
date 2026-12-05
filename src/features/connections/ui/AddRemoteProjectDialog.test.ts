@@ -7,6 +7,8 @@ import { AddRemoteProjectDialog } from "./AddRemoteProjectDialog";
 import { remoteProjectFor } from "../model/remoteProjects";
 import { isLocalProject, looksLikeProject } from "../../projects/model/recents";
 import { notifyRemoteRecovered } from "../model/remoteHealth";
+import { LOADING_DELAY_MS } from "../../../shared/hooks/useDelayedVisible";
+import { FAILURE_GRACE_MS } from "../../../shared/ui/reportFailure";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
@@ -247,6 +249,11 @@ it("retains the old folder during failed navigation and retries the requested fo
   });
   await render();
   await act(async () => button("code").click());
+  // The refresh status stays quiet until the passive loading delay has passed.
+  expect(document.body.textContent).not.toContain("Refreshing folders");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, LOADING_DELAY_MS + 100));
+  });
   expect(document.body.textContent).toContain("Refreshing folders");
   expect(button("Open").getAttribute("aria-disabled")).toBe("true");
   await act(async () => fail(new Error("Permission denied")));
@@ -271,6 +278,11 @@ it("does not present an unreadable machine registry as a successful empty result
       : original(command, input),
   );
   await render();
+  // A read problem is shown only once it has lasted the quiet window.
+  expect(document.body.textContent).not.toContain("Registry unavailable");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, FAILURE_GRACE_MS + 200));
+  });
   expect(document.body.textContent).toContain("Registry unavailable");
   expect(document.body.textContent).not.toContain("No computers are connected yet");
   vi.mocked(invoke).mockImplementation(original);

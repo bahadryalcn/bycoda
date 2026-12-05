@@ -2780,7 +2780,7 @@ it("shows the default portrait, a chosen avatar or the name initial in the heade
   // A portrait that cannot load leaves the box empty so the initial is drawn instead.
   await act(async () => portrait.dispatchEvent(new Event("error")));
   expect(container.querySelector("header [data-size] img")).toBeNull();
-  expect(container.querySelector("header [data-size]")!.textContent).toBe("A");
+  expect(container.querySelector("header [data-size]")!.textContent).toBe("E");
   const stop = container.querySelector<HTMLButtonElement>('button[aria-label="Stop everything"]')!;
   expect(stop.textContent?.trim()).toBe("Stop");
   mock.snapshot!.profile.avatar = "🦊";

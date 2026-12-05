@@ -55,7 +55,10 @@ describe("assistant messages remain visible around folded work", () => {
     ];
     act(() => root.render(createElement(AgentTranscript, { blocks, busy })));
 
-    expect(container.textContent).toContain("Trying the other config.");
+    // Intermediate narration is visible while the turn is live and folds into the
+    // "worked for" trail once it settles; the final answer is always visible.
+    if (busy) expect(container.textContent).toContain("Trying the other config.");
+    else expect(container.textContent).not.toContain("Trying the other config.");
     expect(container.textContent).toContain("The investigation is complete.");
     expect(container.querySelector(".zen-fold-prose")).toBeNull();
     const toggle = container.querySelector<HTMLElement>('summary[aria-label="Show the work"]')!;
@@ -117,6 +120,14 @@ describe("assistant messages remain visible around folded work", () => {
       // Newly arriving prose reveals at a bounded pace. This test checks
       // retention and fold placement once the reveal has reached its text.
       act(() => vi.advanceTimersByTime(REVEAL_MAX_LAG_MS + 32));
+      if (!busy) {
+        // Once settled, earlier narration is folded into the trail; opening it must
+        // still show every earlier update in order.
+        const toggle = container.querySelector<HTMLElement>('summary[aria-label="Show the work"]')!;
+        expect(toggle).not.toBeNull();
+        act(() => toggle.click());
+        act(() => vi.advanceTimersByTime(REVEAL_MAX_LAG_MS + 32));
+      }
       const texts = Array.from(
         container.querySelectorAll(".agent-markdown"),
         (el) => el.textContent,

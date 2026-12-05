@@ -2286,9 +2286,9 @@ test("model panel stays inside the viewport", async ({ page }, testInfo) => {
     name: "Model and settings",
     exact: true,
   });
-  await expect(panel).toHaveCSS("--layout-height", "460px");
-  await expect.poll(async () => (await panel.boundingBox())?.height).toBeGreaterThanOrEqual(450);
-  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(460);
+  await expect(panel).toHaveCSS("--layout-height", "480px");
+  await expect.poll(async () => (await panel.boundingBox())?.height).toBeGreaterThanOrEqual(470);
+  expect((await panel.boundingBox())!.height).toBeLessThanOrEqual(480);
   for (const viewport of [
     { width: 661, height: 761 },
     { width: 320, height: 480 },
