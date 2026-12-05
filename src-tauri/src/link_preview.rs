@@ -401,10 +401,7 @@ fn image_mime(content_type: Option<&str>, bytes: &[u8]) -> Option<&'static str> 
     if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
         return Some("image/webp");
     }
-    if bytes.len() >= 12
-        && &bytes[4..8] == b"ftyp"
-        && matches!(&bytes[8..12], b"avif" | b"avis")
-    {
+    if bytes.len() >= 12 && &bytes[4..8] == b"ftyp" && matches!(&bytes[8..12], b"avif" | b"avis") {
         return Some("image/avif");
     }
     if bytes.starts_with(&[0, 0, 1, 0]) {
@@ -707,7 +704,10 @@ mod tests {
 
     #[test]
     fn remote_image_mime_accepts_raster_and_rejects_svg_or_html() {
-        assert_eq!(image_mime(None, b"\x89PNG\r\n\x1a\nrest"), Some("image/png"));
+        assert_eq!(
+            image_mime(None, b"\x89PNG\r\n\x1a\nrest"),
+            Some("image/png")
+        );
         assert_eq!(
             image_mime(None, b"\x00\x00\x00\x1cftypavifrest"),
             Some("image/avif")
