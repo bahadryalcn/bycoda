@@ -868,7 +868,7 @@ it("returns false from onEditQueuedMessage when delivery is in flight so the dia
     });
     const progress = beginDeliveryProgress(harness.id, rowId, "claiming");
     try {
-      let result: boolean | void;
+      let result: boolean | void = undefined;
       await act(async () => {
         result = harness.actions.onEditQueuedMessage(harness.id, rowId, "Updated", []);
       });
