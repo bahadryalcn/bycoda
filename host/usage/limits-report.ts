@@ -15,7 +15,7 @@ import {
   type QuotaSource,
 } from "../../src/shared/model/provider-quota";
 
-const providersWithQuota = ["claude", "codex", "opencode", "grok"] as const;
+const providersWithQuota = ["claude", "codex", "opencode", "grok", "antigravity"] as const;
 type Provider = (typeof providersWithQuota)[number];
 export type QuotaTarget = { provider: Provider; accountId: string };
 
@@ -73,8 +73,10 @@ export type UsageLimitsReport = {
 
 export type LimitsDeps = {
   environmentId: string;
-  /** `opencode` is a single synthetic account, listed only while its key is connected. */
-  accounts: () => Promise<HostProviderAccountCatalog & { opencode?: Account[] }>;
+  /** `opencode` and `antigravity` are single synthetic accounts, listed only while connected. */
+  accounts: () => Promise<
+    HostProviderAccountCatalog & { opencode?: Account[]; antigravity?: Account[] }
+  >;
   fetchAccount: (provider: QuotaSource, accountId: string) => Promise<LimitsFetch>;
   now?: () => number;
 };
@@ -301,7 +303,7 @@ export async function readUsageLimits(
       );
       // OpenCode Go is optional: without a key or plan it is left out rather than shown as an error.
       if (
-        (provider === "opencode" || provider === "grok") &&
+        (provider === "opencode" || provider === "grok" || provider === "antigravity") &&
         results.every(({ observation }) => observation.latest.status === "unavailable")
       )
         return null;
