@@ -48,7 +48,7 @@ Paths are repository-root relative. Follow current imports and callers; this map
 
 Listing a command is not a result.
 
-- `pnpm exec vitest run src/features/social/ui/SocialView.test.ts src/features/social/model`
+- `pnpm exec vitest run src/features/social/model`
 - `pnpm exec vitest run src/features/social/ui`
 - `pnpm exec vitest run src/integrations/social`
 - `pnpm exec vitest run --config host/vitest.config.ts host/social`
