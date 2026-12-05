@@ -193,11 +193,19 @@ export async function rebaseLocalHostProject(fromCwd: string, toCwd: string): Pr
   indexed = true;
 }
 
+/** Whether the first full read of this computer's Host sessions has completed. */
+export function localHostIndexed(): boolean {
+  return indexed;
+}
+
 /** Resolves once the first full read of the Host's sessions completed; rejects while the Host is down. */
 export async function whenLocalHostIndexed(): Promise<void> {
   if (indexed) return;
   await refreshLocalHostSessions();
-  indexed = true;
+  if (!indexed) {
+    indexed = true;
+    localHostChanged();
+  }
 }
 
 const RETRY_MS = 2000;

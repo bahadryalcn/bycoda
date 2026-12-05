@@ -837,12 +837,53 @@ describe("sidebar session bulk actions", () => {
     act(() => render());
     expect(container.textContent).toContain("Loading sessions…");
     expect(container.textContent).not.toContain("No sessions");
-    props = { ...props, pending: false, status: "error" };
+    const onRetryHistory = vi.fn();
+    props = { ...props, pending: false, status: "error", onRetryHistory };
     act(() => render());
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       "Couldn’t load sessions",
     );
     expect(container.textContent).not.toContain("No sessions");
+    const retry = Array.from(container.querySelectorAll("button")).find(
+      (button) => button.textContent?.trim() === "Retry",
+    );
+    expect(retry).toBeTruthy();
+    act(() => retry!.click());
+    expect(onRetryHistory).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps remote no-project sessions visible in No project alongside the load failure notice", async () => {
+    props = {
+      ...props,
+      cwd: "~",
+      sessions: [],
+      lastSessionsRemoteRows: [
+        {
+          project: "remote://office/../bycoda-projectless-sessions",
+          fresh: true,
+          session: {
+            id: "remote-no-project",
+            projectId: "bycoda-projectless-sessions",
+            cwd: "~",
+            harness: "codex",
+            model: "gpt-5.4",
+            runtimeMode: "supervised",
+            title: "Remote no-project chat",
+            status: "idle",
+            createdAt: 100,
+            updatedAt: 100,
+          },
+        },
+      ],
+      pending: false,
+      status: "error",
+      onRetryHistory: vi.fn(),
+    };
+    act(() => render());
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      "Couldn’t load sessions",
+    );
+    expect(container.textContent).toContain("Remote no-project chat");
   });
 
   it("asks before deleting the selection with the Delete key", async () => {

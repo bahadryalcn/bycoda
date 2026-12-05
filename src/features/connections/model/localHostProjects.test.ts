@@ -317,3 +317,18 @@ it("drains an unsuccessful refresh before allowing another read of the same proj
   request.mockResolvedValue([]);
   await expect(host.refreshLocalHostSessions()).resolves.toBeUndefined();
 });
+
+it("notifies localHost subscribers when whenLocalHostIndexed completes on an empty Host", async () => {
+  const { state, host } = await load();
+  request.mockResolvedValue([]);
+  const listener = vi.fn();
+  const stop = state.subscribeLocalHost(listener);
+  try {
+    expect(host.localHostIndexed()).toBe(false);
+    await host.whenLocalHostIndexed();
+    expect(host.localHostIndexed()).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(1);
+  } finally {
+    stop();
+  }
+});
