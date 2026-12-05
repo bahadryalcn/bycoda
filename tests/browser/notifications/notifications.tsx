@@ -96,6 +96,7 @@ if (!params.has("toasts") && !localStorage.getItem(NOTIFICATION_HISTORY_KEY)) {
           ] as const
         )[index % 8],
         occurredAt: Date.UTC(2026, 9, 18, 1, 27) - index * 3600000,
+        ...(index === 1 ? { count: 2, earlier: [Date.UTC(2026, 9, 17, 23, 27)] } : {}),
       })),
     ),
   );
