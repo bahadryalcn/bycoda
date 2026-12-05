@@ -4,6 +4,7 @@ import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { FAILURE_GRACE_MS, FAILURE_RETRY_DELAYS_MS } from "../../../shared/ui/reportFailure";
 import { classifyCommandFailure } from "./remoteCommandRetry";
 import {
+  canAwaitReadConfirmation,
   isHostRestartFailure,
   isTransientTransportError,
   presentRemoteError,
@@ -36,6 +37,8 @@ type ReadFailureOptions = {
   graceMs?: number;
   /** A self-recovering read may fail with a domain error as well as a transport error. */
   defer?: boolean;
+  /** A live background source can confirm or clear an unclassified error independently. */
+  backgroundRead?: boolean;
   /** Keep the interruption active when a caller clears its error during a new read. */
   loading?: boolean;
   /** Change when the data owner or read target changes. */
@@ -50,12 +53,14 @@ export function useGracedFailure({
   retry,
   graceMs,
   defer = false,
+  backgroundRead = false,
   loading = false,
   scope,
 }: ReadFailureOptions): { visibleError?: string; pending: boolean } {
   const transient = !!error && (defer || classifyFailureLifetime(error) === "transient");
   const restart = transient && isHostRestartFailure(error);
-  const permanent = !!error && !transient;
+  const waiting = transient || (!!error && backgroundRead && canAwaitReadConfirmation(error));
+  const permanent = !!error && !waiting;
   const retryLatest = useStableCallback(retry);
   const [recorded, setRecorded] = useState<Episode>();
   const [expired, setExpired] = useState<Episode>();
@@ -67,12 +72,12 @@ export function useGracedFailure({
   const episode = recorded && Object.is(recorded.scope, scope) ? recorded : undefined;
   const attempts = progress?.episode === episode ? (progress?.attempts ?? 0) : 0;
   const running = progress?.episode === episode && progress?.running === true;
-  const active = transient || (!permanent && !!episode && (loading || running));
+  const active = waiting || (!permanent && !!episode && (loading || running));
   const delay =
     graceMs ?? ((episode?.restart ?? restart) ? DECLARED_RESTART_GRACE_MS : FAILURE_GRACE_MS);
 
   // Capture the first failure while deriving the view for the current read owner.
-  if (transient && !episode) setRecorded({ scope, error, restart });
+  if (waiting && !episode) setRecorded({ scope, error, restart });
   if (!active && recorded) {
     setRecorded(undefined);
     setExpired(undefined);

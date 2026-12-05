@@ -15,6 +15,45 @@ import {
   useSessionLifecycleView,
 } from "../model/sessionLifecycleClient";
 
+/** Toggles settled state for a session on this computer's Host through the shared lifecycle owner. */
+export async function toggleLocalSessionSettle({
+  session,
+  running,
+  settled,
+  machineId,
+  t,
+}: {
+  session: Pick<SessionSummary, "id" | "lastActivityAt"> & { cwd?: string };
+  running: boolean;
+  settled: boolean;
+  machineId?: string;
+  t: ReturnType<typeof useT>;
+}): Promise<void> {
+  if (session.cwd && isProjectLocked(session.cwd)) return;
+  const target =
+    machineId ?? (await invoke<{ id: string } | null>("local_host_connect").catch(() => null))?.id;
+  if (!target) {
+    toast.show({
+      tone: "warning",
+      message: t("The local Host is unavailable. Reconnect and retry."),
+    });
+    return;
+  }
+  const client = sessionLifecycleClient(target, true, () => {
+    if (session.cwd && isProjectLocked(session.cwd)) throw new Error("Project is locked.");
+  });
+  const request = settled ? client.unsettle(session.id) : client.settle(session.id, running);
+  await request.then(setSessionLifecycle).catch((cause: unknown) => {
+    toast.show({
+      tone: "danger",
+      message:
+        cause instanceof Error
+          ? presentRemoteError(cause, { explicit: true })
+          : t("Could not update the session."),
+    });
+  });
+}
+
 export function useSessionSettleCommand(
   session: Pick<SessionSummary, "id" | "lastActivityAt"> & { cwd?: string },
   running = false,
@@ -28,32 +67,7 @@ export function useSessionSettleCommand(
     available: Boolean(machineId && supported),
     settled,
     label: view?.state === "settling" ? t("Cancel settle") : settled ? t("Un-settle") : t("Settle"),
-    run: async () => {
-      if (session.cwd && isProjectLocked(session.cwd)) return;
-      const target =
-        machineId ??
-        (await invoke<{ id: string } | null>("local_host_connect").catch(() => null))?.id;
-      if (!target) {
-        toast.show({
-          tone: "warning",
-          message: t("The local Host is unavailable. Reconnect and retry."),
-        });
-        return;
-      }
-      const client = sessionLifecycleClient(target, true, () => {
-        if (session.cwd && isProjectLocked(session.cwd)) throw new Error("Project is locked.");
-      });
-      const request = settled ? client.unsettle(session.id) : client.settle(session.id, running);
-      await request.then(setSessionLifecycle).catch((cause: unknown) => {
-        toast.show({
-          tone: "danger",
-          message:
-            cause instanceof Error
-              ? presentRemoteError(cause, { explicit: true })
-              : t("Could not update the session."),
-        });
-      });
-    },
+    run: async () => toggleLocalSessionSettle({ session, running, settled, machineId, t }),
   };
 }
 

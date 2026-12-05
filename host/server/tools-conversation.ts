@@ -68,6 +68,7 @@ import {
 import { isWorkspaceConversationTool } from "../conversation/conversation-workspace-tools";
 import { isHeadlessConversationTool } from "../headless/headless-tools";
 import { openDevServerBrowser } from "../dev-servers/dev-server-browser";
+import { listRunningBackgroundCommands } from "../dev-servers/running-background-commands";
 import {
   RUNTIME_LOG_CONVERSATION_ACTIONS,
   callRuntimeLogAction,
@@ -884,16 +885,32 @@ export async function dispatchConversationTools(
       } else if (action.startsWith("devServers.")) {
         const projects = [{ id: project.id, name: project.name, path: project.cwd }];
         if (action === "devServers.list") {
+          const allProjects = args.allProjects === true;
+          const targetProjects = allProjects
+            ? (await visibleProjects.list(0, 1000)).items.map((item) => ({
+                id: item.projectId,
+                name: item.name,
+                path: item.cwd,
+              }))
+            : projects;
+          const allowedIds = new Set(targetProjects.map((item) => item.id));
           const list = (await dependencies.devServers.handle(
             action,
-            { projectId, refresh: args.refresh },
-            projects,
+            { ...(allProjects ? {} : { projectId }), refresh: args.refresh },
+            targetProjects,
           )) as {
             servers: { projectId?: string }[];
           };
+          const backgroundCommands = await listRunningBackgroundCommands(
+            dependencies.engine.store,
+            targetProjects,
+          );
           request.result = {
             ...list,
-            servers: list.servers.filter((server) => server.projectId === projectId),
+            servers: list.servers.filter(
+              (server) => !!server.projectId && allowedIds.has(server.projectId),
+            ),
+            backgroundCommands,
           };
         } else {
           let details: DevServerDetails | undefined;

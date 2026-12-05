@@ -63,8 +63,8 @@ it("opens a bounded tail then reconstructs every block in order", () => {
   expect(
     blocks.every(
       (block) =>
-        block.remoteContent?.bytes ===
-        Buffer.byteLength(JSON.stringify(value.session.blocks[Number(block.id)])),
+        block.remoteContent === undefined &&
+        block.text === value.session.blocks[Number(block.id)]!.text,
     ),
   ).toBe(true);
   expect(initial.value.history).toEqual({
@@ -74,6 +74,127 @@ it("opens a bounded tail then reconstructs every block in order", () => {
   });
   expect(Buffer.byteLength(JSON.stringify(initial.value))).toBeLessThanOrEqual(1024 * 1024);
   expect(() => transcriptPage(value, 5, 2)).toThrow("changed");
+});
+
+it("sends whole long chat text and attachment/image metadata unmarked, while keeping page budgets under 1 MiB", () => {
+  const longAssistant: Block = {
+    id: "long-assistant",
+    role: "assistant",
+    text: "paragraph ".repeat(40_000), // ~400 KB, well past the old 32 KiB cap
+  };
+  const longSystem: Block = {
+    id: "long-system",
+    role: "system",
+    text: "notice ".repeat(20_000),
+  };
+  const attachmentOnly: Block = {
+    id: "attach-only",
+    role: "user",
+    text: "",
+    attachments: [
+      {
+        id: "00000000-0000-4000-8000-000000000001",
+        name: "photo.png",
+        mimeType: "image/png",
+        kind: "image",
+        size: 1_500_000,
+        path: "C:/files/photo.png",
+        data: "A".repeat(1_500_000),
+        previewUrl: "blob:preview",
+      },
+    ],
+  };
+  const generatedImage: Block = {
+    id: "gen-image",
+    role: "image",
+    text: "",
+    image: {
+      path: "C:/out/pic.png",
+      name: "pic.png",
+      mimeType: "image/png",
+      size: 1_200_000,
+      data: "B".repeat(1_200_000),
+    },
+  };
+  const largeToolDetail: Block = {
+    id: "tool-detail",
+    role: "tool",
+    text: "pytest",
+    tool: { callId: "c1", kind: "execute", status: "completed", detail: "ok\n".repeat(40_000) },
+  };
+  const largeToolDiff: Block = {
+    id: "tool-diff",
+    role: "tool",
+    text: "Edit file",
+    tool: {
+      callId: "c2",
+      kind: "edit",
+      status: "completed",
+      preview: {
+        kind: "write",
+        lines: Array.from({ length: 2_000 }, (_, i) => ({
+          kind: "add" as const,
+          text: `added line ${i} ${"z".repeat(60)}`,
+        })),
+      },
+    },
+  };
+
+  expect(previewBlock(longAssistant, 1)).toEqual(longAssistant);
+  expect(previewBlock(longSystem, 1)).toEqual(longSystem);
+
+  const wireAttachment = previewBlock(attachmentOnly, 1);
+  expect(wireAttachment.remoteContent).toBeUndefined();
+  expect(wireAttachment.attachments?.[0]).toEqual({
+    id: "00000000-0000-4000-8000-000000000001",
+    name: "photo.png",
+    mimeType: "image/png",
+    kind: "image",
+    size: 1_500_000,
+  });
+
+  const wireImage = previewBlock(generatedImage, 1);
+  expect(wireImage.remoteContent).toBeUndefined();
+  expect(wireImage.image).toEqual({
+    path: "C:/out/pic.png",
+    name: "pic.png",
+    mimeType: "image/png",
+    size: 1_200_000,
+  });
+
+  const wireDetail = previewBlock(largeToolDetail, 2);
+  expect(wireDetail.remoteContent).toEqual({
+    revision: 2,
+    bytes: Buffer.byteLength(JSON.stringify(largeToolDetail)),
+  });
+  expect(wireDetail.tool?.outputTruncated).toBe(true);
+  expect(Buffer.byteLength(JSON.stringify(wireDetail))).toBeLessThan(64 * 1024);
+
+  const wireDiff = previewBlock(largeToolDiff, 2);
+  expect(wireDiff.remoteContent).toEqual({
+    revision: 2,
+    bytes: Buffer.byteLength(JSON.stringify(largeToolDiff)),
+  });
+  expect(Buffer.byteLength(JSON.stringify(wireDiff))).toBeLessThan(64 * 1024);
+
+  // When a single near-1 MiB message plus rewindHistory would exceed the 1 MiB page budget,
+  // the page falls back to shrinking that block instead of failing.
+  const tightPageSession = {
+    ...snapshot(),
+    session: {
+      id: "tight",
+      blocks: [{ id: "almost-1m", role: "assistant" as const, text: "x".repeat(950_000) }],
+      rewindHistory: Array.from({ length: 20 }, (_, i) => ({
+        id: `rw-${i}`,
+        createdAt: i,
+        fromBlockId: `b-${i}`,
+        blocks: [{ id: `b-${i}`, role: "assistant" as const, text: "r".repeat(8_000) }],
+      })),
+    },
+  } as HostSession;
+  const tightPage = transcriptPage(tightPageSession);
+  expect(Buffer.byteLength(JSON.stringify(tightPage.value))).toBeLessThanOrEqual(1024 * 1024);
+  expect(tightPage.value.session.blocks[0]?.remoteContent).toMatchObject({ revision: 1 });
 });
 it("rejects page metadata that alone exceeds the bounded response budget", () => {
   const value = snapshot();
@@ -155,8 +276,15 @@ it("keeps who wrote a message in its preview, however long the text is", () => {
     title: "Child",
     reason: "completion" as const,
   };
-  const block: Block = { id: "u", role: "user", text: "x".repeat(350_000), author };
-  expect(previewBlock({ ...block, agentText: true }, 1)).toMatchObject({
+  const medium: Block = { id: "u", role: "user", text: "x".repeat(350_000), author };
+  expect(previewBlock({ ...medium, agentText: true }, 1)).toMatchObject({
+    author,
+    agentText: true,
+    text: medium.text,
+  });
+  expect(previewBlock({ ...medium, agentText: true }, 1).remoteContent).toBeUndefined();
+  const pathological: Block = { id: "u-big", role: "user", text: "x".repeat(1_200_000), author };
+  expect(previewBlock({ ...pathological, agentText: true }, 1)).toMatchObject({
     author,
     agentText: true,
     remoteContent: { revision: 1 },
@@ -168,13 +296,17 @@ it("preserves durable stopped-turn markers in bounded block previews", () => {
     {
       id: "stopped",
       role: "user",
-      text: "x".repeat(200_000),
+      text: "x".repeat(1_200_000),
       turnOutcome: "stopped",
       turnStoppedAt: 1234,
     },
     4,
   );
-  expect(preview).toMatchObject({ turnOutcome: "stopped", turnStoppedAt: 1234 });
+  expect(preview).toMatchObject({
+    turnOutcome: "stopped",
+    turnStoppedAt: 1234,
+    remoteContent: { revision: 4 },
+  });
   expect(Buffer.byteLength(JSON.stringify(preview))).toBeLessThan(64 * 1024);
 });
 
@@ -431,7 +563,7 @@ describe("digests", () => {
       if (wire.remoteContent) expect(wire.remoteContent.digest).toBe(blockDigest(block));
     }
     const marked = fullBlocks().filter((block) => previewBlock(block, 1).remoteContent);
-    expect(marked.map((block) => block.id)).toEqual(["files", "long", "tool", "image"]);
+    expect(marked.map((block) => block.id)).toEqual(["tool"]);
   });
 
   it("does not depend on what a machine keeps locally", () => {
@@ -454,7 +586,7 @@ describe("digests", () => {
   });
 
   it("is absent unless asked for", () => {
-    const wire = previewBlock(fullBlocks()[1]!, 3);
+    const wire = previewBlock(fullBlocks()[3]!, 3);
     expect(wire.remoteContent).toEqual({ revision: 3, bytes: expect.any(Number) });
     const value = { ...snapshot(), session: { ...snapshot().session, blocks: fullBlocks() } };
     expect(previewSession(value as HostSession)).not.toHaveProperty("head");

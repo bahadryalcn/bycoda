@@ -26,6 +26,8 @@ export type ModelSource = {
   implicitAccount?(harness: HarnessId): string | undefined;
   /** Present only for non-local sources; local sources use global stores. */
   id?: string;
+  /** Human-readable name of a non-local source (for example, the remote host's label). */
+  label?: string;
   modelsFor(harness: HarnessId): AgentModel[];
   resolve(harness: HarnessId, id?: string): AgentModel;
   find(id: string): AgentModel | undefined;

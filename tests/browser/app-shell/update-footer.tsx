@@ -223,7 +223,7 @@ function UpdateFixture() {
         <VoiceLauncher
           ref={null}
           visual="orb"
-          name={params.get("name") ?? "Arif"}
+          name={params.get("name") ?? "Emir"}
           avatar={undefined}
           state="off"
           wakeControls={

@@ -77,6 +77,8 @@ export function createHttpRuntime(
     | "lifecycle"
     | "controls"
     | "bulkHandler"
+    | "transcriptImageHandler"
+    | "transcriptImageGrants"
     | "mobilePairing"
     | "mobileIngressSecret"
     | "social"
@@ -300,6 +302,7 @@ export function createHttpRuntime(
       let voiceToolFailure: ReturnType<typeof failureFields> | undefined;
       try {
         if (await dependencies.bulkHandler(request, response)) return;
+        if (await dependencies.transcriptImageHandler(request, response)) return;
         if (await dependencies.mobilePairing.handle(request, response)) return;
         // Desktop native HTTP supplies credentials. This endpoint intentionally
         // accepts no browser origin and provides no permissive CORS escape hatch.

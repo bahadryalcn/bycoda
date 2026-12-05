@@ -159,8 +159,11 @@ it("reads the exact local Host worker through bounded preview pages without moun
 });
 
 it("offers retry after an initial read error without changing session ownership", async () => {
+  vi.useFakeTimers();
   mocks.load.mockRejectedValueOnce(new Error("Disconnected"));
   await render();
+  expect(view.error).toBeUndefined();
+  await advance(3_000);
   expect(view.error).toBe("Disconnected");
   expect(view.session.blocks).toEqual([]);
   await act(async () => view.retry());

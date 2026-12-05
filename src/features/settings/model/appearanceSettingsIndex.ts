@@ -147,8 +147,7 @@ export const APPEARANCE_SETTINGS_INDEX: SettingsEntry[] = [
     get label() {
       return t("Interface font");
     },
-    keywords:
-      "typography typeface font family pairing Inter Geist Plex Atkinson Lexend Segoe Arial Verdana",
+    keywords: "typography typeface font family installed system Segoe Arial Verdana",
   },
   {
     id: "code-ligatures",

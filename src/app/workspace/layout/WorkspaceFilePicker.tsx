@@ -15,6 +15,7 @@ import {
   canStopHarnessBackgroundWork,
   stopHarnessBackgroundWork,
 } from "../../../integrations/harness";
+import { stopAdoptedBackgroundWork } from "../../../features/connections/model/adoptedSessionCommands";
 import { sessionHasBackgroundWork } from "../../../features/sessions/model/backgroundStop";
 import { reconnectRemoteMachine } from "../../../features/connections/model/remoteReconnect";
 import { remoteProjectFor } from "../../../features/connections/model/remoteProjects";
@@ -81,7 +82,9 @@ function WorkspaceFilePickerComponent({
         else if (id === "open-automations") actions.current.onOpenAutomations();
         else if (id === "open-recovery") onOpenRecovery?.();
         else if (id === "stop-background" && active) {
-          void stopHarnessBackgroundWork(active.harness, active.id).catch(console.error);
+          void stopAdoptedBackgroundWork(active.id)
+            .catch(() => stopHarnessBackgroundWork(active.harness, active.id))
+            .catch(console.error);
         } else if (id === "reconnect-remote") {
           const remote = remoteProjectFor(filesCwd);
           if (remote)

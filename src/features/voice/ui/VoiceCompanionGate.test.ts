@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ stop: vi.fn(), start: vi.fn() }));
 const host = vi.hoisted(() => ({
-  profile: { name: "Arif", setupComplete: true, voiceSetupComplete: true },
+  profile: { name: "Emir", setupComplete: true, voiceSetupComplete: true },
   request: vi.fn(async () => ({ ok: true })),
 }));
 vi.mock("../../assistant/model/assistantClient", () => ({

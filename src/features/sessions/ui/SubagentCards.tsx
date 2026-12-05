@@ -4,6 +4,8 @@ import { useStableCallback } from "../../../shared/hooks/useStableCallback";
 import { useLocale, useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
 import { Disclosure } from "../../../shared/ui/Disclosure";
+import { InlineError } from "../../../shared/ui/InlineError";
+import { LoadingText } from "../../../shared/ui/LoadingText";
 import { surfaceAttributes } from "../../../shared/ui/Surface";
 import { Check, ExternalLink, Square } from "../../../shared/ui/icons";
 import { blockLifecycle } from "../model/activityDock";
@@ -23,6 +25,7 @@ import {
 } from "../model/transcriptActivity";
 import { requestViewDelegated, retryDelegated, stopDelegated } from "./delegatedFocus";
 import { useStopRequests } from "./useStopRequests";
+import { useRemoteBlockLoad } from "./useRemoteBlockLoad";
 import { ActivityPhases } from "./AgentTranscriptActivity";
 import { blockForStep } from "../model/agentStepBlocks";
 import { SubagentRetryButton } from "./SubagentRetryButton";
@@ -418,6 +421,12 @@ function SubagentPanel({
     delegated?.subtitle && delegated.subtitle !== name ? delegated.subtitle : undefined;
   const state = toolCallState(block);
   const active = live && state === "pending";
+  const {
+    remote,
+    status: remoteStatus,
+    canLoad: canLoadRemote,
+    retry: retryRemote,
+  } = useRemoteBlockLoad(block, { active: open });
   const runSteps = block.agentRun?.steps;
   const steps = runSteps ?? [];
   // The run's trail as transcript blocks, so the panel groups it the way the
@@ -533,6 +542,25 @@ function SubagentPanel({
          * another, and the inner one can never reach its own last row.
          */
         <div className="flex min-w-0 flex-col pb-1">
+          {remote ? (
+            remoteStatus === "pending" ? (
+              <div className="ps-5 pb-1">
+                <LoadingText delay={false}>{t("Loading full output…")}</LoadingText>
+              </div>
+            ) : remoteStatus === "failed" ? (
+              <div className="ps-5 pb-1">
+                <InlineError
+                  retry={
+                    canLoadRemote
+                      ? { onRetry: retryRemote, label: t("Retry"), pending: false }
+                      : undefined
+                  }
+                >
+                  {t("Could not load the full output.")}
+                </InlineError>
+              </div>
+            ) : null
+          ) : null}
           <ActivityPhases
             blocks={stepBlocks}
             cwd={cwd}

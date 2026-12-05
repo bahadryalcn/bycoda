@@ -10,10 +10,13 @@ layout, word wrap and streaming text controls are in **Layout**.
 
 ## Typography
 
-Use **Settings > Appearance > Typography** to try a font pairing or choose fonts
-separately for the interface, code and terminal. Each section previews its own
-settings. The terminal can follow the code font or use a separate family. Bundled
-families work offline and appear alongside the available system fonts.
+Use **Settings > Appearance > Typography** to choose fonts separately for the
+interface, code and terminal. Each section previews its own settings. The pickers
+list the fonts installed on your computer (code and terminal show only fixed-width
+fonts), and **System default** keeps the platform font. You can also type the name
+of an installed font. bycoda bundles no fonts; to use a new family, install it in
+your operating system first. The terminal can follow the code font or use a
+separate family.
 
 ## Custom chat backgrounds
 
@@ -692,17 +695,24 @@ tabs or consume its recovery state. If storage cannot load, the startup retry
 screen remains available.
 
 Click **All sessions** in the project rail to browse conversations across projects.
-The list opens with the last seven days of activity, newest first. **Filter sessions**
-changes the time range for all rows, including **Pinned** and **Settled**.
-**View** controls grouping and sort order. Group by project or status, or choose
-**No grouping**. Bycoda remembers the sort order, grouping and collapsed sections.
+The list opens across all time in Inbox order (**Pinned**, **Active** with actionable
+conversations first, **Working** for background-running or waiting conversations,
+**Snoozed** for upcoming reminders, and **Settled**). **Filter sessions** narrows by
+status, provider, or time range (**Today**, **Last 7 days**, **Last 30 days**, **All time**).
+Use the project-scope filter bar above the list to focus on one or more projects without
+leaving All sessions. **View** controls grouping (**No grouping**, **Project**, or
+**Status**) and sort order. Bycoda remembers the sort order, grouping, project scope and
+collapsed sections.
 
-Project groups show their icon once in the header and load conversations as you
-scroll. Each row shows its title and status. Hover or use the keyboard to reveal
-row actions and provider or machine icons. Within the selected time range, pinned
-conversations come first, followed by project groups and **No project**.
-The **Settled** shelf comes last. Pinning and settling update the same state used
-by each project's conversation list.
+Active conversations load without per-project scroll spinners; only the **Settled** shelf
+shows an initial 10-conversation tail with explicit **Show more** and **Show less**
+controls. Each row shows its title and status. Hover or use the keyboard to reveal row
+actions and provider or machine icons; middle-click a settleable row to settle or
+un-settle it, or hold **Alt** and press **1**–**9** to jump to the first nine visible
+conversations. In **Project** grouping, each project header shows its icon once and offers
+**+** to start a new conversation in that project, while working conversations remain in
+their project. Pinning and settling update the same state used by each project's
+conversation list.
 
 In a session folder's menu, the palette and custom color tint the folder card
 and its icon. Open **Icon** to pick a symbol or restore the default folder
@@ -716,8 +726,9 @@ projects while keeping the current conversation open. A refresh keeps the previo
 complete list visible until the new history has loaded; an error leaves that list
 available while retrying.
 Explorer and Changes follow that conversation's real project and
-execution worktree. **New session** in All sessions asks which project should own the
-new conversation. Search or choose a project, including the current one. Cancelling
+execution worktree. **New session** in All sessions starts directly in the scoped project
+when a single project is selected in the scope bar, or asks which project should own the
+new conversation otherwise. Search or choose a project, including the current one. Cancelling
 creates nothing. The new conversation uses the chosen project's defaults and selected
 checkout. Choosing the current project keeps All sessions open. Choosing another
 project opens its **Sessions** list. Choose **No project** to start a conversation
@@ -730,7 +741,7 @@ sections and groups closed. Older projectless conversations keep the folder
 configured under **Settings → General**. Choosing a project from the rail returns
 to its own conversation list. The
 combined list does not make unrelated repositories share Git operations. The time
-filter can also narrow this window to Today. Clear restores Last 7 days. The list uses
+filter can narrow the list to Today, Last 7 days, or Last 30 days; Clear restores All time. The list uses
 current remote project results when available and shows a coverage note when a
 remote project cannot supply current results. Right-click a row or press
 **Shift+F10** to open its actions. **Archive** and **Delete** use the conversation's
@@ -996,8 +1007,11 @@ interruptions retry quietly while loaded conversations, files and Git data remai
 available. A longer interruption shows the shared recovery controls in that notice;
 panes, rows and fields do not repeat the same connection error or their own retry
 while it is shown. Dismiss a transient outage notice for its current episode; it returns if the machine recovers and later disconnects again. Dismissal changes presentation only. Content that has never loaded remains unverified, not empty.
-Authentication, identity and compatibility problems appear immediately; turning
+Authentication, identity and compatibility problems appear immediately. Turning
 automatic reconnection off also makes the recovery control available immediately.
+Opening a conversation restores its cached model list while the Host checks for current
+provider errors. The app waits three seconds before announcing an unconfirmed background
+read failure or stale conversation preview. A quick recovery leaves no notice in history.
 Independent service, storage and operation errors retain their own feedback and
 retry controls. Notification timing does not change sending permissions or replay
 messages and commands.

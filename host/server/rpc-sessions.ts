@@ -60,6 +60,7 @@ export async function handleSessionsRpc(
     | "sessionReminders"
     | "sessionQueueService"
     | "attachmentOwnership"
+    | "transcriptImageGrants"
     | "readSessionView"
     | "bindQuestionUpload"
     | "scopedDesktopCall"
@@ -705,6 +706,11 @@ export async function handleSessionsRpc(
         dependencies.engine.store,
         request.params,
         (sessionId) => dependencies.sessionService.attachmentView(sessionId, request.domainContext),
+        (info) =>
+          dependencies.transcriptImageGrants?.issue({
+            ...info,
+            principalId: request.tokenHash,
+          }),
       );
       break;
     case "events.read": {

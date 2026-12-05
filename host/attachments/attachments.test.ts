@@ -262,6 +262,35 @@ it("reads a file outside every project only when the conversation names it", asy
     readAttachmentChunk(store, { sessionId: "owner", path: directory, offset: 0 }),
   ).rejects.toThrow("Not a file");
 });
+
+it("pins a referenced image stream to the file inspected by the Host", async () => {
+  const { store, directory } = fixture();
+  const path = join(directory, "shot.jpg");
+  writeFileSync(path, Buffer.from([0xff, 0xd8, 0xff, 0xe0]));
+  vi.spyOn(store, "session").mockReturnValue({
+    session: { blocks: [{ role: "assistant", text: `Saved ${path}` }] },
+  } as unknown as ReturnType<HostStore["session"]>);
+  const request = { sessionId: "owner", path, offset: 0, imagePreview: true };
+  const info = await readAttachmentChunk(store, request);
+  expect(info).toMatchObject({ size: 4, mimeType: "image/jpeg", version: expect.any(String) });
+  const range = {
+    ...request,
+    version: "version" in info ? info.version : undefined,
+    offset: 1,
+    length: 2,
+  };
+  await expect(readAttachmentChunk(store, range)).resolves.toMatchObject({
+    offset: 1,
+    length: 2,
+    data: "2P8=",
+  });
+  writeFileSync(path, Buffer.from([0xff, 0xd8, 0xff, 0xe1, 0x00]));
+  await expect(readAttachmentChunk(store, range)).rejects.toThrow(
+    "The image changed during preview",
+  );
+  writeFileSync(path, "<html>Not an image</html>");
+  await expect(readAttachmentChunk(store, request)).rejects.toThrow("Unsupported image data");
+});
 it("matches a named Windows path whatever its separators", () => {
   const blocks = [
     { id: "t", role: "tool", text: "", tool: { detail: "Saved C:\\Users\\me\\shot.png\nDone" } },

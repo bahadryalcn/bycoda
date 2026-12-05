@@ -36,32 +36,32 @@ export function FileReferenceStatus({
 export function FileReferenceBody({
   name,
   isDir,
+  line,
   children,
 }: {
   /** File or folder name the icon is chosen by. */
   name: string;
   isDir: boolean;
+  /** Target line number from the link href when the label omits `:line` / `#Lline`. */
+  line?: number;
   children: ReactNode;
 }) {
   const parts = Children.toArray(children);
   const text = parts.every((part) => typeof part === "string") ? parts.join("") : undefined;
   const split = text === undefined ? undefined : splitFileLocation(text);
+  const location = split?.location ?? (line && line > 0 ? `L${line}` : undefined);
   return (
     <>
       <span aria-hidden="true" className="file-ref-icon">
         <FileTypeIcon name={name} isDir={isDir} size="sm" />
       </span>
-      {split?.location ? (
-        <>
-          <span className="file-ref-label">{split.name}</span>
-          <span className="file-ref-location">
-            <span aria-hidden="true">{"· "}</span>
-            {split.location}
-          </span>
-        </>
-      ) : (
-        <span className="file-ref-label">{children}</span>
-      )}
+      <span className="file-ref-label">{split?.location ? split.name : children}</span>
+      {location ? (
+        <span className="file-ref-location">
+          <span aria-hidden="true">{"· "}</span>
+          {location}
+        </span>
+      ) : null}
     </>
   );
 }

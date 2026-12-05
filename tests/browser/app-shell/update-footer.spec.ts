@@ -81,7 +81,7 @@ test.beforeEach(async ({ page }) => {
               return {
                 revision: 1,
                 sourceToken: "fixture-presence",
-                status: { state: "present", setupComplete: true, assistantName: "Arif" },
+                status: { state: "present", setupComplete: true, assistantName: "Emir" },
                 pending: false,
                 statusError: false,
                 writeError: false,
@@ -307,7 +307,7 @@ test("installed update stays on one row with a corner dismiss action", async ({ 
   const notice = footer.getByRole("button", { name: `What's new in ${appVersion}`, exact: true });
   const dismiss = footer.getByRole("button", { name: "Dismiss update notification" });
   const settings = footer.getByRole("button", { name: "Settings", exact: true });
-  const voice = footer.getByRole("button", { name: "Talk to Arif", exact: true });
+  const voice = footer.getByRole("button", { name: "Talk to Emir", exact: true });
   const notifications = footer.getByRole("button", { name: "Notifications", exact: true });
   await expect(notice).toBeVisible();
   await expect(dismiss).toBeVisible();
@@ -368,7 +368,7 @@ test("compact account rail preserves its width, standard targets and action orde
   await page.goto(`${route}?account&compact`);
   const rail = page.locator("[data-account-fixture-rail]");
   const footer = rail.locator("[data-sidebar-account-footer]");
-  await expect(footer.getByRole("button", { name: "Talk to Arif", exact: true })).toBeVisible();
+  await expect(footer.getByRole("button", { name: "Talk to Emir", exact: true })).toBeVisible();
   await expect(footer.locator("[data-account-menu-trigger]")).toBeVisible();
   expect((await rail.boundingBox())!.width).toBe(56);
   const top = rail.getByRole("navigation", { name: "Workspace tools" });
@@ -384,7 +384,7 @@ test("compact account rail preserves its width, standard targets and action orde
     .getByRole("button", { includeHidden: true })
     .evaluateAll((buttons) => buttons.map((button) => button.getAttribute("aria-label")));
   expect(order).toEqual([
-    "Talk to Arif",
+    "Talk to Emir",
     `Update to ${nextVersion}`,
     "Settings",
     expect.stringMatching(/^Account: Guest\./),
@@ -407,7 +407,7 @@ test("footer update and assistant share the idle Settings surface", async ({ pag
   for (const compact of [false, true]) {
     await page.goto(`${route}?account${compact ? "&compact" : ""}`);
     const footer = page.locator("[data-sidebar-account-footer]");
-    const assistant = footer.getByRole("button", { name: "Talk to Arif", exact: true });
+    const assistant = footer.getByRole("button", { name: "Talk to Emir", exact: true });
     const update = footer.getByRole("button", { name: `Update to ${nextVersion}`, exact: true });
     const settings = footer.getByRole("button", { name: "Settings", exact: true });
     await expect(assistant).toBeVisible();
@@ -638,7 +638,7 @@ test("captures account rail and footer in both themes and widths", async ({ page
   );
   for (const compact of [true, false]) {
     await page.goto(`${route}?account${compact ? "&compact" : ""}`);
-    await expect(page.getByRole("button", { name: "Talk to Arif", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Talk to Emir", exact: true })).toBeVisible();
     await expect(page.locator("[data-account-menu-trigger]")).toBeVisible();
     for (const theme of ["light", "dark"]) {
       await page.evaluate(
@@ -662,7 +662,7 @@ test("captures account rail and footer in both themes and widths", async ({ page
 });
 
 test("narrow expanded footer retains every action with a long assistant name", async ({ page }) => {
-  const name = "ArifWithAnUnbrokenAssistantNameThatMustRemainInsideTheExistingSidebar";
+  const name = "EmirWithAnUnbrokenAssistantNameThatMustRemainInsideTheExistingSidebar";
   await page.goto(`${route}?account&narrow&name=${encodeURIComponent(name)}`);
   const rail = page.locator("[data-account-fixture-rail]");
   const footer = rail.locator("[data-sidebar-account-footer]");

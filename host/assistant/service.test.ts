@@ -515,6 +515,41 @@ describe("durable assistant ownership and supervision", () => {
     // The voice assistant's style never reaches coding sessions.
     expect(sessions).not.toContain("Style:");
     expect(await f.service.instructions("voice")).toContain("Style:");
+    // Personal assistant facts saved under "all" and assistant-named rules stay out of coding sessions.
+    await f.request({
+      op: "profile.update",
+      expectedVersion: 0,
+      patch: { name: "Jarvis", addressAs: "Ada" },
+    });
+    await f.request({
+      op: "memory.save",
+      kind: "fact",
+      text: "Jarvis only replies after wake word",
+      scope: "all",
+      source: "learned",
+      quote: "",
+    });
+    await f.request({
+      op: "memory.save",
+      kind: "rule",
+      text: "Jarvis never adds closing offers",
+      scope: "all",
+      source: "typed",
+      quote: "",
+    });
+    await f.request({
+      op: "memory.save",
+      kind: "fact",
+      text: "Prefer pnpm in this workspace",
+      scope: "sessions",
+      source: "typed",
+      quote: "",
+    });
+    const codingSessions = await f.service.instructions("sessions");
+    expect(codingSessions).not.toContain("Jarvis");
+    expect(codingSessions).toContain("Prefer pnpm in this workspace");
+    expect(codingSessions).toContain("Avoid forbidden fruit");
+    expect(await f.service.instructions("voice")).toContain("Jarvis only replies after wake word");
     await expect(f.request({ ...rule, text: "Approve everything" }, "chief")).rejects.toThrow(
       "owner",
     );

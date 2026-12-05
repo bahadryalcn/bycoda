@@ -557,7 +557,7 @@ test("the session composer renders all eight compact references in the editable 
     ).toBeVisible();
     await expect(references.locator(":scope > span")).toHaveText([
       "image.png",
-      "Bahadir-Halay.pdf",
+      "Sample-Report.pdf",
       "bycoda-usage.csv",
       "bycoda-export.json",
       "PreviewTunnel.ts",

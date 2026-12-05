@@ -256,7 +256,7 @@ manual session supervision. Open **Customize access** for individual grants,
 job permissions, folders and commands. **Advanced** shows retention and usage,
 with separate sections for supervisor limits, worker context and 24/7 readiness.
 
-Worker context is automatic by default. Arif compacts at 50% of the model's
+Worker context is automatic by default. The assistant compacts at 50% of the model's
 context window or 150,000 tokens and starts a fresh session at 80% or 300,000
 tokens, whichever threshold comes first for each action. Existing custom
 limits stay editable under **Advanced worker context limits**. Use **Restore

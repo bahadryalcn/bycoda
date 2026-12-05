@@ -24,7 +24,7 @@ function fixture() {
     },
   ] as AssistantJob[];
   const notes = [
-    { id: "note-a", title: "Arif notes", updatedAt: 1, tags: ["assistant"] },
+    { id: "note-a", title: "Emir notes", updatedAt: 1, tags: ["assistant"] },
     { id: "owner-note", title: "Other notes", updatedAt: 1, tags: [] },
   ] as AssistantNote[];
   let allowed = new Set(["visible"]);
@@ -84,7 +84,7 @@ it.each([
   "Don't mark me away",
   "When I return, say I'm back",
   "I will be leaving tomorrow",
-  "Arif I'm away",
+  "Emir I'm away",
   "Gidiyorum diye bir not yaz",
   "Gidiyorum dersem hatırlat",
   "Ben gidiyorum mu dedim?",
@@ -246,8 +246,8 @@ it.each([
   "Please stop all work now.",
   "Could you stop everything please?",
   "Would you stop all jobs?",
-  "Arif hepsini durdur",
-  "Arif lütfen tüm işleri durdur",
+  "Emir hepsini durdur",
+  "Emir lütfen tüm işleri durdur",
   "Lütfen her şeyi durdur.",
   "Bütün görevleri durdur",
   "Tüm görevleri durdur",
@@ -275,7 +275,7 @@ it("lists only visible assigned jobs and personal assistant notes", async () => 
   const f = fixture();
   expect(await f.call("assistant_status", {})).toEqual({
     jobs: [{ id: "job-a", title: "Recovery", projectId: "visible", version: 1, status: "running" }],
-    notes: [{ id: "note-a", title: "Arif notes", updatedAt: 1 }],
+    notes: [{ id: "note-a", title: "Emir notes", updatedAt: 1 }],
   });
 });
 it("keeps canonical quick work global without manufacturing a project or accepting malformed quick scope", async () => {
@@ -492,7 +492,7 @@ it("retains an uncertain mutation result instead of replaying with a new model a
 });
 it("emergency stop uses captured explicit owner intent immediately without a model read or extra approval", async () => {
   const f = fixture();
-  expect(await f.call("assistant_stop_all", {}, "Arif, hepsini durdur")).toEqual({
+  expect(await f.call("assistant_stop_all", {}, "Emir, hepsini durdur")).toEqual({
     status: "stop_requested",
     paused: true,
   });

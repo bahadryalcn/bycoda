@@ -1,8 +1,5 @@
 import type { ModelSetting } from "./models";
 
-/** Choices that fit one segmented row; longer speed tier lists use the surface's own list. */
-const SEGMENTED_MAX = 3;
-
 /** The provider's own setting counts as on, so an explicit "on" needs no choice of its own. */
 function isAutoCompact(setting: ModelSetting): boolean {
   const values = setting.options.map((option) => option.value);
@@ -17,12 +14,24 @@ function isAutoCompact(setting: ModelSetting): boolean {
 const isStandard = (value: string) => value === "false" || value === "default";
 
 /** Speed settings: the Fast toggle and provider service tiers. */
-function isSpeed(setting: ModelSetting): boolean {
+export function isSpeedSetting(setting: ModelSetting): boolean {
   return (
     (setting.id === "fast" && setting.kind === "toggle") ||
     ((setting.id === "fast" || setting.id === "serviceTier") &&
       setting.options.some((option) => isStandard(option.value)))
   );
+}
+
+export type SpeedTier = "slow" | "standard" | "fast" | "ultrafast";
+
+/** The speed a choice of a speed setting stands for, so every tier can show its own icon. */
+export function speedTier(setting: ModelSetting, value: string): SpeedTier | undefined {
+  if (!isSpeedSetting(setting)) return undefined;
+  if (isStandard(value)) return "standard";
+  if (value === "true" || value === "fast" || value === "priority") return "fast";
+  if (value === "ultrafast") return "ultrafast";
+  if (value === "flex") return "slow";
+  return undefined;
 }
 
 /** Speed reads Standard / Fast whatever the catalog calls it. */
@@ -45,7 +54,7 @@ export function runSetting(setting: ModelSetting): ModelSetting {
         { value: "off", label: "Off" },
       ],
     };
-  if (!isSpeed(setting)) return setting;
+  if (!isSpeedSetting(setting)) return setting;
   return {
     ...setting,
     kind: "select",
@@ -61,12 +70,9 @@ export function runSettingValue(setting: ModelSetting, value: string): string {
   return isAutoCompact(setting) ? (value === "off" ? "off" : "default") : value;
 }
 
-/** Whether the setting is edited with the shared segmented control. */
-export function isSegmentedRunSetting(setting: ModelSetting): boolean {
-  return (
-    isAutoCompact(setting) ||
-    (isSpeed(setting) && runSetting(setting).options.length <= SEGMENTED_MAX)
-  );
+/** Whether every surface edits the setting with the shared run choice (`RunChoiceControl`). */
+export function isRunChoiceSetting(setting: ModelSetting): boolean {
+  return isAutoCompact(setting) || isSpeedSetting(setting);
 }
 
 const WINDOW_STEP = 50_000;

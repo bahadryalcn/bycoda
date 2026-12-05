@@ -17,12 +17,16 @@ const CATALOG_CHANGE = "bycoda:notification-projects-change";
 let catalogValue: string | null | undefined;
 let catalog: NotificationProject[] = [];
 
+function localProjectId(path: string): string {
+  return `local:${pathKey(path)}`;
+}
+
 function localNotificationProject(
   path: string,
   labels: Record<string, string>,
 ): NotificationProject {
   return {
-    id: `local:${pathKey(path)}`,
+    id: localProjectId(path),
     name: projectDisplayNameFrom(path, labels),
     detail: path,
     kind: "local",
@@ -179,7 +183,36 @@ export function subscribeNotificationProjects(listener: () => void): () => void 
 type NotificationWorkItem = Pick<InboxItem, "provider" | "repo" | "url"> &
   Partial<Pick<InboxItem, "projectPath" | "projectId" | "projectName" | "teamId" | "teamName">>;
 
+function localInboxPath(item: NotificationWorkItem): string | undefined {
+  if (item.provider === "jira" || item.provider === "linear") return;
+  return item.projectPath && looksLikeProject(item.projectPath) ? item.projectPath : undefined;
+}
+
+export function inboxNotificationProjectId(item: NotificationWorkItem): string {
+  const path = localInboxPath(item);
+  return path ? localProjectId(path) : providerNotificationProject(item).id;
+}
+
+function inboxProjectWithLabels(
+  item: NotificationWorkItem,
+  readLabels: typeof loadTabGroupLabels,
+): NotificationProject {
+  const path = localInboxPath(item);
+  if (path) return { ...localNotificationProject(path, readLabels()), kind: "repository" };
+  return providerNotificationProject(item);
+}
+
 export function inboxNotificationProject(item: NotificationWorkItem): NotificationProject {
+  return inboxProjectWithLabels(item, loadTabGroupLabels);
+}
+
+export function rememberInboxNotificationProjects(items: readonly NotificationWorkItem[]): void {
+  let labels: Record<string, string> | undefined;
+  const readLabels = () => (labels ??= loadTabGroupLabels());
+  rememberNotificationProjects(items.map((item) => inboxProjectWithLabels(item, readLabels)));
+}
+
+function providerNotificationProject(item: NotificationWorkItem): NotificationProject {
   if (item.provider === "jira") {
     let site = "unknown";
     try {
@@ -205,12 +238,6 @@ export function inboxNotificationProject(item: NotificationWorkItem): Notificati
       detail: `Linear · ${item.teamName || item.teamId || "Unknown team"}`,
       kind: "linear",
       paths: [],
-    };
-  }
-  if (item.projectPath && looksLikeProject(item.projectPath)) {
-    return {
-      ...localNotificationProject(item.projectPath, loadTabGroupLabels()),
-      kind: "repository",
     };
   }
   const remote = repositoryProject(item.url, item.repo);

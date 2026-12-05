@@ -11,7 +11,7 @@ import { delegationPickerOption, delegationPickerOptions } from "./DelegationSet
 
 /**
  * The models of a custom delegation list, all visible: one row each with the provider icon, the
- * model, its account and a remove action, then an Add model picker that renders its rows like the
+ * model, its account and a remove action, led by an Add model picker that renders its rows like the
  * composer's model picker. `selected` holds option values in their saved order.
  */
 export function DelegationModelList({
@@ -42,6 +42,36 @@ export function DelegationModelList({
   const shown = selected.filter((value) => !unclear.has(value));
   return (
     <div className="flex w-full min-w-0 flex-col gap-1">
+      {/* Add leads the list, as in the model panel, so a long list never pushes it out of view. */}
+      <SearchableSelect
+        multiple
+        hideLabel
+        label={t("Add model")}
+        searchPlaceholder={t("Search models")}
+        value={shown}
+        disabled={disabled}
+        disabledReason={disabledReason}
+        align="end"
+        menuMinWidth={320}
+        menuMaxHeight={360}
+        options={delegationPickerOptions(setting, t).map((option) => ({
+          ...option,
+          disabled: option.disabled || (full && !selected.includes(option.value)),
+        }))}
+        onChange={(next) => onChange([...selected.filter((value) => unclear.has(value)), ...next])}
+        renderTrigger={({ props }) => (
+          <Button
+            {...props}
+            variant="outline"
+            size="sm"
+            shape="pill"
+            startIcon={<Plus className="icon-sm" aria-hidden />}
+            className="self-end"
+          >
+            {t("Add model")}
+          </Button>
+        )}
+      />
       {shown.length ? (
         <ul aria-label={label} className="flex min-w-0 flex-col">
           {shown.map((value) => {
@@ -92,34 +122,6 @@ export function DelegationModelList({
           })}
         </ul>
       ) : null}
-      <SearchableSelect
-        multiple
-        hideLabel
-        label={t("Add model")}
-        searchPlaceholder={t("Search models")}
-        value={shown}
-        disabled={disabled}
-        disabledReason={disabledReason}
-        align="end"
-        menuMinWidth={320}
-        menuMaxHeight={360}
-        options={delegationPickerOptions(setting, t).map((option) => ({
-          ...option,
-          disabled: option.disabled || (full && !selected.includes(option.value)),
-        }))}
-        onChange={(next) => onChange([...selected.filter((value) => unclear.has(value)), ...next])}
-        renderTrigger={({ props }) => (
-          <Button
-            {...props}
-            variant="ghost"
-            size="sm"
-            startIcon={<Plus className="icon-sm" aria-hidden />}
-            className="self-end"
-          >
-            {t("Add model")}
-          </Button>
-        )}
-      />
     </div>
   );
 }

@@ -26,7 +26,7 @@ const assistantHost = vi.hoisted(() => ({
   contexts: new Map<string, any>(),
   snapshot: {
     profile: {
-      name: "Arif",
+      name: "Emir",
       showTitle: true,
       setupComplete: true,
       voiceSetupComplete: true,
@@ -131,7 +131,7 @@ vi.mock("../../assistant/model/assistantClient", () => ({
     refresh: vi.fn(),
   }),
   assistantRequest: assistantHost.request,
-  assistantIdentity: () => ({ title: "Arif" }),
+  assistantIdentity: () => ({ title: "Emir" }),
 }));
 const presence = vi.hoisted(() => ({
   value: "active" as "active" | "idle" | "away" | "unknown",
@@ -773,7 +773,7 @@ it("persists the exact owner correction as a rule and waits longer without switc
 });
 it("routes an explicit emergency stop directly without handing it to a model or stopping a manual session", async () => {
   const { onSubmit, onStop } = await setup();
-  await speech("Arif hepsini durdur");
+  await speech("Emir hepsini durdur");
   expect(assistantHost.request).toHaveBeenCalledWith({ op: "pauseAll" }, "voice-host-original");
   expect(onSubmit).not.toHaveBeenCalled();
   expect(onStop).not.toHaveBeenCalled();
@@ -792,7 +792,7 @@ it("uses the configured Host identity without offering the retired persona setup
     [...document.body.querySelectorAll("button")].find((button) =>
       button.textContent?.includes("Skip customization"),
     );
-  expect(document.body.textContent).toContain("Arif");
+  expect(document.body.textContent).toContain("Emir");
   expect(document.body.textContent).not.toContain("Make the voice companion yours");
   expect(skip()).toBeUndefined();
 });
@@ -1281,7 +1281,7 @@ it("floats outside the app while the session and microphone stay in this window"
     expect(overlay.host?.detached).toBe(true);
     expect(overlay.host?.state).toMatchObject({
       status: "live",
-      title: "Arif · Alpha",
+      title: "Emir · Alpha",
       muted: false,
     });
     // Commands from the floating window act on the live session here.
@@ -4578,8 +4578,8 @@ it("applies only accepted owner availability and requires a fresh explicit nativ
     );
     await act(async () => {
       mock.realtime.captureTurn()();
-      mock.realtime.transcript("Arif, ben gidiyorum");
-      expect(mock.realtime.consumeOwnerTranscript("Arif, ben gidiyorum")).toBe(true);
+      mock.realtime.transcript("Emir, ben gidiyorum");
+      expect(mock.realtime.consumeOwnerTranscript("Emir, ben gidiyorum")).toBe(true);
     });
     expect(assistantHost.snapshot.presence.state).toBe("away");
     expect(page.textContent).toContain("Asleep");
@@ -4600,8 +4600,8 @@ it("applies only accepted owner availability and requires a fresh explicit nativ
     expect(assistantHost.snapshot.presence.state).toBe("away");
     await act(async () => {
       mock.realtime.captureTurn()();
-      mock.realtime.transcript("Arif geri döndüm");
-      expect(mock.realtime.consumeOwnerTranscript("Arif geri döndüm")).toBe(true);
+      mock.realtime.transcript("Emir geri döndüm");
+      expect(mock.realtime.consumeOwnerTranscript("Emir geri döndüm")).toBe(true);
     });
     expect(assistantHost.snapshot.presence.state).toBe("present");
     await act(async () => {

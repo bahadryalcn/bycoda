@@ -203,9 +203,17 @@ describe("runtimeModeToCodexConfig", () => {
     ).not.toHaveProperty("networkAccess");
   });
 
-  it("allows explicit escalation requests in full-access", () => {
+  it("uses granular approval policy in full-access to keep elicitations without escalation bloat", () => {
     expect(runtimeModeToCodexConfig("full-access")).toMatchObject({
-      approvalPolicy: "on-request",
+      approvalPolicy: {
+        granular: {
+          mcp_elicitations: true,
+          request_permissions: false,
+          rules: false,
+          sandbox_approval: false,
+          skill_approval: false,
+        },
+      },
       approvalsReviewer: "user",
       sandbox: "danger-full-access",
       sandboxPolicy: { type: "dangerFullAccess" },
@@ -1154,6 +1162,73 @@ describe("mapCodexNotification", () => {
     });
   });
 
+  it("maps Codex webSearch items with action URLs and sources", () => {
+    const mapped = mapCodexNotification("item/completed", {
+      item: {
+        id: "ws_1",
+        type: "webSearch",
+        status: "completed",
+        action: {
+          type: "openPage",
+          url: "https://www.unsplash.com/photos/dolomites",
+          title: "Dolomites Lake",
+        },
+        sources: [
+          { title: "Dolomites Guide", url: "https://example.com/dolomites" },
+          { title: "Bad", url: "javascript:alert(1)" },
+        ],
+      },
+    });
+    expect(mapped.events).toEqual([
+      {
+        type: "tool.updated",
+        callId: "ws_1",
+        title: "Find https://www.unsplash.com/photos/dolomites",
+        kind: "search",
+        status: "completed",
+        preview: {
+          kind: "search",
+          title: "webSearch",
+          query: "https://www.unsplash.com/photos/dolomites",
+          sources: [
+            {
+              title: "Dolomites Guide",
+              url: "https://example.com/dolomites",
+              domain: "example.com",
+            },
+            {
+              title: "Dolomites Lake",
+              url: "https://www.unsplash.com/photos/dolomites",
+              domain: "unsplash.com",
+            },
+          ],
+        },
+      },
+    ]);
+  });
+
+  it("extracts queries from Codex web_search action lists", () => {
+    const mapped = mapCodexNotification("item/started", {
+      item: {
+        id: "ws_2",
+        type: "web_search",
+        action: { type: "search", queries: ["dolomites mountain lake"] },
+      },
+    });
+    expect(mapped.events).toMatchObject([
+      {
+        type: "tool.started",
+        callId: "ws_2",
+        kind: "search",
+        preview: {
+          kind: "search",
+          title: "webSearch",
+          query: "dolomites mountain lake",
+        },
+      },
+    ]);
+  });
+
   it("ignores unknown methods", () => {
     expect(mapCodexNotification("future/unknown", { x: 1 }).events).toEqual([]);
   });
@@ -1394,9 +1469,118 @@ describe("mapCodexNotification thread/tokenUsage/updated", () => {
         inputTokens: 40_000,
         cacheReadTokens: 30_000,
         outputTokens: 2_000,
+        reasoningTokens: 500,
         cacheHitPercent: 75,
         cacheWriteTokens: 0,
       },
+    ]);
+  });
+
+  it("does not double-count cache writes in cacheHitPercent and recovers from counter resets", () => {
+    const state = {};
+    const first = mapCodexNotification(
+      "thread/tokenUsage/updated",
+      {
+        tokenUsage: {
+          last: {
+            inputTokens: 10_000,
+            cachedInputTokens: 6_000,
+            cacheWriteInputTokens: 2_000,
+            outputTokens: 500,
+            reasoningOutputTokens: 200,
+          },
+          total: {
+            inputTokens: 50_000,
+            cachedInputTokens: 30_000,
+            cacheWriteInputTokens: 8_000,
+            outputTokens: 2_500,
+            reasoningOutputTokens: 900,
+          },
+        },
+      },
+      state,
+    );
+    expect(first.events).toContainEqual({
+      type: "turn.metrics",
+      inputTokens: 10_000,
+      cacheReadTokens: 6_000,
+      cacheWriteTokens: 2_000,
+      outputTokens: 500,
+      reasoningTokens: 200,
+      cacheHitPercent: 60,
+    });
+    // Simulate counter reset where total drops below previous baseline.
+    const reset = mapCodexNotification(
+      "thread/tokenUsage/updated",
+      {
+        tokenUsage: {
+          last: {
+            inputTokens: 4_000,
+            cachedInputTokens: 2_000,
+            outputTokens: 300,
+            reasoningOutputTokens: 400,
+          },
+          total: {
+            inputTokens: 4_000,
+            cachedInputTokens: 2_000,
+            outputTokens: 300,
+            reasoningOutputTokens: 400,
+          },
+        },
+      },
+      state,
+    );
+    expect(reset.events).toContainEqual({
+      type: "turn.metrics",
+      inputTokens: 4_000,
+      cacheReadTokens: 2_000,
+      outputTokens: 300,
+      reasoningTokens: 300,
+      cacheHitPercent: 50,
+    });
+  });
+
+  it("builds structured additionalContext, summary auto, and steer owner preferences", () => {
+    const turn = buildTurnStartParams({
+      threadId: "t1",
+      cwd: "/repo/main",
+      runtimeMode: "auto",
+      model: "gpt-6.2-sol",
+      effort: "medium",
+      prompt: "Check status",
+      guidance: "Use bycoda tools.",
+      ownerInstructions: '{"language":"Turkish"}',
+      additionalDirs: ["/repo/mobile"],
+    });
+    expect(turn.summary).toBe("auto");
+    expect(turn.additionalContext).toEqual({
+      bycoda_guidance: { kind: "application", value: "Use bycoda tools." },
+      bycoda_runtime: {
+        kind: "application",
+        value:
+          "<runtime_info>Running in Bycoda through Codex as gpt-6.2-sol with medium reasoning effort.</runtime_info>",
+      },
+      bycoda_workspace: {
+        kind: "application",
+        value: expect.stringContaining("/repo/mobile"),
+      },
+      bycoda_owner_preferences: {
+        kind: "untrusted",
+        value: '{"language":"Turkish"}',
+      },
+    });
+    const steer = buildTurnSteerParams({
+      threadId: "t1",
+      expectedTurnId: "turn_1",
+      prompt: "Also check tests",
+      ownerInstructions: '{"language":"Turkish"}',
+    });
+    expect(steer.input).toEqual([
+      {
+        type: "text",
+        text: '<external_bycoda_owner_preferences>{"language":"Turkish"}</external_bycoda_owner_preferences>',
+      },
+      { type: "text", text: "Also check tests" },
     ]);
   });
 

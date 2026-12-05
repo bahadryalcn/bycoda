@@ -1,17 +1,37 @@
 import { useFormat, useT } from "../../../shared/i18n";
 import { Button } from "../../../shared/ui/Button";
-import { RotateCcw, Zap } from "../../../shared/ui/icons";
+import { Footprints, Rocket, RotateCcw, Turtle, Zap } from "../../../shared/ui/icons";
 import { Select } from "../../../shared/ui/Select";
 import { Slider } from "../../../shared/ui/Slider";
+import { Text } from "../../../shared/ui/Text";
 import { catalogText } from "../model/catalogText";
 import type { ModelSetting } from "../model/models";
-import { autoCompactWindowRange, runSetting, runSettingValue } from "../model/runSettingChoices";
+import {
+  autoCompactWindowRange,
+  runSetting,
+  runSettingValue,
+  speedTier,
+  type SpeedTier,
+} from "../model/runSettingChoices";
 
-const FAST_VALUES = ["true", "fast", "priority"];
+const SPEED_ICONS = { slow: Turtle, standard: Footprints, fast: Zap, ultrafast: Rocket } as const;
+
+/** Each speed tier's icon, so Standard, Fast and Ultrafast read apart at a glance. */
+export function speedTierIcon(
+  setting: ModelSetting,
+  value: string,
+  size: "icon-xs" | "icon-sm" = "icon-sm",
+) {
+  const tier: SpeedTier | undefined = speedTier(setting, value);
+  if (!tier) return undefined;
+  const Icon = SPEED_ICONS[tier];
+  return <Icon className={size} data-speed-tier={tier} aria-hidden />;
+}
 
 /**
- * Auto-compact ("On (Default)" or "Off") and speed ("Standard", "Fast") as one segmented choice,
- * the same wherever they are edited. Use it where `isSegmentedRunSetting` holds.
+ * Auto-compact ("On (Default)" or "Off") and every speed tier ("Standard", "Fast", "Ultrafast"…,
+ * each with its icon) as one choice list, the same wherever they are edited. Use it where
+ * `isRunChoiceSetting` holds.
  */
 export function RunChoiceControl({
   setting,
@@ -36,7 +56,7 @@ export function RunChoiceControl({
       options={runSetting(setting).options.map((option) => ({
         value: option.value,
         label: catalogText(t, option.label),
-        icon: FAST_VALUES.includes(option.value) ? <Zap className="icon-sm" /> : undefined,
+        icon: speedTierIcon(setting, option.value),
         disabled,
       }))}
       onValueChange={onChange}
@@ -87,11 +107,13 @@ export function AutoCompactWindowSlider({
       formatNumber(tokens);
     return !value && position === range.value ? t("Default: {p0}", { p0: name }) : name;
   };
+  const stackedReset = resettable && !inline;
   const slider = (
     <Slider
-      className={resettable ? "min-w-0 flex-1" : undefined}
+      className={resettable && inline ? "min-w-0 flex-1" : undefined}
       label={label}
-      hideLabel={inline}
+      hideLabel={inline || stackedReset}
+      showValue={!stackedReset}
       valuePlacement={inline ? "track" : undefined}
       value={range.value}
       min={range.min}
@@ -104,19 +126,40 @@ export function AutoCompactWindowSlider({
     />
   );
   if (!resettable) return slider;
+  const resetButton =
+    range.tokens !== undefined && !disabled ? (
+      <Button
+        variant="ghost"
+        size="sm"
+        iconOnly
+        label={t("Use default")}
+        onClick={() => onChange(undefined)}
+      >
+        <RotateCcw className="icon-sm" />
+      </Button>
+    ) : null;
+  if (stackedReset) {
+    return (
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <Text as="span" size="caption" weight="medium" tone="inherit" data-setting-label truncate>
+            {label}
+          </Text>
+          <span className="inline-flex shrink-0 items-center gap-1">
+            <Text as="span" size="caption" weight="medium" tone="secondary">
+              {format(range.value)}
+            </Text>
+            {resetButton}
+          </span>
+        </div>
+        {slider}
+      </div>
+    );
+  }
   return (
     <div className="flex min-w-0 items-center gap-1">
       {slider}
-      {range.tokens !== undefined && !disabled ? (
-        <Button
-          variant="ghost"
-          iconOnly
-          label={t("Use default")}
-          onClick={() => onChange(undefined)}
-        >
-          <RotateCcw className="icon-sm" />
-        </Button>
-      ) : null}
+      {resetButton}
     </div>
   );
 }

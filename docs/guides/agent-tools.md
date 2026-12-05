@@ -492,7 +492,9 @@ When Work concurrency is one, an active Work turn cannot start a delegated child
 **Settings > Accounts and defaults > Defaults** holds provider, model, effort,
 permissions, auto-compact and Fast or Service tier choices for new conversations. Service
 tier lists every tier any of the provider's models offers, such as Codex Standard, Fast
-and Ultrafast. Fast is **Standard** or **Fast**. Auto-compact is **On (Default)** or **Off**,
+and Ultrafast. Fast is **Standard** or **Fast**. Every speed choice carries the same icon
+wherever it appears (Settings, the model panel, the composer and mobile): footprints for
+Standard, a bolt for Fast, a rocket for Ultrafast and a turtle for Flex. Auto-compact is **On (Default)** or **Off**,
 with a window slider while it is on where the provider supports it. The slider reads
 **Default** while the provider decides the window; the row's reset returns to it. **Helpers and delegation** on the same page sets the
 advisor, image models, subagents and subagent max effort, in that order. Effort and
@@ -529,9 +531,10 @@ When no choice has been saved, every account starts with product defaults:
 
 Automatic resolves enabled models from connected providers at use time, up to 24
 references, ranked as Best, Strong, Medium, Light and Unranked for the agent; the
-settings use an Automatic / Custom / Off segmented control. Custom lists every chosen
-model with its provider icon, name, account and a remove button, and **Add model** opens
-a searchable picker grouped by provider. Removing the last model turns subagents Off.
+settings use an Automatic / Custom / Off segmented control. Custom puts **Add model** above
+the list, so it stays in view however long the list grows; it opens a searchable picker
+grouped by provider. Each chosen model shows its provider icon, name, account and a remove
+button. Removing the last model turns subagents Off.
 Unset defaults follow inherited choices, then Automatic.
 Subagent max effort sets a
 separate ceiling without changing the main effort. Unknown families remain available. Claude Fable/Mythos, Opus, Sonnet and Haiku are

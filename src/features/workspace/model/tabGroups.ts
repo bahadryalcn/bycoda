@@ -308,8 +308,7 @@ export function saveTabGroupCustomColor(project: string, color: string | null): 
   notifyProjectPathsChanged();
 }
 
-/** What each project is shown as: the name the user gave it, else its automatic one. */
-export function loadTabGroupLabels(): Record<string, string> {
+const getAutomaticLabels = cachedRecordReader(AUTO_LABEL_KEY, () => {
   const automatic = loadAutoTabGroupLabels();
   for (const [path, label] of Object.entries(automatic)) {
     // Older remote labels appended a machine hint to the folder name.
@@ -321,11 +320,14 @@ export function loadTabGroupLabels(): Record<string, string> {
       delete automatic[path];
     }
   }
-  return {
-    ...automatic,
-    ...loadCustomTabGroupLabels(),
-    ...loadWorkspaceProjectNames(),
-  };
+  return automatic;
+});
+const getCustomLabels = cachedRecordReader(LABEL_KEY, loadCustomTabGroupLabels);
+const getWorkspaceLabels = cachedRecordReader(WORKSPACE_LABEL_KEY, loadWorkspaceProjectNames);
+
+/** What each project is shown as: the name the user gave it, else its automatic one. */
+export function loadTabGroupLabels(): Record<string, string> {
+  return { ...getAutomaticLabels(), ...getCustomLabels(), ...getWorkspaceLabels() };
 }
 
 export function loadWorkspaceProjectNames(): Record<string, string> {

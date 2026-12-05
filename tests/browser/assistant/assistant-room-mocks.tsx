@@ -217,7 +217,7 @@ let summaryRefreshMutations = 0;
 export const snapshot: AssistantSnapshot = {
   profile: {
     ...DEFAULT_ASSISTANT_POLICY,
-    name: "Arif",
+    name: "Emir",
     showTitle: true,
     avatar: "A",
     addressAs: "",

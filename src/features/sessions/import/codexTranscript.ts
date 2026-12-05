@@ -147,7 +147,14 @@ export function codexToolEvents(entry: CodexEntry, id: string): HarnessEvent[] {
     }
   }
   if (name === "web_search") {
-    return mapped({ type: "webSearch", query: input, status: "completed" });
+    const trimmed = input.trim();
+    const isUrl = /^https?:\/\//i.test(trimmed);
+    return mapped({
+      type: "webSearch",
+      query: trimmed,
+      ...(isUrl ? { action: { type: "openPage", url: trimmed } } : {}),
+      status: "completed",
+    });
   }
   const result = entry.output?.trim();
   return [

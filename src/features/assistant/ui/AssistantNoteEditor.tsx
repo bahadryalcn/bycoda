@@ -134,6 +134,13 @@ export function NoteEditor({
                   <Button
                     variant="secondary"
                     disabled={pending || !title.trim() || tooLong}
+                    disabledReason={
+                      tooLong
+                        ? t("Notes can contain up to {p0} characters.", {
+                            p0: formatNumber(MAX_BODY_LENGTH),
+                          })
+                        : undefined
+                    }
                     onClick={() => void saveAsNew()}
                   >
                     {t("Save as new note")}

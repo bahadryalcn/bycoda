@@ -11,6 +11,7 @@ import type { useRemoteModelCatalog } from "./useRemoteModelCatalog";
 export type RemoteModelSourceInput = {
   catalog: ReturnType<typeof useRemoteModelCatalog>["catalog"];
   environmentId: string;
+  hostLabel?: string;
   hostSession: Session | undefined;
   descriptor: HostDescriptor | undefined;
   providers: RemoteProvider[];
@@ -21,6 +22,7 @@ export type RemoteModelSourceInput = {
 export function buildRemoteModelSource({
   catalog,
   environmentId,
+  hostLabel,
   hostSession,
   descriptor,
   providers,
@@ -40,6 +42,7 @@ export function buildRemoteModelSource({
   );
   return {
     id: `remote:${environmentId}`,
+    label: hostLabel,
     // Only the Host's own lists; a provider it has not reported yet stays absent (unknown).
     accounts,
     accountsKnown: (harness) => !!catalog?.accounts?.[harness as "claude" | "codex" | "grok"],

@@ -82,7 +82,7 @@ it("shares the expanded voice core and conversation while preserving header keyb
   await act(async () => root.render(createElement(VoiceOverlayWindow, { owner: "main" })));
   await show({
     visualState: "listening",
-    name: "Arif",
+    name: "Emir",
     chatTurns: [
       { id: 1, role: "owner", text: "Earlier question" },
       { id: 2, role: "assistant", text: "Earlier answer" },
@@ -213,7 +213,7 @@ it("keeps the compact pill to icon-only microphone, speaker and End plus one Mor
   const { saveVoiceSettings, loadVoiceSettings } = await import("../model/voiceSettings");
   saveVoiceSettings({ ...loadVoiceSettings(), compact: true });
   await act(async () => root.render(createElement(VoiceOverlayWindow, { owner: "main" })));
-  await show({ visualState: "listening", name: "Arif", title: "Voice companion" });
+  await show({ visualState: "listening", name: "Emir", title: "Voice companion" });
   const header = host.querySelector("header")!;
   const names = [...header.querySelectorAll("button")].map(
     (button) => button.getAttribute("aria-label") ?? button.textContent?.trim(),

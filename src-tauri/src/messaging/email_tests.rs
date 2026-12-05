@@ -173,7 +173,8 @@ fn full_message_parses_body_and_direction() {
         size: Some(MAX_MESSAGE_BYTES + 1),
         ..fetched
     };
-    assert!(content(&summary, &large)
+    let mut budget = EMAIL_CONTENT_PAGE_BYTES;
+    assert!(content(&summary, &large, &mut budget)
         .0
         .ends_with("\n\n[Only part of this message is shown.]"));
 }
@@ -186,7 +187,8 @@ fn a_note_tells_when_something_is_left_out() {
             sections: vec![("BODY[]<0>".into(), raw.into_bytes())],
             ..Fetched::default()
         };
-        content(&Summary::default(), &fetched)
+        let mut budget = EMAIL_CONTENT_PAGE_BYTES;
+        content(&Summary::default(), &fetched, &mut budget)
     };
     let with_files = |count: usize| {
         let file = "--b\r\nContent-Type: application/pdf; name=a.pdf\r\n\r\nx\r\n";
@@ -197,19 +199,62 @@ fn a_note_tells_when_something_is_left_out() {
         )
     };
     let note = "Merhaba\n\n[Only part of this message is shown.]";
-    let (body, attachments) = read(with_files(MAX_ATTACHMENTS));
+    let (body, attachments, _) = read(with_files(MAX_ATTACHMENTS));
     assert_eq!((body.as_str(), attachments.len()), ("Merhaba", 200));
-    let (body, attachments) = read(with_files(MAX_ATTACHMENTS + 1));
+    let (body, attachments, _) = read(with_files(MAX_ATTACHMENTS + 1));
     assert_eq!((body.as_str(), attachments.len()), (note, 200));
 
     // This long boundary is not used, so the source is shown.
     let long = "z".repeat(200);
-    let (body, _) = read(format!(
+    let (body, _, _) = read(format!(
         "Content-Type: multipart/mixed; boundary={long}\r\n\r\n\
          --{long}\r\n\r\nMerhaba"
     ));
     assert!(body.starts_with(&format!("--{long}")), "{body}");
     assert!(body.ends_with(note), "{body}");
+}
+
+#[test]
+fn complete_email_carries_markup_and_only_bounded_inline_raster() {
+    use base64::Engine as _;
+    use image::ImageEncoder as _;
+
+    let inline_png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jilEAAAAASUVORK5CYII=";
+    let mut wide_png = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut wide_png)
+        .write_image(&[0; 2049], 2049, 1, image::ExtendedColorType::L8)
+        .unwrap();
+    let wide_png = base64::engine::general_purpose::STANDARD.encode(wide_png);
+    let raw = format!(
+        "Content-Type: multipart/related; boundary=b\r\n\r\n\
+         --b\r\nContent-Type: text/html\r\n\r\n<h2>News</h2><img src=\"cid:logo\">\r\n\
+         --b\r\nContent-Type: image/png\r\nContent-ID: <logo>\r\n\
+         Content-Transfer-Encoding: base64\r\n\r\n{inline_png}\r\n\
+         --b\r\nContent-Type: image/svg+xml\r\nContent-ID: <vector>\r\n\r\n<svg />\r\n\
+         --b\r\nContent-Type: image/png\r\nContent-ID: <wide>\r\n\
+         Content-Transfer-Encoding: base64\r\n\r\n{wide_png}\r\n--b--\r\n"
+    );
+    let fetched = Fetched {
+        size: Some(raw.len() as u64),
+        sections: vec![("BODY[]<0>".into(), raw.into_bytes())],
+        ..Fetched::default()
+    };
+    let mut budget = EMAIL_CONTENT_PAGE_BYTES;
+    let (plain, _, formatted) = content(&Summary::default(), &fetched, &mut budget);
+    let formatted = formatted.unwrap();
+    assert_eq!(plain, "News");
+    assert!(formatted.html.contains("<h2>News</h2>"));
+    assert_eq!(formatted.inline_images.len(), 1);
+    assert_eq!(formatted.inline_images[0].content_id, "logo");
+    assert_eq!(
+        formatted.inline_images[0].data_url,
+        format!("data:image/png;base64,{inline_png}")
+    );
+    assert!(budget < EMAIL_CONTENT_PAGE_BYTES - formatted.html.len());
+
+    let (plain, _, formatted) = content(&Summary::default(), &fetched, &mut 15);
+    assert_eq!(plain, "News");
+    assert!(formatted.is_none());
 }
 
 #[test]
@@ -324,7 +369,8 @@ fn a_preview_reads_on_when_the_html_text_starts_late() {
         sections: vec![("BODY[]<0>".into(), [header, text.as_bytes()].concat())],
         ..Fetched::default()
     };
-    let (body, _) = content(&Summary::default(), &fetched);
+    let mut budget = EMAIL_CONTENT_PAGE_BYTES;
+    let (body, _, _) = content(&Summary::default(), &fetched, &mut budget);
     let both = format!("View online: https://shop.example/mail\n\n{}", news.trim());
     assert_eq!(body, both);
 }

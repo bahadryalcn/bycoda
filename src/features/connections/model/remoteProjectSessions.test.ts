@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import {
   adoptRemoteMachineInventory,
+  cachedRemoteSessionSummaries,
   recordRemoteCapabilities,
   remoteRequest,
   useRemoteProjectSessions,
@@ -160,5 +161,23 @@ it("keeps a confirmed pin on its project when both projects contain the same ses
     await act(async () => root.unmount());
     localStorage.clear();
     vi.unstubAllGlobals();
+  }
+});
+
+it("parses a cached remote list once until its stored text changes", () => {
+  const key = "bycoda.remote-history.v2:remote://env/parse-once";
+  localStorage.setItem(key, JSON.stringify([{ id: "a", title: "A" }]));
+  const parse = vi.spyOn(JSON, "parse");
+  try {
+    const first = cachedRemoteSessionSummaries("remote://env/parse-once");
+    expect(cachedRemoteSessionSummaries("remote://env/parse-once")).toBe(first);
+    expect(parse).toHaveBeenCalledTimes(1);
+    localStorage.setItem(key, JSON.stringify([{ id: "b", title: "B" }]));
+    expect(cachedRemoteSessionSummaries("remote://env/parse-once").map((row) => row.id)).toEqual([
+      "b",
+    ]);
+  } finally {
+    parse.mockRestore();
+    localStorage.removeItem(key);
   }
 });

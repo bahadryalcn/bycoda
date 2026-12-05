@@ -214,3 +214,19 @@ fn previews_skip_dividers_links_and_invisible_filler() {
                 Siparişiniz <https://shop.example> yolda.\n----";
     assert_eq!(preview_text(body, 100), "Shop Siparişiniz yolda.");
 }
+
+#[test]
+fn previews_keep_newsletter_labels_and_remove_tracking_targets() {
+    let body = "Google AI Studio<https://example.com/track\n more-tracking-data>\n\nGet started.";
+    assert_eq!(preview_text(body, 100), "Google AI Studio Get started.");
+    assert_eq!(
+        preview_text("Price is <10 and falling", 100),
+        "Price is <10 and falling"
+    );
+}
+
+#[test]
+fn previews_with_many_unpaired_brackets_read_in_one_pass() {
+    let body = format!("{}https://example.com", "<".repeat(200_000));
+    assert_eq!(preview_text(&body, 100), "");
+}

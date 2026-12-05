@@ -10,6 +10,7 @@ import {
   formatResetCountdownWith,
   formatResetDuration,
   formatUsagePercent,
+  formatUsagePercentWith,
   formatWindowLabel,
   idleRateLimits,
   mapUsageWindow,
@@ -142,7 +143,7 @@ describe("formatUsagePercent", () => {
       deFormat,
     );
     expect(remaining).toContain("verbleibend");
-    expect(formatUsagePercent(42, trFormat)).toBe("%42");
+    expect(formatUsagePercentWith(42, trFormat)).toBe("%42");
   });
 });
 

@@ -12,9 +12,14 @@ import {
 } from "../../../shared/model/provider-quota";
 export * from "../../../shared/model/provider-quota";
 
-export function formatUsagePercent(
+export function formatUsagePercent(usedPercent: number): string {
+  return formatUsagePercentWith(usedPercent, moduleFormat);
+}
+
+/** `formatUsagePercent` with the formatter passed in, for render code that reads `useFormat()`. */
+export function formatUsagePercentWith(
   usedPercent: number,
-  format: Pick<BoundFormat, "formatNumber"> = moduleFormat,
+  format: Pick<BoundFormat, "formatNumber">,
 ): string {
   return format.formatNumber(Math.round(clampUsedPercent(usedPercent)) / 100, {
     style: "percent",
@@ -107,13 +112,10 @@ export function rateLimitWindowTooltipWith(
   now: number,
   showRemaining: boolean,
   translate: Translate,
-  format: ResetFormat,
+  format: Required<ResetFormat>,
 ): string {
   const pct = clampUsedPercent(window.usedPercent);
-  const percentText = formatUsagePercent(
-    showRemaining ? 100 - pct : pct,
-    format.formatNumber ? { formatNumber: format.formatNumber } : moduleFormat,
-  );
+  const percentText = formatUsagePercentWith(showRemaining ? 100 - pct : pct, format);
   const usage = `${percentText} ${translate(showRemaining ? "remaining" : "used")}`;
   if (window.resetsAt == null) {
     return `${usage} · ${translate("{p0} window", { p0: formatWindowLabel(window.windowMinutes) })}`;

@@ -121,7 +121,7 @@ async function setup(multi = false) {
   const controller = new AbortController();
   const author = {
     kind: "assistant" as const,
-    name: "Arif",
+    name: "Emir",
     jobId: "job",
     reason: "nudge" as const,
     operationId: "handoff-one",
@@ -676,7 +676,7 @@ it("routes the high-context assistant nudge through the real task and engine onc
       op: "profile.update",
       expectedVersion: 0,
       patch: {
-        name: "Arif",
+        name: "Emir",
         enabled: true,
         setupComplete: true,
         autonomy: "chief",

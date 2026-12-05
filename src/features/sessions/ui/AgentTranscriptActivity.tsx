@@ -1048,7 +1048,7 @@ function ActivityToolRow({
         >
           {bodyMounted ? (
             <div className={`min-w-0 py-1 ${bare ? "" : "ps-5"}`}>
-              <ToolInspectionPanel block={block} />
+              <ToolInspectionPanel block={block} active={errorOpen} />
             </div>
           ) : null}
         </Disclosure>
@@ -1177,7 +1177,7 @@ function BycodaCallRow({
           }
           summary={summary}
         >
-          {bodyMounted ? <ToolInspectionPanel block={block} /> : null}
+          {bodyMounted ? <ToolInspectionPanel block={block} active={errorOpen} /> : null}
         </Disclosure>
       ) : (
         <Disclosure variant="step" collapsible={false} summary={summary} />

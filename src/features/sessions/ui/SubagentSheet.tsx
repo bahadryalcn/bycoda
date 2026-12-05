@@ -49,6 +49,7 @@ import { TranscriptToolPaths } from "./TranscriptToolPaths";
 import { AgentMarkdown } from "./AgentMarkdown";
 import { VIEW_SUBAGENT_EVENT } from "./subagentFocus";
 import { useStopRequests } from "./useStopRequests";
+import { useRemoteBlockLoad } from "./useRemoteBlockLoad";
 import { Button } from "../../../shared/ui/Button";
 import { ClampText } from "../../../shared/ui/ClampText";
 import { InlineError } from "../../../shared/ui/InlineError";
@@ -322,6 +323,7 @@ export function SubagentSheet({
             running={running}
             cwd={cwd}
             historySlot={historySlot}
+            onLoadRemoteBlock={onLoadRemoteBlock}
             onOpenFile={onOpenFile}
             onOpenDiff={onOpenDiff}
           />
@@ -370,9 +372,6 @@ function commandDetailsCopyText(
   return notices.length ? [text, ...notices].join("\n\n") : text;
 }
 
-/** Local state for loading a remote summary into the full block. */
-type RemoteLoad = { status: "idle" | "loading" | "failed"; revision: number };
-
 /**
  * Command details, in reading order: status is in the header, then the command
  * (exact text on demand), the session context (subordinate), and the output as
@@ -396,35 +395,12 @@ function CommandDetails({
   const [commandOpen, setCommandOpen] = useState(false);
   const longCommand = command.text.length > 240 || command.text.split("\n").length > 3;
 
-  // Remote summary: pending/error/retry are local; a result only counts for the
-  // revision it was requested for, and never after the command was swapped.
-  const [load, setLoad] = useState<RemoteLoad>({ status: "idle", revision: 0 });
-  const generation = useRef(0);
-  useEffect(
-    () => () => {
-      generation.current += 1;
-    },
-    [],
-  );
-  const revision = remote?.revision;
-  const loadState = revision !== undefined && load.revision === revision ? load.status : "idle";
-  const loadFull = () => {
-    if (!onLoadRemoteBlock || revision === undefined || loadState === "loading") return;
-    const requested = ++generation.current;
-    setLoad({ status: "loading", revision });
-    const settle = (status: RemoteLoad["status"]) => {
-      if (generation.current !== requested) return;
-      setLoad({ status, revision });
-    };
-    try {
-      void Promise.resolve(onLoadRemoteBlock(block.id, revision)).then(
-        () => settle("idle"),
-        () => settle("failed"),
-      );
-    } catch {
-      settle("failed");
-    }
-  };
+  // Opening Command details is an explicit request to inspect this command's output.
+  const {
+    status: loadState,
+    canLoad,
+    retry: loadFull,
+  } = useRemoteBlockLoad(block, { active: true, onLoadRemoteBlock });
 
   // Follow the newest output until the reader scrolls up or selects text.
   const scroller = useRef<HTMLDivElement>(null);
@@ -473,9 +449,11 @@ function CommandDetails({
   const unavailableText =
     reason && !error
       ? remote
-        ? t(
-            "The output is not loaded here. Only a summary is kept; load the full output to read it.",
-          )
+        ? canLoad && loadState === "pending"
+          ? null
+          : t(
+              "The output is not loaded here. Only a summary is kept; load the full output to read it.",
+            )
         : inspection.outputTruncated
           ? t("The output was shortened and nothing is retained here, so it cannot be shown.")
           : null
@@ -582,40 +560,29 @@ function CommandDetails({
             </Button>
           ) : null}
         </div>
-        {inspection.outputTruncated ? (
+        {inspection.outputTruncated && !remote ? (
           <Text as="p" size="caption" tone="secondary" className="shrink-0">
             {t("Output was shortened; the full text may not be available.")}
           </Text>
         ) : null}
         {remote ? (
-          <Text
-            as="div"
-            size="caption"
-            tone="secondary"
-            className="flex shrink-0 flex-wrap items-center gap-2"
-          >
-            <span>{t("Only a summary of this output is kept here.")}</span>
-            {onLoadRemoteBlock ? (
-              <Button
-                variant="ghost"
-                type="button"
-                loading={loadState === "loading"}
-                onClick={loadFull}
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {loadState === "pending" ? (
+              <LoadingText delay={false}>{t("Loading full output…")}</LoadingText>
+            ) : loadState === "failed" ? (
+              <InlineError
+                retry={
+                  canLoad ? { onRetry: loadFull, label: t("Retry"), pending: false } : undefined
+                }
               >
-                {loadState === "failed"
-                  ? t("Retry")
-                  : t("Load full output ({p0} KB)", {
-                      p0: Math.max(1, Math.ceil(remote.bytes / 1024)),
-                    })}
-              </Button>
+                {t("Could not load the full output.")}
+              </InlineError>
+            ) : !canLoad ? (
+              <Text as="span" size="caption" tone="secondary">
+                {t("Only a summary of this output is kept here.")}
+              </Text>
             ) : null}
-            {loadState === "loading" ? (
-              <LoadingText>{t("Loading full output…")}</LoadingText>
-            ) : null}
-            {loadState === "failed" ? (
-              <InlineError>{t("Could not load the full output.")}</InlineError>
-            ) : null}
-          </Text>
+          </div>
         ) : null}
       </section>
     </div>
@@ -773,6 +740,7 @@ function SubagentTrail({
   running,
   cwd,
   historySlot,
+  onLoadRemoteBlock,
   onOpenFile,
   onOpenDiff,
 }: {
@@ -781,10 +749,17 @@ function SubagentTrail({
   running: boolean;
   cwd?: string;
   historySlot?: (element: HTMLDivElement | null) => void;
+  onLoadRemoteBlock?: (blockId: string, revision: number) => Promise<void> | void;
   onOpenFile?: (path: string) => void;
   onOpenDiff?: (path: string) => void;
 }) {
   const t = useT();
+  const {
+    remote,
+    status: remoteStatus,
+    canLoad: canLoadRemote,
+    retry: retryRemote,
+  } = useRemoteBlockLoad(block, { active: true, onLoadRemoteBlock });
   const scroller = useRef<HTMLDivElement>(null);
   // Follow the newest step until the reader scrolls up; scrolling back to the
   // end picks the follow up again.
@@ -839,6 +814,21 @@ function SubagentTrail({
           />
         ) : null}
         {prompt ? <PromptCard prompt={prompt} /> : null}
+        {remote ? (
+          remoteStatus === "pending" ? (
+            <LoadingText delay={false}>{t("Loading full output…")}</LoadingText>
+          ) : remoteStatus === "failed" ? (
+            <InlineError
+              retry={
+                canLoadRemote
+                  ? { onRetry: retryRemote, label: t("Retry"), pending: false }
+                  : undefined
+              }
+            >
+              {t("Could not load the full output.")}
+            </InlineError>
+          ) : null
+        ) : null}
         {subagents.length > 0 ? (
           <section aria-label={t("Subagents")}>
             <SectionLabel>

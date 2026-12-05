@@ -130,6 +130,25 @@ const tail = (file, lines = 60) => {
   }
 };
 
+/**
+ * Git exports GIT_DIR and related variables to hooks. Left in place, fixture tests that run
+ * `git init` or `git config` in a temporary folder write into this repository instead.
+ */
+function withoutRepositoryGitEnv(env) {
+  const keys = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_PREFIX",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  ];
+  return Object.fromEntries(
+    Object.entries(env).filter(([key]) => !keys.includes(key.toUpperCase())),
+  );
+}
+
 /** Runs the gate command with a deadline, mirroring its output into the shared log. */
 function runCommand(command, { root, logFile, timeoutMs, control = {} }) {
   return new Promise((resolve) => {
@@ -141,7 +160,7 @@ function runCommand(command, { root, logFile, timeoutMs, control = {} }) {
       windowsHide: true,
       detached: process.platform !== "win32",
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, BYCODA_GATE_ACTIVE: "1" },
+      env: { ...withoutRepositoryGitEnv(process.env), BYCODA_GATE_ACTIVE: "1" },
     });
     child.stdout.on("data", (chunk) => (process.stdout.write(chunk), log.write(chunk)));
     child.stderr.on("data", (chunk) => (process.stderr.write(chunk), log.write(chunk)));

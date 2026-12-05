@@ -557,7 +557,7 @@ for (const density of ["compact", "detailed"]) {
       });
       await input.fill("Keep original title");
       await input.press("Escape");
-      await expect(row).toContainText("Arif: 7/24 Sesli Asistan ve İş Takibi");
+      await expect(row).toContainText("Emir: 7/24 Sesli Asistan ve İş Takibi");
     });
   }
 }
@@ -1169,17 +1169,19 @@ test("All sessions applies the time filter to pinned and settled conversations",
   );
   const panel = page.locator("[data-session-list-panel]");
   await expect(panel.locator('[data-session-card="row-demo"]')).toBeVisible();
-  await expect(panel.getByText("Pinned", { exact: true })).toHaveCount(0);
-  await expect(panel.getByText("Settled", { exact: true })).toHaveCount(0);
+  // All sessions opens across all time by default, so older pinned and settled conversations appear immediately.
+  await expect(panel.locator('[data-session-card="old-pin"]')).toBeVisible();
+  await expect(panel.getByText("Settled", { exact: true })).toBeVisible();
   const filter = page.getByRole("button", { name: "Filter sessions", exact: true });
   await filter.click();
   const menu = page.getByRole("menu", { name: "Filter sessions", exact: true });
-  await expect(menu.getByRole("menuitemradio", { name: "Last 7 days" })).toBeChecked();
-  await menu.getByRole("menuitemradio", { name: "All time" }).click();
+  await expect(menu.getByRole("menuitemradio", { name: "All time" })).toBeChecked();
+  await menu.getByRole("menuitemradio", { name: "Last 7 days" }).click();
   await page.keyboard.press("Escape");
-  await expect(panel.locator('[data-session-card="old-pin"]')).toBeVisible();
-  await expect(panel.getByText("Settled", { exact: true })).toBeVisible();
+  await expect(panel.getByText("Pinned", { exact: true })).toHaveCount(0);
+  await expect(panel.getByText("Settled", { exact: true })).toHaveCount(0);
   await filter.click();
+  await menu.getByRole("menuitemradio", { name: "All time" }).click();
   await menu.getByRole("menuitemcheckbox", { name: "Settled", exact: true }).click();
   await expect(panel.locator('[data-session-card="old-settled"]')).toBeVisible();
   await menu.getByRole("menuitemradio", { name: "Last 7 days" }).click();
@@ -1690,12 +1692,13 @@ for (const theme of ["light", "dark"]) {
       await openTool("Filter sessions");
       const filters = page.getByRole("menu", { name: "Filter sessions", exact: true });
       await expect(filters.getByText("Group by", { exact: true })).toHaveCount(0);
-      await expect(filters.getByRole("menuitemradio", { name: "Last 7 days" })).toBeChecked();
+      await expect(filters.getByRole("menuitemradio", { name: "All time" })).toBeChecked();
       await screenshot("filters");
       await heading.click();
-      await screenshot("project-groups");
       await openTool("View");
-      // Project grouping is the default: each project folds under its own header.
+      // Inbox (no grouping) is the default; switching to Project folds each project under its header.
+      await expect(menu.getByRole("menuitemradio", { name: "No grouping" })).toBeChecked();
+      await project.click();
       await expect(project).toBeChecked();
       await expect(list.locator("[data-global-project-group]")).toHaveText([/demo-repo/, /bycoda/]);
       await screenshot("project-menu");

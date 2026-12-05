@@ -65,7 +65,7 @@ describe("rememberScroll", () => {
     document.body.append(container);
     const root = createRoot(container);
     const scroller = document.createElement("div");
-    vi.spyOn(scroller, "clientHeight", "get").mockReturnValue(400);
+    const viewportReads = vi.spyOn(scroller, "clientHeight", "get").mockReturnValue(400);
     document.body.append(scroller);
     try {
       act(() =>
@@ -80,6 +80,7 @@ describe("rememberScroll", () => {
       // The reader scrolled away from the end.
       follow!.stickToBottom.current = false;
       follow!.rememberScroll(scroller);
+      expect(viewportReads).toHaveBeenCalledTimes(1);
       expect(state.bottomFollow).toBe(false);
       expect(firstVisibleRow).not.toHaveBeenCalled();
       const turn = document.createElement("div");

@@ -1,14 +1,19 @@
 //! Plain-text extraction from parsed mail and RFC 5322 reply construction.
 use super::threads::{is_link, Mailbox};
-use crate::messaging::types::Attachment;
+use crate::messaging::types::{Attachment, EmailContent, EmailInlineImage};
 use base64::Engine as _;
 use mail_parser::decoders::{charsets::map::charset_decoder, html::add_html_token};
 use mail_parser::{Message as Parsed, MessagePart, MimeHeaders, PartType};
+use std::io::Cursor;
 
 /// Longest `&name;` (without the `;`) the entity table knows, rounded up.
 const MAX_ENTITY: usize = 34;
 /// Most letters and digits of a plain text part that may leave out some of the HTML part.
 const MAX_STUB: usize = 160;
+const MAX_HTML_BYTES: usize = 256 * 1024;
+const MAX_INLINE_IMAGE_BYTES: usize = 256 * 1024;
+const MAX_INLINE_IMAGES: usize = 8;
+const MAX_INLINE_DIMENSION: u32 = 2048;
 
 /// Converts HTML to readable plain text: drops scripts, styles and comments, decodes
 /// entities and keeps block structure as line breaks. Never returns markup. The work must
@@ -317,6 +322,80 @@ pub(super) fn body_text(parsed: &Parsed, cut: bool) -> String {
     text.trim_end().to_string()
 }
 
+/// Carries complete HTML parts separately from the plain-text fallback. The caller
+/// shares the remaining IPC budget across a page of messages.
+pub(super) fn email_content(parsed: &Parsed, remaining: &mut usize) -> Option<EmailContent> {
+    let mut html = String::new();
+    for part in parsed.html_bodies() {
+        if let PartType::Html(text) = &part.body {
+            if html.len() + text.len() + 1 > MAX_HTML_BYTES.min(*remaining) {
+                return None;
+            }
+            html.push_str(text);
+            html.push('\n');
+        }
+    }
+    if html.trim().is_empty() {
+        return None;
+    }
+    *remaining -= html.len();
+    let inline_images = parsed
+        .attachments()
+        .filter_map(|part| inline_image(part, remaining))
+        .take(MAX_INLINE_IMAGES)
+        .collect();
+    Some(EmailContent {
+        html,
+        inline_images,
+    })
+}
+
+fn inline_image(part: &MessagePart, remaining: &mut usize) -> Option<EmailInlineImage> {
+    let content_id = part
+        .content_id()?
+        .trim()
+        .trim_start_matches('<')
+        .trim_end_matches('>');
+    if content_id.is_empty() || content_id.len() > 255 {
+        return None;
+    }
+    let (PartType::Binary(bytes) | PartType::InlineBinary(bytes)) = &part.body else {
+        return None;
+    };
+    if bytes.len() > MAX_INLINE_IMAGE_BYTES
+        || part
+            .content_disposition()
+            .is_some_and(|disposition| disposition.is_attachment())
+    {
+        return None;
+    }
+    let format = image::guess_format(bytes).ok()?;
+    let mime = match format {
+        image::ImageFormat::Png => "image/png",
+        image::ImageFormat::Jpeg => "image/jpeg",
+        image::ImageFormat::WebP => "image/webp",
+        image::ImageFormat::Gif => "image/gif",
+        _ => return None,
+    };
+    let data_url_size = bytes.len().div_ceil(3) * 4 + mime.len() + 13;
+    if data_url_size + content_id.len() > *remaining {
+        return None;
+    }
+    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), format);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_INLINE_DIMENSION);
+    limits.max_image_height = Some(MAX_INLINE_DIMENSION);
+    limits.max_alloc = Some(32 * 1024 * 1024);
+    reader.limits(limits);
+    reader.into_dimensions().ok()?;
+    *remaining -= data_url_size + content_id.len();
+    let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+    Some(EmailInlineImage {
+        content_id: content_id.into(),
+        data_url: format!("data:{mime};base64,{data}"),
+    })
+}
+
 fn join_texts<'a>(parts: impl Iterator<Item = &'a MessagePart<'a>>, cut: bool) -> String {
     parts
         .filter_map(|part| part_text(part, cut))
@@ -596,12 +675,15 @@ pub(super) fn rfc5322_date(unix_secs: i64) -> String {
 pub(super) struct Reply<'a> {
     pub from: &'a Mailbox,
     pub to: &'a [Mailbox],
+    pub cc: &'a [Mailbox],
     pub subject: &'a str,
     pub in_reply_to: Option<&'a str>,
     pub references: &'a [String],
     pub message_id: &'a str,
     pub date: &'a str,
     pub body: &'a str,
+    pub html: Option<&'a str>,
+    pub attachments: &'a [super::outgoing::ValidatedAttachment],
 }
 
 /// Builds the reply as CRLF text; the body is 7bit when plain ASCII, else base64 UTF-8.
@@ -615,15 +697,18 @@ pub(super) fn build_reply(reply: &Reply) -> Vec<u8> {
     };
     header("Date", reply.date);
     header("From", &format_mailbox(reply.from));
-    header(
-        "To",
-        &reply
-            .to
-            .iter()
-            .map(format_mailbox)
-            .collect::<Vec<_>>()
-            .join(",\r\n "),
-    );
+    for (name, mailboxes) in [("To", reply.to), ("Cc", reply.cc)] {
+        if !mailboxes.is_empty() {
+            header(
+                name,
+                &mailboxes
+                    .iter()
+                    .map(format_mailbox)
+                    .collect::<Vec<_>>()
+                    .join(",\r\n "),
+            );
+        }
+    }
     header("Subject", &encode_text(reply.subject));
     header(
         "Message-ID",
@@ -641,26 +726,111 @@ pub(super) fn build_reply(reply: &Reply) -> Vec<u8> {
         header("References", &refs.join("\r\n "));
     }
     header("MIME-Version", "1.0");
-    header("Content-Type", "text/plain; charset=utf-8");
-    let body = reply.body.replace("\r\n", "\n").replace('\r', "\n");
-    let seven_bit = body.is_ascii() && body.lines().all(|line| line.len() <= 990);
+    let (inline, files): (Vec<_>, Vec<_>) = reply
+        .attachments
+        .iter()
+        .partition(|file| file.content_id.is_some());
+    let mixed = (!files.is_empty()).then(|| start_multipart(&mut out, "mixed"));
+    if let Some(boundary) = &mixed {
+        part(&mut out, boundary);
+    }
+    if let Some(html) = reply.html {
+        let alternative = start_multipart(&mut out, "alternative");
+        part(&mut out, &alternative);
+        plain_part(&mut out, reply.body);
+        part(&mut out, &alternative);
+        let related = (!inline.is_empty()).then(|| start_multipart(&mut out, "related"));
+        if let Some(boundary) = &related {
+            part(&mut out, boundary);
+        }
+        out.push_str("Content-Type: text/html; charset=utf-8\r\n");
+        base64_part(&mut out, html.as_bytes());
+        if let Some(boundary) = &related {
+            for file in inline {
+                part(&mut out, boundary);
+                file_part(&mut out, file);
+            }
+            end_multipart(&mut out, boundary);
+        }
+        end_multipart(&mut out, &alternative);
+    } else {
+        plain_part(&mut out, reply.body);
+    }
+    if let Some(boundary) = &mixed {
+        for file in files {
+            part(&mut out, boundary);
+            file_part(&mut out, file);
+        }
+        end_multipart(&mut out, boundary);
+    }
+    out.into_bytes()
+}
+
+fn start_multipart(out: &mut String, subtype: &str) -> String {
+    let boundary = format!("bycoda-{}", uuid::Uuid::new_v4().simple());
+    out.push_str(&format!(
+        "Content-Type: multipart/{subtype}; boundary=\"{boundary}\"\r\n\r\n"
+    ));
+    boundary
+}
+
+fn part(out: &mut String, boundary: &str) {
+    out.push_str(&format!("--{boundary}\r\n"));
+}
+
+fn end_multipart(out: &mut String, boundary: &str) {
+    out.push_str(&format!("--{boundary}--\r\n"));
+}
+
+fn file_part(out: &mut String, file: &super::outgoing::ValidatedAttachment) {
+    use std::fmt::Write as _;
+
+    let (disposition, content_id) = file
+        .content_id
+        .as_deref()
+        .map_or(("attachment", String::new()), |id| {
+            ("inline", format!("Content-ID: <{id}>\r\n"))
+        });
+    let mut filename = String::new();
+    for byte in file.filename.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._".contains(&byte) {
+            filename.push(byte as char);
+        } else {
+            let _ = write!(filename, "%{byte:02X}");
+        }
+    }
+    out.push_str(&format!(
+        "Content-Type: {}\r\n{content_id}Content-Disposition: {disposition};\r\n filename*=UTF-8''{filename}\r\n",
+        file.content_type
+    ));
+    base64_part(out, &file.bytes);
+}
+
+fn plain_part(out: &mut String, body: &str) {
+    out.push_str("Content-Type: text/plain; charset=utf-8\r\n");
+    let body = body.replace("\r\n", "\n").replace('\r', "\n");
+    let seven_bit = body
+        .bytes()
+        .all(|byte| matches!(byte, b'\t' | b'\n' | b' '..=b'~'))
+        && body.lines().all(|line| line.len() <= 990);
     if seven_bit {
-        header("Content-Transfer-Encoding", "7bit");
-        out.push_str("\r\n");
+        out.push_str("Content-Transfer-Encoding: 7bit\r\n\r\n");
         out.push_str(&body.replace('\n', "\r\n"));
     } else {
-        header("Content-Transfer-Encoding", "base64");
-        out.push_str("\r\n");
-        let encoded = base64::engine::general_purpose::STANDARD.encode(body.replace('\n', "\r\n"));
-        for line in encoded.as_bytes().chunks(76) {
-            out.push_str(std::str::from_utf8(line).unwrap_or_default());
-            out.push_str("\r\n");
-        }
+        base64_part(out, body.replace('\n', "\r\n").as_bytes());
     }
     if !out.ends_with("\r\n") {
         out.push_str("\r\n");
     }
-    out.into_bytes()
+}
+
+fn base64_part(out: &mut String, bytes: &[u8]) {
+    out.push_str("Content-Transfer-Encoding: base64\r\n\r\n");
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    for line in encoded.as_bytes().chunks(76) {
+        out.push_str(std::str::from_utf8(line).unwrap_or_default());
+        out.push_str("\r\n");
+    }
 }
 
 #[cfg(test)]

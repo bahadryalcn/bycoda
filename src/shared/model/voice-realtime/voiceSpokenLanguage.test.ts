@@ -7,7 +7,7 @@ it("prefers real ASR metadata and never uses interface locale or assistant text"
   expect(acceptedVoiceLanguage("hello", "tr")).toBe("tr-TR");
   expect(acceptedVoiceLanguage("Merhaba", "English")).toBe("en-US");
   expect(acceptedVoiceLanguage("", "auto")).toBeUndefined();
-  for (const ambiguous of ["okay", "yes", "Arif", "por favor", "Upstream", "42"])
+  for (const ambiguous of ["okay", "yes", "Emir", "por favor", "Upstream", "42"])
     expect(acceptedVoiceLanguage(ambiguous)).toBeUndefined();
 });
 it.each([

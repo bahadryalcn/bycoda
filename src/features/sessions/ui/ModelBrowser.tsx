@@ -166,7 +166,7 @@ export function ModelBrowser({
   });
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 @max-[32rem]/model-panel:min-h-60 @max-[32rem]/model-panel:shrink-0">
+    <div className="flex min-h-0 min-w-0 flex-[1.15] @max-[32rem]/model-panel:min-h-60 @max-[32rem]/model-panel:shrink-0">
       <Tabs
         value={tab}
         onValueChange={onSelectTab}
@@ -215,10 +215,7 @@ export function ModelBrowser({
               >
                 <span className="relative block">
                   <HarnessIcon harness={harness} className="icon-md" />
-                  <ModelAccountNumber
-                    account={account}
-                    className="absolute -end-2.5 -inset-bs-1.5"
-                  />
+                  <ModelAccountNumber account={account} className="absolute -end-1.5 -inset-bs-1" />
                   {defaultMark?.harness === harness && account?.accountNumber === undefined ? (
                     <StatusDot
                       data-model-default-provider

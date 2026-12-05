@@ -63,7 +63,7 @@ async function fixture() {
     rmSync(directory, { recursive: true, force: true });
   });
   await core.request(
-    { op: "profile.update", expectedVersion: 0, patch: { name: "Arif" } },
+    { op: "profile.update", expectedVersion: 0, patch: { name: "Emir" } },
     "owner",
   );
   return {
@@ -83,7 +83,7 @@ it("records one stable History event and one daily note line on repeated audit d
   const snapshot = (await f.core.request({ op: "snapshot" }, "owner")).snapshot!;
   expect(snapshot.activity.filter((item) => item.kind === "desktop.settled")).toHaveLength(1);
   expect(f.notes).toHaveLength(1);
-  expect(f.notes[0].title).toBe("Arif · 1970-01-01");
+  expect(f.notes[0].title).toBe("Emir · 1970-01-01");
   expect(f.notes[0].body.split("assistant-event:")).toHaveLength(2);
   expect(f.notes[0].body).toContain("Notepad · set-value · delivered verified");
   expect(f.save).toHaveBeenCalledOnce();

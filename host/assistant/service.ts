@@ -34,7 +34,11 @@ import {
   readAssistantPresence,
   type AssistantPresenceObservation,
 } from "./core/assistant-presence";
-import { assistantAddressesOwner, assistantOwnerInstructions } from "./core/assistant-style";
+import {
+  assistantAddressesOwner,
+  assistantOwnerInstructions,
+  mentionsAssistantIdentity,
+} from "./core/assistant-style";
 import {
   DesktopOperationAuditSchema,
   desktopOperationAuditId,
@@ -3009,15 +3013,30 @@ export class HostAssistant {
   }
   async instructions(scope: "voice" | "sessions" | "all"): Promise<string> {
     await this.ready;
-    const entries = await this.repository.memory<AssistantMemory>();
-    const relevant = entries.filter(
-      (entry) =>
-        entry.active && (scope === "all" || entry.scope === "all" || entry.scope === scope),
-    );
-    const rules = relevant.filter((entry) => entry.kind === "rule");
-    const facts = relevant.filter((entry) => entry.kind !== "rule").slice(0, 10);
+    const [profile, entries] = await Promise.all([
+      this.profile(),
+      this.repository.memory<AssistantMemory>(),
+    ]);
+    const active = entries.filter((entry) => entry.active);
+    const rules = active.filter((entry) => {
+      if (entry.kind !== "rule") return false;
+      if (scope === "sessions") {
+        if (entry.scope === "sessions") return true;
+        return entry.scope === "all" && !mentionsAssistantIdentity(entry.text, profile);
+      }
+      return scope === "all" || entry.scope === "all" || entry.scope === scope;
+    });
+    const facts = active
+      .filter((entry) => {
+        if (entry.kind === "rule") return false;
+        // Personal assistant facts saved under "all" belong to Assistant Room/voice,
+        // never coding sessions unless explicitly scoped to "sessions".
+        if (scope === "sessions") return entry.scope === "sessions";
+        return scope === "all" || entry.scope === "all" || entry.scope === scope;
+      })
+      .slice(0, 10);
     return assistantOwnerInstructions(
-      await this.profile(),
+      profile,
       rules.map((r) => r.text),
       facts.map((r) => r.text),
       // Coding sessions keep the owner's rules but not the assistant's voice persona.

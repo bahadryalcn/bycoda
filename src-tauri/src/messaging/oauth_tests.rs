@@ -26,6 +26,7 @@ fn google_authorize_url_has_pkce_offline_and_hint() {
     assert_eq!(parsed.host_str(), Some("accounts.google.com"));
     assert_eq!(query["code_challenge_method"], "S256");
     assert_eq!(query["access_type"], "offline");
+    assert_eq!(query["prompt"], "select_account consent");
     assert_eq!(query["scope"], GOOGLE_SCOPE);
     assert_eq!(query["login_hint"], "ada@gmail.com");
     assert_eq!(query["redirect_uri"], "http://127.0.0.1:5000/callback");

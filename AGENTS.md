@@ -68,6 +68,11 @@ Take the first option that fully works:
 - Lazy about the solution, never about the change: finish every caller, test, fixture,
   locale key and doc the change breaks. Deletion beats addition; no new abstraction,
   wrapper or config nobody asked for.
+  - UI/copy/role/render changes: `bykit find` old labels/selectors in `tests/browser/`
+    and update owning specs/fixtures in the same change.
+  - Paired files: update all locales for i18n keys, run `pnpm check:ui-catalog --write`
+    for `src/shared/ui/` JSDoc edits, and add the `CHANGELOG.md` section on version bumps.
+  - Runtime/store/API changes: update hand-built fixtures and run adjacent test(s).
 - Bug fix: reproduce with a failing test first (for a purely visual defect, a before
   screenshot), grep every caller of the code you touch, then fix the root cause once
   in the shared code, not at each call site.
@@ -172,10 +177,9 @@ behavior changes. After editing `.agents/skills/`, run
   | Fixture page: text, console errors, after clicks | `bykit page URL [--text CSS] [--console] [--click CSS]`              |
   | Process holding a port; free it                  | `bykit port N [--kill]`                                              |
 
-- A task ending, a review or a draft commit does not trigger a test run. Use fast
-  types for the changed project when useful and review the diff. Run a focused
-  test when the owner asks for it or when reproducing or verifying a specific
-  defect requires it. Feature skills identify relevant checks, subject to this schedule.
+- Keep verification fast: never run full local suites repeatedly on routine edits.
+  Rely on `pnpm hooks:install` (`pre-commit` staged checks, `pre-push` `check:preflight`
+  on `main`/tags) for static gates, and run only fast types plus adjacent tests locally.
 - Full gates are shared per checkout: `check:web` and `check:preflight` queue behind
   one lock and reuse a run on the same working tree. A reused result counts; never
   bypass it with the `:run` scripts, and wait in the queue instead of starting another.
@@ -185,15 +189,22 @@ behavior changes. After editing `.agents/skills/`, run
 
 # Verify and report
 
-1. **Task handoff:** review the diff and report checks actually run. Defer broad
-   checks to integration. `pnpm check:changed` runs tests and is not a routine
-   handoff check. Use `pnpm check:plan` to inspect test selection without running it.
-2. **Local commit:** `pnpm check:staged` checks staged source. Keep commits quick.
-3. **Integration:** the session responsible for merging or pushing to `main` runs
-   `pnpm check:preflight` and the affected Web, Host, browser and Rust checks once
-   on the exact final source being integrated. Reuse valid results for that source.
-   Fix failures before integration and rerun the checks affected by the fix. CI
-   still supplies cross-platform and release acceptance.
+1. **Task handoff (fast):** review the diff, run fast types (`tsrs --noEmit --fast` /
+   `-p host/tsconfig.json`) and adjacent test(s) (for Host without a build:
+   `pnpm exec vp test run --config host/vitest.config.ts <file>`). Use `pnpm check:plan`
+   to inspect affected suites without running them. Report exact checks run.
+2. **Local commit:** `pnpm hooks:install` runs `pnpm check:staged` automatically on
+   commit (format, lint/invariants, UI drift, locales, Rust fmt). Never hide a gate's
+   exit code behind a pipe (`cmd | tail && git commit`).
+3. **PR / `main` integration:** prefer feature branches and PRs (let PR CI pass before
+   merging) over direct or batch pushes to `main`. `pre-push` enforces cached
+   `pnpm check:preflight` on `main` and release tags; before merging or pushing `main`,
+   also run `pnpm check:plan`'s affected Web, Host and owning Chromium browser suites
+   (including `render-budget` for rendering/focus changes), plus `cargo clippy
+   --workspace --all-targets -- -D warnings` and affected `cargo test` when `.rs` files
+   changed. When CI fails, inspect every failed job and `"N failed"` line first, fix
+   flakes with `vi.waitFor` / retryable temp cleanup (no sleeps), and rerun only failed
+   jobs.
 
 Screenshots only when the UI visibly changes: T0 the changed surface; T1 affected
 surfaces in light and dark at the default width, plus 800 px for layout changes; T2 all

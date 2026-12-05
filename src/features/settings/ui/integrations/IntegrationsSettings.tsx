@@ -39,8 +39,7 @@ const ALL_INTEGRATIONS: readonly Integration[] = [
     id: "email",
     name: () => t("Email"),
     capability: "messages",
-    description: () =>
-      t("Read and reply to mail from Gmail, Yahoo, iCloud or any IMAP/SMTP account."),
+    description: () => t("Read and send email with Gmail, Yahoo, iCloud or any IMAP/SMTP account."),
     icon: <MessagingProviderMark provider="email" className="icon-md shrink-0" />,
     render: () => <EmailAccountsSettings />,
   },

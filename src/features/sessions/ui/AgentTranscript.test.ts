@@ -994,6 +994,22 @@ describe("AgentTranscript collapsed work", () => {
     expect(live.match(/aria-label="Interjection: irc:incoming"/g)).toHaveLength(3);
     expect(live).toContain("ping from #general");
   });
+
+  it("folds intermediate narration behind worked-for once the turn settles, while keeping it visible live", () => {
+    const blocks: Block[] = [
+      { id: "u1", role: "user", text: "Inspect LocalMedia.tsx" },
+      { id: "n1", role: "assistant", text: "Checking LocalMedia.tsx and Host handlers first." },
+      tool("t1"),
+      { id: "a1", role: "assistant", text: "Final concise answer." },
+    ];
+    const settled = render(blocks, false);
+    expect(settled).toContain("Final concise answer.");
+    expect(settled).not.toContain("Checking LocalMedia.tsx and Host handlers first.");
+
+    const live = render(blocks, true);
+    expect(live).toContain("Checking LocalMedia.tsx and Host handlers first.");
+    expect(live).toContain("Final concise answer.");
+  });
 });
 
 describe("worker assignment prompts", () => {

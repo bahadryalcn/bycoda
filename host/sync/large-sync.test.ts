@@ -199,8 +199,15 @@ it(
     expect(reopened.session.blocks.map((block) => block.id)).toEqual(
       full.session.blocks.slice(reopened.history!.before).map((block) => block.id),
     );
+    expect(reopened.session.blocks.at(-1)?.remoteContent?.revision).toBe(full.revision);
     expect(
-      reopened.session.blocks.every((block) => block.remoteContent?.revision === full.revision),
+      reopened.session.blocks
+        .slice(0, -1)
+        .every(
+          (block) =>
+            block.remoteContent === undefined &&
+            block.text === full.session.blocks.find((entry) => entry.id === block.id)?.text,
+        ),
     ).toBe(true);
     expect(reopened.session.blocks.at(-1)?.text.length).toBeLessThan(64 * 1024);
     expect(

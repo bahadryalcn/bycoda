@@ -129,8 +129,12 @@ export function useRemoteModelCatalog({
     catalog: knownCatalog(key),
     error: "",
     fresh: false,
-    settled: 0,
+    settled: -1,
   }));
+  // Returning to a tab or scope starts a new verification. Keep models for the picker.
+  if (state.key !== key || (!enabled && state.settled >= 0)) {
+    setState({ key, catalog: knownCatalog(key), error: "", fresh: false, settled: -1 });
+  }
   const [{ token: refreshToken, force: forceRefresh }, setRefresh] = useState({
     token: 0,
     force: false,
@@ -206,7 +210,7 @@ export function useRemoteModelCatalog({
                   : current,
               );
             failures = 0;
-            if (!value.pending?.length && !value.errors.codex) waits = 0;
+            if (!value.pending?.length && !Object.values(value.errors).some(Boolean)) waits = 0;
             else if (waits < POLL_PENDING_LIMIT) schedule(pollDelay(waits++));
           })
           .catch((reason) => {
@@ -299,11 +303,16 @@ export function useRemoteModelCatalog({
   const catalog = current ? current.catalog : knownCatalog(key);
   return {
     catalog,
+    // Restored models are usable, but a previous run's provider failures are not live notices.
+    providerErrors:
+      enabled && current && current.settled >= 0 && !current.error
+        ? current.catalog?.errors
+        : undefined,
     error: current?.error ?? "",
     /** True while the shown catalog is remembered data, not a fresh Host answer. */
     stale: catalog !== undefined && !current?.fresh,
-    /** True from a `refresh` until the Host answers or fails that read. */
-    loading: enabled && !!current && current.settled !== refreshToken,
+    /** True on first open or refresh until the Host answers or fails that read. */
+    loading: enabled && current?.settled !== refreshToken,
     refresh,
     retry,
   };

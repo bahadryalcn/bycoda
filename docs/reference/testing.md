@@ -50,16 +50,26 @@ deterministic grader/schema checks can run without calling a model.
 
 ## Order of verification
 
-1. **Implement and hand off.** Review the diff and use fast types for the changed
-   project when useful. Run a specific test if the owner asks or a named defect
-   needs reproduction or verification. A task handoff or review does not trigger
-   test suites. Report the evidence collected and leave broader checks to integration.
-2. **Commit.** Use `pnpm check:staged` for staged formatting, lint and UI drift.
+1. **Implement and hand off (fast).** Review the diff, run fast types (`tsrs --noEmit
+   --fast` / `-p host/tsconfig.json`), and run adjacent test file(s) (for Host without a
+   build: `pnpm exec vp test run --config host/vitest.config.ts <file>`). When UI
+   controls, labels, roles or render schedules change, grep `tests/browser/` and update
+   owning specs/fixtures in the same change (`pnpm check:plan` lists affected suites
+   without running them). Never run full local suites repeatedly on routine handoffs.
+2. **Commit (staged-only hook).** `pnpm hooks:install` enables `pre-commit`
+   (`pnpm check:staged`: formatting, lint/invariants, UI drift, locales and Rust fmt) and
+   `pre-push` (cached `pnpm check:preflight` for `main` and tag pushes, preserving any
+   local `.git/hooks/pre-push`). Check the gate's own exit code rather than piping it
+   before `&& git commit`.
    See [staged source checks](platform-operations.md#staged-source-checks).
-3. **Integrate.** The session merging or pushing to `main` checks the exact final
-   source once. Run `pnpm check:preflight` plus the applicable Web, Host, browser
-   and Rust checks. Use `pnpm check:plan` to review affected coverage. A Host
-   build alone does not exercise Host behavior tests. CI retains its required jobs.
+3. **PR / `main` integration.** Prefer feature branches and PRs over direct or batch
+   pushes to `main` so PR CI validates changes before merge. The session merging, pushing
+   to `main`, or tagging a release runs `pnpm check:preflight` (enforced by `pre-push`),
+   inspects `pnpm check:plan`, and runs affected Web, Host, owning Chromium browser
+   suites (including `render-budget` for rendering/focus changes), and `cargo clippy
+   --workspace --all-targets -- -D warnings` + affected `cargo test` when `.rs` files
+   changed. A Host build alone does not exercise Host behavior tests. CI retains its
+   required cross-platform and release jobs.
 
 `check:changed` rewrites changed files with the formatter (LF line endings included),
 so never run a formatter or convert line endings by hand, and do not report either.

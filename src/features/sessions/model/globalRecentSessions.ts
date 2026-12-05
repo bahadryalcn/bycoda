@@ -3,6 +3,7 @@ import { isUserConversation } from "../../../shared/model/host-contracts/delegat
 import { isHiddenDiscussion } from "./discussionVisibility";
 import { sessionActivityAt } from "./sessionActivity";
 import { sessionNeedsInput, type Session } from "./session";
+import { shouldInheritStoredIssue } from "./sessionIssue";
 import { summaryFromSession } from "../data/sessionHistory";
 import type { SessionSummary } from "../data/sessionStore";
 
@@ -36,7 +37,9 @@ export function mergeGlobalRecentSessions(
     if (!allowedProjectKeys.has(pathKey(row.cwd))) continue;
     const key = globalSessionKey(row);
     const previous = rows.get(key);
-    if (!previous || row.updatedAt >= previous.updatedAt) rows.set(key, { ...previous, ...row });
+    if (!previous) rows.set(key, row);
+    else if (previous !== row && row.updatedAt >= previous.updatedAt)
+      rows.set(key, { ...previous, ...row });
   }
   for (const session of sessions) {
     if (!allowedProjectKeys.has(pathKey(session.cwd))) continue;
@@ -59,9 +62,7 @@ export function mergeGlobalRecentSessions(
       worktreeCwd: session.worktreeCwd ?? storedRow?.worktreeCwd,
       worktreeRemoved: session.worktreeRemoved ?? storedRow?.worktreeRemoved,
       branch: session.worktreeRemoved ? undefined : (session.branch ?? storedRow?.branch),
-      issue:
-        live.issue ??
-        (session.historyPartial || session.historyLoading ? storedRow?.issue : undefined),
+      issue: live.issue ?? (shouldInheritStoredIssue(session) ? storedRow?.issue : undefined),
       interrupted:
         session.historyPartial || session.historyLoading
           ? storedRow?.interrupted

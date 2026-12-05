@@ -35,6 +35,10 @@ Press **Esc** to close the full-screen image preview and return to the conversat
 Sent image attachments and consecutive generated images use up to three previews per row.
 Narrow panes wrap sooner. Local image paths written as inline code in an assistant reply
 show a preview when the file can be read.
+On desktop, supported images in a connected conversation can also load inline and open in the
+image viewer. For paths outside a project, the owning Host must find the full absolute file
+path in that conversation before it serves the image. The desktop uses a temporary,
+single-file preview URL with current Hosts. It can still load the image from older Hosts.
 For images, video and audio listed by filename, the preview can use a folder named
 elsewhere in the same reply. After an image loads, select it to open the file.
 The file link appears while the image loads and if the preview fails. Missing files
@@ -63,7 +67,7 @@ When Host delegation is unavailable for a turn, the conversation notice uses you
 
 Tool rows keep the conversation compact. A group of steps stays folded under its header, also while it runs; select the header to see the steps. A step that waits for your approval opens its group. Long command lines end in an ellipsis. Select the command row or its output chevron to inspect the saved command and result. Use **Changes** beside an edit to inspect its saved code or patch. Expanded text can be selected and copied. A failed command opens its output by itself; close it to hide it again. Edit rows show the number of added and removed lines. In the command inspector, an edit's diff switches between **Unified** and **Split**; Split needs a wide enough inspector and diffs of up to 1,200 lines. A failed call shows its error before any earlier output. The summary skips terminal control codes so startup sequences do not hide the error text.
 
-Command details and Copy preserve retained output indentation, blank output and final line breaks. A log containing the failure message remains available alongside the error. If loading full output from a connected machine fails, its summary stays visible and **Retry** requests the same content again. It loads while the conversation keeps running, unless that output itself has changed.
+Command details and Copy preserve retained output indentation, blank output and final line breaks. A log containing the failure message remains available alongside the error. Chat messages arrive whole up to 1 MB. Large tool and command outputs keep a compact summary until you expand the row or open Command details, which loads the full output automatically. Any message the Host had to send in part loads by itself when it comes into view (newest first), while blocks over 1 MB wait for **Load full output**. If loading full output from a connected machine fails, its summary stays visible and **Retry** requests the same content again. It loads while the conversation keeps running, unless that output itself has changed.
 
 Repeated Stop clicks share one pending request per target. After its unconfirmed timeout, another attempt is allowed; an older attempt's late error cannot change the newer attempt's feedback. A Stop acknowledgement alone does not confirm that the command ended.
 

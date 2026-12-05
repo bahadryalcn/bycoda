@@ -8,9 +8,11 @@ use url::{Host, Url};
 
 /// Overall budget for one preview: page, redirect hops, DNS and icon fetches.
 const LINK_PREVIEW_DEADLINE: Duration = Duration::from_secs(7);
+const REMOTE_IMAGE_DEADLINE: Duration = Duration::from_secs(12);
 const MAX_REDIRECTS: usize = 5;
 const MAX_PAGE_BYTES: usize = 512 * 1024;
 const MAX_ICON_BYTES: usize = 256 * 1024;
+const MAX_REMOTE_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 const USER_AGENT: &str = "Mozilla/5.0 (compatible; Bycoda-LinkPreview/1.0)";
 
 #[derive(Serialize)]
@@ -33,6 +35,31 @@ pub async fn fetch_link_preview(url: String) -> Result<LinkPreviewMetadata, Stri
     tauri::async_runtime::spawn_blocking(move || fetch_link_preview_sync(&url))
         .await
         .map_err(|error| error.to_string())?
+}
+
+/// Fetch a public raster image in the native host so chat replies can display
+/// remote Markdown images without widening `img-src` in the webview CSP.
+#[tauri::command]
+pub async fn fetch_remote_image(url: String) -> Result<tauri::ipc::Response, String> {
+    let bytes = tauri::async_runtime::spawn_blocking(move || fetch_remote_image_sync(&url))
+        .await
+        .map_err(|error| error.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+fn fetch_remote_image_sync(raw: &str) -> Result<Vec<u8>, String> {
+    let deadline = Instant::now() + REMOTE_IMAGE_DEADLINE;
+    let url = parse_public_url(raw)?;
+    let fetched = fetch_resource(
+        url,
+        "image/avif,image/webp,image/png,image/jpeg,image/gif,*/*;q=0.1",
+        Oversize::Reject(MAX_REMOTE_IMAGE_BYTES),
+        deadline,
+    )?;
+    if image_mime(fetched.content_type.as_deref(), &fetched.bytes).is_none() {
+        return Err("Remote image format is not supported".into());
+    }
+    Ok(fetched.bytes)
 }
 
 fn fetch_link_preview_sync(raw: &str) -> Result<LinkPreviewMetadata, String> {
@@ -374,6 +401,12 @@ fn image_mime(content_type: Option<&str>, bytes: &[u8]) -> Option<&'static str> 
     if bytes.len() >= 12 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WEBP" {
         return Some("image/webp");
     }
+    if bytes.len() >= 12
+        && &bytes[4..8] == b"ftyp"
+        && matches!(&bytes[8..12], b"avif" | b"avis")
+    {
+        return Some("image/avif");
+    }
     if bytes.starts_with(&[0, 0, 1, 0]) {
         return Some("image/x-icon");
     }
@@ -670,5 +703,17 @@ mod tests {
         assert!(parse_public_url("https://user:secret@example.com").is_err());
         assert!(parse_public_url("http://localhost:3000").is_err());
         assert!(parse_public_url("http://[::1]:3000").is_err());
+    }
+
+    #[test]
+    fn remote_image_mime_accepts_raster_and_rejects_svg_or_html() {
+        assert_eq!(image_mime(None, b"\x89PNG\r\n\x1a\nrest"), Some("image/png"));
+        assert_eq!(
+            image_mime(None, b"\x00\x00\x00\x1cftypavifrest"),
+            Some("image/avif")
+        );
+        assert_eq!(image_mime(Some("image/svg+xml"), b"<svg></svg>"), None);
+        assert_eq!(image_mime(Some("text/html"), b"<html></html>"), None);
+        assert!(fetch_remote_image_sync("http://127.0.0.1/a.png").is_err());
     }
 }

@@ -622,7 +622,7 @@ for (const platform of ["macOS", "Windows", "Linux"])
             if (surface === "setup")
               await page.getByRole("button", { name: "Record test", exact: true }).click();
             else {
-              await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+              await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
               await page.getByRole("button", { name: "Start voice", exact: true }).click();
               // Expanded companion keeps the error and recovery in its body.
               await expect(

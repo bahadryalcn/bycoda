@@ -1859,7 +1859,7 @@ it("submits every existing policy field from Settings without forwarding profile
   expect(input.expectedVersion).toBe(3);
   expect(input.patch).toMatchObject({
     ...policy,
-    name: "Arif",
+    name: "Emir",
     quietStart: 22,
     quietEnd: 8,
     dailyTokenBudget: 200000,

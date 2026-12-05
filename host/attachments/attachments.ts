@@ -1,4 +1,4 @@
-import { lstatSync, unlinkSync } from "node:fs";
+import { constants, lstatSync, unlinkSync, type BigIntStats } from "node:fs";
 import { join, basename, dirname, isAbsolute, resolve } from "node:path";
 import type { Attachment } from "../../src/features/sessions/model/session";
 import type { RemoteAttachment } from "../../src/features/connections/model/protocol";
@@ -13,6 +13,7 @@ import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps
 import { createDedupedWarn } from "../diagnostics/log-dedupe";
 import { createLogger } from "../diagnostics/logger";
 import { currentRequestTrace } from "../diagnostics/request-trace";
+import { sniffDocumentImageMime } from "../../src/shared/lib/imageMime";
 
 const attachmentLog = createLogger("host.attachments");
 const warnMissing = createDedupedWarn({ write: (line) => attachmentLog.warn(line) });
@@ -78,14 +79,12 @@ function serializeAttachment<T>(path: string, operation: () => Promise<T>): Prom
   touchAttachment(key);
   const previous = attachmentOperations.get(key) ?? Promise.resolve();
   const result = previous.then(operation);
-  const settled = result.then(
-    () => {},
-    () => {},
-  );
-  attachmentOperations.set(key, settled);
-  void settled.then(() => {
+  // Runs after `settled` is assigned: promise handlers never run synchronously.
+  const release = () => {
     if (attachmentOperations.get(key) === settled) attachmentOperations.delete(key);
-  });
+  };
+  const settled = result.then(release, release);
+  attachmentOperations.set(key, settled);
   return result;
 }
 async function readExactly(handle: FileHandle, bytes: Buffer, offset: number): Promise<void> {
@@ -417,18 +416,30 @@ export function transcriptNamesPath(blocks: readonly TranscriptBlock[], path: st
  * show what the agent pointed at (a screenshot, a report, an HTML page). The path must be absolute
  * and appear in the transcript; a directory, a device or an oversized file is refused.
  */
+export type IssueTranscriptImageStream = (info: {
+  sessionId: string;
+  rawPath: string;
+  resolvedPath: string;
+  version: string;
+  size: number;
+  mimeType: string;
+}) => { streamPath: string } | undefined;
+
 async function readReferencedFile(
   input: Record<string, unknown>,
   sessionFor: HostStore["session"],
+  issueImageStream?: IssueTranscriptImageStream,
 ) {
   const sessionId = String(input.sessionId ?? "");
   const raw = input.path;
+  const imagePreview = input.imagePreview === true;
   if (
     typeof raw !== "string" ||
     !raw ||
     raw.length > 4096 ||
     raw.includes("\0") ||
-    !isAbsolute(raw)
+    !isAbsolute(raw) ||
+    (imagePreview && process.platform === "win32" && !/^[a-z]:[\\/]/i.test(raw))
   )
     throw new Error("Invalid file path");
   const offset = input.offset;
@@ -447,7 +458,10 @@ async function readReferencedFile(
   return serializeAttachment(path, async () => {
     let handle: FileHandle;
     try {
-      handle = await open(path, "r");
+      handle = await open(
+        path,
+        imagePreview ? constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) : "r",
+      );
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       throw new HostDomainRefusalError(
@@ -459,6 +473,16 @@ async function readReferencedFile(
       );
     }
     try {
+      if (imagePreview)
+        return await readReferencedImage(
+          handle,
+          sessionId,
+          raw,
+          path,
+          Number(offset),
+          input,
+          issueImageStream,
+        );
       const info = await handle.stat();
       if (!info.isFile()) throw new Error("Not a file");
       if (info.size > MAX_REMOTE_ATTACHMENT_BYTES) throw new Error("File is too large to preview");
@@ -478,15 +502,72 @@ async function readReferencedFile(
   });
 }
 
+export function imageFileVersion(info: BigIntStats) {
+  return [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(":");
+}
+
+async function readReferencedImage(
+  handle: FileHandle,
+  sessionId: string,
+  rawPath: string,
+  path: string,
+  offset: number,
+  input: Record<string, unknown>,
+  issueImageStream?: IssueTranscriptImageStream,
+) {
+  const info = await handle.stat({ bigint: true });
+  if (!info.isFile() || info.size <= 0n || info.size > BigInt(MAX_REMOTE_ATTACHMENT_BYTES))
+    throw new Error("Invalid image preview size");
+  const size = Number(info.size);
+  const version = imageFileVersion(info);
+  const inspecting = input.version === undefined;
+  if (!inspecting && input.version !== version) throw new Error("The image changed during preview");
+  const length = inspecting ? Math.min(size, 64 * 1024) : Number(input.length);
+  if (
+    (inspecting && offset !== 0) ||
+    !Number.isSafeInteger(length) ||
+    length <= 0 ||
+    offset + length > size
+  ) {
+    throw new Error("Invalid image preview range");
+  }
+  const bytes = Buffer.alloc(Math.min(length, MAX_CHUNK_BYTES));
+  await readExactly(handle, bytes, offset);
+  if (imageFileVersion(await handle.stat({ bigint: true })) !== version)
+    throw new Error("The image changed during preview");
+  if (inspecting) {
+    const mimeType = sniffDocumentImageMime(path, bytes);
+    if (!mimeType) throw new Error("Unsupported image data");
+    const stream = issueImageStream?.({
+      sessionId,
+      rawPath,
+      resolvedPath: path,
+      version,
+      size,
+      mimeType,
+    });
+    return {
+      size,
+      version,
+      mimeType,
+      offset,
+      data: "",
+      ...(stream ? { streamPath: stream.streamPath } : {}),
+    };
+  }
+  return { size, version, data: bytes.toString("base64"), offset, length: bytes.length };
+}
+
 /** Reads only an attachment already accepted into this session, or (with `path`) a file its
  * transcript names. Each response stays below the RPC cap. */
 export async function readAttachmentChunk(
   store: HostStore,
   input: Record<string, unknown>,
   sessionFor: HostStore["session"] = async (id) => await store.session(id),
+  issueImageStream?: IssueTranscriptImageStream,
 ) {
   if (input.path !== undefined && input.id === undefined)
-    return readReferencedFile(input, sessionFor);
+    return readReferencedFile(input, sessionFor, issueImageStream);
   const { attachment, generated } = await resolveSessionAttachment(store, input, sessionFor);
   if (
     !Number.isSafeInteger(attachment.size) ||

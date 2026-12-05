@@ -283,15 +283,16 @@ const cut: Block = {
 it("loads a cut draft first, and only then puts the whole one into the message box", async () => {
   const onLoadRemoteBlock = vi.fn(async () => {});
   await mount(session([...BLOCKS, cut]), { onLoadRemoteBlock });
-  expect(onLoadRemoteBlock).toHaveBeenCalledExactlyOnceWith("saved", 4);
+  expect(onLoadRemoteBlock).toHaveBeenCalledWith("saved", 4);
   expect(field().value).toBe("");
   expect(text()).toContain("The start of a long draft…");
   expect(composerDraftOf(id).text).toBe("");
+  const loads = onLoadRemoteBlock.mock.calls.length;
   await mount(session([...BLOCKS, { ...saved, text: "The whole long draft" }]), {
     onLoadRemoteBlock,
   });
   expect(field().value).toBe("The whole long draft");
-  expect(onLoadRemoteBlock).toHaveBeenCalledTimes(1);
+  expect(onLoadRemoteBlock).toHaveBeenCalledTimes(loads);
 });
 
 it("keeps a cut draft in the chat when it cannot be loaded", async () => {
@@ -308,9 +309,9 @@ it("loads a cut message in doubt before it is removed and put into the message b
   const onLoadRemoteBlock = vi.fn(async () => {});
   const onRemoveDraft = vi.fn(() => true);
   await mount(session([...BLOCKS, doubt]), { onLoadRemoteBlock, onRemoveDraft });
-  expect(onLoadRemoteBlock).not.toHaveBeenCalled();
+  // The chat loads the shown message by itself; the click must still wait for its whole text.
   await act(async () => named("Put in message box")!.click());
-  expect(onLoadRemoteBlock).toHaveBeenCalledExactlyOnceWith("saved", 4);
+  expect(onLoadRemoteBlock).toHaveBeenCalledWith("saved", 4);
   expect(onRemoveDraft).not.toHaveBeenCalled();
   expect(field().value).toBe("");
   await mount(
@@ -361,7 +362,7 @@ it("sends an agent's cut draft only once its whole text is here", async () => {
   const onLoadRemoteBlock = vi.fn(async () => {});
   await mount(session([...BLOCKS, agent]), { onSubmit, onLoadRemoteBlock });
   await act(async () => named("Send draft")!.click());
-  expect(onLoadRemoteBlock).toHaveBeenCalledExactlyOnceWith("saved", 4);
+  expect(onLoadRemoteBlock).toHaveBeenCalledWith("saved", 4);
   expect(onSubmit).not.toHaveBeenCalled();
   await mount(
     session([...BLOCKS, { ...agent, text: "The whole agent draft", remoteContent: undefined }]),

@@ -220,6 +220,11 @@ import {
   prepareRuntimeHint,
   resetCompactedRuntimeHint,
 } from "../src/integrations/harness/core/runtimeGuidance";
+import { additionalDirsFor } from "../src/integrations/harness/core/additionalDirs";
+import {
+  appendRuntimeAndWorkspace,
+  prependOwnerPreferences,
+} from "../src/integrations/harness/core/runtimeContext";
 import {
   canRewindConversation,
   markConversationTurnStopped,
@@ -296,6 +301,14 @@ function contextualInput(v: Record<string, unknown>): ContextualSessionInput {
     model: text(v.model, "model", 200),
     modelSettings: modelSettings(v.modelSettings),
   };
+}
+
+function isStoppableRunningItem(block: Session["blocks"][number] | undefined): boolean {
+  if (!block?.tool) return false;
+  if (!["running", "in_progress", "pending"].includes(block.tool.status ?? "")) return false;
+  if (block.approval && !block.approval.decided) return false;
+  if (block.agentRun) return block.agentRun.endedAt === undefined;
+  return block.tool.background === true;
 }
 
 export function parseCommand(input: unknown): HostCommand {
@@ -636,7 +649,9 @@ function parseCommandBody(input: unknown): HostCommand {
       line: text(v.line, "shell command", SHELL_COMMAND_LIMIT),
     };
   const runId = text(v.runId, "run ID");
-  if (v.type === "stopItem")
+  if (v.type === "stopItem") {
+    if (v.blockId === undefined && v.callId === undefined)
+      return { type: "stopItem", commandId, sessionId, runId };
     return {
       type: "stopItem",
       commandId,
@@ -645,6 +660,7 @@ function parseCommandBody(input: unknown): HostCommand {
       blockId: text(v.blockId, "agent block ID"),
       callId: text(v.callId, "agent call ID"),
     };
+  }
   if (v.type === "cancel") return { type: "cancel", commandId, sessionId, runId };
   if (!Number.isSafeInteger(v.requestId) || Number(v.requestId) < 0)
     throw new Error("Invalid request ID");
@@ -1127,21 +1143,39 @@ export class HostEngine {
     session: Session,
     role: "owner" | "child",
   ) => Promise<RuntimeToolCapabilities>;
-  private async turnHint(session: Session): Promise<string> {
+  private async turnHint(session: Session): Promise<{ hint: string; ownerInstructions: string }> {
     // A delegated child never gets the owner's persona and style: it does not talk to the owner.
     const child = !!session.modelSettings?.[DELEGATION_PARENT_KEY];
-    const hints = [
-      await harnessRuntimeHints(
+    const [runtime, kit, owner] = await Promise.all([
+      harnessRuntimeHints(
         session.id,
         session.modelSettings,
         session,
         true,
         (role) => this.runtimeToolCapabilities?.(session, role) ?? Promise.resolve({}),
       ),
-      child ? "" : await bykitHint(this.store),
-      child ? "" : await this.ownerInstructions?.(),
-    ];
-    return hints.filter(Boolean).join("\n");
+      child ? Promise.resolve("") : bykitHint(this.store),
+      child ? Promise.resolve("") : Promise.resolve(this.ownerInstructions?.() ?? ""),
+    ]);
+    const ownerInstructions = owner?.trim() ?? "";
+    const baseHint = [runtime, kit].filter(Boolean).join("\n");
+    // Codex attaches runtime/workspace blocks in turn/start.additionalContext;
+    // all other harnesses receive them with trusted session guidance.
+    // Owner preferences always stay out of system/developer prompts across all harnesses.
+    const hint =
+      session.harness === "codex"
+        ? baseHint
+        : appendRuntimeAndWorkspace(baseHint, {
+            harness: session.harness,
+            cwd: session.worktreeCwd ?? session.cwd,
+            model: session.model,
+            effort:
+              session.modelSettings?.reasoningEffort ??
+              session.modelSettings?.effort ??
+              session.modelSettings?.variant,
+            additionalDirs: additionalDirsFor(session.id),
+          });
+    return { hint, ownerInstructions };
   }
   private closing = false;
   private closePromise?: Promise<void>;
@@ -1851,21 +1885,18 @@ export class HostEngine {
       active.cancelled = true;
       await provider.cancel(command.sessionId);
     } else {
-      const block = value.session.blocks.find((entry) => entry.id === command.blockId);
-      if (
-        !provider.stopItem ||
-        active.ending ||
-        active.cancelled ||
-        !block?.agentRun ||
-        block.agentRun.endedAt !== undefined ||
-        block.tool?.callId !== command.callId ||
-        active.priorBlockIds.has(block.id) ||
-        value.session.blocks.filter((entry) => entry.tool?.callId === command.callId).length !==
-          1 ||
-        !["running", "in_progress", "pending"].includes(block.tool?.status ?? "") ||
-        (block.approval && !block.approval.decided)
-      )
-        throw new Error("This subagent changed or is no longer running.");
+      if (!provider.stopItem || active.ending || active.cancelled)
+        throw new Error("This provider cannot stop an individual task.");
+      if (command.blockId !== undefined || command.callId !== undefined) {
+        const block = value.session.blocks.find((entry) => entry.id === command.blockId);
+        if (
+          !isStoppableRunningItem(block) ||
+          block!.tool?.callId !== command.callId ||
+          active.priorBlockIds.has(block!.id) ||
+          value.session.blocks.filter((entry) => entry.tool?.callId === command.callId).length !== 1
+        )
+          throw new Error("This task changed or is no longer running.");
+      }
       await this.store.assertAuthority(command.sessionId, command.authorityGeneration);
       await provider.stopItem(command.sessionId, command.callId);
     }
@@ -3507,7 +3538,7 @@ export class HostEngine {
                       : projectChatCitationsForProvider(request);
                   handoffPromptPrepared = true;
                   // A handoff starts a new provider thread, so its hint is sent again.
-                  const hint = await this.turnHint(value.session);
+                  const { hint } = await this.turnHint(value.session);
                   const body = [rewindReplay, turnText].filter(Boolean).join("\n\n");
                   const codex = value.session.harness === "codex";
                   // The same wrapper as `handoffBlock`, so the budget counts all of it.
@@ -3855,18 +3886,18 @@ export class HostEngine {
                   throw new Error("This provider cannot stop an individual task");
                 if (!active || active.runId !== command.runId || active.cancelled || active.ending)
                   throw new Error("Only an active host-owned turn can stop an individual task");
-                const block = value.session.blocks.find((entry) => entry.id === command.blockId);
-                if (
-                  !block?.agentRun ||
-                  block.agentRun.endedAt !== undefined ||
-                  block.tool?.callId !== command.callId ||
-                  active.priorBlockIds.has(block.id) ||
-                  value.session.blocks.filter((entry) => entry.tool?.callId === command.callId)
-                    .length !== 1 ||
-                  !["running", "in_progress", "pending"].includes(block.tool.status ?? "") ||
-                  (block.approval && !block.approval.decided)
-                )
-                  throw new Error("This subagent changed or is no longer running");
+                const targetingOne = command.blockId !== undefined || command.callId !== undefined;
+                if (targetingOne) {
+                  const block = value.session.blocks.find((entry) => entry.id === command.blockId);
+                  if (
+                    !isStoppableRunningItem(block) ||
+                    block!.tool?.callId !== command.callId ||
+                    active.priorBlockIds.has(block!.id) ||
+                    value.session.blocks.filter((entry) => entry.tool?.callId === command.callId)
+                      .length !== 1
+                  )
+                    throw new Error("This subagent changed or is no longer running");
+                }
                 effect = () => {
                   void active.ready
                     .then(async () => {
@@ -3878,17 +3909,17 @@ export class HostEngine {
                         return;
                       await this.flush(command.sessionId);
                       const current = await this.store.session(command.sessionId);
-                      const target = current.session.blocks.find(
-                        (entry) => entry.id === command.blockId,
-                      );
-                      if (
-                        current.runId !== command.runId ||
-                        target?.tool?.callId !== command.callId ||
-                        !target.agentRun ||
-                        target.agentRun.endedAt !== undefined ||
-                        !["running", "in_progress", "pending"].includes(target.tool.status ?? "")
-                      )
-                        return;
+                      if (current.runId !== command.runId) return;
+                      if (targetingOne) {
+                        const target = current.session.blocks.find(
+                          (entry) => entry.id === command.blockId,
+                        );
+                        if (
+                          !isStoppableRunningItem(target) ||
+                          target!.tool?.callId !== command.callId
+                        )
+                          return;
+                      }
                       await this.store.assertAuthority(
                         command.sessionId,
                         command.authorityGeneration,
@@ -3903,7 +3934,7 @@ export class HostEngine {
                       if (this.running.get(command.sessionId) === active)
                         this.event(command.sessionId, command.runId, {
                           type: "status",
-                          text: `Could not confirm the subagent stop request. Inspect its current status before taking further action: ${String(reason)}`,
+                          text: `Could not confirm the background stop request. Inspect its current status before taking further action: ${String(reason)}`,
                         });
                     });
                 };
@@ -5739,7 +5770,10 @@ export class HostEngine {
                 harness: session.harness,
                 providerAccountId: session.providerAccountId,
               };
-              const latestHint = chatOnlyHistory === undefined ? await this.turnHint(session) : "";
+              const { hint: latestHint, ownerInstructions } =
+                chatOnlyHistory === undefined
+                  ? await this.turnHint(session)
+                  : { hint: "", ownerInstructions: "" };
               const hint = pendingRuntimeHint(session.id, thread, latestHint);
               const codex = session.harness === "codex";
               // A goal gets replayed context as runtime instructions, so it stays first. Other
@@ -5753,10 +5787,18 @@ export class HostEngine {
                     nativeCommand === "yes" && !rewindReplay && /^\s*\//.test(message),
                   );
               const {
-                text,
+                text: preparedText,
                 launchInstructions,
                 delivers: deliversHint,
               } = prepareRuntimeHint(session.harness, body, hint, latestHint);
+              const ownerHintKey = `${session.id}\0owner`;
+              const pendingOwner = codex
+                ? ""
+                : pendingRuntimeHint(ownerHintKey, thread, ownerInstructions);
+              const text = pendingOwner
+                ? prependOwnerPreferences(pendingOwner, preparedText)
+                : preparedText;
+              const deliversOwner = !codex && pendingOwner !== "" && text !== preparedText;
               const runtimeInstructions = [
                 launchInstructions ? "" : hint,
                 codexGoal ? goalContext : "",
@@ -5766,6 +5808,7 @@ export class HostEngine {
                 .join("\n\n");
               const markHint = () => {
                 if (deliversHint) markRuntimeHintDelivered(session.id, thread, hint);
+                if (deliversOwner) markRuntimeHintDelivered(ownerHintKey, thread, pendingOwner);
               };
               const providerInput: SendTurnInput = {
                 ...input,
@@ -5783,6 +5826,7 @@ export class HostEngine {
                 ...(launchInstructions !== undefined
                   ? { launchInstructions, launchInstructionsPending: deliversHint }
                   : {}),
+                ...(ownerInstructions ? { ownerInstructions } : {}),
                 ...(codex && runtimeInstructions ? { runtimeInstructions } : {}),
                 // Async so a 20 MB image does not stall every other RPC.
                 attachments:

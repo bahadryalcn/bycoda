@@ -986,6 +986,7 @@ pub(super) fn map_message(
         author,
         author_address: None,
         body,
+        email_content: None,
         at,
         outbound,
         attachments,

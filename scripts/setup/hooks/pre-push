@@ -1,0 +1,45 @@
+#!/bin/sh
+# Opt-in pre-push gate: preserves any local .git/hooks/pre-push guard and runs
+# cached preflight checks before pushing to main or a release tag.
+set -eu
+
+root="$(git rev-parse --show-toplevel)"
+cd "$root"
+
+refs="$(cat)"
+
+# Preserve any uncommitted repository-local pre-push hook (e.g. local release guards).
+local_hook="$(git rev-parse --git-common-dir)/hooks/pre-push"
+if [ -f "$local_hook" ]; then
+  if [ -n "$refs" ]; then
+    printf '%s\n' "$refs" | sh "$local_hook" "$@"
+  else
+    sh "$local_hook" "$@" </dev/null
+  fi
+fi
+
+if [ "${BYCODA_SKIP_PREPUSH_PREFLIGHT:-0}" = "1" ]; then
+  exit 0
+fi
+
+zero="0000000000000000000000000000000000000000"
+needs_preflight=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -z "${local_ref:-}" ] && continue
+  [ "${local_sha:-}" = "$zero" ] && continue
+  case "${remote_ref:-}" in
+    refs/heads/main|refs/tags/*)
+      needs_preflight=1
+      ;;
+  esac
+done <<REFS
+$refs
+REFS
+
+if [ "$needs_preflight" -eq 1 ]; then
+  echo "pre-push: running cached check:preflight before pushing to main or a tag..." >&2
+  exec node scripts/checks/shared-gate.mjs preflight -- node scripts/checks/check-preflight.mjs
+fi
+
+exit 0

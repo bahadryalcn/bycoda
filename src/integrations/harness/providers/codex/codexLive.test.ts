@@ -1875,7 +1875,15 @@ describe("codex live turn sequence", () => {
       ["thread/start", "thread/resume", "turn/start"].includes(String(m.method)),
     )) {
       expect(message.params).toMatchObject({
-        approvalPolicy: "on-request",
+        approvalPolicy: {
+          granular: {
+            mcp_elicitations: true,
+            request_permissions: false,
+            rules: false,
+            sandbox_approval: false,
+            skill_approval: false,
+          },
+        },
         approvalsReviewer: "user",
       });
     }
@@ -2760,7 +2768,15 @@ describe("codex live turn sequence", () => {
     );
     const next = parse().filter((m) => m.method === "turn/start")[1];
     expect(next.params).toMatchObject({
-      approvalPolicy: "on-request",
+      approvalPolicy: {
+        granular: {
+          mcp_elicitations: true,
+          request_permissions: false,
+          rules: false,
+          sandbox_approval: false,
+          skill_approval: false,
+        },
+      },
       approvalsReviewer: "user",
       sandboxPolicy: { type: "dangerFullAccess" },
     });

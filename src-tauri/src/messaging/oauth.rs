@@ -242,7 +242,7 @@ pub(crate) fn authorize_url(
                     .append_pair("response_type", "code")
                     .append_pair("scope", GOOGLE_SCOPE)
                     .append_pair("access_type", "offline")
-                    .append_pair("prompt", "consent");
+                    .append_pair("prompt", "select_account consent");
                 if let Some(hint) = login_hint.map(str::trim).filter(|hint| !hint.is_empty()) {
                     query.append_pair("login_hint", hint);
                 }

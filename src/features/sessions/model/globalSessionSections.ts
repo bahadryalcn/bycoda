@@ -8,8 +8,9 @@ import type { GlobalSessionListView, SessionTimeFilter } from "./sessionFilters"
 export const PROJECTLESS_GROUP_KEY = "~";
 
 /**
- * One block of the Last sessions list, in display order: Pinned first, then the view's groups
- * (projects with No project last), then the Settled shelf.
+ * One block of the All sessions list, in display order: Pinned first, then the view's active
+ * groups (Inbox, projects with No project last, or states), then Working (Inbox mode), Snoozed
+ * reminders and the Settled shelf.
  */
 export type GlobalSessionSection =
   | { kind: "pinned"; sessions: SessionSummary[] }
@@ -21,7 +22,19 @@ export type GlobalSessionSection =
       /** A stored path of the group's project, also when none of its rows is loaded yet. */
       cwd: string;
     }
+  | { kind: "working"; sessions: SessionSummary[] }
+  | { kind: "reminders"; sessions: SessionSummary[] }
   | { kind: "settled"; sessions: SessionSummary[]; total: number };
+
+/** Optional lifecycle shelves and inbox ordering for All sessions. */
+export type GlobalSessionSectionOptions = {
+  /** Background-running or waiting sessions separated into the Working shelf in Inbox (`groupBy: "none"`) mode. */
+  isWorking?: (session: SessionSummary) => boolean;
+  /** Sessions with an active upcoming reminder separated into the Snoozed shelf. */
+  isSnoozed?: (session: SessionSummary) => boolean;
+  /** Action-priority comparator applied to active rows in Inbox (`groupBy: "none"`) newest-first mode. */
+  sortActive?: (a: SessionSummary, b: SessionSummary) => number;
+};
 
 /** What the paged catalog knows beyond the loaded rows: every group's size and age. */
 export type GlobalSessionCatalogTotals = {
@@ -42,12 +55,15 @@ export function buildGlobalSessionSections(
   stateOf: (session: SessionSummary) => string,
   isSettled?: (session: SessionSummary) => boolean,
   catalog?: GlobalSessionCatalogTotals,
+  options?: GlobalSessionSectionOptions,
 ): GlobalSessionSection[] {
   const ordered =
     view.sort === "oldest"
       ? [...sessions].sort((a, b) => activityAt(a) - activityAt(b))
       : [...sessions];
   const pinned: SessionSummary[] = [];
+  const working: SessionSummary[] = [];
+  const reminders: SessionSummary[] = [];
   const settled: SessionSummary[] = [];
   const groups = new Map<string, SessionSummary[]>();
   for (const session of ordered) {
@@ -57,6 +73,14 @@ export function buildGlobalSessionSections(
     }
     if (isSettled?.(session)) {
       settled.push(session);
+      continue;
+    }
+    if (options?.isSnoozed?.(session)) {
+      reminders.push(session);
+      continue;
+    }
+    if (view.groupBy === "none" && options?.isWorking?.(session)) {
+      working.push(session);
       continue;
     }
     const key =
@@ -70,6 +94,10 @@ export function buildGlobalSessionSections(
     const group = groups.get(key);
     if (group) group.push(session);
     else groups.set(key, [session]);
+  }
+  if (view.groupBy === "none" && view.sort === "newest" && options?.sortActive) {
+    const active = groups.get("");
+    if (active) active.sort(options.sortActive);
   }
   const totals = new Map(catalog?.projects.map((project) => [project.key, project]));
   let groupOrder = [...groups.keys()];
@@ -102,9 +130,23 @@ export function buildGlobalSessionSections(
       cwd: group[0]?.cwd ?? totals.get(key)?.cwd ?? key,
     });
   }
+  if (working.length) sections.push({ kind: "working", sessions: working });
+  if (reminders.length) sections.push({ kind: "reminders", sessions: reminders });
   const settledTotal = Math.max(settled.length, isSettled ? (catalog?.settledCount ?? 0) : 0);
   if (settledTotal) sections.push({ kind: "settled", sessions: settled, total: settledTotal });
   return sections;
+}
+
+/** Filters rows to the chosen project scope keys; an empty scope keeps every row. */
+export function filterSessionsByProjectScope(
+  sessions: readonly SessionSummary[],
+  scopedProjectKeys: ReadonlySet<string>,
+): SessionSummary[] {
+  if (!scopedProjectKeys.size) return [...sessions];
+  return sessions.filter((session) => {
+    const key = isProjectlessCwd(session.cwd) ? PROJECTLESS_GROUP_KEY : projectKey(session.cwd);
+    return scopedProjectKeys.has(key);
+  });
 }
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -130,8 +172,13 @@ export function globalSectionCollapseKey(
   section: GlobalSessionSection,
   view: GlobalSessionListView,
 ): string | null {
-  if (section.kind === "pinned") return "pinned";
-  if (section.kind === "settled") return "settled";
+  if (
+    section.kind === "pinned" ||
+    section.kind === "working" ||
+    section.kind === "reminders" ||
+    section.kind === "settled"
+  )
+    return section.kind;
   return view.groupBy === "project" ? `project:${section.key}` : null;
 }
 
@@ -151,13 +198,16 @@ export function visibleGlobalSections(
 
 export type GlobalSessionListPrefs = {
   view: GlobalSessionListView;
-  /** Collapse keys of the Pinned block and project groups; Settled shares the project lists' state. */
+  /** Collapse keys of built-in shelves and project groups; Settled shares the project lists' state. */
   collapsed: string[];
+  /** Project keys (`projectKey(cwd)`) scoped in All sessions; empty includes every visible project. */
+  scopedProjects: string[];
 };
 
 export const DEFAULT_GLOBAL_SESSION_LIST_PREFS: GlobalSessionListPrefs = {
-  view: { groupBy: "project", sort: "newest" },
+  view: { groupBy: "none", sort: "newest" },
   collapsed: [],
+  scopedProjects: [],
 };
 
 const GROUP_BY = new Set<GlobalSessionListView["groupBy"]>(["none", "project", "state"]);
@@ -166,15 +216,19 @@ export function parseGlobalSessionListPrefs(raw: string): GlobalSessionListPrefs
   const value = JSON.parse(raw) as Partial<{
     view: Partial<GlobalSessionListView>;
     collapsed: unknown;
+    scopedProjects: unknown;
   }> | null;
   const groupBy = value?.view?.groupBy;
   return {
     view: {
-      groupBy: groupBy && GROUP_BY.has(groupBy) ? groupBy : "project",
+      groupBy: groupBy && GROUP_BY.has(groupBy) ? groupBy : "none",
       sort: value?.view?.sort === "oldest" ? "oldest" : "newest",
     },
     collapsed: Array.isArray(value?.collapsed)
       ? value.collapsed.filter((key): key is string => typeof key === "string")
+      : [],
+    scopedProjects: Array.isArray(value?.scopedProjects)
+      ? [...new Set(value.scopedProjects.filter((key): key is string => typeof key === "string"))]
       : [],
   };
 }

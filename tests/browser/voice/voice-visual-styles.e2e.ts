@@ -13,7 +13,7 @@ test("presented session form creates the edited draft in the selected project", 
   page,
 }) => {
   await page.goto("/tests/browser/voice/voice-visual-styles.html?navigation&session-form");
-  await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+  await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
   await page.getByRole("button", { name: "Start voice", exact: true }).click();
   await page.evaluate(() =>
     (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!.speech(
@@ -49,7 +49,7 @@ for (const [theme, width] of workViewports)
       Math.min(width - 40, 980),
     );
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
-    await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
     await panel.getByRole("button", { name: "Full screen", exact: true }).click();
     await panel.getByRole("button", { name: "Start voice", exact: true }).click();
@@ -86,9 +86,9 @@ for (const [theme, width] of workViewports)
   test(`voice target aligns with the companion title ${theme} ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&navigation`);
-    await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
-    const title = panel.getByText("Assistant Arif", { exact: true });
+    const title = panel.getByText("Assistant Emir", { exact: true });
     const target = panel.getByText("Project will be asked", { exact: true });
     const checkAlignment = async (mode: string) => {
       await expect(target).toBeVisible();
@@ -120,12 +120,12 @@ test("voice opens the explicitly requested project in the real session drawer", 
   const initial = await second.elementHandle();
   const draft = second.locator("[data-composer-box] textarea");
   await draft.fill("Keep my draft in the second project.");
-  await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+  await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
   const panel = page.locator("section[data-voice-state]");
   await panel.getByRole("button", { name: "Start voice", exact: true }).click();
   await page.evaluate(() => {
     (window as Window & { fixtureVoice?: FixtureVoice }).fixtureVoice!.speech(
-      "Open the second project's session beside Arif.",
+      "Open the second project's session beside Emir.",
     );
   });
   await expect(panel.locator('[data-session-drop="fixture-next"]')).toBeVisible();
@@ -166,12 +166,12 @@ test("voice opens the explicitly requested project in the real session drawer", 
 
 for (const [theme, width] of workViewports) {
   test(`voice Usage tool draws provider and model totals ${theme} ${width}`, async ({ page }) => {
-    const directory = join(process.cwd(), "temp/verification/arif-voice-routing/usage");
+    const directory = join(process.cwd(), "temp/verification/assistant-voice-routing/usage");
     await mkdir(directory, { recursive: true });
     await page.setViewportSize({ width, height: 800 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?global&usage&theme=${theme}`);
-    await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
     await panel.getByRole("button", { name: "Full screen", exact: true }).click();
     await panel.getByRole("button", { name: "Start voice", exact: true }).click();
@@ -236,7 +236,7 @@ for (const [theme, width] of workViewports) {
     await page.setViewportSize({ width, height: 800 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?global&theme=${theme}`);
-    await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
     await panel.getByRole("button", { name: "Start voice", exact: true }).click();
     await page.evaluate(() => {
@@ -270,7 +270,7 @@ for (const [theme, width] of workViewports) {
     await page.setViewportSize({ width, height: 800 });
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?global&theme=${theme}`);
-    await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
     await panel.getByRole("button", { name: "Start voice", exact: true }).click();
     const speak = (mode: string) =>
@@ -311,7 +311,7 @@ for (const [theme, width] of workViewports) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
-    await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
     const orb = panel.locator('canvas[data-call-art="orb"]');
     const chat = panel.getByRole("button", { name: "Conversation", exact: true });
@@ -402,7 +402,7 @@ for (const [theme, width] of workViewports) {
     await page.goto(
       `/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global&choice-ack-lost`,
     );
-    await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
     await panel.getByRole("button", { name: "Full screen", exact: true }).click();
     await panel.getByRole("button", { name: "Start voice", exact: true }).click();
@@ -455,7 +455,7 @@ test("fullscreen voice questions stay accessible with the conversation open on a
 }) => {
   await page.setViewportSize({ width: 560, height: 800 });
   await page.goto("/tests/browser/voice/voice-visual-styles.html?global&local-choice");
-  await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+  await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
   const panel = page.locator("section[data-voice-state]");
   await panel.getByRole("button", { name: "Full screen", exact: true }).click();
   await panel.getByRole("button", { name: "Start voice", exact: true }).click();
@@ -476,7 +476,7 @@ for (const [theme, width] of workViewports)
     await mkdir(captures, { recursive: true });
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
-    await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
     await panel.getByRole("button", { name: "Full screen", exact: true }).click();
     const orb = panel.locator('canvas[data-call-art="orb"]');
@@ -549,7 +549,7 @@ for (const [theme, width] of workViewports)
     });
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global&working`);
-    await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
     const target = panel.locator('header button[aria-haspopup="dialog"]').first();
     const choices = page.getByRole("dialog", { name: "Voice target" });
@@ -593,7 +593,7 @@ for (const theme of ["light", "dark"])
       await page.goto(
         `/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global&state=connecting`,
       );
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       const stage = panel.locator('[data-layout="stage"]');
       const orb = stage.locator('canvas[data-call-art="orb"]');
@@ -617,7 +617,7 @@ for (const theme of ["light", "dark"])
       await assertStage("Start voice");
       if (height < 300) {
         await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
-        await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+        await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
         await panel.getByRole("button", { name: "Start voice", exact: true }).click();
         await expect(panel).toHaveAttribute("data-voice-state", "listening");
         await expect(stage).toBeInViewport({ ratio: 0.99 });
@@ -650,7 +650,7 @@ for (const theme of ["light", "dark"])
       };
       try {
         await page.goto(`${base}voice-visual-styles.html?theme=${theme}&high-refresh`);
-        await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+        await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
         await page.getByRole("button", { name: "Start voice", exact: true }).click();
         await expect(page.locator("html")).toHaveAttribute("data-decorative-motion", "off");
         const orb = page.locator('canvas[data-call-art="orb"]');
@@ -702,7 +702,7 @@ for (const theme of ["light", "dark"])
       await mkdir(menuOutput, { recursive: true });
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await expect(panel).toHaveAttribute("data-voice-state", "listening");
@@ -879,7 +879,7 @@ async function open(
   await page.goto(
     `/tests/browser/voice/voice-visual-styles.html?visual=${visual}&state=${state}&theme=${theme}`,
   );
-  await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+  await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
   const panel = page.locator("section[data-voice-state]");
   if (state !== "off") {
     await panel.getByRole("button", { name: "Start voice", exact: true }).click();
@@ -1045,7 +1045,7 @@ test("keyboard move, drag, no handle double click, viewport clamp, Escape and re
   await expect(panel).toHaveAttribute("data-voice-state", "listening");
   expect(await page.evaluate(() => (window as any).fixtureVoice.closes)).toBe(0);
   await panel.getByRole("button", { name: "Close voice companion", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Talk to Arif", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Talk to Emir", exact: true })).toBeFocused();
 });
 
 for (const theme of ["light", "dark"])
@@ -1058,7 +1058,7 @@ for (const theme of ["light", "dark"])
       });
       const page = await context.newPage();
       await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global`);
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       const buttons = panel.locator("header button");
       await expect(buttons.first()).toBeVisible();
@@ -1187,7 +1187,7 @@ test("voice surface computed probe", async ({ page }) => {
 
 test("wake phrase status stays with the assistant avatar and its setting", async ({ page }) => {
   await page.goto("/tests/browser/voice/voice-visual-styles.html?wake-quick-settings=pack");
-  const launcher = page.getByRole("button", { name: "Talk to Arif", exact: true });
+  const launcher = page.getByRole("button", { name: "Talk to Emir", exact: true });
   await expect(launcher).toBeVisible();
   // The launcher is one button: no chevron and no quick-settings popover beside it.
   await expect(page.getByRole("button", { name: "Voice settings", exact: true })).toHaveCount(0);
@@ -1230,7 +1230,7 @@ for (const theme of ["light", "dark"]) {
         `/tests/browser/voice/voice-visual-styles.html?wake-quick-settings=error&theme=${theme}${compact ? "&compact-rail" : ""}`,
       );
       const slot = page.locator("[data-voice-launcher-slot]");
-      const launcher = slot.getByRole("button", { name: "Talk to Arif", exact: true });
+      const launcher = slot.getByRole("button", { name: "Talk to Emir", exact: true });
       const message = "Wake phrase stopped listening. Check the microphone.";
       await expect(launcher).toBeVisible();
       await expect(slot.getByRole("button")).toHaveCount(1);
@@ -1241,7 +1241,7 @@ for (const theme of ["light", "dark"]) {
       await expect(slot.locator('[data-wake-status="error"][data-tone="warning"]')).toBeVisible();
       await expect(launcher).toHaveAccessibleDescription(message);
       if (compact) expect((await launcher.boundingBox())!.width).toBeLessThanOrEqual(56);
-      const directory = join(process.cwd(), "temp/verification/arif-voice-routing/sidebar");
+      const directory = join(process.cwd(), "temp/verification/assistant-voice-routing/sidebar");
       await mkdir(directory, { recursive: true });
       const clip = { x: 0, y: 440, width: 320, height: 180 };
       await page.mouse.move(width / 2, 600);
@@ -1265,7 +1265,7 @@ test("floating launcher surface computed baseline", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const theme of ["light", "dark"]) {
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}`);
-    const button = page.getByRole("button", { name: "Talk to Arif", exact: true });
+    const button = page.getByRole("button", { name: "Talk to Emir", exact: true });
     const read = () =>
       button.evaluate((el) => {
         const s = getComputedStyle(el);
@@ -1291,7 +1291,7 @@ for (const theme of ["light", "dark"])
     test(`floating launcher visual ${theme} ${width}`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}`);
-      const button = page.getByRole("button", { name: "Talk to Arif", exact: true });
+      const button = page.getByRole("button", { name: "Talk to Emir", exact: true });
       await expect(button).toHaveAttribute("data-surface-variant", "floating");
       await expect(button).toHaveAttribute("data-surface-frame", "pane");
       await expect(button).toHaveCSS("border-top-width", "1px");
@@ -1309,7 +1309,7 @@ for (const theme of ["light", "dark"])
 test("voice launcher status dot computed baseline", async ({ page }) => {
   for (const theme of ["light", "dark"]) {
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&launcher-dot`);
-    const button = page.getByRole("button", { name: "Talk to Arif", exact: true });
+    const button = page.getByRole("button", { name: "Talk to Emir", exact: true });
     const dot = button.locator('[data-appearance="solid"]');
     const read = () =>
       dot.evaluate((el) => {
@@ -1333,7 +1333,7 @@ for (const theme of ["light", "dark"])
     test(`voice launcher dot ${theme} ${width}`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&launcher-dot`);
-      const button = page.getByRole("button", { name: "Talk to Arif", exact: true });
+      const button = page.getByRole("button", { name: "Talk to Emir", exact: true });
       const dot = button.locator('[data-appearance="solid"]');
       await expect(dot).toHaveAttribute("data-halo", "floating");
       await expect(dot).toHaveAttribute("data-tone", "warning");
@@ -1347,7 +1347,7 @@ for (const theme of ["light", "dark"])
 
 test("voice live announcements remain visually hidden", async ({ page }) => {
   await page.goto("/tests/browser/voice/voice-visual-styles.html?theme=light&global");
-  await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+  await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
   const panel = page.locator("section[data-voice-state]");
   const live = panel.locator(":scope > [role=status]").first();
   await expect(live).toHaveAttribute("role", "status");
@@ -1429,7 +1429,7 @@ for (const [theme, width] of workViewports) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?global&usage&theme=${theme}`);
-    await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
     await panel.getByRole("button", { name: "Start voice", exact: true }).click();
     await page.evaluate(() => {
@@ -1484,7 +1484,7 @@ for (const [theme, width] of workViewports) {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/tests/browser/voice/voice-visual-styles.html?global&theme=${theme}`);
-    await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
     await panel.getByRole("button", { name: "Start voice", exact: true }).click();
     await page.evaluate(() => {
@@ -1523,7 +1523,7 @@ for (const [theme, width] of workViewports) {
     await page.goto(
       `/tests/browser/voice/voice-visual-styles.html?navigation&session-outlet&theme=${theme}`,
     );
-    await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+    await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
     const panel = page.locator("section[data-voice-state]");
     await panel.getByRole("button", { name: "Start voice", exact: true }).click();
     const say = (text: string) =>

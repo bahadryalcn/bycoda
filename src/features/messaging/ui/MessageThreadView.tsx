@@ -6,6 +6,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { t, useLocale } from "../../../shared/i18n";
 import { openExternal } from "../../../platform/tauri/openExternal";
 import { useStableCallback } from "../../../shared/hooks/useStableCallback";
+import { observeResize } from "../../../shared/lib/observeResize";
 import { Button } from "../../../shared/ui/Button";
 import { CopyButton } from "../../../shared/ui/CopyButton";
 import { buildMessageLink } from "../../../shared/model/integrationLinks";
@@ -19,7 +20,9 @@ import { ChevronDown, ExternalLink, RefreshCw } from "../../../shared/ui/icons";
 import { useThreadMessages } from "../hooks/useThreadMessages";
 import { messagingProviderLabel } from "../model/messageThreads";
 import type { MessageThread, MessagingAccount, ThreadMessage } from "../model/messagingTypes";
-import { emailReplyAddress, isAtThreadEnd } from "../model/threadMessages";
+import { replyDraftKey } from "../model/replyDrafts";
+import { isAtThreadEnd } from "../model/threadMessages";
+import { MailComposer } from "./MailComposer";
 import { MessageReplyComposer } from "./MessageReplyComposer";
 import { MessagingProviderMark } from "./MessagingProviderMark";
 import { createThreadMessageProjection } from "./threadMessageItems";
@@ -53,6 +56,7 @@ export function MessageThreadView({
   } = useThreadMessages(thread, accountRevision);
   const [linkFailed, setLinkFailed] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const timelineRef = useRef<HTMLDivElement>(null);
   // The reader follows the newest message until they scroll up, so a refresh or an opened
   // earlier page never drags them away from what they are reading.
   const followEnd = useRef(true);
@@ -81,6 +85,21 @@ export function MessageThreadView({
       setUnseen(false);
     } else if (arrived) setUnseen(true);
   }, [loaded, lastId]);
+  // oxlint-disable-next-line bycoda/effect-names-its-sync -- Keep the last message in view when the mailbox pane or composer changes the available height.
+  useLayoutEffect(() => {
+    const scroller = scrollRef.current;
+    const timeline = timelineRef.current;
+    if (!scroller || !timeline) return;
+    const followViewport = () => {
+      if (followEnd.current) scroller.scrollTop = scroller.scrollHeight;
+    };
+    const stopViewport = observeResize(scroller, followViewport);
+    const stopTimeline = observeResize(timeline, followViewport);
+    return () => {
+      stopViewport();
+      stopTimeline();
+    };
+  }, [loaded]);
   // oxlint-disable-next-line bycoda/effect-names-its-sync -- Restore the scroller's anchor after inserting earlier messages above the reader.
   useLayoutEffect(() => {
     const element = scrollRef.current;
@@ -134,8 +153,15 @@ export function MessageThreadView({
   const items = messages ? project(messages, openLink, locale) : [];
   const providerLabel = messagingProviderLabel(thread.provider);
   const accountLine = account
-    ? [account.label || providerLabel, account.identity].filter(Boolean).join(" · ")
+    ? [...new Set([account.label || providerLabel, account.identity].filter(Boolean))].join(" · ")
     : providerLabel;
+  const draftKey = replyDraftKey(thread.accountId, thread.id);
+  const sent = (message: ThreadMessage) => {
+    // The reader's own reply is always shown, wherever they had scrolled.
+    followEnd.current = true;
+    append(message);
+    onSent?.(thread, message);
+  };
 
   return (
     <section
@@ -277,7 +303,7 @@ export function MessageThreadView({
               </div>
             ) : (
               // The timeline's CSS module resets its own padding, so the gutter lives on a wrapper.
-              <div className="px-4 py-3">
+              <div ref={timelineRef} className="px-4 py-3">
                 <MessageTimeline
                   windowed
                   label={t("Messages")}
@@ -304,17 +330,16 @@ export function MessageThreadView({
         </div>
       ) : null}
       {onSent ? (
-        <MessageReplyComposer
-          key={`${thread.accountId}\u0000${thread.id}`}
-          thread={thread}
-          replyAddress={thread.provider === "email" ? emailReplyAddress(messages) : null}
-          onSent={(message) => {
-            // The reader's own reply is always shown, wherever they had scrolled.
-            followEnd.current = true;
-            append(message);
-            onSent(thread, message);
-          }}
-        />
+        thread.provider === "email" ? (
+          <MailComposer
+            key={draftKey}
+            draftKey={draftKey}
+            route={{ type: "reply", thread }}
+            onSent={sent}
+          />
+        ) : (
+          <MessageReplyComposer key={draftKey} thread={thread} replyAddress={null} onSent={sent} />
+        )
       ) : null}
     </section>
   );

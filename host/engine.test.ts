@@ -254,7 +254,7 @@ it("stamps internal message authors without accepting a client author or leaking
   const { engine, store, id, turns, waitForTurnStart } = await setup();
   const author = {
     kind: "assistant" as const,
-    name: "Arif",
+    name: "Emir",
     jobId: "job-1",
     reason: "nudge" as const,
     operationId: "op-1",
@@ -1134,6 +1134,62 @@ it("stops only the exact delegated task of the active host run and deduplicates 
   turns[0].finish();
   await engine.waitForRun(id, runReceipt.runId);
   expect((await store.session(id)).status).toBe("idle");
+});
+
+it("stops a running background command by callId and all background work when omitted", async () => {
+  const { engine, store, id, provider, turns, waitForTurnStart } = await setup("claude");
+  provider.stopItem = vi.fn(async () => {});
+  const runReceipt = await engine.command({
+    type: "send",
+    commandId: "bg-parent",
+    sessionId: id,
+    text: "Start dev servers",
+  });
+  await waitForTurnStart();
+  turns[0].input.onAccepted?.();
+  turns[0].input.onEvent({
+    type: "tool.started",
+    callId: "background:b1",
+    title: "vite --port 3000",
+    kind: "execute",
+    status: "in_progress",
+    background: true,
+  });
+  await vi.waitFor(async () =>
+    expect(
+      (await store.session(id)).session.blocks.some(
+        (entry) => entry.tool?.callId === "background:b1",
+      ),
+    ).toBe(true),
+  );
+  const current = await store.session(id);
+  const block = current.session.blocks.find((entry) => entry.tool?.callId === "background:b1")!;
+  await engine.command({
+    type: "stopItem",
+    commandId: "stop-one-bg",
+    sessionId: id,
+    runId: current.runId,
+    blockId: block.id,
+    callId: "background:b1",
+  });
+  await vi.waitFor(() =>
+    expect(provider.stopItem).toHaveBeenCalledWith(
+      id,
+      "background:b1",
+      turns[0].input.operationContext,
+    ),
+  );
+  await engine.command({
+    type: "stopItem",
+    commandId: "stop-all-bg",
+    sessionId: id,
+    runId: current.runId,
+  });
+  await vi.waitFor(() =>
+    expect(provider.stopItem).toHaveBeenCalledWith(id, undefined, turns[0].input.operationContext),
+  );
+  turns[0].finish();
+  await engine.waitForRun(id, runReceipt.runId);
 });
 
 it("rejects a historical pending agent block during a newer parent run and never cancels unsupported providers", async () => {
@@ -4400,7 +4456,7 @@ describe("handoff context capacity", () => {
     const kit = vi.spyOn(bykit, "bykitHint").mockResolvedValue(bykit.BYKIT_HINT);
     cleanups.push(() => (hints.mockRestore(), kit.mockRestore()));
     const { engine, store, turns, id, waitForTurnStart } = await seedHandoff(1024);
-    engine.ownerInstructions = async () => "Call the owner Arif and answer in his style.";
+    engine.ownerInstructions = async () => "Call the owner Emir and answer in his style.";
     const saved = await store.session(id);
     await store.save(
       {
@@ -4413,7 +4469,7 @@ describe("handoff context capacity", () => {
     await engine.command({ type: "send", commandId: "child-turn", sessionId: id, text: "Go." });
     await waitForTurnStart();
     expect(turns[0].input.launchInstructions).toBe(hint);
-    expect(turns[0].input.launchInstructions).not.toContain("Arif");
+    expect(turns[0].input.launchInstructions).not.toContain("Emir");
     expect(kit).not.toHaveBeenCalled();
     turns[0].finish();
   });

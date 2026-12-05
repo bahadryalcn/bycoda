@@ -466,16 +466,16 @@ for (const width of [1280, 800])
         (light) => document.documentElement.classList.toggle("theme-light", light),
         theme === "light",
       );
-      await mkdir("temp/verification/arif-assistant-stalls", { recursive: true });
+      await mkdir("temp/verification/assistant-assistant-stalls", { recursive: true });
       const card = page.getByRole("article", { name: "Inspect delayed worker", exact: true });
       await expect(card.getByText("Running · no recent output", { exact: true })).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/arif-assistant-stalls/${theme}-${width}-board.png`,
+        path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-board.png`,
       });
       await page.getByRole("radio", { name: "List view", exact: true }).click();
       await expect(page.getByText("Running · no recent output", { exact: true })).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/arif-assistant-stalls/${theme}-${width}-list.png`,
+        path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-list.png`,
       });
       await page.getByRole("button", { name: "Inspect delayed worker", exact: true }).click();
       const details = page.getByRole("complementary", { name: "Task details", exact: true });
@@ -484,7 +484,7 @@ for (const width of [1280, 800])
       );
       await expect(details.getByText("Running · no recent output", { exact: true })).toBeVisible();
       await page.screenshot({
-        path: `temp/verification/arif-assistant-stalls/${theme}-${width}-detail.png`,
+        path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-detail.png`,
       });
       await openTasks(page, `${fixture}?stalled&cleared`);
       await page.evaluate(
@@ -493,7 +493,7 @@ for (const width of [1280, 800])
       );
       await expect(page.getByText("Running · no recent output", { exact: true })).toHaveCount(0);
       await page.screenshot({
-        path: `temp/verification/arif-assistant-stalls/${theme}-${width}-cleared.png`,
+        path: `temp/verification/assistant-assistant-stalls/${theme}-${width}-cleared.png`,
       });
     });
   }

@@ -1215,6 +1215,17 @@ export async function remoteMediaStreamUrl(
   );
 }
 
+/** A private image URL backed by the owning Host's session attachment reader. */
+export async function remoteTranscriptImageStreamUrl(
+  path: string,
+  sessionId: string,
+): Promise<{ url: string; lease: string }> {
+  return invokeLocal<{ url: string; lease: string }>("remote_transcript_image_url", {
+    ...(await owningMachinePath(path, "file")),
+    sessionId,
+  });
+}
+
 /** Lets a stream's loopback gateway expire after the normal idle period. */
 export async function releaseRemoteMediaLease(lease: string): Promise<void> {
   await invokeLocal<void>("remote_media_release", { lease });

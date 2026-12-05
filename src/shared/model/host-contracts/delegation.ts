@@ -178,6 +178,8 @@ export function sessionDelegationParent(value: unknown): DelegationParent | unde
       (record.modelSettings as Record<string, unknown>)[DELEGATION_PARENT_KEY],
     );
   }
+  // Most sessions have none; a failed parse builds an error, which lists pay per row.
+  if (record.delegationParent == null) return undefined;
   const parsed = DelegationParentSchema.safeParse(record.delegationParent);
   return parsed.success ? parsed.data : undefined;
 }
@@ -194,6 +196,7 @@ export function sessionBackgroundOwner(value: unknown): BackgroundOwner | undefi
     return decodeBackgroundOwner(
       (record.modelSettings as Record<string, unknown>)[BACKGROUND_OWNER_KEY],
     );
+  if (record.backgroundOwner == null) return undefined;
   const parsed = BackgroundOwnerSchema.safeParse(record.backgroundOwner);
   return parsed.success ? parsed.data : undefined;
 }
@@ -331,12 +334,17 @@ export function encodeAdvisor(ref: DelegateModelRef | undefined): string | undef
 }
 
 export function decodeDelegationParent(value: unknown): DelegationParent | undefined {
-  const result = DelegationParentSchema.safeParse(parseJson(value));
+  // Lists decode this per session; skip the failing parse when nothing is stored.
+  const json = parseJson(value);
+  if (json === undefined) return undefined;
+  const result = DelegationParentSchema.safeParse(json);
   return result.success ? result.data : undefined;
 }
 
 export function decodeBackgroundOwner(value: unknown): BackgroundOwner | undefined {
-  const result = BackgroundOwnerSchema.safeParse(parseJson(value));
+  const json = parseJson(value);
+  if (json === undefined) return undefined;
+  const result = BackgroundOwnerSchema.safeParse(json);
   return result.success ? result.data : undefined;
 }
 

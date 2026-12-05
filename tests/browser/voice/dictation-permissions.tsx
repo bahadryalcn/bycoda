@@ -170,7 +170,7 @@ function RecoveryFixture() {
 const FIXTURE_PROJECTS = [
   "C:/Projects/clinic-booking",
   "C:/Projects/pacman-game",
-  "C:/Projects/monocode",
+  "C:/Projects/bycoda",
 ];
 const pickerSessions = FIXTURE_PROJECTS.map(
   (cwd, index) =>
@@ -277,7 +277,7 @@ function ViewFixture() {
         working={false}
         audioLevel={{ current: 0.3 }}
         title="Voice companion"
-        name="Arif"
+        name="Emir"
         avatar={undefined}
         scopeTitle="Synthetic dictation session"
         targetTitle="Synthetic dictation session"

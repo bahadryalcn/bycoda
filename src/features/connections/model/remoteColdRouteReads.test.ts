@@ -30,6 +30,7 @@ const coldReads = [
   ["projects.list", {}],
   ["epics.list", {}],
   ["sessions.list", { projectId: "p" }],
+  ["sessions.lifecycle.list", {}],
 ] as const;
 
 let counter = 0;

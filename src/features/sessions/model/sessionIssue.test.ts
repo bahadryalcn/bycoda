@@ -1,10 +1,30 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { newSession } from "./session";
+import { sessionErrorPresentation } from "./sessionErrorPresentation";
+
+vi.mock("./sessionErrorPresentation", async (importActual) => {
+  const actual = await importActual<typeof import("./sessionErrorPresentation")>();
+  return { ...actual, sessionErrorPresentation: vi.fn(actual.sessionErrorPresentation) };
+});
+
+it("classifies the latest reply once per transcript, not on every status read", () => {
+  const session = {
+    ...newSession("codex", "/p"),
+    blocks: [
+      { id: "u", role: "user" as const, text: "go" },
+      { id: "a", role: "assistant" as const, text: "Done. ".repeat(4000) },
+    ],
+  };
+  vi.mocked(sessionErrorPresentation).mockClear();
+  for (let read = 0; read < 5; read++) expect(sessionTurnStatus(session)).toBeUndefined();
+  expect(sessionErrorPresentation).toHaveBeenCalledTimes(1);
+});
 import {
   listedSessionTurnStatus,
   sessionIssue,
   sessionRetryNotice,
   sessionTurnStatus,
+  shouldInheritStoredIssue,
 } from "./sessionIssue";
 import { liveAgentsFromSessions } from "./liveAgents";
 import { liveSessionInfos } from "./recentSessions";
@@ -116,4 +136,27 @@ it("reads semantic states from current and older Host summaries", () => {
       issueMessage: "HTTP 429 Too many requests",
     }),
   ).toBe("failed");
+});
+
+it("clears stopped status after a later user message even on a continued turn", () => {
+  const session = newSession("claude", "/repo");
+  session.blocks = [
+    { id: "p1", role: "user", text: "first", turnOutcome: "stopped" },
+    { id: "s1", role: "system", notice: "interrupt", text: "Stopped by you." },
+    { id: "p2", role: "user", text: "keep going", continuationOf: "p1" },
+    { id: "a2", role: "assistant", text: "Done." },
+  ];
+  expect(sessionTurnStatus(session)).toBeUndefined();
+});
+
+it("does not inherit a stale stored issue once the latest root prompt is loaded or busy", () => {
+  const loadedTail = {
+    ...appendUser(newSession("claude", "/repo"), "follow-up"),
+    historyPartial: true,
+    busy: false,
+  };
+  expect(shouldInheritStoredIssue(loadedTail)).toBe(false);
+  expect(shouldInheritStoredIssue({ ...loadedTail, blocks: [], busy: true })).toBe(false);
+  expect(shouldInheritStoredIssue({ ...loadedTail, blocks: [], busy: false })).toBe(true);
+  expect(shouldInheritStoredIssue({ ...loadedTail, historyLoading: true, busy: false })).toBe(true);
 });

@@ -30,10 +30,12 @@ export function hostModelSource(
   savedModel: string,
   savedSettings: Record<string, string>,
   refresh: () => void,
+  label?: string,
 ): ModelSource {
   const modelsFor = (harness: HarnessId) => catalog?.models[harness as RemoteProvider] ?? [];
   return {
     id,
+    label,
     // Missing account metadata on older Hosts must not select desktop credentials.
     accounts: Object.fromEntries(
       Object.entries(catalog?.accounts ?? {}).map(([provider, profiles]) => [
@@ -138,6 +140,7 @@ export function HostModelSource({
             () => {
               if (machine) void query.refetch();
             },
+            machine?.name,
           ),
     [local, machine, cwd, query.data, query.refetch, model, values],
   );

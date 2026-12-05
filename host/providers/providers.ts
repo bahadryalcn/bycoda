@@ -73,7 +73,7 @@ export interface HostProvider {
   /** Retire only this settled original writer; no by-session fallback or history reset. */
   retireOriginal?(id: string, context: HarnessOperationContext): Promise<void>;
   /** Exact provider task only; omission must never mean cancel the whole turn. */
-  stopItem?(id: string, callId: string, context?: HarnessOperationContext): Promise<void>;
+  stopItem?(id: string, callId?: string, context?: HarnessOperationContext): Promise<void>;
   bind(id: string, providerId: string, cwd: string, providerAccountId?: string): void;
   approve(
     id: string,

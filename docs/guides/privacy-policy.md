@@ -204,6 +204,10 @@ Connecting an email account (Gmail through Google sign-in or an app password, or
 
 bycoda's use and transfer of information received from Google APIs adheres to the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. Gmail data is used only to provide the Messages feature you request; it is not used for advertising, not sold or transferred to others, not read by people, and not used to train AI models.
 
+The Mail reader displays embedded images from the message and blocks remote image
+requests. When you send mail, the selected account's outgoing server receives the
+recipients, subject, message and any files or images you added.
+
 Slack sign-in returns through `https://bycoda.codes/oauth/slack/`, a static page that only forwards the one-time sign-in code to the bycoda app on your device. It stores nothing, and the code cannot be used without a secret held only by the app.
 
 Remove an account under Settings > Integrations to delete its stored credentials from your device. You can also revoke access in [Google account permissions](https://myaccount.google.com/permissions) or in your Slack workspace's app settings.

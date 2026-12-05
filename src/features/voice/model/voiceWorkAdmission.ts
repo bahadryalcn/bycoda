@@ -77,7 +77,7 @@ const sendSessionWork =
 const keepDraft = /\b(?:draft|unsent|taslak\w*|gonderme|(?:do not|don.t|without) send\w*)\b/;
 const doNotOpen = /\b(?:acma|acmayin|do not open|don.t open)\b/;
 const voiceDrawerRequest =
-  /\b(?:(?:voice|arif\w*|sesli asistan\w*)\b.{0,35}\b(?:drawer|panel\w*|right|side)|(?:drawer|right panel|sag panel\w*) beside (?:the )?(?:call|voice))\b/;
+  /\b(?:(?:voice|assistant\w*|asistan\w*|sesli asistan\w*)\b.{0,35}\b(?:drawer|panel\w*|right|side)|(?:drawer|right panel|sag panel\w*) beside (?:the )?(?:call|voice))\b/;
 const usageViewRequest =
   /\b(?:(?:open|switch to|go to|navigate to) (?:the )?usage|kullanim\w*(?:['’][aei])? (?:ac|gec)|(?:usage|kullanim\w*|verbrauch|nutzung|utilizacion|utilisation|consumo|uso) (?:dashboard|page|screen|tab|panel|ekran\w*|sekme\w*|sayfa\w*|seite|fenster|pagina|ecran|aba))\b|使用量(?:画面|ページ|を開)|(?:用量|使用量)(?:页面|面板)|打开(?:用量|使用量)/u;
 

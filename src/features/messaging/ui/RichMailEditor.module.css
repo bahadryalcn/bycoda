@@ -1,0 +1,59 @@
+.editorWrap {
+  position: relative;
+}
+
+.editor {
+  min-block-size: 3lh;
+  max-block-size: min(10lh, 28dvh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding: var(--ui-space-1);
+  white-space: pre-wrap;
+}
+
+.editor img {
+  max-inline-size: 100%;
+  max-block-size: 7lh;
+}
+
+.expandedEditor {
+  min-block-size: clamp(8lh, 32dvh, 16lh);
+  max-block-size: max(8lh, 42dvh);
+}
+
+/* Document formatting inside the editable message body. */
+.expandedEditor h2 {
+  /* ui-drift-ignore: feature-typography -- Native editing commands insert document headings. */
+  font-size: larger;
+  /* ui-drift-ignore: feature-typography -- Document headings need emphasis inside the editable message. */
+  font-weight: 500;
+}
+
+.expandedEditor blockquote {
+  padding-inline-start: var(--ui-space-3);
+  /* ui-drift-ignore: surface-style -- The rule marks a quote inside editable email content. */
+  border-inline-start: thin solid var(--ui-pane-border);
+}
+
+.editor :is(ul, ol) {
+  padding-inline-start: var(--ui-space-5);
+}
+
+.editor ul {
+  list-style: disc;
+}
+
+.editor ol {
+  list-style: decimal;
+}
+
+.editor a {
+  text-decoration: underline;
+}
+
+.placeholder {
+  position: absolute;
+  inset-block-start: var(--ui-space-1);
+  inset-inline-start: var(--ui-space-1);
+  pointer-events: none;
+}

@@ -1,5 +1,4 @@
 import { t, useLocale } from "../../../../../shared/i18n";
-import { INTERFACE_FONT_CATALOG } from "../../../model/fontCatalog";
 import { APPEARANCE_DEFAULTS } from "../../../model/appearancePreferences";
 import { Group, Row } from "../../../../../shared/ui/settings";
 import type { AppearanceSettings } from "../../useAppearanceSettings";
@@ -25,7 +24,6 @@ export function InterfaceFontGroup({ appearance: a }: { appearance: AppearanceSe
       <Row label={t("Font")}>
         <FontPicker
           label={t("Interface font")}
-          catalog={INTERFACE_FONT_CATALOG}
           value={p.interfaceFont}
           onChange={(interfaceFont) => a.onPreferences({ ...p, interfaceFont })}
         />

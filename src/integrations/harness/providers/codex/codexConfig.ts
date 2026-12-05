@@ -3,9 +3,23 @@ import type { HarnessSessionInput } from "../../core/types";
 type RuntimeMode = HarnessSessionInput["runtimeMode"];
 import { nativeReadOnly } from "../../core/nativeToolLimits";
 
+export type CodexApprovalPolicy =
+  | "untrusted"
+  | "on-request"
+  | "never"
+  | {
+      granular: {
+        mcp_elicitations: boolean;
+        request_permissions: boolean;
+        rules: boolean;
+        sandbox_approval: boolean;
+        skill_approval: boolean;
+      };
+    };
+
 /** Codex approval / sandbox settings for thread/start and turn/start. */
 export type CodexThreadConfig = {
-  approvalPolicy: "untrusted" | "on-request" | "never";
+  approvalPolicy: CodexApprovalPolicy;
   sandbox: "read-only" | "workspace-write" | "danger-full-access";
   approvalsReviewer: "user" | "auto_review";
   sandboxPolicy:
@@ -104,9 +118,17 @@ function baseCodexConfig(mode: RuntimeMode): CodexThreadConfig {
       };
     case "full-access":
       return {
-        // Explicit escalations still need an approval round-trip. "never"
-        // rejects them before the client's full-access handler can allow them.
-        approvalPolicy: "on-request",
+        // Granular policy keeps MCP elicitations reachable without triggering Codex's
+        // verbose `# Escalation Requests` prompt block that `on-request` injects.
+        approvalPolicy: {
+          granular: {
+            mcp_elicitations: true,
+            request_permissions: false,
+            rules: false,
+            sandbox_approval: false,
+            skill_approval: false,
+          },
+        },
         sandbox: "danger-full-access",
         approvalsReviewer: "user",
         sandboxPolicy: { type: "dangerFullAccess" },

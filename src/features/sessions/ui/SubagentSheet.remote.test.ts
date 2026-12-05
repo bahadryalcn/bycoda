@@ -52,11 +52,23 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("keeps the saved summary and exposes a local retry after full-output failure", async () => {
-  load.mockRejectedValueOnce(new Error("Read unavailable")).mockResolvedValueOnce(undefined);
+it("loads automatically on open, shows pending state, keeps the saved summary and exposes Retry on failure", async () => {
+  let rejectFirst!: (reason: Error) => void;
+  load
+    .mockImplementationOnce(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectFirst = reject;
+        }),
+    )
+    .mockResolvedValueOnce(undefined);
   await render();
-  expect(load).not.toHaveBeenCalled();
-  await act(async () => button("Load full output").click());
+  expect(load).toHaveBeenCalledExactlyOnceWith("remote-command", 9);
+  expect(host.textContent).toContain("Loading full output…");
+  expect(host.textContent).not.toContain("Load full output");
+  await act(async () => {
+    rejectFirst(new Error("Read unavailable"));
+  });
   expect(host.textContent).toContain("Could not load the full output.");
   expect(host.textContent).toContain("Saved preview");
   await act(async () => button("Retry").click());
@@ -79,9 +91,8 @@ it("ignores an older revision's completion while a newer revision needs retry", 
     .mockRejectedValueOnce(new Error("New revision unavailable"))
     .mockResolvedValueOnce(undefined);
   await render();
-  await act(async () => button("Load full output").click());
+  expect(load).toHaveBeenCalledWith("remote-command", 9);
   await render(10);
-  await act(async () => button("Load full output").click());
   expect(host.textContent).toContain("Could not load the full output.");
   await act(async () => finish());
   expect(host.textContent).toContain("Could not load the full output.");

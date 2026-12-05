@@ -122,10 +122,20 @@ export function validCommand(value: unknown, followup = false): value is HostCom
       );
     case "cancel":
       return typeof value.runId === "string" && !!value.runId;
-    case "stopItem":
-      return [value.runId, value.blockId, value.callId].every(
-        (entry) => typeof entry === "string" && !!entry,
+    case "stopItem": {
+      if (typeof value.runId !== "string" || !value.runId) return false;
+      const hasBlock = value.blockId !== undefined;
+      const hasCall = value.callId !== undefined;
+      if (!hasBlock && !hasCall) return true;
+      return (
+        hasBlock &&
+        hasCall &&
+        typeof value.blockId === "string" &&
+        !!value.blockId &&
+        typeof value.callId === "string" &&
+        !!value.callId
       );
+    }
     case "approve":
     case "answer": {
       if (

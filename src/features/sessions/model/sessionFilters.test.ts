@@ -38,7 +38,7 @@ describe("filterSessionsByHarness", () => {
 
 it("filters only stamped assistant sessions and composes with existing status filters", () => {
   const rows = [
-    summary("manual", { title: "Managed by Arif" }),
+    summary("manual", { title: "Managed by Emir" }),
     summary("managed", { managedBy: { assistant: true, jobId: "job", managedAt: 1 } }),
     summary("managed-idle", { managedBy: { assistant: true, jobId: "other", managedAt: 2 } }),
   ];

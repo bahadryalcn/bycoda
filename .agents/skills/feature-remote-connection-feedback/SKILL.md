@@ -36,16 +36,11 @@ features own their mutations, retained data, drafts and uncertain outcomes.
 ## Workflow
 
 1. Trace the exact machine/environment and affected read versus operation.
-2. Reuse the common workspace provider. Register mounted environments and
-   release registrations on unmount or route change; never retain the notice
-   through its own registration. A machine without an open session raises no
-   notice anywhere.
-3. Keep short transport outages quiet while existing recovery works. Escalate
-   a sustained outage once per environment, retaining the first interruption
-   time across repeated failed reads.
-4. Keep standalone surfaces usable without a provider. Verify mounted/unmounted
-   provider, retained and never-loaded data, independent service failures,
-   identity/authentication refusal and explicit recovery.
+2. Register mounted environments with the workspace provider. Release on unmount or
+   route change. A notice cannot register itself or appear without an open session.
+3. Escalate sustained outages once per environment, timing from the first failed read.
+4. Test with and without the provider, cached and absent data, independent service
+   errors, identity/auth refusal and explicit recovery.
 
 ## Preserve
 
@@ -63,9 +58,9 @@ features own their mutations, retained data, drafts and uncertain outcomes.
   machines; it never dials a down or off one and is sent again on the next tick after reconnect.
 - `RPC_WS_RESULT` (a refused Host result) fails one request: no outage, block or route
   close. `RPC_WS_SCHEMA` is the closed lane.
-- A Host capacity refusal is a not-sent `RPC_WS_OVERLOAD`, classified
-  `temporary`. Reads retry through `model/transientFailure.ts` and report sustained
-  failures after the read grace. The read hook never resends a write.
+- `RPC_WS_OVERLOAD` means temporary, not sent. Read retries use `model/transientFailure.ts`.
+  A cached model error needs live confirmation. Stale previews and unclassified background
+  failures enter notices and history after read grace. Delaying display never retries a write.
 - Every remote-device action that changes what another machine's screen shows
   records remote activity, but only failed actions are shown: paired devices are the
   owner's, so a completed one is the owner's own change and the list just follows it.

@@ -820,7 +820,11 @@ export const CONVERSATION_TOOLS = {
     { ...task, noteIds: { type: "array", minItems: 1, maxItems: 100, items: string } },
     ["taskId", "noteIds"],
   ),
-  "devServers.list": object({ refresh: { type: "boolean" }, ...pagination }),
+  "devServers.list": object({
+    refresh: { type: "boolean" },
+    allProjects: { type: "boolean" },
+    ...pagination,
+  }),
   "devServers.details": object({ id: string, tree: { type: "boolean" } }, ["id"]),
   "devServers.start": object(
     {
@@ -1014,7 +1018,7 @@ function conversationToolDescription(action: string) {
   if (action === "browser.recording.status")
     return "Read a browser recording's state (recording, encoding, done or failed), elapsed time, frame count, whether this conversation still holds browser control, the stop reason, retryable (frames kept; stop again to encode), or its final result. Omit recordingId to read this conversation's latest recording. Read-only; does not start, stop or claim anything.";
   if (action === "devServers.list")
-    return "List dev servers verified as belonging to this project; refresh=true refreshes discovery. Does not start, restart or stop processes. Read devServers.details for the exact server id and process tree before a lifecycle action.";
+    return "List dev servers and running session background commands for this project, or across all visible projects on this host when allProjects=true (showing each project's name, cwd, endpoints/ports and command); refresh=true refreshes discovery. Check before starting a dev server to avoid duplicate ports. Does not start, restart or stop processes. Read devServers.details for the exact server id and process tree before a lifecycle action.";
   if (action === "devServers.details")
     return "Inspect one project's dev server by id, including endpoints and process identity; tree=true includes the process tree and its impact. Use the returned identity/impact for stop or restart when required. Listening is not proof that the application is healthy; inspect logs and the page.";
   if (action === "devServers.start")

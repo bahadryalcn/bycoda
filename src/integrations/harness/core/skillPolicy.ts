@@ -79,13 +79,18 @@ export function assertSkillInvocationsEnabled(text: string, policy: SkillPolicy)
 }
 
 /** Repeat each turn: an old transcript/catalog must never override a new owner preference. */
-export function skillPolicyInstructions(policy: SkillPolicy): string {
+export function skillPolicyInstructions(
+  policy: SkillPolicy,
+  options?: { omitDisabledPaths?: boolean },
+): string {
   if (!policy.disabledNames.length && !policy.disabledPaths.length)
     return "bycoda skill restrictions (current owner settings): none disabled on this machine; this replaces older bycoda restrictions in the conversation. Provider restrictions still apply.";
   return [
     "bycoda skill restrictions for this machine (current owner settings; replaces older ones in the conversation):",
     `Disabled skill names: ${JSON.stringify(policy.disabledNames)}.`,
-    `Disabled skill paths: ${JSON.stringify(policy.disabledPaths)}.`,
+    ...(!options?.omitDisabledPaths && policy.disabledPaths.length
+      ? [`Disabled skill paths: ${JSON.stringify(policy.disabledPaths)}.`]
+      : []),
     "Do not read, invoke, delegate to or apply these skills or same-name copies from other sources, even if already loaded; never enable one yourself. Provider restrictions still apply to other skills.",
   ].join("\n");
 }
@@ -105,7 +110,11 @@ export function withSkillPolicy<
     skillText === undefined
       ? original
       : { ...original, text: withoutOutsideCommand(original.text, skillText) };
-  const instructions = skillPolicyInstructions(policy);
+  // Codex enforces disabledPaths natively via thread/start skills.config; repeating
+  // full filesystem paths on every turn only burns tokens.
+  const instructions = skillPolicyInstructions(policy, {
+    omitDisabledPaths: harness === "codex" && policy.disabledNames.length > 0,
+  });
   if (!instructions) return { ...input, skillPolicy: policy };
   return {
     ...input,

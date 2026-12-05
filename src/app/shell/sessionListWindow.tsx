@@ -57,16 +57,18 @@ export type SessionListRow =
   | {
       kind: "group";
       key: string;
-      entry: Extract<SessionListEntry, { kind: "pinned" | "reminders" | "settled" }>;
+      entry:
+        | Extract<SessionListEntry, { kind: "pinned" | "reminders" | "settled" }>
+        | { kind: "working"; collapsed: boolean; sessions: SessionSummary[] };
     }
   | {
       kind: "session";
       key: string;
       session: SessionSummary;
-      section: "folder" | "pinned" | "reminders" | "settled" | "ungrouped";
+      section: "folder" | "pinned" | "working" | "reminders" | "settled" | "ungrouped";
       depth: number;
       folderId?: string;
-      groupSection?: "pinned" | "reminders" | "settled";
+      groupSection?: "pinned" | "working" | "reminders" | "settled";
     };
 export type SessionListVirtualProps = {
   ref?: RefCallback<HTMLLIElement>;
@@ -144,14 +146,18 @@ const inPinnedBlock = (row: SessionListRow | { kind: "heading" }) =>
     ? row.entry.kind === "pinned"
     : (row.kind === "session" || row.kind === "folder") && row.groupSection === "pinned";
 
-/** True for the first row after the Pinned block and for the Settled shelf's header. */
+/** True for the first row after the Pinned block and for built-in lifecycle shelves. */
 export function startsSessionSection(
   rows: readonly (SessionListRow | { kind: "heading" })[],
   index: number,
 ): boolean {
   if (index === 0) return false;
   const row = rows[index];
-  if (row.kind === "group" && row.entry.kind === "settled") return true;
+  if (
+    row.kind === "group" &&
+    (row.entry.kind === "working" || row.entry.kind === "reminders" || row.entry.kind === "settled")
+  )
+    return true;
   return inPinnedBlock(rows[index - 1]) && !inPinnedBlock(row);
 }
 

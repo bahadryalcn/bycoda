@@ -10,6 +10,11 @@ import { createServer } from "node:https";
 import { isIP } from "node:net";
 import type { Duplex } from "node:stream";
 import { WS_LIMITS, WS_SUBPROTOCOL } from "../../src/shared/model/host-contracts";
+import {
+  TRANSCRIPT_IMAGE_MIME_TYPES,
+  TRANSCRIPT_IMAGE_PATH_PATTERN,
+} from "../attachments/transcript-image-http";
+import { MAX_REMOTE_ATTACHMENT_BYTES } from "../attachments/attachments";
 import { TUNNEL_ERROR_HEADER, TUNNEL_SUBPROTOCOL } from "../dev-servers/dev-server-tunnel";
 import type { MobileTlsMaterial } from "./mobile-tls";
 import { GATEWAY_ADMISSION, OVER_CAPACITY_RETRY_AFTER_SECONDS } from "./gateway-admission";
@@ -188,13 +193,15 @@ export function createMobileWssGateway(options: MobileWssOptions) {
   server.on("connect", (_request, socket) => rejectSocket(socket, 403));
 
   server.on("request", (request, response) => {
-    const match = bulkPath.exec(request.url ?? "");
-    if (
-      !valid(request) ||
-      request.method !== "GET" ||
-      !match ||
-      !Number.isSafeInteger(Number(match[1]))
-    ) {
+    const bulkMatch = bulkPath.exec(request.url ?? "");
+    const imageMatch =
+      !bulkMatch &&
+      (request.method === "GET" || request.method === "HEAD") &&
+      TRANSCRIPT_IMAGE_PATH_PATTERN.test(request.url ?? "");
+    const isBulk = Boolean(
+      bulkMatch && request.method === "GET" && Number.isSafeInteger(Number(bulkMatch[1])),
+    );
+    if (!valid(request) || (!isBulk && !imageMatch)) {
       deny(request, response, 403);
       return;
     }
@@ -209,18 +216,26 @@ export function createMobileWssGateway(options: MobileWssOptions) {
       deny(request, response, 503);
       return;
     }
+    const ifNoneMatch =
+      imageMatch &&
+      typeof request.headers["if-none-match"] === "string" &&
+      request.headers["if-none-match"].length <= 256 &&
+      !/[\r\n]/.test(request.headers["if-none-match"])
+        ? { "If-None-Match": request.headers["if-none-match"] }
+        : {};
     pending++;
     const done = release();
     const upstream = httpRequest({
       hostname: "127.0.0.1",
       port: internalPort,
       path: request.url,
-      method: "GET",
+      method: request.method,
       agent: false,
       headers: {
         Host: `127.0.0.1:${internalPort}`,
         Authorization: request.headers.authorization!,
         ...proofHeader(request),
+        ...ifNoneMatch,
         "Accept-Encoding": "identity",
       },
     });
@@ -235,6 +250,18 @@ export function createMobileWssGateway(options: MobileWssOptions) {
       }
     });
     upstream.once("response", (reply) => {
+      if (imageMatch && reply.statusCode === 304) {
+        reply.resume();
+        const etag = typeof reply.headers.etag === "string" ? reply.headers.etag : undefined;
+        response
+          .writeHead(304, {
+            ...(etag ? { ETag: etag } : {}),
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+          })
+          .end();
+        return;
+      }
       const length = Number(reply.headers["content-length"]);
       if (reply.statusCode !== 200) {
         reply.resume();
@@ -248,22 +275,42 @@ export function createMobileWssGateway(options: MobileWssOptions) {
           .end();
         return;
       }
-      if (
-        reply.headers["content-type"] !== "application/octet-stream" ||
-        !Number.isSafeInteger(length) ||
-        length < 1 ||
-        length > WS_LIMITS.streamChunkBytes
-      ) {
+      const contentType = reply.headers["content-type"];
+      const validType = imageMatch
+        ? typeof contentType === "string" && TRANSCRIPT_IMAGE_MIME_TYPES.has(contentType)
+        : contentType === "application/octet-stream";
+      const maxLength = imageMatch ? MAX_REMOTE_ATTACHMENT_BYTES : WS_LIMITS.streamChunkBytes;
+      if (!validType || !Number.isSafeInteger(length) || length < 1 || length > maxLength) {
         reply.destroy();
         response.writeHead(502).end();
         return;
       }
-      response.writeHead(200, {
-        "Content-Type": "application/octet-stream",
-        "Content-Length": length,
-        "Cache-Control": "no-store",
-        "X-Content-Type-Options": "nosniff",
-      });
+      const etag =
+        imageMatch && typeof reply.headers.etag === "string" ? reply.headers.etag : undefined;
+      response.writeHead(
+        200,
+        imageMatch
+          ? {
+              "Content-Type": contentType!,
+              "Content-Length": length,
+              ...(etag ? { ETag: etag } : {}),
+              "Cache-Control": "private, no-store",
+              "X-Content-Type-Options": "nosniff",
+              "Content-Security-Policy": "sandbox; default-src 'none'",
+              "Referrer-Policy": "no-referrer",
+            }
+          : {
+              "Content-Type": "application/octet-stream",
+              "Content-Length": length,
+              "Cache-Control": "no-store",
+              "X-Content-Type-Options": "nosniff",
+            },
+      );
+      if (request.method === "HEAD") {
+        reply.resume();
+        response.end();
+        return;
+      }
       let bytes = 0;
       reply.on("data", (chunk: Buffer) => {
         bytes += chunk.length;

@@ -22,7 +22,7 @@ vi.mock("../../../features/terminal/ui/TerminalView", () => ({
 vi.mock("../../shell/WindowControls", () => ({ WindowControls: () => null }));
 vi.mock("../../../features/assistant/model/assistantClient", async (original) => ({
   ...(await original<typeof import("../../../features/assistant/model/assistantClient")>()),
-  useAssistantIdentity: () => ({ title: "Assistant Arif", room: "Room · Arif" }),
+  useAssistantIdentity: () => ({ title: "Assistant Emir", room: "Room · Emir" }),
 }));
 const assistantFailure = vi.hoisted(() => ({ failing: false }));
 vi.mock("../surfaces/lazySurfaces", () => {
@@ -98,7 +98,7 @@ it.each([false, true])(
         "Notes",
         "Work",
         "Social Media",
-        "Room · Arif",
+        "Room · Emir",
         "Inbox",
         "Servers",
         "Conversation tools",
@@ -196,7 +196,7 @@ it("contains an Assistant panel failure and recovers without touching neighbouri
   try {
     assistantFailure.failing = true;
     await act(async () => root.render(createElement(Workspace)));
-    await click("Room · Arif");
+    await click("Room · Emir");
     // The failure stays inside the Assistant panel: its own recovery view and h1, no workspace-level crash.
     expect(rootNode.textContent).toContain("This view could not be displayed");
     expect(
@@ -209,13 +209,13 @@ it("contains an Assistant panel failure and recovers without touching neighbouri
     expect(rootNode.textContent).not.toContain("This view could not be displayed");
     // The recovered view mounts again; its ToolHeader renders the tool tabs, not the fixture text.
     expect(rootNode.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toBe(
-      "Room · Arif",
+      "Room · Emir",
     );
     // A second failure leaves through Back to workspace.
     assistantFailure.failing = true;
     await act(async () => root.render(createElement(Workspace)));
     await click("Inbox");
-    await click("Room · Arif");
+    await click("Room · Emir");
     await click("Back to workspace");
     expect(onLeave).toHaveBeenCalled();
   } finally {

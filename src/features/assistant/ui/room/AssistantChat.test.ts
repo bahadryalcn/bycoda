@@ -53,7 +53,7 @@ async function render(
     root!.render(
       createElement(AssistantChatComposer, {
         value: "Keep this draft\nwith technical details",
-        label: "Message Arif",
+        label: "Message Emir",
         onSend,
         onValueChange,
         ...options,

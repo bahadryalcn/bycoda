@@ -106,6 +106,13 @@ export const AppearanceJobStartParamsSchema = AppearanceCreateDesignParamsSchema
   name: z.string().min(1).max(160),
   /** Current appearance values only, serialized locally without artwork paths or project details. */
   currentLook: z.string().max(6000).optional(),
+  /** Font families installed on the desktop, so a generated theme names fonts it can render. */
+  installedFonts: z
+    .strictObject({
+      all: z.array(z.string().max(100)).max(5000),
+      monospace: z.array(z.string().max(100)).max(5000),
+    })
+    .optional(),
   review: AppearanceThemeReviewSchema.optional(),
 });
 

@@ -31,7 +31,7 @@ describe("sanitizeThemeGroup", () => {
         ligatures: "yes",
         terminalWeight: 450,
         terminalLineHeight: 1.35,
-        terminalFont: "No Such Font",
+        terminalFont: 'Bad"; font',
         extra: 1,
       }),
     ).toEqual({ codeSize: 15, terminalLineHeight: 1.35 });

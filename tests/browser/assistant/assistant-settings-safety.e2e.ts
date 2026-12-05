@@ -32,7 +32,7 @@ for (const [theme, width] of [
     const setup = page.getByRole("dialog", { name: tr("Set up"), exact: true });
     await expect(setup.getByRole("button", { name: tr("Start"), exact: true })).toBeVisible();
     await setup.screenshot({
-      path: `temp/verification/arif-settings/quick-setup-ai-${theme}-${width}.png`,
+      path: `temp/verification/assistant-settings/quick-setup-ai-${theme}-${width}.png`,
       animations: "disabled",
     });
     await setupWithAI(setup).click();
@@ -56,7 +56,7 @@ for (const [theme, width] of [
         kind: "proposal",
         summary: "Kısa Türkçe yanıtlar.",
         profile: {
-          name: "Arif AI",
+          name: "Emir AI",
           persona: "Kısa yanıtlar ver.",
           perWakeTokenCap: 9000,
           summaryRefreshMessages: 25,
@@ -69,12 +69,12 @@ for (const [theme, width] of [
     await page.getByRole("button", { name: tr("Apply to settings"), exact: true }).click();
     await expect(
       setup.getByRole("textbox", { name: tr("Assistant name"), exact: true }),
-    ).toHaveValue("Arif AI");
+    ).toHaveValue("Emir AI");
     expect((await requests(page)).filter((r) => r.input.op === "profile.update")).toEqual([]);
     await setup.getByRole("button", { name: tr("Start"), exact: true }).click();
     await expect(setup).toHaveCount(0);
     expect(await page.evaluate(() => (window as any).__setupProfile)).toMatchObject({
-      name: "Arif AI",
+      name: "Emir AI",
       persona: "Kısa yanıtlar ver.",
       perWakeTokenCap: 9000,
       summaryRefreshMessages: 25,

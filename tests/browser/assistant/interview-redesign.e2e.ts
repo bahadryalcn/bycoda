@@ -80,7 +80,7 @@ for (const theme of ["light", "dark"])
       await resolve(page, {
         kind: "proposal",
         summary: "Your current voice preferences already match this request.",
-        profile: { name: "Arif", language: "Turkish", tone: "friendly" },
+        profile: { name: "Emir", language: "Turkish", tone: "friendly" },
       });
       await expect(
         page.getByText("Your assistant already matches this. Nothing to change."),

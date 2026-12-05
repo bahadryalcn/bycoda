@@ -86,11 +86,14 @@ it("refreshes delivered workflows when offered transports change without claimin
   forgetRuntimeHint("workflow-freshness");
 });
 
-it("keeps a leading native command first for slash runtimes", () => {
+it("keeps leading native commands first across harnesses and wraps prompt hints in XML boundaries", () => {
   expect(withRuntimeHint("claude", "/compact", "hint")).toBe("/compact");
   expect(withRuntimeHint("omp", "  /skill:x do it", "hint")).toBe("  /skill:x do it");
-  expect(withRuntimeHint("claude", "fix /tmp path", "hint")).toBe("hint\n\nfix /tmp path");
-  expect(withRuntimeHint("hermes", "/compact", "hint")).toBe("hint\n\n/compact");
+  expect(withRuntimeHint("hermes", "/compact", "hint")).toBe("/compact");
+  expect(withRuntimeHint("antigravity", "/plan", "hint")).toBe("/plan");
+  expect(withRuntimeHint("claude", "fix /tmp path", "hint")).toBe(
+    "<bycoda_instructions>\nhint\n</bycoda_instructions>\n\n<user_request>\nfix /tmp path\n</user_request>",
+  );
   expect(withRuntimeHint("claude", "hello", "")).toBe("hello");
   expect(turnCarriesRuntimeHint("claude", "/compact", "/compact", "hint")).toBe(false);
   expect(turnCarriesRuntimeHint("codex", "/goal status", "/goal status", "hint")).toBe(false);

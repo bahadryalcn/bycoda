@@ -26,6 +26,17 @@ const allowed = new Set([
 ]);
 
 describe("global recent sessions", () => {
+  it("reuses untouched catalog rows when history updates one of 950 sessions", () => {
+    const stored = Array.from({ length: 950 }, (_, i) => row(String(i), "G:/project", now - i));
+    const first = mergeGlobalRecentSessions(stored, [], [], allowed);
+    const renamed = { ...stored[0], title: "Renamed", updatedAt: now + 1 };
+    const next = mergeGlobalRecentSessions(stored, [renamed], [], allowed);
+    expect(next).toHaveLength(stored.length);
+    expect(next[0].title).toBe("Renamed");
+    expect(stored[0].title).toBe("0");
+    expect(next.slice(1).filter((entry, i) => entry === first[i + 1])).toHaveLength(949);
+  });
+
   it("keeps every age, orders by activity, and does not cap at 100", () => {
     const rows = Array.from({ length: 125 }, (_, i) => row(String(i), "G:/project", cutoff + i));
     rows.push(row("old", "G:/project", cutoff - 1));
@@ -87,6 +98,31 @@ describe("global recent sessions", () => {
     const idle = { ...session, busy: false, blocks: [], inboxAsk: {} } as unknown as typeof session;
     expect(mergeGlobalRecentSessions([], [], [idle], allowed)).toEqual([]);
     expect(mergeGlobalRecentSessions([stored], [], [idle], allowed)).toHaveLength(1);
+  });
+
+  it("clears a stale stored stopped issue on a partial live session that resumed or is busy", () => {
+    const stored = { ...row("resumed", "G:/project", cutoff), issue: "stopped" as const };
+    const busyPartial = {
+      ...newSession("claude", "G:/project"),
+      id: "resumed",
+      busy: true,
+      historyPartial: true,
+      blocks: [],
+    };
+    expect(
+      mergeGlobalRecentSessions([stored], [], [busyPartial], allowed)[0].issue,
+    ).toBeUndefined();
+    const followedUpPartial = {
+      ...busyPartial,
+      busy: false,
+      blocks: [
+        { id: "u2", role: "user" as const, text: "Next task", startedAt: now },
+        { id: "a2", role: "assistant" as const, text: "Finished." },
+      ],
+    };
+    expect(
+      mergeGlobalRecentSessions([stored], [], [followedUpPartial], allowed)[0].issue,
+    ).toBeUndefined();
   });
 
   it("uses activity rather than maintenance writes for ordering", () => {

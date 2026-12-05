@@ -188,7 +188,7 @@ let indicator: DesktopIndicatorView = {
     enabled: true,
     active: true,
     stopped: false,
-    assistantName: "Arif",
+    assistantName: "Emir",
     currentAction: { app: "Notepad", action: "set-value" },
   },
   statusError: false,
@@ -411,7 +411,7 @@ createRoot(document.getElementById("root")!).render(
               {
                 kind: "proposal",
                 summary: "Suggested settings",
-                profile: { name: "Arif", addressAs: "Alex" },
+                profile: { name: "Emir", addressAs: "Alex" },
               } as never
             }
             current={{}}
@@ -679,7 +679,7 @@ function VoiceDeleteReviewFixture() {
   return (
     <section className={voiceStyles.panel} aria-label="Voice deletion review fixture">
       <header className={voiceStyles.header}>
-        <h2 className={voiceStyles.title}>Assistant Arif</h2>
+        <h2 className={voiceStyles.title}>Assistant Emir</h2>
       </header>
       <div className={voiceStyles.body}>
         {answer ? (
@@ -725,7 +725,7 @@ function VoiceJobReviewFixture() {
   return (
     <section className={voiceStyles.panel} aria-label="Voice job review fixture">
       <header className={voiceStyles.header}>
-        <h2 className={voiceStyles.title}>Assistant Arif</h2>
+        <h2 className={voiceStyles.title}>Assistant Emir</h2>
       </header>
       <div className={voiceStyles.body}>
         <VoiceJobReview

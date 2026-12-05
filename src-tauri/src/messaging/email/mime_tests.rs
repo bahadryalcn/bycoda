@@ -402,12 +402,15 @@ fn builds_a_parseable_reply_without_header_injection() {
     let data = build_reply(&Reply {
         from: &from,
         to: &to,
+        cc: &[],
         subject: "Re: Toplantı\r\nBcc: evil@example.org",
         in_reply_to: Some("parent@x"),
         references: &references,
         message_id: "new@example.org",
         date: "Thu, 01 Jan 1970 00:00:00 +0000",
         body: "Merhaba,\n.\nGörüşürüz",
+        html: None,
+        attachments: &[],
     });
     let text = String::from_utf8(data.clone()).unwrap();
     assert!(!text.lines().any(|line| line.starts_with("Bcc:")));
@@ -441,15 +444,65 @@ fn ascii_reply_uses_seven_bit() {
     let data = build_reply(&Reply {
         from: &from,
         to: std::slice::from_ref(&from),
+        cc: &[],
         subject: "Re: Hi",
         in_reply_to: None,
         references: &[],
         message_id: "m@x.org",
         date: "Thu, 01 Jan 1970 00:00:00 +0000",
         body: "Plain\nreply",
+        html: None,
+        attachments: &[],
     });
     let text = String::from_utf8(data).unwrap();
     assert!(text.contains("Content-Transfer-Encoding: 7bit\r\n\r\nPlain\r\nreply\r\n"));
     assert!(!text.contains("In-Reply-To"));
     assert!(!text.contains("References"));
+}
+
+#[test]
+fn formatted_mail_round_trips_with_related_image_and_mixed_attachment() {
+    let sender = Mailbox {
+        name: None,
+        address: "sender@example.org".into(),
+    };
+    let inline = super::super::outgoing::ValidatedAttachment {
+        filename: "preview.png".into(),
+        content_type: "image/png".into(),
+        bytes: b"image bytes".to_vec(),
+        content_id: Some("preview@bycoda".into()),
+    };
+    let file = super::super::outgoing::ValidatedAttachment {
+        filename: "çalışma.txt".into(),
+        content_type: "text/plain".into(),
+        bytes: b"file bytes".to_vec(),
+        content_id: None,
+    };
+    let data = build_reply(&Reply {
+        from: &sender,
+        to: &[],
+        cc: &[],
+        subject: "New mail",
+        in_reply_to: None,
+        references: &[],
+        message_id: "new@example.org",
+        date: "Thu, 01 Jan 1970 00:00:00 +0000",
+        body: "Plain version",
+        html: Some("<p><strong>Formatted</strong><img src=\"cid:preview@bycoda\"></p>"),
+        attachments: &[inline, file],
+    });
+    let wire = String::from_utf8(data.clone()).unwrap();
+    assert!(wire.contains("multipart/mixed"));
+    assert!(wire.contains("multipart/alternative"));
+    assert!(wire.contains("multipart/related"));
+    assert!(wire.contains("Content-ID: <preview@bycoda>"));
+    let parsed = MessageParser::default().parse(&data).unwrap();
+    assert!(parsed.body_text(0).unwrap().contains("Plain version"));
+    assert!(parsed
+        .body_html(0)
+        .unwrap()
+        .contains("<strong>Formatted</strong>"));
+    assert!(parsed.attachments().any(|part| {
+        part.attachment_name() == Some("çalışma.txt") && part.contents() == b"file bytes"
+    }));
 }

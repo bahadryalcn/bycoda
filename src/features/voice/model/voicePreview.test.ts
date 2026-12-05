@@ -57,7 +57,7 @@ it("waits for response completion and actual speaker end, with no microphone or 
   const result = previewVoice(
     settings,
     "tr-TR",
-    "Arif",
+    "Emir",
     abort.signal,
     played,
     "Briefing",
@@ -83,7 +83,7 @@ it("waits for response completion and actual speaker end, with no microphone or 
   });
 });
 it("reports a speaker that fails while a short cloud sample plays", async () => {
-  const result = previewVoice(settings, "tr-TR", "Arif", new AbortController().signal, vi.fn());
+  const result = previewVoice(settings, "tr-TR", "Emir", new AbortController().signal, vi.fn());
   await vi.waitFor(() => expect(mock.speak).toHaveBeenCalled());
   mock.callbacks.playback(true);
   mock.callbacks.error(VOICE_OUTPUT_PROBLEMS.suspended, false);
@@ -104,7 +104,7 @@ it("starts a paused synthesizer and reports a system sample that fails while it 
   const result = previewVoice(
     { ...settings, mode: "local", natural: false },
     "tr-TR",
-    "Arif",
+    "Emir",
     new AbortController().signal,
     vi.fn(),
   );
@@ -140,7 +140,7 @@ it("says that a natural preview stopped, also when its old output never closes",
   const result = previewVoice(
     { ...loadVoiceSettings(), mode: "local", natural: true },
     "tr-TR",
-    "Arif",
+    "Emir",
     new AbortController().signal,
     vi.fn(),
   );
@@ -158,7 +158,7 @@ it("refuses unknown Auto briefing language rather than silently choosing English
     previewVoice(
       settings,
       "auto",
-      "Arif",
+      "Emir",
       new AbortController().signal,
       vi.fn(),
       "Actual briefing",
@@ -173,7 +173,7 @@ it("shows a speaker notice and goes on, but fails when it cannot be heard", asyn
   const result = previewVoice(
     settings,
     "tr-TR",
-    "Arif",
+    "Emir",
     new AbortController().signal,
     vi.fn(),
     "Briefing",
@@ -195,7 +195,7 @@ it("shows a speaker notice and goes on, but fails when it cannot be heard", asyn
 it("takes a speaker notice away when the choice changes", async () => {
   const dismiss = vi.spyOn(toast, "dismiss");
   const abort = new AbortController();
-  const result = previewVoice(settings, "tr-TR", "Arif", abort.signal, vi.fn());
+  const result = previewVoice(settings, "tr-TR", "Emir", abort.signal, vi.fn());
   await vi.waitFor(() => expect(mock.speak).toHaveBeenCalled());
   saveVoiceSettings({ ...loadVoiceSettings(), speakerOutputId: "desk-speaker" });
   mock.callbacks.speakerNotice(VOICE_OUTPUT_NOTICES.selected, "desk-speaker");
@@ -214,7 +214,7 @@ it.each([
     VOICE_OUTPUT_PROBLEMS.default,
   ],
 ])("fails a cloud preview when %s, although closing ends the playback", async (_n, stop, says) => {
-  const result = previewVoice(settings, "tr-TR", "Arif", new AbortController().signal, vi.fn());
+  const result = previewVoice(settings, "tr-TR", "Emir", new AbortController().signal, vi.fn());
   await vi.waitFor(() => expect(mock.speak).toHaveBeenCalled());
   mock.close.mockImplementationOnce(() => mock.callbacks.playback(false));
   mock.callbacks.playback(true);
@@ -241,7 +241,7 @@ it("plays a rendered system voice on the routed output and waits for its end", a
   const result = previewVoice(
     { ...settings, mode: "local", natural: false },
     "tr-TR",
-    "Arif",
+    "Emir",
     new AbortController().signal,
     played,
     "Günaydın",
@@ -262,7 +262,7 @@ it("accepts exact 6000-character briefing content and rejects silent truncation"
   const result = previewVoice(
     settings,
     "auto",
-    "Arif",
+    "Emir",
     abort.signal,
     vi.fn(),
     "x".repeat(6000),
@@ -277,7 +277,7 @@ it("accepts exact 6000-character briefing content and rejects silent truncation"
     previewVoice(
       settings,
       "tr-TR",
-      "Arif",
+      "Emir",
       new AbortController().signal,
       vi.fn(),
       "x".repeat(6001),
@@ -306,7 +306,7 @@ it("system-voice completion waits for onend and cancellation cleans up without m
   const result = previewVoice(
     { ...settings, mode: "local", natural: false },
     "tr-TR",
-    "Arif",
+    "Emir",
     new AbortController().signal,
     vi.fn(),
     "Günaydın",
@@ -365,7 +365,7 @@ it("natural completion waits for queued playback to end and releases its existin
   const result = previewVoice(
     config,
     "tr-TR",
-    "Arif",
+    "Emir",
     new AbortController().signal,
     vi.fn(),
     "Günaydın",

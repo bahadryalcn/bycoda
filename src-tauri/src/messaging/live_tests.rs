@@ -132,7 +132,7 @@ fn live_reply() {
     let sent = call(
         &account,
         &mut secret,
-        |a, s| email::reply(a, s, &thread, &body),
+        |a, s| email::send(a, s, Some(&thread), &body, &Default::default()),
         |a, s| slack::reply(a, s, &thread, &body),
         |a, s| discord::reply(a, s, &thread, &body),
     )
@@ -232,7 +232,13 @@ fn live_browser_sign_in() {
             .expect("reply thread by title");
         let sent = match provider {
             Provider::Slack => slack::reply(&account, &mut secret, &thread.id, &body),
-            _ => email::reply(&account, &mut secret, &thread.id, &body),
+            _ => email::send(
+                &account,
+                &mut secret,
+                Some(&thread.id),
+                &body,
+                &Default::default(),
+            ),
         }
         .expect("reply");
         println!(

@@ -135,6 +135,8 @@ import {
   RefreshCw as LucideRefreshCw,
   Regex as LucideRegex,
   Replace as LucideReplace,
+  Rocket as LucideRocket,
+  Footprints as LucideFootprints,
   RotateCcw as LucideRotateCcw,
   Save as LucideSave,
   Search as LucideSearch,
@@ -170,6 +172,7 @@ import {
   FlaskConical as LucideFlaskConical,
   X as LucideX,
   Zap as LucideZap,
+  Turtle as LucideTurtle,
   UsersRound as LucideUsersRound,
   type LucideIcon,
   type LucideProps,
@@ -564,6 +567,8 @@ export const Plus = wrap(LucidePlus, "Plus");
 export const RefreshCw = wrap(LucideRefreshCw, "RefreshCw");
 export const Regex = wrap(LucideRegex, "Regex");
 export const Replace = wrap(LucideReplace, "Replace");
+export const Rocket = wrap(LucideRocket, "Rocket");
+export const Footprints = wrap(LucideFootprints, "Footprints");
 export const RotateCcw = wrap(LucideRotateCcw, "RotateCcw");
 export const Save = wrap(LucideSave, "Save");
 export const Search = wrap(LucideSearch, "Search");
@@ -604,3 +609,4 @@ export const Wrench = wrap(LucideWrench, "Wrench");
 export const FlaskConical = wrap(LucideFlaskConical, "FlaskConical");
 export const X = wrap(LucideX, "X");
 export const Zap = wrap(LucideZap, "Zap");
+export const Turtle = wrap(LucideTurtle, "Turtle");

@@ -84,7 +84,7 @@ for (const [theme, width] of [
   ["dark", 560],
 ] as const)
   test(`assistant settings compact row containment ${theme} ${width}`, async ({ page }) => {
-    const directory = "temp/verification/arif-settings";
+    const directory = "temp/verification/assistant-settings";
     await mkdir(directory, { recursive: true });
     await page.setViewportSize({ width, height: 900 });
     await page.goto(
@@ -422,7 +422,7 @@ for (const theme of ["light", "dark"])
       const dialog = page.getByRole("dialog").first();
       await dialog
         .getByRole("textbox", { name: "Assistant name", exact: true })
-        .fill("Arif updated");
+        .fill("Emir updated");
       await dialog.getByRole("tab", { name: "Work", exact: true }).click();
       await dialog.getByRole("button", { name: "Save", exact: true }).click();
       const saved = dialog.getByRole("button", { name: "Saved", exact: true });
@@ -441,7 +441,7 @@ for (const theme of ["light", "dark"])
       await dialog.getByRole("tab", { name: "Personal", exact: true }).click();
       await dialog
         .getByRole("textbox", { name: "Assistant name", exact: true })
-        .fill("Updated Arif");
+        .fill("Updated Emir");
       await expect(dialog.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
       await expect(saved).toHaveCount(0);
     });

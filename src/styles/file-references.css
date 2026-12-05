@@ -13,8 +13,8 @@
   --file-ref-hue-archive: var(--color-content);
   --file-ref-hue-folder: var(--color-accent);
   --file-ref-hue-other: var(--color-content);
-  --file-ref-ground-strength: calc(var(--ui-tone-subtle-strength) + 4%);
-  --file-ref-ink-share: 78%;
+  --file-ref-ground-strength: var(--ui-tone-subtle-strength);
+  --file-ref-ink-share: 62%;
 }
 @media (prefers-contrast: more) {
   :root {

@@ -780,6 +780,7 @@ function ConnectedRemoteSession({
   });
   const {
     catalog,
+    providerErrors,
     error: catalogError,
     loading: catalogLoading,
     refresh: refreshCatalog,
@@ -1694,6 +1695,7 @@ function ConnectedRemoteSession({
       buildRemoteModelSource({
         catalog,
         environmentId: machine.environmentId,
+        hostLabel,
         hostSession,
         descriptor,
         providers,
@@ -1706,6 +1708,7 @@ function ConnectedRemoteSession({
       descriptor,
       providers,
       machine.environmentId,
+      hostLabel,
       hostSession?.harness,
       hostSession?.model,
       hostSession?.modelSettings,
@@ -4535,7 +4538,9 @@ function ConnectedRemoteSession({
     ...queueSessionFields(shownQueue),
   };
 
-  const catalogFailure = catalog?.errors[configuration.harness] ?? catalogError;
+  const catalogFailure =
+    catalogError ||
+    (!catalog?.pending?.includes(configuration.harness) && providerErrors?.[configuration.harness]);
   // Temporary probe failures leave the last good catalog usable across providers.
   const retainedCatalogProbeTimeout =
     !!catalog?.models[configuration.harness]?.length &&
@@ -4543,10 +4548,10 @@ function ConnectedRemoteSession({
     (/\btimed out\b/i.test(catalogFailure) ||
       classifyRemoteError(catalogFailure).kind === "temporary");
   const { visibleError: catalogProblem } = useGracedFailure({
-    error: retainedCatalogProbeTimeout ? "" : catalogFailure,
-    retry: refreshCatalog,
+    error: visible && !retainedCatalogProbeTimeout ? catalogFailure : undefined,
     loading: catalogLoading,
-    scope: questionDraftScope,
+    scope: JSON.stringify([questionDraftScope, configuration.harness]),
+    backgroundRead: true,
   });
   /** Reconciles a pending command. Automatic dispatch requires proof it never left the client. */
   const retryPending = async (automatic = false): Promise<"settled" | "retry" | "stop"> => {
@@ -4887,6 +4892,7 @@ function ConnectedRemoteSession({
     error: queue.error,
     retry: queue.retryRead,
     defer: queueRecordPending,
+    backgroundRead: true,
     ...(queueRecordPending ? { graceMs: REMOTE_QUEUE_READ_GRACE_MS } : {}),
     scope: questionDraftScope,
   });
@@ -5141,6 +5147,24 @@ function ConnectedRemoteSession({
     void stopTurnAsync().catch((reason) =>
       setError(t("Could not stop the turn: {p0}", { p0: describeRemoteError(reason).message })),
     );
+  };
+  const stopBackgroundWork = async (callId?: string) => {
+    if (!hostSession || !snapshot?.runId || snapshot.status !== "running")
+      throw new Error(t("Could not stop it. Try again."));
+    const block = callId
+      ? snapshot.session.blocks.find((entry) => entry.tool?.callId === callId)
+      : undefined;
+    if (callId && !block) throw new Error(t("Could not stop it. Try again."));
+    const command = {
+      type: "stopItem" as const,
+      commandId: newRequestId(),
+      sessionId: hostSession.id,
+      runId: snapshot.runId,
+      ...(block && callId ? { blockId: block.id, callId } : {}),
+      ...remoteIntentAuthority(snapshot),
+    };
+    assertDesktopControlReceipts(command, descriptor?.capabilities);
+    await executionClient.dispatchCommand(command);
   };
   const approve = (
     requestId: number,
@@ -5889,6 +5913,7 @@ function ConnectedRemoteSession({
           : ["codex", "claude"],
     onSubmit: (_, text, attachments, options) => submit(text, attachments, options),
     onStop: stopTurn,
+    onStopBackground: stopBackgroundWork,
     onRewindMessage: descriptor?.capabilities.includes(SESSION_REWIND)
       ? (requestedSessionId, blockId) =>
           requestedSessionId === shell.id ? rewind(blockId) : Promise.resolve(false)
@@ -6133,6 +6158,7 @@ function ConnectedRemoteSession({
         />
         {!remoteDeleted && (
           <RemoteDataStatus
+            key={questionDraftScope}
             cwd={owner?.environmentId ?? project.key}
             presentation="notice"
             state={remoteDataState}

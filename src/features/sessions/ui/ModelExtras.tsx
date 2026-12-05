@@ -29,7 +29,7 @@ import {
 import { catalogText } from "../model/catalogText";
 import { defaultAutoCompactWindow } from "../model/autoCompact";
 import { settingControlKind } from "../model/modelPanelData";
-import { isSegmentedRunSetting, runSetting, runSettingValue } from "../model/runSettingChoices";
+import { isRunChoiceSetting, runSetting, runSettingValue } from "../model/runSettingChoices";
 import { AutoCompactWindowSlider, RunChoiceControl } from "./RunSettingControls";
 import { isDelegationSetting, isMultiSetting } from "../model/crossDelegation";
 import { isReservedDelegationKey } from "../../../shared/model/host-contracts/delegation";
@@ -236,7 +236,7 @@ export function ModelExtrasPanel({
               </Tooltip>
             )}
           </Text>
-          {isSegmentedRunSetting(setting) ? (
+          {isRunChoiceSetting(setting) ? (
             <RunChoiceControl
               setting={setting}
               label={label}

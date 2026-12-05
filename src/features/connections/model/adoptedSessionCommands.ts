@@ -34,6 +34,39 @@ export function observeAdoptedStop(sessionId: string, state: AdoptedStopObservat
   adoptedStops.get(sessionId)?.observe?.(state);
 }
 
+export async function stopAdoptedBackgroundWork(
+  sessionId: string,
+  expectedRunId?: string,
+  authorityGeneration?: number,
+): Promise<void> {
+  const authority = remoteIntentAuthority({ authorityGeneration });
+  const machine = await localMachine();
+  const snapshot = await remoteRequest<HostSession>(
+    machine.id,
+    "sessions.get",
+    { sessionId },
+    true,
+    true,
+    machine.environmentId,
+  );
+  if (snapshot.status !== "running" || !snapshot.runId) return;
+  if (expectedRunId && snapshot.runId !== expectedRunId) return;
+  await remoteRequest(
+    machine.id,
+    "commands.dispatch",
+    {
+      type: "stopItem",
+      commandId: newRequestId(),
+      ...authority,
+      sessionId,
+      runId: snapshot.runId,
+    },
+    false,
+    true,
+    machine.environmentId,
+  );
+}
+
 export async function cancelAdoptedTurn(
   sessionId: string,
   expectedRunId?: string,

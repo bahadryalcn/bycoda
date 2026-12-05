@@ -15,6 +15,7 @@ import { RoomAttestationSigner } from "../assistant/room/assistant-room-attestat
 import { AssistantRoomNotebook } from "../assistant/room/assistant-room-notebook";
 import { HostAssistant } from "../assistant/service";
 import { AttachmentOwnership } from "../attachments/attachment-ownership";
+import { TranscriptImageGrants } from "../attachments/transcript-image-http";
 import { HostAutomations } from "../automations/automations";
 import { BrowserRuntime } from "../browser/browser-runtime";
 import { SessionBrowserRegistry } from "../browser/shared-browser";
@@ -319,6 +320,7 @@ export interface ServerBindings {
   lifecycle: HostPrivateControlHandler | undefined;
   controls: HostPrivateControl | undefined;
   bulkHandler: ReturnType<typeof createSubscriptionsRuntime>["bulkHandler"];
+  transcriptImageHandler: ReturnType<typeof createSubscriptionsRuntime>["transcriptImageHandler"];
   mobilePairing: MobilePairing;
   httpTokenHashes: WeakMap<object, { token: string; hash: string }>;
   nativeDevicesOwner: ReturnType<typeof createNativeRuntime>["nativeDevicesOwner"];
@@ -375,6 +377,7 @@ export interface ServerBindings {
   deviceProofGate: ReturnType<typeof createMobileRuntime>["deviceProofGate"];
   subscriptionHub: HostSubscriptionHub;
   bulkTransfers: HostBulkTransfers;
+  transcriptImageGrants: TranscriptImageGrants;
   closing: ReturnType<typeof createHttpRuntime>["closing"];
   websocket: ReturnType<typeof createWebsocketRuntime>["websocket"];
   unsubscribeChanges: ReturnType<typeof createSubscriptionsRuntime>["unsubscribeChanges"];

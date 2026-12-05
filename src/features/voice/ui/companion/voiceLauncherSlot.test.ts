@@ -76,12 +76,12 @@ it("shows the assistant avatar with a status dot, docked or floating", () => {
           { id: "compact" },
           createElement(VoiceLauncherSlot, { compact: true }),
         ),
-        launcher("Arif", "listening"),
+        launcher("Emir", "listening"),
       ),
     ),
   );
   const button = document.querySelector("#compact button");
-  expect(button?.getAttribute("aria-label")).toBe("Talk to Arif");
+  expect(button?.getAttribute("aria-label")).toBe("Talk to Emir");
   expect(button?.querySelector('[data-state] [data-surface-radius="circle"] img')).not.toBeNull();
   expect(button?.querySelector("[data-state]")?.getAttribute("data-state")).toBe("listening");
   expect(button?.querySelector("[data-state] [data-tone]")?.getAttribute("data-tone")).toBe(

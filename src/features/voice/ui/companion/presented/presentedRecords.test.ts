@@ -156,7 +156,7 @@ it("draws records, meters and badges from the values it was sent", async () => {
         type: "Timeline",
         label: "Run history",
         events: [
-          { at: "2026-11-24T09:00:00Z", title: "started the build", actor: "Arif" },
+          { at: "2026-11-24T09:00:00Z", title: "started the build", actor: "Emir" },
           {
             at: "2026-11-24T09:04:00Z",
             title: "build passed",
@@ -194,7 +194,7 @@ it("draws records, meters and badges from the values it was sent", async () => {
   });
   for (const text of [
     "started the build",
-    "Arif",
+    "Emir",
     "build passed",
     "3 of 4 steps done",
     "Monthly budget",

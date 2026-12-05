@@ -132,7 +132,7 @@ async function render(props: Parameters<typeof AssistantView>[0] = {}) {
   );
 }
 const jobComposer = () =>
-  document.querySelector<HTMLTextAreaElement>('textarea[placeholder="Give Arif a job"]')!;
+  document.querySelector<HTMLTextAreaElement>('textarea[placeholder="Give Emir a job"]')!;
 
 it("discusses a job through the durable thread and reviews one multiline brief before explicit Start", async () => {
   mock.snapshot!.profile.confirmJobs = false;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -62,4 +62,50 @@ test("formatter changes and lint failures remain honest failures without staging
     /Staged lint failed/,
   );
   assert.equal(stagedBlobs(root)[0].text, "const value=1\n");
+});
+test("checks staged Rust formatting with rustfmt and locales when locale inputs change", (t) => {
+  const { root, git } = fixture(t);
+  mkdirSync(join(root, "src-tauri/src"), { recursive: true });
+  mkdirSync(join(root, "scripts/i18n"), { recursive: true });
+  writeFileSync(join(root, "scripts/i18n/check-locales.mjs"), "// fixture\n");
+  writeFileSync(join(root, "src-tauri/src/menu.rs"), "fn main() {}\n");
+  git("add", "src-tauri/src/menu.rs");
+  const seen = [];
+  const report = checkStaged({
+    root,
+    runTool(name, args, input) {
+      seen.push({ name, args, input });
+      return { status: 0, stdout: "", stderr: "" };
+    },
+  });
+  assert.equal(report.success, true);
+  assert.deepEqual(
+    seen.map((entry) => entry.name),
+    ["rustfmt", "locales"],
+  );
+  assert.equal(seen[0].input, "fn main() {}\n");
+  assert.throws(
+    () =>
+      checkStaged({
+        root,
+        runTool: (name) => ({
+          status: name === "rustfmt" ? 1 : 0,
+          stdout: "",
+          stderr: "Diff in stdin",
+        }),
+      }),
+    /Staged Rust formatting failed/,
+  );
+  assert.throws(
+    () =>
+      checkStaged({
+        root,
+        runTool: (name) => ({
+          status: name === "locales" ? 1 : 0,
+          stdout: "",
+          stderr: "Missing source: Hello",
+        }),
+      }),
+    /Staged locales check failed/,
+  );
 });

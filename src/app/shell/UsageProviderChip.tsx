@@ -16,7 +16,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } fr
 import {
   clampUsedPercent,
   formatResetCountdownWith,
-  formatUsagePercent,
+  formatUsagePercentWith,
   formatWindowLabel,
   rateLimitWindowTooltipWith,
   type ProviderRateLimits,
@@ -848,7 +848,7 @@ function UsageWindowCard({
           {title}
         </SectionLabel>
         <Text size="micro" tone="secondary">
-          {formatUsagePercent(shown)} {showRemaining ? t("remaining") : t("used")}
+          {formatUsagePercentWith(shown, format)} {showRemaining ? t("remaining") : t("used")}
         </Text>
       </div>
       <QuotaMeter
@@ -856,7 +856,7 @@ function UsageWindowCard({
         showLegend={false}
         showRemaining={showRemaining}
         label={`${title} ${showRemaining ? t("remaining") : t("used")}`}
-        valueText={`${formatUsagePercent(shown)} ${showRemaining ? t("remaining") : t("used")}`}
+        valueText={`${formatUsagePercentWith(shown, format)} ${showRemaining ? t("remaining") : t("used")}`}
         className="mbs-1.5"
         segments={[{ id: "used", label: t("used"), value: pct }]}
         limit={100}
@@ -871,7 +871,7 @@ function UsageWindowCard({
         className="mbs-1.5 flex items-center justify-between gap-3"
       >
         <span className="tabular-nums">
-          {formatUsagePercent(showRemaining ? pct : remaining)}{" "}
+          {formatUsagePercentWith(showRemaining ? pct : remaining, format)}{" "}
           {showRemaining ? t("used") : t("remaining")}
         </span>
         <Tooltip

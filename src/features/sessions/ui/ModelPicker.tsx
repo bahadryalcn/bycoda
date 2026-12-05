@@ -87,6 +87,7 @@ import {
   subscribeProviderAccounts,
 } from "../../providers/public/providerAccounts";
 import { ModelTriggerBadges, type ModelTriggerBadgeData } from "./ModelTriggerBadges";
+import { speedTierIcon } from "./RunSettingControls";
 import { ModelAccountNumber } from "./ModelAccountIdentity";
 import {
   effortSetting,
@@ -523,6 +524,7 @@ export function ModelPicker({
           .map((setting) => ({
             name: catalogText(t, settingLabel(setting)),
             label: catalogText(t, settingValueLabel(setting, values)),
+            icon: speedTierIcon(setting, values[setting.id]!, "icon-xs"),
           }))
       : [];
   const triggerTitle = inheritSelected
@@ -1335,9 +1337,9 @@ function SelectPill({
 
               icon: isEffortSetting(item) ? (
                 <Gauge className="icon-sm" />
-              ) : item.id === "serviceTier" || item.id === "fast" ? (
-                <Zap className="icon-sm" />
-              ) : undefined,
+              ) : (
+                speedTierIcon(item, option.value)
+              ),
             }))}
 
             onChange={(value) => onSettingsChange({ ...values, [item.id]: value })}

@@ -4,9 +4,12 @@ import { Text } from "../../../shared/ui/Text";
 import { t } from "../../../shared/i18n";
 import { formatAttachmentSize } from "../../../shared/i18n/format";
 import { Button } from "../../../shared/ui/Button";
+import { Disclosure } from "../../../shared/ui/Disclosure";
 import type { MessageTimelineItem } from "../../../shared/ui/MessageTimeline";
 import { splitMessageText, type MessageTextPart } from "../model/messageText";
 import type { ThreadMessage } from "../model/messagingTypes";
+import { projectEmailBody } from "./projectEmailBody";
+import styles from "./emailBody.module.css";
 
 /**
  * Most links and attachments that become their own controls: in one message, and in the whole
@@ -57,8 +60,11 @@ function messageItem(
   onOpenLink: (url: string) => void,
   limit: number,
 ): { item: MessageTimelineItem; used: number } {
-  const parts = splitMessageText(message.body, limit);
-  const links = parts.filter((part) => part.kind === "link").length;
+  const richBody =
+    message.emailContent && projectEmailBody(message.emailContent, limit, onOpenLink);
+  const parts = splitMessageText(message.body, limit - (richBody?.links ?? 0));
+  const links = parts.filter((part) => part.kind === "link").length + (richBody?.links ?? 0);
+  const plainBody = message.body ? <MessageBody parts={parts} onOpenLink={onOpenLink} /> : null;
   const chips = message.attachments.slice(0, limit - links);
   const others = message.attachments.slice(chips.length);
   const item: MessageTimelineItem = {
@@ -67,7 +73,18 @@ function messageItem(
     author: message.author || message.authorAddress || t("Unknown"),
     // A message without a usable time sorts with the epoch and still renders.
     time: Number.isFinite(message.at) ? message.at : 0,
-    body: message.body ? <MessageBody parts={parts} onOpenLink={onOpenLink} /> : null,
+    body: richBody ? (
+      <>
+        <div className={styles.body}>{richBody.body}</div>
+        {plainBody ? (
+          <Disclosure summary={t("Plain text")} variant="compact">
+            {plainBody}
+          </Disclosure>
+        ) : null}
+      </>
+    ) : (
+      plainBody
+    ),
     attachments: [
       ...chips.map((attachment, index) => (
         <Tooltip

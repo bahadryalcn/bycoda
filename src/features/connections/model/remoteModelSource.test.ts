@@ -94,3 +94,17 @@ it.each(["ready", "unknown", "signed-out"] as const)(
     );
   },
 );
+
+it("forwards hostLabel onto the returned ModelSource", () => {
+  const source = buildRemoteModelSource({
+    catalog: undefined,
+    environmentId: "env-prod",
+    hostLabel: "prod-vps",
+    hostSession: undefined,
+    descriptor: undefined,
+    providers: ["claude"],
+    refreshCatalog: vi.fn(),
+  });
+  expect(source.id).toBe("remote:env-prod");
+  expect(source.label).toBe("prod-vps");
+});

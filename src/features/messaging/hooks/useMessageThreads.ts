@@ -67,16 +67,21 @@ function loadAccount(account: MessagingAccount): Promise<AccountThreadsResult> {
  * its own, so a slow one delays no other; a failed account keeps its last-good threads and
  * reports its error. Reads of one account never overlap. `loading` is about the shown service.
  * `active` (panel shown, window focused) enables the periodic refresh, nothing polls otherwise.
+ * `accountId` narrows the visible results and manual refresh to a single mailbox.
  */
 export function useMessageThreads(
   accounts: readonly MessagingAccount[],
   provider: MessagingProvider,
   active: boolean,
+  accountId: string | null = null,
 ) {
   const connected = useMemo(() => accounts.filter((account) => account.connected), [accounts]);
   const shown = useMemo(
-    () => connected.filter((account) => account.provider === provider),
-    [connected, provider],
+    () =>
+      connected.filter(
+        (account) => account.provider === provider && (!accountId || account.id === accountId),
+      ),
+    [connected, provider, accountId],
   );
   const identity = connected.map((account) => `${account.id}:${account.updatedAt}`).join("\n");
   const connectedRef = useRef(connected);
@@ -206,7 +211,10 @@ export function useMessageThreads(
     (account) => byAccount[account.id]?.loaded || byAccount[account.id]?.error,
   );
   const loading = shown.some((account) => loadingIds.includes(account.id));
-  const manualRefresh = useCallback(() => refresh(), [refresh]);
+  const manualRefresh = useCallback(
+    () => refresh(accountId ? [accountId] : undefined),
+    [refresh, accountId],
+  );
   const refreshAccounts = useCallback(
     (accountIds: readonly string[]) => refresh(accountIds),
     [refresh],

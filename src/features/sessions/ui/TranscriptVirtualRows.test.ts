@@ -518,7 +518,8 @@ it("retains remote-output loading and failure across row culling without retryin
       id: `a-${index}`,
       role: "assistant",
       text: `Answer ${index}`,
-      ...(index === 0 ? { remoteContent: { revision: 7, bytes: 2048 } } : {}),
+      // Past the automatic limit, so the load waits for a click.
+      ...(index === 0 ? { remoteContent: { revision: 7, bytes: 2 * 1024 * 1024 } } : {}),
     })),
   ];
   act(() =>

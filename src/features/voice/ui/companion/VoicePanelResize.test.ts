@@ -86,7 +86,7 @@ const viewProps = (panel: RefObject<HTMLElement | null>, noop = () => {}) =>
     visualState: "listening",
     working: false,
     audioLevel: { current: 0 },
-    title: "Arif",
+    title: "Emir",
     scopeTitle: "Global",
     summary: "",
     muted: false,

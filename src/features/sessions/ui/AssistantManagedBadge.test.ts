@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
-const identity = vi.hoisted(() => ({ name: "Arif", read: vi.fn() }));
+const identity = vi.hoisted(() => ({ name: "Emir", read: vi.fn() }));
 vi.mock("../../assistant/model/assistantClient", () => ({
   useAssistantIdentity: () => {
     identity.read();
@@ -33,7 +33,7 @@ it("renders only Host-managed metadata and updates the chosen name without creat
       managedAt: 1,
     };
     await act(async () => root.render(createElement(AssistantManagedBadge, { management })));
-    expect(container.textContent).toBe("Managed by Arif");
+    expect(container.textContent).toBe("Managed by Emir");
     expect(container.querySelector("button")).toBeNull();
     identity.name = "Ayşe";
     await act(async () =>

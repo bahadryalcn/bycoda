@@ -27,8 +27,8 @@ async function render(overrides: Partial<VoiceCompanionViewProps>) {
     visualState: "off",
     working: false,
     audioLevel: { current: 0 },
-    title: "Assistant Arif",
-    name: "Arif",
+    title: "Assistant Emir",
+    name: "Emir",
     scopeTitle: "All projects",
     summary: "",
     muted: false,
@@ -79,7 +79,7 @@ it("shows the scoped project icon, name and session title beside the assistant n
     targetTitle: "Snake game",
   });
   const target = header(view).querySelector<HTMLElement>("[data-voice-target]")!;
-  expect(header(view).textContent).toContain("Assistant Arif");
+  expect(header(view).textContent).toContain("Assistant Emir");
   expect(target.textContent).toContain("games");
   expect(target.textContent).toContain("Snake game");
   expect(target.querySelector("svg, img")).not.toBeNull();
@@ -134,6 +134,6 @@ it("renders the compact title as two text nodes without a middle-dot join", asyn
   const title = header(view).querySelector("h2")!;
   expect(title.textContent).not.toContain("·");
   const texts = [...title.querySelectorAll("span")].map((node) => node.textContent);
-  expect(texts).toContain("Arif");
+  expect(texts).toContain("Emir");
   expect(texts).toContain("Snake game");
 });

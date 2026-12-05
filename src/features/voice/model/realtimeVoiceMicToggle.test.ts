@@ -132,9 +132,9 @@ it.each([
   ["with another code", { type: "invalid_request_error", code: "invalid_request_error" }],
 ])("keeps the session and the next reply after a late cancel is refused %s", async (_, shape) => {
   const { voice, events, socket } = await connect("xai");
-  say(socket, "first", "Selam Arif.");
+  say(socket, "first", "Selam Emir.");
   socket.emit({ type: "response.created", response: { id: "r1" } });
-  say(socket, "second", "Selam Arif.");
+  say(socket, "second", "Selam Emir.");
   expect(socket.sent("response.cancel")).toHaveLength(1);
   // The reply had already finished on the provider when the cancel arrived.
   socket.emit({ type: "response.done", response: { id: "r1", status: "completed" } });
@@ -168,14 +168,14 @@ it("still reports a refused cancel this connection never sent", async () => {
 
 it("hears and answers the owner again after the microphone is toggled off and on", async () => {
   const { voice, events, socket } = await connect("xai");
-  say(socket, "first", "Selam Arif.");
+  say(socket, "first", "Selam Emir.");
   socket.emit({ type: "response.created", response: { id: "r1" } });
   socket.emit({ type: "response.done", response: { id: "r1", status: "completed" } });
   voice.mute(true);
   expect(track.enabled).toBe(false);
   voice.mute(false);
   expect(track.enabled).toBe(true);
-  say(socket, "second", "Selam Arif.");
+  say(socket, "second", "Selam Emir.");
   expect(events.transcript).toHaveBeenCalledTimes(2);
   expect(socket.sent("response.create")).toHaveLength(2);
   expect(events.error).not.toHaveBeenCalled();
@@ -184,7 +184,7 @@ it("hears and answers the owner again after the microphone is toggled off and on
 
 it("still answers an accepted turn when the microphone is toggled before its reply starts", async () => {
   const { voice, events, socket } = await connect("xai");
-  say(socket, "first", "Selam Arif.");
+  say(socket, "first", "Selam Emir.");
   socket.emit({ type: "response.created", response: { id: "r1" } });
   // Accepted and shown while the previous reply is still being cancelled.
   say(socket, "second", "Nasılsın?");
@@ -204,10 +204,10 @@ it("does not let speech committed before a microphone toggle block the next utte
   socket.emit({
     type: "conversation.item.input_audio_transcription.completed",
     item_id: "first",
-    transcript: "Selam Arif.",
+    transcript: "Selam Emir.",
   });
   expect(events.transcript).not.toHaveBeenCalled();
-  say(socket, "second", "Selam Arif.");
+  say(socket, "second", "Selam Emir.");
   expect(events.transcript).toHaveBeenCalledOnce();
   expect(socket.sent("response.create")).toHaveLength(1);
   voice.close();

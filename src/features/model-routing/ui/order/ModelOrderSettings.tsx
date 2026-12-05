@@ -252,6 +252,7 @@ function OrderSettingsForm({
         }}
       >
         {editor.validation ? <InlineError action={show}>{editor.validation}</InlineError> : null}
+        {/* oxlint-disable-next-line bycoda/no-raw-error-text -- edit refusals are the draft's own written validation messages, shown like `validation` above (#1488). */}
         {editor.editError ? <InlineError action={show}>{editor.editError}</InlineError> : null}
         {editor.error ? (
           <InlineError action={show} details={editor.error}>

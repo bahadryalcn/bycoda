@@ -19,7 +19,7 @@ for (const theme of ["light", "dark"])
       await page.goto(
         `/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global&working`,
       );
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       const panel = page.locator("section[data-voice-state]");
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await expect(panel).toHaveAttribute("data-voice-state", "listening");
@@ -95,7 +95,7 @@ for (const theme of ["light", "dark"])
       await page.goto(
         `/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global&state=connecting`,
       );
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await expect(panel).toHaveAttribute("data-voice-state", "connecting");
       await capture("full-connecting");
@@ -168,7 +168,7 @@ for (const theme of ["light", "dark"])
       await page.goto(
         `/tests/browser/voice/voice-visual-styles.html?theme=${theme}&global&pending-tool&push-to-talk`,
       );
-      await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+      await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
       await panel.getByRole("button", { name: "Start voice", exact: true }).click();
       await panel.getByRole("button", { name: "Mute microphone", exact: true }).click();
       await expect(panel.getByText(/Hold .* to talk/)).toBeVisible();
@@ -231,11 +231,11 @@ test("companion identity follows the Assistant profile, not the legacy device pe
     { tab: "settings" },
   ]);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "Talk to Arif", exact: true }).click();
+  await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
   await expect(
     page
       .locator("section[data-voice-state]")
-      .getByRole("heading", { name: "Assistant Arif", exact: true }),
+      .getByRole("heading", { name: "Assistant Emir", exact: true }),
   ).toBeVisible();
   await expect(page.getByText("Legacy name")).toHaveCount(0);
 });

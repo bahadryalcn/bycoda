@@ -126,11 +126,14 @@ WebP images can be attached per comment, with a combined limit of 10 MiB.
 
 ## Email
 
-Add as many accounts as you need. Pick a preset (Gmail, Yahoo, iCloud) or **Other
-IMAP/SMTP** and enter your server details. bycoda reads your inbox
-without marking anything as read and sends replies through your SMTP server.
+Open **Settings > Services > Email** and choose **Add account** for each mailbox.
+Pick a preset (Gmail, Yahoo, iCloud) or **Other IMAP/SMTP** and enter your server
+details. Each connected mailbox can be edited or disconnected from its own row.
+bycoda reads your inbox without marking anything as read and sends through your
+SMTP server.
 
-- **Gmail**: choose **Sign in with Google**, finish signing in in the browser that
+- **Gmail**: choose **Sign in with Google**, select the mailbox in the Google account
+  picker and finish signing in in the browser that
   opens, then save. The address fills in from the signed-in account. Google sign-in
   is open to the first 100 users while bycoda's Google app is in testing, and a
   Workspace administrator can block it. When Google shows an error page instead of
@@ -190,12 +193,22 @@ app so other workspaces can install it.
 
 ## Reading and replying
 
-Open Inbox > **Mail** or **Slack**. Each service has its own tab with the recent
-conversations of its accounts, newest first. Filter by account, search, and open a
-conversation to read it. Search, filter and selection are kept for each service. Write
-a reply and press **Send** or Ctrl/Cmd+Enter. Nothing is sent without your click, and
-drafts are kept while you switch conversations. Messages refresh while the view is
-open; use the refresh button any time.
+Open Inbox > **Mail** or **Slack** to read recent conversations. In **Mail**,
+choose **All mail accounts** or a single mailbox above the list. Each scope keeps
+its own search and selected conversation.
+
+Mail displays formatted content when the message includes it. Embedded images can
+appear in the body. Remote images stay blocked. Open **Plain text** to view the
+text version.
+
+Choose **New message** and pick a sending account, or open a conversation to reply
+from its mailbox. The new-message editor has a larger writing area with headings,
+quotes, underline, strikethrough, undo and redo. Use the editor to format text,
+add links, attach files or insert images in the body. You can add up to 10 files
+or inline images with a combined limit of 10 MiB. Send with **Send** or Ctrl/Cmd+Enter.
+Drafts stay available while
+you switch conversations. Messages refresh while the view is open. Use the refresh
+button any time.
 
 Credentials stay on this computer. Remove an account from its card to disconnect it
 and delete its stored credentials.

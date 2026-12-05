@@ -10,7 +10,7 @@ it("splits the English Host briefing and leaves out the notes section", () => {
     "In progress:",
     "• Refactor the sidebar",
     "Today and yesterday's notes:",
-    "• Arif · 2026-11-07",
+    "• Emir · 2026-11-07",
     "Some note details are unavailable.",
   ].join("\n");
   expect(briefingSections(text)).toEqual({
@@ -29,7 +29,7 @@ it("splits the Turkish Host briefing and drops its notes section", () => {
     "Onaylar:",
     "• Komut onayı bekliyor",
     "Bugünün ve dünün notları:",
-    "• Arif · 2026-11-07",
+    "• Emir · 2026-11-07",
   ].join("\n");
   const parts = briefingSections(text);
   expect(parts.lead).toBe("Günaydın. Bir iş senden bekliyor.");

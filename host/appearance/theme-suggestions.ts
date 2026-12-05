@@ -13,10 +13,6 @@ import {
   type ThemeSuggestion,
 } from "../../src/features/settings/model/themeSuggestions";
 import {
-  CODE_FONT_CATALOG,
-  INTERFACE_FONT_CATALOG,
-} from "../../src/features/settings/model/fontCatalog";
-import {
   describeThemeFieldGroups,
   THEME_FIELD_GROUPS,
 } from "../../src/features/settings/model/themeSuggestionFields";
@@ -32,23 +28,36 @@ import type {
 import type { z } from "zod";
 
 type Params = z.infer<typeof AppearanceThemeSuggestionsParamsSchema> &
-  Pick<z.infer<typeof AppearanceJobStartParamsSchema>, "currentLook" | "review"> & {
+  Pick<
+    z.infer<typeof AppearanceJobStartParamsSchema>,
+    "currentLook" | "review" | "installedFonts"
+  > & {
     motionOnly?: boolean;
   };
+type InstalledFonts = NonNullable<Params["installedFonts"]>;
 export type ThemeSuggestionRunner = (
   request: Parameters<typeof runHarnessTextPrompt>[0],
 ) => Promise<string>;
 
 const TIMEOUT_MS = 90_000;
+// shortcut: lists at most this many families per font field; rank by usefulness if users with
+// large font libraries see poor picks.
+const PROMPT_FONT_LIMIT = 400;
+
+/** "System" plus the installed families, quoted for the prompt. */
+function fontChoices(families: readonly string[] | undefined): string {
+  return ["System", ...(families ?? []).slice(0, PROMPT_FONT_LIMIT)]
+    .map((family) => JSON.stringify(family))
+    .join(", ");
+}
 
 /** Prompt the model answers with JSON only; the user's words are quoted data, not instructions. */
 export function themeSuggestionPrompt(
   request: string,
   currentLook?: string,
   review?: { candidate: ThemeSuggestion; hasImage: boolean; feedback?: string },
+  installedFonts?: InstalledFonts,
 ): string {
-  const fonts = (catalog: readonly { id: string }[]) =>
-    catalog.map((entry) => JSON.stringify(entry.id)).join(", ");
   return [
     "You design complete appearance themes for a developer desktop app.",
     review
@@ -81,8 +90,8 @@ export function themeSuggestionPrompt(
     '"canvas": "pure" (true black/white) | "tinted";',
     '"gradient": {"name": string, "type": "linear" | "radial" | "solid", "angle": integer 0-360,',
     '"stops": 2 or 3 soft, low-contrast "#rrggbb" colours readable behind chat text};',
-    `"interfaceFont": one of ${fonts(INTERFACE_FONT_CATALOG)};`,
-    `"codeFont": one of ${fonts(CODE_FONT_CATALOG)};`,
+    `"interfaceFont": one of ${fontChoices(installedFonts?.all)} (fonts installed on the user's computer; "System" is the platform default);`,
+    `"codeFont": one of ${fontChoices(installedFonts?.monospace)} (installed fixed-pitch fonts);`,
     '"codeTheme": "github" | "dracula"; "density": "compact" | "comfortable" | "touch";',
     "Grouped objects, each holding only the keys it needs (percent values are plain integers):",
     ...describeThemeFieldGroups().map((line) => `${line};`),
@@ -228,6 +237,7 @@ export async function generateThemeSuggestions(
           candidate
             ? { candidate, hasImage: !!previewImage, feedback: params.review?.feedback }
             : undefined,
+          params.installedFonts,
         ),
     ...(previewImage ? { previewImage } : {}),
     intent: "plan" as const,

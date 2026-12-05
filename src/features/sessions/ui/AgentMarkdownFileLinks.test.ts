@@ -400,4 +400,16 @@ describe("markdown file navigation", () => {
     expect(links.map((link) => link.getAttribute("href"))).toEqual(["https://example.com/docs"]);
     expect(onOpenFile).not.toHaveBeenCalled();
   });
+
+  it("shows the target line number on file links without duplicating explicit label lines", async () => {
+    await render(
+      "See [LocalMedia.tsx](src/features/sessions/ui/LocalMedia.tsx:31) and [LocalMedia.tsx:42](src/features/sessions/ui/LocalMedia.tsx:42).",
+    );
+    const links = [...container.querySelectorAll<HTMLAnchorElement>("a.file-ref")];
+    expect(links).toHaveLength(2);
+    expect(links[0].querySelector(".file-ref-label")?.textContent).toBe("LocalMedia.tsx");
+    expect(links[0].querySelector(".file-ref-location")?.textContent).toBe("· L31");
+    expect(links[1].querySelector(".file-ref-label")?.textContent).toBe("LocalMedia.tsx");
+    expect(links[1].querySelector(".file-ref-location")?.textContent).toBe("· L42");
+  });
 });

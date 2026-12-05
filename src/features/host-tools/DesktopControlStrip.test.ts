@@ -18,7 +18,7 @@ import { DesktopControlStrip } from "./DesktopControlStrip";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const active: DesktopIndicatorView = {
   revision: 1,
-  status: { enabled: true, active: true, stopped: false, assistantName: "Arif" },
+  status: { enabled: true, active: true, stopped: false, assistantName: "Emir" },
   visible: true,
   statusError: false,
   stopError: false,

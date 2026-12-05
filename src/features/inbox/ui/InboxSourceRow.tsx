@@ -87,6 +87,7 @@ export function InboxSourceRow({
         >
           <TabList
             label={t("Inbox source")}
+            scroll="auto"
             className="min-w-0 basis-0 [flex-grow:var(--layout-flex-grow)]"
             style={{ "--layout-flex-grow": tabCount } as CSSProperties}
           >

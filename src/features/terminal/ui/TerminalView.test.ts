@@ -232,7 +232,7 @@ it("zooms only the hovered terminal, clamps size and applies saved typography wi
       expect(instance.options).toMatchObject({
         fontSize: 20,
         fontWeight: 600,
-        fontFamily: '"JetBrains Mono Variable", monospace',
+        fontFamily: '"JetBrains Mono", monospace',
         lineHeight: 1.35,
       });
     expect(pty.spawnPty).toHaveBeenCalledTimes(2);

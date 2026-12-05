@@ -1,7 +1,6 @@
 import { modelSettingText } from "../model/modelSettingText";
 import { EffortScale } from "../../../shared/ui/EffortScale";
 import { SearchableSelect } from "../../../shared/ui/SearchableSelect";
-import { Select } from "../../../shared/ui/Select";
 import { t } from "../../../shared/i18n";
 import {
   CROSS_ADVISOR_KEY,
@@ -18,8 +17,7 @@ import type { ProviderSessionDefaults } from "../../sessions/public/projectProvi
 import { mergeProviderExtras } from "../../sessions/public/providerSessionDefaults";
 import {
   AutoCompactWindowSlider,
-  isSegmentedRunSetting,
-  runSetting,
+  isRunChoiceSetting,
   runSettingValue,
   RunChoiceControl,
 } from "../../sessions/public/RunSettingControls";
@@ -144,7 +142,7 @@ function ExtraRow({
 
   let control;
   let feedback;
-  if (isSegmentedRunSetting(setting) && !savedIsUnavailable) {
+  if (isRunChoiceSetting(setting) && !savedIsUnavailable) {
     const value = saved || baseline;
     const choice = (
       <RunChoiceControl setting={setting} label={label} value={value} onChange={chooseRun} />
@@ -221,20 +219,6 @@ function ExtraRow({
         onChange={(next) =>
           write({ [setting.id]: next || "null", ...(legacyKey ? { [legacyKey]: undefined } : {}) })
         }
-      />
-    );
-  } else if ((setting.id === "fast" || setting.id === "serviceTier") && !savedIsUnavailable) {
-    // More tiers than fit one segmented row.
-    control = (
-      <Select
-        hideLabel
-        label={fieldLabel}
-        value={saved || baseline}
-        options={runSetting(setting).options.map((option) => ({
-          value: option.value,
-          label: modelSettingText(option.label),
-        }))}
-        onValueChange={chooseRun}
       />
     );
   } else {

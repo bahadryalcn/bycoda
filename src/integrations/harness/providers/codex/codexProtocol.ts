@@ -26,7 +26,13 @@ import {
   titleFromToolInput,
 } from "../../core/preview";
 import { bycodaHubTarget } from "../../../../shared/model/bycodaConversationLabels";
+import {
+  normalizeSearchSources,
+  searchSourcesFromText,
+  type SearchSource,
+} from "../../../../shared/model/searchSources";
 import { formatShellIntent, inferShellIntent } from "../../core/shellIntent";
+import { buildRuntimeInfoBlock, buildWorkspaceFoldersBlock } from "../../core/runtimeContext";
 import { outsideCodexNames, withoutOutsideCodexLinks } from "../../core/ownerText";
 import { streamTextDelta } from "../../core/streamText";
 import type { HarnessEvent, HarnessFileChange } from "../../core/types";
@@ -76,32 +82,92 @@ export function buildThreadStartParams(input: {
   };
 }
 
+export type CodexAdditionalContextEntry = {
+  kind: "application" | "untrusted";
+  value: string;
+};
+
+/** Lists extra workspace folders when a session spans multiple directories. Empty for single-folder sessions. */
+export function buildCodexWorkspaceInstructions(
+  cwd: string | undefined,
+  additionalDirs?: readonly string[],
+): string {
+  return buildWorkspaceFoldersBlock(cwd, additionalDirs);
+}
+
+/** Builds structured `turn/start.additionalContext` entries, separating trusted app context from untrusted owner preferences. */
+export function buildCodexAdditionalContext(input: {
+  cwd?: string;
+  model?: string;
+  effort?: string;
+  additionalDirs?: readonly string[];
+  guidance?: string;
+  ownerInstructions?: string;
+}): Record<string, CodexAdditionalContextEntry> | undefined {
+  const entries: Record<string, CodexAdditionalContextEntry> = {};
+  const guidance = input.guidance?.trim();
+  if (guidance) {
+    entries.bycoda_guidance = { kind: "application", value: guidance };
+  }
+  const runtimeInfo = buildRuntimeInfoBlock({
+    harness: "codex",
+    model: input.model,
+    effort: input.effort,
+  });
+  if (runtimeInfo) {
+    entries.bycoda_runtime = { kind: "application", value: runtimeInfo };
+  }
+  const workspace = buildCodexWorkspaceInstructions(input.cwd, input.additionalDirs);
+  if (workspace) {
+    entries.bycoda_workspace = { kind: "application", value: workspace };
+  }
+  const owner = input.ownerInstructions?.trim();
+  if (owner) {
+    entries.bycoda_owner_preferences = { kind: "untrusted", value: owner };
+  }
+  return Object.keys(entries).length > 0 ? entries : undefined;
+}
+
 export function buildTurnSteerParams(input: {
   threadId: string;
   expectedTurnId: string;
   prompt?: string;
+  ownerInstructions?: string;
   attachments?: Attachment[];
   skills?: ReadonlyMap<string, string>;
   skillText?: string;
 }): Record<string, unknown> {
+  const items = codexInput(input.prompt, input.attachments, input.skills, input.skillText);
+  const owner = input.ownerInstructions?.trim();
+  if (owner && items.length > 0) {
+    // turn/steer takes no additionalContext; unsent owner preferences travel as quoted user input.
+    items.unshift({
+      type: "text",
+      text: `<external_bycoda_owner_preferences>${owner}</external_bycoda_owner_preferences>`,
+    });
+  }
   return {
     threadId: input.threadId,
     expectedTurnId: input.expectedTurnId,
-    input: codexInput(input.prompt, input.attachments, input.skills, input.skillText),
+    input: items,
   };
 }
 
 export function buildTurnStartParams(input: {
   threadId: string;
+  cwd?: string;
   runtimeMode: RuntimeMode;
   controlsAgents?: boolean;
   /** Crew read-only member. */
   readOnly?: boolean;
   prompt?: string;
+  guidance?: string;
+  ownerInstructions?: string;
   attachments?: Attachment[];
   model?: string;
   effort?: string;
   serviceTier?: string;
+  summary?: "auto" | "concise" | "detailed" | "none";
   intent?: TurnIntent;
   additionalDirs?: readonly string[];
   /** Skill name to SKILL.md path, as Codex listed them for this thread. */
@@ -129,12 +195,23 @@ export function buildTurnStartParams(input: {
           input.controlsAgents,
         )
       : runtimeConfig;
+  const additionalContext = buildCodexAdditionalContext({
+    cwd: input.cwd,
+    model: input.model,
+    effort: input.effort,
+    additionalDirs: input.additionalDirs,
+    guidance: input.guidance,
+    ownerInstructions: input.ownerInstructions,
+  });
   return {
     threadId: input.threadId,
     input: codexInput(input.prompt, input.attachments, input.skills, input.skillText),
+    ...(additionalContext ? { additionalContext } : {}),
     approvalPolicy: config.approvalPolicy,
     approvalsReviewer: config.approvalsReviewer,
     sandboxPolicy: config.sandboxPolicy,
+    // Catalogues can default reasoning summaries to "none"; request "auto" unless overridden.
+    summary: input.summary ?? "auto",
     ...(input.model?.trim()
       ? {
           collaborationMode: {
@@ -143,7 +220,7 @@ export function buildTurnStartParams(input: {
               model: input.model.trim(),
               reasoning_effort: input.effort ?? null,
               // A non-null value replaces the mode's built-in instructions
-              // (including Plan). Owner policy travels in the turn input instead.
+              // (including Plan). Application/owner context travels in additionalContext.
               developer_instructions: null,
             },
           },
@@ -617,32 +694,53 @@ function mapTokenUsage(
   // first baseline from total - last so resumed threads exclude older turns.
   // Repeated cumulative snapshots must not count the same request twice.
   if (turnUsage && total && "inputTokens" in total && "inputTokens" in last) {
-    const fields = ["inputTokens", "outputTokens", "cachedInputTokens", "cacheWriteInputTokens"];
-    turnUsage.baseline ??= Object.fromEntries(
-      fields.map((key) => [key, numberField(total, key) - numberField(last, key)]),
-    );
-    accounting = Object.fromEntries(
-      fields
-        .filter((key) => key in total)
-        .map((key) => [
-          key,
-          Math.max(0, numberField(total, key) - (turnUsage.baseline?.[key] ?? 0)),
-        ]),
-    );
+    const fields = [
+      "inputTokens",
+      "outputTokens",
+      "reasoningOutputTokens",
+      "cachedInputTokens",
+      "cacheWriteInputTokens",
+    ];
+    const decreased =
+      turnUsage.baseline !== undefined &&
+      fields.some(
+        (key) => key in total && numberField(total, key) < (turnUsage.baseline?.[key] ?? 0),
+      );
+    if (!turnUsage.baseline || decreased) {
+      turnUsage.baseline = Object.fromEntries(
+        fields.map((key) => [key, numberField(total, key) - numberField(last, key)]),
+      );
+    }
+    accounting = decreased
+      ? last
+      : Object.fromEntries(
+          fields
+            .filter((key) => key in total)
+            .map((key) => [
+              key,
+              Math.max(0, numberField(total, key) - (turnUsage.baseline?.[key] ?? 0)),
+            ]),
+        );
   }
   const inputTokens = numberField(accounting, "inputTokens");
   const cacheReadTokens = numberField(accounting, "cachedInputTokens");
   const cacheWriteTokens = numberField(accounting, "cacheWriteInputTokens");
   const outputTokens = numberField(accounting, "outputTokens");
+  const reasoningTokens = numberField(accounting, "reasoningOutputTokens");
   const cacheReported = "cachedInputTokens" in accounting || "cacheWriteInputTokens" in accounting;
+  // Codex counts cache reads and writes inside inputTokens, so inputTokens is the full denominator.
+  const clampedCacheRead = Math.min(inputTokens, cacheReadTokens);
+  const clampedReasoning =
+    "outputTokens" in accounting ? Math.min(outputTokens, reasoningTokens) : reasoningTokens;
   const metrics: TurnMetrics = {
     ...("inputTokens" in accounting ? { inputTokens } : {}),
     ...("outputTokens" in accounting ? { outputTokens } : {}),
-    ...("cachedInputTokens" in accounting ? { cacheReadTokens } : {}),
+    ...("reasoningOutputTokens" in accounting ? { reasoningTokens: clampedReasoning } : {}),
+    ...("cachedInputTokens" in accounting ? { cacheReadTokens: clampedCacheRead } : {}),
     ...("cacheWriteInputTokens" in accounting ? { cacheWriteTokens } : {}),
     ...(cacheReported && inputTokens > 0
       ? {
-          cacheHitPercent: (cacheReadTokens / (inputTokens + cacheWriteTokens)) * 100,
+          cacheHitPercent: (clampedCacheRead / inputTokens) * 100,
         }
       : {}),
   };
@@ -875,36 +973,38 @@ function mapToolItem(
     return mapFileChangeItem(item, callId, completed);
   }
 
-  if (itemType === "webSearch") {
-    const query = stringField(item, "query") ?? "Search";
+  if (itemType === "webSearch" || itemType === "web_search" || itemType === "web_search_call") {
+    const { query, sources } = codexWebSearchFields(item);
     const status = mapItemStatus(stringField(item, "status"), completed);
+    const preview: ToolPreview = {
+      kind: "search",
+      title: "webSearch",
+      query,
+      ...(sources.length ? { sources } : {}),
+    };
+    const title = composeToolTitle({
+      kind: "search",
+      title: query,
+      query,
+      previewKind: "search",
+    });
     if (!completed) {
       return {
         type: "tool.started",
         callId,
-        title: composeToolTitle({
-          kind: "search",
-          title: query,
-          query,
-          previewKind: "search",
-        }),
+        title,
         kind: "search",
         status,
-        preview: { kind: "search", title: "webSearch", query },
+        preview,
       };
     }
     return {
       type: "tool.updated",
       callId,
-      title: composeToolTitle({
-        kind: "search",
-        title: query,
-        query,
-        previewKind: "search",
-      }),
+      title,
       kind: "search",
       status,
-      preview: { kind: "search", title: "webSearch", query },
+      preview,
     };
   }
 
@@ -1556,6 +1656,38 @@ export function mapApprovalRequest(
   }
 
   return null;
+}
+
+function codexWebSearchFields(item: Record<string, unknown>): {
+  query: string;
+  sources: SearchSource[];
+} {
+  const action = asRecord(item.action);
+  const firstActionQuery = Array.isArray(action?.queries)
+    ? action.queries.find((entry): entry is string => typeof entry === "string" && !!entry.trim())
+    : undefined;
+  const actionUrl = stringField(action, "url");
+  const itemUrl = stringField(item, "url");
+  const query =
+    stringField(item, "query") ??
+    stringField(action, "query") ??
+    firstActionQuery?.trim() ??
+    actionUrl ??
+    itemUrl ??
+    "Search";
+
+  const rawSources: unknown[] = [];
+  for (const list of [item.sources, item.results, action?.sources, action?.results]) {
+    if (Array.isArray(list)) rawSources.push(...list);
+  }
+  const title = stringField(action, "title") ?? stringField(item, "title");
+  if (actionUrl) rawSources.push({ url: actionUrl, ...(title ? { title } : {}) });
+  if (itemUrl) rawSources.push({ url: itemUrl, ...(title ? { title } : {}) });
+  const textSources = searchSourcesFromText(
+    stringField(item, "output") ?? stringField(item, "result"),
+  );
+  const sources = normalizeSearchSources([...rawSources, ...textSources]);
+  return { query, sources };
 }
 
 export { asRecord } from "../../../../shared/lib/records";

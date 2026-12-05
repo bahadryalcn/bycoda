@@ -266,7 +266,7 @@ it("reads current settled marks on open without rendering for updates while clos
   }
 });
 
-it("loads the pinned rows of any age completely, page by page, and nothing else", async () => {
+it("loads pinned and active rows completely on open while capping Settled to its initial tail", async () => {
   pageCap = 2;
   db = [
     ...numbered(5, { pinned: true, updatedAt: NOW - 400 * 86_400_000 }).map((entry, index) => ({
@@ -278,38 +278,97 @@ it("loads the pinned rows of any age completely, page by page, and nothing else"
   ];
   const root = await mount();
   try {
-    expect(ids()).toEqual(["pin0", "pin1", "pin2", "pin3", "pin4"]);
+    expect(ids()).toEqual(["pin0", "pin1", "pin2", "pin3", "pin4", "s000", "s001", "s002"]);
     expect(pageQueries().filter((query) => query.pinned)).toHaveLength(3);
-    expect(pageQueries().every((query) => query.pinned)).toBe(true);
     expect(pageQueries()[0]).not.toHaveProperty("since");
+    expect(result.catalog.segment("flat")).toEqual({ status: "done", loaded: 3 });
     expect(result.loading).toBe(false);
   } finally {
     await act(async () => root.unmount());
   }
 });
 
-it("pages a segment by 30 on loadMore until it is done, then stops asking", async () => {
-  db = numbered(70);
+it("pages Settled from its 10-row initial tail by 25 on loadMore until done, then stops asking", async () => {
+  db = numbered(60);
+  setSessionLifecycleList({
+    records: db.map((entry) => ({
+      sessionId: entry.id,
+      state: "settled" as const,
+      participants: [],
+      settledAt: NOW,
+    })),
+    autoSettle: { afterDays: 7, archiveAfterDays: 30 },
+  });
   const root = await mount();
   try {
-    expect(result.catalog.segment("flat")).toEqual({ status: "idle", loaded: 0 });
-    expect(result.rows).toHaveLength(0);
-    await act(async () => result.catalog.loadMore("flat"));
-    expect(result.catalog.segment("flat")).toEqual({ status: "idle", loaded: 30 });
-    expect(result.rows).toHaveLength(30);
-    await act(async () => result.catalog.loadMore("flat"));
-    expect(result.catalog.segment("flat")).toEqual({ status: "idle", loaded: 60 });
-    await act(async () => result.catalog.loadMore("flat"));
-    expect(result.catalog.segment("flat")).toEqual({ status: "done", loaded: 70 });
-    expect(result.rows).toHaveLength(70);
+    expect(result.catalog.segment("settled")).toEqual({ status: "idle", loaded: 10 });
+    expect(result.rows).toHaveLength(10);
+    await act(async () => result.catalog.loadMore("settled"));
+    expect(result.catalog.segment("settled")).toEqual({ status: "idle", loaded: 35 });
+    expect(result.rows).toHaveLength(35);
+    await act(async () => result.catalog.loadMore("settled"));
+    expect(result.catalog.segment("settled")).toEqual({ status: "done", loaded: 60 });
+    expect(result.rows).toHaveLength(60);
     const calls = feed.page.mock.calls.length;
-    await act(async () => result.catalog.loadMore("flat"));
+    await act(async () => result.catalog.loadMore("settled"));
     expect(feed.page.mock.calls.length).toBe(calls);
     expect(pageQueries().at(-1)).toMatchObject({
       pinned: false,
-      limit: 30,
-      settledMode: "exclude",
+      limit: 25,
+      settledMode: "only",
     });
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("marks remote project segments done immediately and flushes loadMore queued before mount effect", async () => {
+  db = numbered(40);
+  setSessionLifecycleList({
+    records: db.map((entry) => ({
+      sessionId: entry.id,
+      state: "settled" as const,
+      participants: [],
+      settledAt: NOW,
+    })),
+    autoSettle: { afterDays: 7, archiveAfterDays: 30 },
+  });
+  let queued = false;
+  function ChildLoader({ loadMore }: { loadMore: (key: "settled" | `project:${string}`) => void }) {
+    useLayoutEffect(() => {
+      if (!queued) {
+        queued = true;
+        loadMore("settled");
+        loadMore("project:remote://m1/repo");
+      }
+    }, [loadMore]);
+    return null;
+  }
+  function ParentWithChild() {
+    const current = useGlobalRecentSessions(
+      history,
+      sessions,
+      enabled,
+      allowed,
+      remoteRows,
+      freshRemoteProjects,
+    );
+    useLayoutEffect(() => {
+      result = current;
+    });
+    return createElement(ChildLoader, { loadMore: current.catalog.loadMore });
+  }
+  const container = document.createElement("div");
+  const root = createRoot(container);
+  try {
+    await act(async () => root.render(createElement(ParentWithChild)));
+    await settle(0);
+    expect(result.catalog.segment("project:remote://m1/repo")).toEqual({
+      status: "done",
+      loaded: 0,
+    });
+    // The child's loadMore("settled") before the parent effect ran was queued and flushed.
+    expect(result.catalog.segment("settled").loaded).toBeGreaterThanOrEqual(10);
   } finally {
     await act(async () => root.unmount());
   }
@@ -334,11 +393,11 @@ it("lists projects from the native groups and loads each with every stored cwd v
         latestActivityAt: NOW - 5000,
       },
     ]);
+    expect(ids()).toEqual(["a1", "a2", "b1"]);
     await act(async () => result.catalog.loadMore("project:/visible"));
     const query = pageQueries().at(-1)!;
     expect([...(query.cwds ?? [])].sort()).toEqual(["/visible", "/visible/"]);
     expect(result.catalog.segment("project:/visible")).toEqual({ status: "done", loaded: 2 });
-    expect(ids()).toEqual(["a1", "a2"]);
   } finally {
     await act(async () => root.unmount());
   }
@@ -348,22 +407,21 @@ it("resets every segment when the owner changes the query and applies it to the 
   db = numbered(40);
   const root = await mount();
   try {
-    await act(async () => result.catalog.loadMore("flat"));
-    expect(result.catalog.segment("flat").loaded).toBe(30);
+    expect(result.catalog.segment("flat")).toEqual({ status: "done", loaded: 40 });
     await act(async () => result.setQuery({ since: NOW - 10_500, title: "S0" }));
     await settle(0);
-    expect(result.catalog.segment("flat")).toEqual({ status: "idle", loaded: 0 });
     expect(feed.counts.mock.calls.map((call) => call[0])).toContainEqual(
       expect.objectContaining({ since: NOW - 10_500, settledMode: "exclude" }),
     );
     expect(feed.counts.mock.calls.map((call) => call[0])).toContainEqual(
       expect.objectContaining({ since: NOW - 10_500, settledMode: "only" }),
     );
-    expect(pageQueries().at(-1)).toMatchObject({ pinned: true, title: "S0", since: NOW - 10_500 });
-    await act(async () => result.catalog.loadMore("settled"));
-    expect(pageQueries().at(-1)).toMatchObject({ settledMode: "only", since: NOW - 10_500 });
-    await act(async () => result.catalog.loadMore("flat"));
-    expect(pageQueries().at(-1)).toMatchObject({ since: NOW - 10_500, title: "S0" });
+    expect(pageQueries()).toContainEqual(
+      expect.objectContaining({ pinned: true, title: "S0", since: NOW - 10_500 }),
+    );
+    expect(pageQueries()).toContainEqual(
+      expect.objectContaining({ settledMode: "only", since: NOW - 10_500 }),
+    );
     expect(result.catalog.segment("flat")).toEqual({ status: "done", loaded: 11 });
     const calls = feed.counts.mock.calls.length;
     await act(async () => result.setQuery({ since: NOW - 10_500, title: "S0" }));
@@ -378,21 +436,20 @@ it("resets on an archived change, forwards the flag to every query and lists arc
   db = [...numbered(5), item("old1", { archived: true }), item("old2", { archived: true })];
   const root = await mount();
   try {
-    await act(async () => result.catalog.loadMore("flat"));
     expect(ids()).toEqual(["s000", "s001", "s002", "s003", "s004"]);
     expect(pageQueries().every((query) => !query.archived)).toBe(true);
     await act(async () => result.setQuery({ archived: true }));
     await settle(0);
-    expect(result.catalog.segment("flat")).toEqual({ status: "idle", loaded: 0 });
     expect(feed.counts.mock.calls.map((call) => call[0])).toContainEqual(
       expect.objectContaining({ archived: true, settledMode: "exclude" }),
     );
     expect(feed.counts.mock.calls.map((call) => call[0])).toContainEqual(
       expect.objectContaining({ archived: true, settledMode: "only" }),
     );
-    expect(pageQueries().at(-1)).toMatchObject({ pinned: true, archived: true });
-    await act(async () => result.catalog.loadMore("flat"));
-    expect(pageQueries().at(-1)).toMatchObject({ pinned: false, archived: true });
+    expect(pageQueries()).toContainEqual(expect.objectContaining({ pinned: true, archived: true }));
+    expect(pageQueries()).toContainEqual(
+      expect.objectContaining({ pinned: false, archived: true }),
+    );
     expect(ids().sort()).toEqual(["old1", "old2"]);
     const calls = feed.counts.mock.calls.length;
     await act(async () => result.setQuery({ archived: true }));
@@ -400,25 +457,22 @@ it("resets on an archived change, forwards the flag to every query and lists arc
     expect(feed.counts.mock.calls.length).toBe(calls);
     await act(async () => result.setQuery({}));
     await settle(0);
-    expect(result.catalog.segment("flat")).toEqual({ status: "idle", loaded: 0 });
+    expect(ids()).toEqual(["s000", "s001", "s002", "s003", "s004"]);
   } finally {
     await act(async () => root.unmount());
   }
 });
 
-it("re-queries loaded segments with their loaded count when the revision changes, and keeps identity if nothing changed", async () => {
-  db = numbered(100);
+it("re-queries loaded segments when the revision changes, and keeps identity if nothing changed", async () => {
+  db = numbered(60);
   const root = await mount();
   try {
-    await act(async () => result.catalog.loadMore("flat"));
-    await act(async () => result.catalog.loadMore("flat"));
     expect(result.catalog.segment("flat").loaded).toBe(60);
     const previous = result;
     const before = renders;
     revision++;
     await feedSpoke();
     await settle(600);
-    expect(pageQueries().at(-1)).toMatchObject({ pinned: false, limit: 60 });
     expect(result).toBe(previous);
     expect(renders - before).toBe(0);
     db = [item("fresh", { updatedAt: NOW + 5000 }), ...db];
@@ -427,7 +481,7 @@ it("re-queries loaded segments with their loaded count when the revision changes
     await settle(600);
     expect(result.rows[0]?.id).toBeDefined();
     expect(result.rows.some((entry) => entry.id === "fresh")).toBe(true);
-    expect(result.catalog.segment("flat").loaded).toBe(60);
+    expect(result.catalog.segment("flat").loaded).toBe(61);
     // Time alone asks nothing, and neither does the feed while the revision stands.
     const calls = feed.page.mock.calls.length;
     await settle(10_000);
@@ -439,14 +493,15 @@ it("re-queries loaded segments with their loaded count when the revision changes
   }
 });
 
-it("refetches loaded segments at least one page tall and on explicit refresh", async () => {
+it("refetches loaded segments on explicit refresh", async () => {
   db = numbered(3);
   const root = await mount();
   try {
-    await act(async () => result.catalog.loadMore("flat"));
     await act(async () => result.refresh());
     await settle(0);
-    expect(pageQueries().at(-1)).toMatchObject({ pinned: false, limit: 30 });
+    expect(pageQueries()).toContainEqual(
+      expect.objectContaining({ pinned: false, settledMode: "exclude" }),
+    );
   } finally {
     await act(async () => root.unmount());
   }
@@ -456,7 +511,6 @@ it("re-queries on settled records changing without resetting the loaded segments
   db = numbered(10);
   const root = await mount();
   try {
-    await act(async () => result.catalog.loadMore("flat"));
     expect(result.catalog.segment("flat").loaded).toBe(10);
     expect(result.catalog.settledCount).toBe(0);
     act(() =>
@@ -476,15 +530,15 @@ it("re-queries on settled records changing without resetting the loaded segments
     await settle(0);
     expect(result.catalog.segment("flat").loaded).toBe(10);
     await settle(600);
-    expect(pageQueries().at(-1)).toMatchObject({
-      settledMode: "exclude",
-      settled: [{ id: "s001", settledAt: NOW }],
-    });
+    expect(pageQueries()).toContainEqual(
+      expect.objectContaining({
+        settledMode: "exclude",
+        settled: [{ id: "s001", settledAt: NOW }],
+      }),
+    );
     expect(result.catalog.segment("flat")).toEqual({ status: "done", loaded: 9 });
     expect(result.catalog.settledCount).toBe(1);
-    await act(async () => result.catalog.loadMore("settled"));
-    expect(pageQueries().at(-1)).toMatchObject({ settledMode: "only" });
-    expect(pageQueries().at(-1)).not.toHaveProperty("since");
+    expect(result.catalog.segment("settled")).toEqual({ status: "done", loaded: 1 });
     expect(ids()).toContain("s001");
   } finally {
     await act(async () => root.unmount());
@@ -523,6 +577,8 @@ it("keeps the previous rows and shows the error when a refresh fails, then recov
     await act(async () => result.refresh());
     await settle(0);
     expect(result.rows).toHaveLength(3);
+    expect(result.error).toBeNull();
+    await settle(3_000);
     expect(result.error).toContain("offline");
     expect(result.loading).toBe(false);
     // Nothing retries a permanent failure on a timer; the feed's next word does.

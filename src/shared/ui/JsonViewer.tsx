@@ -12,9 +12,11 @@ import { copyMessage } from "../../platform/tauri/clipboard";
  */
 export function JsonViewer(props: JsonViewerProps) {
   useLocale();
+  // Runs on the copy action, never during render.
+  const handleWriteText = (text: string) => copyMessage(text);
   return (
     <ArcJsonViewer
-      writeText={copyMessage}
+      writeText={handleWriteText}
       {...props}
       className={["bycoda-arc bycoda-arc-json", props.className].filter(Boolean).join(" ")}
     />

@@ -62,7 +62,8 @@ export function BrowserSignIn({
   signedIn?: boolean;
   /** The provider may refuse sign-in on its own page and never redirect back. */
   fallback?: SignInFallback;
-  onSignedIn: (handle: string, identity: string) => void;
+  /** Return a message when this identity cannot be used for the current account. */
+  onSignedIn: (handle: string, identity: string) => string | void;
 }) {
   useLocale();
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
@@ -97,10 +98,15 @@ export function BrowserSignIn({
         const result = await pollBrowserSignIn(start.handle);
         if (!live()) return;
         if (result.status === "done") {
-          pending.current = null;
           const identity = result.identity ?? "";
+          const identityError = signedInCallback(start.handle, identity);
+          if (identityError) {
+            release(start.handle);
+            fail(identityError);
+            return;
+          }
+          pending.current = null;
           setPhase({ kind: "done", identity });
-          signedInCallback(start.handle, identity);
         } else if (result.status === "expired") {
           fail(t("The sign-in request expired. Start sign-in again."), result.error);
         } else if (result.status === "denied") {

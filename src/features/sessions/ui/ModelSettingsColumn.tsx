@@ -36,7 +36,7 @@ import { catalogText } from "../model/catalogText";
 import { settingLabel, settingValue } from "../model/modelPickerData";
 import type { AgentModel, ModelSetting } from "../model/models";
 import { defaultAutoCompactWindow } from "../model/autoCompact";
-import { isSegmentedRunSetting, runSetting } from "../model/runSettingChoices";
+import { isRunChoiceSetting, runSetting } from "../model/runSettingChoices";
 import { AutoCompactWindowSlider, RunChoiceControl } from "./RunSettingControls";
 import { HARNESS_TITLE } from "../model/session";
 import { DelegationOptionIcon } from "./DelegationSettings";
@@ -71,11 +71,14 @@ function helpText(setting: ModelSetting): string | undefined {
 export function ModelSettingHelp({
   setting,
   settings = [],
+  leading,
   trailing,
 }: {
   setting: ModelSetting | null;
   /** All descriptions remain available without hovering another control. */
   settings?: ModelSetting[];
+  /** Leading status, e.g. the remote host supplying the model list. */
+  leading?: ReactNode;
   /** Trailing action, e.g. a link to the provider settings. */
   trailing?: ReactNode;
 }) {
@@ -89,14 +92,15 @@ export function ModelSettingHelp({
       data-model-setting-help
       {...surfaceAttributes(
         { frame: "pane", edge: "top" },
-        "flex shrink-0 items-center gap-2 px-3 py-1 ui-caption-text",
+        "flex min-h-9 shrink-0 items-center gap-2 px-3 py-1 ui-caption-text",
       )}
     >
+      {leading}
       <ClampText as="p" lines={1} expandable={false} className="min-w-0 flex-1">
         {setting && help ? (
           <>
             <Text size="inherit" tone="neutral" weight="medium">
-              {catalogText(t, settingLabel(setting))}
+              {`${catalogText(t, settingLabel(setting))}:`}
             </Text>{" "}
             {catalogText(t, help)}
           </>
@@ -107,7 +111,7 @@ export function ModelSettingHelp({
           {descriptions.map((item) => (
             <Text as="p" key={item.id} size="secondary" leading="relaxed">
               <Text size="inherit" weight="medium">
-                {catalogText(t, settingLabel(item))}
+                {`${catalogText(t, settingLabel(item))}:`}
               </Text>{" "}
               {catalogText(t, helpText(item)!)}
             </Text>
@@ -273,7 +277,10 @@ export function ModelSettingsColumn({
         <>
           {pinned.length ? (
             <div
-              className="shrink-0 px-1.5"
+              {...surfaceAttributes(
+                { variant: "inset", frame: "pane" },
+                "mx-2 mt-2 shrink-0 px-2 pb-1.5",
+              )}
               onMouseOver={explain}
               onMouseLeave={() => setExplained(focusedSetting.current)}
             >
@@ -281,7 +288,7 @@ export function ModelSettingsColumn({
             </div>
           ) : null}
           <div
-            className="min-h-0 flex-1 overflow-y-auto overscroll-none px-1.5 pt-1 pb-2"
+            className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-none px-2 pt-2 pb-2.5"
             onMouseOver={explain}
             onMouseLeave={() => setExplained(focusedSetting.current)}
           >
@@ -339,8 +346,7 @@ function SettingRow({
       {catalogText(t, help)}
     </span>
   ) : null;
-  const row =
-    "flex min-h-8 flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-md px-1.5";
+  const row = "flex min-h-8 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 px-1.5 py-1";
   const name = (
     <Text as="span" size="caption" tone="inherit" weight="medium" truncate className="min-w-0">
       {label}
@@ -367,7 +373,10 @@ function SettingRow({
 
   if (kind === "slider") {
     return (
-      <div data-setting-id={setting.id} className="px-1.5 py-2">
+      <div
+        data-setting-id={setting.id}
+        {...surfaceAttributes({ variant: "inset", frame: "pane" }, "px-2.5 py-2")}
+      >
         <AutoCompactWindowSlider
           resettable
           setting={setting}
@@ -382,7 +391,7 @@ function SettingRow({
     );
   }
 
-  if (isSegmentedRunSetting(setting)) {
+  if (isRunChoiceSetting(setting)) {
     return (
       <div data-setting-id={setting.id} className={row}>
         {name}
@@ -416,7 +425,12 @@ function SettingRow({
 
   if (kind === "effort") {
     return (
-      <div data-setting-id={setting.id} className="pb-1">
+      <div
+        data-setting-id={setting.id}
+        {...(isCeiling
+          ? surfaceAttributes({ variant: "inset", frame: "pane" }, "px-2 pb-1.5")
+          : { className: "pb-1" })}
+      >
         {heading(
           isCeiling ? null : (
             <Text
@@ -490,15 +504,47 @@ function SettingRow({
           ? undefined
           : formatNumber(picked.length)
         : emptyStatus;
+      const addButton = (
+        <Button
+          size="sm"
+          variant={advisor ? "ghost" : "outline"}
+          shape="pill"
+          type="button"
+          disabled={disabled}
+          aria-label={advisor ? `${addLabel} · ${label}` : undefined}
+          aria-describedby={describedBy}
+          aria-haspopup={advisor ? "dialog" : undefined}
+          data-model-setting-field={advisor || undefined}
+          data-model-setting-add
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={onPick}
+        >
+          <Plus className="icon-xs" />
+          {advisor ? addLabel : t("Add model")}
+        </Button>
+      );
+      // A model list's Add sits in its heading, so a long list never scrolls it out of sight.
+      const headingAdd = !advisor && (!subagents || subagentMode(value) === "custom");
       // Picked models share rows so identities and removal actions remain comparable.
       // The column owns scrolling so model lists and effort keep their reading order.
       return (
-        <div data-setting-id={setting.id} className="flex min-h-0 shrink-0 flex-col pb-1">
+        <div
+          data-setting-id={setting.id}
+          {...surfaceAttributes(
+            { variant: "inset", frame: "pane" },
+            "flex min-h-0 shrink-0 flex-col px-1.5 pb-2",
+          )}
+        >
           {heading(
-            status ? (
-              <Text size="caption" tone="secondary">
-                {status}
-              </Text>
+            status || headingAdd ? (
+              <span className="flex shrink-0 items-center gap-2">
+                {status ? (
+                  <Text size="caption" tone="secondary">
+                    {status}
+                  </Text>
+                ) : null}
+                {headingAdd ? addButton : null}
+              </span>
             ) : null,
           )}
           {subagents ? (
@@ -512,7 +558,15 @@ function SettingRow({
               />
             </div>
           ) : null}
-          <div className="flex flex-col gap-1 px-1.5" role="group" aria-label={label}>
+          <div
+            className={
+              subagents
+                ? "flex max-h-36 flex-col gap-1 overflow-y-auto overscroll-none px-1.5"
+                : "flex flex-col gap-1 px-1.5"
+            }
+            role="group"
+            aria-label={label}
+          >
             {picked.map((option) => (
               <Text
                 as="span"
@@ -559,25 +613,7 @@ function SettingRow({
                 </Button>
               </Text>
             ))}
-            {(advisor ? picked.length === 0 : !subagents || subagentMode(value) === "custom") ? (
-              <Button
-                size="sm"
-                variant="ghost"
-                shape="pill"
-                type="button"
-                disabled={disabled}
-                aria-label={advisor ? `${addLabel} · ${label}` : undefined}
-                aria-describedby={describedBy}
-                aria-haspopup={advisor ? "dialog" : undefined}
-                data-model-setting-field={advisor || undefined}
-                data-model-setting-add
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={onPick}
-              >
-                <Plus className="icon-xs" />
-                {addLabel}
-              </Button>
-            ) : null}
+            {advisor && picked.length === 0 ? addButton : null}
           </div>
           {hiddenHelp}
         </div>

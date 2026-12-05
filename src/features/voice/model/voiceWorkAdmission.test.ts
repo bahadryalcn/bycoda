@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { voiceCarriedWorkSpeech, voiceWorkRefusal } from "./voiceWorkAdmission";
 
-const pacMan = "Ufak bi Pac-Man oyunu yaptır Arif.";
+const pacMan = "Ufak bi Pac-Man oyunu yaptır Emir.";
 const createSession = (speech: string, prompt: string, previous?: string) =>
   voiceWorkRefusal(
     speech,
@@ -77,7 +77,7 @@ describe("voice work admission", () => {
     expect(voiceCarriedWorkSpeech("Fix the login bug", pacMan)).toBe("Fix the login bug");
     expect(voiceCarriedWorkSpeech("Sadece token kullanımını göster", pacMan)).toBe("");
     expect(voiceCarriedWorkSpeech("hayır", pacMan)).toBe("");
-    expect(voiceCarriedWorkSpeech("bugün hava çok güzel değil mi sence Arif", pacMan)).toBe("");
+    expect(voiceCarriedWorkSpeech("bugün hava çok güzel değil mi sence Emir", pacMan)).toBe("");
     expect(
       voiceWorkRefusal("Sadece token kullanımını göster", "submit_work", undefined, pacMan, "x"),
     ).toMatchObject({ intent: "display" });
@@ -178,7 +178,7 @@ describe("natural Turkish work requests (2026-11-27 call)", () => {
 
   it("clears the carried request only for declining or unrelated speech", () => {
     expect(voiceCarriedWorkSpeech("vazgeçtim, iptal et", carried)).toBe("");
-    expect(voiceCarriedWorkSpeech("bugün hava çok güzel değil mi sence Arif", carried)).toBe("");
+    expect(voiceCarriedWorkSpeech("bugün hava çok güzel değil mi sence Emir", carried)).toBe("");
   });
 });
 
