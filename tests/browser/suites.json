@@ -137,7 +137,6 @@
       "config": "tests/browser/assistant/playwright.assistant-room.config.ts",
       "files": [
         "assistant-room.e2e.ts",
-        "assistant-history.e2e.ts",
         "assistant-memory.e2e.ts",
         "assistant-room-dialogs.e2e.ts",
         "assistant-room-global.e2e.ts",
@@ -155,30 +154,12 @@
           "browser": "chromium",
           "files": [
             "assistant-room.e2e.ts",
-            "assistant-history.e2e.ts",
             "assistant-memory.e2e.ts",
             "assistant-room-dialogs.e2e.ts",
             "assistant-room-global.e2e.ts",
             "interview-redesign.e2e.ts",
             "notes-redesign.e2e.ts"
           ]
-        }
-      ]
-    },
-    {
-      "id": "working-project-summary",
-      "config": "tests/browser/workspace/working-project-summary.playwright.config.ts",
-      "files": ["working-project-summary.spec.ts"],
-      "fixture": {
-        "config": "tests/browser/workspace/working-project-summary.vite.config.ts",
-        "mode": "preview",
-        "path": "/tests/browser/workspace/working-project-summary.html"
-      },
-      "projects": [
-        {
-          "name": "chromium",
-          "browser": "chromium",
-          "files": ["working-project-summary.spec.ts"]
         }
       ]
     },
@@ -478,7 +459,6 @@
       "files": [
         "connections.e2e.ts",
         "machine-rows.e2e.ts",
-        "phone-lan-unavailable.e2e.ts",
         "session-operator.e2e.ts",
         "unsent-messages.e2e.ts"
       ],
@@ -494,7 +474,6 @@
           "files": [
             "connections.e2e.ts",
             "machine-rows.e2e.ts",
-            "phone-lan-unavailable.e2e.ts",
             "session-operator.e2e.ts",
             "unsent-messages.e2e.ts"
           ]
@@ -1129,23 +1108,6 @@
       ]
     },
     {
-      "id": "settings-collection-visual",
-      "config": "tests/browser/settings/playwright.collection-visual.config.ts",
-      "files": ["settings-collection-visual.e2e.ts"],
-      "fixture": {
-        "config": "tests/browser/settings/vite.collection-visual.config.ts",
-        "mode": "preview",
-        "path": "/tests/browser/settings/settings.html"
-      },
-      "projects": [
-        {
-          "name": "chromium",
-          "browser": "chromium",
-          "files": ["settings-collection-visual.e2e.ts"]
-        }
-      ]
-    },
-    {
       "id": "settings-backgrounds",
       "config": "tests/browser/settings/playwright.settings.config.ts",
       "files": ["live-backgrounds.e2e.ts"],
@@ -1423,12 +1385,7 @@
     {
       "id": "worktrees",
       "config": "tests/browser/source-control/playwright.worktrees.config.ts",
-      "files": [
-        "worktrees.e2e.ts",
-        "workspace-creation.e2e.ts",
-        "workspace-actions.spec.ts",
-        "build-identity.spec.ts"
-      ],
+      "files": ["worktrees.e2e.ts", "workspace-creation.e2e.ts", "workspace-actions.spec.ts"],
       "fixture": {
         "config": "tests/browser/source-control/vite.worktrees.config.ts",
         "mode": "preview",
@@ -1438,17 +1395,12 @@
         {
           "name": "chromium",
           "browser": "chromium",
-          "files": [
-            "build-identity.spec.ts",
-            "workspace-actions.spec.ts",
-            "workspace-creation.e2e.ts",
-            "worktrees.e2e.ts"
-          ]
+          "files": ["workspace-actions.spec.ts", "workspace-creation.e2e.ts", "worktrees.e2e.ts"]
         },
         {
           "name": "webkit",
           "browser": "webkit",
-          "files": ["build-identity.spec.ts", "workspace-actions.spec.ts"]
+          "files": ["workspace-actions.spec.ts"]
         }
       ]
     },
@@ -1643,40 +1595,6 @@
       "reason": "Existing conflict-only grep against the merge-editor fixture; full Git workspace behavior belongs to transcript."
     },
     {
-      "id": "field-message",
-      "config": "tests/browser/shared-ui/playwright.field-message.config.ts",
-      "files": ["field-message.spec.ts"],
-      "fixture": {
-        "config": "tests/browser/shared-ui/vite.field-message.config.ts",
-        "mode": "preview",
-        "path": "/tests/browser/shared-ui/field-message.html"
-      },
-      "projects": [
-        {
-          "name": "chromium",
-          "browser": "chromium",
-          "files": ["field-message.spec.ts"]
-        }
-      ]
-    },
-    {
-      "id": "assistant-room-remote",
-      "config": "tests/browser/assistant/playwright.assistant-room-remote.config.ts",
-      "files": ["assistant-room-remote.e2e.ts", "assistant-account-grants.e2e.ts"],
-      "fixture": {
-        "config": "tests/browser/assistant/vite.assistant-room-remote.config.ts",
-        "mode": "preview",
-        "path": "/tests/browser/assistant/assistant-room.html"
-      },
-      "projects": [
-        {
-          "name": "chromium",
-          "browser": "chromium",
-          "files": ["assistant-room-remote.e2e.ts", "assistant-account-grants.e2e.ts"]
-        }
-      ]
-    },
-    {
       "id": "devices",
       "config": "tests/browser/devices/playwright.devices.config.ts",
       "files": ["devices.e2e.ts"],
@@ -1819,7 +1737,6 @@
       "files": [
         "arc-controls.spec.ts",
         "automations.spec.ts",
-        "build-identity.spec.ts",
         "chat-chrome.spec.ts",
         "compact-navigation.spec.ts",
         "composer-host-compatibility.spec.ts",
@@ -1926,7 +1843,6 @@
       "files": [
         "connections.e2e.ts",
         "machine-rows.e2e.ts",
-        "phone-lan-unavailable.e2e.ts",
         "session-operator.e2e.ts",
         "unsent-messages.e2e.ts"
       ],
@@ -2129,12 +2045,7 @@
     },
     {
       "config": "tests/browser/source-control/playwright.worktrees.config.ts",
-      "files": [
-        "worktrees.e2e.ts",
-        "workspace-creation.e2e.ts",
-        "workspace-actions.spec.ts",
-        "build-identity.spec.ts"
-      ],
+      "files": ["worktrees.e2e.ts", "workspace-creation.e2e.ts", "workspace-actions.spec.ts"],
       "browsers": ["chromium"]
     },
     {

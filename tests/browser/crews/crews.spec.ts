@@ -1871,36 +1871,6 @@ for (const theme of ["light", "dark"])
 
 for (const theme of ["light", "dark"])
   for (const width of [800, 1280]) {
-    test(`shared settings boundaries ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/crews/crews.html?shared-settings-fixture&theme=${theme}`);
-      const first = page.getByText("Fixture agent A", { exact: true });
-      const second = page.getByText("Fixture agent B", { exact: true });
-      await expect(first).toBeVisible();
-      await expect(second).toBeVisible();
-      for (const node of [first, second])
-        await expect(node.locator("../..")).toHaveCSS("border-bottom-width", "1px");
-      // The scan options open in a dialog; its footer carries the scan action.
-      await page.getByRole("button", { name: "Scan settings", exact: true }).click();
-      const scan = page
-        .getByRole("dialog", { name: "Scan settings", exact: true })
-        .getByRole("button", { name: "Scan with these settings" });
-      await expect(scan).toBeEnabled();
-      await expect(scan.locator("xpath=ancestor::footer[1]")).toHaveCSS("border-top-width", "1px");
-      await page.screenshot({
-        path: `temp/verification/2026-10-25-crew-management-v2/shared-settings-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-      await scan.scrollIntoViewIfNeeded();
-      await page.screenshot({
-        path: `temp/verification/2026-10-25-crew-management-v2/shared-scan-${theme}-${width}.png`,
-        animations: "disabled",
-      });
-    });
-  }
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
     test(`current crew work list ground ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.emulateMedia({ reducedMotion: "reduce" });

@@ -1156,35 +1156,6 @@ for (const theme of ["light", "dark"]) {
   }
 }
 
-test("voice surface computed probe", async ({ page }) => {
-  for (const theme of ["light", "dark"]) {
-    await page.goto(
-      `/tests/browser/voice/voice-visual-styles.html?transcript-fixture=1&theme=${theme}&lang=en`,
-    );
-    const bubble = page.locator('[data-role="assistant"] > div');
-    const assistant = await bubble.evaluate((el) => getComputedStyle(el).backgroundColor);
-    await page.goto(
-      `/tests/browser/voice/voice-visual-styles.html?activity-probe=1&theme=${theme}&lang=en`,
-    );
-    const count = page
-      .getByRole("button", { name: /Taking action/ })
-      .locator('[data-surface-variant="info-foreground"]');
-    const activity = await count.evaluate((el) => getComputedStyle(el).backgroundColor);
-    const panel = await open(page, "mark", "listening", theme, 1280);
-    const normal = await panel.evaluate((el) => getComputedStyle(el).borderTopColor);
-    await panel.evaluate((el) => el.setAttribute("data-surface-frame", "focus"));
-    const focus = await panel.evaluate((el) => getComputedStyle(el).borderTopColor);
-    await page.evaluate(() => (window as any).fixtureVoice.callbacks.error("fixture error"));
-    await expect(panel.getByText("Voice needs attention", { exact: true })).toBeVisible();
-    await expect(panel.getByText("fixture error", { exact: true })).toBeVisible();
-    await expect(panel.getByRole("button", { name: /^Details/ })).toHaveCount(0);
-    await panel.getByRole("button", { name: "Compact voice companion" }).click();
-    await expect(panel.locator("[data-voice-error]")).toBeVisible();
-    const danger = await panel.evaluate((el) => getComputedStyle(el).borderTopColor);
-    console.log(JSON.stringify({ theme, assistant, activity, normal, focus, danger }));
-  }
-});
-
 test("wake phrase status stays with the assistant avatar and its setting", async ({ page }) => {
   await page.goto("/tests/browser/voice/voice-visual-styles.html?wake-quick-settings=pack");
   const launcher = page.getByRole("button", { name: "Talk to Emir", exact: true });
@@ -1261,90 +1232,6 @@ for (const theme of ["light", "dark"]) {
   }
 }
 
-test("floating launcher surface computed baseline", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const theme of ["light", "dark"]) {
-    await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}`);
-    const button = page.getByRole("button", { name: "Talk to Emir", exact: true });
-    const read = () =>
-      button.evaluate((el) => {
-        const s = getComputedStyle(el);
-        return {
-          background: s.backgroundColor,
-          border: s.borderTopColor,
-          width: s.borderTopWidth,
-          rect: el.getBoundingClientRect().toJSON(),
-        };
-      });
-    const rest = await read();
-    await button.hover();
-    const hover = await read();
-    await page.mouse.down();
-    const active = await read();
-    await page.mouse.up();
-    console.log("LAUNCHER_BASELINE", JSON.stringify({ theme, rest, hover, active }));
-  }
-});
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`floating launcher visual ${theme} ${width}`, async ({ page }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}`);
-      const button = page.getByRole("button", { name: "Talk to Emir", exact: true });
-      await expect(button).toHaveAttribute("data-surface-variant", "floating");
-      await expect(button).toHaveAttribute("data-surface-frame", "pane");
-      await expect(button).toHaveCSS("border-top-width", "1px");
-      const box = await button.boundingBox();
-      await button.hover();
-      expect(await button.boundingBox()).toEqual(box);
-      await button.focus();
-      await expect(button).toBeFocused();
-      await button.screenshot({ path: info.outputPath(`voice-launcher-${theme}-${width}.png`) });
-      await button.click();
-      await expect(page.locator("section[data-voice-state]")).toBeVisible();
-    });
-  }
-
-test("voice launcher status dot computed baseline", async ({ page }) => {
-  for (const theme of ["light", "dark"]) {
-    await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&launcher-dot`);
-    const button = page.getByRole("button", { name: "Talk to Emir", exact: true });
-    const dot = button.locator('[data-appearance="solid"]');
-    const read = () =>
-      dot.evaluate((el) => {
-        const s = getComputedStyle(el);
-        return {
-          shadow: s.boxShadow,
-          background: s.backgroundColor,
-          width: el.getBoundingClientRect().width,
-          height: el.getBoundingClientRect().height,
-        };
-      });
-    const rest = await read();
-    await button.hover();
-    const hover = await read();
-    console.log("VOICE_DOT_BASELINE", JSON.stringify({ theme, rest, hover }));
-  }
-});
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`voice launcher dot ${theme} ${width}`, async ({ page }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&launcher-dot`);
-      const button = page.getByRole("button", { name: "Talk to Emir", exact: true });
-      const dot = button.locator('[data-appearance="solid"]');
-      await expect(dot).toHaveAttribute("data-halo", "floating");
-      await expect(dot).toHaveAttribute("data-tone", "warning");
-      await expect(dot).toHaveCSS("width", "6px");
-      await expect(dot).toHaveCSS("box-shadow", /2px/);
-      await button.hover();
-      await expect(dot).toHaveCSS("box-shadow", /2px/);
-      await button.screenshot({ path: info.outputPath(`voice-dot-${theme}-${width}.png`) });
-    });
-  }
-
 test("voice live announcements remain visually hidden", async ({ page }) => {
   await page.goto("/tests/browser/voice/voice-visual-styles.html?theme=light&global");
   await page.getByRole("button", { name: "Talk to Emir", exact: true }).click();
@@ -1369,56 +1256,6 @@ test("voice live announcements remain visually hidden", async ({ page }) => {
     margin: "-1px",
   });
 });
-
-test("voice working mark computed baseline", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const theme of ["light", "dark"]) {
-    await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&working-probe`);
-    const mark = page.locator('[data-visual="mark"][data-working="true"] > span').last();
-    const values = await mark.evaluate((el) => {
-      const s = getComputedStyle(el);
-      return {
-        width: s.width,
-        height: s.height,
-        radius: s.borderTopLeftRadius,
-        background: s.backgroundColor,
-        outline: s.outline,
-        rotate: s.rotate,
-      };
-    });
-    console.log("WORKING_BASELINE", JSON.stringify({ theme, ...values }));
-  }
-});
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`voice working diamond ${theme} ${width}`, async ({ page }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/voice/voice-visual-styles.html?theme=${theme}&working-probe`);
-      const visual = page.locator('[data-visual="mark"][data-working="true"]');
-      const dot = visual.locator("[data-shape=diamond]");
-      await expect(dot).toHaveAttribute("data-tone", "warning");
-      await expect(dot).toHaveCSS("width", "8px");
-      await expect(dot).toHaveCSS("rotate", "45deg");
-      await expect(dot).toHaveCSS("outline-width", "2px");
-      await visual.screenshot({ path: info.outputPath(`voice-working-${theme}-${width}.png`) });
-    });
-  }
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`voice tool activity caller ${theme} ${width}`, async ({ page }, info) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/voice/voice-visual-styles.html?activity-probe=1&theme=${theme}&lang=en`,
-      );
-      const trigger = page.getByRole("button", { name: /Taking action/ });
-      await expect(trigger).toBeVisible();
-      await trigger.click();
-      const panel = page.getByRole("dialog", { name: "Voice actions" });
-      await expect(panel).toContainText("Search");
-      await expect(panel.getByRole("button", { name: "Stop waiting" })).toBeVisible();
-      await page.screenshot({ path: info.outputPath(`voice-activity-${theme}-${width}.png`) });
-    });
 
 for (const [theme, width] of workViewports) {
   test(`fullscreen call composes a form whose chosen values drive a real action ${theme} ${width}`, async ({

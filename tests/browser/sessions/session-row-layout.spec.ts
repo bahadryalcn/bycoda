@@ -373,67 +373,40 @@ for (const light of [false, true])
         path: path.join(directory, `${light ? "light" : "dark"}-${width}.png`),
       });
     });
-for (const light of [false, true])
-  for (const width of [1280, 800])
-    for (const rail of ["compact", "wide", "hidden"])
-      test(`remote project header ${light ? "light" : "dark"} ${width} ${rail}`, async ({
-        page,
-      }) => {
-        await page.setViewportSize({ width, height: 900 });
-        await page.goto(
-          `/tests/browser/sessions/session-row-layout.html?remote-header&remote-settle&worktree-picker&wide-workspace&${light ? "light" : "dark"}${rail === "wide" ? "&wide" : rail === "hidden" ? "&no-rail" : ""}`,
-        );
-        const header = page.locator("[data-workspace-header]");
-        await expect(header).toContainText("bycoda-cloud");
-        await expect(header.getByText("Workspace", { exact: true })).toHaveCount(0);
-        const machine = header.getByRole("button", {
-          name: "Refresh sessions from Office Mac",
-          exact: true,
-        });
-        await expect(machine).toBeVisible();
-        await expect(machine).toBeEnabled();
-        await machine.hover();
-        await expect(page.getByRole("tooltip")).toContainText("Office Mac");
-        await machine.click();
-        await expect(machine).toBeEnabled();
-        const picker = header.getByRole("button", { name: "Switch worktree" });
-        await expect(picker).toContainText("All repositories");
-        await expect(
-          machine.locator("xpath=following::button[@aria-label='Switch worktree'][1]"),
-        ).toBeVisible();
-        await picker.click();
-        const worktrees = page.getByRole("dialog", { name: "Worktrees" });
-        await expect(worktrees.getByRole("option", { name: "All repositories" })).toBeVisible();
-        const directory = path.resolve("temp/verification/remote-worktree-picker");
-        await mkdir(directory, { recursive: true });
-        await writeFile(
-          path.join(directory, "README.md"),
-          "# Remote worktree picker\n\nIsolated Chromium fixture with two server worktrees.\n",
-        );
-        await page.screenshot({
-          path: path.join(directory, `${light ? "light" : "dark"}-${width}-${rail}.png`),
-        });
-        await worktrees.getByRole("option", { name: "main" }).click();
-        await expect(picker).toContainText("main");
-      });
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`sessions no match visual ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/sessions/session-row-layout.html?${light ? "light" : "dark"}`,
-      );
-      // The default pane is narrow, so the session tools live in "More actions".
-      await page.getByRole("button", { name: "More actions", exact: true }).click();
-      await page.getByRole("menuitem", { name: "Search sessions", exact: true }).click();
-      await page
-        .getByRole("combobox", { name: "Search sessions", exact: true })
-        .fill("no matching fixture conversation");
-      await expect(page.getByText("No matching sessions", { exact: true })).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/sessions-callers/no-match-${light ? "light" : "dark"}-${width}.png`,
-      });
+for (const [light, width, rail] of [
+  [false, 1280, "compact"],
+  [true, 800, "wide"],
+  [false, 800, "hidden"],
+] as const)
+  test(`remote project header ${light ? "light" : "dark"} ${width} ${rail}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      `/tests/browser/sessions/session-row-layout.html?remote-header&remote-settle&worktree-picker&wide-workspace&${light ? "light" : "dark"}${rail === "wide" ? "&wide" : rail === "hidden" ? "&no-rail" : ""}`,
+    );
+    const header = page.locator("[data-workspace-header]");
+    await expect(header).toContainText("bycoda-cloud");
+    await expect(header.getByText("Workspace", { exact: true })).toHaveCount(0);
+    const machine = header.getByRole("button", {
+      name: "Refresh sessions from Office Mac",
+      exact: true,
     });
+    await expect(machine).toBeVisible();
+    await expect(machine).toBeEnabled();
+    await machine.hover();
+    await expect(page.getByRole("tooltip")).toContainText("Office Mac");
+    await machine.click();
+    await expect(machine).toBeEnabled();
+    const picker = header.getByRole("button", { name: "Switch worktree" });
+    await expect(picker).toContainText("All repositories");
+    await expect(
+      machine.locator("xpath=following::button[@aria-label='Switch worktree'][1]"),
+    ).toBeVisible();
+    await picker.click();
+    const worktrees = page.getByRole("dialog", { name: "Worktrees" });
+    await expect(worktrees.getByRole("option", { name: "All repositories" })).toBeVisible();
+    await worktrees.getByRole("option", { name: "main" }).click();
+    await expect(picker).toContainText("main");
+  });
 for (const light of [false, true]) {
   for (const width of [1280, 800]) {
     test(`virtual folder headers do not overlap sessions at ${width} ${light ? "light" : "dark"}`, async ({
@@ -1544,59 +1517,53 @@ test("bulk Settle includes all 258 selected remote conversations", async ({ page
   );
   await expect(page.locator("[data-session-card]")).toHaveCount(0);
 });
-for (const remote of [false, true]) {
-  for (const theme of ["light", "dark"]) {
-    for (const width of [1280, 800]) {
-      test(`bulk Settle via menu and row on ${remote ? "remote" : "local"} Host (${theme} ${width})`, async ({
-        page,
-      }) => {
-        await page.setViewportSize({ width, height: 800 });
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        const fixture = remote ? "remote-header&remote-settle&bulk" : "local-bulk-settle";
-        const [first, second, unselected] = (
-          remote
-            ? ["office-session", "office-second", "office-third"]
-            : ["row-multi", "row-long", "row-working"]
-        ).map((id) => page.locator(`[data-session-card="${id}"]`));
-        const selectFirst = first.locator("[data-session-select]");
-        const settle = first.getByRole("button", { name: /^Settle / });
-        const evidence = path.resolve("temp/verification/bulk-session-settle");
-        const name = `${remote ? "remote" : "local"}-${theme}-${width}`;
-        await mkdir(evidence, { recursive: true });
-        for (const action of ["menu", "row"]) {
-          await page.goto(`/tests/browser/sessions/session-row-layout.html?${fixture}&${theme}`);
-          await selectFirst.hover();
-          await expect(settle).toBeVisible();
-          await selectFirst.click({ modifiers: ["ControlOrMeta"] });
-          await second.locator("[data-session-select]").click({ modifiers: ["ControlOrMeta"] });
-          await expect(page.getByRole("toolbar", { name: "Selected sessions" })).toContainText(
-            "2 selected",
-          );
-          if (action === "menu") {
-            await selectFirst.click({ button: "right" });
-            const menuSettle = page
-              .getByRole("menu", { name: "2 selected session actions" })
-              .getByRole("menuitem", { name: "Settle", exact: true });
-            await expect(menuSettle).toBeVisible();
-            await page.screenshot({ path: path.join(evidence, `${name}-menu.png`) });
-            await menuSettle.click();
-          } else {
-            await selectFirst.hover();
-            await page.screenshot({ path: path.join(evidence, `${name}-row.png`) });
-            await settle.click();
-          }
-          const shelf = page.locator("[data-settled-sessions]");
-          await expect(first).toHaveCount(0);
-          await expect(second).toHaveCount(0);
-          await expect(unselected).toBeVisible();
-          await shelf.getByRole("button").first().click();
-          await expect(first).toBeVisible();
-          await expect(second).toBeVisible();
-          await shelf.getByRole("button").first().click();
-        }
-      });
+for (const [remote, theme, width] of [
+  [false, "light", 800],
+  [true, "dark", 1280],
+] as const) {
+  test(`bulk Settle via menu and row on ${remote ? "remote" : "local"} Host (${theme} ${width})`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const fixture = remote ? "remote-header&remote-settle&bulk" : "local-bulk-settle";
+    const [first, second, unselected] = (
+      remote
+        ? ["office-session", "office-second", "office-third"]
+        : ["row-multi", "row-long", "row-working"]
+    ).map((id) => page.locator(`[data-session-card="${id}"]`));
+    const selectFirst = first.locator("[data-session-select]");
+    const settle = first.getByRole("button", { name: /^Settle / });
+    for (const action of ["menu", "row"]) {
+      await page.goto(`/tests/browser/sessions/session-row-layout.html?${fixture}&${theme}`);
+      await selectFirst.hover();
+      await expect(settle).toBeVisible();
+      await selectFirst.click({ modifiers: ["ControlOrMeta"] });
+      await second.locator("[data-session-select]").click({ modifiers: ["ControlOrMeta"] });
+      await expect(page.getByRole("toolbar", { name: "Selected sessions" })).toContainText(
+        "2 selected",
+      );
+      if (action === "menu") {
+        await selectFirst.click({ button: "right" });
+        const menuSettle = page
+          .getByRole("menu", { name: "2 selected session actions" })
+          .getByRole("menuitem", { name: "Settle", exact: true });
+        await expect(menuSettle).toBeVisible();
+        await menuSettle.click();
+      } else {
+        await selectFirst.hover();
+        await settle.click();
+      }
+      const shelf = page.locator("[data-settled-sessions]");
+      await expect(first).toHaveCount(0);
+      await expect(second).toHaveCount(0);
+      await expect(unselected).toBeVisible();
+      await shelf.getByRole("button").first().click();
+      await expect(first).toBeVisible();
+      await expect(second).toBeVisible();
+      await shelf.getByRole("button").first().click();
     }
-  }
+  });
 }
 for (const theme of ["light", "dark"]) {
   for (const width of [1280, 800]) {

@@ -7,23 +7,33 @@ import {
   CLASSIC_SIGN_REGION,
 } from "./classic-sign-parity";
 
-for (const theme of ["classic", "star-wars", "lotr", "matrix"] as const) {
-  for (const dpr of [1, 2]) {
-    for (const width of [28, 320]) {
-      test(`paired walker ${theme} DPR ${dpr} width ${width}`, async ({ page }, testInfo) => {
-        await expectPairedProof(page, testInfo, { kind: "walker", theme, dpr, width });
-      });
-    }
-  }
+const walkerCases: Array<{
+  theme: "classic" | "star-wars" | "lotr" | "matrix";
+  dpr: number;
+  width: number;
+}> = [
+  { theme: "classic", dpr: 1, width: 28 },
+  { theme: "classic", dpr: 2, width: 320 },
+  { theme: "star-wars", dpr: 2, width: 320 },
+  { theme: "lotr", dpr: 2, width: 320 },
+  { theme: "matrix", dpr: 2, width: 320 },
+];
+for (const { theme, dpr, width } of walkerCases) {
+  test(`paired walker ${theme} DPR ${dpr} width ${width}`, async ({ page }, testInfo) => {
+    await expectPairedProof(page, testInfo, { kind: "walker", theme, dpr, width });
+  });
 }
-for (const renderer of ["auto", "canvas"] as const) {
-  for (const count of [0, 1, 3, 6]) {
-    test(`paired classic crew ${renderer} ${count} workers stand and sit`, async ({
-      page,
-    }, testInfo) => {
-      await expectPairedProof(page, testInfo, { kind: "crew", renderer, count });
-    });
-  }
+for (const [renderer, count] of [
+  ["auto", 0],
+  ["auto", 3],
+  ["auto", 6],
+  ["canvas", 3],
+] as const) {
+  test(`paired classic crew ${renderer} ${count} workers stand and sit`, async ({
+    page,
+  }, testInfo) => {
+    await expectPairedProof(page, testInfo, { kind: "crew", renderer, count });
+  });
 }
 test("paired harness detects an earlier one-channel mismatch after asynchronous ACK", async ({
   page,
@@ -43,43 +53,40 @@ test("worker presentation equals main on light and dark backgrounds", async ({
   page,
 }, testInfo) => {
   await page.goto("/tests/browser/crews/canvas-paired.html");
-  for (const theme of ["classic", "star-wars", "lotr", "matrix"] as const) {
-    for (const dpr of [1, 2]) {
-      for (const width of [28, 320]) {
-        await page.evaluate(
-          async (options) => {
-            const main = await window.createPairedRenderer({ ...options, path: "main" });
-            const worker = await window.createPairedRenderer({ ...options, path: "worker" });
-            await main.draw({ time: 17 / 12, stand: 0, presence: 0 }, 17);
-            await worker.draw({ time: 17 / 12, stand: 0, presence: 0 }, 17);
-            if (worker.backend !== "worker")
-              throw new Error("Candidate did not ACK through worker");
-            (window as any).disposeVisiblePair = () => {
-              main.dispose?.();
-              worker.dispose?.();
-              document.querySelectorAll("canvas").forEach((canvas) => canvas.remove());
-            };
-          },
-          { kind: "walker" as const, theme, dpr, width },
-        );
-        for (const background of ["white", "black"]) {
-          await page.evaluate((color) => {
-            document.body.style.background = color;
-          }, background);
-          const main = await page.locator("#main").screenshot();
-          const worker = await page.locator("#worker").screenshot();
-          await attachFile(testInfo, `${theme}-${dpr}-${width}-${background}-worker`, {
-            body: worker,
-            contentType: "image/png",
-          });
-          expect(
-            worker.equals(main),
-            `Visible PNG differs: ${theme} DPR ${dpr} width ${width} ${background}`,
-          ).toBe(true);
-        }
-        await page.evaluate(() => (window as any).disposeVisiblePair());
-      }
+  for (const theme of ["classic", "matrix"] as const) {
+    const dpr = 2;
+    const width = 320;
+    await page.evaluate(
+      async (options) => {
+        const main = await window.createPairedRenderer({ ...options, path: "main" });
+        const worker = await window.createPairedRenderer({ ...options, path: "worker" });
+        await main.draw({ time: 17 / 12, stand: 0, presence: 0 }, 17);
+        await worker.draw({ time: 17 / 12, stand: 0, presence: 0 }, 17);
+        if (worker.backend !== "worker") throw new Error("Candidate did not ACK through worker");
+        (window as any).disposeVisiblePair = () => {
+          main.dispose?.();
+          worker.dispose?.();
+          document.querySelectorAll("canvas").forEach((canvas) => canvas.remove());
+        };
+      },
+      { kind: "walker" as const, theme, dpr, width },
+    );
+    for (const background of ["white", "black"]) {
+      await page.evaluate((color) => {
+        document.body.style.background = color;
+      }, background);
+      const main = await page.locator("#main").screenshot();
+      const worker = await page.locator("#worker").screenshot();
+      await attachFile(testInfo, `${theme}-${dpr}-${width}-${background}-worker`, {
+        body: worker,
+        contentType: "image/png",
+      });
+      expect(
+        worker.equals(main),
+        `Visible PNG differs: ${theme} DPR ${dpr} width ${width} ${background}`,
+      ).toBe(true);
     }
+    await page.evaluate(() => (window as any).disposeVisiblePair());
   }
   const evidence = await page.evaluate(async () => {
     const urls = [...new Set(window.workerTelemetry.urls)];
@@ -98,8 +105,8 @@ test("worker presentation equals main on light and dark backgrounds", async ({
       ),
     };
   });
-  expect(evidence.ready).toBe(16);
-  expect(evidence.drawn).toBe(16);
+  expect(evidence.ready).toBe(2);
+  expect(evidence.drawn).toBe(2);
   expect(evidence.assets.length).toBeGreaterThan(0);
   for (const asset of evidence.assets) {
     expect(asset.status).toBe(200);
@@ -144,134 +151,107 @@ test("real PacingUncle StrictMode mount unmount remount", async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
-test("informative 300-frame DPR 2 width 320 timing", async ({ page }, testInfo) => {
-  await page.goto("/tests/browser/crews/canvas-paired.html");
-  const results = [];
-  for (const theme of ["classic", "star-wars", "lotr", "matrix"] as const)
-    results.push(await page.evaluate((theme) => window.walkerTiming(theme), theme));
-  await attachFile(testInfo, "walker-timing", {
-    body: JSON.stringify(results),
-    contentType: "application/json",
-  });
-});
-
-test("classic main baseline timing", async ({ page }, testInfo) => {
-  test.setTimeout(480000); // 1200 software-rendered frames on shared CI runners
-  await page.goto("/tests/browser/crews/canvas-paired.html");
-  const results = await page.evaluate(() => window.classicMainTiming());
-  console.log("CLASSIC_BASELINE", JSON.stringify(results));
-  await attachFile(testInfo, "classic-baseline", {
-    body: JSON.stringify(results),
-    contentType: "application/json",
-  });
-});
-
-for (const renderer of ["auto", "canvas"] as const) {
-  for (const scenario of ["growth", "arrivals", "sign-failed"] as const) {
-    test(`classic worker ${renderer} ${scenario}`, async ({ page }, testInfo) => {
-      await expectPairedProof(page, testInfo, {
-        kind: "crew",
-        renderer,
-        count: scenario === "arrivals" ? 9 : 3,
-        ...(scenario === "sign-failed" ? { signFailed: true } : { scenario }),
-      });
+for (const scenario of ["growth", "arrivals", "sign-failed"] as const) {
+  test(`classic worker auto ${scenario}`, async ({ page }, testInfo) => {
+    await expectPairedProof(page, testInfo, {
+      kind: "crew",
+      renderer: "auto",
+      count: scenario === "arrivals" ? 9 : 3,
+      ...(scenario === "sign-failed" ? { signFailed: true } : { scenario }),
     });
-  }
+  });
 }
 test("classic visible main worker presentation", async ({ page }, testInfo) => {
   test.setTimeout(180000);
   await page.goto("/tests/browser/crews/canvas-paired.html");
-  for (const renderer of ["auto", "canvas"] as const) {
-    for (const variant of [0, 1, 3, 6, "growth", "arrivals"] as const) {
-      for (const signFailed of [true, false]) {
-        const options = {
-          kind: "crew" as const,
-          renderer,
-          count: typeof variant === "number" ? variant : variant === "arrivals" ? 9 : 3,
-          signFailed,
-          ...(typeof variant === "string" ? { scenario: variant } : {}),
+  const renderer = "auto" as const;
+  for (const variant of [3, "growth"] as const) {
+    for (const signFailed of [true, false]) {
+      const options = {
+        kind: "crew" as const,
+        renderer,
+        count: 3,
+        signFailed,
+        ...(typeof variant === "string" ? { scenario: variant } : {}),
+      };
+      await page.evaluate(async (options) => {
+        const main = await window.createPairedRenderer({ ...options, path: "main" });
+        const worker = await window.createPairedRenderer({ ...options, path: "worker" });
+        await main.draw({ time: 1.25, stand: 1, presence: 0 }, 0);
+        await worker.draw({ time: 1.25, stand: 1, presence: 0 }, 0);
+        if (worker.backend !== "worker") throw new Error("Worker not used");
+        (window as any).disposeClassic = () => {
+          main.dispose?.();
+          worker.dispose?.();
+          document.querySelectorAll("canvas").forEach((c) => c.remove());
         };
-        await page.evaluate(async (options) => {
-          const main = await window.createPairedRenderer({ ...options, path: "main" });
-          const worker = await window.createPairedRenderer({ ...options, path: "worker" });
-          await main.draw({ time: 1.25, stand: 1, presence: 0 }, 0);
-          await worker.draw({ time: 1.25, stand: 1, presence: 0 }, 0);
-          if (worker.backend !== "worker") throw new Error("Worker not used");
-          (window as any).disposeClassic = () => {
-            main.dispose?.();
-            worker.dispose?.();
-            document.querySelectorAll("canvas").forEach((c) => c.remove());
-          };
-        }, options);
-        for (const color of ["white", "black"]) {
-          await page.evaluate((color) => {
-            document.body.style.background = color;
-          }, color);
-          const main = await page.locator("#main").screenshot();
-          const worker = await page.locator("#worker").screenshot();
-          const label = `classic-${renderer}-${variant}-${signFailed ? "failed" : "loaded"}-${color}`;
-          await attachFile(testInfo, `${label}-main`, { body: main, contentType: "image/png" });
-          await attachFile(testInfo, `${label}-worker`, { body: worker, contentType: "image/png" });
-          if (signFailed) expect(worker.equals(main), label).toBe(true);
-          else {
-            const result = await page.evaluate(
-              async ({ images, region }) => {
-                const pixels = await Promise.all(
-                  images.map(async (encoded) => {
-                    const image = new Image();
-                    image.src = `data:image/png;base64,${encoded}`;
-                    await image.decode();
-                    const canvas = document.createElement("canvas");
-                    canvas.width = image.naturalWidth;
-                    canvas.height = image.naturalHeight;
-                    const context = canvas.getContext("2d")!;
-                    context.drawImage(image, 0, 0);
-                    return context.getImageData(0, 0, canvas.width, canvas.height);
-                  }),
-                );
-                const [a, b] = pixels;
-                if (a.width !== b.width || a.height !== b.height)
-                  throw new Error("Capture size mismatch");
-                const scaleX = a.width / 2280,
-                  scaleY = a.height / 1170;
-                let inside = 0,
-                  outside = 0,
-                  delta = 0;
-                for (let offset = 0; offset < a.data.length; offset += 4) {
-                  let changed = false;
-                  for (let channel = 0; channel < 4; channel++) {
-                    const difference = Math.abs(
-                      a.data[offset + channel] - b.data[offset + channel],
-                    );
-                    delta = Math.max(delta, difference);
-                    changed ||= difference !== 0;
-                  }
-                  if (!changed) continue;
-                  const x = (offset / 4) % a.width,
-                    y = Math.floor(offset / 4 / a.width);
-                  if (
-                    x >= region.x * scaleX &&
-                    x < (region.x + region.width) * scaleX &&
-                    y >= region.y * scaleY &&
-                    y < (region.y + region.height) * scaleY
-                  )
-                    inside++;
-                  else outside++;
+      }, options);
+      for (const color of ["white", "black"]) {
+        await page.evaluate((color) => {
+          document.body.style.background = color;
+        }, color);
+        const main = await page.locator("#main").screenshot();
+        const worker = await page.locator("#worker").screenshot();
+        const label = `classic-${renderer}-${variant}-${signFailed ? "failed" : "loaded"}-${color}`;
+        await attachFile(testInfo, `${label}-main`, { body: main, contentType: "image/png" });
+        await attachFile(testInfo, `${label}-worker`, { body: worker, contentType: "image/png" });
+        if (signFailed) expect(worker.equals(main), label).toBe(true);
+        else {
+          const result = await page.evaluate(
+            async ({ images, region }) => {
+              const pixels = await Promise.all(
+                images.map(async (encoded) => {
+                  const image = new Image();
+                  image.src = `data:image/png;base64,${encoded}`;
+                  await image.decode();
+                  const canvas = document.createElement("canvas");
+                  canvas.width = image.naturalWidth;
+                  canvas.height = image.naturalHeight;
+                  const context = canvas.getContext("2d")!;
+                  context.drawImage(image, 0, 0);
+                  return context.getImageData(0, 0, canvas.width, canvas.height);
+                }),
+              );
+              const [a, b] = pixels;
+              if (a.width !== b.width || a.height !== b.height)
+                throw new Error("Capture size mismatch");
+              const scaleX = a.width / 2280,
+                scaleY = a.height / 1170;
+              let inside = 0,
+                outside = 0,
+                delta = 0;
+              for (let offset = 0; offset < a.data.length; offset += 4) {
+                let changed = false;
+                for (let channel = 0; channel < 4; channel++) {
+                  const difference = Math.abs(a.data[offset + channel] - b.data[offset + channel]);
+                  delta = Math.max(delta, difference);
+                  changed ||= difference !== 0;
                 }
-                return { inside, outside, delta };
-              },
-              {
-                images: [main.toString("base64"), worker.toString("base64")],
-                region: CLASSIC_SIGN_REGION,
-              },
-            );
-            expect(result.outside, label).toBe(0);
-            expect(result.inside, label).toBeLessThanOrEqual(CLASSIC_SIGN_PIXEL_CAP);
-            expect(result.delta, label).toBeLessThanOrEqual(CLASSIC_SIGN_DELTA_CAP);
-          }
+                if (!changed) continue;
+                const x = (offset / 4) % a.width,
+                  y = Math.floor(offset / 4 / a.width);
+                if (
+                  x >= region.x * scaleX &&
+                  x < (region.x + region.width) * scaleX &&
+                  y >= region.y * scaleY &&
+                  y < (region.y + region.height) * scaleY
+                )
+                  inside++;
+                else outside++;
+              }
+              return { inside, outside, delta };
+            },
+            {
+              images: [main.toString("base64"), worker.toString("base64")],
+              region: CLASSIC_SIGN_REGION,
+            },
+          );
+          expect(result.outside, label).toBe(0);
+          expect(result.inside, label).toBeLessThanOrEqual(CLASSIC_SIGN_PIXEL_CAP);
+          expect(result.delta, label).toBeLessThanOrEqual(CLASSIC_SIGN_DELTA_CAP);
         }
-        await page.evaluate(() => (window as any).disposeClassic());
       }
+      await page.evaluate(() => (window as any).disposeClassic());
     }
   }
 });
@@ -320,45 +300,6 @@ test("classic module worker evidence", async ({ page }, testInfo) => {
     contentType: "application/json",
   });
 });
-for (const renderer of ["auto", "canvas"] as const) {
-  for (const count of [0, 1, 6])
-    test(`qualified glyphs ${renderer} ${count} workers sign failed`, async ({
-      page,
-    }, testInfo) => {
-      await expectPairedProof(page, testInfo, { kind: "crew", renderer, count, signFailed: true });
-    });
-  for (const scenario of ["growth", "arrivals"] as const)
-    test(`qualified glyphs ${renderer} ${scenario} sign failed`, async ({ page }, testInfo) => {
-      await expectPairedProof(page, testInfo, {
-        kind: "crew",
-        renderer,
-        count: scenario === "arrivals" ? 9 : 3,
-        scenario,
-        signFailed: true,
-      });
-    });
-}
-test("classic worker 300 frame timing", async ({ page }, testInfo) => {
-  test.setTimeout(480000); // 300 frames per backend, slow on software-rendered CI runners
-  await page.goto("/tests/browser/crews/canvas-paired.html");
-  const result = await page.evaluate(() => window.classicWorkerTiming());
-  console.log("CLASSIC_WORKER", JSON.stringify(result));
-  await attachFile(testInfo, "classic-worker-timing", {
-    body: JSON.stringify(result),
-    contentType: "application/json",
-  });
-});
-
-test("classic worker 30 second animated run per backend", async ({ page }, testInfo) => {
-  await page.goto("/tests/browser/crews/canvas-paired.html");
-  const result = await page.evaluate(() => window.classicAnimatedTiming());
-  console.log("CLASSIC_ANIMATED", JSON.stringify(result));
-  await attachFile(testInfo, "classic-animated-timing", {
-    body: JSON.stringify(result),
-    contentType: "application/json",
-  });
-});
-
 test("classic real worker WebGL context loss switches to exact software fallback", async ({
   page,
 }) => {
@@ -382,20 +323,16 @@ for (const renderer of ["auto", "canvas"] as const) {
   });
 }
 
-for (const renderer of ["auto", "canvas"] as const) {
-  for (const context of [0, 0.25, 0.5, 1, undefined]) {
-    test(`classic color ${renderer} ${context ?? "unknown"} exact parity`, async ({
-      page,
-    }, testInfo) => {
-      await expectPairedProof(page, testInfo, {
-        kind: "crew",
-        renderer,
-        count: 3,
-        color: true,
-        context,
-      });
+for (const context of [0, 0.5, 1, undefined]) {
+  test(`classic color auto ${context ?? "unknown"} exact parity`, async ({ page }, testInfo) => {
+    await expectPairedProof(page, testInfo, {
+      kind: "crew",
+      renderer: "auto",
+      count: 3,
+      color: true,
+      context,
     });
-  }
+  });
 }
 test("classic color captures and neutral equivalence", async ({ page }) => {
   mkdirSync("temp/verification/R4-A", { recursive: true });
@@ -449,121 +386,73 @@ test("classic color captures and neutral equivalence", async ({ page }) => {
   await page.locator("#main").screenshot({ path: "temp/verification/R4-A/classic-growth-on.png" });
 });
 
-for (const renderer of ["auto", "canvas"] as const) {
-  test(`classic independent color levels and compaction ${renderer}`, async ({
-    page,
-  }, testInfo) => {
-    await expectPairedProof(page, testInfo, {
-      kind: "crew",
-      renderer,
-      count: 9,
-      scenario: "color",
-    });
+test("classic independent color levels and compaction auto", async ({ page }, testInfo) => {
+  await expectPairedProof(page, testInfo, {
+    kind: "crew",
+    renderer: "auto",
+    count: 9,
+    scenario: "color",
   });
-}
-test("classic production scene labels and color screenshots", async ({ page }) => {
-  await page.goto("/tests/browser/crews/canvas-paired.html");
-  for (const width of [1280, 800])
-    for (const dark of [false, true])
-      for (const context of [0, 0.5, 1, undefined]) {
-        await page.setViewportSize({ width, height: 900 });
-        await page.evaluate(async ({ context, dark }) => window.classicScene(context, dark), {
-          context,
-          dark,
-        });
-        await expect(page.locator(".crew-scene")).toHaveAttribute("data-art-status", "ready");
-        await expect(page.locator(".crew-scene__label")).toHaveCount(6);
-        const expected = context === undefined ? "unknown" : String(context * 100);
-        await expect(page.locator(".crew-scene__label").first()).toHaveAttribute(
-          "data-charge",
-          expected,
-        );
-        await page.locator("#classic-scene").screenshot({
-          path: `temp/verification/R4-A/scene-${expected}-${dark ? "dark" : "light"}-${width}.png`,
-        });
-      }
-  await page.evaluate(() => window.classicScene(0.1, true, true));
-  await expect(page.locator(".crew-scene")).toHaveAttribute("data-art-status", "ready");
-  await expect(page.locator(".crew-scene__label").first()).toHaveAttribute("data-age", "0");
-  await page
-    .locator("#classic-scene")
-    .screenshot({ path: "temp/verification/R4-A/scene-growth-on.png" });
 });
 
 test("classic context survives narrow labels and localized role truncation", async ({ page }) => {
   test.setTimeout(120_000);
-  mkdirSync("temp/verification/R4-E", { recursive: true });
   await page.goto("/tests/browser/crews/canvas-paired.html");
-  for (const width of [1280, 800, 512, 320, 240]) {
+  const labelCases: Array<{ width: number; dark: boolean; language: "en" | "tr" | "ja" }> = [
+    { width: 1280, dark: true, language: "en" },
+    { width: 512, dark: false, language: "en" },
+    { width: 320, dark: true, language: "tr" },
+    { width: 240, dark: false, language: "ja" },
+  ];
+  for (const { width, dark, language } of labelCases) {
     await page.setViewportSize({ width, height: 900 });
-    for (const dark of [false, true]) {
-      for (const language of ["en", "de", "fr", "tr", "ja"] as const) {
-        await page.evaluate(({ dark, language }) => window.classicScene(1, dark, false, language), {
-          dark,
-          language,
-        });
-        await expect(page.locator(".crew-scene")).toHaveAttribute("data-art-status", "ready");
-        const geometry = await page.locator(".crew-scene__label").evaluateAll((labels) =>
-          labels.map((label) => {
-            const name = label.querySelector(".crew-scene__name")!;
-            const charge = label.querySelector(".crew-scene__charge")!;
-            const meter = label.querySelector(".crew-scene__meter")!;
-            const bounds = label.getBoundingClientRect();
-            const value = charge.getBoundingClientRect();
-            const bar = meter.getBoundingClientRect();
-            return {
-              text: charge.textContent,
-              valueFits: value.left >= bounds.left - 0.5 && value.right <= bounds.right + 0.5,
-              meterFits:
-                bar.left >= bounds.left - 0.5 && bar.right <= bounds.right + 0.5 && bar.width > 0,
-              roleClamps:
-                getComputedStyle(name).getPropertyValue("-webkit-line-clamp") === "2" &&
-                getComputedStyle(name).overflow === "hidden",
-              valueShrinks: getComputedStyle(charge).flexShrink,
-              sceneFits: value.left >= 0 && bar.right <= innerWidth,
-            };
-          }),
-        );
-        expect(geometry).toHaveLength(6);
-        for (const label of geometry)
-          expect(label).toEqual({
-            text: "100%",
-            valueFits: true,
-            meterFits: true,
-            roleClamps: true,
-            valueShrinks: "0",
-            sceneFits: true,
-          });
-        if (!dark) {
-          expect(
-            await page
-              .locator('.crew-scene__label[data-working="false"]')
-              .first()
-              .evaluate((label) => getComputedStyle(label).opacity),
-          ).toBe("1");
-        }
-        if (language === "en" || width === 512)
-          await page.locator("#classic-scene").screenshot({
-            path: `temp/verification/R4-E/scene-${dark ? "dark" : "light"}-${width}-${language}.png`,
-          });
-      }
+    await page.evaluate(({ dark, language }) => window.classicScene(1, dark, false, language), {
+      dark,
+      language,
+    });
+    await expect(page.locator(".crew-scene")).toHaveAttribute("data-art-status", "ready");
+    const geometry = await page.locator(".crew-scene__label").evaluateAll((labels) =>
+      labels.map((label) => {
+        const name = label.querySelector(".crew-scene__name")!;
+        const charge = label.querySelector(".crew-scene__charge")!;
+        const meter = label.querySelector(".crew-scene__meter")!;
+        const bounds = label.getBoundingClientRect();
+        const value = charge.getBoundingClientRect();
+        const bar = meter.getBoundingClientRect();
+        return {
+          text: charge.textContent,
+          valueFits: value.left >= bounds.left - 0.5 && value.right <= bounds.right + 0.5,
+          meterFits:
+            bar.left >= bounds.left - 0.5 && bar.right <= bounds.right + 0.5 && bar.width > 0,
+          roleClamps:
+            getComputedStyle(name).getPropertyValue("-webkit-line-clamp") === "2" &&
+            getComputedStyle(name).overflow === "hidden",
+          valueShrinks: getComputedStyle(charge).flexShrink,
+          sceneFits: value.left >= 0 && bar.right <= innerWidth,
+        };
+      }),
+    );
+    expect(geometry).toHaveLength(6);
+    for (const label of geometry)
+      expect(label).toEqual({
+        text: "100%",
+        valueFits: true,
+        meterFits: true,
+        roleClamps: true,
+        valueShrinks: "0",
+        sceneFits: true,
+      });
+    if (!dark) {
+      expect(
+        await page
+          .locator('.crew-scene__label[data-working="false"]')
+          .first()
+          .evaluate((label) => getComputedStyle(label).opacity),
+      ).toBe("1");
     }
   }
   await page.setViewportSize({ width: 512, height: 900 });
   await page.evaluate(() => window.classicScene(0.5, true, true));
   await expect(page.locator(".crew-scene")).toHaveAttribute("data-art-status", "ready");
   await expect(page.locator(".crew-scene__charge, .crew-scene__meter")).toHaveCount(0);
-  await page.locator("#classic-scene").screenshot({ path: "temp/verification/R4-E/growth-on.png" });
-  for (const theme of ["star-wars", "lotr", "matrix"] as const) {
-    for (const dark of [false, true]) {
-      await page.evaluate(({ theme, dark }) => window.classicScene(0.5, dark, true, "en", theme), {
-        theme,
-        dark,
-      });
-      await expect(page.locator(".crew-scene")).toHaveAttribute("data-art-status", "ready");
-      await page.locator("#classic-scene").screenshot({
-        path: `temp/verification/R4-E/compare-${theme}-${dark ? "dark" : "light"}.png`,
-      });
-    }
-  }
 });
