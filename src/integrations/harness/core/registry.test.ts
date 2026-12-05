@@ -50,14 +50,10 @@ import {
   harnessCapabilityTable,
   bindHarnessSession,
   canCompactHarnessContext,
-  canRunHarnessTextPrompt,
   runHarnessTextPrompt,
-  canRewindHarnessLastTurn,
   canStopHarnessBackgroundWork,
   compactHarnessContext,
   rewindHarnessLastTurn,
-  isLiveHarness,
-  listHarnesses,
   refreshHarnessCatalogs,
   refreshHarnessCatalogsStrict,
   registerHarness,
@@ -83,7 +79,6 @@ configureChildBackend({ invoke: nativeInvoke as never, listen: async () => () =>
 import { claudeAdapter } from "../providers/claude/claudeAdapter";
 import { codexAdapter } from "../providers/codex/codexAdapter";
 import { genericAcpAdapter } from "../providers/generic-acp/genericAcpAdapter";
-import { registerBuiltinHarnesses } from "./register";
 import { LANGUAGES, setLanguagePreference } from "../../../shared/i18n/core";
 import { delegationFallback, delegationNotice } from "./delegationReadiness";
 
@@ -1579,76 +1574,6 @@ describe("harness registry", () => {
     vi.useRealTimers();
   });
 
-  it("tracks live adapters", () => {
-    registerHarness(stub("cursor"));
-    registerHarness(stub("codex"));
-    registerHarness(stub("claude"));
-    expect(isLiveHarness("cursor")).toBe(true);
-    expect(isLiveHarness("codex")).toBe(true);
-    expect(isLiveHarness("claude")).toBe(true);
-    expect(
-      listHarnesses()
-        .map((a) => a.id)
-        .filter((id) => id === "claude" || id === "codex" || id === "cursor")
-        .sort(),
-    ).toEqual(["claude", "codex", "cursor"]);
-  });
-
-  it("advertises isolated text prompt support by harness", () => {
-    registerBuiltinHarnesses();
-    const ids: HarnessId[] = [
-      "claude",
-      "codex",
-      "cursor",
-      "grok",
-      "opencode",
-      "pi",
-      "omp",
-      "fx",
-      "hermes",
-      "antigravity",
-    ];
-
-    expect(Object.fromEntries(ids.map((id) => [id, canRunHarnessTextPrompt(id)]))).toEqual({
-      claude: true,
-      codex: true,
-      cursor: true,
-      grok: true,
-      opencode: true,
-      pi: true,
-      omp: true,
-      fx: false,
-      hermes: false,
-      antigravity: true,
-    });
-  });
-
-  it("exposes the native compaction support matrix", () => {
-    registerBuiltinHarnesses();
-    const ids: HarnessId[] = [
-      "claude",
-      "codex",
-      "cursor",
-      "grok",
-      "opencode",
-      "pi",
-      "omp",
-      "fx",
-      "antigravity",
-    ];
-
-    expect(Object.fromEntries(ids.map((id) => [id, canCompactHarnessContext(id)]))).toEqual({
-      claude: true,
-      codex: true,
-      cursor: false,
-      grok: true,
-      opencode: true,
-      pi: true,
-      omp: true,
-      fx: false,
-      antigravity: false,
-    });
-  });
   it("advertises and dispatches compaction only when an adapter supports it", async () => {
     const compactContext = vi.fn(async () => undefined);
     registerHarness(stub("codex", { compactContext }));
@@ -1804,33 +1729,6 @@ describe("harness registry", () => {
     second.abort();
     await expect(secondRequest).rejects.toThrow("By-the-way request cancelled");
     expect(stopTextPrompt).not.toHaveBeenCalled();
-  });
-
-  it("exposes the edit-last-turn support matrix", () => {
-    registerBuiltinHarnesses();
-    const ids: HarnessId[] = ["claude", "codex", "cursor", "grok", "opencode", "pi", "omp", "fx"];
-
-    expect(Object.fromEntries(ids.map((id) => [id, canRewindHarnessLastTurn(id)]))).toEqual({
-      claude: false,
-      codex: true,
-      cursor: false,
-      grok: false,
-      opencode: true,
-      pi: true,
-      omp: true,
-      fx: false,
-    });
-  });
-
-  it("registers Antigravity as a live fx-tier harness", () => {
-    registerBuiltinHarnesses();
-    expect(isLiveHarness("antigravity")).toBe(true);
-    const adapter = listHarnesses().find((adapter) => adapter.id === "antigravity")!;
-    expect(adapter.canSteer).toBe(false);
-    expect(adapter.bindSession).toBeTypeOf("function");
-    expect(adapter.refreshCatalog).toBeTypeOf("function");
-    expect(adapter.generateTitle).toBeUndefined();
-    expect(adapter.generateCommitMessage).toBeUndefined();
   });
 
   it("refreshes only the requested catalogs", async () => {

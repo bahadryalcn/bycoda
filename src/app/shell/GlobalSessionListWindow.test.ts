@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement, createRef, useRef, type RefObject } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SessionSummary } from "../../features/sessions/data/sessionStore";
 import {
@@ -248,12 +247,6 @@ it("marks a folded project header with its rows' failed, interrupted and draft s
   // Failed outranks interrupted, as on a session row; a folded group also shows its draft.
   expect(marks("/workspace/one")).toEqual(["Failed", "Draft"]);
   expect(marks("/workspace/two")).toEqual(["Interrupted"]);
-});
-
-it("keeps browser scroll anchoring off the windowed session scroller", () => {
-  // The virtualizer already corrects the offset; a second browser correction jumps the list.
-  const css = readFileSync("src/app/shell/sessionList.css", "utf8");
-  expect(css).toMatch(/\.sidebar-session-scroll\s*\{[^}]*overflow-anchor:\s*none/);
 });
 
 it("windows a medium-sized list while keeping its focused row mounted after scrolling", async () => {

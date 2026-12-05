@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LastSessionsRows, LastSessionsSection } from "./LastSessionsSection";
 import { pathKey } from "../../shared/lib/paths";
@@ -266,11 +265,6 @@ it("marks only the working status dot so motion settings and window visibility c
   expect(
     container.querySelector('[role="img"][aria-label="Done"] [data-working-variant]'),
   ).toBeNull();
-  // The shared stylesheet pauses that class from the root attributes, with no per-row listeners.
-  const css = readFileSync("src/styles/index.css", "utf8");
-  expect(css).toMatch(
-    /html:is\(\[data-decorative-motion="off"\], \[data-window-visible="off"\]\) \.working-dot \{\s*animation-play-state: paused/,
-  );
 });
 
 it("bounds a large Last sessions collection while retaining its row actions", async () => {

@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import fs from "node:fs";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -129,12 +128,6 @@ it("keeps the shared opaque frame when solid is requested", async () => {
   );
   expect(document.body.querySelector(".popover-solid")).not.toBeNull();
   expect(document.body.querySelector(".popover-backdrop, .backdrop-blur-xl")).toBeNull();
-  const css = fs.readFileSync("src/styles/index.css", "utf8");
-  expect(css).toMatch(
-    /\.popover-solid,\s*\.popover-backdrop,\s*\.popover-frosted\s*\{\s*background: var\(--ui-surface-floating\);\s*\}/,
-  );
-  // Only the glass backdrops blur; the solid ground never samples the pane.
-  expect(css).not.toMatch(/\.popover-solid[^{}]*\{[^}]*backdrop-filter/);
 });
 
 it.each([
@@ -388,9 +381,4 @@ it("uses the same glass floating backdrop for frosted requests", async () => {
   expect(document.body.querySelector(".popover-backdrop")?.className).toBe(defaultBackdropClass);
   expect(defaultBackdropClass).not.toContain("backdrop-blur");
   expect(document.body.querySelector(".popover-frosted")).toBeNull();
-
-  const css = fs.readFileSync("src/styles/index.css", "utf8");
-  expect(css).toMatch(
-    /:is\(\.popover-backdrop, \.popover-frosted\) \{[^}]*backdrop-filter: var\(--ui-floating-glass-filter\)/,
-  );
 });

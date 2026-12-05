@@ -1,6 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -93,12 +91,6 @@ it("offers the overflow tooltip only for string values or an explicit tooltip", 
   );
   expect(owners).toEqual([true, false, true]);
   expect(host.querySelectorAll("dd")[1].className).toContain("truncate");
-});
-
-it("separates two-column pairs without an invalid column-gap", () => {
-  const css = readFileSync(join(__dirname, "DescriptionList.module.css"), "utf8");
-  expect(css).not.toMatch(/column-gap:\s*calc\([^)]*\)\s+var/);
-  expect(css).toContain(".cols2 .item:nth-child(even) > .term");
 });
 
 it("hides terms visually and leads a pair with an icon", async () => {

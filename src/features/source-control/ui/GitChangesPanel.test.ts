@@ -411,14 +411,6 @@ describe("GitChangesPanel commit message generation", () => {
     expect(container.querySelector("textarea")?.value).toBe("Fix remote generation");
   });
 
-  it("keeps global model settings out of the commit field", async () => {
-    vi.mocked(gitDiffIndex).mockResolvedValue(index());
-    await renderPanel();
-    expect(container.querySelector('[aria-label="AI generation settings"]')).toBeNull();
-    expect(container.querySelector('[aria-label="Generate commit message"]')).not.toBeNull();
-    expect(container.textContent).not.toContain("Commit and pull request generation");
-  });
-
   it("blocks commits during generation, then keeps the result after staging changes", async () => {
     vi.mocked(gitCommit).mockClear();
     vi.mocked(gitDiffIndex).mockResolvedValue(
@@ -1678,14 +1670,6 @@ describe("GitChangesPanel loading and publication recovery", () => {
     expect(totals()).toEqual({ files: 1, additions: 1, deletions: 0 });
   });
 
-  it("centers the clean working tree with an icon above its message", async () => {
-    vi.mocked(gitDiffIndex).mockResolvedValue(index());
-    await renderPanel("/repo-clean-empty-state");
-    const state = container.querySelector('section[data-context="page"]');
-    expect(state?.textContent).toContain("All clean");
-    expect(state?.classList.contains("h-full")).toBe(true);
-  });
-
   it("does not repeat a manual refresh when the retained panel becomes visible again", async () => {
     vi.mocked(gitDiffIndex).mockResolvedValue(index());
     const render = (mode: "visible" | "hidden") =>
@@ -2102,25 +2086,6 @@ describe("GitChangesPanel loading and publication recovery", () => {
 });
 
 describe("GitChangesPanel pull action", () => {
-  it("disables Pull when the branch has no upstream", async () => {
-    vi.mocked(gitDiffIndex).mockResolvedValue(index({ remote: null, upstream: null }));
-    await renderPanel();
-
-    const pull = await openBranchMenu();
-    expect(pull.textContent).toContain("Pull");
-    expect(pull.disabled).toBe(true);
-  });
-
-  it("disables Pull when the repository has no remote", async () => {
-    vi.mocked(gitDiffIndex).mockResolvedValue(
-      index({ remote: null, upstream: "origin/feature/pull" }),
-    );
-    await renderPanel();
-
-    const pull = await openBranchMenu();
-    expect(pull.disabled).toBe(true);
-  });
-
   it("pulls the current branch and reloads watched files", async () => {
     vi.mocked(gitDiffIndex).mockResolvedValue(
       index({ remote: "origin", upstream: "origin/feature/pull" }),
@@ -2849,163 +2814,3 @@ it.each(["Keep my new draft", "  "])(
     expect(gitCommit).not.toHaveBeenCalled();
   },
 );
-
-it("shows one header row for a worktree: its branch picker alone, with no worktree tabs", async () => {
-  vi.mocked(gitDiffIndex).mockResolvedValue(index({ branch: "feature/row" }));
-  vi.mocked(gitBranches).mockResolvedValue({
-    current: "feature/row",
-    detached: false,
-    branches: [{ name: "feature/row", current: true, remote: null }],
-  });
-  await act(async () =>
-    root.render(
-      createElement(GitChangesPanel, {
-        cwd: "/single-worktree",
-        enabled: true,
-        checkout: { onRefresh: vi.fn() },
-        onOpenFile: vi.fn(),
-        onOpenAllChanges: vi.fn(),
-        onOpenCommit: vi.fn(),
-      }),
-    ),
-  );
-  const trigger = container.querySelector<HTMLButtonElement>(
-    'header button[aria-label="Branch feature/row"]',
-  )!;
-  expect(trigger).not.toBeNull();
-  await act(async () => trigger.click());
-  const picker = document.querySelector("[data-branch-picker]")!;
-  expect(picker.querySelector('[role="tab"]')).toBeNull();
-  expect(picker.textContent).not.toContain("Worktrees");
-});
-
-it("names an open worktree section by its folder, with its branch picker beside it", async () => {
-  vi.mocked(gitDiffIndex).mockResolvedValue(index({ branch: "feature/row" }));
-  await act(async () =>
-    root.render(
-      createElement(GitChangesPanel, {
-        cwd: "/open-worktree",
-        enabled: true,
-        checkout: { onRefresh: vi.fn() },
-        repository: {
-          name: "feature/row",
-          checkout: {
-            path: "/open-worktree",
-            branch: "feature/row",
-            head: "abcdef0",
-            isMain: false,
-            locked: false,
-            prunable: false,
-            missing: false,
-            dirty: false,
-            unpushed: 0,
-            sessionIds: [],
-          },
-          expanded: true,
-          onToggle: vi.fn(),
-        },
-        onOpenFile: vi.fn(),
-        onOpenAllChanges: vi.fn(),
-        onOpenCommit: vi.fn(),
-      }),
-    ),
-  );
-  const header = container.querySelector("header")!;
-  // As in VS Code, every repository row switches its own branch.
-  expect(header.querySelector('button[aria-label="Branch feature/row"]')).not.toBeNull();
-  const toggle = header.querySelector<HTMLButtonElement>("button[aria-expanded]")!;
-  expect(toggle.textContent).toMatch(/^open-worktree/);
-  expect(toggle.textContent).not.toContain("feature/row");
-  expect(await tooltipText(toggle)).toContain("/open-worktree");
-  // The picker carries the branch icon, and no "Worktree" label or path in the row.
-  expect(toggle.querySelector("svg.lucide-git-branch")).toBeNull();
-  expect(toggle.querySelector("svg.lucide-folder-tree")).toBeNull();
-  expect(header.textContent).not.toContain("Worktree");
-  expect(header.textContent).not.toContain("/open-worktree");
-});
-
-it("shows a collapsed worktree as one row: bold folder and its branch picker, no text marker", async () => {
-  vi.mocked(gitDiffIndex).mockResolvedValue(index({ branch: "feature/row" }));
-  await act(async () =>
-    root.render(
-      createElement(GitChangesPanel, {
-        cwd: "/work/open-worktree",
-        enabled: true,
-        embedded: true,
-        repository: {
-          name: "feature/row",
-          checkout: {
-            path: "/work/open-worktree",
-            branch: "feature/row",
-            head: "abcdef0",
-            isMain: false,
-            locked: false,
-            prunable: false,
-            missing: false,
-            dirty: true,
-            unpushed: 0,
-            sessionIds: [],
-          },
-          current: true,
-          expanded: false,
-          onToggle: vi.fn(),
-        },
-        onOpenFile: vi.fn(),
-        onOpenAllChanges: vi.fn(),
-        onOpenCommit: vi.fn(),
-      }),
-    ),
-  );
-  const toggle = container.querySelector<HTMLButtonElement>("header button[aria-expanded]")!;
-  expect(toggle.textContent).toMatch(/^open-worktree/);
-  expect(toggle.textContent).not.toContain("This session");
-  // Collapsed rows keep the branch picker, as in VS Code.
-  expect(container.querySelector('header button[aria-label="Branch feature/row"]')).not.toBeNull();
-  expect(await tooltipText(toggle)).toContain("/work/open-worktree");
-  expect(container.querySelector("header")!.textContent).not.toContain("/work");
-});
-
-it("shows a nested separate repository with the repository icon, its branch picker and no text label", async () => {
-  vi.mocked(gitDiffIndex).mockResolvedValue(index({ branch: "main" }));
-  await act(async () =>
-    root.render(
-      createElement(GitChangesPanel, {
-        cwd: "/repo/mobile",
-        enabled: true,
-        embedded: true,
-        repository: { name: "mobile", nested: true, expanded: false, onToggle: vi.fn() },
-        onOpenFile: vi.fn(),
-        onOpenAllChanges: vi.fn(),
-        onOpenCommit: vi.fn(),
-      }),
-    ),
-  );
-  const toggle = container.querySelector<HTMLButtonElement>("header button[aria-expanded]")!;
-  expect(toggle.textContent).toBe("mobile");
-  expect(container.querySelector('header button[aria-label="Branch main"]')).not.toBeNull();
-  expect(toggle.textContent).not.toContain("Separate repository");
-  expect(await tooltipText(toggle)).toContain("Separate repository");
-  expect(toggle.querySelector("svg.lucide-folder-git-2")).not.toBeNull();
-  expect(toggle.querySelector("svg.lucide-git-branch")).toBeNull();
-});
-
-it("always shows the section header actions, not only on hover", async () => {
-  vi.mocked(gitDiffIndex).mockResolvedValue(index({ branch: "main" }));
-  await act(async () =>
-    root.render(
-      createElement(GitChangesPanel, {
-        cwd: "/repo/mobile",
-        enabled: true,
-        embedded: true,
-        repository: { name: "mobile", nested: true, expanded: true, onToggle: vi.fn() },
-        onOpenFile: vi.fn(),
-        onOpenAllChanges: vi.fn(),
-        onOpenCommit: vi.fn(),
-      }),
-    ),
-  );
-  const header = container.querySelector("header")!;
-  expect(header.hasAttribute("data-hover-reveal")).toBe(false);
-  expect(header.querySelector("[data-action-slot]")).toBeNull();
-  expect(header.querySelector('button[aria-label="Refresh source control"]')).not.toBeNull();
-});

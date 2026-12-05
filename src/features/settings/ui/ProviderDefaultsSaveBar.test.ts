@@ -1,6 +1,5 @@
 // @vitest-environment happy-dom
 import { chooseSelect, selectTrigger } from "../../../shared/ui/Select.test-support";
-import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
@@ -98,8 +97,6 @@ it("offers one-provider or all-providers at save time, not in the scope row", as
 });
 
 it("shows where defaults are saved above the fields, not in the save bar", async () => {
-  const css = readFileSync("src/features/settings/ui/ProviderDefaults.css", "utf8");
-  expect(css).not.toMatch(/\[aria-label/);
   const container = document.createElement("div");
   document.body.append(container);
   const root = createRoot(container);

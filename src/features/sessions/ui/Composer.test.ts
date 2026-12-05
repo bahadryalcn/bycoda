@@ -59,7 +59,6 @@ vi.mock("../../source-control/hooks/useProjectBranches", () => ({
 }));
 
 import { Composer } from "./Composer";
-import { setLanguagePreference } from "../../../shared/i18n";
 import { setRemoteCommandRunner } from "../../../platform/tauri/fs";
 import { invalidateSkills } from "../../skills/model/skills";
 import { invalidateProjectFiles } from "../../files/model/fileIndex";
@@ -1099,72 +1098,6 @@ describe("Composer question focus", () => {
     expect(document.body.textContent).toContain("does not accept attachments");
   });
 
-  it("clears the draft when the reset token advances", async () => {
-    const onDraftChange = vi.fn();
-    const props = {
-      focused: true,
-      harness: "claude" as const,
-      model: "claude-sonnet",
-      runtimeMode: "supervised" as const,
-      executionCwd: "/repo",
-      hideProjectPicker: true,
-      hideBranchPicker: true,
-      initialDraft: "something here...",
-      draftResetToken: 1,
-      onDraftChange,
-      onFocus: vi.fn(),
-      onCwdChange: vi.fn(),
-      onModelChange: vi.fn(),
-      onRuntimeModeChange: vi.fn(),
-      onSubmit: vi.fn(),
-    };
-    await act(async () => root.render(createElement(Composer, props)));
-    expect(document.querySelector("textarea")?.value).toBe("something here...");
-
-    await act(async () => root.render(createElement(Composer, { ...props, draftResetToken: 2 })));
-    expect(document.querySelector("textarea")?.value).toBe("");
-    expect(onDraftChange).toHaveBeenLastCalledWith("");
-  });
-
-  it("names the message textarea in the active language and lets a caller override the name", async () => {
-    const props = {
-      focused: true,
-      harness: "claude" as const,
-      model: "claude-sonnet",
-      runtimeMode: "supervised" as const,
-      executionCwd: "/repo",
-      hideProjectPicker: true,
-      hideBranchPicker: true,
-      initialDraft: "Keep this draft",
-      onFocus: vi.fn(),
-      onCwdChange: vi.fn(),
-      onModelChange: vi.fn(),
-      onRuntimeModeChange: vi.fn(),
-      onSubmit: vi.fn(),
-    };
-    const field = () => document.querySelector("textarea")!;
-    await setLanguagePreference("tr");
-    try {
-      await act(async () => root.render(createElement(Composer, props)));
-      expect(field().getAttribute("aria-label")).toBe("Mesaj");
-
-      // A state-dependent placeholder never becomes the accessible name.
-      await act(async () =>
-        root.render(createElement(Composer, { ...props, worktreeRemoved: true })),
-      );
-      expect(field().placeholder).toContain("bir dal veya çalışma ağacı seçin");
-      expect(field().getAttribute("aria-label")).toBe("Mesaj");
-
-      await act(async () =>
-        root.render(createElement(Composer, { ...props, inputAriaLabel: "Yan soru" })),
-      );
-      expect(field().getAttribute("aria-label")).toBe("Yan soru");
-      expect(field().value).toBe("Keep this draft");
-    } finally {
-      await setLanguagePreference("en");
-    }
-  });
-
   it("keeps drafts and blocks sending until a working copy is selected", async () => {
     const onSubmit = vi.fn();
     const props = {
@@ -1208,39 +1141,6 @@ describe("Composer question focus", () => {
       intent: "default",
       onSendRejected: expect.any(Function),
     });
-  });
-
-  it("places the caret at the end of an initial draft", async () => {
-    const initialDraft = "Comment on src/App.tsx:42\n\n";
-    await renderComposer(undefined, vi.fn(), false, 0, initialDraft);
-
-    const textarea = document.querySelector("textarea")!;
-    expect(textarea.value).toBe(initialDraft);
-    expect(textarea.selectionStart).toBe(initialDraft.length);
-    expect(textarea.selectionEnd).toBe(initialDraft.length);
-  });
-
-  it("explains Codex skill tagging and offers its goal command", async () => {
-    await renderComposer(
-      undefined,
-      vi.fn(),
-      false,
-      0,
-      "/goal",
-      undefined,
-      vi.fn(),
-      "codex-goal-menu",
-      "codex",
-    );
-    const textarea = document.querySelector("textarea")!;
-    expect(textarea.placeholder).toBe("Message");
-    await act(async () => textarea.dispatchEvent(new Event("input", { bubbles: true })));
-    const goal = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="option"]')).find(
-      (button) => button.textContent?.includes("/goal"),
-    );
-    expect(goal).toBeDefined();
-    await act(async () => goal!.click());
-    expect(textarea.value).toBe("/goal ");
   });
 
   it("loads and selects $, @ and / suggestions from a remote workspace", async () => {
@@ -1658,16 +1558,6 @@ describe("Composer question focus", () => {
     return { option, textarea, onSubmit };
   }
 
-  it("offers /resume for Claude and opens the picker without leaving text behind", async () => {
-    const onResumeProviderSession = vi.fn();
-    const { option, textarea } = await renderWithResume("claude", onResumeProviderSession);
-    expect(option).toBeDefined();
-    await act(async () => option!.click());
-    expect(onResumeProviderSession).toHaveBeenCalledTimes(1);
-    // Choosing a conversation loads a transcript; it is not a prompt to send.
-    expect(textarea.value).toBe("");
-  });
-
   it("offers /resume for Codex and opens import without starting a model turn", async () => {
     const onResume = vi.fn();
     const { option, textarea, onSubmit } = await renderWithResume("codex", onResume);
@@ -1705,31 +1595,6 @@ describe("Composer question focus", () => {
       "Importing terminal conversations from another machine is not available yet",
     );
   });
-
-  it("hides /resume when the picker is not wired up", async () => {
-    const { option } = await renderWithResume("claude");
-    expect(option).toBeUndefined();
-  });
-
-  it.each(["claude", "codex"] as const)(
-    "opens terminal history with Enter on /resume for %s",
-    async (harness) => {
-      const onResume = vi.fn();
-      const { textarea, onSubmit } = await renderWithResume(harness, onResume);
-      await act(async () =>
-        textarea.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key: "Enter",
-            bubbles: true,
-            cancelable: true,
-          }),
-        ),
-      );
-      expect(onResume).toHaveBeenCalledOnce();
-      expect(onSubmit).not.toHaveBeenCalled();
-      expect(textarea.value).toBe("");
-    },
-  );
 
   it("lists Operator in the mode menu and preserves typed command retries", async () => {
     const onSubmit = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);

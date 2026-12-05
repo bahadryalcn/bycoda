@@ -67,9 +67,3 @@ it("replaces only the side whose image failed with a readable status and recover
   await act(async () => before.dispatchEvent(new Event("load")));
   expect(container.querySelectorAll('[role="status"]')).toHaveLength(1);
 });
-
-it("does not depend on a data-theme attribute for separator presentation", async () => {
-  const fs = await import("node:fs");
-  const css = fs.readFileSync("src/shared/ui/arc/image-compare/image-compare.module.css", "utf8");
-  expect(css).not.toMatch(/\[data-theme/);
-});

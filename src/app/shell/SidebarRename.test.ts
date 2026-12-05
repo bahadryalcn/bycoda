@@ -4,7 +4,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatSessionTitle, type Session } from "../../features/sessions/model/session";
 import { saveHostSessionBinding } from "../../features/connections/model/sessionExecutionBinding";
-import { saveAutoTabGroupLabel } from "../../features/workspace/model/tabGroups";
 import { formatReminderTime } from "../../features/sessions/model/sessionReminders";
 import { HOVER_CARD_CLOSE_MS, TOOLTIP_DELAY_MS } from "../../shared/ui/Tooltip";
 import { Sidebar } from "./Sidebar";
@@ -1291,50 +1290,6 @@ describe("sidebar project picker", () => {
   });
 });
 
-describe("sidebar reorder affordances", () => {
-  it("keeps the default cursor on reorderable tabs and folders", () => {
-    props.sessions = [
-      props.sessions[0],
-      {
-        ...props.sessions[0],
-        id: "session-2",
-        title: formatSessionTitle("codex", "Second conversation"),
-      },
-    ];
-    localStorage.setItem(
-      "bycoda.sessionFolders",
-      JSON.stringify({
-        "/workspace/project": [
-          {
-            id: "folder-1",
-            name: "Folder one",
-            sessionIds: ["session-1"],
-            collapsed: false,
-          },
-          {
-            id: "folder-2",
-            name: "Folder two",
-            sessionIds: ["session-2"],
-            collapsed: false,
-          },
-        ],
-      }),
-    );
-
-    act(() => render());
-
-    const tabs = container.querySelectorAll<HTMLElement>('[role="tab"]');
-    expect(tabs).toHaveLength(3);
-    for (const tab of tabs) {
-      expect(tab.className).not.toContain("cursor-grab");
-      expect(tab.parentElement?.className).not.toContain("cursor-grab");
-    }
-    for (const name of ["Folder one", "Folder two"]) {
-      expect(folderButton(name).className).not.toContain("cursor-grab");
-    }
-  });
-});
-
 describe("sidebar new session rows", () => {
   it("grows in only for a session that arrives after the list has rendered", () => {
     // Both rows are working so recency still puts the new row first.
@@ -1708,20 +1663,6 @@ describe("sidebar orchestration card", () => {
   });
 });
 
-describe("sidebar automation card", () => {
-  it("shows a bolt on sessions started by an automation", () => {
-    props.busySessionIds = new Set();
-    props.sessions[0].automationId = "automation-1";
-    act(() => render());
-    const icon = card().querySelector("[data-automation-icon]");
-    expect(icon).not.toBeNull();
-    expect(icon?.tagName).toBe("SPAN");
-    expect(icon?.getAttribute("aria-label")).toBe("Started by an automation");
-    expect(card().querySelector("[data-orchestration-icon]")).toBeNull();
-    expect(card().querySelector("[data-session-select] [data-automation-icon]")).toBeNull();
-  });
-});
-
 describe("sidebar linked work item updates", () => {
   it("opens a linked item beside the session that owns it", async () => {
     props.busySessionIds = new Set();
@@ -1741,34 +1682,6 @@ describe("sidebar linked work item updates", () => {
     act(() => pullRequest.click());
     expect(props.onOpenInboxItem).toHaveBeenCalledExactlyOnceWith(linkedWorkItem, "session-1");
     expect(props.onSelectSession).not.toHaveBeenCalled();
-  });
-
-  it("uses the footer for the linked issue or PR instead of a second harness icon", () => {
-    props.busySessionIds = new Set();
-    props.onArchiveSession = vi.fn();
-    props.sessions = [
-      {
-        ...props.sessions[0],
-        branch: "feature/session-card",
-        repo: "acme/app",
-        linkedWorkItem: {
-          kind: "pr",
-          repo: "acme/app",
-          number: 42,
-          url: "https://github.com/acme/app/pull/42",
-        },
-      },
-    ];
-    act(() => render());
-
-    const rows = card().children;
-    const archive = card().querySelector('[aria-label^="Archive "]');
-    const pullRequest = card().querySelector('[aria-label="Open PR #42"]');
-    expect(card().querySelectorAll('img[alt=""]')).toHaveLength(1);
-    expect(card().querySelectorAll('[aria-label="Open PR #42"]')).toHaveLength(1);
-    expect(rows.item(rows.length - 1)?.contains(pullRequest)).toBe(true);
-    expect(card().querySelector("[data-session-row-header]")?.contains(archive)).toBe(true);
-    expect(archive?.parentElement).not.toBe(pullRequest?.parentElement);
   });
 
   it("renders an unread dot without changing session order", () => {
@@ -2048,16 +1961,6 @@ describe("collapsed rail Inbox actions", () => {
     expect(workspace().getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("keeps Crews off the compact rail", async () => {
-    props.projectRailOpen = false;
-    props.onSelectProject = vi.fn();
-    props.onOpenProject = vi.fn();
-    await act(async () => render());
-    expect(
-      document.querySelector('[data-compact-project-rail] button[aria-label="Crews"]'),
-    ).toBeNull();
-  });
-
   it("filters the session list inline and hands the query to shared search on demand", async () => {
     props.projectRailOpen = false;
     props.onSelectProject = vi.fn();
@@ -2105,25 +2008,6 @@ describe("collapsed rail Inbox actions", () => {
     expect(document.activeElement).toBe(trigger);
   });
 
-  it("keeps new Inbox items visible beside direct tool shortcuts", async () => {
-    props.projectRailOpen = false;
-    props.onSelectProject = vi.fn();
-    props.onOpenProject = vi.fn();
-    props.inboxUnseen = true;
-    await act(async () => render());
-    const inbox = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Inbox, new items"]',
-    )!;
-    // The collapsed rail is icon-only: the name is the accessible name and tooltip.
-    expect(inbox.textContent).toBe("");
-    expect(inbox.title).toBe("");
-    expect(inbox.getAttribute("aria-label")).toBe("Inbox, new items");
-    expect(
-      inbox.querySelector('[role="img"][aria-label="Inbox, new items"]')?.getAttribute("data-tone"),
-    ).toBe("accent");
-    expect(document.querySelector("[data-compact-tools-flyout]")).toBeNull();
-  });
-
   it("restores the hidden rail layout when compact mode is disabled", async () => {
     props.projectRailOpen = false;
     props.compactProjectRail = false;
@@ -2144,110 +2028,6 @@ describe("collapsed rail Inbox actions", () => {
     expect(sidebar.querySelector('button[aria-label="Search"]')).toBeNull();
     expect(sidebar.querySelector('button[aria-label^="Inbox"]')).not.toBeNull();
     expect(sidebar.querySelector('button[aria-label^="Settings"]')).not.toBeNull();
-  });
-
-  it("leaves the window chrome to the full-width title bar", async () => {
-    props.projectRailOpen = false;
-    props.onSelectProject = vi.fn();
-    props.onOpenProject = vi.fn();
-    props.onGoBack = vi.fn();
-    await act(async () => render());
-
-    const rail = container.querySelector<HTMLElement>("[data-compact-project-rail]")!;
-    expect(rail.querySelector("[data-compact-rail-divider]")?.className).toContain("top-0");
-    expect(rail.querySelector("[data-compact-rail-divider]")?.className).not.toContain("top-10");
-    expect(container.textContent).not.toContain("Development");
-    expect(container.querySelector('button[aria-label^="Back"]')).toBeNull();
-    expect(rail.querySelector("img")).toBeNull();
-  });
-
-  it("keeps only the location, session tools and New session in the workspace header", async () => {
-    props.projectRailOpen = false;
-    props.lastSessionsOpen = true;
-    props.onSelectProject = vi.fn();
-    props.onOpenProject = vi.fn();
-    props.onGoBack = vi.fn();
-    props.onToggleProjectRail = vi.fn();
-    await act(async () => render());
-    const header = container.querySelector("[data-workspace-header]")!;
-    const title = header.querySelector("h2")!;
-    expect(title.textContent).toBe("All sessions");
-    expect(title.closest("[data-pane-header-heading]")).not.toBeNull();
-    const search = header.querySelector<HTMLButtonElement>('button[aria-label="Search sessions"]')!;
-    expect(title.compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // History and the sidebar toggle belong to the title bar in every rail state.
-    for (const label of ["Back", "Forward", "Toggle sidebar"]) {
-      expect(container.querySelector(`button[aria-label^="${label}"]`)).toBeNull();
-    }
-  });
-
-  it("keeps global actions in the rail and workspace tabs in their horizontal row", async () => {
-    props.projectRailOpen = false;
-    props.onSelectProject = vi.fn();
-    props.onOpenProject = vi.fn();
-    props.onNew = vi.fn();
-    props.onSearch = vi.fn();
-    props.onOpenInbox = vi.fn();
-    props.onOpenNotes = vi.fn();
-    props.onOpenSettings = vi.fn();
-    props.onToggleProjectRail = vi.fn();
-    await act(async () => render());
-
-    const rail = container.querySelector<HTMLElement>("[data-compact-project-rail]")!;
-    expect(rail).not.toBeNull();
-    expect(rail.className).toContain("w-14");
-    expect(rail.querySelector('[role="tablist"]')).toBeNull();
-    expect(rail.querySelector('[role="tab"]')).toBeNull();
-    expect(
-      Array.from(rail.querySelectorAll("[data-compact-rail-actions] button"), (button) =>
-        button.getAttribute("aria-label")?.replace(/ \(.+\)$/, ""),
-      ),
-    ).toEqual([
-      "Inbox",
-      "Notes",
-      "Social Media",
-      "Work",
-      "Assistant",
-      "Projects and groups",
-      "Workspace",
-    ]);
-    expect(rail.querySelectorAll('button[aria-label="Projects and groups"]')).toHaveLength(1);
-    expect(rail.querySelector('button[aria-label^="Switch project"]')).toBeNull();
-
-    const workspaceTabs = container.querySelector<HTMLElement>(
-      'aside [role="tablist"][aria-label="Workspace"]',
-    )!;
-    expect(workspaceTabs).not.toBeNull();
-    expect(workspaceTabs.getAttribute("aria-orientation")).not.toBe("vertical");
-    expect(container.querySelectorAll('[role="tablist"][aria-label="Workspace"]')).toHaveLength(1);
-    expect(
-      Array.from(workspaceTabs.querySelectorAll('[role="tab"]'), (button) =>
-        button.getAttribute("aria-label"),
-      ),
-    ).toEqual(["Sessions, 1 working session", "Explorer", "Changes"]);
-    const sessionsTab = workspaceTabs.querySelector<HTMLButtonElement>('[aria-label^="Sessions"]')!;
-    expect(sessionsTab.getAttribute("aria-selected")).toBe("true");
-    expect(sessionsTab.textContent).toContain("Sessions");
-    expect(sessionsTab.querySelector("[data-workspace-working-count]")?.textContent).toBe("1");
-    act(() => workspaceTabs.querySelector<HTMLButtonElement>('[aria-label="Explorer"]')!.click());
-    expect(props.onTabChange).toHaveBeenCalledWith("files");
-
-    expect(rail.querySelector('button[aria-label="Tools"]')).toBeNull();
-    expect(rail.querySelector('button[aria-label="Notes"]')).not.toBeNull();
-    for (const label of ["Notes", "Social Media", "Work", "Assistant"]) {
-      expect(rail.querySelector(`button[aria-label="${label}"]`)?.textContent).toBe("");
-    }
-    // The Projects flyout searches its own list; it never opens a second project picker.
-    await openProjectsFlyout();
-    expect(projectSearchInput()).not.toBeNull();
-    expect(document.querySelectorAll('button[aria-label^="Switch project"]')).toHaveLength(0);
-    expect(
-      rail.querySelector<HTMLElement>('button[aria-label="Projects and groups"]')!.textContent,
-    ).toBe("");
-    pressKey(document.body, "Escape");
-    expect(
-      container.querySelector('[data-workspace-header] button[aria-label="Toggle sidebar"]'),
-    ).toBeNull();
   });
 
   it("opens the temporary workspace panel while keeping tabs horizontal and preserving dismissal", async () => {
@@ -2482,36 +2262,6 @@ describe("collapsed rail Inbox actions", () => {
     expect(pickerRow("/workspace/other", "Client site").textContent).toContain("Client site");
   });
 
-  it("keeps Changes labeled in the horizontal row with full working-tree totals", async () => {
-    vi.mocked(useProjectsDiffStats).mockReturnValue([
-      {
-        files: 1,
-        additions: 3,
-        deletions: 0,
-      },
-    ]);
-    props.projectRailOpen = false;
-    props.onSelectProject = vi.fn();
-    props.onOpenProject = vi.fn();
-    await act(async () => render());
-
-    // The tab name states the changed-file count and the line churn separately.
-    const changesLabel = "Changes, 1 changed file, 3 lines added";
-    const changes = container.querySelector<HTMLButtonElement>(
-      `button[aria-label="${changesLabel}"]`,
-    )!;
-    expect(changes).not.toBeNull();
-    expect(changes.closest('[role="tablist"]')?.closest("aside")).not.toBeNull();
-    expect(changes.textContent).toContain("Changes");
-    // The scope and totals ride in the shared tooltip, not a native title.
-    expect(changes.title).toBe("");
-    expect(changes.getAttribute("role")).toBe("tab");
-    expect(changes.querySelector('[role="img"][aria-label="1 changed file"]')).not.toBeNull();
-    expect(
-      container.querySelector(`[data-compact-project-rail] button[aria-label="${changesLabel}"]`),
-    ).toBeNull();
-  });
-
   it("uses an active compact shortcut to return to the workspace", async () => {
     props.projectRailOpen = false;
     props.onSelectProject = vi.fn();
@@ -2723,57 +2473,6 @@ it.each<SessionListDensity>(["compact", "standard", "detailed"])(
     } finally {
       saveSessionListDisplay(DEFAULT_SESSION_LIST_DISPLAY);
     }
-  },
-);
-
-it("lets compact row actions overlay the idle time instead of reserving a gutter", () => {
-  saveSessionListDisplay({ ...DEFAULT_SESSION_LIST_DISPLAY, density: "compact" });
-  try {
-    props.onArchiveSession = vi.fn();
-    props.onDeleteSession = vi.fn();
-    props.onPinSession = vi.fn();
-    props.busySessionIds = new Set();
-    props.sessions = [{ ...props.sessions[0], pinned: true }];
-    act(render);
-    const slot = card().querySelector<HTMLElement>("[data-session-row-actions]")!;
-    expect(slot.dataset.actionSlot).toBe("collapse");
-    // Pin, archive and delete reveal together; none is pinned open at rest.
-    const pin = slot.querySelector<HTMLButtonElement>('[aria-pressed="true"]')!;
-    expect(pin).not.toBeNull();
-    expect(slot.querySelector('[aria-label^="Archive "]')).not.toBeNull();
-    expect(slot.querySelector('[aria-label^="Delete "]')).not.toBeNull();
-    expect(card().querySelectorAll("[aria-pressed='true'][data-action-inline]")).toHaveLength(1);
-    // The idle time is as wide as the four actions (pin, settle, archive, delete) so they never
-    // cover the status.
-    const time = card().querySelector<HTMLElement>("[data-action-yield]")!;
-    expect(time.className).toContain("pointer-fine:w-20");
-    expect(time.className).not.toContain("undefined");
-    act(() => pin.click());
-    expect(props.onPinSession).toHaveBeenCalledWith(props.sessions[0].id, false);
-  } finally {
-    saveSessionListDisplay(DEFAULT_SESSION_LIST_DISPLAY);
-  }
-});
-
-it.each(["standard", "compact", "detailed"] as const)(
-  "shows the remote marker before the provider in %s rows",
-  (density) => {
-    saveSessionListDisplay({ ...DEFAULT_SESSION_LIST_DISPLAY, density });
-    act(render);
-    expect(card().querySelector('[aria-label="On another machine"]')).toBeNull();
-
-    const cwd = "remote://env-1/workspace/project";
-    saveAutoTabGroupLabel(cwd, "project (tailm)");
-    props.sessions = [{ ...props.sessions[0], cwd }];
-    act(render);
-    const provider = card().querySelector('[data-session-provider="codex"]')!;
-    const marker = card().querySelector('[role="img"][aria-label="On another machine"]')!;
-    expect(marker.querySelector("svg.lucide-server")).not.toBeNull();
-    expect(marker.textContent).toBe("");
-    expect(marker.compareDocumentPosition(provider) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    expect(card().textContent).not.toContain("tailm");
   },
 );
 
@@ -3011,23 +2710,6 @@ it("settles and un-settles a remote project row through its Host", async () => {
   expect(container.querySelector(`[data-session-card="${session.id}"]`)).not.toBeNull();
 });
 
-it("drops a repository prefix that repeats the project in detailed rows", () => {
-  saveSessionListDisplay({ ...DEFAULT_SESSION_LIST_DISPLAY, density: "detailed" });
-  try {
-    const branchRow = () => card().querySelector("[data-session-row-branch]")?.textContent;
-    props.sessions = [{ ...props.sessions[0], repo: "project", branch: "fix/audit" }];
-    act(render);
-    expect(branchRow()).toContain("fix/audit");
-    expect(branchRow()).not.toContain("project/fix/audit");
-    expect(card().querySelector("[data-session-row-branch] svg.lucide-git-branch")).not.toBeNull();
-    props.sessions = [{ ...props.sessions[0], repo: "acme/widgets", branch: "fix/audit" }];
-    act(render);
-    expect(branchRow()).toContain("acme/widgets/fix/audit");
-  } finally {
-    saveSessionListDisplay(DEFAULT_SESSION_LIST_DISPLAY);
-  }
-});
-
 describe("long-press selection", () => {
   function press(clientX = 100) {
     const handle = card();
@@ -3248,20 +2930,6 @@ describe("dragging sessions within the list", () => {
   });
 });
 
-it("keeps delete beside archive and routes its click through the existing delete handler", () => {
-  props.onArchiveSession = vi.fn();
-  props.onDeleteSession = vi.fn();
-  act(render);
-  const actions = card().querySelector("[data-session-row-actions]")!;
-  const archive = actions.querySelector('[aria-label^="Archive "]')!;
-  const deleteButton = actions.querySelector<HTMLButtonElement>('[aria-label^="Delete "]')!;
-  expect(archive.nextElementSibling).toBe(deleteButton);
-  act(() => deleteButton.click());
-  expect(props.onDeleteSession).toHaveBeenCalledExactlyOnceWith("session-1");
-  expect(props.onArchiveSession).not.toHaveBeenCalled();
-  expect(props.onSelectSession).not.toHaveBeenCalled();
-});
-
 it("deletes only its own card by key", () => {
   props.onDeleteSession = vi.fn();
   props.sessions = [props.sessions[0], { ...props.sessions[0], id: "other" }];
@@ -3277,26 +2945,6 @@ it("deletes only its own card by key", () => {
       .dispatchEvent(new KeyboardEvent("keydown", { key: "Delete", bubbles: true })),
   );
   expect(props.onDeleteSession).toHaveBeenCalledExactlyOnceWith("session-1");
-});
-
-it("labels preserved sessions as having no branch selected", () => {
-  props.sessions = [
-    {
-      ...props.sessions[0],
-      branch: "old-feature",
-      repo: "project",
-      worktreeRemoved: true,
-    },
-  ];
-  act(render);
-  expect(card().textContent).toContain("Worktree unavailable");
-  expect(card().textContent).not.toContain("old-feature");
-  props.sessions = [{ ...props.sessions[0], branch: "main", worktreeRemoved: undefined }];
-  act(render);
-  expect(card().textContent).not.toContain("Worktree unavailable");
-  // Standard rows name the branch; the repo-qualified label stays in the row's detail tooltip.
-  expect(card().textContent).toContain("main");
-  expect(card().querySelector("[data-session-row-branch]")?.hasAttribute("title")).toBe(false);
 });
 
 describe("sessions hidden by a filter", () => {

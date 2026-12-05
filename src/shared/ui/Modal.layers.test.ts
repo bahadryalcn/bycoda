@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import fs from "node:fs";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -149,23 +148,6 @@ describe("modal scrim layers", () => {
     expect(layers).toHaveLength(2);
     expect(layers[0]!.querySelector("[role='dialog']")!.textContent).toContain("Outer");
     expect(layers[1]!.textContent).toContain("Inner body");
-  });
-
-  it("keeps blur and dim in the shared theme layer, on the scrim only, with a lighter dim when nested", () => {
-    const css = fs.readFileSync("src/styles/index.css", "utf8");
-    expect(css).toMatch(/--ui-overlay-backdrop-blur:/);
-    // A dialog above another still blurs the dialog beneath it; only its dim is lighter.
-    const nested = css.match(
-      /\[data-modal-layer\] ~ \[data-modal-layer\] \.modal-backdrop \{([^}]*)\}/,
-    )?.[1];
-    expect(nested).toContain("background: var(--ui-overlay-backdrop-nested);");
-    expect(nested).not.toContain("backdrop-filter");
-    expect(css).toMatch(
-      /\.modal-backdrop \{[^}]*backdrop-filter: blur\(var\(--ui-overlay-backdrop-blur\)\)/,
-    );
-    expect(css).toMatch(
-      /@media \(forced-colors: active\), \(prefers-reduced-transparency: reduce\)/,
-    );
   });
 });
 

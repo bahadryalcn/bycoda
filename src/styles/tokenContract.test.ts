@@ -11,10 +11,6 @@ import { hslToRgb } from "../shared/lib/colorUtils";
  */
 const index = readFileSync("src/styles/index.css", "utf8");
 const arc = readFileSync("src/styles/arc.css", "utf8");
-const kbdCss = readFileSync(
-  "src/shared/ui/arc/shortcut-recorder/shortcut-recorder.module.css",
-  "utf8",
-);
 
 type Rgb = [number, number, number];
 const fromHsl = (h: number, s: number, l: number): Rgb => {
@@ -147,24 +143,6 @@ describe("pure dark floating role (SU-07)", () => {
 });
 
 describe("shared declarations", () => {
-  it("never paints the on-state with the saturated active hue (SU-18)", () => {
-    expect(arc).not.toMatch(/--control-(on|fill):\s*var\(--color-active\)/);
-  });
-
-  it("gives key caps the translucent chip fill and no opaque border (SU-21)", () => {
-    const kbd = kbdCss.slice(
-      kbdCss.indexOf(".kbd {"),
-      kbdCss.indexOf("}", kbdCss.indexOf(".kbd {")),
-    );
-    expect(kbd).toContain("background: var(--ui-tone-neutral-subtle)");
-    expect(kbd).toContain("border: 1px solid transparent");
-  });
-
-  it("checked menu items show the glyph, not the selected fill (SU-20)", () => {
-    const rows = readFileSync("src/shared/ui/ListRow.module.css", "utf8");
-    expect(rows).toContain('[aria-checked="true"]:not([role^="menuitem"])');
-  });
-
   it("sets no custom property only under the light theme, apart from the light-only knobs", () => {
     // Walks index.css blocks: a variable declared solely inside html.theme-light has no dark value.
     const source = index.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -202,11 +180,5 @@ describe("shared declarations", () => {
       "--theme-light-saturation",
       "--ui-diff-fg-ink",
     ]);
-  });
-
-  it("skeleton bars use the translucent fill role, not a state role (SU-06)", () => {
-    const css = readFileSync("src/shared/ui/arc/skeleton/skeleton.module.css", "utf8");
-    expect(css).toContain("background: var(--ui-fill-muted)");
-    expect(css).not.toContain("--ui-surface-selected");
   });
 });

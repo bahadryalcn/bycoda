@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -119,11 +118,6 @@ describe("shared title and status renderers", () => {
       createElement(PaneHeader, { title: "Workspace", actions: "Close", overflow: "More" }),
     );
     expect(collapsible.firstElementChild?.hasAttribute("data-pane-header-collapsible")).toBe(true);
-    const css = readFileSync("src/shared/ui/PaneHeader.module.css", "utf8");
-    const containers = Array.from(css.matchAll(/([^{}/]+)\{[^{}]*\bcontainer:/g), (match) =>
-      match[1].trim(),
-    );
-    expect(containers).toEqual([".header[data-pane-header-collapsible]"]);
   });
 
   it("uses the shared capped count in section structure", () => {

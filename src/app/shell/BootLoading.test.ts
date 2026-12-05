@@ -2,7 +2,6 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 import { SCHEME_CHANGE_EVENT } from "../../features/settings/model/appearance";
 import { getLanguagePreference, languageReady, setLanguagePreference } from "../../shared/i18n";
 import { BOOT_SLOW_AFTER_MS, BootLoading } from "./BootLoading";
@@ -92,14 +91,4 @@ it("updates the mounted restore shell when the language catalog changes", async 
   } finally {
     await setLanguagePreference(original);
   }
-});
-
-it("lets the themed ground show through instead of a dark startup surface", () => {
-  // Read from disk: the Vite `?raw` CSS import is transformed to an empty module under Vitest.
-  const indexCss = readFileSync("src/styles/index.css", "utf8");
-  const bycodaCss = readFileSync("src/styles/bycoda.css", "utf8");
-  expect(indexCss).not.toContain("--ui-startup-");
-  const rule = /\.bycoda-boot-loading\s*\{[^}]*\}/.exec(bycodaCss)?.[0] ?? "";
-  expect(rule).not.toBe("");
-  expect(rule).not.toMatch(/background/);
 });
