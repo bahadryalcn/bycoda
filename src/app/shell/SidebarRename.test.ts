@@ -870,6 +870,7 @@ describe("sidebar session bulk actions", () => {
             runtimeMode: "supervised",
             title: "Remote no-project chat",
             status: "idle",
+            revision: 1,
             createdAt: 100,
             updatedAt: 100,
           },
