@@ -97,6 +97,23 @@ export function setCachedRateLimits(
   publish(keyFor(provider, accountId), value);
 }
 
+function fetchDesktopFallback(
+  provider: QuotaSource,
+  accountId: string,
+  oneShot: boolean,
+): Promise<ProviderRateLimits> {
+  if (provider === "claude") return fetchClaudeRateLimits(accountId, oneShot);
+  if (provider === "codex") return fetchCodexRateLimits(accountId);
+  if (provider === "grok") return fetchGrokRateLimits(accountId);
+  if (provider === "opencode") return fetchOpencodeGoRateLimits();
+  if (provider === "antigravity") {
+    return Promise.resolve(
+      unavailableRateLimits("antigravity", "Antigravity usage requires the local host"),
+    );
+  }
+  return fetchPiUsage(provider === "pi-anthropic" ? "anthropic" : "openai-codex");
+}
+
 /** Fetch an account once per window lifetime, or again on explicit refresh. */
 export function loadRateLimits(
   provider: QuotaSource,
@@ -127,17 +144,7 @@ export function loadRateLimits(
       if (hostRead) void handOverLegacyQuotaHistory().catch(console.warn);
       result =
         (hostRead ? await hostRead : undefined) ??
-        (provider === "claude"
-          ? await fetchClaudeRateLimits(accountId, oneShot)
-          : provider === "codex"
-            ? await fetchCodexRateLimits(accountId)
-            : provider === "grok"
-              ? await fetchGrokRateLimits(accountId)
-              : provider === "opencode"
-                ? await fetchOpencodeGoRateLimits()
-                : provider === "antigravity"
-                  ? unavailableRateLimits("antigravity", "Antigravity usage requires the local host")
-                  : await fetchPiUsage(provider === "pi-anthropic" ? "anthropic" : "openai-codex"));
+        (await fetchDesktopFallback(provider, accountId, oneShot));
     } catch (error) {
       result = errorRateLimits(idle[provider].provider, errorText(error));
     } finally {
