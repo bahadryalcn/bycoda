@@ -1256,9 +1256,9 @@ const LocalSessionPane = memo(function LocalSessionPane({
     change: setComposerDraftState,
   } = useSessionComposerDraft(
     session.id,
-    // A blank chat moves its composer between the hero and the dock (opening a file splits
-    // the pane); that remount must keep the typed draft. Sending leaves the blank state, so
-    // the sent text is never offered again.
+    // A blank chat can move its composer between the hero and the dock (for example while
+    // loading a remote session); that remount must keep the typed draft. Sending leaves the
+    // blank state, so the sent text is never offered again.
     isEmpty ? (dockComposer ? "dock" : "hero") : undefined,
   );
   const parentChanged = useParentInputClosure({

@@ -128,7 +128,7 @@ it("shows the folder name in compact mode while keeping the full path accessible
     await act(async () =>
       root.render(
         createElement(CwdPicker, {
-          cwd: "/work/my_projects/monocode",
+          cwd: "/work/projects/demo",
           recents: [],
           compact: true,
           onCwdChange: vi.fn(),
@@ -136,8 +136,8 @@ it("shows the folder name in compact mode while keeping the full path accessible
       ),
     );
     const trigger = host.querySelector('[aria-haspopup="menu"]')!;
-    expect(trigger.textContent).toBe("monocode");
-    expect(trigger.getAttribute("aria-label")).toBe("Project /work/my_projects/monocode");
+    expect(trigger.textContent).toBe("demo");
+    expect(trigger.getAttribute("aria-label")).toBe("Project /work/projects/demo");
   } finally {
     await act(async () => root.unmount());
     host.remove();

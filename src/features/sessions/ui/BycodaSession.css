@@ -68,10 +68,6 @@
   max-block-size: clamp(2.75rem, 28cqb, var(--composer-draft-max-height));
 }
 
-.chat-pane-background .bycoda-entry-workbench {
-  padding-block: clamp(var(--ui-space-4), 8cqb, 7rem) var(--ui-space-6);
-}
-
 /* Narrow split or side-by-side panes tighten hero spacing so the heading,
    path and composer stay balanced without cramped margins or clipping. */
 @container session-pane (inline-size < 30rem) {
