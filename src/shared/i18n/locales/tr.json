@@ -15805,5 +15805,6 @@
   "The import could not be completed.": "İçe aktarma tamamlanamadı.",
   "Import error": "İçe aktarma hatası",
   "Server scope": "Sunucu kapsamı",
-  "Show all servers": "Tüm sunucuları göster"
+  "Show all servers": "Tüm sunucuları göster",
+  "{p0} checks passed": "{p0} kontrol geçti"
 }

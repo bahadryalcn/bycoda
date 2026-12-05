@@ -15805,5 +15805,6 @@
   "The import could not be completed.": "No se pudo completar la importación.",
   "Import error": "Error de importación",
   "Server scope": "Alcance de servidores",
-  "Show all servers": "Mostrar todos los servidores"
+  "Show all servers": "Mostrar todos los servidores",
+  "{p0} checks passed": "{p0} comprobaciones superadas"
 }

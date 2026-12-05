@@ -15805,5 +15805,6 @@
   "The import could not be completed.": "无法完成导入。",
   "Import error": "导入错误",
   "Server scope": "服务器范围",
-  "Show all servers": "显示所有服务器"
+  "Show all servers": "显示所有服务器",
+  "{p0} checks passed": "{p0} 项检查已通过"
 }

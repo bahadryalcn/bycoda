@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 /** Optional Source Control sections the owner can hide from the panel's context menu. */
-export type GitPanelSection = "stashes" | "graph";
+export type GitPanelSection = "stashes" | "pullRequest" | "graph";
 export type GitPanelSections = Readonly<Record<GitPanelSection, boolean>>;
 
 /** Which repository the one Stashes and Graph of a multi-repository overview show. */
@@ -25,7 +25,11 @@ export function parseGitPanelSections(raw: string | null): GitPanelSections {
     value = null;
   }
   const saved = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
-  return { stashes: saved.stashes !== false, graph: saved.graph !== false };
+  return {
+    stashes: saved.stashes !== false,
+    pullRequest: saved.pullRequest !== false,
+    graph: saved.graph !== false,
+  };
 }
 
 export function loadGitPanelSections(): GitPanelSections {

@@ -1,5 +1,6 @@
 import { GitConflictImages } from "../../../src/features/source-control/ui/GitConflictImages";
 import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BranchPicker } from "../../../src/features/source-control/ui/BranchPicker";
 import { GitCommitBlameView } from "../../../src/features/source-control/ui/GitCommitBlameView";
 import { GitHistoryGraph } from "../../../src/features/source-control/ui/GitHistoryGraph";
@@ -34,6 +35,45 @@ const actionFeedback = new URLSearchParams(location.search).has("action-feedback
 const commitTransition = new URLSearchParams(location.search).has("commit-transition");
 const dirtySwitch = new URLSearchParams(location.search).has("dirty-switch");
 const blameLong = new URLSearchParams(location.search).has("blame-long");
+/** `?action-feedback&pr=running|failing|passed`: the branch's open pull request above the graph. */
+const prFixture = (() => {
+  const state = new URLSearchParams(location.search).get("pr");
+  if (!state) return null;
+  const at = (minutes: number) => new Date(Date.UTC(2026, 11, 5, 12, minutes)).toISOString();
+  const check = (name: string, checkState: string, minutes = 3) => ({
+    name,
+    workflow: "Check",
+    state: checkState,
+    url: `https://github.com/bycoda/bycoda/actions/runs/1/job/${name.length}`,
+    startedAt: at(0),
+    completedAt: checkState === "pending" ? null : at(minutes),
+  });
+  const passed = Array.from({ length: state === "passed" ? 25 : 21 }, (_, index) =>
+    check(`suite ${index + 1}`, "pass"),
+  );
+  const rest =
+    state === "passed"
+      ? []
+      : state === "running"
+        ? ["web-tests", "rust (windows)", "browser (chromium)", "lint"].map((name) =>
+            check(name, "pending"),
+          )
+        : [
+            check("web-tests", "fail", 4),
+            check("lint", "fail", 1),
+            check("rust (windows)", "pending"),
+            check("browser (chromium)", "pass", 5),
+          ];
+  return {
+    pr: {
+      number: 1886,
+      title: "fix(sessions): keep All Sessions open on new session and persist mode",
+      url: "https://github.com/bycoda/bycoda/pull/1886",
+      state: "open",
+    },
+    checks: [...rest, ...passed],
+  };
+})();
 const blameAuthors = [
   "Bahar Kaya-Yıldırım (contractor, platform infrastructure)",
   "Deniz Yılmaz",
@@ -406,7 +446,9 @@ Object.assign(window, {
       }
       if (command === "git_operation_state") return operation;
       if (command === "git_conflicts") return conflicts.map((f) => f.relative);
-      if (command === "git_pr_status") return null;
+      if (command === "git_pr_status") return prFixture ? prFixture.pr : null;
+      if (command === "git_github_pr_checks" && prFixture)
+        return { headOid: commits[0].sha, checks: prFixture.checks };
       if (command === "git_head_message") return "Improve workspace navigation";
       if (command === "git_tags" || command === "stat_files") return [];
       if (command === "plugin:dialog|ask" || command === "plugin:dialog|confirm") return true;
@@ -482,10 +524,11 @@ function CheckoutsFixture() {
     </div>
   );
 }
+const queryClient = new QueryClient();
 const root = createRoot(document.getElementById("root")!);
 const renderFixture = () =>
   root.render(
-    <>
+    <QueryClientProvider client={queryClient}>
       {/* Git confirmations render in the shared in-app dialog; the platform fallback is not available here. */}
       <AppConfirmHost />
       <div
@@ -583,7 +626,7 @@ const renderFixture = () =>
           />
         )}
       </div>
-    </>,
+    </QueryClientProvider>,
   );
 Object.assign(window, {
   // Model leaving and returning to the sidebar without navigating the document.
