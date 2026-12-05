@@ -247,7 +247,6 @@ export function WorktreesPage({
           }}
           renderHeader={renderHeader}
           liveSessions={liveSessions}
-          policyCollapsed={!boundary}
           hasWorktreeMatches={(query) =>
             !data ||
             managedStatus !== "ready" ||

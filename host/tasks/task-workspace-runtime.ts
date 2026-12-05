@@ -24,6 +24,7 @@ export interface TaskWorkspaceServices {
   activity: ExecutionActivityReservations;
   removal: WorkspaceRemovalService;
   delivery: BranchDeliveryService;
+  retention?: { onLifecycle(workspaceId: string): Promise<unknown> };
   environmentId: string;
   /** Native owns the consent and supplies its authenticated actor to execute. */
   automaticDelivery?(

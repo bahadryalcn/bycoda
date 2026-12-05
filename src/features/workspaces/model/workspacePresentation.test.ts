@@ -59,6 +59,12 @@ it("counts merged workspaces from the merge and extends them with later activity
       policy,
     ),
   ).toBe(5000);
+  expect(
+    workspaceCleanupDueAt(workspace({ state: "merged", mergedAt: 2000, lastActivityAt: 1000 }), {
+      ...policy,
+      retention: { ...policy.retention, merged: 0 },
+    }),
+  ).toBe(2000);
 });
 
 it("counts finished and abandoned workspaces from their own transition time", () => {

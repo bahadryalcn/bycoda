@@ -52,7 +52,7 @@ export function workspaceCleanupDueAt(
   const state = workspace.state;
   if (state === "active") return undefined;
   const period = policy.retention[state];
-  if (period === "never" || !Number.isFinite(period) || period <= 0) return undefined;
+  if (period === "never" || !Number.isFinite(period) || period < 0) return undefined;
   const transition =
     state === "finished"
       ? workspace.finishedAt

@@ -88,9 +88,9 @@ export function validateWorkspacePolicyOverride(value: WorkspacePolicyOverride):
       if (state === "active" && duration !== "never") invalid("Active work must retain Never.");
       if (
         duration !== "never" &&
-        (typeof duration !== "number" || !Number.isFinite(duration) || duration <= 0)
+        (typeof duration !== "number" || !Number.isFinite(duration) || duration < 0)
       )
-        invalid("Retention periods must be positive finite milliseconds or never.");
+        invalid("Retention periods must be non-negative finite milliseconds or never.");
     }
   }
   if ("disk" in value) {

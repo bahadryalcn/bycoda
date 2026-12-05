@@ -225,7 +225,7 @@ auto-stash, reset, clean or commit somebody else's files.
 
 Workspace lifecycle and directory presence are separate. Default retention is
 Never while active, 14 days for idle unfinished work, 7 days after finishing or
-explicit abandonment, and 24 hours after verified merge. Every configurable
+explicit abandonment, and immediately after verified merge. Every configurable
 period supports Never; pinning disables automatic removal. Inactivity alone does
 not abandon work.
 
