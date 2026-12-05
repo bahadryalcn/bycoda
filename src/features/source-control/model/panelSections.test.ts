@@ -3,17 +3,28 @@ import { parseGitPanelSections } from "./panelSections";
 
 describe("parseGitPanelSections", () => {
   it("shows every section unless explicitly hidden", () => {
-    expect(parseGitPanelSections(null)).toEqual({ stashes: true, graph: true });
-    expect(parseGitPanelSections("not json")).toEqual({ stashes: true, graph: true });
-    expect(parseGitPanelSections("[]")).toEqual({ stashes: true, graph: true });
-    expect(parseGitPanelSections('{"graph":"no"}')).toEqual({ stashes: true, graph: true });
+    const all = { stashes: true, pullRequest: true, graph: true };
+    expect(parseGitPanelSections(null)).toEqual(all);
+    expect(parseGitPanelSections("not json")).toEqual(all);
+    expect(parseGitPanelSections("[]")).toEqual(all);
+    expect(parseGitPanelSections('{"graph":"no"}')).toEqual(all);
   });
 
   it("keeps a hidden section hidden", () => {
-    expect(parseGitPanelSections('{"stashes":false}')).toEqual({ stashes: false, graph: true });
+    expect(parseGitPanelSections('{"stashes":false}')).toEqual({
+      stashes: false,
+      pullRequest: true,
+      graph: true,
+    });
     expect(parseGitPanelSections('{"graph":false,"stashes":true}')).toEqual({
       stashes: true,
+      pullRequest: true,
       graph: false,
+    });
+    expect(parseGitPanelSections('{"pullRequest":false}')).toEqual({
+      stashes: true,
+      pullRequest: false,
+      graph: true,
     });
   });
 });

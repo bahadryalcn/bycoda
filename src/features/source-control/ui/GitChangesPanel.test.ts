@@ -92,6 +92,8 @@ vi.mock("../../files/model/fileWatch", () => ({
   nudgeWatchedFiles: vi.fn(),
 }));
 
+// The pull request's checks section has its own tests; here only the lookups matter.
+vi.mock("./GitPullRequestSection", () => ({ GitPullRequestSection: () => null }));
 vi.mock("../../inbox/model/inboxSelfActivity", () => ({
   recordInboxSelfActivity: vi.fn(),
 }));

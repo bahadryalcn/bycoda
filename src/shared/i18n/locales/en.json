@@ -15805,5 +15805,6 @@
   "The import could not be completed.": "The import could not be completed.",
   "Import error": "Import error",
   "Server scope": "Server scope",
-  "Show all servers": "Show all servers"
+  "Show all servers": "Show all servers",
+  "{p0} checks passed": "{p0} checks passed"
 }

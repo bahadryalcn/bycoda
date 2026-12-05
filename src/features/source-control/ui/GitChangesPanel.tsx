@@ -754,6 +754,7 @@ export function GitChangesPanel({
           selectedSha={selectedSha}
           onOpenCommit={onOpenCommit}
           paneRef={paneRef}
+          pullRequestBranch={index.remote ? (index.branch ?? undefined) : undefined}
         />
       ) : null}
     </div>
