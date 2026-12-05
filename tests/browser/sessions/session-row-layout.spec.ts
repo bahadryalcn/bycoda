@@ -152,7 +152,8 @@ for (const [theme, width] of ["dark", "light"].flatMap((theme) =>
     // The machine is marked by the connection dot on the logo; the server icon moved to the tooltip.
     await expect(project.getByRole("img", { name: "Not connected" })).toBeVisible();
     const session = page.locator('[data-session-card="row-multi"]');
-    await expect(session.locator("[data-session-row-project]")).toHaveCount(0);
+    // All sessions opens ungrouped, so the row leads with its project line.
+    await expect(session.locator("[data-session-row-project]")).toHaveText(/^bycoda/);
     await expect(session.locator("[data-session-row-model]")).toBeVisible();
     const marker = session.getByRole("img", { name: "On another machine" });
     const directory = path.resolve("temp/verification/project-row-tooltip");
@@ -802,7 +803,8 @@ for (const light of [false, true]) {
       const demo = page.locator('[data-session-card="row-demo"]');
       await expect(demo).toBeVisible();
       await expect(demo).toHaveAttribute("data-ground");
-      await expect(page.locator('[data-session-card="row-old"]')).toHaveCount(0);
+      // All sessions opens across all time, so the older conversation is listed too.
+      await expect(page.locator('[data-session-card="row-old"]')).toBeVisible();
       const main = page.locator('[data-session-card="row-multi"]');
       await expect(main).toBeVisible();
       await expect(main).toHaveAttribute("data-ground");
@@ -1677,7 +1679,8 @@ for (const theme of ["light", "dark"]) {
           animations: "disabled",
         });
 
-      await expect(rows.first()).toHaveAttribute("data-session-card", "row-demo");
+      // All sessions opens ungrouped and newest first.
+      await expect(rows.first()).toHaveAttribute("data-session-card", "row-multi");
       const openTool = async (name: string) => {
         const button = page.getByRole("button", { name, exact: true });
         if (await button.isVisible()) await button.click();
@@ -1711,15 +1714,18 @@ for (const theme of ["light", "dark"]) {
       await expect(page.getByRole("menuitemradio", { name: "Newest first" })).toBeChecked();
       await screenshot("state-sort");
       await page.getByRole("menuitemradio", { name: "Oldest first" }).click();
-      await expect(rows.first()).toHaveAttribute("data-session-card", "row-long");
+      // The all-time list now ends with the nine-day-old conversation.
+      await expect(rows.first()).toHaveAttribute("data-session-card", "row-old");
       await menu.getByRole("menuitemradio", { name: "No grouping" }).click();
       await expect(list.getByRole("heading")).toHaveCount(0);
-      await expect(rows.first()).toHaveAttribute("data-session-card", "row-long");
-      await expect(rows.last()).toHaveAttribute("data-session-card", "row-demo");
+      await expect(rows.first()).toHaveAttribute("data-session-card", "row-old");
+      await expect(rows.last()).toHaveAttribute("data-session-card", "row-working");
       await heading.click();
       await expect(menu).toBeHidden();
       await rows.last().locator("[data-session-select]").click();
-      await expect(page.getByRole("status", { name: "Selected session" })).toHaveText("row-demo");
+      await expect(page.getByRole("status", { name: "Selected session" })).toHaveText(
+        "row-working",
+      );
     });
 
     test(`global Last sessions row actions ${theme} ${width}`, async ({ page }) => {

@@ -7,6 +7,7 @@ import { Sidebar } from "./Sidebar";
 import { rememberRemoteProject } from "../../features/connections/model/remoteProjects";
 import { refreshRemoteProjectSessions } from "../../features/connections/model/connections";
 import { LOADING_DELAY_MS } from "../../shared/hooks/useDelayedVisible";
+import { FAILURE_GRACE_MS } from "../../shared/ui/reportFailure";
 import {
   setWorktreeFocus,
   type WorktreeFocus,
@@ -163,6 +164,11 @@ it("says the machine did not answer instead of loading forever", async () => {
   await act(async () => refuse(new Error("ssh: connect timed out")));
   await act(async () => {});
   expect(document.body.textContent).not.toContain("Loading sessions");
+  // A problem that clears within the quiet window never flashes a warning.
+  expect(document.body.textContent).not.toContain("Couldn’t refresh sessions from MacBook");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, FAILURE_GRACE_MS + 200));
+  });
   expect(document.body.textContent).toContain("Couldn’t refresh sessions from MacBook");
   expect(document.body.textContent).toContain("ssh: connect timed out");
   expect(document.body.querySelector('[data-remote-data-state="error"]')).not.toBeNull();
@@ -232,6 +238,11 @@ it("labels cached rows as unverified while the initial owner read is pending", a
   await renderRemoteProject();
   expect(document.body.textContent).toContain("Current conversation");
   expect(document.body.querySelector('[data-remote-data-state="refreshing"]')).not.toBeNull();
+  // The unverified-preview notice waits for the quiet window so a quick verification never flashes it.
+  expect(document.body.textContent).not.toContain("Showing last loaded data");
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, FAILURE_GRACE_MS + 200));
+  });
   expect(document.body.textContent).toContain("Showing last loaded data");
   await act(async () => answer([freshSession]));
   expect(document.body.querySelector('[data-remote-data-state="ready"]')).not.toBeNull();

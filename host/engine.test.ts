@@ -4403,9 +4403,10 @@ describe("handoff context capacity", () => {
     expect(turns[0].input.skillPolicy).toEqual(policy);
     const instructions = turns[0].input.runtimeInstructions!;
     expect(instructions.match(/Disabled skill names:/g)).toHaveLength(1);
-    expect(instructions.match(/Disabled skill paths:/g)).toHaveLength(1);
     expect(instructions).toContain("disabled-skill-199");
-    expect(instructions).toContain("C:/skills/disabled-199/SKILL.md");
+    // Codex enforces disabled paths natively, so they are not repeated in the instructions.
+    expect(instructions).not.toContain("Disabled skill paths:");
+    expect(instructions).not.toContain("C:/skills/disabled-199/SKILL.md");
     const session = (await store.session(id)).session;
     expect(session.blocks.some((block) => block.notice === "info")).toBe(true);
     expect(session.blocks.find((block) => block.id === "machine-policy-budget")?.text).toBe(

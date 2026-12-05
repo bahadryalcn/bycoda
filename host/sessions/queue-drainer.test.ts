@@ -221,7 +221,7 @@ it("gives up on the claim of a sender that is gone and never sends that row agai
   const { world, queues, drainer, enqueue } = setup();
   const owned = await enqueue("chat", "desktop:a");
   await queues.claim("chat", "a", "desktop:a", owned.revision);
-  await vi.advanceTimersByTimeAsync(QUEUE_LEASE_TTL_MS + 5);
+  await advance(queues, QUEUE_LEASE_TTL_MS + 5);
   drainer.kick("chat");
   await settle();
   expect(world.sent).toEqual([]);

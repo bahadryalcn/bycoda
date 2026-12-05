@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { errorText } from "../../../shared/lib/errors";
 import { remoteRequest } from "../../connections/model/connections";
 import type { RemoteMachine } from "../../connections/model/protocol";
 import { classifyCommandFailure } from "../../connections/public/connections";
@@ -55,7 +56,7 @@ export async function installRecommendedSkill(
         requestId: request.requestId,
         skillId: request.skillId,
         status: "failed",
-        error: error instanceof Error ? error.message : String(error),
+        error: errorText(error),
       };
     }
     // Transport failure can occur after publication. A read resolves that ambiguity.

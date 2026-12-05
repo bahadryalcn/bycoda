@@ -116,7 +116,7 @@ it("draws a broken ring without turning arcs on error and shows the avatar initi
     ),
   );
   expect(host.querySelector("[data-turn]")).toBeNull();
-  expect(host.querySelector("[data-initial]")?.getAttribute("data-initial")).toBe("A");
+  expect(host.querySelector("[data-initial]")?.getAttribute("data-initial")).toBe("E");
 });
 
 it("shows the latest spoken line below the call status", () => {

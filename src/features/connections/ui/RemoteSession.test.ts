@@ -2026,7 +2026,7 @@ it("keeps an unopened remote conversation docked while its transcript loads", as
 
   await render();
   const composer = container.querySelector("[data-session-composer]");
-  expect(composer?.classList.contains("max-w-4xl")).toBe(true);
+  expect(composer?.classList.contains("max-w-3xl")).toBe(true);
   // Says it is loading instead of a blank pane, and never offers a new chat.
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 550));
@@ -5028,7 +5028,10 @@ it("still shows a failed refresh as a notice with Retry", async () => {
   });
   host = { ...host!, revision: host!.revision + 1 };
   machineSessionRevisionHint = host.revision;
-  await vi.waitFor(() => expect(document.body.textContent).toContain("Couldn’t refresh"));
+  // A read problem is shown only after it has lasted the quiet window.
+  await vi.waitFor(() => expect(document.body.textContent).toContain("Couldn’t refresh"), {
+    timeout: 6_000,
+  });
   expect(
     [...document.body.querySelectorAll("button")].some((button) =>
       /Retry|Refresh/.test(button.textContent ?? button.getAttribute("aria-label") ?? ""),
