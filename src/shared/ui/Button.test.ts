@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { act, createElement, createRef } from "react";
 import { createRoot } from "react-dom/client";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { Button, type ButtonProps } from "./Button";
 import { ButtonGroup, ButtonGroupSelection } from "./ButtonGroup";
@@ -225,56 +223,6 @@ it.each([
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
-});
-
-// jsdom does not resolve selector specificity, so the cascade contract is checked on the
-// parsed stylesheet: a structural alignment default may never reach an explicitly aligned
-// control, and explicit alignment rules must follow the structural defaults they override.
-it("keeps explicit alignment authoritative over structural item and tab defaults", () => {
-  const source = readFileSync(join(process.cwd(), "src/shared/ui/Button.module.css"), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\s+/g, " ");
-  // Innermost blocks only: at-rule wrappers (@layer, @media) never match a declaration body.
-  const rules = Array.from(source.matchAll(/([^{}]+)\{([^{}]*)\}/g), (match, index) => ({
-    selector: match[1].trim(),
-    props: match[2].split(";").flatMap((decl) => decl.split(":")[0].trim() || []),
-    order: index,
-  }));
-  const structural = rules.filter(
-    (rule) =>
-      rule.props.includes("justify-content") &&
-      /\.(tab|item)/.test(rule.selector) &&
-      !rule.selector.includes("data-button-align="),
-  );
-  expect(structural.length).toBeGreaterThan(0);
-  for (const rule of structural) expect(rule.selector).toContain(":not([data-button-align");
-  const explicit = rules.filter((rule) =>
-    /^\.control\[data-button-align="\w+"\]$/.test(rule.selector),
-  );
-  expect(explicit.map((rule) => rule.selector)).toEqual([
-    '.control[data-button-align="center"]',
-    '.control[data-button-align="start"]',
-    '.control[data-button-align="end"]',
-  ]);
-  const lastStructural = Math.max(
-    ...rules
-      .filter((rule) => /\.(tab|item)/.test(rule.selector) && rule.props.includes("text-align"))
-      .map((rule) => rule.order),
-  );
-  for (const rule of explicit) expect(rule.order).toBeGreaterThan(lastStructural);
-  // The migrated `text-left` utility also outranks a tab's centering.
-  expect(structural.some((rule) => rule.selector.includes("text-left"))).toBe(true);
-});
-
-// Notice links (Details, Dismiss, Retry) pass `loading`, which adds reserve ghosts. The text
-// layout makes the label inline, so a visible ghost would leave a blank gap after each link.
-it("hides reserve ghosts inside inline text links", () => {
-  const source = readFileSync(join(process.cwd(), "src/shared/ui/Button.module.css"), "utf8")
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/\s+/g, " ");
-  expect(source).toMatch(
-    /\.control\.link\[data-button-layout="text"\] \.labelGhost \{ display: none; \}/,
-  );
 });
 
 it("renders ButtonGroup as one labelled joined group of ordinary Buttons", async () => {

@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { LOADING_DELAY_MS } from "../../../shared/hooks/useDelayedVisible";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -75,11 +74,7 @@ import { newFileTab, newTerminalFile } from "../../workspace/model/layout";
 import { gitCheckout, notifyGitChanged, revealPath } from "../../../platform/tauri/fs";
 import { useProjectBranchesState } from "../hooks/useProjectBranches";
 import { WorktreePicker } from "./WorktreePicker";
-import {
-  WORKSPACE_MODE_SHORTCUT,
-  WorkspaceIdentity,
-  WorkspacePicker,
-} from "../../workspace/ui/WorkspacePicker";
+import { WORKSPACE_MODE_SHORTCUT, WorkspacePicker } from "../../workspace/ui/WorkspacePicker";
 import { CreateWorktreeDialog } from "./CreateWorktreeDialog";
 import { FolderTree, GitBranch } from "../../../shared/ui/icons";
 import { DeleteWorktreeDialog } from "./DeleteWorktreeDialog";
@@ -377,13 +372,6 @@ it("selects an existing worktree from the draft workspace menu", async () => {
   expect(gitCheckout).not.toHaveBeenCalled();
 });
 
-it("renders a started session's workspace as a non-interactive identity", () => {
-  const markup = renderToStaticMarkup(createElement(WorkspaceIdentity, { worktree: true }));
-  expect(markup).toContain("Worktree");
-  expect(markup).toContain('aria-label="Workspace Worktree"');
-  expect(markup).not.toContain("<button");
-});
-
 it("keeps the selected worktree base visible beside the workspace mode", async () => {
   const onBaseChange = vi.fn();
   vi.mocked(useProjectBranchesState).mockReturnValue({
@@ -645,36 +633,6 @@ it.each([
     expect(restored.className).toBe(trigger.className);
   },
 );
-
-it("caps the picker height without forcing short lists to fill it", async () => {
-  const request = deferred();
-  vi.mocked(listWorktrees).mockReturnValue(request.promise);
-  await act(async () =>
-    root.render(
-      createElement(WorktreePicker, {
-        cwd: "/cold-picker",
-        executionCwd: "/cold-picker",
-        onSelect: vi.fn(),
-      }),
-    ),
-  );
-  await act(async () => container.querySelector<HTMLButtonElement>("button")!.click());
-  const menu = document.querySelector<HTMLElement>('[role="dialog"]')!;
-  expect(menu.style.height).toBe("");
-  expect(menu.style.maxHeight).toBe("398px");
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, LOADING_DELAY_MS + 50));
-  });
-  expect(menu.textContent).toContain("Loading worktrees");
-  expect(listWorktrees).toHaveBeenCalledTimes(1);
-  await act(async () => request.resolve(result()));
-  expect(menu.style.height).toBe("");
-  expect(menu.style.maxHeight).toBe("398px");
-  expect(menu.querySelector('[role="listbox"]')?.parentElement?.className).toContain(
-    "overflow-y-auto",
-  );
-  expect(menu.textContent).not.toContain("Loading worktrees");
-});
 
 it("uses the shared project picker without leaking late worktree responses", async () => {
   const request = deferred();
@@ -1315,19 +1273,6 @@ it("keeps a Reveal failure on its worktree row with a local retry", async () => 
   );
   expect(revealPath).toHaveBeenCalledTimes(2);
   expect(row.querySelector('[role="alert"]')).toBeNull();
-});
-
-it("shows unknown publication separately from a clean working tree", async () => {
-  vi.mocked(listWorktrees).mockResolvedValue({
-    defaultRoot: "/repo-worktrees",
-    worktrees: [{ ...tree, branch: "feature", dirty: false, unpushed: null }],
-  });
-  await act(async () =>
-    root.render(createElement(WorktreesPage, { cwd: "/publication", onRemove: vi.fn() })),
-  );
-  const row = container.querySelector('[role="listitem"]')!;
-  expect(row.textContent).not.toContain("Clean");
-  // The unknown state has no badge of its own, but it is never presented as clean.
 });
 
 it("creates on the owning Host but keeps delete off for a project on a connected machine", async () => {

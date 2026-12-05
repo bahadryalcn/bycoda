@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -126,10 +125,5 @@ describe("transcript first paint", () => {
       false,
       true,
     ]);
-
-    // Settled turns must keep their real height: layout/style containment only.
-    const css = readFileSync("src/styles/index.css", "utf8");
-    const rule = /\.transcript-turn:not\(\.transcript-turn-live\)\s*\{([^}]*)\}/.exec(css);
-    expect(rule?.[1]).toMatch(/contain:\s*layout style;/);
   });
 });

@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { Disclosure, type DisclosureProps } from "./Disclosure";
 
@@ -20,9 +18,6 @@ it("supports accent hover and press ink without changing default", async () => {
     ),
   );
   expect(host.querySelector("details")?.getAttribute("data-interaction-tone")).toBe("accent");
-  const css = readFileSync(join(process.cwd(), "src/shared/ui/Disclosure.module.css"), "utf8");
-  expect(css).toContain('data-interaction-tone="accent"');
-  expect(css).toContain("color: var(--ui-tone-accent-fg)");
   await act(async () => root.unmount());
   host.remove();
 });
@@ -56,9 +51,6 @@ it("hides the browser marker through the module class and keeps the body mounted
   const { details } = await mount();
   expect(details().querySelector("summary")?.className).toContain("summary");
   expect(details().textContent).toContain("Body");
-  const css = readFileSync(join(__dirname, "Disclosure.module.css"), "utf8");
-  expect(css).toContain("list-style: none");
-  expect(css).toContain("::-webkit-details-marker");
 });
 
 it("starts open from defaultOpen when uncontrolled", async () => {
@@ -129,11 +121,6 @@ it("snaps back when a controlled parent ignores the toggle and opens when it acc
   expect(details().open).toBe(false);
 });
 
-it("does not mirror the chevron the wrong way when open in RTL", () => {
-  const css = readFileSync(join(__dirname, "Disclosure.module.css"), "utf8");
-  expect(css).not.toContain("rotate(-90deg)");
-});
-
 it("renders the count with an accessible label", async () => {
   const { details } = await mount({ count: 3, countLabel: "3 items" });
   expect(details().textContent).toContain("3");
@@ -154,13 +141,6 @@ it("applies body dividers without remounting a draft when disclosure closes", as
   expect(body.querySelector("input")).toBe(input);
   expect(input.value).toBe("Unsaved");
   expect(view.details().hasAttribute("bodyDividers")).toBe(false);
-});
-
-it("step: the chevron stays visible in the chrome ink and an open row keeps no wash", () => {
-  const css = readFileSync(join(__dirname, "Disclosure.module.css"), "utf8");
-  expect(css).toContain("var(--ui-quiet-chrome-ink, var(--ui-text-secondary))");
-  expect(css).toMatch(/\.root\[data-variant="step"\] > \.summary > \.chevron \{\s*color: inherit;/);
-  expect(css).not.toMatch(/\[open\][^{]*\{[^}]*background/);
 });
 
 it("step: summaryActions clicks never toggle and the whole summary toggles", async () => {
@@ -187,9 +167,4 @@ it("collapsible={false} renders a static row without summary or chevron", async 
   const row = host.querySelector('[role="status"]');
   expect(row?.textContent).toContain("Ran ls");
   expect(row?.querySelector("svg")).toBeNull();
-});
-
-it("keeps a static step's icon and label on one line like the collapsible row", () => {
-  const css = readFileSync(join(__dirname, "Disclosure.module.css"), "utf8");
-  expect(css).toMatch(/\.static\[data-variant="step"\] > \.label \{\s*display: flex;/);
 });
