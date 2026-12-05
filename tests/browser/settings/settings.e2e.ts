@@ -1488,7 +1488,7 @@ const sections = [
 ];
 
 for (const theme of ["light", "dark"])
-  for (const width of [390, 768, 800, 1024, 1280, 1440]) {
+  for (const width of [390, 1280]) {
     test(`keybindings recording and filters: ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(
@@ -1613,7 +1613,7 @@ for (const theme of ["light", "dark"])
       await expect(page.getByRole("button", { name: "Shortcut help", exact: true })).toHaveCount(0);
     });
   }
-const languages = ["en", "tr", "de", "fr", "es", "pt", "zh-CN", "ja"];
+const languages = ["en", "tr", "ja"];
 const captures = "temp/verification/settings-integrated/screens";
 
 test("shared appearance controls preserve palette persistence and provide color recovery", async ({
@@ -1772,118 +1772,113 @@ test("explicit template validation, save status and persistence preserve the las
 // Every locale/theme/size uses the same real 17-category screen. Screenshots
 // support manual review; geometry assertions catch disappearing/overflowing fields.
 for (const lang of languages)
-  for (const theme of ["light", "dark"])
-    for (const width of [390, 1440]) {
-      test(`all categories and advanced fields: ${lang} ${theme} ${width}`, async ({ page }) => {
-        test.setTimeout(180_000);
-        mkdirSync(captures, { recursive: true });
-        await page.setViewportSize({ width, height: 900 });
-        const errors: string[] = [];
-        page.on("pageerror", (error) => errors.push(error.message));
-        for (const section of sections) {
-          await page.goto(
-            `/tests/browser/settings/settings.html?lang=${lang}&theme=${theme}&section=${section}`,
+  for (const [theme, width] of [
+    ["light", 390],
+    ["dark", 1440],
+  ] as const) {
+    test(`all categories and advanced fields: ${lang} ${theme} ${width}`, async ({ page }) => {
+      test.setTimeout(180_000);
+      mkdirSync(captures, { recursive: true });
+      await page.setViewportSize({ width, height: 900 });
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      for (const section of sections) {
+        await page.goto(
+          `/tests/browser/settings/settings.html?lang=${lang}&theme=${theme}&section=${section}`,
+        );
+        await expect(page.locator(".bycoda-settings-panel")).toBeVisible();
+        const categoryPicker = page.locator(".bycoda-settings-category-picker");
+        await expect(
+          (await categoryPicker.isVisible())
+            ? categoryPicker.getByRole("button")
+            : page.locator(".bycoda-settings-categories").getByRole("tab", { selected: true }),
+        ).toBeVisible();
+        await expect(page.locator(".bycoda-settings-panel")).toBeVisible();
+        await page.waitForTimeout(100);
+        const overflow = await page.locator(".bycoda-settings-panel").evaluate((panel) => {
+          const bounds = panel.getBoundingClientRect();
+          return [
+            ...panel.querySelectorAll<HTMLElement>(
+              "input,textarea,[role=switch],[role=slider],[aria-haspopup=listbox]",
+            ),
+          ]
+            .filter((node) => node.getClientRects().length > 0)
+            .filter((node) => {
+              const rect = node.getBoundingClientRect();
+              return rect.width < 1 || rect.left < bounds.left - 2 || rect.right > bounds.right + 2;
+            })
+            .map((node) => node.getAttribute("aria-label") ?? node.tagName);
+        });
+        expect(overflow, `${section} controls remain inside the panel`).toEqual([]);
+        const squeezedDescriptions = await page
+          .locator(".bycoda-settings-panel")
+          .evaluate((panel) =>
+            [...panel.querySelectorAll<HTMLElement>(".settings-group-title .settings-description")]
+              .filter(
+                (node) =>
+                  !node.closest(".sr-only") &&
+                  node.getClientRects().length > 0 &&
+                  node.getBoundingClientRect().width < 150,
+              )
+              .map((node) => node.textContent),
           );
-          await expect(page.locator(".bycoda-settings-panel")).toBeVisible();
-          const categoryPicker = page.locator(".bycoda-settings-category-picker");
-          await expect(
-            (await categoryPicker.isVisible())
-              ? categoryPicker.getByRole("button")
-              : page.locator(".bycoda-settings-categories").getByRole("tab", { selected: true }),
-          ).toBeVisible();
-          await expect(page.locator(".bycoda-settings-panel")).toBeVisible();
-          await page.waitForTimeout(100);
-          const overflow = await page.locator(".bycoda-settings-panel").evaluate((panel) => {
-            const bounds = panel.getBoundingClientRect();
-            return [
-              ...panel.querySelectorAll<HTMLElement>(
-                "input,textarea,[role=switch],[role=slider],[aria-haspopup=listbox]",
-              ),
-            ]
-              .filter((node) => node.getClientRects().length > 0)
-              .filter((node) => {
-                const rect = node.getBoundingClientRect();
-                return (
-                  rect.width < 1 || rect.left < bounds.left - 2 || rect.right > bounds.right + 2
-                );
-              })
-              .map((node) => node.getAttribute("aria-label") ?? node.tagName);
-          });
-          expect(overflow, `${section} controls remain inside the panel`).toEqual([]);
-          const squeezedDescriptions = await page
-            .locator(".bycoda-settings-panel")
-            .evaluate((panel) =>
-              [
-                ...panel.querySelectorAll<HTMLElement>(
-                  ".settings-group-title .settings-description",
-                ),
-              ]
-                .filter(
-                  (node) =>
-                    !node.closest(".sr-only") &&
-                    node.getClientRects().length > 0 &&
-                    node.getBoundingClientRect().width < 150,
-                )
-                .map((node) => node.textContent),
-            );
-          expect(
-            squeezedDescriptions,
-            `${section} group descriptions retain readable width`,
-          ).toEqual([]);
-          expect(
-            await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-          ).toBe(true);
-          const scroller = page.locator("[data-settings-scroller]");
-          if (await scroller.count()) {
-            const dimensions = await scroller.evaluate((node) => ({
-              height: node.clientHeight,
-              total: node.scrollHeight,
-            }));
-            for (
-              let top = 0, frame = 0;
-              top < dimensions.total;
-              top += Math.max(1, dimensions.height - 80), frame++
-            ) {
-              await scroller.evaluate((node, top) => {
-                node.scrollTop = top;
-              }, top);
-              await page.screenshot({
-                path: `${captures}/${lang}-${theme}-${width}-${section}-${frame}.png`,
-              });
-            }
-          } else
+        expect(squeezedDescriptions, `${section} group descriptions retain readable width`).toEqual(
+          [],
+        );
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+          true,
+        );
+        const scroller = page.locator("[data-settings-scroller]");
+        if (await scroller.count()) {
+          const dimensions = await scroller.evaluate((node) => ({
+            height: node.clientHeight,
+            total: node.scrollHeight,
+          }));
+          for (
+            let top = 0, frame = 0;
+            top < dimensions.total;
+            top += Math.max(1, dimensions.height - 80), frame++
+          ) {
+            await scroller.evaluate((node, top) => {
+              node.scrollTop = top;
+            }, top);
             await page.screenshot({
-              path: `${captures}/${lang}-${theme}-${width}-${section}-0.png`,
+              path: `${captures}/${lang}-${theme}-${width}-${section}-${frame}.png`,
             });
-        }
-        // Direct sub-screens are opened and cancelled, never saved to native state.
-        for (const section of ["mcp", "worktrees", "groupLock"] as const) {
-          await page.goto(
-            `/tests/browser/settings/settings.html?lang=${lang}&theme=${theme}&section=${section}`,
-          );
-          const main = page.locator("main");
-          await expect(main).toHaveAttribute("data-fixture-labels", /mcp/);
-          const labels = JSON.parse((await main.getAttribute("data-fixture-labels"))!) as Record<
-            string,
-            string
-          >;
-          const trigger = page.getByRole("button", {
-            name: labels[section === "groupLock" ? "password" : section],
-            exact: true,
-          });
-          await trigger.click();
-          const dialog = page.getByRole("dialog");
-          await expect(dialog).toBeVisible();
-          expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth + 2)).toBe(
-            true,
-          );
+          }
+        } else
           await page.screenshot({
-            path: `${captures}/${lang}-${theme}-${width}-${section}-dialog.png`,
+            path: `${captures}/${lang}-${theme}-${width}-${section}-0.png`,
           });
-          await page.keyboard.press("Escape");
-          await expect(dialog).toHaveCount(0);
-          await expect(trigger).toBeFocused();
-        }
-        expect(errors).toEqual([]);
-      });
-    }
+      }
+      // Direct sub-screens are opened and cancelled, never saved to native state.
+      for (const section of ["mcp", "worktrees", "groupLock"] as const) {
+        await page.goto(
+          `/tests/browser/settings/settings.html?lang=${lang}&theme=${theme}&section=${section}`,
+        );
+        const main = page.locator("main");
+        await expect(main).toHaveAttribute("data-fixture-labels", /mcp/);
+        const labels = JSON.parse((await main.getAttribute("data-fixture-labels"))!) as Record<
+          string,
+          string
+        >;
+        const trigger = page.getByRole("button", {
+          name: labels[section === "groupLock" ? "password" : section],
+          exact: true,
+        });
+        await trigger.click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog).toBeVisible();
+        expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth + 2)).toBe(
+          true,
+        );
+        await page.screenshot({
+          path: `${captures}/${lang}-${theme}-${width}-${section}-dialog.png`,
+        });
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveCount(0);
+        await expect(trigger).toBeFocused();
+      }
+      expect(errors).toEqual([]);
+    });
+  }

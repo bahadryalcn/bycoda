@@ -13,7 +13,6 @@ export default defineConfig({
         "tests/browser/source-control/worktrees.html",
         "tests/browser/workspace/workspace-creation.html",
         "tests/browser/workspace/workspace-actions.html",
-        "tests/browser/app-shell/build-identity.html",
       ],
     },
   },

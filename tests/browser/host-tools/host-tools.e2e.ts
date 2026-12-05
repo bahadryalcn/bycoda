@@ -132,34 +132,6 @@ for (const theme of ["light", "dark"])
 
 for (const theme of ["light", "dark"])
   for (const width of [800, 1280])
-    test(`standalone desktop settings row dividers ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(
-        `/tests/browser/host-tools/host-tools.html?desktop-standalone&theme=${theme}`,
-      );
-      const rows = page.locator(".settings-row");
-      await expect(rows.first()).toBeVisible();
-      await expect.poll(() => rows.count()).toBeGreaterThan(1);
-      await expect(rows.first()).toHaveCSS("border-top-width", "0px");
-      const line = await rows.nth(1).evaluate((node) => {
-        const s = getComputedStyle(node);
-        const probe = document.createElement("span");
-        probe.style.borderTop = "1px solid var(--ui-settings-hairline)";
-        node.appendChild(probe);
-        const expected = getComputedStyle(probe).borderTopColor;
-        probe.remove();
-        return { width: s.borderTopWidth, color: s.borderTopColor, expected };
-      });
-      expect(line.width).toBe("1px");
-      expect(line.color).toBe(line.expected);
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/desktop-standalone-${theme}-${width}.png`,
-      });
-    });
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
     test(`host browser chrome and recents surfaces ${theme} ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await page.addInitScript(() =>

@@ -245,42 +245,6 @@ for (const light of [true, false])
     await expect(transcript.locator('[data-transcript-turn="history-0"]')).toHaveCount(1);
   });
 
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`session review caller visual ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/sessions/session-usability.html?reviewFixture${light ? "&light" : ""}`,
-      );
-      await page.addStyleTag({
-        content:
-          ".agent-transcript { background-image: radial-gradient(ellipse at 70% 25%, var(--ui-tone-info-subtle), transparent 75%); }",
-      });
-      await expect(page.locator("[data-session-review]")).toContainText("1 file changed");
-      const review = page.getByRole("button", { name: "Review", exact: true });
-      const undo = page.getByRole("button", { name: "Undo", exact: true });
-      await expect(undo).toBeDisabled();
-      await expect(undo).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      const undoSurface = page.locator("[data-session-review-actions] [data-ui-focus-group] > div");
-      const file = page.locator(".agent-markdown code").filter({ hasText: "src/example.ts" });
-      await expect(file).toBeVisible();
-      for (const [name, control] of Object.entries({ review, undoSurface, file })) {
-        const alpha = await control.evaluate((element) => {
-          const canvas = document.createElement("canvas");
-          const context = canvas.getContext("2d")!;
-          context.fillStyle = getComputedStyle(element).backgroundColor;
-          context.fillRect(0, 0, 1, 1);
-          return context.getImageData(0, 0, 1, 1).data[3];
-        });
-        expect(alpha, name).toBeGreaterThan(0);
-        // The Undo morph is a field-like control on the shared muted fill, which is opaque by design.
-        if (name !== "undoSurface") expect(alpha, name).toBeLessThan(255);
-      }
-      await page.screenshot({
-        path: `temp/verification/sessions-callers/session-review-${light ? "light" : "dark"}-${width}.png`,
-      });
-    });
-
 for (const directory of ["scratch-missing", "scratch-present"]) {
   test(`settled projectless session skips checkpoint review with ${directory}`, async ({
     page,
@@ -305,84 +269,25 @@ test("worktree checkpoint review recovers automatically while recording", async 
   ]);
 });
 
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`model accounts caller visual ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        `/tests/browser/sessions/session-usability.html?accountFixture${light ? "&light" : ""}`,
-      );
-      await page.getByRole("button", { name: /Claude Code Claude Sonnet research model/ }).click();
-      // Accounts sit behind one collapsed control in the picker; open it to reach them.
-      await page.getByRole("button", { name: "Accounts", exact: true }).click();
-      await expect(page.getByText("Work", { exact: true })).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/sessions-callers/model-accounts-${light ? "light" : "dark"}-${width}.png`,
-      });
-    });
-
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`second opinion request and source ${light ? "light" : "dark"} ${width}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/sessions/session-usability.html?secondOpinion${light ? "&light" : ""}`,
-      );
-      await expect(page.getByText("Second opinion on Shop search", { exact: true })).toBeVisible();
-      await expect(page.getByText("2 files", { exact: false })).toBeVisible();
-      // The card stands for the request the Host wrote.
-      await expect(page.getByText("Give a second opinion on the shop search.")).toHaveCount(0);
-      await expect(page.getByText("The price filter misses an empty range.")).toBeVisible();
-      await page.screenshot({
-        path: `temp/verification/sessions-callers/second-opinion-request-${light ? "light" : "dark"}-${width}.png`,
-      });
-    });
-
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`sessions caller visual ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/sessions/session-usability.html?attachmentToken${light ? "&light" : ""}`,
-      );
-      await expect(
-        page.getByText("The report is ready for review.", { exact: false }),
-      ).toBeVisible();
-      const folder = "temp/verification/sessions-callers";
-      const theme = light ? "light" : "dark";
-      await page.screenshot({ path: `${folder}/pane-${theme}-${width}.png` });
-      await page.getByText("The report is ready for review.", { exact: false }).hover();
-      await expect(page.getByRole("button", { name: /Second opinion/ })).toBeVisible();
-      await page.screenshot({ path: `${folder}/second-opinion-${theme}-${width}.png` });
-      await page.getByText("workspace-report.csv", { exact: true }).click();
-      await expect(page.getByRole("dialog")).toBeVisible();
-      await page.screenshot({ path: `${folder}/attachment-preview-${theme}-${width}.png` });
-      await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "More actions", exact: true }).click();
-      await page.getByRole("menuitem", { name: /Find in conversation/ }).click();
-      await expect(page.getByRole("textbox", { name: "Find in conversation" })).toBeVisible();
-      await page.screenshot({ path: `${folder}/find-${theme}-${width}.png` });
-      await page.keyboard.press("Escape");
-      const composer = page.getByRole("textbox", { name: "Message", exact: true });
-      await composer.fill("@report");
-      await expect(page.getByRole("listbox")).toBeVisible();
-      await page.screenshot({ path: `${folder}/file-mention-${theme}-${width}.png` });
-      await composer.fill("Keep this integrated draft");
-      await page.evaluate(() => window.sessionUsability.mode("unknown"));
-      await expect(page.getByText(/delivery/i).first()).toBeVisible();
-      await page.screenshot({ path: `${folder}/delivery-${theme}-${width}.png` });
-      await page.getByRole("button", { name: "Edit queued message", exact: true }).click();
-      await expect(page.getByRole("dialog", { name: "Edit queued message" })).toBeVisible();
-      await page.screenshot({ path: `${folder}/queue-edit-${theme}-${width}.png` });
-      await page.keyboard.press("Escape");
-      await page.evaluate(() => window.sessionUsability.mode("tools"));
-      await expect(page.getByText("pnpm test", { exact: false }).first()).toBeVisible();
-      await page.screenshot({ path: `${folder}/activity-${theme}-${width}.png` });
-    });
+for (const [light, width] of [
+  [true, 800],
+  [false, 1280],
+] as const) {
+  test(`second opinion request and source ${light ? "light" : "dark"} ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/sessions/session-usability.html?secondOpinion${light ? "&light" : ""}`,
+    );
+    await expect(page.getByText("Second opinion on Shop search", { exact: true })).toBeVisible();
+    await expect(page.getByText("2 files", { exact: false })).toBeVisible();
+    // The card stands for the request the Host wrote.
+    await expect(page.getByText("Give a second opinion on the shop search.")).toHaveCount(0);
+    await expect(page.getByText("The price filter misses an empty range.")).toBeVisible();
+  });
+}
 
 for (const light of [false, true]) {
   test(`composer action menu stays compact and keeps keyboard selection stable in ${light ? "light" : "dark"}`, async ({

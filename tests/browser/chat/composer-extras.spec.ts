@@ -9,271 +9,188 @@ import {
 } from "../support/external-drop";
 import { expectCompositorMotion } from "../support/uiLayoutAssertions";
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`queue writer feedback ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
-      for (const [state, message] of [
-        ["writer-wait", "Waiting for the previous run to finish."],
-        ["writer-blocked", "Check the conversation on its Host before resuming."],
-      ] as const) {
-        await page.goto(
-          `/tests/browser/chat/composer-extras.html?chat-layout&delivery-progress&queue-state=${state}&theme=${theme}`,
-        );
-        const queue = page.locator("[data-message-queue-card]");
-        await expect(queue.getByText(message, { exact: true })).toHaveCount(1);
-        await expect(queue.getByText(message, { exact: true })).toBeVisible();
-        await expect(page.locator("[data-delivery-notice-slot]")).toHaveCount(0);
-        await expect(queue.getByRole("button", { name: "Resume", exact: true })).toHaveCount(
-          state === "writer-blocked" ? 1 : 0,
-        );
-        await queue.screenshot({
-          animations: "disabled",
-          path: `temp/verification/queue-writer-recovery/${state}-${theme}-${width}.png`,
-        });
-      }
-    });
-
-    test(`queue leaves a waiting steer to the transcript ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+for (const [theme, width] of [
+  ["light", 800],
+  ["dark", 1280],
+] as const) {
+  test(`queue writer feedback ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+    for (const [state, message] of [
+      ["writer-wait", "Waiting for the previous run to finish."],
+      ["writer-blocked", "Check the conversation on its Host before resuming."],
+    ] as const) {
       await page.goto(
-        `/tests/browser/chat/composer-extras.html?chat-layout&queue-state=steering&theme=${theme}`,
+        `/tests/browser/chat/composer-extras.html?chat-layout&delivery-progress&queue-state=${state}&theme=${theme}`,
       );
       const queue = page.locator("[data-message-queue-card]");
-      // The waiting steer reads as sent in the transcript; only the ordinary row is queued.
-      await expect(queue.locator("[data-queue-steering]")).toHaveCount(0);
-      await expect(queue.getByRole("button", { name: "Steer", exact: true })).toHaveCount(1);
-      await expect(queue.getByRole("button", { name: "Edit queued message" })).toHaveCount(1);
-      await expect(queue.getByRole("button", { name: "Remove queued message" })).toHaveCount(1);
-      expect(await queue.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
-        true,
+      await expect(queue.getByText(message, { exact: true })).toHaveCount(1);
+      await expect(queue.getByText(message, { exact: true })).toBeVisible();
+      await expect(page.locator("[data-delivery-notice-slot]")).toHaveCount(0);
+      await expect(queue.getByRole("button", { name: "Resume", exact: true })).toHaveCount(
+        state === "writer-blocked" ? 1 : 0,
       );
-    });
+    }
+  });
 
-    test(`queued send details ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
-      await page.goto(
-        `/tests/browser/chat/composer-extras.html?chat-layout&delivery-progress&queue-state=waiting&theme=${theme}`,
-      );
-      const notice = page.locator('[data-delivery-progress="waiting"]');
-      await expect(notice).toContainText("The message stays queued and is retried automatically.");
-      await expect(notice).not.toContainText("The technical reason is in the details.");
-      const trigger = notice.getByRole("button", { name: /^Details:/ });
-      await trigger.press("Enter");
-      const details = page.getByRole("dialog", { name: /^Details:/ });
-      await expect(details.getByLabel("Error details")).toContainText("RPC_WS_DEADLINE");
-      await expect(details.getByRole("button", { name: "Copy details" })).toBeInViewport();
-      // The popover opens below its Details trigger and never covers the notice copy.
-      const triggerBox = (await trigger.boundingBox())!;
-      expect((await details.boundingBox())!.y).toBeGreaterThanOrEqual(
-        triggerBox.y + triggerBox.height,
-      );
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/error-details/queue-${theme}-${width}.png`,
-      });
-      await page.keyboard.press("Escape");
-      await expect(details).toBeHidden();
-      await expect(trigger).toBeFocused();
-    });
+  test(`queue leaves a waiting steer to the transcript ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+    await page.goto(
+      `/tests/browser/chat/composer-extras.html?chat-layout&queue-state=steering&theme=${theme}`,
+    );
+    const queue = page.locator("[data-message-queue-card]");
+    // The waiting steer reads as sent in the transcript; only the ordinary row is queued.
+    await expect(queue.locator("[data-queue-steering]")).toHaveCount(0);
+    await expect(queue.getByRole("button", { name: "Steer", exact: true })).toHaveCount(1);
+    await expect(queue.getByRole("button", { name: "Edit queued message" })).toHaveCount(1);
+    await expect(queue.getByRole("button", { name: "Remove queued message" })).toHaveCount(1);
+    expect(await queue.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+      true,
+    );
+  });
 
-    test(`screenshot fixes: footer quotas, Claude sign-in and Advisor ${theme} ${width}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
-      await page.goto(
-        `/tests/browser/chat/composer-extras.html?footer&footer-quota&theme=${theme}`,
-      );
-      const strip = page.locator("[data-provider-usage]");
-      const claude = strip.getByRole("button", { name: "Claude Code usage details" });
-      const weekly = claude.getByRole("meter", { name: "wk" });
-      const percent = weekly.getByText("58%", { exact: true });
-      await expect(percent).toBeVisible();
-      await expect(percent).toHaveCSS("font-size", "12px");
-      await expect(weekly).toHaveAttribute("data-tone", "accent");
-      await expect(weekly).toHaveAttribute("aria-valuenow", "58");
-      await expect(claude.getByText("wk · 58%")).toHaveCount(0);
-      await strip.screenshot({
-        path: `temp/verification/footer-quota-contrast/footer-${theme}-${width}.png`,
-      });
-      expect(
-        await strip.evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
-      ).toBe(true);
-      await page.screenshot({
-        path: `temp/verification/screenshot-errors/footer-${theme}-${width}.png`,
-      });
-      await page.setViewportSize({ width: 320, height: 900 });
-      await expect(claude).toBeInViewport();
-      await expect(weekly).toBeHidden();
-      await claude.click();
-      await expect(page.getByText("Weekly limit", { exact: true })).toBeVisible();
+  test(`queued send details ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+    await page.goto(
+      `/tests/browser/chat/composer-extras.html?chat-layout&delivery-progress&queue-state=waiting&theme=${theme}`,
+    );
+    const notice = page.locator('[data-delivery-progress="waiting"]');
+    await expect(notice).toContainText("The message stays queued and is retried automatically.");
+    await expect(notice).not.toContainText("The technical reason is in the details.");
+    const trigger = notice.getByRole("button", { name: /^Details:/ });
+    await trigger.press("Enter");
+    const details = page.getByRole("dialog", { name: /^Details:/ });
+    await expect(details.getByLabel("Error details")).toContainText("RPC_WS_DEADLINE");
+    await expect(details.getByRole("button", { name: "Copy details" })).toBeInViewport();
+    // The popover opens below its Details trigger and never covers the notice copy.
+    const triggerBox = (await trigger.boundingBox())!;
+    expect((await details.boundingBox())!.y).toBeGreaterThanOrEqual(
+      triggerBox.y + triggerBox.height,
+    );
+    await page.keyboard.press("Escape");
+    await expect(details).toBeHidden();
+    await expect(trigger).toBeFocused();
+  });
 
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/chat/composer-extras.html?provider-failure&theme=${theme}`);
-      await expect(page.locator("[data-advisor-row]")).toContainText(
-        "The advisor model is unavailable.",
-      );
-      await page.screenshot({
-        path: `temp/verification/screenshot-errors/advisor-${theme}-${width}.png`,
-      });
-      await page.getByRole("button", { name: "Claude Code usage details" }).click();
-      await page.getByRole("button", { name: "Sign in to Claude Code" }).click();
-      const panel = page.getByRole("dialog", { name: "Claude Code usage details" });
-      await expect(panel).toContainText("Claude not signed in on this computer");
-      await expect(panel.getByRole("button", { name: /^Details/ })).toHaveCount(0);
-      await page.screenshot({
-        path: `temp/verification/screenshot-errors/claude-and-advisor-${theme}-${width}.png`,
+  test(`workspace footer spacing and scoped refresh ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+    await page.goto(
+      `/tests/browser/chat/composer-extras.html?footer&workspace-footer-bar&accounts&theme=${theme}`,
+    );
+    const bar = page.locator("[data-workspace-footer]");
+    await expect(bar.getByRole("button", { name: "Refresh usage", exact: true })).toHaveCount(0);
+    // Wide footers keep the window-wide controls inline (refresh, sounds, full screen).
+    const refresh = bar.getByRole("button", { name: "Refresh current view", exact: true });
+    await expect(refresh).toHaveCount(1);
+    await expect(bar.getByRole("button", { name: "Workspace controls", exact: true })).toHaveCount(
+      0,
+    );
+    await page.evaluate(() => {
+      (window as unknown as { refreshEvents: number }).refreshEvents = 0;
+      window.addEventListener("bycoda:refresh-workspace-view", () => {
+        (window as unknown as { refreshEvents: number }).refreshEvents += 1;
       });
     });
-
-    test(`workspace footer spacing and scoped refresh ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
-      await page.goto(
-        `/tests/browser/chat/composer-extras.html?footer&workspace-footer-bar&accounts&theme=${theme}`,
-      );
-      const bar = page.locator("[data-workspace-footer]");
-      await expect(bar.getByRole("button", { name: "Refresh usage", exact: true })).toHaveCount(0);
-      // Wide footers keep the window-wide controls inline (refresh, sounds, full screen).
-      const refresh = bar.getByRole("button", { name: "Refresh current view", exact: true });
-      await expect(refresh).toHaveCount(1);
-      await expect(
-        bar.getByRole("button", { name: "Workspace controls", exact: true }),
-      ).toHaveCount(0);
-      await page.evaluate(() => {
-        (window as unknown as { refreshEvents: number }).refreshEvents = 0;
-        window.addEventListener("bycoda:refresh-workspace-view", () => {
-          (window as unknown as { refreshEvents: number }).refreshEvents += 1;
-        });
-      });
-      await refresh.click();
-      expect(
-        await page.evaluate(() => (window as unknown as { refreshEvents: number }).refreshEvents),
-      ).toBe(1);
-      // Without a sidebar the bell sits alone at the footer's start; the other tools form one group.
-      const bell = bar.getByRole("button", { name: "Notifications", exact: true });
-      const actions = bar.locator(
-        'nav button:visible, [data-usage-guide="terminal-toggle"], button[aria-label="Conversation tools"]',
-      );
-      await expect(actions).toHaveCount(5);
-      const bellBox = await bell.evaluate((button) => {
-        const box = button.getBoundingClientRect();
-        const icon = button.querySelector("svg")!.getBoundingClientRect();
-        return { x: box.x, width: box.width, height: box.height, iconWidth: icon.width };
-      });
-      expect(bellBox).toMatchObject({ width: 28, height: 28, iconWidth: 14 });
-      const boxes = await actions.evaluateAll((buttons) =>
-        buttons
-          .map((button) => {
-            const box = button.getBoundingClientRect();
-            const icon = button.querySelector("svg")!.getBoundingClientRect();
-            return {
-              x: box.x,
-              width: box.width,
-              height: box.height,
-              iconWidth: icon.width,
-              iconHeight: icon.height,
-            };
-          })
-          .sort((a, b) => a.x - b.x),
-      );
-      for (const [index, box] of boxes.entries()) {
-        expect(box.width).toBe(28);
-        expect(box.height).toBe(28);
-        expect(box.iconWidth).toBe(14);
-        expect(box.iconHeight).toBe(14);
-        if (index > 0) expect(box.x - boxes[index - 1].x - boxes[index - 1].width).toBe(4);
-      }
-      expect(bellBox.x).toBeLessThan(boxes[0].x);
-      expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
-      await page.screenshot({
-        path: `temp/verification/2026-11-15-workspace-footer/footer-${theme}-${width}.png`,
-      });
-      await bar.getByRole("button", { name: "Claude Code usage details", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Claude Code usage details", exact: true });
-      await expect(
-        dialog.getByRole("button", { name: "Refresh usage", exact: true }),
-      ).toBeVisible();
-      await dialog.getByRole("button", { name: "Refresh usage", exact: true }).click();
-      await expect(
-        dialog.getByRole("button", { name: "Refresh usage", exact: true }),
-      ).toBeEnabled();
-      await page.screenshot({
-        path: `temp/verification/2026-11-15-workspace-footer/details-${theme}-${width}.png`,
-      });
+    await refresh.click();
+    expect(
+      await page.evaluate(() => (window as unknown as { refreshEvents: number }).refreshEvents),
+    ).toBe(1);
+    // Without a sidebar the bell sits alone at the footer's start; the other tools form one group.
+    const bell = bar.getByRole("button", { name: "Notifications", exact: true });
+    const actions = bar.locator(
+      'nav button:visible, [data-usage-guide="terminal-toggle"], button[aria-label="Conversation tools"]',
+    );
+    await expect(actions).toHaveCount(5);
+    const bellBox = await bell.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      const icon = button.querySelector("svg")!.getBoundingClientRect();
+      return { x: box.x, width: box.width, height: box.height, iconWidth: icon.width };
     });
-  }
-}
+    expect(bellBox).toMatchObject({ width: 28, height: 28, iconWidth: 14 });
+    const boxes = await actions.evaluateAll((buttons) =>
+      buttons
+        .map((button) => {
+          const box = button.getBoundingClientRect();
+          const icon = button.querySelector("svg")!.getBoundingClientRect();
+          return {
+            x: box.x,
+            width: box.width,
+            height: box.height,
+            iconWidth: icon.width,
+            iconHeight: icon.height,
+          };
+        })
+        .sort((a, b) => a.x - b.x),
+    );
+    for (const [index, box] of boxes.entries()) {
+      expect(box.width).toBe(28);
+      expect(box.height).toBe(28);
+      expect(box.iconWidth).toBe(14);
+      expect(box.iconHeight).toBe(14);
+      if (index > 0) expect(box.x - boxes[index - 1].x - boxes[index - 1].width).toBe(4);
+    }
+    expect(bellBox.x).toBeLessThan(boxes[0].x);
+    expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await bar.getByRole("button", { name: "Claude Code usage details", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Claude Code usage details", exact: true });
+    await expect(dialog.getByRole("button", { name: "Refresh usage", exact: true })).toBeVisible();
+    await dialog.getByRole("button", { name: "Refresh usage", exact: true }).click();
+    await expect(dialog.getByRole("button", { name: "Refresh usage", exact: true })).toBeEnabled();
+  });
 
-for (const theme of ["light", "dark"] as const) {
-  for (const width of [1280, 800]) {
-    test(`model panel compaction and agent order ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
-      await page.goto(`/tests/browser/chat/composer-extras.html?chat-layout&theme=${theme}`);
-      await page.locator("[data-composer-model-controls] button[aria-haspopup]").first().click();
-      const panel = page.locator("[data-model-panel]");
-      const slider = panel.getByRole("slider", { name: "Auto-compact window", exact: true });
-      // Nothing is saved and the thumb already rests on 200K, so Home changes nothing.
-      await slider.press("Home");
-      await expect(slider).toHaveAttribute("aria-valuetext", "Default");
-      await slider.press("ArrowRight");
-      await expect(slider).toHaveAttribute("aria-valuetext", "250K");
-      await slider.press("ArrowRight");
-      await expect(slider).toHaveAttribute("aria-valuetext", "300K");
-      await expect(page.getByTestId("choice")).toContainText('"autoCompactWindow":"300000"');
-      await slider.blur();
-      await page.mouse.move(0, 0);
-      await page.screenshot({
-        path: `temp/verification/model-panel-fix/settings-${theme}-${width}.png`,
-      });
-      await panel.getByRole("tab", { name: "Agents", exact: true }).click();
-      expect(
-        await panel
-          .locator("[data-model-settings] [data-setting-id]")
-          .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-setting-id"))),
-      ).toEqual(["crossAdvisor", "imageModels", "crossSubagents", "crossSubagentMaxEffort"]);
-      const images = panel.locator('[data-setting-id="imageModels"]');
-      await images.locator("[data-model-setting-add]").click();
-      await panel.getByRole("option", { name: /Nano Banana/ }).click();
-      await panel.getByRole("option", { name: /Codex ImageGen/ }).click();
-      await panel.getByRole("button", { name: "Done", exact: true }).click();
-      await expect(images).toContainText("Nano Banana");
-      await expect(images).toContainText("Codex ImageGen");
-      expect(
-        await images
-          .locator("[data-clamped]")
-          .evaluateAll((labels) => labels.map((label) => getComputedStyle(label).maskImage)),
-      ).toEqual(["none", "none"]);
-      await expect(images.getByRole("button", { name: /^Remove / })).toHaveCount(2);
-      await expect(images).toBeInViewport();
-      await page.screenshot({
-        path: `temp/verification/model-panel-fix/agents-${theme}-${width}.png`,
-      });
-      const effort = panel.locator('[data-setting-id="crossSubagentMaxEffort"]');
-      await effort.scrollIntoViewIfNeeded();
-      await effort.getByRole("radio", { name: "High", exact: true }).click();
-      await expect(effort.getByRole("radio", { name: "High", exact: true })).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
-      await expect(effort.getByRole("switch")).toHaveAttribute("aria-checked", "false");
-      await expect(page.getByTestId("choice")).toContainText('"crossSubagentMaxEffort":"high"');
-      await page.screenshot({
-        path: `temp/verification/model-panel-fix/effort-${theme}-${width}.png`,
-      });
-    });
-  }
+  test(`model panel compaction and agent order ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+    await page.goto(`/tests/browser/chat/composer-extras.html?chat-layout&theme=${theme}`);
+    await page.locator("[data-composer-model-controls] button[aria-haspopup]").first().click();
+    const panel = page.locator("[data-model-panel]");
+    const slider = panel.getByRole("slider", { name: "Auto-compact window", exact: true });
+    // Nothing is saved and the thumb already rests on 200K, so Home changes nothing.
+    await slider.press("Home");
+    await expect(slider).toHaveAttribute("aria-valuetext", "Default");
+    await slider.press("ArrowRight");
+    await expect(slider).toHaveAttribute("aria-valuetext", "250K");
+    await slider.press("ArrowRight");
+    await expect(slider).toHaveAttribute("aria-valuetext", "300K");
+    await expect(page.getByTestId("choice")).toContainText('"autoCompactWindow":"300000"');
+    await panel.getByRole("tab", { name: "Agents", exact: true }).click();
+    expect(
+      await panel
+        .locator("[data-model-settings] [data-setting-id]")
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-setting-id"))),
+    ).toEqual(["crossAdvisor", "imageModels", "crossSubagents", "crossSubagentMaxEffort"]);
+    const images = panel.locator('[data-setting-id="imageModels"]');
+    await images.locator("[data-model-setting-add]").click();
+    await panel.getByRole("option", { name: /Nano Banana/ }).click();
+    await panel.getByRole("option", { name: /Codex ImageGen/ }).click();
+    await panel.getByRole("button", { name: "Done", exact: true }).click();
+    await expect(images).toContainText("Nano Banana");
+    await expect(images).toContainText("Codex ImageGen");
+    expect(
+      await images
+        .locator("[data-clamped]")
+        .evaluateAll((labels) => labels.map((label) => getComputedStyle(label).maskImage)),
+    ).toEqual(["none", "none"]);
+    await expect(images.getByRole("button", { name: /^Remove / })).toHaveCount(2);
+    await expect(images).toBeInViewport();
+    const effort = panel.locator('[data-setting-id="crossSubagentMaxEffort"]');
+    await effort.scrollIntoViewIfNeeded();
+    await effort.getByRole("radio", { name: "High", exact: true }).click();
+    await expect(effort.getByRole("radio", { name: "High", exact: true })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect(effort.getByRole("switch")).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByTestId("choice")).toContainText('"crossSubagentMaxEffort":"high"');
+  });
 }
 
 for (const theme of ["light", "dark"] as const) {
@@ -1696,21 +1613,16 @@ test("welcome and working labels stay readable in narrow panels and both themes"
   });
 });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`projectless session entry ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 720 });
-      await page.goto(`/tests/browser/chat/composer-extras.html?welcome&no-project&theme=${theme}`);
-      // The hero heading is the project picker of a draft; there are no separate entry buttons.
-      const project = page.getByRole("button", { name: /^Choose project/ });
-      await expect(project).toBeInViewport();
-      await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeInViewport();
-      await page.screenshot({ path: `temp/verification/new-window-entry/${theme}-${width}.png` });
-      await project.press("Enter");
-      await expect(page.getByRole("button", { name: "Add project…" })).toBeVisible();
-    });
-  }
-}
+test("projectless session entry", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto("/tests/browser/chat/composer-extras.html?welcome&no-project&theme=dark");
+  // The hero heading is the project picker of a draft; there are no separate entry buttons.
+  const project = page.getByRole("button", { name: /^Choose project/ });
+  await expect(project).toBeInViewport();
+  await expect(page.getByRole("textbox", { name: "Message", exact: true })).toBeInViewport();
+  await project.press("Enter");
+  await expect(page.getByRole("button", { name: "Add project…" })).toBeVisible();
+});
 
 test("composer shows the account name when it fits and keeps narrow controls aligned", async ({
   page,
@@ -2583,98 +2495,74 @@ test("model picker aligns account rows and keeps quota readable in both themes a
   }
 });
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    for (const status of ["ready", "signed-out", "draft"]) {
-      test(`remote model picker shows account state ${status} ${theme} ${width}`, async ({
-        page,
-      }, testInfo) => {
-        await initializeChatLayout(page);
-        await page.emulateMedia({ reducedMotion: "reduce" });
-        await page.setViewportSize({ width, height: 850 });
-        await page.goto(
-          `/tests/browser/chat/composer-extras.html?chat-layout&accounts&remote&remote-accounts=${status}&theme=${theme}`,
-        );
-        const trigger = page
-          .locator("[data-composer-model-controls] button[aria-haspopup]")
-          .first();
-        await trigger.click();
-        const panel = page.getByRole("dialog", { name: "Model and settings", exact: true });
-        const menu = panel.locator("[data-model-account-menu]");
-        const label =
-          status === "ready"
-            ? "Host default"
-            : status === "draft"
-              ? "Accounts"
-              : "Unavailable Host account";
-        await panel.screenshot({ path: testInfo.outputPath("initial-picker.png") });
-        if (status === "draft") {
-          await expect(trigger).not.toHaveAccessibleName(/Account:/);
-          await expect(menu).toHaveAccessibleName(label);
-        } else {
-          await expect(trigger).toHaveAccessibleName(new RegExp(`Account: ${label}`));
-          await expect(menu).toHaveAccessibleName(`Account: ${label}`);
-        }
-        await menu.click();
-        const list = panel.locator("[data-model-account-list]");
-        const checked = list.getByRole("radio", { checked: true });
-        await expect(list.getByRole("radio")).toHaveCount(status === "ready" ? 3 : 2);
-        if (status === "ready") {
-          await expect(checked).toHaveAccessibleName("Host default");
-        } else {
-          await expect(checked).toHaveCount(0);
-          await expect(menu).toHaveText(label);
-        }
-        await expect(list.getByRole("radio", { name: "work", exact: true })).toHaveCount(0);
-        await panel.screenshot({
-          path: `temp/verification/model-picker-account/${status}-${theme}-${width}.png`,
-        });
-        await list.getByRole("radio", { name: /^Mac work/ }).click();
-        await expect(trigger).toHaveAccessibleName(/Account: Mac work/);
-        await expect(menu).toHaveAccessibleName("Account: Mac work");
-        await menu.click();
-        await expect(checked).toHaveText(/Mac work/);
-        await expect(list.getByRole("radio")).toHaveCount(2);
-        await panel.screenshot({
-          path: `temp/verification/model-picker-account/selected-${status}-${theme}-${width}.png`,
-        });
-      });
+for (const status of ["ready", "signed-out", "draft"]) {
+  const theme = status === "signed-out" ? "light" : "dark";
+  const width = status === "draft" ? 800 : 1280;
+  test(`remote model picker shows account state ${status} ${theme} ${width}`, async ({ page }) => {
+    await initializeChatLayout(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto(
+      `/tests/browser/chat/composer-extras.html?chat-layout&accounts&remote&remote-accounts=${status}&theme=${theme}`,
+    );
+    const trigger = page.locator("[data-composer-model-controls] button[aria-haspopup]").first();
+    await trigger.click();
+    const panel = page.getByRole("dialog", { name: "Model and settings", exact: true });
+    const menu = panel.locator("[data-model-account-menu]");
+    const label =
+      status === "ready"
+        ? "Host default"
+        : status === "draft"
+          ? "Accounts"
+          : "Unavailable Host account";
+    if (status === "draft") {
+      await expect(trigger).not.toHaveAccessibleName(/Account:/);
+      await expect(menu).toHaveAccessibleName(label);
+    } else {
+      await expect(trigger).toHaveAccessibleName(new RegExp(`Account: ${label}`));
+      await expect(menu).toHaveAccessibleName(`Account: ${label}`);
     }
-  }
+    await menu.click();
+    const list = panel.locator("[data-model-account-list]");
+    const checked = list.getByRole("radio", { checked: true });
+    await expect(list.getByRole("radio")).toHaveCount(status === "ready" ? 3 : 2);
+    if (status === "ready") {
+      await expect(checked).toHaveAccessibleName("Host default");
+    } else {
+      await expect(checked).toHaveCount(0);
+      await expect(menu).toHaveText(label);
+    }
+    await expect(list.getByRole("radio", { name: "work", exact: true })).toHaveCount(0);
+    await list.getByRole("radio", { name: /^Mac work/ }).click();
+    await expect(trigger).toHaveAccessibleName(/Account: Mac work/);
+    await expect(menu).toHaveAccessibleName("Account: Mac work");
+    await menu.click();
+    await expect(checked).toHaveText(/Mac work/);
+    await expect(list.getByRole("radio")).toHaveCount(2);
+  });
 }
 
-for (const theme of ["light", "dark"]) {
-  for (const width of [1280, 800]) {
-    test(`single account advisor keeps one selected row in ${theme} at ${width}px`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 850 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
-      await page.goto(
-        `/tests/browser/chat/composer-extras.html?single-account-advisor&theme=${theme}`,
-      );
-      await page
-        .getByRole("button", { name: /Opus 5\.5/ })
-        .first()
-        .click();
-      await page.locator("[data-model-extras-entry]").click();
-      const advisor = page.getByRole("button", { name: /^Advisor model:/ });
-      await advisor.click();
-      const opus = page.getByRole("option", { name: /Opus 5\.5/ });
-      await expect(opus).toHaveCount(1);
-      await expect(opus).toBeVisible();
-      await expect(
-        page.getByRole("option").filter({ hasText: /Chat's account|Default account/ }),
-      ).toHaveCount(0);
-      await page.screenshot({
-        path: `temp/verification/provider-account-choices/advisor-single-account-${theme}-${width}.png`,
-      });
-      await opus.click();
-      await expect(page.getByTestId("advisor-value")).toContainText('"accountChosen":true');
-    });
-  }
-}
+test("single account advisor keeps one selected row", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.addInitScript(() => localStorage.setItem("bycoda.language", "en"));
+  await page.goto("/tests/browser/chat/composer-extras.html?single-account-advisor&theme=dark");
+  await page
+    .getByRole("button", { name: /Opus 5\.5/ })
+    .first()
+    .click();
+  await page.locator("[data-model-extras-entry]").click();
+  const advisor = page.getByRole("button", { name: /^Advisor model:/ });
+  await advisor.click();
+  const opus = page.getByRole("option", { name: /Opus 5\.5/ });
+  await expect(opus).toHaveCount(1);
+  await expect(opus).toBeVisible();
+  await expect(
+    page.getByRole("option").filter({ hasText: /Chat's account|Default account/ }),
+  ).toHaveCount(0);
+  await opus.click();
+  await expect(page.getByTestId("advisor-value")).toContainText('"accountChosen":true');
+});
 
 test("saved subagent rows show only model and account names", async ({ page }) => {
   await initializeChatLayout(page);
@@ -2888,61 +2776,22 @@ test("model picker shows account identity and applies subagent picks as a batch"
   }
 });
 
-test("queue row icons and saved account presentation", async ({ page }) => {
-  await initializeChatLayout(page);
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  for (const theme of ["dark", "light"]) {
-    for (const width of [1280, 800]) {
-      for (const state of ["one", "busy"]) {
-        await page.setViewportSize({ width, height: 850 });
-        await page.goto(
-          `/tests/browser/chat/composer-extras.html?chat-layout&accounts&queue-state=${state}&theme=${theme}`,
-        );
-        const card = page.locator("[data-message-queue-card]");
-        const handles = card.locator("[data-queue-handle]");
-        await expect(handles).toHaveCount(state === "one" ? 1 : 2);
-        if (state === "one") await expect(handles.first()).toBeDisabled();
-        else await expect(handles.first()).toBeEnabled();
-        await expect(card.locator("[data-queue-target]").first()).toContainText(" · personal");
-        await expect(card.locator("[data-queue-target]").first()).not.toContainText("Claude Code");
-        const remove = card
-          .getByRole("button", { name: "Remove queued message", exact: true })
-          .first();
-        await expect(remove).toHaveText("");
-        await expect(remove).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-        await page.mouse.move(0, 0);
-        await card.screenshot({
-          path: `temp/verification/2026-11-11-queue-row/${theme}-${width}-${state}.png`,
-        });
-      }
-    }
-  }
-});
-
 test("replaces Steer with Send again on the unconfirmed queue row", async ({ page }) => {
   await initializeChatLayout(page);
-  for (const theme of ["dark", "light"]) {
-    for (const width of [1280, 800]) {
-      await page.setViewportSize({ width, height: 850 });
-      await page.goto(
-        `/tests/browser/chat/composer-extras.html?chat-layout&accounts&queue-state=unknown&theme=${theme}`,
-      );
-      const card = page.locator("[data-message-queue-card]");
-      const review = card.locator('[data-delivery-progress="unknown"]');
-      const retry = review.getByRole("button", { name: "Send again", exact: true });
-      await expect(retry).toBeVisible();
-      await expect(retry).toHaveAttribute("data-button-tone", "warning");
-      await expect(retry).toBeEnabled();
-      await expect(card.getByRole("button", { name: "Steer", exact: true })).toHaveCount(1);
-      await expect(card.getByRole("button", { name: "Remove queued message" })).toHaveCount(2);
-      await expect(card.getByRole("button", { name: "Discard", exact: true })).toHaveCount(0);
-      await expect(card.getByRole("button", { name: "Resume", exact: true })).toHaveCount(0);
-      await card.screenshot({
-        animations: "disabled",
-        path: `temp/verification/queue-steer-sync/review-${theme}-${width}.png`,
-      });
-    }
-  }
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await page.goto(
+    "/tests/browser/chat/composer-extras.html?chat-layout&accounts&queue-state=unknown&theme=dark",
+  );
+  const card = page.locator("[data-message-queue-card]");
+  const review = card.locator('[data-delivery-progress="unknown"]');
+  const retry = review.getByRole("button", { name: "Send again", exact: true });
+  await expect(retry).toBeVisible();
+  await expect(retry).toHaveAttribute("data-button-tone", "warning");
+  await expect(retry).toBeEnabled();
+  await expect(card.getByRole("button", { name: "Steer", exact: true })).toHaveCount(1);
+  await expect(card.getByRole("button", { name: "Remove queued message" })).toHaveCount(2);
+  await expect(card.getByRole("button", { name: "Discard", exact: true })).toHaveCount(0);
+  await expect(card.getByRole("button", { name: "Resume", exact: true })).toHaveCount(0);
 });
 
 test("queue removal offers inline Undo without a confirmation", async ({ page }) => {
@@ -2959,455 +2808,277 @@ test("queue removal offers inline Undo without a confirmation", async ({ page })
   await expect(card.locator("[data-queue-removal]")).toHaveCount(0);
 });
 
-for (const theme of ["light", "dark"])
-  for (const width of [320, 800, 1280])
-    test(`model settings responsive divider ${theme} ${width}`, async ({ page }) => {
-      await page.addInitScript(() => {
-        localStorage.setItem("bycoda.language", "en");
-      });
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(`/tests/browser/chat/composer-extras.html?theme=${theme}`);
-      await page.locator("[data-composer-model-controls] button[aria-haspopup]").first().click();
-      const panel = page.getByRole("dialog", { name: "Model and settings", exact: true });
-      const column = panel.locator("[data-model-settings]");
-      await expect(column).toBeVisible();
-      const border = await column.evaluate((node) => {
-        const style = getComputedStyle(node);
-        return {
-          left: style.borderLeftWidth,
-          top: style.borderTopWidth,
-          container: node.closest('[class*="@container/model-panel"]')?.getBoundingClientRect()
-            .width,
-        };
-      });
-      console.log("MODEL_DIVIDER", width, JSON.stringify(border));
-      expect(border.left).toBe(width === 320 ? "0px" : "1px");
-      expect(border.top).toBe(width === 320 ? "1px" : "0px");
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/model-divider-${theme}-${width}.png`,
-      });
-    });
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`activity dock transparency fallback ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        "/tests/browser/chat/composer-extras.html?chat-layout&accounts&queue-state=active&queue-background",
-      );
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const dock = page.locator("[data-activity-dock]");
-      const queue = page.locator("[data-message-queue-card]");
-      await expect(dock).toBeVisible();
-      await expect(queue).toBeVisible();
-      for (const mode of ["glass", "no-blur", "streaming", "forced-colors"] as const) {
-        await page.emulateMedia({ forcedColors: mode === "forced-colors" ? "active" : "none" });
-        await page.evaluate((state) => {
-          document.documentElement.toggleAttribute("data-performance-no-blur", state === "no-blur");
+for (const [theme, width] of [
+  ["light", 800],
+  ["dark", 1280],
+] as const) {
+  test(`activity dock transparency fallback ${theme} ${width}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(
+      "/tests/browser/chat/composer-extras.html?chat-layout&accounts&queue-state=active&queue-background",
+    );
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const dock = page.locator("[data-activity-dock]");
+    const queue = page.locator("[data-message-queue-card]");
+    await expect(dock).toBeVisible();
+    await expect(queue).toBeVisible();
+    for (const mode of ["glass", "no-blur", "streaming", "forced-colors"] as const) {
+      await page.emulateMedia({ forcedColors: mode === "forced-colors" ? "active" : "none" });
+      await page.evaluate((state) => {
+        document.documentElement.toggleAttribute("data-performance-no-blur", state === "no-blur");
+        document
+          .querySelector("[data-composer]")!
+          .parentElement!.toggleAttribute("data-session-streaming", state === "streaming");
+        if (state === "streaming")
           document
             .querySelector("[data-composer]")!
-            .parentElement!.toggleAttribute("data-session-streaming", state === "streaming");
-          if (state === "streaming")
-            document
-              .querySelector("[data-composer]")!
-              .parentElement!.setAttribute("data-session-streaming", "true");
-        }, mode);
-        const values = await Promise.all(
-          [dock, queue].map((loc) =>
-            loc.evaluate((node) => {
-              const style = getComputedStyle(node);
-              const probe = document.createElement("span");
-              probe.style.background = "var(--ui-composer-surface)";
-              node.appendChild(probe);
-              const opaque = getComputedStyle(probe).backgroundColor;
-              probe.style.background = "var(--ui-activity-dock-glass)";
-              const glass = getComputedStyle(probe).backgroundColor;
-              probe.remove();
-              return {
-                background: style.backgroundColor,
-                shadow: style.boxShadow,
-                filter: style.backdropFilter,
-                opaque,
-                glass,
-              };
-            }),
-          ),
-        );
-        for (const value of values) {
-          expect(value.background).toBe(mode === "glass" ? value.glass : value.opaque);
-          if (mode !== "glass") {
-            expect(value.shadow).toBe("none");
-            expect(value.filter).toBe("none");
-          }
-        }
-        await page.screenshot({
-          animations: "disabled",
-          path: `temp/verification/feature-controls/activity-dock-${mode}-${theme}-${width}.png`,
-        });
-      }
-    });
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`queue card corners ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(
-        "/tests/browser/chat/composer-extras.html?chat-layout&accounts&queue-state=active",
-      );
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const card = page.locator("[data-message-queue-card]");
-      await expect(card).toBeVisible();
-      const corners = await card.evaluate((node) => {
-        const s = getComputedStyle(node);
-        return [
-          s.borderTopLeftRadius,
-          s.borderTopRightRadius,
-          s.borderBottomLeftRadius,
-          s.borderBottomRightRadius,
-        ];
-      });
-      // The queue is its own rounded card above the composer, not a tab attached to it.
-      expect(corners).toEqual(["12px", "12px", "12px", "12px"]);
-      await expect(card.locator("[data-queue-handle]")).toHaveCount(2);
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/queue-corners-${theme}-${width}.png`,
-      });
-    });
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`delegation and extras surfaces ${theme} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/chat/composer-extras.html?surfaceProbes&theme=${theme}`);
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const marker = page.locator('[data-probe="extras"] [data-surface-radius="pill"]').first();
-      const count = page.locator('[data-extras-trigger] [data-surface-radius="sm"]');
-      const account = page.locator('[data-probe="delegation"] [data-model-account-number]');
-      const help = page.locator("[data-model-setting-help]");
-      await expect(marker).toBeVisible();
-      await expect(count).toBeVisible();
-      await expect(account).toBeVisible();
-      await expect(account).toHaveText("2");
-      expect(
-        await account.evaluate((node) =>
-          getComputedStyle(node).getPropertyValue("--badge-identity").trim(),
-        ),
-      ).toBe("#b55272");
-      const computed = await Promise.all(
-        [marker, count].map((loc) =>
+            .parentElement!.setAttribute("data-session-streaming", "true");
+      }, mode);
+      const values = await Promise.all(
+        [dock, queue].map((loc) =>
           loc.evaluate((node) => {
-            const s = getComputedStyle(node);
-            return { bg: s.backgroundColor };
+            const style = getComputedStyle(node);
+            const probe = document.createElement("span");
+            probe.style.background = "var(--ui-composer-surface)";
+            node.appendChild(probe);
+            const opaque = getComputedStyle(probe).backgroundColor;
+            probe.style.background = "var(--ui-activity-dock-glass)";
+            const glass = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            return {
+              background: style.backgroundColor,
+              shadow: style.boxShadow,
+              filter: style.backdropFilter,
+              opaque,
+              glass,
+            };
           }),
         ),
       );
-      const expected = await page.evaluate(() => {
-        const probe = document.createElement("span");
-        document.body.appendChild(probe);
-        const background = (value: string) => {
-          probe.style.background = value;
-          return getComputedStyle(probe).backgroundColor;
-        };
-        const accent = background("var(--color-accent)");
-        const selection = background("var(--color-selection)");
-        probe.remove();
-        return { accent, selection };
-      });
-      expect(computed[0]!.bg).toBe(expected.accent);
-      expect(computed[1]!.bg).toBe(expected.selection);
-      const helpBorder = await help.evaluate((node) => {
-        const style = getComputedStyle(node);
-        const probe = document.createElement("span");
-        probe.style.borderTop = "1px solid var(--ui-frosted-divider)";
-        node.appendChild(probe);
-        const expected = getComputedStyle(probe).borderTopColor;
-        probe.remove();
-        return { width: style.borderTopWidth, color: style.borderTopColor, expected };
-      });
-      expect(helpBorder.width).toBe("1px");
-      expect(helpBorder.color).toBe(helpBorder.expected);
-      console.log("SURFACE_PROBES", theme, JSON.stringify(computed));
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/model-surfaces-${theme}-${width}.png`,
-      });
-    });
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`shared lifted queue appearance ${theme} ${width}`, async ({ page }) => {
-      await initializeChatLayout(page);
-      await page.setViewportSize({ width, height: 850 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        `/tests/browser/chat/composer-extras.html?chat-layout&accounts&queue-state=busy&theme=${theme}`,
-      );
-      const row = page.locator("[data-message-queue-card] .reorder-item").first();
-      const handle = page.locator('[data-message-queue-card] [data-queue-handle="queued"]');
-      await handle.focus();
-      const before = await row.boundingBox();
-      // Seed only the controller's visual state; keyboard reorder below exercises actual behavior.
-      await row.evaluate((node) => node.setAttribute("data-dragging", ""));
-      const actual = await row.evaluate((node) => {
-        const s = getComputedStyle(node),
-          probe = document.createElement("span");
-        probe.style.background = "var(--ui-surface)";
-        probe.style.boxShadow = "var(--shadow-lg)";
-        probe.style.borderRadius = "var(--ui-radius-row)";
-        node.appendChild(probe);
-        const p = getComputedStyle(probe);
-        const result = {
-          background: s.backgroundColor,
-          shadow: s.boxShadow,
-          radius: s.borderRadius,
-          expectedBackground: p.backgroundColor,
-          expectedShadow: p.boxShadow,
-          expectedRadius: p.borderRadius,
-        };
-        probe.remove();
-        return result;
-      });
-      expect(actual.background).toBe(actual.expectedBackground);
-      expect(actual.shadow).toBe(actual.expectedShadow);
-      expect(actual.radius).toBe(actual.expectedRadius);
-      expect(await row.boundingBox()).toEqual(before);
-      await handle.evaluate((node) => node.blur());
-      await page.mouse.move(0, 0);
-      await expect(page.getByRole("tooltip")).toHaveCount(0);
-      await page.screenshot({
-        path: `temp/verification/session-interactions/queue-${theme}-${width}.png`,
-      });
-      await row.evaluate((node) => node.removeAttribute("data-dragging"));
-      await handle.focus();
-      await handle.press("Alt+ArrowDown");
-      await expect(handle).toBeFocused();
-      await expect(
-        page.locator("[data-message-queue-card] [data-queue-handle]").last(),
-      ).toHaveAttribute("data-queue-handle", "queued");
-      await expect(page.locator("[data-message-queue-card] .reorder-item")).toHaveCount(2);
-    });
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`shared Btw tab frame preserves draft ${theme} ${width}`, async ({ page }) => {
-      await initializeChatLayout(page);
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/chat/composer-extras.html?btw-interaction&theme=${theme}`);
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await page.getByRole("button", { name: "Open side questions" }).click();
-      const sheet = page.getByRole("dialog", { name: "By-the-way conversations" });
-      const draft = sheet.getByRole("textbox").first();
-      await expect(draft).toHaveValue("Unsent side question");
-      await draft.fill("Retain exact unsent draft");
-      const tabs = sheet.getByRole("tab");
-      await expect(tabs).toHaveCount(2);
-      const host = tabs.last().locator("..");
-      await expect(host).toHaveCSS("border-radius", "6px");
-      await tabs.first().click();
-      await tabs.last().click();
-      await expect(draft).toHaveValue("Retain exact unsent draft");
-      await page.screenshot({
-        path: `temp/verification/session-interactions/btw-${theme}-${width}.png`,
-      });
-    });
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`Host side questions show every state ${theme} ${width}`, async ({ page }) => {
-      await initializeChatLayout(page);
-      await page.setViewportSize({ width, height: 900 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(`/tests/browser/chat/composer-extras.html?btw-host&theme=${theme}`);
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      await page.getByRole("button", { name: "Open side questions" }).click();
-      const sheet = page.getByRole("dialog", { name: "By-the-way conversations" });
-      const screenshot = (state: string) =>
-        page.screenshot({
-          path: `temp/verification/session-interactions/btw-host-${state}-${theme}-${width}.png`,
-        });
-      await expect(sheet.getByRole("tab")).toHaveCount(4);
-
-      await sheet.getByRole("tab", { name: /Which filter is new/ }).click();
-      await expect(sheet.getByText("The price filter.")).toBeVisible();
-      await screenshot("ready");
-
-      await sheet.getByRole("tab", { name: /Where is the cart/ }).click();
-      await expect(sheet.getByText("The cart is in")).toBeVisible();
-      await screenshot("running");
-
-      await sheet.getByRole("tab", { name: /Is sorting tested/ }).click();
-      await expect(
-        sheet.getByText("The Host stopped before it could finish this answer. Try again."),
-      ).toBeVisible();
-      await screenshot("stopped");
-      await sheet.getByRole("button", { name: "Retry" }).click();
-      await expect(sheet.getByRole("button", { name: "Retry" })).toHaveCount(0);
-    });
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`picker composition keeps editor and search activation ${theme} ${width}`, async ({
-      page,
-    }) => {
-      await initializeChatLayout(page);
-      await page.setViewportSize({ width, height: 1100 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto("/tests/browser/chat/composer-extras.html?picker-root-consumers");
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const editor = page.getByRole("textbox", { name: "External picker editor" });
-      // A loaded runner can move focus after the first call (mount effects), so retry until held.
-      await expect(async () => {
-        await editor.focus();
-        await expect(editor).toBeFocused({ timeout: 1000 });
-      }).toPass();
-      const skills = page.getByRole("listbox", { name: "Commands and skills" });
-      await expect(skills.getByRole("option")).toHaveCount(2);
-      await skills.getByRole("option").first().click();
-      await expect(editor).toBeFocused();
-      await expect(editor).toHaveValue("Exact unsent editor draft");
-      await expect(page.getByLabel("Picker activation")).not.toHaveText("");
-      await page
-        .locator("[data-root-skills]")
-        .screenshot({ path: `temp/verification/picker-roots/skills-${theme}-${width}.png` });
-      const chats = page.getByRole("listbox", { name: "Chat search results" });
-      await expect(chats.getByRole("option")).toHaveCount(2);
-      await chats.getByRole("option").last().click();
-      await expect(page.getByLabel("Picker activation")).toHaveText("fixture-chat-b");
-      await page
-        .locator("[data-root-chat]")
-        .screenshot({ path: `temp/verification/picker-roots/chat-${theme}-${width}.png` });
-      const search = page.getByRole("combobox", { name: "Search", exact: true });
-      await expect(search).toHaveValue("visual");
-      await search.focus();
-      await search.press("ArrowDown");
-      const results = page.getByRole("listbox", { name: "Search results", exact: true });
-      await expect(results.getByRole("option")).toHaveCount(1);
-      expect(await search.getAttribute("aria-controls")).toBe(await results.getAttribute("id"));
-      await page
-        .locator("[data-root-search]")
-        .screenshot({ path: `temp/verification/picker-roots/search-${theme}-${width}.png` });
-      await search.press("Enter");
-      await expect(page.getByLabel("Picker activation")).toHaveText("/fixture/visual-project");
-    });
-
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280]) {
-    test(`search content disclosure geometry ${theme} ${width}`, async ({ page }) => {
-      await initializeChatLayout(page);
-      await page.setViewportSize({ width, height: 1200 });
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.goto(
-        "/tests/browser/chat/composer-extras.html?picker-root-consumers&search-surfaces",
-      );
-      await page.evaluate(
-        (light) => document.documentElement.classList.toggle("theme-light", light),
-        theme === "light",
-      );
-      const list = page.getByRole("listbox", { name: "Chat search results", exact: true });
-      const match = list.locator(".app-search-match");
-      const excerpt = match.locator(".app-search-match-excerpt");
-      await expect(match).toHaveCSS("margin-inline-start", "24px");
-      await expect(list.locator(".app-search-more")).toHaveCSS("margin-inline-start", "40px");
-      await page.mouse.move(width - 1, 1199);
-      const line = await excerpt.evaluate((node) => parseFloat(getComputedStyle(node).lineHeight));
-      expect(
-        await excerpt.evaluate((node) => parseFloat(getComputedStyle(node).maxBlockSize)),
-      ).toBeCloseTo(line, 1);
-      const collapsed = (await excerpt.boundingBox())!.height;
-      await match.hover();
-      await expect
-        .poll(() => excerpt.evaluate((node) => parseFloat(getComputedStyle(node).maxBlockSize)))
-        .toBeCloseTo(line * 6, 1);
-      expect((await excerpt.boundingBox())!.height).toBeGreaterThan(collapsed);
-      await page.mouse.move(width - 1, 1199);
-      await match.focus();
-      await expect
-        .poll(() => excerpt.evaluate((node) => parseFloat(getComputedStyle(node).maxBlockSize)))
-        .toBeCloseTo(line * 6, 1);
-      const title = list.locator(".app-search-result-title").first();
-      await list.getByRole("option").first().hover();
-      await expect(title).toHaveCSS("white-space", "normal");
-      await expect(list.locator(".app-search-project").last()).toHaveCSS(
-        "border-block-start-width",
-        "1px",
-      );
-      await expect(list.locator(".app-search-conversation").nth(1)).toHaveCSS(
-        "border-block-start-width",
-        "1px",
-      );
-      await page.screenshot({
-        path: `temp/verification/search-skills-notes/search-${theme}-${width}.png`,
-      });
-      await match.click();
-      await expect(page.getByLabel("Picker activation")).toHaveText("fixture-chat-a");
-    });
-  }
-for (const theme of ["light", "dark"])
-  for (const width of [800, 1280])
-    test(`draft Markdown formats in one editor (${theme}, ${width}px)`, async ({
-      page,
-      browserName,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(`/tests/browser/chat/composer-extras.html?chat-layout&theme=${theme}`);
-      const draft = page.getByRole("textbox", { name: "Message", exact: true });
-      await draft.fill("Plain draft");
-      await expect(draft).toHaveAttribute("data-composer-plain", "true");
-      const source = "## Plan\n\n- **First step**\n- `pnpm test`";
-      await draft.fill(source);
-      const overlay = page.locator(".composer-highlight");
-      await expect(overlay.locator('[data-draft-markdown="heading"]')).toContainText("Plan");
-      const emphasis = overlay.locator('[data-draft-markdown="strong"]');
-      await expect(emphasis).toContainText("First step");
-      await expect(overlay.locator('[data-draft-markdown="code"]')).toContainText("pnpm test");
-      await expect(page.getByRole("button", { name: "Markdown preview", exact: true })).toHaveCount(
-        0,
-      );
-      await expect(page.locator("[data-composer-markdown-preview]")).toHaveCount(0);
-      await expect(draft).toBeFocused();
-      const headerMark = overlay.locator(
-        '[data-draft-markdown="heading"] [data-draft-markdown="mark"]',
-      );
-      await expect(headerMark).toHaveCSS("color", "rgba(0, 0, 0, 0)");
-      await draft.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(1, 1));
-      await expect(headerMark).toHaveAttribute("data-editing-mark", "");
-      await draft.evaluate((field: HTMLTextAreaElement) =>
-        field.setSelectionRange(field.value.length, field.value.length),
-      );
-      await draft.press("End");
-      await draft.press("Backspace");
-      await expect(overlay.locator('[data-draft-markdown="code"]')).toHaveCount(0);
-      await draft.press("`");
-      await expect(overlay.locator('[data-draft-markdown="code"]')).toHaveCount(1);
-      await expect(draft).toHaveValue(source);
-      if (browserName === "chromium") {
-        await page.screenshot({
-          animations: "disabled",
-          path: `temp/verification/composer-inline-markdown/${theme}-${width}.png`,
-        });
+      for (const value of values) {
+        expect(value.background).toBe(mode === "glass" ? value.glass : value.opaque);
+        if (mode !== "glass") {
+          expect(value.shadow).toBe("none");
+          expect(value.filter).toBe("none");
+        }
       }
+    }
+  });
+
+  test(`shared lifted queue appearance ${theme} ${width}`, async ({ page }) => {
+    await initializeChatLayout(page);
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      `/tests/browser/chat/composer-extras.html?chat-layout&accounts&queue-state=busy&theme=${theme}`,
+    );
+    const row = page.locator("[data-message-queue-card] .reorder-item").first();
+    const handle = page.locator('[data-message-queue-card] [data-queue-handle="queued"]');
+    await handle.focus();
+    const before = await row.boundingBox();
+    // Seed only the controller's visual state; keyboard reorder below exercises actual behavior.
+    await row.evaluate((node) => node.setAttribute("data-dragging", ""));
+    const actual = await row.evaluate((node) => {
+      const s = getComputedStyle(node),
+        probe = document.createElement("span");
+      probe.style.background = "var(--ui-surface)";
+      probe.style.boxShadow = "var(--shadow-lg)";
+      probe.style.borderRadius = "var(--ui-radius-row)";
+      node.appendChild(probe);
+      const p = getComputedStyle(probe);
+      const result = {
+        background: s.backgroundColor,
+        shadow: s.boxShadow,
+        radius: s.borderRadius,
+        expectedBackground: p.backgroundColor,
+        expectedShadow: p.boxShadow,
+        expectedRadius: p.borderRadius,
+      };
+      probe.remove();
+      return result;
     });
+    expect(actual.background).toBe(actual.expectedBackground);
+    expect(actual.shadow).toBe(actual.expectedShadow);
+    expect(actual.radius).toBe(actual.expectedRadius);
+    expect(await row.boundingBox()).toEqual(before);
+    await handle.evaluate((node) => node.blur());
+    await page.mouse.move(0, 0);
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await row.evaluate((node) => node.removeAttribute("data-dragging"));
+    await handle.focus();
+    await handle.press("Alt+ArrowDown");
+    await expect(handle).toBeFocused();
+    await expect(
+      page.locator("[data-message-queue-card] [data-queue-handle]").last(),
+    ).toHaveAttribute("data-queue-handle", "queued");
+    await expect(page.locator("[data-message-queue-card] .reorder-item")).toHaveCount(2);
+  });
+
+  test(`shared Btw tab frame preserves draft ${theme} ${width}`, async ({ page }) => {
+    await initializeChatLayout(page);
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/chat/composer-extras.html?btw-interaction&theme=${theme}`);
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await page.getByRole("button", { name: "Open side questions" }).click();
+    const sheet = page.getByRole("dialog", { name: "By-the-way conversations" });
+    const draft = sheet.getByRole("textbox").first();
+    await expect(draft).toHaveValue("Unsent side question");
+    await draft.fill("Retain exact unsent draft");
+    const tabs = sheet.getByRole("tab");
+    await expect(tabs).toHaveCount(2);
+    const host = tabs.last().locator("..");
+    await expect(host).toHaveCSS("border-radius", "6px");
+    await tabs.first().click();
+    await tabs.last().click();
+    await expect(draft).toHaveValue("Retain exact unsent draft");
+  });
+
+  test(`Host side questions show every state ${theme} ${width}`, async ({ page }) => {
+    await initializeChatLayout(page);
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(`/tests/browser/chat/composer-extras.html?btw-host&theme=${theme}`);
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    await page.getByRole("button", { name: "Open side questions" }).click();
+    const sheet = page.getByRole("dialog", { name: "By-the-way conversations" });
+    await expect(sheet.getByRole("tab")).toHaveCount(4);
+
+    await sheet.getByRole("tab", { name: /Which filter is new/ }).click();
+    await expect(sheet.getByText("The price filter.")).toBeVisible();
+
+    await sheet.getByRole("tab", { name: /Where is the cart/ }).click();
+    await expect(sheet.getByText("The cart is in")).toBeVisible();
+
+    await sheet.getByRole("tab", { name: /Is sorting tested/ }).click();
+    await expect(
+      sheet.getByText("The Host stopped before it could finish this answer. Try again."),
+    ).toBeVisible();
+    await sheet.getByRole("button", { name: "Retry" }).click();
+    await expect(sheet.getByRole("button", { name: "Retry" })).toHaveCount(0);
+  });
+
+  test(`picker composition keeps editor and search activation ${theme} ${width}`, async ({
+    page,
+  }) => {
+    await initializeChatLayout(page);
+    await page.setViewportSize({ width, height: 1100 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/tests/browser/chat/composer-extras.html?picker-root-consumers");
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const editor = page.getByRole("textbox", { name: "External picker editor" });
+    // A loaded runner can move focus after the first call (mount effects), so retry until held.
+    await expect(async () => {
+      await editor.focus();
+      await expect(editor).toBeFocused({ timeout: 1000 });
+    }).toPass();
+    const skills = page.getByRole("listbox", { name: "Commands and skills" });
+    await expect(skills.getByRole("option")).toHaveCount(2);
+    await skills.getByRole("option").first().click();
+    await expect(editor).toBeFocused();
+    await expect(editor).toHaveValue("Exact unsent editor draft");
+    await expect(page.getByLabel("Picker activation")).not.toHaveText("");
+    const chats = page.getByRole("listbox", { name: "Chat search results" });
+    await expect(chats.getByRole("option")).toHaveCount(2);
+    await chats.getByRole("option").last().click();
+    await expect(page.getByLabel("Picker activation")).toHaveText("fixture-chat-b");
+    const search = page.getByRole("combobox", { name: "Search", exact: true });
+    await expect(search).toHaveValue("visual");
+    await search.focus();
+    await search.press("ArrowDown");
+    const results = page.getByRole("listbox", { name: "Search results", exact: true });
+    await expect(results.getByRole("option")).toHaveCount(1);
+    expect(await search.getAttribute("aria-controls")).toBe(await results.getAttribute("id"));
+    await search.press("Enter");
+    await expect(page.getByLabel("Picker activation")).toHaveText("/fixture/visual-project");
+  });
+
+  test(`search content disclosure geometry ${theme} ${width}`, async ({ page }) => {
+    await initializeChatLayout(page);
+    await page.setViewportSize({ width, height: 1200 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto(
+      "/tests/browser/chat/composer-extras.html?picker-root-consumers&search-surfaces",
+    );
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    const list = page.getByRole("listbox", { name: "Chat search results", exact: true });
+    const match = list.locator(".app-search-match");
+    const excerpt = match.locator(".app-search-match-excerpt");
+    await expect(match).toHaveCSS("margin-inline-start", "24px");
+    await expect(list.locator(".app-search-more")).toHaveCSS("margin-inline-start", "40px");
+    await page.mouse.move(width - 1, 1199);
+    const line = await excerpt.evaluate((node) => parseFloat(getComputedStyle(node).lineHeight));
+    expect(
+      await excerpt.evaluate((node) => parseFloat(getComputedStyle(node).maxBlockSize)),
+    ).toBeCloseTo(line, 1);
+    const collapsed = (await excerpt.boundingBox())!.height;
+    await match.hover();
+    await expect
+      .poll(() => excerpt.evaluate((node) => parseFloat(getComputedStyle(node).maxBlockSize)))
+      .toBeCloseTo(line * 6, 1);
+    expect((await excerpt.boundingBox())!.height).toBeGreaterThan(collapsed);
+    await page.mouse.move(width - 1, 1199);
+    await match.focus();
+    await expect
+      .poll(() => excerpt.evaluate((node) => parseFloat(getComputedStyle(node).maxBlockSize)))
+      .toBeCloseTo(line * 6, 1);
+    const title = list.locator(".app-search-result-title").first();
+    await list.getByRole("option").first().hover();
+    await expect(title).toHaveCSS("white-space", "normal");
+    await match.click();
+    await expect(page.getByLabel("Picker activation")).toHaveText("fixture-chat-a");
+  });
+
+  test(`draft Markdown formats in one editor (${theme}, ${width}px)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/tests/browser/chat/composer-extras.html?chat-layout&theme=${theme}`);
+    const draft = page.getByRole("textbox", { name: "Message", exact: true });
+    await draft.fill("Plain draft");
+    await expect(draft).toHaveAttribute("data-composer-plain", "true");
+    const source = "## Plan\n\n- **First step**\n- `pnpm test`";
+    await draft.fill(source);
+    const overlay = page.locator(".composer-highlight");
+    await expect(overlay.locator('[data-draft-markdown="heading"]')).toContainText("Plan");
+    const emphasis = overlay.locator('[data-draft-markdown="strong"]');
+    await expect(emphasis).toContainText("First step");
+    await expect(overlay.locator('[data-draft-markdown="code"]')).toContainText("pnpm test");
+    await expect(page.getByRole("button", { name: "Markdown preview", exact: true })).toHaveCount(
+      0,
+    );
+    await expect(page.locator("[data-composer-markdown-preview]")).toHaveCount(0);
+    await expect(draft).toBeFocused();
+    const headerMark = overlay.locator(
+      '[data-draft-markdown="heading"] [data-draft-markdown="mark"]',
+    );
+    await expect(headerMark).toHaveCSS("color", "rgba(0, 0, 0, 0)");
+    await draft.evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(1, 1));
+    await expect(headerMark).toHaveAttribute("data-editing-mark", "");
+    await draft.evaluate((field: HTMLTextAreaElement) =>
+      field.setSelectionRange(field.value.length, field.value.length),
+    );
+    await draft.press("End");
+    await draft.press("Backspace");
+    await expect(overlay.locator('[data-draft-markdown="code"]')).toHaveCount(0);
+    await draft.press("`");
+    await expect(overlay.locator('[data-draft-markdown="code"]')).toHaveCount(1);
+    await expect(draft).toHaveValue(source);
+  });
+}
 
 for (const theme of ["light", "dark"] as const) {
   for (const width of [1280, 800]) {

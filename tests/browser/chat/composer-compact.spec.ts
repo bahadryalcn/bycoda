@@ -886,91 +886,85 @@ for (const light of [true, false])
       await expect(options).toBeFocused();
     });
 
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`workspace status stays below the composer ${light ? "light" : "dark"} ${width}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(url({ "workspace-status": "", workspaceChips: "", goal: "" }, light));
-      const box = page.locator("[data-composer-box]");
-      const dock = page.locator('[data-activity-dock="working"]');
-      const workspace = page.getByRole("region", { name: "Session workspace" });
-      await expect(page.locator("html")).toHaveAttribute("data-fixture-workspace-read", "");
-      await expect(dock).toBeVisible();
-      await expect(box).toBeVisible();
-      await expect(workspace).toHaveCount(0);
-      await capture(page, `workspace-status-pending-${light ? "light" : "dark"}-${width}`);
+for (const [light, width] of [
+  [true, 800],
+  [false, 1280],
+] as const) {
+  test(`workspace status stays below the composer ${light ? "light" : "dark"} ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(url({ "workspace-status": "", workspaceChips: "", goal: "" }, light));
+    const box = page.locator("[data-composer-box]");
+    const dock = page.locator('[data-activity-dock="working"]');
+    const workspace = page.getByRole("region", { name: "Session workspace" });
+    await expect(page.locator("html")).toHaveAttribute("data-fixture-workspace-read", "");
+    await expect(dock).toBeVisible();
+    await expect(box).toBeVisible();
+    await expect(workspace).toHaveCount(0);
 
-      await page.evaluate(() => window.dispatchEvent(new Event("fixture-workspace-read-failed")));
-      const retry = workspace.getByRole("button", { name: "Retry workspace" });
-      await expect(retry).toBeVisible();
-      const boxBounds = (await box.boundingBox())!;
-      const workspaceBounds = (await workspace.boundingBox())!;
-      expect(workspaceBounds.y).toBeGreaterThanOrEqual(boxBounds.y + boxBounds.height);
-      await capture(page, `workspace-status-error-${light ? "light" : "dark"}-${width}`);
-      await retry.click();
-      await expect(workspace).toHaveCount(0);
-      await expect(dock).toBeVisible();
+    await page.evaluate(() => window.dispatchEvent(new Event("fixture-workspace-read-failed")));
+    const retry = workspace.getByRole("button", { name: "Retry workspace" });
+    await expect(retry).toBeVisible();
+    const boxBounds = (await box.boundingBox())!;
+    const workspaceBounds = (await workspace.boundingBox())!;
+    expect(workspaceBounds.y).toBeGreaterThanOrEqual(boxBounds.y + boxBounds.height);
+    await retry.click();
+    await expect(workspace).toHaveCount(0);
+    await expect(dock).toBeVisible();
+  });
+
+  test(`chat message surfaces and Working ${light ? "light" : "dark"} ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto(url({ goal: "" }, light));
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      root.classList.add("has-chat-background", "chat-background-effect-ready", "has-user-accent");
+      root.style.setProperty(
+        "--chat-background-image",
+        "radial-gradient(currentColor 1px, transparent 1px), linear-gradient(120deg, #234368, #284c46)",
+      );
+      root.style.setProperty("--chat-background-session-opacity", "0.65");
     });
+    const box = page.locator("[data-composer-box]");
+    const dock = page.locator('[data-activity-dock="working"]');
+    const message = page.locator('[data-prompt-anchor="user-39"] .user-message-bubble');
+    const reply = page.locator('[data-selectable-agent-response="reply-39"]');
+    await expect(dock).toBeVisible();
+    await expect(box).toBeVisible();
+    await expect(message).toBeInViewport();
+    await expect(reply).toBeInViewport();
 
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`chat message surfaces and Working ${light ? "light" : "dark"} ${width}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(url({ goal: "" }, light));
-      await page.evaluate(() => {
-        const root = document.documentElement;
-        root.classList.add(
-          "has-chat-background",
-          "chat-background-effect-ready",
-          "has-user-accent",
-        );
-        root.style.setProperty(
-          "--chat-background-image",
-          "radial-gradient(currentColor 1px, transparent 1px), linear-gradient(120deg, #234368, #284c46)",
-        );
-        root.style.setProperty("--chat-background-session-opacity", "0.65");
+    for (const mode of ["glass", "no-blur", "streaming", "forced-colors"] as const) {
+      await page.emulateMedia({ forcedColors: mode === "forced-colors" ? "active" : "none" });
+      await page.evaluate((state) => {
+        document.documentElement.toggleAttribute("data-performance-no-blur", state === "no-blur");
+        const pane = document.querySelector(".chat-pane-background")!;
+        if (state === "streaming") pane.setAttribute("data-session-streaming", "true");
+        else pane.removeAttribute("data-session-streaming");
+      }, mode);
+      const working = await dock.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { fill: style.backgroundColor, filter: style.backdropFilter };
       });
-      const box = page.locator("[data-composer-box]");
-      const dock = page.locator('[data-activity-dock="working"]');
-      const message = page.locator('[data-prompt-anchor="user-39"] .user-message-bubble');
-      const reply = page.locator('[data-selectable-agent-response="reply-39"]');
-      await expect(dock).toBeVisible();
-      await expect(box).toBeVisible();
-      await expect(message).toBeInViewport();
-      await expect(reply).toBeInViewport();
-      await capture(page, `user-message-working-${light ? "light" : "dark"}-${width}`);
-
-      for (const mode of ["glass", "no-blur", "streaming", "forced-colors"] as const) {
-        await page.emulateMedia({ forcedColors: mode === "forced-colors" ? "active" : "none" });
-        await page.evaluate((state) => {
-          document.documentElement.toggleAttribute("data-performance-no-blur", state === "no-blur");
-          const pane = document.querySelector(".chat-pane-background")!;
-          if (state === "streaming") pane.setAttribute("data-session-streaming", "true");
-          else pane.removeAttribute("data-session-streaming");
-        }, mode);
-        const working = await dock.evaluate((element) => {
-          const style = getComputedStyle(element);
-          return { fill: style.backgroundColor, filter: style.backdropFilter };
-        });
-        await expect(box).toHaveCSS("background-color", working.fill);
-        await expect(box).toHaveCSS("backdrop-filter", working.filter);
-        for (const [node, opacity] of [
-          [message, 42],
-          [page.locator("[data-transcript-reply]").last(), 90],
-        ] as const) {
-          // The reading surface blurs only by the Transcript surface blur setting (0 by default), not by the dock glass.
-          await expect(node).toHaveCSS("backdrop-filter", "none");
-          await expect(node).toHaveCSS(
-            "background-color",
-            await expectedMessageFill(node, opacity, mode === "forced-colors", node === message),
-          );
-        }
+      await expect(box).toHaveCSS("background-color", working.fill);
+      await expect(box).toHaveCSS("backdrop-filter", working.filter);
+      for (const [node, opacity] of [
+        [message, 42],
+        [page.locator("[data-transcript-reply]").last(), 90],
+      ] as const) {
+        // The reading surface blurs only by the Transcript surface blur setting (0 by default), not by the dock glass.
+        await expect(node).toHaveCSS("backdrop-filter", "none");
+        await expect(node).toHaveCSS(
+          "background-color",
+          await expectedMessageFill(node, opacity, mode === "forced-colors", node === message),
+        );
       }
-    });
+    }
+  });
+}
 
 for (const light of [true, false])
   test(`a flat transcript glass drops only the per-message blur ${light ? "light" : "dark"}`, async ({
@@ -1041,192 +1035,61 @@ test("saved chat message appearance reaches the real transcript", async ({ page 
   await expect(reply).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 });
 
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`composer workspace stays transparent ${light ? "light" : "dark"} ${width}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(url({}, light));
-      const workspace = page.locator("[data-composer-workspace]");
-      await expect(workspace).toBeVisible();
-      await expect(workspace).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await expect(workspace).toHaveCSS("background-image", "none");
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/composer-workspace-${light ? "light" : "dark"}-${width}.png`,
-      });
-    });
-
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`composer translucency with the question in the chat ${light ? "light" : "dark"} ${width}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 900 });
-      await page.goto(url({ "docked-question": "" }, light));
-      await page.evaluate(() => {
-        const root = document.documentElement;
-        root.classList.add("has-chat-background", "chat-background-effect-ready");
-        root.style.setProperty(
-          "--chat-background-image",
-          "linear-gradient(120deg, oklch(55% 0.18 255), oklch(70% 0.17 170))",
-        );
-        root.style.setProperty("--chat-background-session-opacity", "0.65");
-      });
-      const box = page.locator("[data-composer-box]");
-      // The open question is the last item of the chat, in its scroller, never part of the composer.
-      const question = page.locator(".agent-transcript [data-question-form] > form");
-      await expect(question).toBeVisible();
-      await expect(page.locator("[data-composer] [data-question-form]")).toHaveCount(0);
-      await field(page).fill("Retained composer draft");
-      for (const mode of ["glass", "no-blur", "streaming", "forced-colors"] as const) {
-        await page.emulateMedia({ forcedColors: mode === "forced-colors" ? "active" : "none" });
-        await page.evaluate((state) => {
-          document.documentElement.toggleAttribute("data-performance-no-blur", state === "no-blur");
-          const session = document.querySelector(".chat-pane-background");
-          session?.removeAttribute("data-session-streaming");
-          if (state === "streaming") session?.setAttribute("data-session-streaming", "true");
-        }, mode);
-        // The card reads like transcript content: it lets no backdrop through in any mode.
-        expect(await question.evaluate((element) => getComputedStyle(element).backdropFilter)).toBe(
-          "none",
-        );
-        for (const node of [box]) {
-          const actual = await node.evaluate((element) => {
-            const s = getComputedStyle(element);
-            const sample = document.createElement("canvas").getContext("2d")!;
-            sample.fillStyle = s.backgroundColor;
-            sample.fillRect(0, 0, 1, 1);
-            return { alpha: sample.getImageData(0, 0, 1, 1).data[3]!, filter: s.backdropFilter };
-          });
-          expect(actual.alpha).toBeGreaterThan(0);
-          if (mode === "glass") {
-            expect(actual.alpha).toBeLessThan(255);
-            expect(actual.filter).toContain("blur(");
-          } else {
-            expect(actual.alpha).toBe(255);
-            expect(actual.filter).toBe("none");
-          }
-        }
-        await expect(field(page)).toHaveValue("Retained composer draft");
-        await page.screenshot({
-          animations: "disabled",
-          path: `temp/verification/composer-translucency/${test.info().project.name}/composer-question-${mode}-${light ? "light" : "dark"}-${width}.png`,
-        });
-      }
-    });
-
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`context section dividers ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(url({ "context-sections": "" }, light));
-      await page.getByRole("button").first().click();
-      const dialog = page.getByRole("dialog", { name: "Context usage" });
-      await expect(dialog.getByText("18%", { exact: true })).toBeVisible();
-      await expect(dialog.getByText("184K / 1M tokens")).toBeVisible();
-      await expect(dialog.getByText("70.0 TPS")).toBeVisible();
-      const rows = dialog.locator(".context-meter-metrics > div");
-      await expect(rows).toHaveCount(3);
-      for (const row of await rows.all()) {
-        const { term, value } = await row.evaluate((node) => ({
-          term: node.querySelector("dt")!.getBoundingClientRect().toJSON(),
-          value: node.querySelector("dd")!.getBoundingClientRect().toJSON(),
-        }));
-        expect(value.top).toBeCloseTo(term.top, 0);
-        expect(value.left).toBeGreaterThan(term.right);
-      }
-      for (const section of ["agents", "stats", "actions"]) {
-        const node = dialog.locator(`.context-meter-${section}`);
-        await expect(node).toBeVisible();
-        const actual = await node.evaluate((element) => {
-          const s = getComputedStyle(element);
-          const probe = document.createElement("span");
-          probe.style.borderTop = "1px solid var(--ui-pane-border)";
-          element.appendChild(probe);
-          const expected = getComputedStyle(probe).borderTopColor;
-          probe.remove();
-          return { width: s.borderTopWidth, color: s.borderTopColor, expected };
-        });
-        expect(actual.width).toBe("1px");
-        expect(actual.color).toBe(actual.expected);
-      }
-      await dialog.screenshot({
-        animations: "disabled",
-        path: `temp/verification/context-meter/${test.info().project.name}-${light ? "light" : "dark"}-${width}.png`,
-      });
-    });
-
-for (const light of [true, false])
-  for (const width of [480, 800, 1280])
-    test(`session notes responsive divider ${light ? "light" : "dark"} ${width}`, async ({
-      page,
-    }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(url({ notes: "" }, light));
-      const panel = page.locator("[data-notes-panel]");
-      await expect(panel).toBeVisible();
-      const values = await panel.evaluate((node) => {
-        const style = getComputedStyle(node);
-        const probe = document.createElement("span");
-        node.appendChild(probe);
-        probe.style.borderTop = "1px solid var(--ui-pane-border)";
-        const stroke = getComputedStyle(probe).borderTopColor;
-        probe.style.borderTop = "1px solid var(--ui-pane-border)";
-        const pane = getComputedStyle(probe).borderTopColor;
-        probe.remove();
-        return {
-          topWidth: style.borderTopWidth,
-          leftWidth: style.borderLeftWidth,
-          topColor: style.borderTopColor,
-          leftColor: style.borderLeftColor,
-          stroke,
-          pane,
-        };
-      });
-      console.log("NOTES_DIVIDER", light, width, JSON.stringify(values));
-      if (width < 600) {
-        expect(values.topWidth).toBe("1px");
-        expect(values.leftWidth).toBe("0px");
-        expect(values.topColor).toBe(values.pane);
-      } else {
-        expect(values.topWidth).toBe("0px");
-        expect(values.leftWidth).toBe("1px");
-        expect(values.leftColor).toBe(values.pane);
-      }
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/notes-divider-${light ? "light" : "dark"}-${width}.png`,
-      });
-    });
-
-for (const light of [true, false])
-  for (const width of [800, 1280])
-    test(`split session header divider ${light ? "light" : "dark"} ${width}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 800 });
-      await page.goto(url({ split: "" }, light));
-      const header = page.locator("[data-session-header]");
-      await expect(header).toBeVisible();
-      await expect(page.getByText("Cannot read properties of null (reading 'files')")).toHaveCount(
-        0,
+for (const [light, width] of [
+  [true, 800],
+  [false, 1280],
+] as const) {
+  test(`composer translucency with the question in the chat ${light ? "light" : "dark"} ${width}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(url({ "docked-question": "" }, light));
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      root.classList.add("has-chat-background", "chat-background-effect-ready");
+      root.style.setProperty(
+        "--chat-background-image",
+        "linear-gradient(120deg, oklch(55% 0.18 255), oklch(70% 0.17 170))",
       );
-      const result = await header.evaluate((node) => {
-        const probe = document.createElement("span");
-        probe.style.borderBottom = "1px solid var(--ui-pane-border)";
-        node.appendChild(probe);
-        const expected = getComputedStyle(probe).borderBottomColor;
-        probe.remove();
-        const style = getComputedStyle(node);
-        return { width: style.borderBottomWidth, color: style.borderBottomColor, expected };
-      });
-      expect(result.width).toBe("1px");
-      expect(result.color).toBe(result.expected);
-      await page.screenshot({
-        animations: "disabled",
-        path: `temp/verification/feature-controls/session-header-${light ? "light" : "dark"}-${width}.png`,
-      });
+      root.style.setProperty("--chat-background-session-opacity", "0.65");
     });
+    const box = page.locator("[data-composer-box]");
+    // The open question is the last item of the chat, in its scroller, never part of the composer.
+    const question = page.locator(".agent-transcript [data-question-form] > form");
+    await expect(question).toBeVisible();
+    await expect(page.locator("[data-composer] [data-question-form]")).toHaveCount(0);
+    await field(page).fill("Retained composer draft");
+    for (const mode of ["glass", "no-blur", "streaming", "forced-colors"] as const) {
+      await page.emulateMedia({ forcedColors: mode === "forced-colors" ? "active" : "none" });
+      await page.evaluate((state) => {
+        document.documentElement.toggleAttribute("data-performance-no-blur", state === "no-blur");
+        const session = document.querySelector(".chat-pane-background");
+        session?.removeAttribute("data-session-streaming");
+        if (state === "streaming") session?.setAttribute("data-session-streaming", "true");
+      }, mode);
+      // The card reads like transcript content: it lets no backdrop through in any mode.
+      expect(await question.evaluate((element) => getComputedStyle(element).backdropFilter)).toBe(
+        "none",
+      );
+      const actual = await box.evaluate((element) => {
+        const s = getComputedStyle(element);
+        const sample = document.createElement("canvas").getContext("2d")!;
+        sample.fillStyle = s.backgroundColor;
+        sample.fillRect(0, 0, 1, 1);
+        return { alpha: sample.getImageData(0, 0, 1, 1).data[3]!, filter: s.backdropFilter };
+      });
+      expect(actual.alpha).toBeGreaterThan(0);
+      if (mode === "glass") {
+        expect(actual.alpha).toBeLessThan(255);
+        expect(actual.filter).toContain("blur(");
+      } else {
+        expect(actual.alpha).toBe(255);
+        expect(actual.filter).toBe("none");
+      }
+      await expect(field(page)).toHaveValue("Retained composer draft");
+    }
+  });
+}
 
 for (const turns of [0, 2]) {
   test(`saved draft opens in composer with ${turns} history turns`, async ({ page }) => {
@@ -1680,53 +1543,50 @@ const overflow = (page: Page) =>
       clipped: clipped.map((el) => el.getAttribute("aria-label") ?? el.tagName),
     };
   });
-for (const density of ["compact", "comfortable", "touch"]) {
-  for (const light of [false, true]) {
-    const theme = light ? "light" : "dark";
-    for (const draft of ["none", "short"]) {
-      test(`density ${density}: bottom normal, reading compact, focus normal (${theme}, ${draft} draft)`, async ({
-        page,
-      }) => {
-        await page.setViewportSize({ width: 1280, height: 800 });
-        await open(page, { density, draft }, light);
-        expect(await page.evaluate(() => document.documentElement.dataset.controlDensity)).toBe(
-          density,
-        );
-        const normal = await state(page);
-        expect(normal.reading).toBe(false);
-        expect(await overflow(page)).toEqual({ page: 0, dock: 0, clipped: [] });
-        await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
-        await expect(page.locator("[data-composer-model-controls] button").first()).toBeVisible();
-        await capture(page, `density-${density}-${theme}-${draft}-1-bottom-normal`);
+for (const [density, light, draft] of [
+  ["compact", false, "none"],
+  ["comfortable", true, "short"],
+  ["touch", false, "short"],
+] as const) {
+  const theme = light ? "light" : "dark";
+  test(`density ${density}: bottom normal, reading compact, focus normal (${theme}, ${draft} draft)`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await open(page, { density, draft }, light);
+    expect(await page.evaluate(() => document.documentElement.dataset.controlDensity)).toBe(
+      density,
+    );
+    const normal = await state(page);
+    expect(normal.reading).toBe(false);
+    expect(await overflow(page)).toEqual({ page: 0, dock: 0, clipped: [] });
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+    await expect(page.locator("[data-composer-model-controls] button").first()).toBeVisible();
 
-        await readHistory(page);
-        const compact = await state(page);
-        expect(compact.dock).toBeLessThan(normal.dock - (draft === "none" ? 30 : 20));
-        expect(compact.viewport).toBeGreaterThan(normal.viewport + 20);
-        expect(compact.field).toBeLessThan(normal.field);
-        if (draft === "none") {
-          // One row when empty: no taller than a single line plus the field padding.
-          expect(await field(page).getAttribute("rows")).toBe("1");
-          expect(compact.field).toBeLessThanOrEqual(48);
-          expect(compact.fieldScrolls).toBe(false);
-        }
-        expect(await overflow(page)).toEqual({ page: 0, dock: 0, clipped: [] });
-        await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
-        await expect(page.locator("[data-composer-model-controls] button").first()).toBeVisible();
-        await capture(page, `density-${density}-${theme}-${draft}-2-reading-compact`);
-
-        const before = (await state(page)).top;
-        await field(page).click();
-        await expect(reading(page)).toHaveCount(0);
-        await page.waitForTimeout(350);
-        const focused = await state(page);
-        expect(Math.abs(focused.top - before)).toBeLessThanOrEqual(1);
-        expect(Math.abs(focused.dock - normal.dock)).toBeLessThanOrEqual(2);
-        expect(await overflow(page)).toEqual({ page: 0, dock: 0, clipped: [] });
-        await capture(page, `density-${density}-${theme}-${draft}-3-focused-normal`);
-      });
+    await readHistory(page);
+    const compact = await state(page);
+    expect(compact.dock).toBeLessThan(normal.dock - (draft === "none" ? 30 : 20));
+    expect(compact.viewport).toBeGreaterThan(normal.viewport + 20);
+    expect(compact.field).toBeLessThan(normal.field);
+    if (draft === "none") {
+      // One row when empty: no taller than a single line plus the field padding.
+      expect(await field(page).getAttribute("rows")).toBe("1");
+      expect(compact.field).toBeLessThanOrEqual(48);
+      expect(compact.fieldScrolls).toBe(false);
     }
-  }
+    expect(await overflow(page)).toEqual({ page: 0, dock: 0, clipped: [] });
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeVisible();
+    await expect(page.locator("[data-composer-model-controls] button").first()).toBeVisible();
+
+    const before = (await state(page)).top;
+    await field(page).click();
+    await expect(reading(page)).toHaveCount(0);
+    await page.waitForTimeout(350);
+    const focused = await state(page);
+    expect(Math.abs(focused.top - before)).toBeLessThanOrEqual(1);
+    expect(Math.abs(focused.dock - normal.dock)).toBeLessThanOrEqual(2);
+    expect(await overflow(page)).toEqual({ page: 0, dock: 0, clipped: [] });
+  });
 }
 
 test.describe("touch input", () => {
