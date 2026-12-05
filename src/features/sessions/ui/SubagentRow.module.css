@@ -20,8 +20,18 @@
 }
 
 .content[data-layout="dock"] {
-  grid-template-columns: auto minmax(0, 1fr) 10.25rem;
-  grid-template-areas: "mark identity status";
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "mark identity";
+}
+
+.content[data-layout="dock"] .identity {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.content[data-layout="dock"] .meta {
+  max-inline-size: 42%;
 }
 
 .mark {
@@ -120,10 +130,6 @@
       auto minmax(0, 1fr) 9.5rem var(--ui-icon-sm)
       calc(2 * var(--subagent-row-action));
   }
-
-  .content[data-layout="dock"] {
-    grid-template-columns: auto minmax(0, 1fr) 9.5rem;
-  }
 }
 
 /* Too narrow for two columns of text: the run's state takes its own line under the identity. */
@@ -136,13 +142,6 @@
       "mark identity chevron actions"
       ". status status status";
     row-gap: var(--space-1);
-  }
-
-  .content[data-layout="dock"] {
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas:
-      "mark identity"
-      ". status";
   }
 
   .status {
