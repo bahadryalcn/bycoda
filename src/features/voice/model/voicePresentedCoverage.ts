@@ -154,6 +154,7 @@ export const presentedOmitted = {
   ],
   /** Live or transient app state; a presented view is one finished snapshot. */
   state: [
+    "ImageReveal",
     "LiveText",
     "LoadingText",
     "Skeleton",
