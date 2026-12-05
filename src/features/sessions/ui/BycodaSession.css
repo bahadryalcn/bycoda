@@ -8,17 +8,19 @@
 .bycoda-empty .bycoda-entry-workbench {
   max-inline-size: 944px;
   min-inline-size: 0;
-  padding-block: clamp(32px, 12vh, 112px) 24px;
-  padding-inline: clamp(16px, 3vw, 24px);
+  padding-block: clamp(var(--ui-space-4), 8cqb, 7rem) var(--ui-space-6);
+  padding-inline: clamp(var(--ui-space-2), 3cqi, var(--ui-space-6));
   justify-content: safe center;
-  gap: 24px;
+  gap: var(--ui-space-6);
 }
 .bycoda-entry-heading {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 20px;
+  gap: var(--ui-space-4);
   text-align: center;
+  min-inline-size: 0;
+  max-inline-size: 100%;
 }
 .bycoda-empty .bycoda-wordmark {
   margin: 0;
@@ -34,7 +36,7 @@
 /* The project path is visible text under the heading (not hover-only), so keyboard and
    touch users see which folder the new session runs in. Long paths wrap; nothing is cut. */
 .bycoda-empty .bycoda-task-path {
-  margin-top: 8px;
+  margin-top: var(--ui-space-1);
   overflow-wrap: anywhere;
 }
 .bycoda-empty .bycoda-task-brief h2 {
@@ -67,7 +69,40 @@
 }
 
 .chat-pane-background .bycoda-entry-workbench {
-  padding-block: clamp(1rem, 8cqb, 7rem) 1.5rem;
+  padding-block: clamp(var(--ui-space-4), 8cqb, 7rem) var(--ui-space-6);
+}
+
+/* Narrow split or side-by-side panes tighten hero spacing so the heading,
+   path and composer stay balanced without cramped margins or clipping. */
+@container session-pane (inline-size < 30rem) {
+  .bycoda-empty .bycoda-entry-workbench {
+    padding-inline: var(--ui-space-2);
+    gap: var(--ui-space-4);
+  }
+
+  .bycoda-entry-heading {
+    gap: var(--ui-space-3);
+  }
+}
+
+/* Short horizontal splits prioritise the project heading and composer over decorative chrome. */
+@container session-pane (block-size < 28rem) {
+  .bycoda-empty .bycoda-entry-workbench {
+    padding-block: var(--ui-space-3) var(--ui-space-3);
+    gap: var(--ui-space-3);
+  }
+
+  .bycoda-entry-heading {
+    gap: var(--ui-space-2);
+  }
+
+  .bycoda-empty .bycoda-wordmark {
+    display: none;
+  }
+
+  .bycoda-empty .crew-scene {
+    display: none;
+  }
 }
 
 [data-composer-context] > * {

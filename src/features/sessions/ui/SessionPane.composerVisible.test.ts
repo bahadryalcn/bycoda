@@ -516,3 +516,10 @@ it("shows a send in progress on the Send button and keeps Stop", async () => {
   expect(named("Sending…")?.getAttribute("aria-busy")).toBe("true");
   expect(named("Stop")).toBeDefined();
 });
+
+it("keeps the centered empty-session workbench in a split pane", async () => {
+  await mount(session([]), { inSplit: true });
+  expect(container.querySelector(".bycoda-entry-workbench")).not.toBeNull();
+  expect(container.querySelector(".bycoda-entry-composer [data-composer]")).not.toBeNull();
+  expect(container.querySelector("[data-session-body] > [data-session-composer]")).toBeNull();
+});

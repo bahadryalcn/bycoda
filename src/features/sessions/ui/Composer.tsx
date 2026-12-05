@@ -3872,6 +3872,7 @@ export const Composer = memo(function Composer({
           recents={recents}
           projectLogoPath={projectLogoPath}
           enabled={enabled}
+          compact
           onCwdChange={(...args) => mutateParentInput(parentChanged, () => onCwdChange(...args))}
           onNewTerminal={worktreeRemoved ? undefined : onNewTerminal}
           onSelectNoProject={
@@ -4843,7 +4844,7 @@ export const Composer = memo(function Composer({
             data-composer-attention={workspaceNeedsAttention ? "" : undefined}
             role="group"
             aria-label={t("Chat workspace")}
-            className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1 pt-1.5"
+            className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1 px-2 pb-1 pt-1.5"
           >
             {machinePicker?.(!!submission || finishing !== null || busy)}
             {projectContextPicker}
@@ -4860,7 +4861,7 @@ export const Composer = memo(function Composer({
             onPointerDown={focusFromComposerSpace}
             role="group"
             aria-label={t("Chat workspace")}
-            className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-2 pb-1 pt-1.5"
+            className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1 px-2 pb-1 pt-1.5"
           >
             <div
               data-composer-workspace-controls

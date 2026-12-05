@@ -118,3 +118,29 @@ it.each([
     vi.unstubAllGlobals();
   }
 });
+
+it("shows the folder name in compact mode while keeping the full path accessible", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    await act(async () =>
+      root.render(
+        createElement(CwdPicker, {
+          cwd: "/work/my_projects/monocode",
+          recents: [],
+          compact: true,
+          onCwdChange: vi.fn(),
+        }),
+      ),
+    );
+    const trigger = host.querySelector('[aria-haspopup="menu"]')!;
+    expect(trigger.textContent).toBe("monocode");
+    expect(trigger.getAttribute("aria-label")).toBe("Project /work/my_projects/monocode");
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
