@@ -2,7 +2,9 @@ import {
   composeJsonWire,
   normalizeJsonField,
   normalizeJsonWire,
+  readNormalizedJsonEnvelope,
   readNormalizedJsonWire,
+  samePlainJson,
   type NormalizedJsonWire,
 } from "../normalized-wire";
 import { randomUUID, timingSafeEqual } from "node:crypto";
@@ -330,7 +332,9 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
       if (byteLength > WS_LIMITS.maxMessageBytes) throw new Error("Response too large.");
       // The wire is JSON.parse output either way, so the payload is JSON by
       // construction; validate the envelope without walking a large payload.
-      const wire = withoutPayload(capture ? capture.wire : JSON.parse(serialized)) as {
+      const wire = withoutPayload(
+        normalized ? readNormalizedJsonEnvelope(normalized) : JSON.parse(serialized),
+      ) as {
         method?: unknown;
       } | null;
       if (wire?.method === "subscription.event") SubscriptionEventSchema.parse(wire);
@@ -644,7 +648,8 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
           // Untyped results already crossed the JSON boundary. Typed schemas still
           // validate the actual wire and may transform it or strip fields.
           if (definition.resultSchema !== JsonValueSchema) {
-            const checked = definition.resultSchema.safeParse(readNormalizedJsonWire(initial).wire);
+            const initialWire = readNormalizedJsonWire(initial).wire;
+            const checked = definition.resultSchema.safeParse(initialWire);
             if (!checked.success) {
               // The caller only sees "Host read failed."; log field paths without values.
               resultLog.warn("result rejected by contract", {
@@ -656,17 +661,15 @@ export function attachHostWebSocketTransport(options: HostWebSocketOptions) {
               });
               throw checked.error;
             }
-            capture = normalizeJsonField(checked.data, "result");
+            if (!samePlainJson(initialWire, checked.data))
+              capture = normalizeJsonField(checked.data, "result");
           }
           if (!lease) return capture;
-          const delivered = options.bulk!.encodeNormalized(
+          return options.bulk!.encodeNormalizedCapture(
             lease,
             capture,
             WS_LIMITS.maxMessageBytes - 1024,
           );
-          return delivered === readNormalizedJsonWire(capture).wire
-            ? capture
-            : normalizeJsonField(delivered, "result");
         } finally {
           if (dispatchStarted) trace.handlerEndedAt ??= monotonicNow();
           if (lease) options.bulk!.release(lease);

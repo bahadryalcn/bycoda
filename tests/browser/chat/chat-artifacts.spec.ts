@@ -407,9 +407,7 @@ test("a narrow dock keeps its list toggle beside the status when both fit", asyn
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("background commands wrap without losing their start and remain separate", async ({
-  page,
-}, info) => {
+test("background commands stay on one line with a single status mark", async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/tests/browser/chat/transcript.html?chat-layout&background-work");
   const dock = page.getByRole("region", { name: "Turn activity", exact: true });
@@ -423,25 +421,27 @@ test("background commands wrap without losing their start and remain separate", 
       (light) => document.documentElement.classList.toggle("theme-light", light),
       theme === "light",
     );
-    for (const width of [390, 768, 1024, 1440]) {
+    for (const width of [390, 800, 1440]) {
       await page.setViewportSize({ width, height: 900 });
       const geometry = await dock.evaluate((node) => {
         const list = node.querySelector(".activity-dock-list")!;
         const rows = [...node.querySelectorAll<HTMLElement>("[data-dock-agent]")];
         return {
           fits: list.scrollWidth <= list.clientWidth,
-          startsVisible: rows.every((row) => {
-            const text = row.querySelector(".whitespace-pre-wrap")!;
-            const range = document.createRange();
-            range.selectNodeContents(text);
-            return [...range.getClientRects()].every(
-              (rect) =>
-                rect.left >= list.getBoundingClientRect().left &&
-                rect.right <= list.getBoundingClientRect().right,
+          titles: rows.every((row) => {
+            const title = row.querySelector<HTMLElement>("[data-dock-agent-title]")!;
+            const style = getComputedStyle(title);
+            return (
+              title.textContent?.startsWith("cd ") &&
+              title.clientWidth > 0 &&
+              style.whiteSpace === "nowrap" &&
+              style.textOverflow === "ellipsis"
             );
           }),
-          wraps: rows.every(
-            (row) => row.querySelector(".whitespace-pre-wrap")!.getBoundingClientRect().height > 30,
+          singleStatus: rows.every(
+            (row) =>
+              row.querySelectorAll("[data-dock-agent-lead]").length === 1 &&
+              row.querySelectorAll("[data-dock-agent-status]").length === 1,
           ),
           separated: rows
             .slice(1)
@@ -454,8 +454,8 @@ test("background commands wrap without losing their start and remain separate", 
       });
       expect(geometry).toEqual({
         fits: true,
-        startsVisible: true,
-        wraps: true,
+        titles: true,
+        singleStatus: true,
         separated: true,
         frame: "0px",
       });
@@ -465,14 +465,63 @@ test("background commands wrap without losing their start and remain separate", 
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
         true,
       );
+      if (width !== 390) {
+        await dock.screenshot({ path: info.outputPath(`background-work-${theme}-${width}.png`) });
+      }
     }
-    await page.setViewportSize({ width: 768, height: 900 });
-    await dock.screenshot({ path: info.outputPath(`background-work-${theme}.png`) });
   }
   await rows.first().focus();
   await expect(rows.first()).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(dock.getByRole("button", { name: /^Stop cd / })).toBeFocused();
+});
+
+test("the activity dock identifies all command outcomes and opens their details", async ({
+  page,
+}, info) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/tests/browser/chat/transcript.html?chat-layout&background-work-states");
+  const dock = page.getByRole("region", { name: "Turn activity", exact: true });
+  await dock.locator("button[data-dock-toggle]").click();
+  const sheet = page.getByRole("dialog", { name: "Command details", exact: true });
+  const states = [
+    ["done", "Done", "svg.lucide-check"],
+    ["failed", "Failed", "svg.lucide-x"],
+    ["stopped", "Stopped by you", "svg.lucide-square"],
+    ["interrupted", "Interrupted", "svg.lucide-circle-alert"],
+    ["running", "Running", null],
+  ] as const;
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate(
+      (light) => document.documentElement.classList.toggle("theme-light", light),
+      theme === "light",
+    );
+    for (const width of [320, 800, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const [state, label] of states) {
+        const row = dock.locator(`[data-dock-agent-state="${state}"]`);
+        await expect(row).toHaveAccessibleName(new RegExp(`, ${label}$`));
+        await expect(row.locator("[data-dock-agent-title]")).toHaveCSS("white-space", "nowrap");
+        const status = row.locator("[data-dock-agent-status]");
+        await expect(status).toHaveText(label);
+      }
+      if (width !== 320) {
+        await dock.screenshot({ path: info.outputPath(`command-states-${theme}-${width}.png`) });
+      }
+    }
+  }
+  for (const [state, label, icon] of states) {
+    const row = dock.locator(`[data-dock-agent-state="${state}"]`);
+    const lead = row.locator("[data-dock-agent-lead]");
+    await expect(lead.locator(":scope > *")).toHaveCount(1);
+    await expect(lead.locator("svg.lucide-terminal")).toBeVisible();
+    if (icon) await expect(row.locator("[data-dock-agent-status]").locator(icon)).toBeVisible();
+    await row.click();
+    await expect(sheet.locator("[data-subagent-state]")).toContainText(label);
+    await expect(sheet.getByText(/readable-output-marker/)).toBeVisible();
+    await sheet.getByRole("button", { name: "Close command panel", exact: true }).click();
+    await expect(sheet).toBeHidden();
+  }
 });
 
 for (const layout of ["chat", "full"] as const) {

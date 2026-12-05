@@ -1,4 +1,8 @@
-import { readNormalizedJsonWire, type NormalizedJsonWire } from "../normalized-wire";
+import {
+  normalizeJsonWire,
+  readNormalizedJsonWire,
+  type NormalizedJsonWire,
+} from "../normalized-wire";
 import { DEVICE_PROOF_REFUSAL_HEADERS, type DeviceProofGate } from "../../security/device-proof";
 import { createHash, randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -136,6 +140,22 @@ export class HostBulkTransfers {
   /** Internal captured-byte path; caller retains domain/JSON schema validation. */
   encodeNormalized(lease: BulkLease, capture: NormalizedJsonWire, inlineBytes: number): JsonValue {
     return this.encodeCaptured(lease, capture, inlineBytes);
+  }
+  /** Keeps the original capture when it fits inline, avoiding a `JSON.parse` of the payload. */
+  encodeNormalizedCapture(
+    lease: BulkLease,
+    capture: NormalizedJsonWire,
+    inlineBytes: number,
+  ): NormalizedJsonWire {
+    if (!this.leases.has(lease) || this.stopped)
+      throw new HostBulkError(409, "Transfer context changed; refresh the resource.");
+    if (!Number.isSafeInteger(inlineBytes) || inlineBytes < 1)
+      throw new Error("Invalid inline bulk budget.");
+    const normalized = readNormalizedJsonWire(capture);
+    if (normalized.byteLength <= inlineBytes) return capture;
+    return normalizeJsonWire(
+      this.encodeBytes(lease, Buffer.from(normalized.serialized, "utf8"), inlineBytes, null),
+    );
   }
   private encodeCaptured(
     lease: BulkLease,

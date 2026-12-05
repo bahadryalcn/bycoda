@@ -21,7 +21,7 @@ export function AdvisorBadge() {
 }
 
 /**
- * The two-line card of one delegated run, in the transcript and in the activity dock: the
+ * The identity of one delegated run, in the transcript and in the activity dock: the
  * provider across both lines, the name above its detail, and the run's state at the end.
  * The name and detail give room back, so a run named with its whole brief keeps its state visible.
  */
@@ -54,7 +54,7 @@ export function SubagentRowContent({
   /** The task, leading the detail line. */
   subtitle?: string;
   details: readonly (string | undefined)[];
-  status: ReactNode;
+  status?: ReactNode;
   chevron?: ReactNode;
   /** `dock` leaves the chevron and row actions to its host row; `list` puts the state, bar and counts in columns. */
   layout?: "transcript" | "dock" | "list";

@@ -6,7 +6,7 @@ import { elapsedSince, monotonicNow } from "../../src/shared/lib/time/timestamps
 import { createInterface } from "node:readline";
 import { measure } from "../diagnostics/perf-metrics";
 import { createLogger } from "../diagnostics/logger";
-import { currentRequestTrace } from "../diagnostics/request-trace";
+import { currentRequestTrace, type RequestOutcome } from "../diagnostics/request-trace";
 import { localVoicePython } from "./voice-python";
 import { ggufWorkerArgs, ownedGgufModel } from "./voice-gguf";
 import {
@@ -35,6 +35,8 @@ type StartRefusal =
   | "recognizer"
   | "speech"
   | "none";
+/** Request outcomes that mean the transport will not deliver this start's result to anyone. */
+const ABANDONED_REQUEST = new Set<RequestOutcome>(["cancelled", "disconnected", "deadline"]);
 type StartPhases = Partial<Record<"probe" | "recognizer" | "speech", StartPhase>>;
 
 function recognizerKey(config: VoiceRuntimeConfig): string {
@@ -196,6 +198,17 @@ export class LocalVoiceService {
         phases,
         refusal,
       );
+      // The caller gave up while the models loaded (its window closed, its request was cancelled or
+      // timed out): the transport drops this result, so nobody would ever release the lease. An
+      // orphan lease kept the runtime as in use until the idle sweep, refusing a reconnect with
+      // other settings meanwhile. Released, dictation leaves the recognizer warm for the retry.
+      // shortcut: reads the finished request's trace because the owner RPC passes no abort signal;
+      // take the request signal once the dispatchers hand one to voice handlers.
+      if (trace?.outcome && ABANDONED_REQUEST.has(trace.outcome)) {
+        outcome = "abandoned";
+        this.release(info.lease);
+        return info;
+      }
       outcome = "ready";
       return info;
     } finally {
@@ -339,6 +352,12 @@ export class LocalVoiceService {
     // A joined runtime keeps its owner's idle timeout.
     if (recognitionOnly && !joined) this.runtime.idleUnloadMinutes = idleUnloadMinutes;
     const info = await this.loadModels(recognitionOnly, phases);
+    // A start sharing this load may have been abandoned and left the recognizer warm. A live lease
+    // owns the runtime again, so its own release decides between warm and unload.
+    if (this.warm) {
+      clearTimeout(this.warm);
+      this.warm = undefined;
+    }
     const lease = randomUUID();
     this.leases.set(lease, monotonicNow());
     if (recognitionOnly) this.dictation.add(lease);

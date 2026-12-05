@@ -197,13 +197,11 @@ describe("ActivityDock", () => {
     const row = container.querySelector<HTMLButtonElement>('[data-dock-agent="a1"]')!;
     expect(row.getAttribute("data-dock-agent-state")).toBe("done");
     expect(row.getAttribute("aria-label")).toContain("Done");
-    expect(row.querySelector("[data-subagent-state]")?.textContent).not.toContain("Done");
+    expect(row.querySelector("[data-dock-agent-status]")?.textContent).toBe("Done");
     expect(row.querySelector("[data-subagent-identity]")?.textContent).toContain(
       "Completed review",
     );
     expect(row.querySelector("[data-subagent-identity]")?.textContent).toContain("GPT-6.1-Sol");
-    expect(row.querySelector("[data-subagent-state]")?.textContent).toContain("×1");
-    expect(row.querySelector("[data-subagent-state]")?.textContent).toContain("1m 2s");
     act(() => row.click());
     expect(onOpenAgent).toHaveBeenCalledWith(
       expect.objectContaining({ blockId: "a1", status: "done" }),
@@ -220,8 +218,7 @@ describe("ActivityDock", () => {
     act(() => container.querySelector<HTMLButtonElement>("button[data-dock-toggle]")?.click());
     const row = dock()!.querySelector('[data-dock-agent="a1"]')!;
     expect(row.getAttribute("aria-label")).toContain("Running");
-    expect(row.querySelector("[data-subagent-state]")?.textContent).not.toContain("Running");
-    expect(row.querySelector("[data-subagent-state]")?.textContent).toContain("×1");
+    expect(row.querySelector("[data-dock-agent-status]")?.textContent).toBe("Running");
     expect(row.getAttribute("aria-label")).toContain("2 steps, 1 failed");
 
     act(() =>
@@ -353,7 +350,7 @@ describe("ActivityDock", () => {
     );
   });
 
-  it("shows a run's final duration in the agent list", () => {
+  it("keeps the timed run's dock status to one label", () => {
     const timed: Block = {
       ...agent,
       tool: { callId: "a1", kind: "agent", status: "completed" },
@@ -362,7 +359,9 @@ describe("ActivityDock", () => {
     // Its own session id: the list's open state is remembered per session.
     render({ busy: true, blocks: [user, timed], sessionId: "s-timing" });
     act(() => container.querySelector<HTMLButtonElement>("button[data-dock-toggle]")?.click());
-    expect(container.querySelector("[data-dock-agent='a1']")?.textContent).toContain("1m 2s");
+    expect(
+      container.querySelector("[data-dock-agent='a1'] [data-dock-agent-status]")?.textContent,
+    ).toBe("Done");
   });
 
   describe("stopping", () => {
@@ -395,25 +394,32 @@ describe("ActivityDock", () => {
       finish();
     });
 
-    it("gives the button back, marked, when the request fails", async () => {
+    it("shows a stop failure and lets the reader retry the same call", async () => {
+      const onStopAgent = vi.fn<() => Promise<void>>().mockRejectedValueOnce(new Error("no"));
+      onStopAgent.mockResolvedValue(undefined);
       render({
         busy: true,
         blocks: [user, agent],
         sessionId: "s-stop-fail",
         perItemStop: true,
-        onStopAgent: () => Promise.reject(new Error("no")),
+        onStopAgent,
       });
       expand();
       await act(async () => stopButtons()[0].click());
       const [button] = stopButtons();
       expect(button.disabled).toBe(false);
-      expect(await tooltipText(button)).toBe("Could not stop it. Try again.");
+      expect(await tooltipText(button)).toBe("Retry stop");
       // Icon-only: compact, no reserved text.
       expect(visibleSessionTestText(button)).toBe("");
       expect(button.querySelector("[data-reserve]")).toBeNull();
-      expect(dock()?.querySelector('[role="status"].sr-only')?.textContent).toContain(
+      expect(dock()?.querySelector('[role="alert"]')?.textContent).toContain(
         "Could not stop it. Try again.",
       );
+      await act(async () => button.click());
+      expect(onStopAgent).toHaveBeenCalledTimes(2);
+      expect(onStopAgent).toHaveBeenLastCalledWith(expect.objectContaining({ callId: "a1" }));
+      expect(dock()?.querySelector('[role="alert"]')).toBeNull();
+      expect(stopButtons()[0].getAttribute("aria-label")).toMatch(/^Stopping /);
     });
 
     it("has no per-agent button when only the whole turn can be interrupted", async () => {

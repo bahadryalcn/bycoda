@@ -25,10 +25,11 @@ export type HostStreamSnapshot =
       revision?: number;
       baseRevision?: number;
       sourceEpoch?: string;
-      data: JsonValue;
+      data?: JsonValue;
       /**
-       * The loader's one serialization of `data`, already schema-checked. Used only when its
-       * wire is this exact `data` object; otherwise `data` is validated and captured here.
+       * The loader's one serialization of the JSON payload. When `data` is omitted, the hub
+       * uses `capture` directly without parsing the payload back into objects; when `data` is
+       * also passed, `capture` is reused only when its wire is that exact `data` object.
        */
       capture?: NormalizedJsonWire;
     }
@@ -583,17 +584,21 @@ export class HostSubscriptionHub {
           this.failed(stream, generation, false);
         }, this.limits.defaultResponseTimeoutMs);
         deadline.unref();
-        void this.refresh(stream, generation, controller, owner).finally(() => {
-          clearTimeout(deadline);
-          read.settled = true;
-          this.release(read);
-          if (read.abandoned) this.abandoned--;
-          if (stream.reading === controller) {
-            stream.reading = undefined;
-            stream.readingBaseline = undefined;
-          }
-          this.schedule();
-        });
+        void this.refresh(stream, generation, controller, owner)
+          .catch(() => {
+            this.failed(stream, generation, false);
+          })
+          .finally(() => {
+            clearTimeout(deadline);
+            read.settled = true;
+            this.release(read);
+            if (read.abandoned) this.abandoned--;
+            if (stream.reading === controller) {
+              stream.reading = undefined;
+              stream.readingBaseline = undefined;
+            }
+            this.schedule();
+          });
       }
     });
   }
@@ -709,7 +714,9 @@ export class HostSubscriptionHub {
       if (snapshot.kind === "delta" && (forceSnapshot || snapshot.baseRevision !== stream.revision))
         throw new Error("Stream delta does not follow its committed baseline.");
       const dataCapture =
-        snapshot.capture && readNormalizedJsonWire(snapshot.capture).wire === snapshot.data
+        snapshot.capture &&
+        (snapshot.data === undefined ||
+          readNormalizedJsonWire(snapshot.capture).wire === snapshot.data)
           ? snapshot.capture
           : normalizeJsonWire(JsonValueSchema.parse(snapshot.data));
       const dataWire = readNormalizedJsonWire(dataCapture);
@@ -728,17 +735,16 @@ export class HostSubscriptionHub {
       if (!Number.isSafeInteger(stream.sequence)) throw new Error("Stream cursor exhausted.");
       const revision =
         snapshot.revision === undefined ? undefined : SafeCounterSchema.parse(snapshot.revision);
-      const event = {
-        ...this.event(stream, snapshot.kind ?? "snapshot", dataWire.wire as JsonValue, revision),
+      const metadata = {
+        ...this.event(stream, snapshot.kind ?? "snapshot", undefined, revision),
         ...(snapshot.baseRevision === undefined
           ? {}
           : { baseRevision: SafeCounterSchema.parse(snapshot.baseRevision) }),
       };
-      const { data: _data, ...metadata } = event;
       const eventCapture = composeJsonWire(metadata, "data", dataCapture);
-      this.eventCaptures.set(event, eventCapture);
+      this.eventCaptures.set(metadata, eventCapture);
       const retained = {
-        event,
+        event: metadata,
         bytes: readNormalizedJsonWire(eventCapture).byteLength,
         at: this.now(),
       };
@@ -757,7 +763,7 @@ export class HostSubscriptionHub {
         if (this.stopped || stream.deleted || generation !== stream.generation) return;
         // A resuming consumer takes the new event in order, after its retained backlog.
         if (consumer.replaying) this.replay(stream, consumer);
-        else this.deliver(stream, consumer, event);
+        else this.deliver(stream, consumer, metadata);
       }
     } catch (error) {
       // An aborted read was already settled by whoever aborted it (deadline,

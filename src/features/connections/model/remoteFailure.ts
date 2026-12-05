@@ -28,6 +28,10 @@ const UNREACHABLE =
   /RPC_HOST_UNAVAILABLE|RPC_CONNECTION_INTERRUPTED|RPC_DNS|RPC_PROXY|Machine is unreachable|Host is not running on the machine|SSH connection failed|SSH timed out|Could not start OpenSSH|Machine is no longer connected|machine isn.t connected on this computer|Connect this project.s machine|Connection ?(reset|aborted)|ConnectionReset|ConnectionAborted|ConnectionRefused|TimedOut|forcibly closed|os error 10(053|054|060)|Broken pipe/i;
 /** The native SSH slot refused the request before sending anything: another dial is in progress. */
 const MACHINE_CONNECTING = "Machine is unreachable right now: a connection attempt is in progress.";
+/** `LOCAL_HOST_UPDATING` from `transport_health.rs`: this app stopped the Host on this computer to
+ * install its update, so the refused connect is a planned pause, not an outage. Nothing was sent. */
+const LOCAL_HOST_UPDATING =
+  /^(?:Error: )?Machine is unreachable\. This app is updating bycoda Host on this computer;/;
 /** A request whose connection was replaced mid-flight: not an outage, its outcome is unknown. */
 const SUPERSEDED = /Connection changed while the request was running/;
 /** `TimeoutError` after it was turned into text (`String(error)`). */
@@ -170,6 +174,7 @@ export function classifyRemoteError(error: unknown): RemoteFailure {
   if (SUPERSEDED.test(text) || LOCAL_TIMEOUT.test(text)) return { kind: "temporary", message };
   // The native SSH slot has a dial in progress; no remote operation or failed dial occurred.
   if (message === MACHINE_CONNECTING) return { kind: "temporary", message };
+  if (isLocalHostUpdating(error)) return { kind: "temporary", message };
   if (UNREACHABLE.test(text)) return { kind: "unreachable", message };
   if (TEMPORARY.test(text)) return { kind: "temporary", message };
   return { kind: "other", message };
@@ -327,6 +332,8 @@ export function presentRemoteError(
     return t(
       "The connection changed while the request was running. Its outcome is unknown; refresh before retrying an action.",
     );
+  if (isLocalHostUpdating(error))
+    return t("The host on this computer is being updated. Try again when it finishes.");
   if (classifyRemoteError(error).kind !== "unreachable")
     return t("This computer is busy right now. Try again in a moment.");
   // A cause the user can fix (address, proxy, stopped Host, SSH sign-in) is named, since
@@ -374,6 +381,12 @@ export function describeLocalError(error: unknown, summary: string): string {
  * many requests in a row have failed. Each ask can cost an SSH attempt. */
 export function unreachablePollDelay(failures: number): number {
   return failures <= 1 ? 15_000 : 30_000;
+}
+
+/** The Host on this computer refused the connect because this app is installing its update. It
+ * proves the request was never sent; the Host answers again once the update finishes. */
+function isLocalHostUpdating(error: unknown): boolean {
+  return LOCAL_HOST_UPDATING.test(remoteErrorText(error));
 }
 
 /** Exactly the native refusal of a request that met a dial in progress. It proves the request was

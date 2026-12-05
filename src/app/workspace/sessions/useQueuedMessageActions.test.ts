@@ -8,7 +8,11 @@ import {
   QueueRunLeaseBlockedError,
   QueueRunLeasePendingError,
 } from "../../../features/connections/model/sharedQueue";
-import { readDeliveryProgress } from "../../../features/sessions/model/deliveryProgress";
+import {
+  beginDeliveryProgress,
+  clearDeliveryProgress,
+  readDeliveryProgress,
+} from "../../../features/sessions/model/deliveryProgress";
 import { trackLateSettlement } from "../../../features/sessions/model/deliveryReview";
 import { CONTINUE_PROMPT } from "../../../features/sessions/model/inFlight";
 import type { DeliverySettlement } from "../../../shared/lib/deliveryUnknown";
@@ -852,4 +856,28 @@ it("holds automatic sends until history and the interrupted turn are settled", (
   expect(autoSendMode(loading, [loading])).toBeUndefined();
   expect(autoSendMode(interrupted, [interrupted])).toBeUndefined();
   expect(autoSendMode(session, [session])).toBe("dispatch");
+});
+
+it("returns false from onEditQueuedMessage when delivery is in flight so the dialog stays open", async () => {
+  const submit = vi.fn<Submit>(() => true);
+  const harness = await queueHarness("paused", false, submit);
+  try {
+    const rowId = getSessions()[0].queuedMessages![0].id;
+    await act(async () => {
+      harness.actions.onQueuedMessageEditingChange(harness.id, rowId);
+    });
+    const progress = beginDeliveryProgress(harness.id, rowId, "claiming");
+    try {
+      let result: boolean | void = undefined;
+      await act(async () => {
+        result = harness.actions.onEditQueuedMessage(harness.id, rowId, "Updated", []);
+      });
+      expect(result).toBe(false);
+      expect(getSessions()[0].editingQueuedMessageId).toBe(rowId);
+    } finally {
+      clearDeliveryProgress(harness.id, progress);
+    }
+  } finally {
+    await harness.cleanup();
+  }
 });

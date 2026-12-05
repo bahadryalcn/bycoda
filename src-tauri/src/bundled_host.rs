@@ -701,12 +701,16 @@ impl Drop for InstallLock {
     }
 }
 
+enum InstallerPass {
+    Stage,
+    Switch { replace: bool, repair: bool },
+}
+
 /// Runs the bootstrap script against the bundled archive.
 fn run_installer(
     base: &Path,
     archive: &Path,
-    upgrade: bool,
-    repair: bool,
+    pass: InstallerPass,
     app_mode: bool,
     port: Option<u16>,
     lock: std::sync::Arc<InstallLock>,
@@ -731,9 +735,14 @@ fn run_installer(
     std::fs::write(&script, body)
         .map_err(|error| format!("Could not prepare the host installer: {error}"))?;
     let mut command = installer_command(&script);
+    let (stage, replace, repair) = match pass {
+        InstallerPass::Stage => (true, false, false),
+        InstallerPass::Switch { replace, repair } => (false, replace, repair),
+    };
     command
         .env("BYCODA_HOST_ARCHIVE", archive)
-        .env("BYCODA_HOST_FORCE_UPGRADE", if upgrade { "1" } else { "0" })
+        .env("BYCODA_HOST_STAGE_ONLY", if stage { "1" } else { "0" })
+        .env("BYCODA_HOST_FORCE_UPGRADE", if replace { "1" } else { "0" })
         .env("BYCODA_HOST_REPAIR", if repair { "1" } else { "0" })
         .env("BYCODA_HOST_NO_SERVICE", if app_mode { "1" } else { "0" })
         // Keep verified package bytes across failed retries and app restarts.
@@ -766,9 +775,8 @@ fn installer_command(script: &Path) -> Command {
             "try { & $env:BYCODA_HOST_INSTALLER; exit 0 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }",
         ])
         .env("BYCODA_HOST_INSTALLER", script)
-        // A desktop started from PowerShell 7 passes module paths whose
-        // Microsoft.PowerShell.Utility 5.1 cannot load: Get-FileHash then is
-        // "not recognized" and every upgrade fails.
+        // A desktop started from PowerShell 7 can pass incompatible module
+        // paths to Windows PowerShell 5.1.
         .env_remove("PSModulePath")
         .creation_flags(0x08000000);
     command
@@ -1028,23 +1036,6 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
                 ));
                 return Some(delay);
             }
-            // Without the owner's confirmation a live service Host stops only if it is still
-            // idle; the Host decides that itself, so work started after the read is kept.
-            // Only a version upgrade replaces a live service Host unasked; repair keeps asking.
-            if !app_mode && !owner_approved && owner != OwnerState::Stopped {
-                let waiting = match (decision == Plan::Upgrade).then(|| stop_host_if_idle(&base)) {
-                    Some(IdleStop::Stopped) => None,
-                    Some(IdleStop::Busy) => Some(WAITING_FOR_SESSIONS),
-                    Some(IdleStop::Unconfirmed) | None => {
-                        Some("Could not check whether the host is busy.")
-                    }
-                };
-                if let Some(reason) = waiting {
-                    log::info!("bundled host: idle stop declined: {reason}");
-                    record(status("deferred", Some(reason.into())));
-                    return Some(deferred_retry(reason));
-                }
-            }
             let upgrade = decision == Plan::Upgrade;
             let repair = decision == Plan::Repair;
             // An interrupted same-version install may contain the old CLI.
@@ -1058,35 +1049,78 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
                 "bundled host: installer start action={decision:?} replace={replace} repair={repair} installed={installed:?} bundled={bundled}"
             );
             let port = running_port(&base);
-            let preparation = if app_mode {
-                crate::host_lifecycle::stop_owned(&base, !owner_approved).and_then(|()| {
-                    if owner_verified_stopped(&base) {
-                        Ok(())
-                    } else {
-                        Err("A Host outside this desktop still owns the data directory.".into())
+            let result = (|| -> Result<Option<&str>, String> {
+                if owner != OwnerState::Stopped && (upgrade || repair) {
+                    // Keep the install lock across both passes. The existing
+                    // Host continues to serve requests during staging.
+                    run_installer(
+                        &base,
+                        &archive,
+                        InstallerPass::Stage,
+                        app_mode,
+                        port,
+                        lock.clone(),
+                    )?;
+                }
+                // The Host checks for new work atomically with stop admission.
+                // Only a version upgrade replaces a live service Host unasked.
+                if !app_mode && !owner_approved && owner != OwnerState::Stopped {
+                    match upgrade.then(|| stop_host_if_idle(&base)) {
+                        Some(IdleStop::Stopped) => {}
+                        Some(IdleStop::Busy) => return Ok(Some(WAITING_FOR_SESSIONS)),
+                        Some(IdleStop::Unconfirmed) | None => {
+                            return Ok(Some("Could not check whether the host is busy."));
+                        }
                     }
-                })
-            } else {
-                Ok(())
-            };
-            let result = preparation.and_then(|()| {
-                run_installer(&base, &archive, replace, repair, app_mode, port, lock.clone())
-            }).and_then(|()| {
+                }
+                if app_mode {
+                    if let Err(error) = crate::host_lifecycle::stop_owned(&base, !owner_approved) {
+                        if !owner_approved && error.contains("still running work") {
+                            return Ok(Some(WAITING_FOR_SESSIONS));
+                        }
+                        return Err(error);
+                    }
+                    if !owner_verified_stopped(&base) {
+                        return Err(
+                            "A Host outside this desktop still owns the data directory.".into()
+                        );
+                    }
+                }
+                run_installer(
+                    &base,
+                    &archive,
+                    InstallerPass::Switch { replace, repair },
+                    app_mode,
+                    port,
+                    lock.clone(),
+                )?;
                 if app_mode {
                     crate::host_lifecycle::ensure_child(&base, true, true)?;
                 }
                 if installation_confirmed(
                     installed_version(&base).as_deref(),
                     &bundled,
-                    host_healthy_within(&base, if app_mode { HOST_BOOT_GRACE } else { Duration::from_secs(30) }),
+                    host_healthy_within(
+                        &base,
+                        if app_mode {
+                            HOST_BOOT_GRACE
+                        } else {
+                            Duration::from_secs(30)
+                        },
+                    ),
                 ) {
-                    Ok(())
+                    Ok(None)
                 } else {
                     Err("The host installer finished, but the expected host runtime is not running. Installation will retry.".into())
                 }
-            });
+            })();
             match &result {
-                Ok(()) => log::info!(
+                Ok(Some(reason)) => {
+                    log::info!("bundled host: idle stop declined: {reason}");
+                    record(status("deferred", Some((*reason).into())));
+                    return Some(deferred_retry(reason));
+                }
+                Ok(None) => log::info!(
                     "bundled host: installer result=ok action={decision:?} installed={:?}",
                     installed_version(&base)
                 ),
@@ -1096,7 +1130,7 @@ fn ensure_once(app: &AppHandle, owner_approved: bool) -> Option<Duration> {
                 ),
             }
             match result {
-                Ok(()) => {
+                Ok(_) => {
                     let _ = std::fs::remove_file(&retry_path);
                     record(BundledHostStatus {
                         state: if upgrade { "upgraded" } else { "installed" }.into(),
@@ -1263,6 +1297,20 @@ mod tests {
         );
         assert_eq!(installer_error("plain failure\n"), Some("plain failure"));
         assert_eq!(installer_error("  \n"), None);
+    }
+
+    #[test]
+    fn live_replacement_stages_before_either_stop_and_switches_after_both() {
+        let source = include_str!("bundled_host.rs");
+        let (_, ensure) = source.split_once("fn ensure_once(").unwrap();
+        let (ensure, _) = ensure.split_once("pub fn start(").unwrap();
+        let stage = ensure.find("InstallerPass::Stage").unwrap();
+        let switch = ensure.find("InstallerPass::Switch").unwrap();
+        for stop in ["stop_host_if_idle(&base)", "stop_owned(&base,"] {
+            let stop = ensure.find(stop).unwrap();
+            assert!(stage < stop && stop < switch);
+        }
+        assert!(ensure[stage..switch].contains("WAITING_FOR_SESSIONS"));
     }
 
     #[cfg(windows)]

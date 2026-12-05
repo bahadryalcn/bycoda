@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { BYKIT_PIN } from "./bykit.mjs";
-import { compareVersions, main, pinFromChecksums, rewritePin } from "./update-bykit.mjs";
+import {
+  compareVersions,
+  main,
+  pinFromChecksums,
+  rewritePin,
+  updateChangelog,
+} from "./update-bykit.mjs";
 
 const sums = (version) =>
   Object.entries(BYKIT_PIN.targets)
@@ -53,4 +59,22 @@ test("--check reports a newer release without touching the pin", async (t) => {
     changed: false,
     newer: true,
   });
+});
+
+test("updateChangelog inserts a Changed entry under [Unreleased] cleanly", () => {
+  const empty = "# Changelog\n\n## [Unreleased]\n\n## [0.7.49]\n";
+  assert.equal(
+    updateChangelog(empty, "0.3.6"),
+    "# Changelog\n\n## [Unreleased]\n\n### Changed\n\n- The Host bundles Bykit 0.3.6.\n\n## [0.7.49]\n",
+  );
+  const existing =
+    "# Changelog\n\n## [Unreleased]\n\n### Changed\n\n- Existing note.\n\n## [0.7.49]\n";
+  assert.equal(
+    updateChangelog(existing, "0.3.6"),
+    "# Changelog\n\n## [Unreleased]\n\n### Changed\n\n- The Host bundles Bykit 0.3.6.\n- Existing note.\n\n## [0.7.49]\n",
+  );
+  assert.equal(
+    updateChangelog(updateChangelog(empty, "0.3.6"), "0.3.6"),
+    updateChangelog(empty, "0.3.6"),
+  );
 });

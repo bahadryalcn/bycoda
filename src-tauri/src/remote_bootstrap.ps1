@@ -5,6 +5,7 @@ $version = @@VERSION@@
 $release = @@RELEASE@@
 $forceUpgrade = $env:BYCODA_HOST_FORCE_UPGRADE -eq '1'
 $repair = $env:BYCODA_HOST_REPAIR -eq '1'
+$stageOnly = $env:BYCODA_HOST_STAGE_ONLY -eq '1'
 $noService = $env:BYCODA_HOST_NO_SERVICE -eq '1'
 $hostPort = if ($env:BYCODA_HOST_PORT) { [int] $env:BYCODA_HOST_PORT } else { 3776 }
 # A package shipped inside the desktop installer, verified like a download.
@@ -36,6 +37,16 @@ function Download-Bycoda([string] $Url, [string] $Destination) {
     }
     throw 'Too many download redirects.'
   } finally { $client.Dispose(); $handler.Dispose() }
+}
+
+function Get-BycodaSha256([string] $Path) {
+  $sha256 = [Security.Cryptography.SHA256]::Create()
+  try {
+    $stream = [IO.File]::OpenRead($Path)
+    try {
+      [BitConverter]::ToString($sha256.ComputeHash($stream)).Replace('-', '')
+    } finally { $stream.Dispose() }
+  } finally { $sha256.Dispose() }
 }
 
 function Move-BycodaRuntime([string] $Source, [string] $Destination) {
@@ -79,7 +90,7 @@ try {
     $savedService = [IO.File]::ReadAllText((Join-Path $base 'service.ps1'))
     if ($savedService -match "--port'?\s+'?(\d+)") { $hostPort = [int] $Matches[1] }
   }
-  if (-not $existed -or $forceUpgrade) {
+  if (-not $existed -or $forceUpgrade -or $stageOnly) {
     if (-not $release -and -not $bundledArchive) { throw 'bycoda host distribution is not configured. Set BYCODA_HOST_RELEASE_URL when building the desktop, or install an bycoda host package manually.' }
     $arch = $env:PROCESSOR_ARCHITEW6432
     if (-not $arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
@@ -93,23 +104,23 @@ try {
     New-Item -ItemType Directory -Force -Path $runtimeRoot | Out-Null
     $temporary = Join-Path $runtimeRoot ('.install-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $temporary | Out-Null
-    $archive = Join-Path $temporary $filename
-    $checksum = Join-Path $temporary 'checksum'
-    try {
-      if ($bundledArchive) {
-        Copy-Item -LiteralPath $bundledArchive -Destination $archive
-        Copy-Item -LiteralPath "$bundledArchive.sha256" -Destination $checksum
-      } else {
-        Download-Bycoda "$release/$filename" $archive
+    if ($bundledArchive) {
+      $archiveSource = $bundledArchive
+      $checksum = "$bundledArchive.sha256"
+    } else {
+      $archiveSource = Join-Path $temporary $filename
+      $checksum = Join-Path $temporary 'checksum'
+      try {
+        Download-Bycoda "$release/$filename" $archiveSource
         Download-Bycoda "$release/$filename.sha256" $checksum
-      }
-    } catch { throw "The Windows host package for version $version could not be downloaded. Install a release with host packages. $($_.Exception.Message)" }
+      } catch { throw "The Windows host package for version $version could not be downloaded. Install a release with host packages. $($_.Exception.Message)" }
+    }
     $expected = ((Get-Content -LiteralPath $checksum -Raw).Trim() -split '\s+')[0]
     if ($expected -notmatch '^[a-fA-F0-9]{64}$') { throw 'Invalid host package checksum.' }
-    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) { throw 'bycoda Host package checksum mismatch.' }
+    if ((Get-BycodaSha256 $archiveSource) -ne $expected) { throw 'bycoda Host package checksum mismatch.' }
     $runtime = Join-Path $runtimeRoot ("$version-$target-" + [Guid]::NewGuid().ToString('N'))
     $reusePackage = $env:BYCODA_HOST_REUSE_PACKAGE -eq '1'
-    if ($reusePackage) { $runtime = Join-Path $runtimeRoot ("$version-$target-package-" + $expected.ToLowerInvariant()) }
+    if ($reusePackage -or $stageOnly) { $runtime = Join-Path $runtimeRoot ("$version-$target-package-" + $expected.ToLowerInvariant()) }
     if (Test-Path -LiteralPath $runtime) {
       # Never overwrite a runtime that may still serve requests. Reuse only
       # bytes inventoried after the archive's checksum was verified.
@@ -123,24 +134,30 @@ try {
       foreach ($item in $inventory) {
         $file = [IO.Path]::GetFullPath((Join-Path $runtime $item.path))
         if (-not $file.StartsWith($runtimeFull + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Invalid cached host package path.' }
-        if ((Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $item.hash) { throw 'The cached host package changed. Reinstall the host with the local update coordinator.' }
+        if ((Get-BycodaSha256 $file) -ne $item.hash) { throw 'The cached host package changed. Reinstall the host with the local update coordinator.' }
+      }
+      if ($stageOnly) {
+        $actual = & (Join-Path $runtime 'node.exe') (Join-Path $runtime 'host.mjs') --version
+        if ($LASTEXITCODE -ne 0 -or $actual -ne $version) { throw 'bycoda Host version mismatch.' }
       }
     } else {
       $unpacked = Join-Path $temporary 'unpacked'
-      Expand-Archive -LiteralPath $archive -DestinationPath $unpacked
+      Add-Type -AssemblyName System.IO.Compression.FileSystem
+      [IO.Compression.ZipFile]::ExtractToDirectory($archiveSource, $unpacked)
       $actual = & (Join-Path $unpacked 'node.exe') (Join-Path $unpacked 'host.mjs') --version
       if ($LASTEXITCODE -ne 0 -or $actual -ne $version) { throw 'bycoda Host version mismatch.' }
-      if ($reusePackage) {
+      if ($reusePackage -or $stageOnly) {
         # Relative paths come from equally normalized full paths; child FullName
         # values may spell an 8.3 prefix (RUNNER~1) differently from $unpacked.
         $unpackedFull = [IO.Path]::GetFullPath($unpacked).TrimEnd([IO.Path]::DirectorySeparatorChar)
         $inventory = @(Get-ChildItem -LiteralPath $unpacked -File -Recurse | ForEach-Object {
-          @{ path = [IO.Path]::GetFullPath($_.FullName).Substring($unpackedFull.Length + 1); hash = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
+          @{ path = [IO.Path]::GetFullPath($_.FullName).Substring($unpackedFull.Length + 1); hash = (Get-BycodaSha256 $_.FullName) }
         })
         [IO.File]::WriteAllText((Join-Path $unpacked '.package-files.json'), (ConvertTo-Json -InputObject $inventory), (New-Object Text.UTF8Encoding($false)))
       }
       Move-BycodaRuntime $unpacked $runtime
     }
+    if ($stageOnly) { return }
     $bin = Join-Path $base 'bin'
     New-Item -ItemType Directory -Force -Path $bin | Out-Null
     $runtimeName = Split-Path -Leaf $runtime
