@@ -7,9 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.49]
+
+### Added
+
+- Mail shows all connected mailboxes together or one at a time, and each keeps its own search and selected conversation. Gmail sign-in opens the Google account picker.
+- Mail shows formatted messages with their embedded images, blocks remote images and offers a Plain text view.
+- The mail editor formats text, adds links, Cc and Bcc, files and inline images up to 10 MiB in total, and keeps the draft and its files when sending fails.
+- All sessions has a project filter bar, and Alt+1 to Alt+9 jump to the first nine conversations.
+- Long replies list their sections so you can jump to a heading.
+- Images in a connected conversation load inline and open in the image viewer.
+
 ### Changed
 
+- bycoda no longer bundles fonts, so the installer is about 8.8 MB smaller. The font pickers list the fonts installed on your computer, with System default first; code and terminal list fixed-width fonts only. A previously chosen bundled font that is not installed falls back to the system font, and font pairings are gone.
+- Loading problems that clear within a few seconds no longer flash a warning while a conversation, the model list or the message queue loads. A problem that lasts 3 seconds is shown, and sign-in and permission errors are shown at once.
+- Each speed choice carries the same icon everywhere: footprints for Standard, a bolt for Fast, a rocket for Ultrafast and a turtle for Flex.
+- Command details and Copy keep the output's indentation, blank lines and final line break.
 - The Host bundles Bykit 0.3.5, which adds repository skill installation, short browser element references, log waits and read-only CSV and JSONL queries.
+
+### Fixed
+
+- A side question with an attached file or card is refused with a reason instead of going to the main conversation, and files dropped on the side-question composer no longer reach the main draft.
+- Refused edits in Settings > Models show their reason.
+- Updating an ACP agent from the registry keeps its custom name, context window, sign-in method and environment.
+- A note whose first save fails no longer stays locked, and Review brief no longer overwrites an unsent job brief.
+- Unplugging the microphone ends a local voice call's listening state, and a missing saved microphone shows an error instead of retrying for half an hour.
+- Settings > Secrets hides projects in locked or hidden groups.
+- The usage chip tooltip and work-item badges follow the app language.
+- Copying messages with attachments no longer grows the browser storage without limit.
+- The session import result counts stored conversations correctly and no longer blames the first conversation for a run-level error.
 
 ## [0.7.48]
 
