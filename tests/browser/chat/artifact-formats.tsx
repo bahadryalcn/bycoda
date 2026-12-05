@@ -209,9 +209,11 @@ function Fixture() {
 }
 
 function GeneratedImagesFixture() {
+  const params = new URLSearchParams(location.search);
+  const shape = params.get("shape");
+  const withGeneration = params.has("generation");
   const [data] = useState(() => {
     const canvas = document.createElement("canvas");
-    const shape = new URLSearchParams(location.search).get("shape");
     canvas.width = shape === "tall" ? 900 : shape === "small" ? 160 : 1440;
     canvas.height = shape === "tall" ? 2400 : shape === "small" ? 100 : 900;
     const context = canvas.getContext("2d")!;
@@ -241,6 +243,7 @@ function GeneratedImagesFixture() {
           mimeType: "image/png",
           size: 0,
         }}
+        generation={withGeneration ? { itemId: "fixture-gen", status: "completed" } : undefined}
       />
     </main>
   );

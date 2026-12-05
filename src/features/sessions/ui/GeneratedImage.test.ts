@@ -219,3 +219,41 @@ it("shows a save failure next to the image", async () => {
 
   expect(container.textContent).toContain("disk full");
 });
+
+it("fits the generation frame to the loaded image's natural aspect ratio and width", async () => {
+  const generation = { itemId: "image_2", status: "completed" } as const;
+  await act(async () => root.render(createElement(GeneratedImage, { image, generation })));
+  await act(async () => intersect(true));
+  await flushEffects();
+
+  const frame = container.querySelector<HTMLElement>("[data-generated-image-fixed-frame]")!;
+  const img = frame.querySelector("img")!;
+  expect(frame.style.getPropertyValue("--generated-image-aspect")).toBe("");
+
+  Object.defineProperties(img, {
+    naturalWidth: { value: 900, configurable: true },
+    naturalHeight: { value: 1500, configurable: true },
+  });
+  await act(async () => img.dispatchEvent(new Event("load")));
+
+  expect(frame.style.getPropertyValue("--generated-image-aspect")).toBe("0.6");
+  expect(frame.style.getPropertyValue("--generated-image-natural-width")).toBe("900px");
+});
+
+it("fits a standalone generated image frame to its measured dimensions on load", async () => {
+  await act(async () => root.render(createElement(GeneratedImage, { image })));
+  await act(async () => intersect(true));
+  await flushEffects();
+
+  const img = container.querySelector("img")!;
+  Object.defineProperties(img, {
+    naturalWidth: { value: 600, configurable: true },
+    naturalHeight: { value: 1200, configurable: true },
+  });
+  await act(async () => img.dispatchEvent(new Event("load")));
+
+  const frame = container.querySelector<HTMLElement>("[data-generated-image-fitted-frame]")!;
+  expect(frame).not.toBeNull();
+  expect(frame.style.getPropertyValue("--generated-image-aspect")).toBe("0.5");
+  expect(frame.style.getPropertyValue("--generated-image-natural-width")).toBe("600px");
+});
