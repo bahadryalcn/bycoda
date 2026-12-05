@@ -432,6 +432,8 @@ function Workspace({
     setProjectRailOpen,
     sessionSidebarOpen: storedSessionSidebarOpen,
     setSessionSidebarOpen,
+    lastSessionsOpen,
+    setLastSessionsOpen,
   } = useComposerRailState({ windowTransfer, resumed });
   // The stored rail/sidebar choices stay as the user left them; a window (or UI zoom)
   // too narrow for them beside the main column shows the compact rail instead.
@@ -441,7 +443,6 @@ function Workspace({
   });
   const projectRailOpen = fittedPanes.rail;
   const sessionSidebarOpen = fittedPanes.sidebar;
-  const [lastSessionsOpen, setLastSessionsOpen] = useState(false);
   const [voiceWorkspaceOutlet, setVoiceWorkspaceOutlet] = useState<VoiceWorkspaceOutlet>();
   const [newListedSessionRequest, setNewListedSessionRequest] = useState(0);
   const tabCloseScope = "project" as const;
@@ -3057,7 +3058,6 @@ function Workspace({
       }
       onNewSessionForProject(project);
       if (!sameProjectPath(project, sidebarCwd)) {
-        setLastSessionsOpen(false);
         setSidebarTab("sessions", project);
       }
     },

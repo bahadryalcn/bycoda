@@ -1010,7 +1010,7 @@ for (const light of [false, true]) {
       await expect(page.getByRole("status", { name: "Created project" })).toHaveText(
         "/fixture/demo-repo",
       );
-      await expect(page.getByRole("status", { name: "Last Sessions mode" })).toHaveText("false");
+      await expect(page.getByRole("status", { name: "Last Sessions mode" })).toHaveText("true");
     });
     test(`workspace New session split button at ${width} ${light ? "light" : "dark"}`, async ({
       page,
