@@ -111,6 +111,32 @@ it("does not launch durable pending rows before explicit activation, and persist
   expect(queue.holdReason).toBe("Host stopped");
 });
 
+it("leaves a steered head in the queue and skips it while marked to steer", async () => {
+  const db = new StoreDatabase(":memory:");
+  databases.push(db);
+  const queues = new SessionQueues(db);
+  const sent: string[] = [];
+  const drainer = new QueueDrainer(queues, {
+    ready: () => true,
+    send: async (id, message) => {
+      sent.push(message.id);
+      await queues.markSteer(id, message.id, "run-1");
+      return "steered" as const;
+    },
+    transaction: async (action) => await action(),
+  });
+  drainers.push(drainer);
+  await queues.change("chat", { messages: [] }, { messages: [row("a")], status: "active" });
+  await settle();
+  expect(sent).toEqual(["a"]);
+  const after = await queues.get("chat");
+  expect(after.messages.map((message) => message.id)).toEqual(["a"]);
+  expect(after.steerWhenReady).toEqual({ a: "run-1" });
+  drainer.kick("chat");
+  await settle();
+  expect(sent).toEqual(["a"]);
+});
+
 beforeEach(() =>
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"],

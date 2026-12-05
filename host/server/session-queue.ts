@@ -1,3 +1,8 @@
+import type { QueuedMessage } from "../../src/features/sessions/model/session";
+import {
+  canSteerQueuedHeadIntoBackground,
+  queuedSteerRoute,
+} from "../../src/features/sessions/model/messageQueue";
 import { crewManagedSession } from "../crews/crew-managed-session";
 import { hostModelRoutingService } from "../model-routing/runtime";
 import { hostProviderAccounts } from "../providers/provider-accounts";
@@ -65,6 +70,19 @@ export async function createSessionQueueRuntime(
     revision: (id) => dependencies.engine.store.sessionRevision(id),
     session: (id) => dependencies.engine.store.session(id),
   });
+  const backgroundSteerTarget = async (id: string, row: QueuedMessage) => {
+    const target = await dependencies.engine.backgroundSteerRun(id);
+    if (!target) return undefined;
+    const session = {
+      ...target.session,
+      busy: true,
+      queuedMessages: [row],
+      queueStatus: "active" as const,
+    };
+    if (!canSteerQueuedHeadIntoBackground(session)) return undefined;
+    if (queuedSteerRoute(session, row, false) !== "join") return undefined;
+    return target;
+  };
   /** Sends the head of a queue nobody holds the drain lease for. */
   const queueDrainer = new QueueDrainer(
     dependencies.sessionQueues,
@@ -84,17 +102,28 @@ export async function createSessionQueueRuntime(
           // A stopped or interrupted conversation takes no subagent report (a child's result):
           // it goes out with the owner's next message.
           if (await waitsForOwner(messages, () => stoppedConversation(id))) return false;
-          return (
+          if (
             (await dependencies.queueSessionKnown(id)) !== "running" &&
             !(await dependencies.engine.busyReason(id)) &&
             !(await hostRuns(id)) &&
             !(await usageLimited(id))
-          );
+          )
+            return true;
+          return !!head && !!(await backgroundSteerTarget(id, head));
         } catch {
           return false;
         }
       },
       send: async (id, row) => {
+        const steerTarget = await backgroundSteerTarget(id, row);
+        if (steerTarget) {
+          assertSubagentTarget(row.author, steerTarget.session);
+          if (!row.author) refuseRelayResend(row.text, steerTarget.session);
+          if (!(await dependencies.engine.steerQueuedRow(id, steerTarget.runId, row.id)))
+            throw new Error("This turn is still running");
+          await dependencies.touchSessionWorkspace(id);
+          return "steered";
+        }
         const { session } = await dependencies.engine.store.session(id);
         assertSubagentTarget(row.author, session);
         // Its author is gone, so it would reach the main agent as someone else's message.

@@ -251,3 +251,50 @@ it("sends a steered row alone from a paused queue, as a steer", () => {
     vi.useRealTimers();
   }
 });
+
+it("steers the head into an open background-only turn without requesting a model change", () => {
+  vi.useFakeTimers();
+  try {
+    const head = queued("codex", "gpt");
+    const submit = vi.fn(() => true);
+    const requestChange = vi.fn();
+    const sent = vi.fn();
+    function Probe() {
+      useQueuedSendDrain({
+        next: head,
+        steer: true,
+        pageCacheOnly: false,
+        remoteDeleted: false,
+        authorityGeneration: undefined,
+        saved,
+        providers: ["codex"],
+        capabilities: [],
+        queue: {
+          pause: vi.fn(),
+          current: () => ({ status: "active", messages: [head] }),
+          sent,
+        },
+        leaseWait: { current: 0 },
+        submit,
+        requestChange,
+        reportError: vi.fn(),
+      });
+      return null;
+    }
+    act(() => root.render(createElement(Probe)));
+    advance(0);
+    expect(requestChange).not.toHaveBeenCalled();
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledWith(
+      head.text,
+      head.attachments,
+      { intent: undefined, followUpBehavior: "steer" },
+      false,
+      undefined,
+      head.id,
+    );
+    expect(sent).toHaveBeenCalledWith(head.id);
+  } finally {
+    vi.useRealTimers();
+  }
+});

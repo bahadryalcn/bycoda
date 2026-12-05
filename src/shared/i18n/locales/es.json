@@ -15803,5 +15803,7 @@
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "Las preguntas paralelas solo admiten texto. Quita los adjuntos o la tarjeta, o envía esto sin /btw.",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "Las conversaciones importadas se guardaron, pero sus carpetas no se pudieron añadir a la barra lateral.",
   "The import could not be completed.": "No se pudo completar la importación.",
-  "Import error": "Error de importación"
+  "Import error": "Error de importación",
+  "Server scope": "Alcance de servidores",
+  "Show all servers": "Mostrar todos los servidores"
 }

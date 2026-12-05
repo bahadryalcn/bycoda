@@ -29,8 +29,8 @@ export const isTransientDrainError = (error: unknown): boolean => {
 export type QueueDrainHost = {
   /** The conversation is free: no turn runs here or in the desktop app. */
   ready(sessionId: string): boolean | Promise<boolean>;
-  /** Sends the row as a turn, throwing if the host refuses it. */
-  send(sessionId: string, row: QueuedMessage): void | Promise<void>;
+  /** Sends the row as a turn (or marks it to steer an open turn), throwing if the host refuses it. */
+  send(sessionId: string, row: QueuedMessage): void | "steered" | Promise<void | "steered">;
   transaction<T>(action: () => T | Promise<T>, sessionId?: string): T | Promise<T>;
   outsideScope?<T>(action: () => T): T;
   /** Whether a failed send only means the conversation is busy right now. */
@@ -221,7 +221,13 @@ export class QueueDrainer {
       if (queue.claim || queue.editingId) return;
       if (this.queues.live(queue)) return; // the holder drains
       const row = queue.messages[0];
-      if (row.deliveryUnknown || !(await this.host.ready(id)) || this.closed) return;
+      if (
+        row.deliveryUnknown ||
+        queue.steerWhenReady?.[row.id] ||
+        !(await this.host.ready(id)) ||
+        this.closed
+      )
+        return;
       try {
         await this.host.transaction(async () => {
           if (this.closed) return;
@@ -235,11 +241,12 @@ export class QueueDrainer {
             current.editingId ||
             this.queues.live(current) ||
             head.deliveryUnknown ||
+            current.steerWhenReady?.[head.id] ||
             !(await this.host.ready(id))
           )
             return;
-          await this.host.send(id, head);
-          await this.queues.consumed(id, head.id);
+          const outcome = await this.host.send(id, head);
+          if (outcome !== "steered") await this.queues.consumed(id, head.id);
         }, id);
       } catch (error) {
         // A conversation that is busy right now (a turn that started meanwhile,

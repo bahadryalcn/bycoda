@@ -36,6 +36,7 @@ import { ProjectTunnelDialog } from "../connections/ui/ProjectTunnelDialog";
 import { ExplorerMenu } from "../files/ui/ExplorerMenu";
 import { Button } from "../../shared/ui/Button";
 import { SearchableSelect } from "../../shared/ui/SearchableSelect";
+import { SegmentedControl } from "../../shared/ui/SegmentedControl";
 import {
   AppWindow,
   CircleX,
@@ -180,6 +181,7 @@ function ProjectDevServersPanel({
   const [port, setPort] = useState(saved?.port ?? launch?.input.expectedPort?.toString() ?? "");
   const [restartCommand, setRestartCommand] = useState(saved?.restartCommand ?? "");
   const [restartCwd, setRestartCwd] = useState(saved?.restartCwd ?? "");
+  const [scopeChoice, setScopeChoice] = useState<"session" | "project" | "all">();
   const [localStart, setLocalStart] = useState<
     | {
         base: DevServerStartResult | undefined;
@@ -466,11 +468,41 @@ function ProjectDevServersPanel({
       ? waitReason
       : t("Process identity unavailable; process control is disabled.");
   const query = search.trim().toLocaleLowerCase();
+  const activeSessionId = transferScope?.sessionId;
   const servers = scan?.servers ?? [];
-  const visibleServers = servers.filter(
-    (server) =>
-      !query ||
-      [
+  const isCurrentSession = (server: DevServer) =>
+    !!activeSessionId && server.sessionId === activeSessionId;
+  const isCurrentProject = (server: DevServer) =>
+    isCurrentSession(server) ||
+    server.association === "managed" ||
+    server.association === "cwd" ||
+    server.association === "session";
+  const hasSessionServers = servers.some(isCurrentSession);
+  const hasProjectServers = servers.some(isCurrentProject);
+  const defaultScope: "session" | "project" | "all" = hasSessionServers ? "session" : "all";
+  const effectiveScope: "session" | "project" | "all" =
+    scopeChoice === "session" && !activeSessionId
+      ? defaultScope
+      : scopeChoice === "project" && !hasProjectServers
+        ? defaultScope
+        : (scopeChoice ?? defaultScope);
+  const showScopeFilter = servers.length > 0 && (hasSessionServers || hasProjectServers);
+  const rankServer = (server: DevServer) =>
+    isCurrentSession(server)
+      ? 0
+      : server.association === "managed"
+        ? 1
+        : server.association === "session"
+          ? 2
+          : server.association === "cwd"
+            ? 3
+            : 4;
+  const visibleServers = servers
+    .filter((server) => {
+      if (effectiveScope === "session" && !isCurrentSession(server)) return false;
+      if (effectiveScope === "project" && !isCurrentProject(server)) return false;
+      if (!query) return true;
+      return [
         server.name,
         server.process?.name,
         server.command,
@@ -479,13 +511,16 @@ function ProjectDevServersPanel({
         server.process?.cwd,
         server.process?.pid,
         server.projectName,
+        server.sessionTitle,
+        server.sessionId,
         ...server.endpoints.flatMap((endpoint) => [endpoint.port, endpoint.url, endpoint.address]),
       ].some((value) =>
         String(value ?? "")
           .toLocaleLowerCase()
           .includes(query),
-      ),
-  );
+      );
+    })
+    .sort((a, b) => rankServer(a) - rankServer(b));
   // Selection survives rescans by id and falls back to the first visible server.
   const selected =
     [...visibleServers, ...(startResult?.conflict?.servers ?? [])].find(
@@ -584,7 +619,15 @@ function ProjectDevServersPanel({
         <Text size="micro" tone="secondary" leading="inherit" className="dev-server-meta">
           {server.process ? `PID ${server.process.pid}` : t("Process not started")}
           {" · "}
-          {server.managed ? t("Managed") : t("External")}
+          {server.managed
+            ? t("Managed")
+            : isCurrentSession(server)
+              ? server.sessionTitle
+                ? `${t("This session")} · ${server.sessionTitle}`
+                : t("This session")
+              : server.association === "session"
+                ? (server.sessionTitle ?? server.projectName ?? t("Session"))
+                : t("External")}
         </Text>
       </Button>
     </li>
@@ -628,6 +671,11 @@ function ProjectDevServersPanel({
         <DescriptionItem term={t("Working directory")}>
           {current.server.cwd ?? current.server.process?.cwd ?? t("Unavailable")}
         </DescriptionItem>
+        {current.server.sessionId ? (
+          <DescriptionItem term={t("Session")}>
+            {current.server.sessionTitle ?? current.server.sessionId}
+          </DescriptionItem>
+        ) : null}
         <DescriptionItem term={t("Affected ports")}>
           {(tree ? current.affectedPorts : current.server.endpoints.map((item) => item.port)).join(
             ", ",
@@ -771,9 +819,20 @@ function ProjectDevServersPanel({
   const renderSelection = (server: DevServer) => (
     <aside className="dev-server-selection" aria-label={server.name}>
       <div className="dev-server-heading">
-        <Heading size="item" level={4}>
-          {server.name}
-        </Heading>
+        <span className="dev-server-title-cell">
+          <Heading size="item" level={4}>
+            {server.name}
+          </Heading>
+          {isCurrentSession(server) ? (
+            <Badge size="xs" tone="info">
+              {t("This session")}
+            </Badge>
+          ) : server.association === "session" ? (
+            <Badge size="xs" tone="neutral">
+              {t("Session")}
+            </Badge>
+          ) : null}
+        </span>
         <StateBadge state={server.state} />
       </div>
       <Text as="p" size="caption" tone="secondary">
@@ -781,7 +840,13 @@ function ProjectDevServersPanel({
           ? `PID ${server.process.pid} · ${server.process.name}`
           : t("Process not started")}
         {" · "}
-        {server.managed ? t("Managed") : t("External")}
+        {server.managed
+          ? t("Managed")
+          : server.association === "session"
+            ? server.sessionTitle
+              ? `${t("Session")}: ${server.sessionTitle}`
+              : t("Session")
+            : t("External")}
         {" · "}
         {server.association === "uncertain"
           ? t("Project association uncertain")
@@ -1049,6 +1114,21 @@ function ProjectDevServersPanel({
           )}
         </div>
       </header>
+      {showScopeFilter ? (
+        <div className="dev-servers-scope">
+          <SegmentedControl
+            compact
+            label={t("Server scope")}
+            value={effectiveScope}
+            options={[
+              { value: "session", label: t("Session"), disabled: !activeSessionId },
+              { value: "project", label: t("Project"), disabled: !hasProjectServers },
+              { value: "all", label: t("All") },
+            ]}
+            onValueChange={(value) => setScopeChoice(value as "session" | "project" | "all")}
+          />
+        </div>
+      ) : null}
       {scanError && !scanShownCentrally ? (
         <Alert
           tone="danger"
@@ -1197,13 +1277,16 @@ function ProjectDevServersPanel({
             onClick: () => setShowStart(true),
           }}
         />
-      ) : scan && visibleServers.length === 0 && query ? (
+      ) : scan && visibleServers.length === 0 && (query || effectiveScope !== "all") ? (
         <EmptyState
           context="panel"
           kind="filtered"
           description={t("No matching servers")}
-          onReset={() => setSearch("")}
-          resetLabel={t("Clear search")}
+          onReset={() => {
+            setSearch("");
+            setScopeChoice("all");
+          }}
+          resetLabel={query ? t("Clear search") : t("Show all servers")}
         />
       ) : null}
       {visibleServers.length || selected ? (

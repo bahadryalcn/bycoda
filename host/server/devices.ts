@@ -1,4 +1,5 @@
 import { dirname } from "node:path";
+import { activeChildSessionPids } from "../../src/integrations/harness/core/child";
 import { configureClaudeChromeAccess } from "../../src/integrations/harness/providers/claude/claude";
 import { BrowserProfiles } from "../browser/browser-profiles";
 import type { PlaywrightLauncher } from "../browser/browser-profile-import";
@@ -7,7 +8,7 @@ import { BrowserRecordingService } from "../browser/browser-recording";
 import { findFfmpegOnPath } from "../browser/browser-recording-encode";
 import { SessionBrowserRegistry } from "../browser/shared-browser";
 import { ConversationPreviewWorkflow } from "../conversation/conversation-preview";
-import { DevServersService } from "../dev-servers/dev-servers";
+import { DevServersService, type DevServerSessionAttribution } from "../dev-servers/dev-servers";
 import { DeviceHost } from "../devices/device-host";
 import { DevicePreviews } from "../devices/device-preview";
 import { perfMetrics } from "../diagnostics/perf-metrics";
@@ -96,6 +97,34 @@ export function createDevicesRuntime(
     workspaceIdForDirectory: async (cwd) =>
       (await dependencies.managed.list()).find((value) => dependencies.inWorkspace(cwd, value.path))
         ?.id,
+    sessionOwners: async () => {
+      const pids = activeChildSessionPids();
+      const owners = new Map<number, DevServerSessionAttribution>();
+      if (!pids.size) return owners;
+      const bySession = new Map<string, DevServerSessionAttribution | undefined>();
+      for (const [pid, sessionId] of pids) {
+        if (!bySession.has(sessionId)) {
+          const found = await dependencies.engine.store.session(sessionId).catch(() => undefined);
+          if (!found) {
+            bySession.set(sessionId, undefined);
+          } else {
+            const project = found.projectId
+              ? await dependencies.engine.store.project(found.projectId).catch(() => undefined)
+              : undefined;
+            bySession.set(sessionId, {
+              sessionId,
+              sessionTitle: found.session.title || undefined,
+              projectId: found.projectId || project?.id,
+              projectName: project?.name,
+              cwd: found.session.worktreeCwd || found.session.cwd || project?.cwd,
+            });
+          }
+        }
+        const attribution = bySession.get(sessionId);
+        if (attribution) owners.set(pid, attribution);
+      }
+      return owners;
+    },
   });
   return {
     featureDirectory,

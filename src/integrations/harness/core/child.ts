@@ -41,6 +41,8 @@ import {
 export interface ChildBackend {
   invoke<T>(command: string, args?: Record<string, unknown>): Promise<T>;
   listen<T>(event: string, handler: (event: { payload: T }) => void): Promise<UnlistenFn>;
+  /** Maps live provider child PIDs to their logical session IDs, when hosted in Node. */
+  activeSessionPids?(): ReadonlyMap<number, string>;
 }
 
 let backend: ChildBackend | undefined;
@@ -56,6 +58,11 @@ export function configureChildBackend(next: ChildBackend): void {
 
 export function hasHeadlessChildBackend(): boolean {
   return backend !== undefined;
+}
+
+/** Live provider child PIDs mapped to their logical session IDs, when available. */
+export function activeChildSessionPids(): ReadonlyMap<number, string> {
+  return backend?.activeSessionPids?.() ?? new Map();
 }
 
 /** Providers run only in the Host process, which configures its backend at startup. */

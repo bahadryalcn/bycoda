@@ -91,6 +91,7 @@ import {
 } from "./execution/run-http-targets";
 import { parseServerUrlFromOutput } from "../src/integrations/harness/providers/opencode/opencodeProtocol";
 import {
+  logicalSessionId,
   ProviderChildIdleReaper,
   type ProviderChildIdleGate,
 } from "./providers/provider-children-idle";
@@ -165,6 +166,15 @@ export class HostChildBackend implements ChildBackend {
   setIdleGate(gate: ProviderChildIdleGate): void {
     this.idleGate = gate;
     if (!this.closing) this.idle.start();
+  }
+
+  /** Maps live provider child PIDs to their logical session IDs for process attribution. */
+  activeSessionPids(): ReadonlyMap<number, string> {
+    const map = new Map<number, string>();
+    for (const [id, child] of this.children) {
+      if (child.pid && child.pid > 0) map.set(child.pid, logicalSessionId(id));
+    }
+    return map;
   }
   private readonly constructions = new ProviderConstructions((child) =>
     this.processLifecycles.completion(child),

@@ -1,5 +1,7 @@
 import {
   canDispatchQueuedHead,
+  canSteerQueuedHeadIntoBackground,
+  queuedSteerRoute,
   reorderQueuedMessages,
   restoreQueuedMessage,
 } from "../../sessions/public/messageQueue";
@@ -232,7 +234,8 @@ export function shouldQueueRemoteMessage(input: {
  * The queued row to send now, if any. `session` is the chat as the pane sees it
  * (busy, usage limit and the queue fields). On top of the local rules the
  * machine must be reachable: a queue is held while it is not, and nothing is
- * sent into the void.
+ * sent into the void. When only background commands keep an open turn alive,
+ * a compatible head steers into that turn instead of waiting forever.
  */
 export function nextRemoteQueuedMessage(input: {
   session: Session;
@@ -244,9 +247,18 @@ export function nextRemoteQueuedMessage(input: {
   working: boolean;
   /** A change of model or mode waits for the chat to be idle. */
   changing: boolean;
+  /** Whether the host and active provider can steer a queued head into a background-only turn. */
+  canSteer?: boolean;
+  /** Whether steering applies per-message model settings without restarting the turn. */
+  steerAppliesSettings?: boolean;
 }): QueuedMessage | undefined {
   if (!input.loaded || !input.online || !input.canSend) return undefined;
   if (input.working || input.changing) return undefined;
-  if (!canDispatchQueuedHead(input.session)) return undefined;
-  return input.session.queuedMessages?.[0];
+  if (canDispatchQueuedHead(input.session)) return input.session.queuedMessages?.[0];
+  if (!input.canSteer || !canSteerQueuedHeadIntoBackground(input.session)) return undefined;
+  const head = input.session.queuedMessages?.[0];
+  if (!head) return undefined;
+  return queuedSteerRoute(input.session, head, !!input.steerAppliesSettings) === "join"
+    ? head
+    : undefined;
 }

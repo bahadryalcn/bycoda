@@ -4300,6 +4300,7 @@ function ConnectedRemoteSession({
     canSend: connection.canSend && !snapshot?.historyLoading && !pageCacheOnly && !remoteDeleted,
     working,
     changing: !!changes,
+    canSteer: remoteCanSteer && !!snapshot?.runId,
   });
   const steered = steeredId ? queue.queue.messages.find((row) => row.id === steeredId) : undefined;
   const steeredReady =
@@ -4320,6 +4321,7 @@ function ConnectedRemoteSession({
   const { retryDrain } = useQueuedSendDrain({
     next: steered ? (steeredReady ? steered : undefined) : nextQueued,
     selected: !!steered,
+    steer: !steered && busy,
     pageCacheOnly,
     remoteDeleted,
     authorityGeneration: snapshot?.authorityGeneration,

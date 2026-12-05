@@ -15803,5 +15803,7 @@
   "Side questions take text only. Remove the attachments or card, or send this without /btw.": "Yan sorular yalnızca metin kabul eder. Ekleri veya kartı kaldırın ya da bunu /btw olmadan gönderin.",
   "Imported conversations were stored, but their folders could not be added to the sidebar.": "İçe aktarılan konuşmalar kaydedildi, ancak klasörleri kenar çubuğuna eklenemedi.",
   "The import could not be completed.": "İçe aktarma tamamlanamadı.",
-  "Import error": "İçe aktarma hatası"
+  "Import error": "İçe aktarma hatası",
+  "Server scope": "Sunucu kapsamı",
+  "Show all servers": "Tüm sunucuları göster"
 }
