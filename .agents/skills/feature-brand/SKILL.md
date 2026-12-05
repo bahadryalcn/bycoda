@@ -16,7 +16,7 @@ Use for the application mark, wordmark lockups, favicons, startup mark, installe
 - `scripts/build/generate-social-brand.mjs`: existing X header's emblem, preserving surrounding pixels.
 - `public/brand/bycoda/`: generated assets and usage guide.
 - `src/shared/lib/productIdentity.ts`: application asset references; keep native IDs.
-- `index.html`, `src/main.tsx`: pre-React and React startup loading consumers.
+- `apps/desktop/index.html`, `src/main.tsx`: pre-React and React startup loading consumers.
 - `src/features/voice/ui/VoiceVisualizer.tsx` and its CSS module: geometry-backed audio feedback.
 - `src-tauri/icons/`, `src-tauri/tauri.windows.conf.json`: native packaging inputs.
 - `mobile/app.json`, `mobile/assets/brand/`: separate repository's Expo icon inputs.

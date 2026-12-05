@@ -16,7 +16,9 @@
     "entrypoints": {
       "index.html": "./src/main.ts",
       "quick-composer.html": "./src/quick-composer.ts",
-      "voice-overlay.html": "./src/voice-overlay.ts"
+      "voice-overlay.html": "./src/voice-overlay.ts",
+      "desktop-control.html": "./src/desktop-control.ts",
+      "permission-helper.html": "./src/permission-helper.ts"
     }
   }
 }

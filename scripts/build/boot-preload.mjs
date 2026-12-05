@@ -1,7 +1,7 @@
 /**
  * Starts the workspace App chunk download beside the boot entry instead of after it.
  *
- * Startup is `index.html` -> `apps/desktop/src/main.ts` -> `src/main.tsx` -> `import("./app/App")`,
+ * Startup is `apps/desktop/index.html` -> `apps/desktop/src/main.ts` -> `src/main.tsx` -> `import("./app/App")`,
  * so the largest chunk was requested only after the main chunk had been evaluated. A
  * `modulepreload` link fetches and parses a module graph without evaluating it, so the
  * guarded order stays intact: the legacy storage migration at the top of `main.tsx` still
